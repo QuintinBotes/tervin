@@ -106,6 +106,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeLastRun, originKey, type LastRun } from "../lib/runrecord";
+import { t } from "../lib/strings";
 import {
   describeStepRun,
   livePorts,
@@ -450,7 +451,7 @@ export function TasksSurface({
   const start = useCallback(
     (ready: api.WorkflowPlan, projectRoot: string) => {
       if (!paneId) {
-        s.pushNotice("There is no pane to run a sequence in.");
+        s.pushNotice(t("tasks.notice.noPane"));
         return;
       }
       const started = startStepRun(
@@ -580,14 +581,16 @@ function sequenceStanding(
   workflow: api.WorkflowView,
   consent: api.WorkspaceConsent,
 ): { word: string; tone: string } {
-  if (workflow.steps.length === 0) return { word: "listed, runs nothing", tone: "muted" };
+  if (workflow.steps.length === 0) {
+    return { word: t("tasks.state.runsNothing"), tone: "muted" };
+  }
   switch (consent.state) {
     case "given":
-      return { word: "consented", tone: "ink2" };
+      return { word: t("tasks.state.consented"), tone: "ink2" };
     case "stale":
-      return { word: "stale — bytes changed", tone: "amber" };
+      return { word: t("tasks.state.stale"), tone: "amber" };
     case "unasked":
-      return { word: "listed, not enabled", tone: "amber" };
+      return { word: t("tasks.state.notEnabled"), tone: "amber" };
   }
 }
 
@@ -634,7 +637,11 @@ function Sequences({
             only knows "list or not" goes on saying a read is in progress directly above
             the sentence saying it ended. */}
         <span className="meta truncate grow" title={list?.project_root ?? undefined}>
-          {list ? ".tervin/workflows/" : problem ? "Could not be read" : "Reading .tervin/…"}
+          {list
+            ? t("tasks.sequences.dir")
+            : problem
+              ? t("tasks.couldNotRead")
+              : t("tasks.sequences.reading")}
         </span>
       </GroupHeader>
 
@@ -710,8 +717,8 @@ function Sequences({
               the second reading look like a second fact. */}
           <span className="meta" style={{ textWrap: "pretty" }}>
             {list.consent.state === "stale"
-              ? "This project's .tervin/ has changed since it was enabled, so nothing in it can be started until it has been read again."
-              : "This project's .tervin/ is not enabled, so nothing in it can be started until the command lines have been read."}
+              ? t("tasks.notEnabled.stale")
+              : t("tasks.notEnabled.unasked")}
           </span>
           <div className="row" style={{ gap: "var(--sp-2)" }}>
             <button
@@ -719,7 +726,7 @@ function Sequences({
               data-testid="tasks-open-directory"
               onClick={onOpenDirectory}
             >
-              Open Project directory
+              {t("tasks.openDirectory")}
             </button>
           </div>
         </div>
@@ -800,8 +807,7 @@ function Sequences({
 
       {list?.truncated && (
         <div className="meta" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
-          Discovery stopped at its cap, so this is part of what is in there rather than
-          all of it.
+          {t("workspace.truncated")}
         </div>
       )}
     </>
@@ -976,15 +982,21 @@ function SequenceBlock({
           >
             {[
               workflow.unrecognised.length > 0
-                ? `${workflow.unrecognised.join(", ")} ${workflow.unrecognised.length === 1 ? "is a key" : "are keys"} this build does not act on`
+                ? t("tasks.unused.keys", {
+                    n: workflow.unrecognised.length,
+                    keys: workflow.unrecognised.join(", "),
+                  })
                 : null,
               workflow.unused_arguments.length > 0
-                ? `${workflow.unused_arguments.join(", ")} ${workflow.unused_arguments.length === 1 ? "is declared" : "are declared"} and used by no command`
+                ? t("tasks.unused.arguments", {
+                    n: workflow.unused_arguments.length,
+                    names: workflow.unused_arguments.join(", "),
+                  })
                 : null,
             ]
               .filter(Boolean)
               .join("; ")}
-            . Read and listed, and adopted by nothing.
+            {t("tasks.unused.adoptedByNothing")}
           </span>
         )}
 
@@ -1020,7 +1032,7 @@ function SequenceBlock({
             like it had decided this sequence could not run. */}
         {runnable && detailed && plan === null && planProblem === null && (
           <span className="meta" data-testid="tasks-detail-reading">
-            Reading the commands this sequence would submit…
+            {t("tasks.detail.reading")}
           </span>
         )}
 
@@ -1033,8 +1045,7 @@ function SequenceBlock({
                 commands above is a thing a reader can see for themselves, and the control
                 beside this says where to fill them. */}
             <span className="meta tone-amber" data-testid="tasks-detail-unfilled">
-              {unfilled.join(", ")} {unfilled.length === 1 ? "has" : "have"} no value and
-              no declared default, so this sequence cannot be started from here.
+              {t("tasks.detail.unfilled", { n: unfilled.length, names: unfilled.join(", ") })}
             </span>
             <div className="row" style={{ gap: "var(--sp-2)" }}>
               <button
@@ -1042,7 +1053,7 @@ function SequenceBlock({
                 data-testid="tasks-fill"
                 onClick={() => onOpenInWorkflows(workflow.path)}
               >
-                Fill them in Workflows
+                {t("tasks.fillInWorkflows")}
               </button>
             </div>
           </div>
@@ -1068,7 +1079,7 @@ function SequenceBlock({
             detailed &&
             (run && !over ? (
               <button className="btn btn-xs" data-testid="tasks-cancel" onClick={onCancel}>
-                Cancel
+                {t("tasks.cancel")}
               </button>
             ) : (
               <button
@@ -1095,18 +1106,18 @@ function SequenceBlock({
                   ready
                     ? undefined
                     : inFlight
-                      ? `“${inFlight.name}” has not finished.`
+                      ? t("tasks.run.inFlight", { name: inFlight.name })
                       : unfilled.length > 0
-                        ? "This sequence has values with no default."
+                        ? t("tasks.run.unfilled")
                         : plan === null
-                          ? "The commands this sequence would submit have not been read."
-                          : "This pane cannot report what a step did."
+                          ? t("tasks.run.unread")
+                          : t("tasks.run.unobserved")
                 }
                 onClick={() => {
                   if (plan) onRun(plan, root);
                 }}
               >
-                Run
+                {t("tasks.run")}
               </button>
             ))}
 
@@ -1136,7 +1147,7 @@ function SequenceBlock({
               data-testid="tasks-open-in-workflows"
               onClick={() => onOpenInWorkflows(workflow.path)}
             >
-              Open it in Workflows
+              {t("tasks.openInWorkflows")}
             </button>
           )}
         </div>
@@ -1174,25 +1185,25 @@ function consentLine({
   readiness: { kind: string };
 }): string {
   if (workflow.steps.length === 0) {
-    return "This file is read and listed, and it carries no command line — nothing to run and nothing to consent to.";
+    return t("tasks.consent.noCommandLine");
   }
   if (consent.state === "stale") {
     // "absent rather than greyed out" is a sentence about the interface rather than about
     // the file, and the control it describes is the one thing on this row a reader cannot
     // see. The reason it is absent is the first clause; the route is the second.
-    return "Something in this project's .tervin/ changed after you consented. Read the new lines and consent again — Open Project directory, above.";
+    return t("tasks.consent.stale");
   }
   if (consent.state === "unasked") {
-    return "This project's .tervin/ has not been enabled, so nothing here can be started. Open Project directory, above.";
+    return t("tasks.consent.unasked");
   }
   if (!detailed) {
-    return "The lines above are the file's own: this sequence was not one of the twelve read when the surface opened, so what it would submit has not been asked for and Run is not offered.";
+    return t("tasks.consent.notRead");
   }
   if (inFlight) {
-    return `Nothing will be submitted while “${inFlight.name}” is still going.`;
+    return t("tasks.consent.inFlight", { name: inFlight.name });
   }
   if (unfilled.length > 0) {
-    return "A value with no default is left in the command as a hole, so this sequence cannot be started from here.";
+    return t("tasks.consent.hole");
   }
   // Before the "being read" arm, and that order is the whole of the sweep's ninth batch
   // one component down: the failure and the value are two pieces of state, so a read that
@@ -1200,18 +1211,18 @@ function consentLine({
   // on saying a read is in progress — here, directly under the host's own sentence saying
   // it ended.
   if (planProblem !== null) {
-    return "The lines this sequence would submit could not be read, so nothing can be started from it. The lines above are the file's own.";
+    return t("tasks.consent.unreadable");
   }
   if (plan === null) {
     // The clause that went — because what is agreed to is the lines themselves — is the
     // rule `lib/steprunner.ts` is built on, and it is said on this surface where it can
     // be acted on: in the group's own line above, and beside a Run that can be pressed.
-    return "The commands are being read. Nothing can be started before they are on screen.";
+    return t("tasks.consent.reading");
   }
   if (readiness.kind !== "observed") {
-    return "A sequence stops on the first step that does not succeed, and the focused pane cannot report what a step did — so nothing will be submitted to it.";
+    return t("tasks.consent.unobserved");
   }
-  return "These are the file's own lines, holes and all. Each is put to Tervin Rules, typed at the focused pane's prompt and sent, and the run stops at the first step that does not succeed.";
+  return t("tasks.consent.ready");
 }
 
 /**
@@ -1333,7 +1344,7 @@ function RiskWord({ line, risks }: { line: string; risks: Record<string, Classif
         style={{ flex: "none" }}
         title={answer.why}
       >
-        not classified
+        {t("tasks.step.notClassified")}
       </span>
     );
   }
@@ -1383,7 +1394,11 @@ function TriggerList({
             running eight lines above "Your triggers could not be read". Two statements
             about one fact, the false one where a reader looks first. */}
         <span className="meta truncate grow" data-testid="tasks-triggers-count">
-          {set ? `${set.in_force} in force` : problem ? "Could not be read" : "Reading your triggers…"}
+          {set
+            ? t("tasks.triggers.inForce", { n: set.in_force })
+            : problem
+              ? t("tasks.couldNotRead")
+              : t("tasks.triggers.reading")}
         </span>
       </GroupHeader>
 
@@ -1496,9 +1511,9 @@ function TriggerRow({
           <span
             className="chip"
             style={{ flex: "none" }}
-            title="Committed to this project's .tervin/triggers.toml. Tervin reads that directory and never writes it, so this one is not editable here or in Settings."
+            title={t("tasks.trigger.fromProject.why")}
           >
-            from .tervin/
+            {t("tasks.trigger.fromProject")}
           </span>
         )}
         {/* The state as a word in its own colour, which is `docs/DESIGN.md`'s rule. Four
@@ -1539,8 +1554,10 @@ function TriggerRow({
           saw. */}
       <span className="meta tabular" data-testid="tasks-trigger-lastfired">
         {firedAt === null
-          ? "Has not matched since this window opened"
-          : `Last matched ${new Date(firedAt).toLocaleTimeString([], { hour12: false })}`}
+          ? t("tasks.trigger.neverMatched")
+          : t("tasks.trigger.lastMatched", {
+              at: new Date(firedAt).toLocaleTimeString([], { hour12: false }),
+            })}
       </span>
     </div>
   );
@@ -1566,8 +1583,8 @@ function BackgroundWork({
             session done". */}
         <span className="meta tabular truncate grow" data-testid="tasks-counts">
           {[
-            tasks.length > 0 ? `${tasks.length} this session` : null,
-            running > 0 ? `${running} running` : null,
+            tasks.length > 0 ? t("tasks.background.count", { n: tasks.length }) : null,
+            running > 0 ? t("tasks.background.running", { n: running }) : null,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -1579,14 +1596,18 @@ function BackgroundWork({
         <button
           className="btn btn-xs"
           data-testid="tasks-reindex"
-          title="Walk the project again and replace the file index, which is what @path completion and file search read."
+          // The label already says a walk happens; what it cannot say is what the index
+          // is read by, which is the half a reader is deciding on.
+          title={t("tasks.reindex.why")}
           onClick={() => {
             void api.pathIndexRebuild().catch((error: unknown) => {
               // Said once, in the notice rail, because the walk it describes produced no
               // row: a rejected `invoke` never reached the task producer, so there is
               // nothing in the list below for a reader to find the failure on. A walk
               // that *starts* and fails reports itself, as a failed row with its reason.
-              useWorkspace.getState().pushNotice(`The file index could not be rebuilt: ${error}`);
+              useWorkspace
+                .getState()
+                .pushNotice(t("tasks.reindex.failed", { error: String(error) }));
             });
           }}
         >

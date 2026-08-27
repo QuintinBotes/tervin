@@ -1057,7 +1057,11 @@ describe("the Tasks surface: sequences that can be run again", () => {
     ]);
     expect(last.all("tasks-step-risk")).toEqual([]);
     expect(last.one("tasks-run")).toBeNull();
-    expect(last.text("tasks-run-note")).toContain("has not been asked for");
+    // The claim, in the words the sentence uses now: what this sequence would submit has
+    // not been read, and that is why there is no Run. It used to say "was not one of the
+    // twelve read when the surface opened", and twelve is `SEQUENCES_READ_ON_OPEN` — a
+    // bound the reader cannot see, cannot act on, and would have to count rows to check.
+    expect(last.text("tasks-run-note")).toContain("has not been read, so Run is not offered");
 
     // And the route is one screen that reads one file rather than a second control here
     // doing what the surface already did for the twelve above it.

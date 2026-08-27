@@ -441,7 +441,12 @@ export const STRINGS = {
   "gate.stoppable": "can be stopped",
   "gate.unstoppable": "cannot be stopped",
 
-  /* ------------------------------------------------------------------ the queue */
+  /* ------------------------------------------------------------------ the queue
+   *
+   * "Nothing is waiting on you." and the Ledger it points at are not here. They are the
+   * queue's empty state, and `empty.dom.test.tsx` reads that sentence out of the
+   * component to census it — see "What is deliberately not here" above.
+   */
 
   "inbox.label": "Decisions waiting on you",
   "inbox.kicker": "needs your answer",
@@ -534,7 +539,15 @@ export const STRINGS = {
   "approval.dontRun": "Don't run it",
   "approval.recordRefusal": "Record a refusal",
 
-  /* ------------------------------------------------------------------ the Deck */
+  /* ------------------------------------------------------------------ the Deck
+   *
+   * The surface's own line — "Each row says whether Tervin can stop that agent." — stays
+   * a literal at its `<SurfaceHeader line=…>`. `prose.test.ts` reads every surface line
+   * off the call site and throws rather than skipping when it finds an expression it
+   * cannot follow, which is deliberate: a surface whose line that file cannot find is a
+   * surface with no budget on it. The three empty-list sentences below the Deck stay put
+   * for the empty-state reason.
+   */
 
   "deck.group.waiting": "Waiting on you",
   "deck.group.working": "Working",
@@ -1233,6 +1246,151 @@ export const STRINGS = {
   "review.attribution.fileLevel.overlap":
     "Attribution is file-level: the events name the file that changed, not the lines, so this is the same file and not necessarily the same region.",
 
+  /* --------------------------------------------------- settings: the row itself
+   *
+   * A row's name, the tooltip on its control, the name a screen reader reads out of a
+   * field, and what a box says while it is empty. Short, and the most-translated strings
+   * in any product — "Name", "Show", "Cursor" — which is why they are here rather than
+   * left as the easy half.
+   *
+   * An area owns its own copy of a word another area also uses: `settings.placeholder.name`
+   * and `connections.placeholder.name` are both "Name". That is deliberate, and it is the
+   * one place this catalogue does not de-duplicate. A shared key would make rewording one
+   * form move the other, and the two are one word by coincidence rather than because they
+   * mean the same thing — which is exactly the coincidence a translation into a language
+   * with grammatical case stops sharing.
+   *
+   * `label` and `title` are read by `design/prose.test.ts`, which finds the row a clause
+   * belongs to by the nearest label behind it and keys its exemptions on the text. It
+   * resolves a key the same way it resolves a clause, so the six exemptions are still
+   * written under the sentence a reader sees.
+   */
+
+  "connections.field.arrangementName": "Arrangement name",
+  "connections.field.baudRate": "Baud rate",
+  "connections.field.connectionName": "Connection name",
+  "connections.field.workingDirectory": "Working directory",
+  "connections.label.launchConfigurations": "Launch configurations",
+  "connections.label.savedConnections": "Saved connections",
+  "connections.label.serial": "Serial",
+  "connections.label.shells": "Shells",
+  "connections.label.sshHosts": "SSH hosts",
+  "connections.label.tmuxAndZellij": "tmux and zellij",
+  "connections.label.wsl": "WSL",
+  "connections.placeholder.commandToTypeHere": "Command to type here (optional)",
+  "connections.placeholder.name": "Name",
+  "connections.title.attachAsTabs":
+    "Attach in control mode: a tab per tmux window, a split per pane. The note above says what that covers.",
+  "connections.title.check": "Check whether this host answers on its SSH port",
+  "connections.title.connectTime":
+    "Time to establish a TCP connection to the SSH port — not SSH round-trip time, which SSH does not report",
+  "connections.title.detach":
+    "Detach this window's control-mode connection. The session and everything in it keeps running under tmux.",
+  "connections.title.forgetArrangement": "Forget this arrangement. Nothing open is affected.",
+  "connections.title.forgetConnection":
+    "Forget this saved connection. The host itself is untouched.",
+  "connections.title.launchArrangement": "Open this arrangement beside what is already open",
+  "connections.title.name": "Give this connection a name of your own, kept by Tervin",
+  "connections.title.noAnswer":
+    "Nothing answered. Firewalled, asleep or gone — indistinguishable from here",
+  "connections.title.refused": "The host answered but nothing is listening on that port",
+  "connections.title.rename": "Change this connection's name",
+  "connections.title.unresolved": "The hostname did not resolve",
+
+  "palette.placeholder.hex": "#rrggbb",
+  "palette.title.terminalPalette": "Terminal palette",
+  "palette.title.textAndCursor": "Text and cursor",
+
+  "settings.field.action": "Action",
+  "settings.field.argument": "Argument",
+  "settings.field.cursorStyle": "Cursor style",
+  "settings.field.dimInactivePanes": "Dim inactive panes",
+  "settings.field.keyVariable": "Key variable name (optional)",
+  "settings.field.scope": "Scope",
+  "settings.field.scrollbackLinesPerPane": "Scrollback lines per pane",
+  "settings.field.settings": "Settings",
+  "settings.field.terminalFont": "Terminal font",
+  "settings.field.terminalFontSize": "Terminal font size",
+  "settings.field.terminalLineHeight": "Terminal line height",
+  "settings.label.accessibility": "Accessibility",
+  "settings.label.adapters": "Adapters",
+  "settings.label.addAModelEndpoint": "Add a model endpoint",
+  "settings.label.addAnAcpAgent": "Add an ACP agent",
+  "settings.label.agentProfiles": "Agent profiles",
+  "settings.label.aliasesAndFunctions": "Aliases and functions",
+  "settings.label.allowExternalControl": "Allow external control",
+  "settings.label.allowUpdateChecks": "Allow update checks",
+  "settings.label.audibleBell": "Audible bell",
+  "settings.label.auditLog": "Audit log",
+  "settings.label.blinkingCursor": "Blinking cursor",
+  "settings.label.bypasspermissions": "bypassPermissions",
+  "settings.label.chrome": "Chrome",
+  "settings.label.clipboardWritesFromPrograms": "Clipboard writes from programs",
+  "settings.label.completion": "Completion",
+  "settings.label.copyOnSelect": "Copy on select",
+  "settings.label.cursor": "Cursor",
+  "settings.label.discoveredRuntimes": "Discovered runtimes",
+  "settings.label.externalControl": "External control",
+  "settings.label.firstRunSetup": "First-run setup",
+  "settings.label.flagCompletionFromHelp": "Flag completion from --help",
+  "settings.label.followTheSystemLight": "Follow the system light/dark setting",
+  "settings.label.foundOnThisMachine": "Found on this machine",
+  "settings.label.globalHotkey": "Global hotkey",
+  "settings.label.howMuchTervinExplains": "How much Tervin explains",
+  "settings.label.jumpToTheBottom": "Jump to the bottom when you type",
+  "settings.label.keyboard": "Keyboard",
+  "settings.label.keyboardHintBar": "Keyboard hint bar",
+  "settings.label.layout": "Layout",
+  "settings.label.ligaturesInTheInterface": "Ligatures in the interface",
+  "settings.label.localFirst": "Local-first",
+  "settings.label.mcpServer": "MCP server",
+  "settings.label.mcpServers": "MCP servers",
+  "settings.label.orphanBindings": "Changes to actions that are gone",
+  "settings.label.paneSupervisor": "Pane supervisor",
+  "settings.label.pasteHistory": "Paste history",
+  "settings.label.policyRules": "Policy rules",
+  "settings.label.projectInstructions": "What this project already tells agents",
+  "settings.label.promptEditing": "Prompt editing",
+  "settings.label.remoteHosts": "Destinations you have answered about",
+  "settings.label.reopenLastSession": "Reopen last session",
+  "settings.label.runHelp": "Run the command with --help when the shell offers nothing",
+  "settings.label.serveTheLedgerOver": "Serve the Ledger over MCP",
+  "settings.label.shellIntegration": "Shell integration",
+  "settings.label.show": "Show",
+  "settings.label.signature": "Signature",
+  "settings.label.terminalFont": "Terminal font",
+  "settings.label.terminalPalette": "Terminal palette",
+  "settings.label.terminalProfiles": "Terminal profiles",
+  "settings.label.terminalRenderer": "Terminal renderer",
+  "settings.label.translucency": "Window opacity and background blur · not offered",
+  "settings.label.unclassified": "Messages Tervin could not classify",
+  "settings.label.updates": "Updates",
+  "settings.label.visualBell": "Visual bell",
+  "settings.label.whatThisTabReports": "What this tab reports",
+  "settings.label.yourBindings": "Your bindings",
+  "settings.placeholder.acpCommand": "gemini --experimental-acp",
+  "settings.placeholder.endpointUrl": "http://127.0.0.1:1234",
+  "settings.placeholder.keyVariable": "OPENAI_API_KEY",
+  "settings.placeholder.name": "Name",
+  "settings.placeholder.work": "~/work",
+  "settings.placeholder.workspace": "workspace",
+  "settings.placeholder.workspaceFont": "workspace font",
+  "settings.placeholder.yourLoginShell": "your login shell",
+  "settings.title.askAgain": "Ask again the next time a pane's prompt goes there",
+  "settings.title.tervinGates": "This runtime asks Tervin before acting, so Tervin Rules decide.",
+
+  "triggers.field.commandToRun": "Command to run",
+  "triggers.field.pattern": "Pattern",
+  "triggers.field.promptForTheThread": "Prompt for the Thread",
+  "triggers.field.sampleOutput": "Sample output",
+  "triggers.field.triggerName": "Trigger name",
+  "triggers.label.thisProjectSOwn": "This project's own triggers",
+  "triggers.label.yourTriggers": "Your triggers",
+  "triggers.placeholder.command": "cargo check --message-format short",
+  "triggers.placeholder.prompt": "This build failed. Find out why.",
+  "triggers.placeholder.sample": "error[E0308]: mismatched types",
+  "triggers.title.offInFile": "The committed file switched this trigger off.",
+
   /* ------------------------------------------------------------------ settings
    *
    * The eleven section lines, and the one clause every settings row carries beside its
@@ -1450,6 +1608,86 @@ export const STRINGS = {
     "Put this plan in the composer as a new Thread's prompt. Nothing is sent until you press Send.",
   "plan.newThread.done":
     "The plan is in the composer, which now starts a new Thread. Nothing has been sent yet.",
+
+  /* ------------------------------------------------------------------ the Tasks surface */
+
+  "tasks.couldNotRead": "Could not be read",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Reading .tervin/…",
+  "tasks.notice.noPane": "There is no pane to run a sequence in.",
+
+  // Four states rather than the three the redesign draws, because this build has a
+  // fourth and drawing it as one of the others would be a claim about an answer nobody
+  // gave. Every word maps onto a fact the host reported.
+  "tasks.state.runsNothing": "listed, runs nothing",
+  "tasks.state.consented": "consented",
+  "tasks.state.stale": "stale — bytes changed",
+  "tasks.state.notEnabled": "listed, not enabled",
+
+  "tasks.notEnabled.stale":
+    "This project's .tervin/ has changed since it was enabled, so nothing in it can be started until it has been read again.",
+  "tasks.notEnabled.unasked":
+    "This project's .tervin/ is not enabled, so nothing in it can be started until the command lines have been read.",
+  "tasks.openDirectory": "Open Project directory",
+  "tasks.openInWorkflows": "Open it in Workflows",
+  "tasks.fillInWorkflows": "Fill them in Workflows",
+  "tasks.run": "Run",
+  "tasks.cancel": "Cancel",
+
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {is a key} other {are keys}} this build does not act on",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {is declared} other {are declared}} and used by no command",
+  "tasks.unused.adoptedByNothing": ". Read and listed, and adopted by nothing.",
+
+  "tasks.detail.reading": "Reading the commands this sequence would submit…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {has} other {have}} no value and no declared default, so this sequence cannot be started from here.",
+  "tasks.step.notClassified": "not classified",
+
+  "tasks.run.inFlight": "“{name}” has not finished.",
+  "tasks.run.unfilled": "This sequence has values with no default.",
+  "tasks.run.unread": "The commands this sequence would submit have not been read.",
+  "tasks.run.unobserved": "This pane cannot report what a step did.",
+
+  // The sentence beside Run: what pressing it would do, or what stands in the way. The
+  // order the arms are tested in is at `consentLine`; each of these is one state
+  // somebody else established.
+  "tasks.consent.noCommandLine":
+    "This file carries no command line — nothing to run and nothing to consent to.",
+  "tasks.consent.stale":
+    "Something in this project's .tervin/ changed after you consented. Read the new lines and consent again — Open Project directory, above.",
+  "tasks.consent.unasked":
+    "This project's .tervin/ has not been enabled, so nothing here can be started. Open Project directory, above.",
+  "tasks.consent.notRead":
+    "The lines above are the file's own. What this sequence would submit has not been read, so Run is not offered.",
+  "tasks.consent.inFlight": "Nothing will be submitted while “{name}” is still going.",
+  "tasks.consent.hole":
+    "A value with no default is left in the command as a hole, so this sequence cannot be started from here.",
+  "tasks.consent.unreadable":
+    "The lines this sequence would submit could not be read, so nothing can be started from it. The lines above are the file's own.",
+  "tasks.consent.reading":
+    "The commands are being read. Nothing can be started before they are on screen.",
+  "tasks.consent.unobserved":
+    "A sequence stops on the first step that does not succeed, and the focused pane cannot report what a step did — so nothing will be submitted to it.",
+  "tasks.consent.ready":
+    "These are the file's own lines, holes and all. Each is put to Tervin Rules, typed at the focused pane's prompt and sent, and the run stops at the first step that does not succeed.",
+
+  "tasks.triggers.reading": "Reading your triggers…",
+  "tasks.triggers.inForce": "{n} in force",
+  "tasks.trigger.fromProject": "from .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Committed to this project's .tervin/triggers.toml. Tervin reads that directory and never writes it, so this one is not editable here or in Settings.",
+  // The narrow claim, and the reason it is narrow is the store's own field: nothing on
+  // disk records when a trigger fired, so "has not matched" would be a claim about a
+  // history this build does not have.
+  "tasks.trigger.neverMatched": "Has not matched since this window opened",
+  "tasks.trigger.lastMatched": "Last matched {at}",
+
+  "tasks.background.count": "{n} this session",
+  "tasks.background.running": "{n} running",
+  "tasks.reindex.why": "Replaces the index @path completion and file search read.",
+  "tasks.reindex.failed": "The file index could not be rebuilt: {error}",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */
@@ -1781,6 +2019,22 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "plan.newThread.done",
   "plan.guidance.ended",
   "plan.document.note",
+  // The Tasks surface: `.tervin/` arrives with a clone from whoever wrote the repository,
+  // so every one of these is a bound on what pressing Run submits, or the reason it is
+  // not offered. The ready sentence is the one consent is given against.
+  "tasks.consent.ready",
+  "tasks.consent.notRead",
+  "tasks.consent.unreadable",
+  "tasks.consent.unobserved",
+  "tasks.consent.stale",
+  "tasks.consent.unasked",
+  "tasks.consent.hole",
+  "tasks.consent.noCommandLine",
+  "tasks.notEnabled.stale",
+  "tasks.notEnabled.unasked",
+  "tasks.trigger.fromProject.why",
+  "tasks.trigger.neverMatched",
+  "tasks.unused.adoptedByNothing",
 ]);
 
 /** Whether a translation of this string may be shortened. See `UNSHORTENABLE`. */
