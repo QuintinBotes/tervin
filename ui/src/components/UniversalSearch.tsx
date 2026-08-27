@@ -97,6 +97,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { listPanes } from "../lib/panes";
+import { t } from "../lib/strings";
 import { describeError, tabDisplayTitle, useKeymap, useWorkspace } from "../lib/store";
 import { commitHint } from "./CommandPalette";
 import { quoteForShell } from "./FileExplorer";
@@ -163,11 +164,11 @@ type ContentKind = (typeof CONTENT_KINDS)[number];
 
 /** What each content-type chip says, and what it promises. */
 const CONTENT_LABELS: Record<ContentKind, [string, string]> = {
-  scrollback: ["Scrollback", "What the open panes are holding right now"],
-  blocks: ["Blocks", "Commands you have run, with their output and exit codes"],
-  prompts: ["Prompts", "What you asked agents, and what they answered"],
-  files: ["Files", "Paths in the open project's index"],
-  commits: ["Commits", "This repository's recent history"],
+  scrollback: [t("search.kind.scrollback"), t("search.kind.scrollback.hint")],
+  blocks: [t("search.kind.blocks"), t("search.kind.blocks.hint")],
+  prompts: [t("search.kind.prompts"), t("search.kind.prompts.hint")],
+  files: [t("search.kind.files"), t("search.kind.files.hint")],
+  commits: [t("search.kind.commits"), t("search.kind.commits.hint")],
 };
 
 /**
@@ -636,7 +637,7 @@ export function UniversalSearch() {
     const rows: Row[] = [];
     /** The pane every row that fills one fills: the focused pane of the active tab. */
     const focusedPane = (): string | null =>
-      s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId ?? null;
+      s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
     /**
      * Put a command line on the focused pane's prompt, unrun.
      *
@@ -677,7 +678,7 @@ export function UniversalSearch() {
           if (!revealPaneLine(hit.paneId, hit.line)) {
             // Closed between the search and the click. Said, rather than a row that did
             // nothing when it was pressed.
-            s.pushNotice("That pane has closed, so its scrollback is no longer there.");
+            s.pushNotice(t("search.scrollback.closed"));
           }
         },
       }));
@@ -687,7 +688,7 @@ export function UniversalSearch() {
         // The heading carries the scope, because that is the whole difference between
         // this group and ⌘F, and a reader who does not know it will assume the smaller
         // of the two.
-        heading: "Scrollback across panes",
+        heading: t("search.scrollback.heading"),
         matches: scrollback.hits.length,
         // The bound here is per pane, and it is stated in `partial` below rather than
         // squeezed into a count that would then be describing something else.
@@ -696,10 +697,7 @@ export function UniversalSearch() {
         // never going to be read, so saying they are missing would name the wrong reason.
         unavailable:
           scrollback.unavailable ??
-          (scrollback.panes === 0
-            ? "No pane has a terminal yet, so there is no scrollback to search. A tab " +
-              "that has never been on screen has not started a shell."
-            : null),
+          (scrollback.panes === 0 ? t("search.scrollback.none") : null),
         // Never permanent: every reason this group has nothing is a reason that goes
         // away — open a pane, or clear the filter it cannot answer.
         permanent: false,
@@ -809,7 +807,7 @@ export function UniversalSearch() {
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Search everywhere"
+      aria-label={t("search.label")}
       onClick={close}
       style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
     >
@@ -874,8 +872,8 @@ export function UniversalSearch() {
               activateSelected();
             }
           }}
-          placeholder="Search scrollback, Blocks, prompts, files and commits"
-          aria-label="Search everywhere"
+          placeholder={t("search.placeholder")}
+          aria-label={t("search.label")}
           spellCheck={false}
           className="grow"
           style={{
@@ -1026,7 +1024,7 @@ function Filters({
     >
       <div className="row" style={{ gap: "var(--sp-1)", flexWrap: "wrap" }}>
         <span className="meta" style={{ width: ROW_LABEL, flex: "none" }}>
-          Search
+          {t("search.row.search")}
         </span>
         {CONTENT_KINDS.map((kind) => {
           const [label, hint] = CONTENT_LABELS[kind];
@@ -1041,7 +1039,7 @@ function Filters({
               on={on}
               onToggle={() => toggleKind(kind)}
               label={label}
-              hint={`${hint}. With nothing chosen, every kind is searched.`}
+              hint={t("search.kind.suffix", { hint })}
             />
           );
         })}
@@ -1049,7 +1047,7 @@ function Filters({
 
       <div className="row" style={{ gap: "var(--sp-1)", flexWrap: "wrap" }}>
         <span className="meta" style={{ width: ROW_LABEL, flex: "none" }}>
-          Narrow
+          {t("search.row.narrow")}
         </span>
         {/* Absent rather than inert where there is no project: the workspace has no root
             until `environment` lands, and a chip that sends no project when pressed is a
@@ -1059,23 +1057,23 @@ function Filters({
             testId="universal-search-filter-project"
             on={state.thisProject}
             onToggle={() => set({ thisProject: !state.thisProject })}
-            label="This project"
-            hint={`Only results recorded in ${project}, the project that is currently open`}
+            label={t("search.filter.thisProject")}
+            hint={t("search.filter.thisProject.hint", { project })}
           />
         )}
         <Chip
           testId="universal-search-filter-failed"
           on={state.failed}
           onToggle={() => set({ failed: !state.failed })}
-          label="Failed"
-          hint="Only Blocks that exited non-zero"
+          label={t("search.filter.failed")}
+          hint={t("search.filter.failed.hint")}
         />
         <Chip
           testId="universal-search-filter-errors"
           on={state.errors}
           onToggle={() => set({ errors: !state.errors })}
-          label="Errors"
-          hint="Only Blocks whose output held at least one error, including ones that still exited zero"
+          label={t("search.filter.errors")}
+          hint={t("search.filter.errors.hint")}
         />
 
         {/* One branch is still worth a control, and one machine is not, which is the
@@ -1087,23 +1085,23 @@ function Filters({
         {vocabulary.branches.length > 0 && (
           <Picker
             testId="universal-search-filter-branch"
-            label="Branch"
-            all="Any branch"
+            label={t("search.filter.branch")}
+            all={t("search.filter.branch.all")}
             value={state.branch}
             options={vocabulary.branches}
             onChange={(branch) => set({ branch })}
-            hint="The branch checked out when the command ran. Branches come from what was recorded, so one that has since been deleted is still here."
+            hint={t("search.filter.branch.hint")}
           />
         )}
         {vocabulary.agents.length > 0 && (
           <Picker
             testId="universal-search-filter-agent"
-            label="Agent"
-            all="Any agent"
+            label={t("search.filter.agent")}
+            all={t("search.filter.agent.all")}
             value={state.agent}
             options={vocabulary.agents}
             onChange={(agent) => set({ agent })}
-            hint="Only what one agent's Threads produced. A command typed in a plain pane has no Thread and is not here."
+            hint={t("search.filter.agent.hint")}
           />
         )}
         {/* Below two machines there is nothing to choose between, and a control whose
@@ -1112,12 +1110,12 @@ function Filters({
         {vocabulary.hosts.length > 1 && (
           <Picker
             testId="universal-search-filter-host"
-            label="Host"
-            all="Any host"
+            label={t("search.filter.host")}
+            all={t("search.filter.host.all")}
             value={state.host}
             options={vocabulary.hosts}
             onChange={(host) => set({ host })}
-            hint="Only commands recorded on one machine. A Block's host is what OSC 7 last reported in its pane."
+            hint={t("search.filter.host.hint")}
           />
         )}
         {/* Empty on *every* install today, not just a fresh one, because nothing in the
@@ -1129,20 +1127,20 @@ function Filters({
         {vocabulary.tags.length > 0 && (
           <Picker
             testId="universal-search-filter-tag"
-            label="Tag"
-            all="Any tag"
+            label={t("search.filter.tag")}
+            all={t("search.filter.tag.all")}
             value={state.tag}
             options={vocabulary.tags}
             onChange={(tag) => set({ tag })}
-            hint="Only Blocks carrying one tag"
+            hint={t("search.filter.tag.hint")}
           />
         )}
 
         <select
           data-testid="universal-search-filter-within"
           value={state.within}
-          aria-label="Within"
-          title="How far back to look. Blocks and prompts are filtered by when they were recorded; a commit by when it was made."
+          aria-label={t("search.filter.within")}
+          title={t("search.filter.within.hint")}
           onChange={(e) => set({ within: e.target.value })}
           style={pickerStyle(state.within !== "any")}
         >
@@ -1473,7 +1471,7 @@ function countLabel(section: DrawnSection): string {
  * what a pane is called.
  */
 function whereIs(paneId: string, s: ReturnType<typeof useWorkspace.getState>): string {
-  const tab = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+  const tab = s.tabs.find((each) => each.root && listPanes(each.root).includes(paneId));
   const pane = s.panes[paneId];
   // A pane with a terminal but no record is a pane closing while the box is open. Named
   // as gone rather than left blank, which would read as a row belonging nowhere.
@@ -1513,25 +1511,26 @@ function scrollbackCannotAnswer(f: FilterState): string {
   const last = set.pop();
   const named = set.length > 0 ? `${set.join(", ")} and ${last}` : last;
   return (
-    `Not searched, because a pane holds text and nothing about where it came from — ` +
-    `no branch, no machine, no exit status, no agent. ${named} ` +
-    `${set.length > 0 ? "are" : "is"} set. Clear it to search the open panes again.`
+    // The plural counts the filters actually named: `set` has had the last one popped
+    // off for the "a, b and c" join, so one filter is an empty `set` and `n` of 1.
+    t("search.scrollback.filtered", { named: named ?? "", n: set.length + 1 })
   );
 }
 
 function scrollbackBound(panes: number, findChord: string | null): string {
-  const find = findChord
-    ? `${findChord} searches the pane in front of you and all of it.`
-    : "Find in terminal searches the pane in front of you and all of it.";
+  const find =
+    findChord !== null
+      ? t("search.scrollback.find", { chord: findChord })
+      : t("search.scrollback.findUnbound");
   // Three bounds and no reasoning between them: why the per-pane cap exists is at
   // `SCROLLBACK_ROWS_PER_PANE`, and a reader of this line needs the number rather than
   // the argument for it.
-  return (
-    `${panes} pane${panes === 1 ? "" : "s"} searched: the most recent ` +
-    `${SCROLLBACK_SEARCH_LINES.toLocaleString()} lines of each, and at most ` +
-    `${SCROLLBACK_ROWS_PER_PANE} matching lines per pane. A tab you have not opened has ` +
-    `no terminal to search. ${find}`
-  );
+  return t("search.scrollback.bound", {
+    panes,
+    lines: SCROLLBACK_SEARCH_LINES.toLocaleString(),
+    rows: SCROLLBACK_ROWS_PER_PANE,
+    find,
+  });
 }
 
 /**
@@ -1574,7 +1573,7 @@ function rowFor(
           if (!prompt.thread_id) {
             // Recorded outside a Thread, which the schema allows. There is nothing to
             // open, and saying so beats a row that did nothing when it was pressed.
-            s.pushNotice("This was recorded without a Thread, so there is none to open.");
+            s.pushNotice(t("search.prompt.noThread"));
             return;
           }
           // Loaded from the event store: the Thread may have ended long ago and only

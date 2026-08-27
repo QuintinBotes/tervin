@@ -99,6 +99,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { ACTION_STATUS, DEFAULT_BINDINGS, keymapFor } from "../lib/keymap";
 import { listPanes } from "../lib/panes";
+import { t } from "../lib/strings";
 import {
   defaultPaneFields,
   LAYOUT_MODES,
@@ -250,14 +251,12 @@ const NOT_A_PALETTE_ROW = new Set([
  */
 export const SINGLE_WINDOW = {
   id: "window.detach.refused",
-  label: "Detach this pane to its own window",
+  label: t("palette.detach"),
   category: "Workspace",
-  reason: "Refused — Tervin builds a single window.",
+  reason: t("palette.detach.reason"),
   // The refusal and what exists instead, and nothing after them: "which is the nearest
   // thing that exists" was the notice grading its own answer.
-  sentence:
-    "Refused: Tervin builds a single window, so there is nowhere for a detached pane " +
-    "to go. Detach pane to new tab — ⌥⌘T — moves it into a tab of this one.",
+  sentence: t("palette.detach.sentence"),
 } as const;
 
 /**
@@ -493,8 +492,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       if (pane === null || !writeToPane(pane, command)) {
         s.pushNotice(
           pane === null
-            ? `There is no focused pane to put “${command}” in.`
-            : `The focused pane has no shell this window can reach, so “${command}” was not sent.`,
+            ? t("palette.fill.noPane", { text: command })
+            : t("palette.fill.noShell", { text: command }),
         );
         return;
       }
@@ -595,7 +594,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       id: "workflows.open",
       // "run a committed sequence" was also the wrong verb for this row: it opens the
       // panel, which is where the lines are read and consented to. Nothing here runs.
-      label: "Workflows: committed sequences of commands",
+      label: t("palette.workflows"),
       category: "Workspace",
       hint: !s.workspaceDir
         ? undefined
@@ -610,7 +609,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // about the database" and someone looking for a command should find the same row.
     out.push({
       id: "notebooks.open",
-      label: "Notebooks: committed prose and commands",
+      label: t("palette.notebooks"),
       category: "Workspace",
       hint: !s.workspaceDir
         ? undefined
@@ -624,7 +623,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // system pasteboard's, which is a list Tervin cannot see and does not keep.
     out.push({
       id: "paste.history",
-      label: "Paste history: copied and pasted in Tervin",
+      label: t("palette.pasteHistory"),
       category: "Workspace",
       hint: chord("paste.history"),
       run: () => s.setPasteHistory(true),
@@ -707,9 +706,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // you are not looking at cannot be disclosed on the keyboard path and silent here.
     out.push({
       id: "input.broadcast",
-      label: s.broadcast
-        ? "Stop broadcasting input"
-        : "Broadcast input to every pane in this tab",
+      label: s.broadcast ? t("palette.broadcast.stop") : t("palette.broadcast.start"),
       category: "Workspace",
       hint: chord("input.broadcast"),
       run: () => {
@@ -742,7 +739,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       run: () => {
         // The focused pane of the active tab, which is the pane every other entry here
         // acts on. `detachPane` answers for itself when there is nothing to move.
-        const paneId = s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId;
+        const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId;
         if (paneId) s.detachPane(paneId);
       },
     });
@@ -797,7 +794,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // The active tab, and not one row per tab. Renaming a tab you are not looking at is a
     // name typed against a label you cannot see, and the strip's own menu already reaches
     // any tab the pointer can.
-    const activeTab = s.tabs.find((t) => t.id === s.activeTabId);
+    const activeTab = s.tabs.find((tab) => tab.id === s.activeTabId);
     if (activeTab) {
       out.push({
         id: "tab.rename",
@@ -1317,8 +1314,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         if (pane === null || !writeToPane(pane, text)) {
           s.pushNotice(
             pane === null
-              ? `There is no focused pane to put “${text}” in.`
-              : `The focused pane has no shell this window can reach, so “${text}” was not sent.`,
+              ? t("palette.fill.noPane", { text })
+              : t("palette.fill.noShell", { text }),
           );
           return;
         }
@@ -1396,7 +1393,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Command palette"
+      aria-label={t("palette.label")}
       // The scrim rather than the input, because what reads this is the visual harness
       // and what it wants is the *card*: `tests/e2e/appearance.e2e.ts` finds a dialog's
       // card by taking the one element its scrim wraps, which is how
@@ -1492,7 +1489,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
               s.setPalette(false);
             }
           }}
-          placeholder={ask?.placeholder ?? "Actions, layouts, agents, workflows, history, aliases…"}
+          placeholder={ask?.placeholder ?? t("palette.placeholder")}
           aria-label={ask === null ? "Search commands" : ask.placeholder}
           // Focus never leaves this input, so without these the arrow keys move a
           // highlight a screen reader is never told about: `aria-selected` is not a valid
@@ -1582,7 +1579,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
             // The list the input's `aria-controls` names, and the only element between
             // the two that carries an id: a row is pointed at by
             // `aria-activedescendant`, which is why each one has an id of its own.
-            <div role="listbox" id="palette-results" aria-label="Results">
+            <div role="listbox" id="palette-results" aria-label={t("palette.results")}>
               {results.map((entry, i) => (
                 // `.palette-row`, which is spec 20.9's fourth row geometry and not
                 // `.list-row` with overrides: 8/14 padding, no hairline under it, no 2px
@@ -1663,7 +1660,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
  * rule and honoured under another.
  */
 function focusedPaneOf(s: ReturnType<typeof useWorkspace.getState>): string | null {
-  return s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId ?? null;
+  return s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
 }
 
 /**

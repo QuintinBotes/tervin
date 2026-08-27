@@ -73,6 +73,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
@@ -104,7 +105,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
   // one readdir of its immediate children and nothing is walked until somebody expands
   // it. The project root, and with it where a Thread may write, is untouched here.
   const activePaneCwd =
-    s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId ?? null;
+    s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
   const paneCwd = activePaneCwd ? (s.panes[activePaneCwd]?.cwd ?? null) : null;
   const root = paneCwd ?? s.environment?.project_root ?? null;
 
@@ -195,7 +196,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
   return (
     <div className="col" style={{ minHeight: 0, height: "100%", width: "100%" }}>
       <div className="panel-header">
-        <span className="label">Files</span>
+        <span className="label">{t("explorer.label")}</span>
         {/* Named rather than left to the rows: the tree below is a listing of the open
             project, and which project that is now moves with the focused pane. */}
         <span className="meta truncate grow" data-testid="explorer-root" title={root ?? undefined}>
@@ -203,21 +204,21 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
         </span>
         <button
           className="btn btn-xs btn-ghost"
-          title={showHidden ? "Hide dot-files" : "Show dot-files"}
+          title={t(showHidden ? "explorer.dotfiles.hide.why" : "explorer.dotfiles.show.why")}
           onClick={() => s.setAppearance({ explorerShowHidden: !showHidden })}
         >
-          {showHidden ? "Hide dotfiles" : "Dotfiles"}
+          {t(showHidden ? "explorer.dotfiles.hide" : "explorer.dotfiles.show")}
         </button>
         <button
           className="btn btn-xs btn-ghost"
-          title={showIgnored ? "Hide gitignored entries" : "Show gitignored entries"}
+          title={t(showIgnored ? "explorer.ignored.hide.why" : "explorer.ignored.show.why")}
           onClick={() => s.setAppearance({ explorerShowIgnored: !showIgnored })}
         >
-          {showIgnored ? "Hide ignored" : "Ignored"}
+          {t(showIgnored ? "explorer.ignored.hide" : "explorer.ignored.show")}
         </button>
         <button
           className="btn btn-xs btn-ghost"
-          title="Re-read this directory from disk"
+          title={t("explorer.refresh.why")}
           onClick={() => {
             setChildren({});
             setExpanded(new Set());
@@ -235,19 +236,17 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
             // refusal *costs* — a tree that moves under you while you read it — is the
             // argument for them and not part of the notice; it is in this file's header,
             // and a rail is not where somebody is persuaded of a design decision.
-            s.pushNotice(
-              "Refresh dropped the cache. There is no file watching and no auto-reveal.",
-            );
+            s.pushNotice(t("explorer.refresh.notice"));
           }}
         >
-          Refresh
+          {t("explorer.refresh")}
         </button>
       </div>
 
       <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
         {loading.has(ROOT) && rows.length === 0 ? (
           <div className="meta" style={{ padding: "var(--sp-5) var(--sp-6)" }}>
-            Reading…
+            {t("explorer.reading")}
           </div>
         ) : rows.length === 0 ? (
           <div className="empty">
@@ -293,7 +292,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                   toggle(entry);
                 }
               }}
-              title={entry.symlink ? `${entry.path} (symlink)` : entry.path}
+              title={entry.symlink ? t("explorer.symlink", { path: entry.path }) : entry.path}
               style={{
                 // Indent by depth, with the disclosure column reserved so names line up
                 // whether or not a row has one.
@@ -370,7 +369,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                     color: "var(--tervin-dim)",
                   }}
                 >
-                  ignored
+                  {t("explorer.ignored.mark")}
                 </span>
               )}
               {!entry.is_dir && (
@@ -383,13 +382,10 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                 <button
                   className="btn btn-xs btn-ghost tree-row-action"
                   data-testid="explorer-type-path"
-                  title={
-                    where === "agents"
-                      ? `Go to the terminal and type the path to ${entry.name} at the ` +
-                        `focused pane's prompt. Nothing runs.`
-                      : `Type the path to ${entry.name} at the focused pane's prompt. ` +
-                        `Nothing runs.`
-                  }
+                  title={t(
+                    where === "agents" ? "explorer.typePath.why.agents" : "explorer.typePath.why",
+                    { name: entry.name },
+                  )}
                   onClick={(e) => {
                     // The row's own handler opens the file; this control is instead of
                     // that, not as well as it.
@@ -405,7 +401,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                   // the row, so without this it would type the path *and* open the file.
                   onKeyDown={(e) => e.stopPropagation()}
                 >
-                  Type path
+                  {t("explorer.typePath")}
                 </button>
               )}
               {loading.has(entry.path) && <span className="meta">…</span>}
@@ -457,11 +453,8 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
             Drawn from `where` on the Agents surface, where the pane is not on screen. A
             control that wrote a line somewhere the reader cannot see would be the silent
             write this panel exists to have stopped making. */}
-        A click opens the file in a panel: markdown rendered, anything else as its own
-        text, editable where Tervin can write it. <strong>Type path</strong> types the
-        shell-quoted path{" "}
-        {where === "agents" ? "at the terminal's focused pane and takes you there" : "into the focused pane"},
-        and runs nothing.
+        {t("explorer.footer.click")} <strong>{t("explorer.typePath")}</strong>{" "}
+        {t(where === "agents" ? "explorer.footer.writes.agents" : "explorer.footer.writes")}
       </div>
     </div>
   );
@@ -570,7 +563,7 @@ const ROOT = "\u0000root";
  * path is in the header's `title` either way.
  */
 function displayRoot(root: string | null, home: string | null): string {
-  if (!root) return "No directory";
+  if (!root) return t("explorer.root.none");
   if (home && root === home) return "~";
   return basename(root);
 }
@@ -606,13 +599,11 @@ function basename(path: string): string {
  */
 export function typePathAtPrompt(path: string): boolean {
   const s = useWorkspace.getState();
-  const tab = s.tabs.find((t) => t.id === s.activeTabId);
+  const tab = s.tabs.find((each) => each.id === s.activeTabId);
   const paneId = tab?.activePaneId ?? null;
   if (!paneId || !writeToPane(paneId, quoteForShell(path))) {
     s.pushNotice(
-      paneId === null
-        ? "No pane is focused, so there is nowhere to type the path."
-        : "The focused pane has no shell this window can reach, so nothing was typed.",
+      t(paneId === null ? "explorer.typePath.noPane" : "explorer.typePath.noShell"),
     );
     return false;
   }

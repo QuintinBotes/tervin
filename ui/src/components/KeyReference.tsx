@@ -34,6 +34,7 @@ import {
   KEY_CONTEXTS,
   type KeyBinding,
 } from "../lib/keymap";
+import { t } from "../lib/strings";
 import { useKeymap, useWorkspace } from "../lib/store";
 
 /** A row: the binding, the chord in force, and what the chord actually reaches. */
@@ -135,8 +136,7 @@ export function KeyReference() {
           absent:
             chord !== null
               ? null
-              : (broken.get(binding.id) ??
-                "Unbound in Settings, under Keyboard. Reset the row there to take the default back."),
+              : (broken.get(binding.id) ?? t("keys.unbound")),
           elsewhere: elsewhereFor(binding.id),
         };
       }),
@@ -158,8 +158,7 @@ export function KeyReference() {
           absent:
             chord !== null
               ? null
-              : (broken.get(custom.id) ??
-                "Stored with keys this build cannot read. Settings, under Keyboard, lists it."),
+              : (broken.get(custom.id) ?? t("keys.unreadable")),
           elsewhere: elsewhereFor(custom.action),
         };
       }),
@@ -173,7 +172,7 @@ export function KeyReference() {
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Keyboard reference"
+      aria-label={t("keys.label")}
       data-testid="key-reference"
       onClick={() => s.setReference(false)}
       style={{
@@ -226,7 +225,7 @@ export function KeyReference() {
                 flex: "none",
               }}
             >
-              Keys
+              {t("keys.title")}
             </h2>
             <div className="grow" />
             <input
@@ -234,8 +233,8 @@ export function KeyReference() {
               data-testid="key-reference-search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter by action or keys"
-              aria-label="Filter keyboard shortcuts"
+              placeholder={t("keys.filter")}
+              aria-label={t("keys.filter.label")}
               spellCheck={false}
               style={{
                 border: "1px solid var(--tervin-line)",
@@ -256,11 +255,11 @@ export function KeyReference() {
               data-testid="key-reference-close"
               onClick={() => s.setReference(false)}
             >
-              Close
+              {t("keys.close")}
             </button>
           </div>
           <div className="meta" style={{ marginTop: "var(--sp-1)", textWrap: "pretty" }}>
-            Where nothing answers a keystroke, the row says why.
+            {t("keys.line")}
           </div>
         </div>
 
@@ -346,7 +345,7 @@ export function KeyReference() {
                             style={{ flex: "none", width: 78 }}
                             data-testid={`key-reference-chord-${row.binding.id}`}
                           >
-                            Not bound
+                            {t("keys.notBound")}
                           </span>
                         ) : (
                           <span
@@ -418,8 +417,7 @@ export function KeyReference() {
           {/* Two claims and nothing else. The sentence between them — where a chord is
               changed — was the button beside it saying its own label twice. */}
           <span className="meta grow" style={{ textWrap: "pretty" }}>
-            The chords in force for you, defaults included. A chord Tervin does not
-            answer reaches the program in the pane untouched.
+            {t("keys.footer")}
           </span>
           <button
             className="btn btn-xs"
@@ -431,7 +429,7 @@ export function KeyReference() {
               s.setSettings(true);
             }}
           >
-            Open Settings
+            {t("keys.settings")}
           </button>
         </div>
       </div>

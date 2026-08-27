@@ -98,6 +98,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import {
   inlineText,
   parseMarkdown,
@@ -327,14 +328,14 @@ export function MarkdownView() {
           {/* Which of the two the reader is looking at, said rather than left to be
               inferred from whether the type has serifs. "Document" is a rendering and
               the file behind it is not on screen; "File" is the file. */}
-          <span className="label">{rendered ? "Document" : "File"}</span>
+          <span className="label">{t(rendered ? "viewer.document" : "viewer.file")}</span>
           <span className="meta truncate grow" title={file?.path ?? path}>
             {basename(path)}
-            {file && ` · ${file.bytes.toLocaleString()} bytes`}
+            {file && t("viewer.bytes", { n: file.bytes.toLocaleString() })}
           </span>
           {history.length > 0 && (
             <button className="btn btn-xs btn-ghost" data-testid="markdown-back" onClick={back}>
-              Back
+              {t("viewer.back")}
             </button>
           )}
           {/* Close, with an unsaved edit on screen, is safe by construction rather than
@@ -342,7 +343,7 @@ export function MarkdownView() {
               there is no confirmation here and the label does not change — a control
               that sometimes asks is one people learn to dismiss. */}
           <button className="btn btn-xs btn-ghost" data-testid="markdown-close" onClick={close}>
-            Close
+            {t("viewer.close")}
           </button>
         </div>
 
@@ -358,7 +359,7 @@ export function MarkdownView() {
                 grey and unexplained. Accent on the pressed one, `aria-pressed` for
                 anything that cannot see it — the pair `SearchOverlay` uses. */}
             {editable && rendered && (
-              <div className="row" role="group" aria-label="How this file is shown">
+              <div className="row" role="group" aria-label={t("viewer.mode.label")}>
                 {/* Written out twice rather than mapped over the two names, and neither
                     the labels nor the colours are lifted into a constant. Both are read
                     by scans that see source rather than a running interface:
@@ -372,20 +373,20 @@ export function MarkdownView() {
                   className="btn btn-xs"
                   data-testid="file-mode-edit"
                   aria-pressed={mode === "edit"}
-                  title="The characters in the file, in a box you can type in"
+                  title={t("viewer.mode.edit.why")}
                   onClick={() => setMode("edit")}
                   style={{
                     borderColor: mode === "edit" ? "var(--tervin-accent)" : "var(--tervin-line)",
                     color: mode === "edit" ? "var(--tervin-accent)" : "var(--tervin-muted)",
                   }}
                 >
-                  Edit
+                  {t("viewer.mode.edit")}
                 </button>
                 <button
                   className="btn btn-xs"
                   data-testid="file-mode-preview"
                   aria-pressed={mode === "preview"}
-                  title="The document those characters make, including your unsaved edit"
+                  title={t("viewer.mode.preview.why")}
                   onClick={() => setMode("preview")}
                   style={{
                     borderColor:
@@ -393,7 +394,7 @@ export function MarkdownView() {
                     color: mode === "preview" ? "var(--tervin-accent)" : "var(--tervin-muted)",
                   }}
                 >
-                  Preview
+                  {t("viewer.mode.preview")}
                 </button>
               </div>
             )}
@@ -406,7 +407,7 @@ export function MarkdownView() {
                     is asking about a reversible action. `ReviewPanel`'s revert arms the
                     same way and for the same reason. */}
                 <span className="meta tone-amber grow truncate">
-                  Discard this edit? Tervin cannot bring it back.
+                  {t("viewer.discard.ask")}
                 </span>
                 <button
                   className="btn btn-xs btn-danger"
@@ -417,7 +418,7 @@ export function MarkdownView() {
                     setDiscarding(false);
                   }}
                 >
-                  Discard
+                  {t("viewer.discard.confirm")}
                 </button>
                 {/* The way back out of an armed control. Without it the only escape from
                     having pressed *Discard the edit* by mistake is to press the
@@ -429,7 +430,7 @@ export function MarkdownView() {
                   data-testid="file-discard-cancel"
                   onClick={() => setDiscarding(false)}
                 >
-                  Keep it
+                  {t("viewer.discard.cancel")}
                 </button>
               </>
             ) : (
@@ -445,9 +446,7 @@ export function MarkdownView() {
                       // exchange that knows whether this was a permission, a read-only
                       // filesystem or a locked file.
                       file.not_writable
-                    : edited
-                      ? "This edit is not in the file yet."
-                      : "The file matches what is on screen."}
+                    : t(edited ? "viewer.state.edited" : "viewer.state.saved")}
                 </span>
                 {editable && (
                   <button
@@ -456,22 +455,22 @@ export function MarkdownView() {
                     disabled={saving || !edited}
                     title={
                       edited
-                        ? `Write this back to ${file.path}, replacing what is there`
-                        : "Nothing has been changed yet"
+                        ? t("viewer.save.why", { path: file.path })
+                        : t("viewer.save.nothing")
                     }
                     onClick={save}
                   >
-                    {saving ? "Saving…" : "Save"}
+                    {saving ? t("viewer.saving") : t("viewer.save")}
                   </button>
                 )}
                 {editable && edited && (
                   <button
                     className="btn btn-xs btn-ghost"
                     data-testid="file-discard"
-                    title="Throws this edit away; you will be asked to confirm"
+                    title={t("viewer.discard.why")}
                     onClick={() => setDiscarding(true)}
                   >
-                    Discard the edit
+                    {t("viewer.discard")}
                   </button>
                 )}
               </>
@@ -505,17 +504,17 @@ export function MarkdownView() {
                 <button
                   className="btn btn-xs"
                   data-testid="viewer-type-path"
-                  title={`Types ${path} at the focused pane's prompt and runs nothing`}
+                  title={t("viewer.refused.typePath.why", { path })}
                   onClick={() => {
                     if (typePathAtPrompt(path)) close();
                   }}
                 >
-                  Type the path at the prompt
+                  {t("viewer.refused.typePath")}
                 </button>
               </div>
             </div>
           ) : file === null ? (
-            <div className="meta">Reading…</div>
+            <div className="meta">{t("viewer.reading")}</div>
           ) : nothingToShow ? (
             <div className="empty">
               This file is empty.{" "}
@@ -540,7 +539,7 @@ export function MarkdownView() {
             <textarea
               className="mono selectable"
               data-testid="file-editor"
-              aria-label={`${basename(path)}, editable`}
+              aria-label={t("viewer.editable.label", { name: basename(path) })}
               value={text}
               spellCheck={false}
               onChange={(e) => edit(e.target.value)}
@@ -610,31 +609,22 @@ export function MarkdownView() {
               caption. What each arm keeps is what the screen cannot show: when a write
               happens, and that nothing here is coloured. */}
           {showing === "editor" ? (
-            <>
-              Nothing is written until you press Save, and an edit you have not saved is
-              kept while you look at other files and while this panel is closed — it comes
-              back when the file does. Nothing is coloured by language: which language a
-              file is in would be a guess from its name, and Tervin does not colour a
-              guess.
-            </>
+            <>{t("viewer.footer.editor")}</>
           ) : rendered ? (
             <>
-              Rendered from {edited ? "your unsaved edit" : "the file's own text"}. HTML
-              in a document is shown as written rather than drawn, images are named
-              rather than fetched, and a link opens through Tervin — in your browser, in
-              your editor, or here — never in this window.
+              {t("viewer.footer.rendered", {
+                from: t(
+                  edited ? "viewer.footer.rendered.edit" : "viewer.footer.rendered.file",
+                ),
+              })}
             </>
           ) : (
             <>
-              Nothing is coloured by language: which language a file is in would be a
-              guess from its name, and Tervin does not colour a guess.
+              {t("viewer.footer.plain")}
               {/* Only once the host has answered. During a read, and under a refusal,
                   "there is no editor" would be a claim about a file nobody has looked
                   at yet — and the refusal already has the panel's whole attention. */}
-              {file !== null && !editable && (
-                <> There is no editor here: writing to this file was not possible, and
-                the reason is above.</>
-              )}
+              {file !== null && !editable && <>{t("viewer.footer.noEditor")}</>}
             </>
           )}
         </div>
@@ -676,7 +666,7 @@ export async function followTarget(
       // Tauri plugin, and a test that mounts this component has no host behind it.
       const opener = await import("@tauri-apps/plugin-opener").catch(() => null);
       if (opener === null) {
-        ports.notice(`${target.url} could not be opened: this build has no opener.`);
+        ports.notice(t("viewer.link.noOpener", { url: target.url }));
         return;
       }
       try {
@@ -1057,13 +1047,13 @@ function Inline({ node, onFollow }: { node: MdInline; onFollow: (target: MdTarge
 function describeTarget(target: MdTarget): string {
   switch (target.kind) {
     case "external":
-      return `Opens ${target.url} in your browser`;
+      return t("viewer.link.external", { url: target.url });
     case "path":
-      return isMarkdownPath(target.path)
-        ? `Opens ${target.path} here`
-        : `Opens ${target.path} with your default application`;
+      return t(isMarkdownPath(target.path) ? "viewer.link.here" : "viewer.link.default", {
+        path: target.path,
+      });
     case "anchor":
-      return "Moves to that place in this document";
+      return t("viewer.link.anchor");
     case "refused":
       return target.reason;
   }

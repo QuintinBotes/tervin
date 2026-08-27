@@ -72,10 +72,11 @@ import {
   type SurveyState,
 } from "../lib/store";
 import { DISCLOSURE_NAMES, DISCLOSURE_READS_TODAY } from "../lib/disclosure";
+import { t } from "../lib/strings";
 import { tierLabel } from "../lib/threadstate";
 
 /** The dialog's own title, which is what it is for rather than which step it is on. */
-const TITLE = "Set up Tervin";
+const TITLE = t("onboarding.title");
 
 /**
  * What the row promises, narrowed to what it actually offers.
@@ -98,8 +99,7 @@ const TITLE = "Set up Tervin";
  * has not come back — there is nothing on screen to tick and no Apply to press, so there
  * is no consent to take yet.
  */
-export const IMPORT_SCOPE =
-  "What Tervin found on this machine, with a box beside each thing it can bring across.";
+export const IMPORT_SCOPE = t("onboarding.importScope");
 
 /**
  * The mockup's consent line, with the moment it stops being true named.
@@ -111,9 +111,7 @@ export const IMPORT_SCOPE =
  * continue" now that there is no step to continue to: the sentence is the one this
  * repository's tests hold in place, and the row it continues into is the summary.
  */
-export const NOTHING_CHANGED_YET =
-  "Nothing has been changed yet. Uncheck anything you would rather keep separate — " +
-  "nothing is written until you press Apply and continue.";
+export const NOTHING_CHANGED_YET = t("onboarding.nothingChangedYet");
 
 /**
  * What Tervin read and cannot carry across, said on the row that shows it.
@@ -144,9 +142,7 @@ export const NOTHING_CHANGED_YET =
  * and says what happens to them — which is the same claim, arrived at with the evidence
  * attached rather than announced first.
  */
-export const NOT_CARRIED_ACROSS =
-  "Your shell, your prompt and your SSH hosts are read from their own files whenever " +
-  "they are used, so there is nothing to copy.";
+export const NOT_CARRIED_ACROSS = t("onboarding.notCarriedAcross");
 
 /**
  * The claim about the network, in the form a test proves.
@@ -176,10 +172,7 @@ export const NOT_CARRIED_ACROSS =
  * the condition went. Shortening this any further would take out one of the three, and
  * a privacy line that named two of them would be read as a list.
  */
-export const PRIVACY_LINE =
-  "Tervin sends nothing you did not attach — not your scrollback, not your files, not " +
-  "your environment. An agent turn carries the prompt you typed and what you chose to " +
-  "put with it, and nothing else.";
+export const PRIVACY_LINE = t("onboarding.privacy");
 
 /**
  * Where Tervin's own process reaches the network, at the foot of the dialog.
@@ -201,15 +194,7 @@ export const PRIVACY_LINE =
  * the mockup's "until you run an agent" was pointing at, and it is not something
  * Tervin's own enumeration can speak for.
  */
-export const PRIVACY_ENUMERATED =
-  "Tervin opens a network connection in four places, all listed in SECURITY.md: a " +
-  "model endpoint you configured, which is an address on this machine unless you " +
-  "changed it; an SSH host when you open a saved connection, told one thing — that " +
-  "the pane is Tervin; that host again when you ask whether it is reachable, which " +
-  "sends nothing; and GitHub's releases API when you ask for an update check, which " +
-  "ships off and asks nothing until you turn it on in Settings. An agent you run is a " +
-  "separate program and talks to its own provider. A test fails when a fifth place " +
-  "appears.";
+export const PRIVACY_ENUMERATED = t("onboarding.privacyEnumerated");
 
 /**
  * The dialog's width, in pixels, as the v3 build draws it.
@@ -278,7 +263,7 @@ function offersFrom(survey: api.OnboardingSurvey): Offer[] {
     };
     offers.push({
       id: `palette:${palette.display_name}`,
-      label: `${palette.display_name} palette`,
+      label: t("onboarding.palette.label", { name: palette.display_name }),
       detail: palette.path,
       apply: (into) => into.palettes.push(imported),
     });
@@ -310,7 +295,7 @@ function fontOffer(vscode: api.VsCodeFound | undefined): Offer | null {
 
   return {
     id: "appearance:font",
-    label: "Terminal font",
+    label: t("onboarding.font.label"),
     detail: [patch.fontFamily, patch.fontSize !== undefined ? `${patch.fontSize}` : null]
       .filter(Boolean)
       .join(" at "),
@@ -379,8 +364,8 @@ function found(survey: SurveyState): api.OnboardingSurvey | null {
  */
 function unreadWord(survey: SurveyState): string {
   return survey.state === "running" || survey.state === "unread"
-    ? "reading this machine"
-    : "not read";
+    ? t("onboarding.word.reading")
+    : t("onboarding.word.notRead");
 }
 
 /**
@@ -461,16 +446,20 @@ export function setupRows(input: SetupInput): SetupRow[] {
   const { status } = shellSubject(input);
   const shell: SetupRow = {
     id: "shell",
-    label: "Shell integration",
-    word: status ? (status.installed ? "installed" : "not installed") : unreadWord(input.survey),
+    label: t("onboarding.row.shell"),
+    word: status
+      ? status.installed
+        ? t("onboarding.word.installed")
+        : t("onboarding.word.notInstalled")
+      : unreadWord(input.survey),
     done: status?.installed === true,
   };
 
   const root = projectRoot(input);
   const project: SetupRow = {
     id: "project",
-    label: "Project",
-    word: root ? "open" : unreadWord(input.survey),
+    label: t("onboarding.row.project"),
+    word: root ? t("onboarding.word.open") : unreadWord(input.survey),
     done: root !== null,
   };
 
@@ -482,13 +471,13 @@ export function setupRows(input: SetupInput): SetupRow[] {
   const installed = agents.filter((a) => a.presence.state === "installed").length;
   const agentRow: SetupRow = {
     id: "agents",
-    label: "Agents on this machine",
+    label: t("onboarding.row.agents"),
     word: survey
       ? installed > 0
-        ? `${installed} found`
+        ? t("onboarding.word.agentsFound", { n: installed })
         : agents.length > 0
-          ? "none confirmed"
-          : "none found"
+          ? t("onboarding.word.noneConfirmed")
+          : t("onboarding.word.noneFound")
       : unreadWord(input.survey),
     done: installed > 0,
   };
@@ -500,15 +489,15 @@ export function setupRows(input: SetupInput): SetupRow[] {
   const applied = input.applied;
   const importRow: SetupRow = {
     id: "import",
-    label: "Bring your setup across",
+    label: t("onboarding.row.import"),
     word: applied
       ? applied.length > 0
-        ? "applied"
-        : "nothing was ticked"
+        ? t("onboarding.word.applied")
+        : t("onboarding.word.nothingTicked")
       : survey
         ? input.offers > 0
-          ? `${input.offers} to bring across`
-          : "nothing found to bring across"
+          ? t("onboarding.word.toBringAcross", { n: input.offers })
+          : t("onboarding.word.nothingToBring")
         : unreadWord(input.survey),
     done: applied !== null || (survey !== null && input.offers === 0),
   };
@@ -518,7 +507,10 @@ export function setupRows(input: SetupInput): SetupRow[] {
 
 /** The count in the header: rows in the done state, counted at render and stored nowhere. */
 export function doneCount(rows: SetupRow[]): string {
-  return `${rows.filter((row) => row.done).length} of ${rows.length} done`;
+  return t("onboarding.count", {
+    done: rows.filter((row) => row.done).length,
+    total: rows.length,
+  });
 }
 
 // ------------------------------------------------------------------ the dialog
@@ -597,10 +589,10 @@ export function Onboarding() {
             // Named for what it does rather than "Close": this control ends the flow
             // and records that it ended, and a user pressing it deserves to know that
             // from the label rather than from the absence of it next launch.
-            title="Leave setup. It will not open again; Settings → Appearance can run it."
+            title={t("onboarding.skip.why")}
             onClick={() => s.dismissOnboarding()}
           >
-            Skip setup
+            {t("onboarding.skip")}
           </button>
         </div>
 
@@ -650,8 +642,7 @@ export function Onboarding() {
                 is the next line on screen and answers that in full, including the half
                 this one could not say — that no level removes a safety confirmation. */}
             <div className="meta" data-testid="onboarding-disclosure-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-              Tervin explains at the {DISCLOSURE_NAMES[s.disclosure]} level. Settings →
-              Appearance is where that changes.
+              {t("onboarding.disclosure.note", { level: DISCLOSURE_NAMES[s.disclosure] })}
             </div>
             <div
               className="meta"
@@ -696,10 +687,10 @@ export function Onboarding() {
           <button
             className="btn btn-primary"
             data-testid="onboarding-done"
-            title="Close setup. Anything left undone is reachable from Settings."
+            title={t("onboarding.done.why")}
             onClick={() => s.completeOnboarding()}
           >
-            Start working
+            {t("onboarding.done")}
           </button>
         </div>
       </div>
@@ -753,8 +744,7 @@ function SurveyProgress({ survey, onRetry }: { survey: SurveyState; onRetry: () 
       // is that this runs a program per agent, because that is something happening on
       // somebody's machine rather than a description of a delay.
       <div className="meta" data-testid="onboarding-survey-running" style={{ textWrap: "pretty" }}>
-        Looking at this machine: Tervin runs a program per agent it knows about to ask
-        whether that agent is installed.
+        {t("onboarding.survey.running")}
       </div>
     );
   }
@@ -763,12 +753,11 @@ function SurveyProgress({ survey, onRetry }: { survey: SurveyState; onRetry: () 
     return (
       <div className="col" style={{ gap: "var(--sp-3)" }}>
         <div className="tone-amber" data-testid="onboarding-survey-failed" style={{ textWrap: "pretty" }}>
-          Tervin could not look at this machine: {survey.reason}. Nothing was found and
-          nothing is claimed — this is not the same as a machine with nothing on it.
+          {t("onboarding.survey.failed", { reason: survey.reason })}
         </div>
         <div>
           <button className="btn" data-testid="onboarding-survey-retry" onClick={onRetry}>
-            Look again
+            {t("onboarding.survey.retry")}
           </button>
         </div>
       </div>
@@ -795,8 +784,7 @@ function ShellRow({ input }: { input: SetupInput }) {
   if (!shell) {
     return (
       <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        Tervin could not read which shell you run, so it has nothing to say about the
-        hook. Settings → Shell integration lists every shell it knows about.
+        {t("onboarding.shell.unknown")}
       </div>
     );
   }
@@ -810,9 +798,7 @@ function ShellRow({ input }: { input: SetupInput }) {
             would edit or the line it would add, and a button that guessed either would
             be appending to somebody's startup file on an inference. */}
         <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-          Tervin could not read whether its hook is installed for {shell}, so it is not
-          offering to install one. Settings → Shell integration shows the file and the
-          exact line before anything is written.
+          {t("onboarding.shell.unread", { shell })}
         </div>
       </div>
     );
@@ -830,7 +816,7 @@ function ShellRow({ input }: { input: SetupInput }) {
           // user is about to have added to a file.
           title={
             status.mechanism === "vendor_autoload"
-              ? `Tervin writes this file. Nothing you own is edited: ${status.proposed_line}`
+              ? t("onboarding.shell.destination", { line: status.proposed_line })
               : status.proposed_line
           }
         >
@@ -852,8 +838,8 @@ function ShellRow({ input }: { input: SetupInput }) {
             // is not going to touch would be describing somebody else's install.
             title={
               status.mechanism === "vendor_autoload"
-                ? `Write Tervin's hook into ${shell}'s own autoload directory. Nothing you own is edited.`
-                : "Append Tervin's hook to your startup file. Tervin backs the file up first."
+                ? t("onboarding.shell.install.vendor", { shell })
+                : t("onboarding.shell.install.rc")
             }
             onClick={() => {
               setBusy(true);
@@ -867,7 +853,7 @@ function ShellRow({ input }: { input: SetupInput }) {
                 .finally(() => setBusy(false));
             }}
           >
-            {busy ? "Installing…" : "Install"}
+            {busy ? t("onboarding.shell.installing") : t("onboarding.shell.install")}
           </button>
         )}
       </div>
@@ -880,17 +866,17 @@ function ShellRow({ input }: { input: SetupInput }) {
           of it already means. */}
       <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
         {status.installed
-          ? "Every command becomes a Block: its exact text, exit status, duration and working directory."
+          ? t("onboarding.shell.blocks")
           : status.mechanism === "vendor_autoload"
-            ? "Optional. Every command becomes a Block: its exact text, exit status, duration and working directory. This shell loads whole files from its own autoload directory, so nothing you own is edited."
-            : "Optional. Every command becomes a Block: its exact text, exit status, duration and working directory. One fenced line is appended and the file is backed up first."}
+            ? t("onboarding.shell.blocks.vendor")
+            : t("onboarding.shell.blocks.rc")}
       </div>
       {failed && (
         <div className="meta tone-amber" data-testid="onboarding-shell-failed" style={{ textWrap: "pretty" }}>
-          The hook was not installed: {failed}.{" "}
+          {t("onboarding.shell.failed", { reason: failed })}{" "}
           {status.mechanism === "vendor_autoload"
-            ? "Nothing of yours was edited either way."
-            : "Your startup file is as it was."}
+            ? t("onboarding.shell.failed.vendor")
+            : t("onboarding.shell.failed.rc")}
         </div>
       )}
     </div>
@@ -913,8 +899,7 @@ function ProjectRow({ input }: { input: SetupInput }) {
   if (!root) {
     return (
       <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        Tervin could not read which directory it opened. The command palette opens one,
-        under Open a different project.
+        {t("onboarding.project.unknown")}
       </div>
     );
   }
@@ -926,14 +911,13 @@ function ProjectRow({ input }: { input: SetupInput }) {
       </div>
       {project?.truncated && (
         <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-          The walk stopped at its limit, so the index holds part of this tree rather than
-          all of it.
+          {t("onboarding.project.truncated")}
         </div>
       )}
       {/* The row has no control of its own, so the route stays: this is the way out
           rather than a description of the path above it. */}
       <div className="meta" data-testid="onboarding-project-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        A different one: the command palette, under Open a different project.
+        {t("onboarding.project.note")}
       </div>
     </div>
   );
@@ -958,8 +942,7 @@ function AgentsRow({ survey }: { survey: SurveyState }) {
     if (survey.state !== "read") return null;
     return (
       <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        Tervin found no agent it knows how to run. It works as a terminal without one;
-        Settings → Agents is where an install it could not see is pointed at.
+        {t("onboarding.agents.none")}
       </div>
     );
   }
@@ -993,8 +976,7 @@ function AgentsRow({ survey }: { survey: SurveyState }) {
         })}
       />
       <div className="meta" data-testid="onboarding-agents-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        Tervin does not install agents; it runs the ones already on this machine, at the
-        tier each supports.
+        {t("onboarding.agents.note")}
       </div>
     </div>
   );
@@ -1049,7 +1031,7 @@ function ImportRow({
         // list below is still a list of offers", which described what the reader can
         // see under this sentence.
         <div className="tone-amber" data-testid="onboarding-apply-failed" style={{ textWrap: "pretty" }}>
-          Nothing was applied: {applyError}. This machine is exactly as it was.
+          {t("onboarding.apply.failed", { reason: applyError })}
         </div>
       )}
       <SurveyFindings
@@ -1078,12 +1060,10 @@ function ImportRow({
             // tooltip is the wrong home for a consent claim anyway — it is not reached by
             // keyboard or by touch — and a second copy of one is how the on-screen
             // original comes to look optional.
-            title={
-              applying ? "Writing the items you left ticked." : "Apply the ticked items."
-            }
+            title={t(applying ? "onboarding.apply.busy" : "onboarding.apply.why")}
             onClick={onApply}
           >
-            {applying ? "Applying…" : "Apply and continue"}
+            {applying ? t("onboarding.applying") : t("onboarding.apply")}
           </button>
         </div>
       )}
@@ -1106,7 +1086,7 @@ function AppliedSummary({ items }: { items: api.AppliedItem[] }) {
       // a failure it is not: a write that threw could have half happened, and that it
       // did not is a fact the reader has no other way to get.
       <div className="meta" data-testid="onboarding-applied-none" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        Nothing was applied, because nothing was left ticked.
+        {t("onboarding.applied.none")}
       </div>
     );
   }
@@ -1114,7 +1094,7 @@ function AppliedSummary({ items }: { items: api.AppliedItem[] }) {
   return (
     <div className="col" style={{ gap: "var(--sp-3)" }} data-testid="onboarding-applied">
       <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        What was changed, and where. Everything else Tervin found is still where it was.
+        {t("onboarding.applied.header")}
       </div>
       {items.map((item) => (
         <div key={item.id} className="col" data-testid={`onboarding-applied-${item.id}`} style={{ gap: "var(--sp-0)" }}>
@@ -1128,7 +1108,8 @@ function AppliedSummary({ items }: { items: api.AppliedItem[] }) {
           </div>
           {item.outcome.state === "wrote" ? (
             <div className="meta" style={{ textWrap: "pretty" }}>
-              Written to <span className="mono selectable">{item.outcome.path}</span>
+              {t("onboarding.applied.wrote")}{" "}
+              <span className="mono selectable">{item.outcome.path}</span>
             </div>
           ) : (
             <div className="meta tone-amber" style={{ textWrap: "pretty" }}>
@@ -1223,14 +1204,12 @@ function SurveyFindings({
 
       {empty && (
         <div className="meta" data-testid="onboarding-survey-empty" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-          Tervin found none of the things it knows how to bring across: no agent
-          installs, no SSH configuration, no VS Code, no terminal with a palette in a
-          file. That is what it looked for, not everything that is here.
+          {t("onboarding.survey.empty")}
         </div>
       )}
 
       {survey.prompt && survey.prompt.length > 0 && (
-        <Section label="Prompt">
+        <Section label={t("onboarding.section.prompt")}>
           {/* Rendered exactly as the rc file spells it, with the file beside it. The
               prompt is what the ANSI palette draws, which is why this is here at all. */}
           <List
@@ -1251,8 +1230,8 @@ function SurveyFindings({
         // is for, are the argument behind the note rather than the note: one profile
         // each, and the consequence a reader needs, is the whole of it.
         <Section
-          label="Agent installs"
-          note="Kept apart, one profile each, so an account cannot answer for the other."
+          label={t("onboarding.section.profiles")}
+          note={t("onboarding.section.profiles.note")}
         >
           {survey.profiles.map((candidate) => (
             <Choice
@@ -1267,11 +1246,11 @@ function SurveyFindings({
 
       {survey.ssh && survey.ssh.hosts.length > 0 && (
         <Section
-          label="SSH hosts"
+          label={t("onboarding.section.ssh")}
           // No box, and the note says why rather than leaving a reader to notice. There
           // is nothing here to import: Tervin opens this file when a connection is made,
           // so a copy of these hosts would be a second list to go out of date.
-          note="Read from the configuration file when you open a connection, and not contacted. There is nothing to bring across — Tervin uses the file itself."
+          note={t("onboarding.section.ssh.note")}
         >
           <div className="meta mono selectable">{survey.ssh.config_path}</div>
           <List
@@ -1299,7 +1278,7 @@ function SurveyFindings({
       )}
 
       {survey.multiplexers && survey.multiplexers.length > 0 && (
-        <Section label="Sessions you can attach to">
+        <Section label={t("onboarding.section.sessions")}>
           <List
             items={survey.multiplexers.map((session) => ({
               key: `${session.program}-${session.name}`,
@@ -1313,7 +1292,7 @@ function SurveyFindings({
       )}
 
       {survey.vscode && (
-        <Section label="VS Code">
+        <Section label={t("onboarding.section.vscode")}>
           {survey.vscode.settings_path && (
             <div className="meta mono selectable">{survey.vscode.settings_path}</div>
           )}
@@ -1325,9 +1304,7 @@ function SurveyFindings({
             // The refusal and its reason both stay; what went is the sentence pointing at
             // the missing box, which the reader can see is missing.
             <div className="meta" style={{ textWrap: "pretty" }}>
-              Tab width is {survey.vscode.tab_size} in VS Code. Tervin has no tab-width
-              setting to put it in: a terminal's tab stops belong to the programs running
-              in it.
+              {t("onboarding.vscode.tabWidth", { n: survey.vscode.tab_size })}
             </div>
           )}
           {/* The file, not a count of what is in it. A number here would be a quantity
@@ -1335,9 +1312,9 @@ function SurveyFindings({
               bindings themselves are VS Code's business until something maps them. */}
           {survey.vscode.keybindings_path && (
             <div className="meta">
-              Custom keybindings read from{" "}
-              <span className="mono selectable">{survey.vscode.keybindings_path}</span>.
-              Nothing has been mapped onto Tervin's keyboard.
+              {t("onboarding.vscode.keybindings.lead")}{" "}
+              <span className="mono selectable">{survey.vscode.keybindings_path}</span>.{" "}
+              {t("onboarding.vscode.keybindings.tail")}
             </div>
           )}
           {survey.vscode.notes?.map((note) => (
@@ -1352,7 +1329,7 @@ function SurveyFindings({
         // No note. It explained why a refused terminal is listed with its reason instead
         // of being dropped — and every refused terminal below carries that reason on its
         // own row, where the question is actually asked.
-        <Section label="Terminal colours">
+        <Section label={t("onboarding.section.palettes")}>
           {survey.palettes.map((palette) => (
             <Palette
               key={`${palette.source}-${palette.path}`}
@@ -1367,8 +1344,8 @@ function SurveyFindings({
 
       {survey.folders && survey.folders.length > 0 && (
         <Section
-          label="Folders you have worked in"
-          note="Read from the project list an agent keeps beside its own configuration. Accepting one adds it to the jump list and opens nothing."
+          label={t("onboarding.section.folders")}
+          note={t("onboarding.section.folders.note")}
         >
           {survey.folders.map((folder) => (
             <Choice

@@ -32,6 +32,8 @@
  * makes the panel worth trusting against `cat` in the pane behind it.
  */
 
+import { t } from "../lib/strings";
+
 /** Files the viewer renders as markdown rather than drawing as their own text. */
 const MARKDOWN_SUFFIXES = [".md", ".markdown", ".mdown", ".mkd"];
 
@@ -177,7 +179,7 @@ export function FileView({ text }: { text: string }) {
           data-testid="file-view-no-newline"
           style={{ paddingLeft: `calc(${gutter} + ${GUTTER_GAP}px)`, fontStyle: "italic" }}
         >
-          No newline at end of file.
+          {t("viewer.noNewline")}
         </div>
       )}
     </div>
