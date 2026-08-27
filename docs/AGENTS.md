@@ -756,6 +756,29 @@ widenings are on, which are off, and which are **not built** — a different wor
 purpose. Command output, file contents and environment have no code path and no setting;
 reporting them as "off" would be a switch claiming a capability Tervin has declined.
 
+### What a CLI cannot do to a Thread
+
+Reading a Thread is not driving one. **There is no verb that continues a Thread,
+redirects it, or answers a permission request it is holding**, and nothing in this build
+does any of those from outside. That is a gap rather than a refusal — it is meant to
+exist, and the shape it has to take is already decided:
+
+- A CLI would ask, Tervin Rules would classify the ask as its own action, and the request
+  would appear in the same inbox a runtime's held request appears in. Nobody outside the
+  window answers it.
+- The verb cannot be synchronous, which is why it is not simply one more of the five
+  above. `send-text --submit` refuses an approval outright — the caller is a script that
+  will not be there when a person answers — and a takeover is the case where waiting is
+  the whole point, so it has to return a request id and be polled.
+- Where Tervin cannot stop the runtime, the request has to say **cannot be stopped**
+  rather than drawing a gate. `read-thread`'s `gate` object is the evidence that sentence
+  would be written from, and it is already served.
+- Every takeover would land in the Ledger with the tool that asked, as `external`, the
+  way a submitted command already does.
+
+Until that exists, the honest thing a script can do is put the command at a prompt with
+`send-text` and let the gate decide, which is the surface that has been here since 32.1.
+
 One field is worth naming because it sits on the line. A Thread's **title** is served,
 and Tervin derives a title from the opening words of the first prompt. It is a field of
 the Thread row and it is the only human-readable handle for choosing between six Threads
