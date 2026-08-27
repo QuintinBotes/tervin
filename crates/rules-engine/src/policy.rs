@@ -179,6 +179,26 @@ pub struct ActionContext {
     pub actor: String,
     /// False when Tervin can observe the action but not prevent it.
     pub enforceable: bool,
+    /// Where this action is standing, so a path it names can be placed against it.
+    ///
+    /// `#[serde(default)]` because an `ActionContext` is stored and replayed, and a
+    /// context written by a build that predates this field must read as "nothing is
+    /// known about the ground" rather than failing to parse. That default is honest:
+    /// `Ground::default()` names no worktree, no project and no home, so every path
+    /// places as [`crate::blast::Reach::Elsewhere`] and nothing claims to be inside
+    /// something that was never named.
+    ///
+    /// Not part of any constructor's signature. All four of them describe *who* is
+    /// asking, which is the thing the actor vocabulary owns; where they are standing is
+    /// the caller's to add with [`ActionContext::standing_in`], and a caller that does
+    /// not know simply does not call it.
+    #[serde(default, skip_serializing_if = "is_nowhere")]
+    pub ground: crate::blast::Ground,
+}
+
+/// Whether a ground says nothing at all, so it can be left out of a serialised context.
+fn is_nowhere(ground: &crate::blast::Ground) -> bool {
+    *ground == crate::blast::Ground::default()
 }
 
 impl ActionContext {
@@ -189,6 +209,7 @@ impl ActionContext {
             thread_id: None,
             actor: "user".to_string(),
             enforceable: true,
+            ground: crate::blast::Ground::default(),
         }
     }
 
@@ -204,6 +225,7 @@ impl ActionContext {
             thread_id: Some(thread_id),
             actor: runtime_id.into(),
             enforceable,
+            ground: crate::blast::Ground::default(),
         }
     }
 
@@ -237,6 +259,7 @@ impl ActionContext {
                 format!("trigger “{name}”")
             },
             enforceable: true,
+            ground: crate::blast::Ground::default(),
         }
     }
 
@@ -254,6 +277,29 @@ impl ActionContext {
     /// command is Tervin writing bytes at a prompt, so a denial means the bytes are not
     /// written. No `thread_id`: a socket call has no conversation, so `Task` scope is
     /// not offered.
+    /// Say where this action is standing.
+    ///
+    /// A builder rather than a fifth argument on four constructors, because it is
+    /// optional in the strict sense: a caller that does not know the worktree or the
+    /// project root must be able to say nothing, and `Ground::default()` is what
+    /// "nothing is known" looks like. `cwd` is taken from the context rather than from
+    /// the caller so the two can never disagree about where the action is.
+    #[must_use]
+    pub fn standing_in(
+        mut self,
+        worktree_root: Option<String>,
+        project_root: Option<String>,
+        home: Option<String>,
+    ) -> Self {
+        self.ground = crate::blast::Ground {
+            cwd: self.cwd.clone(),
+            worktree_root,
+            project_root,
+            home,
+        };
+        self
+    }
+
     pub fn external(tool: &str, cwd: impl Into<String>) -> Self {
         let tool = tool.trim();
         Self {
@@ -266,6 +312,7 @@ impl ActionContext {
                 format!("external tool “{tool}”")
             },
             enforceable: true,
+            ground: crate::blast::Ground::default(),
         }
     }
 }
@@ -307,10 +354,44 @@ pub struct ApprovalRequest {
     pub thread_id: Option<ThreadId>,
     pub actor: String,
     pub risk: RiskAssessment,
+    /// Where this action is pointed, and what could not be told about it.
+    ///
+    /// Beside `risk` rather than inside it, because the two answer different questions
+    /// about the same string and a reader needs both: the level says how bad the action
+    /// is, and this says whether it is aimed at the thing the agent was given. The same
+    /// `rm -rf` scores identically inside and outside a worktree.
+    ///
+    /// `#[serde(default)]`, so a request stored by an earlier build reads as one with no
+    /// paths and no widenings — which renders as nothing at all rather than as a claim
+    /// that the command touches nothing.
+    #[serde(default)]
+    pub blast: crate::blast::BlastRadius,
     /// Why this is being asked about at all.
     pub reason: String,
     /// False when a decision here cannot actually stop the action.
     pub interceptable: bool,
+    /// When the thing that asked stops waiting for an answer, if it ever does.
+    ///
+    /// **`None` means it waits for as long as you take**, which is the strong case: an
+    /// ACP agent blocked on `session/request_permission`, or Claude Code's `can_use_tool`
+    /// bridge. Go and read the diff; the answer still counts.
+    ///
+    /// `Some(instant)` is the case a surface must not draw as though it were the other
+    /// one. Claude Code's `PreToolUse` hook client gives up after five seconds and treats
+    /// an unanswered hook as a non-blocking error — which means the tool runs — so Tervin
+    /// holds it for a little under that and lets go. A person reading an inbox will
+    /// almost always arrive after that instant has passed, and a row that still offered
+    /// Approve as though it would reach the agent would be the exact untruth
+    /// `ArbiterDecision::Unanswered` was added to end, reappearing one layer up.
+    ///
+    /// Answering an expired request is still worth doing and is not nothing: the decision
+    /// is recorded, a standing grant is created if one was asked for, and the agent's
+    /// retry meets it. What it cannot do is affect the attempt that has already gone.
+    ///
+    /// `#[serde(default)]` so a request stored by an earlier build reads as unbounded —
+    /// the direction that never tells somebody an answer is too late when it is not.
+    #[serde(default)]
+    pub holds_until: Option<Timestamp>,
     pub created_at: Timestamp,
     /// Scopes offered for this request. `Task` is absent outside a Thread.
     pub available_scopes: Vec<ApprovalScope>,
@@ -491,9 +572,23 @@ impl RulesEngine {
             host: ctx.host.clone(),
             thread_id: ctx.thread_id.clone(),
             actor: ctx.actor.clone(),
+            // Computed here, once, at the moment the request is made. Not on read: the
+            // ground moves — a pane changes directory, a worktree is removed — and a
+            // radius recomputed later would describe somewhere the action was never
+            // aimed. Only for a command, because `blast_radius` reads a command line and
+            // a tool call's rendering is not one.
+            blast: match kind {
+                ActionKind::Command => crate::blast::blast_radius(action, &ctx.ground),
+                _ => crate::blast::BlastRadius::default(),
+            },
             risk,
             reason,
             interceptable: ctx.enforceable,
+            // Set by the arbiter through `note_hold` once it knows the caller's budget.
+            // Not here, because `evaluate` is reached by four actors and only one of them
+            // is an agent with a deadline — a default written at this point would be a
+            // guess about a caller this function has never met.
+            holds_until: None,
             created_at: tervin_core::now(),
             available_scopes,
         };
@@ -558,6 +653,19 @@ impl RulesEngine {
                     }
                 }
             }
+        }
+    }
+
+    /// Record when the thing waiting on `request_id` will stop waiting.
+    ///
+    /// Called by the arbiter immediately after it registers its hold, because only the
+    /// caller knows its own budget: an ACP agent waits indefinitely and a Claude Code
+    /// hook has a few seconds. Doing nothing for a request that is no longer pending is
+    /// the right answer rather than an error — it was answered between the evaluation and
+    /// this call, which is a race the hold registry already handles.
+    pub fn note_hold(&self, request_id: &RequestId, until: Option<Timestamp>) {
+        if let Some(request) = self.pending.write().get_mut(request_id) {
+            request.holds_until = until;
         }
     }
 

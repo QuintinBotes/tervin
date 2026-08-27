@@ -104,11 +104,17 @@ function rowLabelled(
   return found[0]!;
 }
 
-/** The surface the top bar says is on screen. */
+/**
+ * The surface the footer dock says is on screen, by its name alone.
+ *
+ * The dock rather than the top bar: the redesign moved the navigation into zone 4. The
+ * name is the entry's own text node rather than its `textContent`, because a dock entry
+ * also carries a chord cap or a count badge, and neither is part of the surface's name.
+ */
 function markedSurface(): string {
-  const marked = document.querySelectorAll<HTMLElement>('.nav-item[aria-selected="true"]');
-  if (marked.length !== 1) throw new Error(`${marked.length} nav entries are marked, not one`);
-  return marked[0]!.textContent ?? "";
+  const marked = document.querySelectorAll<HTMLElement>('.dock-item[aria-selected="true"]');
+  if (marked.length !== 1) throw new Error(`${marked.length} dock entries are marked, not one`);
+  return marked[0]!.firstChild?.textContent ?? "";
 }
 
 /** What the tab strip calls the tab that is not selected. */

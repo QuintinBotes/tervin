@@ -7,6 +7,7 @@
 
 use agent_runtime::runtime::{AgentSession, ArbiterDecision, ArbiterRequest, PermissionArbiter};
 use agent_runtime::{AgentProfile, ProfileConfig, RuntimeRegistry};
+use block_engine::run::Gate;
 use block_engine::{BlockBuilder, CompiledTriggers, Store, StoreError, Trigger, TriggerProblem};
 use file_index::FileIndex;
 use git_service::GitService;
@@ -23,7 +24,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use terminal_core::daemon::{ClientError, DaemonClient, Disconnect, PaneStatus, Replay};
 use terminal_core::{PtyConfig, PtyError, PtyEvent, TerminalRegistry};
-use tervin_core::{PaneId, ThreadId};
+use tervin_core::{PaneId, RequestId, ThreadId};
 
 /// Per-pane bookkeeping the terminal layer does not own.
 pub struct PaneState {
@@ -940,6 +941,8 @@ pub struct AppState {
     /// Tervin Rules as a permission arbiter, kept so an adapter registered later
     /// gets the same gate as the ones present at startup.
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
+    /// The agents blocked on a person right now. See [`Holds`].
+    pub holds: Arc<Holds>,
     /// The agent profiles in force.
     ///
     /// Loaded from `agents.toml` at startup, rewritten by Settings, and replaced by
@@ -1203,6 +1206,7 @@ impl AppState {
         };
 
         let state = Arc::new(Self {
+            holds: Arc::default(),
             terminals,
             panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashSet::new()),
@@ -1270,9 +1274,26 @@ impl AppState {
         // Wire Tervin Rules in as the permission arbiter. This only takes effect
         // for runtimes that actually ask; for the rest the UI reports approvals
         // as provider-native.
+        // Weak, because `AppState` is about to hold the arbiter this closure is going
+        // into. A strong reference here would be a cycle that keeps the whole
+        // application state alive for the life of the process — including the database
+        // handle and every open pane — and nothing would ever say so.
+        let for_ground = Arc::downgrade(&state);
         let arbiter: Arc<dyn PermissionArbiter> = Arc::new(TervinArbiter {
             rules,
             store: state.store.clone(),
+            holds: Arc::clone(&state.holds),
+            ground: Arc::new(move |thread_id, cwd| match for_ground.upgrade() {
+                Some(state) => state.ground_for(thread_id, cwd),
+                // The application is going away. Nothing is known about the ground, and
+                // `Ground::default()` is exactly that: every path places as elsewhere and
+                // nothing claims to be inside a worktree that can no longer be asked
+                // about.
+                None => rules_engine::Ground {
+                    cwd: cwd.to_string(),
+                    ..Default::default()
+                },
+            }),
         });
         *state.agents.write() = RuntimeRegistry::new(Some(arbiter.clone()));
         // Endpoints the user added by hand, which `agents.toml` holds the address of.
@@ -1342,6 +1363,31 @@ impl AppState {
 
     pub fn project_root(&self) -> PathBuf {
         self.project_root.lock().clone()
+    }
+
+    /// Where an action is standing, so the paths it names can be placed.
+    ///
+    /// The one place the three roots are gathered, because the alternative is each
+    /// caller deciding for itself what counts as "the project" — and a blast radius that
+    /// measured against a different root than the confinement checks do would draw a
+    /// boundary the product does not actually enforce.
+    ///
+    /// `thread_id` picks the worktree: a Thread given one of its own is confined to it,
+    /// and a Thread without one is not confined at all, so `worktree_root` is `None`
+    /// rather than the project root. That distinction is the whole of what the
+    /// `InsideProject` reach reports.
+    pub fn ground_for(&self, thread_id: Option<&ThreadId>, cwd: &str) -> rules_engine::Ground {
+        rules_engine::Ground {
+            cwd: cwd.to_string(),
+            worktree_root: thread_id
+                .and_then(|id| self.thread_worktree(id))
+                .map(|w| w.path.display().to_string()),
+            project_root: Some(self.project_root().display().to_string()),
+            // Read per call rather than cached at startup. It is one `getenv`, and a
+            // cached value would be wrong in the one case it matters: a process whose
+            // environment was replaced after launch.
+            home: std::env::var("HOME").ok().filter(|h| !h.is_empty()),
+        }
     }
 
     /// Whether a project index walk has been asked for and not yet finished.
@@ -1447,6 +1493,29 @@ impl AppState {
             Some("off") => shell_integration::InjectionMode::Off,
             _ => shell_integration::InjectionMode::Automatic,
         }
+    }
+
+    /// Which notifications the user has left switched on.
+    ///
+    /// Unreadable or absent falls back to all three on, and the direction is the
+    /// argument: the failure of defaulting to on is one banner nobody wanted, and the
+    /// failure of defaulting to off is a permission request that never announced itself
+    /// — which on Claude Code is a five-second window that closes and lets the tool run.
+    /// A corrupt row must not be able to silence the one notification that is a question.
+    pub fn notification_prefs(&self) -> crate::macos::notify::NotificationPrefs {
+        notification_prefs_in(&self.store)
+    }
+
+    /// Record which notifications the user wants, replacing whatever was there.
+    pub fn set_notification_prefs(
+        &self,
+        prefs: crate::macos::notify::NotificationPrefs,
+    ) -> Result<(), String> {
+        let json = serde_json::to_string(&prefs)
+            .map_err(|e| format!("the notification settings could not be written: {e}"))?;
+        self.store
+            .kv_set(NOTIFICATIONS_KEY, &json)
+            .map_err(|e| format!("the notification settings could not be saved: {e}"))
     }
 
     /// What the user's own shell offers for `line`, with the degradation said once.
@@ -1665,6 +1734,30 @@ pub const DEFAULT_RETENTION_DAYS: u32 = 30;
 
 /// Where the retention window is stored.
 pub const RETENTION_KEY: &str = "history.retention_days";
+
+/// Which notifications the user has left switched on, read from a store.
+///
+/// A free function because the two readers hold different things: the application holds
+/// an [`AppState`] and `TervinArbiter` — which is where the one notification that is a
+/// question gets posted from — holds only the `Store`. Two readers would be two places
+/// the fallback is decided, and the fallback is the whole safety argument.
+pub fn notification_prefs_in(store: &Store) -> crate::macos::notify::NotificationPrefs {
+    store
+        .kv_get(NOTIFICATIONS_KEY)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+/// Where the three notification switches are stored.
+///
+/// The settings table rather than `appearance`, which is the workspace's own persisted
+/// state and lives in the webview's store. These are read by the host, on a thread with
+/// no window in front of it, at the moment it is deciding whether to interrupt somebody
+/// — and a preference the decider cannot reach without asking the UI for it is a
+/// preference that gets skipped the one time it matters.
+pub const NOTIFICATIONS_KEY: &str = "notifications.enabled";
 
 /// Key under which the last opened project is remembered.
 pub const LAST_PROJECT_KEY: &str = "last_project_root";
@@ -2095,6 +2188,157 @@ fn shell_command<'a>(tool_name: &str, input: &'a serde_json::Value) -> Option<&'
         .flatten()
 }
 
+/// How a held request was answered.
+///
+/// Deliberately smaller than `ResolveResult`: what a blocked agent needs to be told is
+/// whether to go ahead, and everything else about the answer — the scope, the grant, the
+/// edited command — is the workspace's business and reaches the agent as the action
+/// itself or not at all.
+#[derive(Debug, Clone)]
+pub enum HeldAnswer {
+    Approved,
+    Denied { reason: String },
+}
+
+/// The agents currently blocked on a person, and how to wake each one.
+///
+/// **Why this exists at all.** Until it did, an action that needed a human was reported
+/// to the runtime as a denial — literally `"Held for review… ask the agent to retry"` —
+/// so the agent was refused and moved on while its request stayed in the pending set.
+/// Every surface that listed those requests was offering rows that could be pressed and
+/// changed nothing, which is Tervin claiming a gate it had already let go of.
+///
+/// **Why it is here and not in `rules-engine`.** That crate is synchronous and has no
+/// async runtime; giving it one so it could wait would put a channel in the middle of
+/// the pure policy layer. And the waking belongs where the answering already happens:
+/// every answer, from the sheet, the banner, the menu bar extra and `tervin ctl`, goes
+/// through `commands::resolve_request` and through nothing else. One registry beside
+/// that one function is the whole mechanism.
+///
+/// A request with no waiter is the ordinary case, not an error: a command the user typed
+/// and a trigger's held command are both held by a person who is already looking at the
+/// window, and nothing is blocked on them.
+#[derive(Default)]
+pub struct Holds {
+    waiting: Mutex<HashMap<RequestId, tokio::sync::oneshot::Sender<HeldAnswer>>>,
+    /// Answers that arrived before anything was waiting for them.
+    ///
+    /// **This closes a real gap rather than guarding a theoretical one.**
+    /// `RulesEngine::evaluate` puts a request into the pending set and *then* returns,
+    /// and only then does the arbiter register its waiter — so for the length of an
+    /// audit write and a notification post, the request is visible to every surface that
+    /// can answer it while nothing is listening. A person with the approval sheet
+    /// already open, or a banner answered on another thread the instant it is posted,
+    /// lands in exactly that window. Without this the answer would go nowhere and the
+    /// agent would wait out its whole budget — or, on the ACP path where the budget is
+    /// `None` by design, for ever.
+    early: Mutex<Vec<(RequestId, HeldAnswer, Instant)>>,
+}
+
+/// How long an answer nobody was waiting for is kept.
+///
+/// The gap it covers is microseconds wide — two statements inside one function — so this
+/// is three orders of magnitude more than it needs. It is generous because the cost of
+/// being generous is a handful of entries in a map, and the cost of being tight is an
+/// agent that hangs; and it is bounded at all because the ordinary approval, the one for
+/// a command the user typed, has nothing blocked on it and would otherwise accumulate
+/// here for the life of the process.
+const EARLY_ANSWER_TTL: Duration = Duration::from_secs(10);
+
+/// How many such answers are kept at once, whatever their age.
+///
+/// A second bound because the first one is a clock, and a clock moved backwards — an NTP
+/// correction, a laptop that woke somewhere else — would stop expiring anything.
+const MOST_EARLY_ANSWERS: usize = 64;
+
+impl Holds {
+    /// Register interest in `id` and hand back the end that will be woken.
+    ///
+    /// Replaces any earlier waiter for the same id rather than refusing. Two agents
+    /// cannot be blocked on one request — the id is minted per request — so a second
+    /// waiter can only be a retry of an attempt whose first waiter has already given up,
+    /// and the live one is the one that should be told.
+    ///
+    /// An answer that arrived in the gap described on [`Holds::early`] is delivered here,
+    /// on a receiver that is already ready, so the caller's `await` returns immediately
+    /// rather than waiting for something that has already happened.
+    pub fn hold(&self, id: RequestId) -> tokio::sync::oneshot::Receiver<HeldAnswer> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if let Some(answer) = self.take_early(&id) {
+            let _ = tx.send(answer);
+            return rx;
+        }
+        let mut waiting = self.waiting.lock();
+        // Drop the waiters whose agent has gone. Not housekeeping: stopping a Thread
+        // while one of its actions is held drops the future that was waiting, and
+        // `release` is then never called for that request — so without this, every
+        // Thread stopped mid-approval leaves an entry behind for the life of the
+        // process, and `blocked()` goes on counting agents that are not there.
+        //
+        // Done here rather than on a timer because this is the only place that grows the
+        // map, so the sweep runs exactly as often as it needs to and never otherwise.
+        waiting.retain(|_, tx| !tx.is_closed());
+        waiting.insert(id, tx);
+        rx
+    }
+
+    /// Wake whatever is blocked on `id`, or keep the answer briefly in case something is
+    /// about to be.
+    ///
+    /// The send's failure is dropped, and it has exactly one cause: the waiter gave up
+    /// first. That is not a lost answer — the answer is still recorded, the audit row is
+    /// still written, and what has been lost is only the chance to make it matter to an
+    /// attempt the runtime has already stopped waiting for.
+    pub fn release(&self, id: &RequestId, answer: HeldAnswer) {
+        if let Some(tx) = self.waiting.lock().remove(id) {
+            let _ = tx.send(answer);
+            return;
+        }
+        self.remember_early(id.clone(), answer);
+    }
+
+    /// Keep an answer nobody was waiting for, within both bounds.
+    fn remember_early(&self, id: RequestId, answer: HeldAnswer) {
+        let now = Instant::now();
+        let mut early = self.early.lock();
+        early.retain(|(_, _, at)| now.duration_since(*at) < EARLY_ANSWER_TTL);
+        early.push((id, answer, now));
+        // Oldest first, so what is dropped is what is least likely to still be wanted.
+        // Counted after the push rather than before, so the answer just given is never
+        // the one evicted to make room for itself.
+        let over = early.len().saturating_sub(MOST_EARLY_ANSWERS);
+        if over > 0 {
+            early.drain(0..over);
+        }
+    }
+
+    /// Take back an answer that arrived before its waiter, if one did.
+    fn take_early(&self, id: &RequestId) -> Option<HeldAnswer> {
+        let mut early = self.early.lock();
+        let at = early.iter().position(|(candidate, _, _)| candidate == id)?;
+        Some(early.remove(at).1)
+    }
+
+    /// Stop waiting on `id` without answering it.
+    ///
+    /// Called by a waiter that has run out of time, so the sender is dropped rather than
+    /// left in the map. Without it a long session would accumulate one entry per request
+    /// that nobody got to in time, and a much later answer would try to wake a receiver
+    /// that no longer exists.
+    pub fn abandon(&self, id: &RequestId) {
+        self.waiting.lock().remove(id);
+    }
+
+    /// How many agents are blocked on a person right now.
+    ///
+    /// Not the same number as `RulesEngine::pending_count`, and the difference is worth
+    /// having: pending counts requests waiting for an answer, and this counts the ones
+    /// where something is actually stopped until it arrives.
+    pub fn blocked(&self) -> usize {
+        self.waiting.lock().len()
+    }
+}
+
 /// Tervin Rules acting as an agent runtime's permission arbiter.
 ///
 /// Reached only when a runtime asks Tervin before acting. Every decision is
@@ -2103,6 +2347,61 @@ fn shell_command<'a>(tool_name: &str, input: &'a serde_json::Value) -> Option<&'
 struct TervinArbiter {
     rules: Arc<RulesEngine>,
     store: Arc<Store>,
+    /// Shared with the application, because the thing that wakes a hold is
+    /// `commands::resolve_request` and that runs nowhere near here.
+    holds: Arc<Holds>,
+    /// Where the action is standing, asked for at the moment of the decision.
+    ///
+    /// A closure rather than a reference to [`AppState`], for the reason
+    /// [`crate::ctl::CtlDeps`] is built the same way: the arbiter is the thing under
+    /// test in `state.rs`'s own module, and a test that had to build a whole application
+    /// state — a database, a registry, a file index, a git service — to ask one question
+    /// about a command line would be a test nobody writes. It also breaks what would
+    /// otherwise be a reference cycle: `AppState` holds the arbiter.
+    ///
+    /// Asked at decision time and never cached: a pane changes directory and a worktree
+    /// is removed, and a ground read at startup would place paths against somewhere the
+    /// action was never aimed.
+    ground: GroundReader,
+}
+
+/// Where an action is standing, asked for at the moment of the decision.
+///
+/// A name rather than the type written out, because the type is four lines and appears in
+/// a struct field, a constructor and every test fixture that builds one — and because a
+/// reader meeting `Arc<dyn Fn(Option<&ThreadId>, &str) -> …>` in a field list learns
+/// nothing from it that this name does not say.
+type GroundReader = Arc<dyn Fn(Option<&ThreadId>, &str) -> rules_engine::Ground + Send + Sync>;
+
+impl TervinArbiter {
+    /// Put a refusal in the ledger, and say so in the log if it could not go in.
+    ///
+    /// Swallowed rather than propagated, because the caller is answering an agent that is
+    /// blocked on the reply: a database that will not accept a row must not also stop the
+    /// gate from refusing the action. Logged at `warn` rather than `debug` for the reason
+    /// the Block recorder is — a ledger that quietly stopped recording is the one failure
+    /// this feature cannot tolerate.
+    fn record_refusal(
+        &self,
+        thread_id: &ThreadId,
+        runtime_id: &str,
+        action: &str,
+        cwd: &str,
+        gate: Gate,
+    ) {
+        let ground = (self.ground)(Some(thread_id), cwd);
+        if let Err(e) = crate::ledger::record_refusal(
+            &self.store,
+            thread_id,
+            runtime_id,
+            action,
+            cwd,
+            &ground,
+            gate,
+        ) {
+            tracing::warn!("a refusal could not be recorded in the ledger: {e}");
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -2114,6 +2413,7 @@ impl PermissionArbiter for TervinArbiter {
             tool_name,
             input,
             cwd,
+            wait,
         } = request;
 
         // Render the action the way the user will see it — and, more importantly,
@@ -2140,7 +2440,12 @@ impl PermissionArbiter for TervinArbiter {
         // an audit row is attributed to, and one arbiter serves every adapter — a
         // Gemini session asking to `rm -rf` a directory must not be presented to the
         // user as Claude Code asking.
-        let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true);
+        let ground = (self.ground)(Some(thread_id), cwd);
+        let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true).standing_in(
+            ground.worktree_root,
+            ground.project_root,
+            ground.home,
+        );
         let decision = self.rules.evaluate(&action, kind, &ctx);
 
         let _ = self.store.append_audit(
@@ -2182,16 +2487,46 @@ impl PermissionArbiter for TervinArbiter {
                     None,
                     Some(&reason),
                 );
+                // The ledger's other half. A record only of what executed would be a
+                // record with the refusals edited out, and "an agent asked to do this and
+                // was told no" is exactly what somebody opens the ledger to find.
+                self.record_refusal(thread_id, runtime_id, &action, cwd, Gate::EnforcedDeny);
                 ArbiterDecision::Deny { reason }
             }
-            // The action needs a human. The request is already queued for the
-            // UI; refusing this attempt is the safe answer, and the user can
-            // approve and let the agent retry.
+            // The action needs a human, and the agent waits for one.
+            //
+            // **This used to refuse and move on**, which is the bug the `Unanswered`
+            // variant was added to end: the request stayed in the pending set looking
+            // answerable while the agent it belonged to had already been told no. Now
+            // the attempt is held open for as long as the caller said it could be, and
+            // an answer that arrives inside that window is the answer the runtime gets.
+            //
+            // The waiter is registered *before* the banner is posted and before the
+            // await. macOS can deliver a banner's answer on another thread the instant
+            // it is posted, and a person with the approval sheet already open can press
+            // Approve sooner than that — either would reach `resolve_request` and find
+            // nothing waiting, and the hold would then run its full budget out over an
+            // answer that had already been given.
             Decision::RequireApproval { request } => {
-                let reason = format!(
-                    "Held for review by Tervin Rules: {}. Approve it in Tervin and ask the agent to retry.",
-                    request.reason
+                let request_id = request.id.clone();
+                let risk_json = serde_json::to_string(&request.risk).ok();
+                let held_because = request.reason.clone();
+                // Registered first. See the comment above the arm.
+                let woken = self.holds.hold(request_id.clone());
+                // And the deadline recorded on the request itself, so the surfaces that
+                // list it can tell a person whether an answer will still reach the agent.
+                // An inbox row that offered Approve on a hook request whose five seconds
+                // had passed would be the untruth `Unanswered` was added to end, arriving
+                // one layer up.
+                self.rules.note_hold(
+                    &request_id,
+                    wait.and_then(|budget| {
+                        chrono::Duration::from_std(budget)
+                            .ok()
+                            .map(|d| tervin_core::now() + d)
+                    }),
                 );
+
                 let _ = self.store.append_audit(
                     Some(thread_id),
                     "tervin",
@@ -2200,8 +2535,8 @@ impl PermissionArbiter for TervinArbiter {
                     Some("held"),
                     Some("tervin"),
                     None,
-                    serde_json::to_string(&request.risk).ok().as_deref(),
-                    Some(&reason),
+                    risk_json.as_deref(),
+                    Some(&format!("Held for a person: {held_because}")),
                 );
                 // The one notification that is a question. An agent stopped waiting on
                 // a person is the product's central object, and until slice 18.1c it
@@ -2214,9 +2549,70 @@ impl PermissionArbiter for TervinArbiter {
                 // other routes into the pending set on purpose, and the capability row
                 // says so: a command the user typed and a trigger's held command are
                 // both answered in a window that is already open.
-                let _ =
-                    crate::macos::notify::post(&crate::macos::notify::approval::banner(&request));
-                ArbiterDecision::Deny { reason }
+                if crate::macos::notify::should_notify_approval(notification_prefs_in(&self.store))
+                {
+                    let _ = crate::macos::notify::post(&crate::macos::notify::approval::banner(
+                        &request,
+                    ));
+                }
+
+                // Now wait for a person, for exactly as long as the caller said it could
+                // be held. `None` is not a bug and is the strongest gate Tervin has: an
+                // ACP agent blocked on `session/request_permission` is genuinely stopped,
+                // and a person may go and read the diff before answering.
+                let answered = match wait {
+                    Some(budget) => tokio::time::timeout(budget, woken).await.ok(),
+                    None => Some(woken.await),
+                };
+
+                match answered {
+                    // Answered in time. `Err` on the receiver is the sender dropped
+                    // without a value, which `Holds` only does when the whole registry
+                    // goes — treated as no answer, because it is one.
+                    Some(Ok(HeldAnswer::Approved)) => ArbiterDecision::Allow,
+                    Some(Ok(HeldAnswer::Denied { reason })) => ArbiterDecision::Deny { reason },
+                    Some(Err(_)) | None => {
+                        // Stop waiting, so the registry does not keep an entry per
+                        // request nobody got to.
+                        self.holds.abandon(&request_id);
+                        // Written here rather than beside the hold, because it is a
+                        // sentence about what did *not* happen and it has to be true at
+                        // the moment it is said: the request is still pending, so
+                        // "answer it and retry" is an instruction that will work.
+                        let reason = format!(
+                            "Held for a person by Tervin Rules: {held_because}. Nobody \
+                             answered before this attempt had to be let go, so nothing \
+                             was decided — the request is still waiting in Tervin."
+                        );
+                        // A row of its own, and not `denied`. Nobody decided this: the
+                        // request is still pending and can still be answered, and what
+                        // ran out was Tervin's ability to make that answer matter to this
+                        // attempt. An audit log that recorded a refusal here would be
+                        // attributing a decision to a person who never took one.
+                        let _ = self.store.append_audit(
+                            Some(thread_id),
+                            "tervin",
+                            &action,
+                            "decided",
+                            Some("unanswered"),
+                            Some("tervin"),
+                            None,
+                            risk_json.as_deref(),
+                            Some(&reason),
+                        );
+                        // `EnforcedUnanswered`, never `EnforcedDeny`. Nobody decided
+                        // this, and a ledger row saying "denied" would attribute a
+                        // refusal to a person who never gave one.
+                        self.record_refusal(
+                            thread_id,
+                            runtime_id,
+                            &action,
+                            cwd,
+                            Gate::EnforcedUnanswered,
+                        );
+                        ArbiterDecision::Unanswered { reason }
+                    }
+                }
             }
         }
     }
@@ -2244,13 +2640,32 @@ mod tests {
             TervinArbiter {
                 rules: Arc::new(rules),
                 store: Arc::new(store),
+                holds: Arc::default(),
+                // A fixed project with no worktree, which is what a Thread that was not
+                // given one of its own actually has. Written out rather than defaulted so
+                // the blast radius in these tests is placed against something real.
+                ground: Arc::new(|_, cwd| rules_engine::Ground {
+                    cwd: cwd.to_string(),
+                    worktree_root: None,
+                    project_root: Some("/tmp".to_string()),
+                    home: Some("/Users/nobody".to_string()),
+                }),
             },
             dir,
         )
     }
 
+    /// Long enough that a same-process answer always wins the race, short enough that a
+    /// test with nobody to answer finishes.
+    ///
+    /// Fifty milliseconds against the three and a half seconds a real Claude Code hook
+    /// gets. The number is not the product's; it exists so that "nobody answered" is a
+    /// fast test rather than a slow one, and every case that *does* answer does so from
+    /// a task that is already running.
+    const A_MOMENT: std::time::Duration = std::time::Duration::from_millis(50);
+
     /// A request as an adapter builds one, with the fields a test does not care
-    /// about filled in. Keeps a five-field struct literal out of every case.
+    /// about filled in. Keeps a six-field struct literal out of every case.
     fn ask<'a>(
         thread_id: &'a ThreadId,
         tool_name: &'a str,
@@ -2262,6 +2677,11 @@ mod tests {
             tool_name,
             input,
             cwd: "/tmp",
+            // A budget rather than `None`, which is what the real ACP adapter passes:
+            // with no budget and nobody to answer, every held case in this module would
+            // hang instead of failing. The cases that are *about* holding say so by
+            // answering from a task of their own.
+            wait: Some(A_MOMENT),
         }
     }
 
@@ -2517,15 +2937,277 @@ mod tests {
         let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-arbiter-test" });
         let decision = arbiter.decide(ask(&thread, "execute", &input)).await;
 
-        let ArbiterDecision::Deny { reason } = decision else {
-            panic!("`rm -rf` was allowed through the gate");
+        // `Unanswered` rather than `Deny`, and the distinction is the point of the
+        // variant: nobody is in this test to press Approve, so the hold ran out. What
+        // must never happen is `Allow`.
+        let ArbiterDecision::Unanswered { reason } = decision else {
+            panic!("`rm -rf` did not reach the gate as a held request: {decision:?}");
         };
-        // The refusal has to be the agent's next instruction, not a bare "no": the
+        // The sentence has to be the agent's next instruction, not a bare "no": the
         // agent is blocked on this string and it is what reaches the timeline.
         assert!(
-            reason.contains("Approve it in Tervin"),
-            "the refusal should say what to do next: {reason}"
+            reason.contains("still waiting in Tervin"),
+            "the sentence should say what to do next: {reason}"
         );
+    }
+
+    /// A held request, answered from a task the way `resolve_request` answers one.
+    ///
+    /// Polls the pending set rather than being handed the id, because that is what every
+    /// real answerer does: the sheet, the banner and the menu bar extra all read
+    /// `pending_requests()` and press a button against what they find.
+    ///
+    /// **Both halves, in `resolve_request`'s order**: the engine resolves — which is what
+    /// takes the request out of the pending set and records the grant — and only then is
+    /// the agent woken. A helper that only released the hold would let this file pass
+    /// while the real path had come apart, which is the failure a test double is for
+    /// causing rather than hiding.
+    async fn answer_the_first_held_request(
+        rules: Arc<RulesEngine>,
+        holds: Arc<Holds>,
+        outcome: rules_engine::ApprovalOutcome,
+    ) -> RequestId {
+        loop {
+            if let Some(request) = rules.pending_requests().into_iter().next() {
+                let answer = match rules.resolve(&request.id, outcome) {
+                    rules_engine::ResolveResult::Approved { .. } => HeldAnswer::Approved,
+                    rules_engine::ResolveResult::Denied { reason, .. } => {
+                        HeldAnswer::Denied { reason }
+                    }
+                    other => panic!("the fixture only answers yes or no: {other:?}"),
+                };
+                holds.release(&request.id, answer);
+                return request.id;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_held_request_blocks_the_agent_until_a_person_answers_and_then_carries_that_answer() {
+        // The claim the whole variant exists for. Before it, an action needing a human
+        // was reported to the runtime as a denial — so the request sat in the pending
+        // set looking answerable while the agent it belonged to had already been refused
+        // and moved on, and every surface listing it was offering a button that changed
+        // nothing.
+        //
+        // `wait: None` is the real ACP budget, not a test convenience: if the hold did
+        // not actually block, this would fall through to a decision with nobody having
+        // answered, and if the answer did not reach it, this would hang rather than pass.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-hold-test" });
+
+        let answering = tokio::spawn(answer_the_first_held_request(
+            Arc::clone(&arbiter.rules),
+            Arc::clone(&arbiter.holds),
+            rules_engine::ApprovalOutcome::Approve {
+                scope: rules_engine::ApprovalScope::Once,
+            },
+        ));
+
+        let decision = arbiter
+            .decide(ArbiterRequest {
+                thread_id: &thread,
+                runtime_id: "gemini-acp",
+                tool_name: "execute",
+                input: &input,
+                cwd: "/tmp",
+                wait: None,
+            })
+            .await;
+        let answered = answering.await.unwrap();
+
+        assert!(
+            matches!(decision, ArbiterDecision::Allow),
+            "an approval a person actually gave did not reach the agent: {decision:?}"
+        );
+        assert!(
+            !arbiter
+                .rules
+                .pending_requests()
+                .iter()
+                .any(|r| r.id == answered),
+            "the request was answered and should no longer be pending"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_a_person_gave_reaches_the_agent_as_a_refusal_and_carries_their_reason() {
+        // The other half. A gate that can only ever say yes after a wait is not a gate,
+        // and the reason has to survive the trip: it is the agent's next instruction.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-hold-test" });
+
+        let answering = tokio::spawn(answer_the_first_held_request(
+            Arc::clone(&arbiter.rules),
+            Arc::clone(&arbiter.holds),
+            rules_engine::ApprovalOutcome::Deny {
+                reason: Some("Not on this machine.".to_string()),
+            },
+        ));
+
+        let decision = arbiter
+            .decide(ArbiterRequest {
+                thread_id: &thread,
+                runtime_id: "gemini-acp",
+                tool_name: "execute",
+                input: &input,
+                cwd: "/tmp",
+                wait: None,
+            })
+            .await;
+        answering.await.unwrap();
+
+        let ArbiterDecision::Deny { reason } = decision else {
+            panic!("a person said no and the agent was not told: {decision:?}");
+        };
+        assert_eq!(reason, "Not on this machine.");
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_arrives_before_the_hold_registers_is_not_lost() {
+        // The gap `Holds::early` exists for, driven directly because it is microseconds
+        // wide in production and cannot be hit reliably by racing it. `evaluate` puts a
+        // request into the pending set before the arbiter registers its waiter, so an
+        // answer in that window would find nothing listening — and on the ACP path,
+        // where the budget is `None` by design, the agent would then wait for ever.
+        let holds = Holds::default();
+        let id = RequestId::new();
+
+        holds.release(&id, HeldAnswer::Approved);
+        assert_eq!(
+            holds.blocked(),
+            0,
+            "nothing was waiting, so nothing is blocked"
+        );
+
+        let woken = holds.hold(id);
+        assert!(
+            matches!(woken.await, Ok(HeldAnswer::Approved)),
+            "an answer given before the waiter existed did not reach it"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_waiter_whose_agent_has_gone_stops_being_counted_as_blocked() {
+        // Stopping a Thread mid-approval drops the future that was waiting, so nothing
+        // ever calls `release` for that request. Without the sweep the entry stays for
+        // the life of the process and `blocked()` keeps counting an agent that is not
+        // there — a number the fleet view is meant to be believed about.
+        let holds = Holds::default();
+        let abandoned = RequestId::new();
+        drop(holds.hold(abandoned.clone()));
+
+        // Still counted until something looks, which is honest: nothing has run.
+        assert_eq!(holds.blocked(), 1);
+
+        // The next hold is what looks.
+        let live = RequestId::new();
+        let _kept = holds.hold(live);
+        assert_eq!(
+            holds.blocked(),
+            1,
+            "the dead waiter should have gone and the live one stayed"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_answer_kept_for_a_request_nobody_blocked_on_does_not_accumulate() {
+        // The ordinary approval — a command the user typed — has nothing blocked on it,
+        // so every one of them lands in `early` and none is ever collected. Bounded, or
+        // a long session leaks one entry per approval for the life of the process.
+        let holds = Holds::default();
+        let kept: Vec<RequestId> = (0..MOST_EARLY_ANSWERS + 20)
+            .map(|_| RequestId::new())
+            .collect();
+        for id in &kept {
+            holds.release(id, HeldAnswer::Approved);
+        }
+        assert_eq!(holds.early.lock().len(), MOST_EARLY_ANSWERS);
+        // The most recent survive, which is the half that matters: the answer still worth
+        // delivering is the one given a moment ago.
+        let newest = kept.last().unwrap();
+        assert!(holds.take_early(newest).is_some());
+        let oldest = kept.first().unwrap();
+        assert!(holds.take_early(oldest).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_request_an_agent_is_held_on_says_where_the_command_is_pointed() {
+        // The risk level is the same wherever `rm -rf` is aimed, so the level alone
+        // cannot answer the question a person actually has in front of an Approve
+        // button. This is the other half reaching the surface that asks it.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /etc/tervin-blast-test" });
+        let _ = arbiter.decide(ask(&thread, "execute", &input)).await;
+
+        let pending = arbiter.rules.pending_requests();
+        let request = pending.first().expect("the request should be held");
+        assert!(
+            request.blast.leaves_the_worktree(),
+            "a path in /etc was not reported as outside: {:?}",
+            request.blast
+        );
+        assert_eq!(
+            request.blast.widest(),
+            Some(rules_engine::Reach::SystemRoot),
+            "{:?}",
+            request.blast
+        );
+        // The recursive flag as well as the path, because one row with nothing beside it
+        // reads as one file.
+        assert!(request
+            .blast
+            .widenings
+            .iter()
+            .any(|w| matches!(w, rules_engine::Widening::Recursive { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_tool_call_that_is_not_a_command_carries_no_paths_rather_than_invented_ones() {
+        // `blast_radius` reads a command line. A tool call's rendering — `Write
+        // {"file_path":"…"}` — is not one, and running the splitter over it would place
+        // whatever happened to look path-shaped inside a JSON blob.
+        let radius = rules_engine::BlastRadius::default();
+        assert!(radius.is_empty());
+        assert_eq!(radius.widest(), None);
+    }
+
+    #[tokio::test]
+    async fn a_hold_nobody_answered_is_recorded_as_unanswered_rather_than_as_a_refusal() {
+        // The audit trail must not attribute a decision to a person who never took one.
+        // "Denied" here would be a record of a refusal nobody gave, on the one table the
+        // product asks to be believed about.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-hold-test" });
+        let decision = arbiter.decide(ask(&thread, "execute", &input)).await;
+
+        assert!(
+            matches!(decision, ArbiterDecision::Unanswered { .. }),
+            "{decision:?}"
+        );
+
+        let entries = arbiter.store.recent_audit(20).unwrap();
+        let decisions: Vec<Option<&str>> = entries
+            .iter()
+            .filter(|e| e.phase == "decided")
+            .map(|e| e.decision.as_deref())
+            .collect();
+        assert!(
+            decisions.contains(&Some("unanswered")),
+            "no row says the hold went unanswered: {decisions:?}"
+        );
+        assert!(
+            !decisions.contains(&Some("denied")),
+            "a refusal was recorded that nobody gave: {decisions:?}"
+        );
+        // Still answerable, which is what makes "answer it there and retry" an
+        // instruction that works rather than a form of words.
+        assert_eq!(arbiter.rules.pending_requests().len(), 1);
     }
 
     #[tokio::test]
@@ -2570,6 +3252,7 @@ mod tests {
                 tool_name: "execute",
                 input: &input,
                 cwd: "/tmp",
+                wait: Some(A_MOMENT),
             })
             .await;
 

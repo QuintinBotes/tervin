@@ -439,7 +439,7 @@ describe("what the stylesheet is allowed to animate", () => {
     // contrast for 120ms — motion applied to something somebody is trying to read.
     const step = KEYFRAME_STEPS.find((r) => r.where.includes("overlay-scrim-in"))!;
     expect(declarations(step).map((d) => d.property)).toEqual(["background-color"]);
-    expect(step.body).toContain("rgba(20, 21, 20, 0)");
+    expect(step.body).toContain("rgba(4, 4, 6, 0)");
 
     // `from` alone: the end of the fade is the element's own computed value, so the
     // 0.42 is written once. A `to` here would be a second copy of the scrim's colour

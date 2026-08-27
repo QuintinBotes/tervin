@@ -114,8 +114,8 @@ function openingTag(text: string, index: number): string {
 
 /* ------------------------------------------------------------ the height set */
 
-describe("the control heights, which is the set with no fifth member", () => {
-  it("defines_four_rungs_and_the_stylesheet_names_no_others", () => {
+describe("the control heights, which is two closed sets and not one open one", () => {
+  it("defines_four_surface_rungs_and_two_chrome_heights_and_no_others", () => {
     const defined = [...CSS.matchAll(/(--h-\d+)\s*:\s*([^;]+);/g)].map(
       ([, name, value]) => `${name}: ${value!.trim()}`,
     );
@@ -124,12 +124,50 @@ describe("the control heights, which is the set with no fifth member", () => {
     // 30; the inline rung is 22 here because its home is a 26px band with a 1px rule
     // along one edge — the status rail and the keyboard hint bar — and a 24 inside one
     // leaves a single pixel between the control's border and that rule.
+    //
+    // **31 and 32 are not a fifth and sixth rung, and this test used to say there could
+    // not be one.** The claim it was making was about controls inside a surface, which
+    // is where "a system acquires five button heights, every one correct at the call
+    // site that adds it" is a real failure mode: those four are chosen for how a control
+    // reads, so a fifth is always arguable. A control in a chrome band is not chosen —
+    // it is the band's height minus the air the band was built to leave, which is the
+    // same distinction `--topbar-h`'s own comment draws against the spacing scale. 32 is
+    // 52 less ten above and below; 31 is 54 less the dock's 1px border and 3px padding
+    // on each edge and the 8.5px the footer leaves around it.
+    //
+    // So the discipline is unchanged and its boundary is now written down: a surface may
+    // not read `--h-31` or `--h-32`, and a chrome band may not read the four. What would
+    // break it is a *third* chrome height, and there are only two bands with controls
+    // in them.
     expect(defined.sort()).toEqual([
       "--h-20: 20px",
       "--h-22: 22px",
       "--h-26: 26px",
       "--h-30: 30px",
+      "--h-31: 31px",
+      "--h-32: 32px",
     ]);
+  });
+
+  it("keeps_the_chrome_heights_out_of_every_surface_and_the_rungs_out_of_the_bands", () => {
+    // The boundary above as an assertion rather than a paragraph. Without it the two
+    // chrome heights are simply two more rungs with a nicer story, and the next control
+    // that wants 32px inside a panel takes one.
+    //
+    // The bands are the two zones that own them: the command bar and the status rail,
+    // both drawn in `App.tsx`, plus the classes in `base.css` that only they use. So the
+    // check is on the stylesheet — every rule that reads a chrome height, named — and a
+    // rule joining the list has to be one of those two bands' own.
+    const chromeReaders = rules()
+      .filter((r) => /var\(--h-3[12]\)/.test(r.body))
+      .map((r) => r.selector)
+      .sort();
+    expect(
+      chromeReaders,
+      `A rule reads a chrome height. --h-31 and --h-32 belong to the command bar and ` +
+        `the footer dock; a control inside a surface takes one of the four rungs. See ` +
+        `docs/COMPONENTS.md.`,
+    ).toEqual([".chip-waiting", ".ctl", ".ctl-square", ".dock-item", ".lockup", ".searchfield"]);
   });
 
   it("is_read_rather_than_written_at_every_height_in_its_range", () => {
@@ -249,13 +287,21 @@ describe("the button, pinned by role", () => {
 
 describe("the two chips, which are two controls", () => {
   it("keeps_the_state_chip_and_the_waiting_chip_a_rung_apart_in_every_dimension", () => {
+    // The gap widened rather than closed. The waiting chip was 26 to the state chip's
+    // 20; it lives in the command bar and nowhere else, the redesign made that band a
+    // 52px zone of 32px controls, and a 26px pill among them read as a badge stuck to
+    // the chrome rather than as one of the instruments. So it takes the bar's chrome
+    // height and the claim this test makes is unchanged: whatever the two are, they may
+    // not be within a rung of each other in height, corner or size, because six pixels
+    // and one pixel of corner is the difference between a label you glance past and a
+    // button you are meant to press.
     const state = rule(".chip");
     const waiting = rule(".chip-waiting");
     expect(declaration(state, "height")).toBe("var(--h-20)");
     expect(declaration(state, "border-radius")).toBe("var(--radius-chip)");
     expect(declaration(state, "font-size")).toBe("var(--text-chip)");
-    expect(declaration(waiting, "height")).toBe("var(--h-26)");
-    expect(declaration(waiting, "border-radius")).toBe("var(--radius-control)");
+    expect(declaration(waiting, "height")).toBe("var(--h-32)");
+    expect(declaration(waiting, "border-radius")).toBe("var(--radius-panel)");
     expect(declaration(waiting, "font-size")).toBe("var(--text-secondary)");
   });
 
@@ -276,8 +322,16 @@ describe("the two chips, which are two controls", () => {
   it("builds_the_waiting_chip_in_amber_with_no_variant_in_any_other_colour", () => {
     // It exists only while something is waiting, so a green or red form of it would
     // describe a state it is never in.
-    expect(declaration(rule(".chip-waiting"), "border")).toBe("1px solid var(--tervin-amber)");
-    expect(declaration(rule(".chip-waiting"), "color")).toBe("var(--tervin-amber)");
+    //
+    // Three amber tokens now rather than one, and that is the same claim rather than a
+    // looser one: the pill draws Paper Chrome's amber *block* — fill, outline and ink —
+    // where it used to draw one dot colour three ways. `contrast.test.ts` has why: the
+    // one amber on the block's own fill measures 2.70 under Paper.
+    expect(declaration(rule(".chip-waiting"), "border")).toBe(
+      "1px solid var(--tervin-amber-line)",
+    );
+    expect(declaration(rule(".chip-waiting"), "background")).toBe("var(--tervin-amber-bg)");
+    expect(declaration(rule(".chip-waiting"), "color")).toBe("var(--tervin-amber-ink)");
     expect(CSS).not.toMatch(/\.chip-waiting-/);
   });
 });
@@ -472,11 +526,19 @@ describe("teal as text", () => {
       .map((r) => r.selector);
     expect(
       asText.sort(),
-      `A rule paints text in the accent. The product sanctions exactly one component for ` +
-        `that — the changed-file link, which is the only row that leaves the surface it is ` +
-        `drawn on — plus the anchor default and the tone utility. An exception nobody can ` +
-        `find is an exception everybody copies; see docs/COMPONENTS.md.`,
-    ).toEqual([".file-link", ".tone-teal", "a"]);
+      `A rule paints text in the accent. The product sanctions two components for that — ` +
+        `the changed-file link, which is the only row that leaves the surface it is drawn ` +
+        `on, and the identity lockup, which is a logotype and not information — plus the ` +
+        `anchor default and the tone utility. An exception nobody can find is an exception ` +
+        `everybody copies; see docs/COMPONENTS.md.`,
+      // `.lockup` is the second, and it is the one entry here that is not a link. Every
+      // other accent-as-text site is something you can go to: an anchor, the tone
+      // utility on a selection mark, the changed-file row. The lockup is the product's
+      // own name — the single place on screen where the accent is an identity rather
+      // than a state or a destination — and it is a `<button>`, so it colours its own
+      // text rather than borrowing `a`'s. What keeps this from being the exception that
+      // opens the list is that there is exactly one application name.
+    ).toEqual([".file-link", ".lockup", ".tone-teal", "a"]);
   });
 
   it("accounts_for_every_place_the_tone_utility_is_worn", () => {

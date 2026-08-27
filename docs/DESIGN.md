@@ -65,28 +65,28 @@ property is a legitimate change that is not this one.
 
 | Property | Graphite | Paper | Use |
 |---|---|---|---|
-| `--tervin-bg` | `#141514` | `#F2EFE8` | App background |
-| `--tervin-panel` | `#1B1D1C` | `#F8F6F1` | Panels and surfaces |
-| `--tervin-raised` (`panel2`) | `#171918` | `#EDE9E0` | Popovers, hovered controls, a selected row, the status rail |
-| `--tervin-line` | `#232624` | `#DCD6C9` | Dividers between regions |
-| `--tervin-hairline` (`line2`) | `#232624` | `#E6E1D6` | Borders inside lists and panels |
-| `--tervin-ink` | `#E5E8E5` | `#1B1D1C` | Primary text |
-| `--tervin-ink-2` | `#AEB5B1` | `#313634` | Secondary body text |
-| `--tervin-muted` | `#909894` | `#5F6B66` | Labels, metadata |
-| `--tervin-dim` | `#5d635f` | `#8A928E` | Timestamps, keyboard hints, placeholder text |
-| `--tervin-accent` (`acc`) | `#68AEA5` | `#2F6F67` | Focus, selection, primary action, brand seam |
-| `--tervin-accent-hi` | `#8CC9C1` | `#24544E` | Hover on the accent |
-| `--tervin-accent-ink` | `#141514` | `#F2EFE8` | Text drawn *on* the accent |
-| `--tervin-overlay` | `#171918` | `#F5F2EC` | The overlay surface: dialogs, palette, menus |
-| `--tervin-block-hover` | `#181A19` | `#F4F1EB` | A hovered Block row |
+| `--tervin-bg` | `#08080A` | `#FAFAFC` | App background |
+| `--tervin-panel` | `#0D0D10` | `#FFFFFF` | Panels and surfaces |
+| `--tervin-raised` (`panel2`) | `#0A0A0C` | `#F4F4F7` | Popovers, hovered controls, a selected row, the status rail |
+| `--tervin-line` | `#28282A` | `#DBDBDD` | Dividers between regions |
+| `--tervin-hairline` (`line2`) | `#19191B` | `#ECECED` | Borders inside lists and panels |
+| `--tervin-ink` | `#F4F4F6` | `#12121A` | Primary text |
+| `--tervin-ink-2` | `#C6C6CE` | `#3B3B48` | Secondary body text |
+| `--tervin-muted` | `#8D8D99` | `#63636E` | Labels, metadata |
+| `--tervin-dim` | `#5E5E6A` | `#93939F` | Timestamps, keyboard hints, placeholder text |
+| `--tervin-accent` (`acc`) | `#6E7BFF` | `#4C58D0` | Focus, selection, primary action, brand seam |
+| `--tervin-accent-hi` | `#8B95FF` | `#3B46B4` | Hover on the accent |
+| `--tervin-accent-ink` | `#08080A` | `#FAFAFC` | Text drawn *on* the accent |
+| `--tervin-overlay` | `#141418` | `#F7F7FA` | The overlay surface: dialogs, palette, menus |
+| `--tervin-block-hover` | `#101014` | `#F4F4F7` | A hovered Block row |
 | `--tervin-amber-bg` | `#221F17` | `#F7EEDC` | The fill of an amber block |
 | `--tervin-amber-line` | `#4A4030` | `#E4CD9E` | Its outline |
 | `--tervin-amber-ink` | `#E0C48F` | `#6B4E14` | Text inside one |
 | `--tervin-amber` (`amDot`) | `#D5AB68` | `#B98A3A` | Waiting, plan mode, pending review |
-| `--tervin-green` (`grn`) | `#85BC7E` | `#3F7A3A` | Passing test or command |
+| `--tervin-green` (`grn`) | `#4ADE80` | `#137A40` | Passing test or command |
 | `--tervin-red` | `#D77D79` | `#A4504C` | Failure, destructive action |
-| `--tervin-well` | `#0E0F0E` | `#141514` | The terminal well |
-| `--tervin-well-line` | `#1B1D1C` | `#141514` | The well's outline |
+| `--tervin-well` | `#050506` | `#0A0A0C` | The terminal well |
+| `--tervin-well-line` | `#0D0D10` | `#0A0A0C` | The well's outline |
 
 Two of those rows carry a decision rather than a value. **The well is the darkest
 surface either chrome writes**, which is Paper Chrome's one idea and is enforced
@@ -104,9 +104,9 @@ grid under Paper.
 
 **What the inside of the well is drawn with does not move with the chrome**, so a
 screenshot of output is the same artefact under Paper as under Graphite. Six
-properties, one value each: `--tervin-well-raised` `#1B1D1C`, `--tervin-well-hairline`
-`#232624`, `--tervin-well-ink` `#E5E8E5`, `--tervin-well-ink-2` `#AEB5B1`,
-`--tervin-well-accent` `#68AEA5`, `--tervin-well-amber` `#D5AB68`. They are held in
+properties, one value each: `--tervin-well-raised` `#0D0D10`, `--tervin-well-hairline`
+`#19191B`, `--tervin-well-ink` `#F4F4F6`, `--tervin-well-ink-2` `#C6C6CE`,
+`--tervin-well-accent` `#6E7BFF`, `--tervin-well-amber` `#D5AB68`. They are held in
 the chrome table even though no chrome varies them, because that is the set
 `chrome.test.ts` measures — a well-interior colour defined outside it could go darker
 than the well with nothing to catch it. Anything Tervin paints on the terminal grid
@@ -119,7 +119,7 @@ handed to xterm.js beside a palette's sixteen. It is chrome-owned for the same r
 the well's background is: a palette that could set it could make selected text
 unreadable in a rectangle it does not own.
 
-The overlay scrim is `rgba(20,21,20,0.42)` and is **not** a chrome token: it is one
+The overlay scrim is `rgba(4,4,6,0.42)` and is **not** a chrome token: it is one
 fixed value in `.overlay-scrim`, because a scrim mixed from a chrome colour inverts
 under a light chrome. See Geometry.
 
@@ -252,8 +252,8 @@ narrowest pair that *passes* is the 10.5px section label on `panel2` under Paper
 
 ## Type
 
-UI: **IBM Plex Sans** (fallback system-ui). Event tags and section labels: **IBM
-Plex Mono**, which is bundled for those two roles and no other. Key caps are not
+UI: **Geist** (fallback system-ui). Event tags and section labels: **Geist Mono**,
+which is bundled for those two roles and no other. Key caps are not
 in it. A macOS cap is a modifier symbol plus a letter, and the modifiers — ⌘ ⌥ ⌃
 ⇧ ↵ ⇥ ⌫ ⌦ ← → — are
 absent from both bundled latin subsets, so a cap that named a bundled face would
@@ -371,9 +371,11 @@ the user is free to type over, and the picker is the only place in the product
 where a face Tervin does not ship may be named.
 
 Weights. The brief asks for 400, 500 and 600 of both faces. What ships is Sans at
-400, 600 and 700 and Mono at 400: one face per weight something in `ui/src`
-actually renders. Nothing asks for 500, and a weight nothing asks for is bytes
-shipped for a claim that is not true. 700 is in no brief and is the user agent's
+400, 500, 600 and 700 and Mono at 400: one face per weight something in `ui/src`
+actually renders. 500 has exactly one reader and it arrived with the redesign —
+`.wordmark`, the logotype in the identity lockup, which is set at the weight it was
+drawn at. Before that nothing asked for it, and this paragraph said so; the rule has
+not changed, only which side of it 500 falls on. 700 is in no brief and is the user agent's
 `bolder` on the interface's `<strong>` elements, which without a real face at that
 weight is drawn out of the 600 file and looks like a slightly thin bold with
 nothing anywhere to say why. `ui/src/design/fonts.test.ts` compares the bundled
@@ -412,16 +414,29 @@ padding of every input and every list row and renumbering them would have moved 
 hundred declarations in a diff where nothing appeared to change. **13 is the one rung
 off Paper Chrome's own list**, kept by name because it is the panel padding.
 
-Controls are **20 / 22 / 26 / 30** px tall and there is no fifth — a state chip, an
-inline control, the shell rung which is the default, and a dialog's decisions. It was
-22 / 24 / 26 / 28, which was a size scale rather than a set of roles: 24 was read by
-nothing, and 28 was the default that twenty-one call sites wrote `.btn-sm` to get out
-of. [`COMPONENTS.md`](./COMPONENTS.md) has the roles and the two places this departs
-from Paper Chrome's own 24 / 26 / 30. Chrome: top bar **44**, tab strip **29**,
-panel header **38**, status rail **26**, keyboard hint bar **26**. The top bar was 42
-until it took the surface navigation; no surface changes it. The rail was 25 until it
-took a fill of its own: it is the only zone painted at all — `panel2`, see Colour
-tokens — and 26 divides evenly around the 1px rule along its top. The hint bar joins
+Controls inside a surface are **20 / 22 / 26 / 30** px tall and there is no fifth — a
+state chip, an inline control, the shell rung which is the default, and a dialog's
+decisions. It was 22 / 24 / 26 / 28, which was a size scale rather than a set of roles:
+24 was read by nothing, and 28 was the default that twenty-one call sites wrote
+`.btn-sm` to get out of. [`COMPONENTS.md`](./COMPONENTS.md) has the roles and the two
+places this departs from Paper Chrome's own 24 / 26 / 30.
+
+Controls inside a **chrome band** are **31 / 32** and are not rungs on that scale. The
+distinction is the one `--topbar-h` already draws against the spacing scale: a rung is a
+value somebody may re-decide for how a control reads, a chrome height is a value the
+band's geometry decides. 32 is the command bar's chip — 52 less ten above and below — and
+31 is the dock item, 54 less the dock's own border and padding and the air around it. A
+surface may not read them and a band may not read the four; there are two bands with
+controls in them and so there are two of these.
+
+Chrome: top bar **52**, tab strip **29**, panel header **38**, status rail **54**,
+keyboard hint bar **26**. The top bar was 42, then 44 while it carried the surface
+navigation, and is 52 now that the navigation has gone to the dock and what is left is a
+row of 32px chips; no surface changes it. The rail was 25, then 26 when it took a fill of
+its own — it is the only zone painted at all, `panel2`, see Colour tokens — and it is 54
+because it is the dock: a place you press rather than a line you read, and a floor
+thinner than the ceiling would read as the dock having been squeezed into a rail rather
+than given one. The hint bar joins
 this list with spec 20.15 and it is where `--keyhint-h` in `base.css` asked to be
 settled: it sits on the rail when it is asked for, and 26 is its own content rather
 than a copy of the rail's — a 22px inline control with 2px above and below to keep it
@@ -465,19 +480,22 @@ overlays and inputs. Cards, thick borders and big rounded containers are forbidd
 separate with a hairline and space.
 
 This line published three hexes until spec 20.15 and two of them were the v2 mockup's
-rather than the app's — `#323634` is a colour no chrome has ever written, and
-`#1B1D1C` is a *fill*, one the app uses for a panel and for the well's own furniture.
+rather than the app's — one was a colour no chrome has ever written, and the other was a
+*fill*, one the app uses for a panel and for the well's own furniture. Neither is quoted
+here any more, and that is the repair rather than an omission: a hex in this position is
+either a value some chrome writes, in which case the table above owns it, or it is a
+number nobody can check.
 A hairline written as a hex is a hairline that stops working the moment a second
 chrome exists, and one written as the wrong hex is the "fill token in a border
 position" defect three paragraphs up, published as the rule.
 
-**One shadow exists in the entire product:** `0 24px 60px rgba(20,21,20,0.28)` on
+**One shadow exists in the entire product:** `0 24px 60px rgba(4,4,6,0.28)` on
 overlays. Nothing else casts one. It was `0 22px 56px rgba(0,0,0,0.55)`, authored when
 there was one chrome and it was dark; more than half-opaque black reads as a lift on a
 near-black page and as a grey halo on a light one. `rgb(20,21,20)` is the well, the
 darkest colour either chrome paints.
 
-**One scrim exists, at one value:** `rgba(20,21,20,0.42)`, in `.overlay-scrim`, and
+**One scrim exists, at one value:** `rgba(4,4,6,0.42)`, in `.overlay-scrim`, and
 every dialog uses it. A scrim mixed from `--bg` is mixed from the chrome, which under a
 light chrome brightens the app instead of pushing it back. It is the same ink as the
 shadow at a higher alpha, so an overlay's wash and its edge are one material.
@@ -771,15 +789,17 @@ reads `waiting` or `running` rather than wearing an icon.
 
 ## Fonts in the desktop app
 
-The shipped app bundles **IBM
-Plex Sans** for the interface and **IBM Plex Mono** for event tags and section
-labels, as
-`woff2` taken from `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono`:
-the latin subset only, upright only, Sans at 400, 600 and 700 and Mono at 400 —
+The shipped app bundles **Geist** for the interface and **Geist Mono** for event tags
+and section labels, as
+`woff2` taken from `@fontsource/geist-sans` and `@fontsource/geist-mono`:
+the latin subset only, upright only, Sans at 400, 500, 600 and 700 and Mono at 400 —
 one face for each weight something in `ui/src` renders, and none for a weight
-nothing asks for. That is four `@font-face` rules, declared in
+nothing asks for. The redesign's own stylesheet asks Google Fonts for three
+weights, and 500 is one of them: it stayed absent for as long as no call site
+rendered it and went in with the identity lockup, whose logotype is set at 500.
+That is five `@font-face` rules, declared in
 [`ui/src/design/fonts.css`](../ui/src/design/fonts.css) with the reason for each
-choice written above it. The built stylesheet fetches those four files from
+choice written above it. The built stylesheet fetches those five files from
 `/assets` and nothing else: the Tauri CSP allows `font-src 'self' data:` only,
 and a desktop tool must not depend on a network round-trip to render its first
 frame.

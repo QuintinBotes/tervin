@@ -307,7 +307,7 @@ describe("the picker", () => {
     // light page and reads low on the well, `tervin-dark` was not. The card that warns
     // has to carry the smaller number.
     expect(printed("tervin-light")).toBe("weakest 1.3:1");
-    expect(printed("tervin-dark")).toBe("weakest 3.9:1");
+    expect(printed("tervin-dark")).toBe("weakest 4.2:1");
   });
 });
 

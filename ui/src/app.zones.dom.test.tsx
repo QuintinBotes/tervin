@@ -456,7 +456,7 @@ describe("zone 2, the surface area", () => {
     // region that grows: the bar keeps its height and the rail keeps its place.
     expect(surface.contains(notice)).toBe(false);
     expect(bar.contains(notice)).toBe(false);
-    expect(declared(bar, "height")).toBe("44px");
+    expect(declared(bar, "height")).toBe("52px");
     expect(rail.parentElement!.lastElementChild).toBe(rail);
   });
 });

@@ -719,7 +719,7 @@ const SIGN_COLUMN = 10;
  * measures the widest of the eight `markerFor` can return against this number and holds
  * the two surfaces at one width, because the inspector's rows cross to this list.
  */
-export const MARKER_COLUMN = 10;
+export const MARKER_COLUMN = 11;
 
 /**
  * A path with its directory allowed to give way and its name not.

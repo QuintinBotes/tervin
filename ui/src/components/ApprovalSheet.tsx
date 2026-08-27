@@ -12,7 +12,11 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { canAnswerInInspector, useWorkspace } from "../lib/store";
+// Named rather than a namespace, for the reason the store import beside it is: the
+// two helpers and the label table are values this file renders, and a `* as api`
+// here would be the only one in the components directory.
+import { leavesTheWorktree, REACH_LABEL, wideningSentence } from "../lib/api";
+import { answerStillReaches, canAnswerInInspector, useWorkspace } from "../lib/store";
 
 /**
  * What the host answers with when a decision was not put through, and what to say.
@@ -102,6 +106,25 @@ export function ApprovalSheet() {
   }
 
   const risk = request.risk;
+  /**
+   * Where the command is pointed, when the host had anything to say about it.
+   *
+   * Absent for a tool call rather than empty, and the difference matters: the host only
+   * computes a radius for an `ActionKind::Command`, because `blast_radius` reads a
+   * command line and `Write {"file_path":"…"}` is not one. Running the splitter over a
+   * JSON rendering would place whatever happened to look path-shaped inside it.
+   */
+  const blast = request.blast;
+  /**
+   * Whether answering can still reach the thing that asked.
+   *
+   * Read once per render rather than on a ticker. A deadline here is Claude Code's hook
+   * and is a few seconds wide: a countdown at one-second resolution would be a number
+   * that is wrong as often as it is right, and a bar would be worse — `TaskProgress`
+   * carries no total for exactly this reason. What a reader needs is the fact, not a
+   * clock.
+   */
+  const reaches = answerStillReaches(request, Date.now());
   const tone = risk.level === "critical" ? "red" : risk.level === "low" ? "muted" : "amber";
   const command = edited ?? request.action;
   // Bound outside the closure: a hoisted function body does not keep the
@@ -259,6 +282,97 @@ export function ApprovalSheet() {
                 <div key={r} className="meta selectable">→ {r}</div>
               ))}
             </Section>
+          )}
+
+          {/*
+            Where the command is pointed, which the risk level cannot say. `rm -rf` in
+            the worktree an agent was handed and the same line two directories up score
+            identically, and they are not the same question.
+
+            The widenings come *first* and are not conditional on there being any paths.
+            That order is the honest one: they are the reasons the list below is a floor
+            rather than a ceiling, and a reader who takes in three rows and then finds
+            out the line also contained a glob has already decided. A radius with
+            widenings and no paths — a line made entirely of substitutions — still draws,
+            because "Tervin could not tell where this points" is the most important thing
+            on the sheet when it is true.
+
+            No counts anywhere, and none available to add: `BlastRadius` carries no
+            number, because a file count Tervin cannot support from a string is exactly
+            the false precision that makes somebody stop reading.
+          */}
+          {blast && (blast.named.length > 0 || blast.widenings.length > 0) && (
+            <Section title="Where this is pointed">
+              {/* One sentence, above everything, and only when it is true. This is the
+                  whole finding in the form somebody can act on without reading the rows
+                  — and it is deliberately not drawn for a command that stayed inside the
+                  worktree, because a line that appears on every approval is a line
+                  nobody reads by the third one. */}
+              {leavesTheWorktree(blast) && (
+                <div className="meta tone-amber" data-testid="approval-leaves-worktree">
+                  This reaches outside the worktree this Thread was given.
+                </div>
+              )}
+              {blast.widenings.map((w, i) => (
+                <div
+                  key={`${w.kind}-${i}`}
+                  className="meta"
+                  data-testid={`approval-widening-${w.kind}`}
+                >
+                  {wideningSentence(w)}
+                </div>
+              ))}
+              {blast.named.length > 0 && (
+                <dl
+                  className="fact-list"
+                  style={{ marginTop: blast.widenings.length > 0 ? "var(--sp-2)" : 0 }}
+                  data-testid="approval-blast-paths"
+                >
+                  {blast.named.map((path, i) => (
+                    <div key={`${path.resolved}-${i}`}>
+                      {/* As written, because that is the line the person is reading.
+                          The resolved form is the `dd`'s second line: `../thr2` and
+                          where `../thr2` actually is are two different things to know,
+                          and showing only the second answers a question nobody asked. */}
+                      <dt className="mono selectable">{path.text}</dt>
+                      <dd className="selectable">
+                        <span
+                          className={
+                            path.reach === "inside_worktree" ? "meta" : "meta tone-amber"
+                          }
+                        >
+                          {REACH_LABEL[path.reach]}
+                        </span>
+                        <div className="meta mono selectable">{path.resolved}</div>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </Section>
+          )}
+
+          {/* Answering will be recorded and will not reach the attempt that has already
+              gone. Above the `interceptable` disclosure because the two are different
+              facts about the same request and this one is the more immediate: that one
+              says Tervin never could have stopped this, and this says Tervin could and
+              has now let go.
+
+              Not a countdown and not a disabled button. The decision is still worth
+              taking — it is recorded, a standing grant is created if one was asked for,
+              and the agent's retry meets it — so the row states what the answer will and
+              will not do and leaves the buttons alone. */}
+          {!reaches && (
+            <div
+              className="meta tone-amber"
+              data-testid="approval-too-late"
+              style={{ marginTop: "var(--sp-3)", maxWidth: "76ch" }}
+            >
+              <strong>The agent has stopped waiting for this one.</strong> Its gate allows
+              a few seconds and they have passed, so answering now records your decision
+              and creates any grant you choose — but it cannot stop the action that was
+              already let go. If it mattered, the Ledger says what happened to it.
+            </div>
           )}
 
           {/* The honesty disclosure. */}

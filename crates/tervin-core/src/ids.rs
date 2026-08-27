@@ -106,3 +106,12 @@ define_id!(
     /// One unit of background work — an index walk, a retention prune.
     TaskId, "tsk"
 );
+define_id!(
+    /// One thing that ran: a command, or an agent's turn.
+    ///
+    /// The ledger's key. Distinct from [`BlockId`] because a Block is a command *and its
+    /// output* — a terminal object with scrollback attached, which retention may one day
+    /// have an opinion about — while a Run is the durable record that it happened, who
+    /// asked, and whether a gate was real. One points at the other; neither is the other.
+    RunId, "run"
+);

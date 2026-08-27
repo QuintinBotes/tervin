@@ -1024,8 +1024,9 @@ pub fn dock_badge_set(window: tauri::Window, count: usize) -> Result<()> {
 ///
 /// `tauri.conf.json` gives the one window this label, and `crate::hotkey` reads it for
 /// the same reason: a decision about whether the user is watching is a decision about a
-/// window, and there is exactly one to ask.
-const MAIN_WINDOW: &str = "main";
+/// window, and there is exactly one to ask. It lives in `window.rs`, which is where the
+/// decision about what closing that window means also lives.
+use crate::window::MAIN_WINDOW;
 
 /// Tell the user a long command finished, when they were not there to watch it.
 ///
@@ -1039,7 +1040,11 @@ const MAIN_WINDOW: &str = "main";
 /// Called from the thread that persists the finished Block rather than from the PTY
 /// pump: `is_focused` crosses to the main thread and waits for an answer, and the pump
 /// is where a stall shows up as the terminal freezing.
-fn notify_long_command(app: &AppHandle, block: &block_engine::Block) {
+fn notify_long_command(
+    app: &AppHandle,
+    block: &block_engine::Block,
+    prefs: crate::macos::notify::NotificationPrefs,
+) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         // macOS keeps an application running with no window open. There is nothing for
         // the user to have been looking away from, and nothing that separates a command
@@ -1051,7 +1056,7 @@ fn notify_long_command(app: &AppHandle, block: &block_engine::Block) {
     // `is_focused` never answers, and an unwanted notification is not undone by the next
     // one being correct.
     let focused = window.is_focused().unwrap_or(true);
-    if !crate::macos::notify::should_notify_long_command(block.duration_ms, focused) {
+    if !crate::macos::notify::should_notify_long_command(block.duration_ms, focused, prefs) {
         return;
     }
 
@@ -1100,8 +1105,12 @@ fn notify_thread_end(
     thread_id: &ThreadId,
     state: tervin_core::ThreadState,
     task_title: Option<&str>,
+    prefs: crate::macos::notify::NotificationPrefs,
 ) {
-    if !state.is_terminal() {
+    // Both halves of "should this be said" — the switch and the terminal-state check —
+    // are inside `should_notify_thread_end`, so a caller cannot satisfy one and forget
+    // the other.
+    if !crate::macos::notify::should_notify_thread_end(state, prefs) {
         return;
     }
 
@@ -1155,6 +1164,23 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 std::thread::spawn(move || {
                     match store.upsert_block(&block) {
                         Ok(()) => {
+                            // The ledger row, after the Block it points at is on disk and
+                            // before anything is announced. The order matters in one
+                            // direction only: a Run naming a Block that was never written
+                            // would be a pointer to nothing, and the reverse — a Block
+                            // with no Run — is a gap the ledger can survive.
+                            //
+                            // A failure is logged rather than propagated, for the reason
+                            // the Block's own failure below is: this runs on a detached
+                            // thread with nobody to return to. It is logged at `warn`
+                            // rather than `debug` because a ledger that silently stopped
+                            // recording is the one failure this feature cannot tolerate.
+                            if let Err(e) = crate::ledger::record_block(&store, &block) {
+                                tracing::warn!(
+                                    "block {} ran but could not be recorded in the ledger: {e}",
+                                    block.id
+                                );
+                            }
                             // Before the emit, not after: the panel reads the
                             // annotations when a Block appears, and a capture written a
                             // moment later would need a second read nothing asks for.
@@ -1176,7 +1202,14 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                     // After the emit, not before: the tab strip's own marker is the
                     // thing the user sees when they do come back, and it should not wait
                     // on a round trip to Notification Center to appear.
-                    notify_long_command(&app, &to_emit);
+                    // Read from the store this thread already holds rather than from
+                    // `AppState`, which cannot cross into it — the same row either way,
+                    // because `notification_prefs_in` is the one reader.
+                    notify_long_command(
+                        &app,
+                        &to_emit,
+                        crate::state::notification_prefs_in(&store),
+                    );
                 });
             }
             BlockEvent::CwdChanged { pane_id, cwd, host } => {
@@ -1255,6 +1288,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                                 thread_id,
                                 *thread_state,
                                 known.as_ref().map(|t| t.task_title.as_str()),
+                                state.notification_prefs(),
                             );
                         }
                     }
@@ -2324,6 +2358,11 @@ pub async fn rules_evaluate(
     trigger: Option<String>,
 ) -> Result<EvaluationResult> {
     let cwd = cwd.unwrap_or_else(|| state.project_root().display().to_string());
+    // No thread: this route is a person or a trigger, and neither has a worktree of its
+    // own. So a path outside the project is reported as outside, and a path inside it is
+    // inside — the `InsideWorktree` reach simply does not arise here, which is honest
+    // rather than incomplete.
+    let ground = state.ground_for(None, &cwd);
     Ok(evaluate_action(
         &state.rules,
         &state.store,
@@ -2331,6 +2370,7 @@ pub async fn rules_evaluate(
         &command,
         &cwd,
         trigger.as_deref(),
+        ground,
     ))
 }
 
@@ -2346,6 +2386,7 @@ pub fn evaluate_action(
     command: &str,
     cwd: &str,
     trigger: Option<&str>,
+    ground: rules_engine::Ground,
 ) -> EvaluationResult {
     let expansion = aliases.expand_command_line(command);
     let effective = if expansion.changed() {
@@ -2357,7 +2398,8 @@ pub fn evaluate_action(
     let ctx = match trigger {
         Some(name) => ActionContext::trigger(name, cwd),
         None => ActionContext::user(cwd),
-    };
+    }
+    .standing_in(ground.worktree_root, ground.project_root, ground.home);
     let decision = rules.evaluate(effective, ActionKind::Command, &ctx);
 
     // Only for an actor that is not the user, and the asymmetry is the point rather
@@ -2691,6 +2733,12 @@ pub fn resolve_request(
                 serde_json::to_string(&request.risk).ok().as_deref(),
                 None,
             );
+            // Wake the agent, if one is blocked on this. Inside the same match arm as
+            // the audit row rather than after the `match`, so the answer an agent is
+            // given and the answer the log records are decided in one place and cannot
+            // come apart — `ReEvaluate` and `Unknown` deliberately wake nothing, because
+            // neither is a decision about the action that was asked about.
+            state.holds.release(&id, crate::state::HeldAnswer::Approved);
             ("approved", Some(command.clone()))
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
@@ -2704,6 +2752,12 @@ pub fn resolve_request(
                 None,
                 None,
                 Some(reason),
+            );
+            state.holds.release(
+                &id,
+                crate::state::HeldAnswer::Denied {
+                    reason: reason.clone(),
+                },
             );
             ("denied", None)
         }
@@ -4446,7 +4500,12 @@ pub async fn thread_start(
                     // another application. `notify_thread_end` returns immediately for
                     // every state that is not terminal, so this is one comparison on the
                     // path every state change takes.
-                    notify_thread_end(&thread_id, *state, Some(&task_title));
+                    notify_thread_end(
+                        &thread_id,
+                        *state,
+                        Some(&task_title),
+                        app_state.notification_prefs(),
+                    );
                 }
                 // Save what the runtime actually said alongside the event. Without
                 // this the pointer on the event names nothing, and the first
@@ -4689,6 +4748,109 @@ pub fn history_retention(state: State<'_, Arc<AppState>>) -> Result<RetentionInf
 ///
 /// Pruning now rather than at the next launch, because a user who just reduced the
 /// window expects the data to be gone — not to be told it will go eventually.
+/// The most recent runs, newest first.
+///
+/// A limit rather than the whole ledger, because this feeds a list somebody scrolls.
+/// Verification is the other command and deliberately not folded into this one: checking
+/// the seal means walking every row from the first, and a reader that verified on every
+/// page would make an ordinary scroll cost the whole file.
+#[tauri::command]
+pub async fn ledger_recent(
+    state: State<'_, Arc<AppState>>,
+    limit: Option<usize>,
+) -> Result<Vec<block_engine::run::SealedRun>> {
+    // Two hundred is the same order as the Blocks list and for the same reason: it is
+    // more than anybody scrolls in one sitting and small enough that the read is not felt.
+    let limit = limit.unwrap_or(200).min(1000);
+    let store = state.store.clone();
+    blocking(move || store.recent_runs(limit).map_err(CommandError::from)).await
+}
+
+/// Walk the whole ledger and report whether its seals still agree.
+///
+/// **Tamper-evident, and not signed.** Nothing built on this may describe the result as a
+/// signature or the ledger as proof against a determined local attacker: anything that
+/// can write the database can recompute the whole chain. What an intact result means is
+/// that the file has not been edited by something that did not know how — which is the
+/// realistic threat to a local file, and is a real thing to be able to say.
+///
+/// On the blocking pool because it reads every row: a ledger is small per row and
+/// unbounded in length, and this is the one operation that cannot be paged.
+#[tauri::command]
+pub async fn ledger_verify(
+    state: State<'_, Arc<AppState>>,
+) -> Result<block_engine::run::Verification> {
+    let store = state.store.clone();
+    blocking(move || store.verify_ledger().map_err(CommandError::from)).await
+}
+
+/// The notification switches, and whether the system is going to honour them.
+///
+/// Two fields rather than one, and the second is the honest half. A switch drawn on its
+/// own is a control that claims to decide something; where macOS has been told to
+/// deliver nothing from Tervin, the switch decides nothing and the user has no way to
+/// know that from this surface. `docs/DESIGN.md` rejects silent disabled controls by
+/// name, and this is that rule applied to a preference.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationSettings {
+    pub prefs: crate::macos::notify::NotificationPrefs,
+    pub authorisation: crate::macos::notify::Authorisation,
+    /// What to say above the switches, or `None` when there is nothing to add.
+    ///
+    /// A sentence rather than a flag, for the reason every `CapabilityLevel` in
+    /// `macos.rs` carries one: "notifications are unavailable" is a verdict, and what a
+    /// reader needs is the thing to do about it.
+    pub system_notice: Option<String>,
+}
+
+/// Which notifications are switched on, and what macOS has said about delivering them.
+#[tauri::command]
+pub async fn notification_settings(
+    state: State<'_, Arc<AppState>>,
+) -> Result<NotificationSettings> {
+    let authorisation = crate::macos::notify::authorisation();
+    Ok(NotificationSettings {
+        prefs: state.notification_prefs(),
+        authorisation,
+        system_notice: match authorisation {
+            crate::macos::notify::Authorisation::Refused => Some(
+                "macOS is not delivering notifications from Tervin. These switches still \
+                 record what you want; nothing will appear until Tervin is switched on in \
+                 System Settings \u{203a} Notifications."
+                    .to_string(),
+            ),
+            crate::macos::notify::Authorisation::NotAsked => Some(
+                "macOS has not been asked yet. The permission prompt appears the first \
+                 time Tervin has something to post."
+                    .to_string(),
+            ),
+            // Deliberately silent for `Unknown`, which is the answer every development
+            // build gives: a process with no application bundle has no notification
+            // centre to ask, and a notice on every `tauri dev` run would train people to
+            // ignore the one that matters. The macOS capability row states it instead.
+            crate::macos::notify::Authorisation::Unknown
+            | crate::macos::notify::Authorisation::Granted => None,
+        },
+    })
+}
+
+/// Record which notifications the user wants.
+///
+/// Takes all three together rather than one switch at a time, because they are stored as
+/// one row: a per-switch command would read, modify and write, and two of them racing
+/// would lose one of the answers.
+#[tauri::command]
+pub async fn notification_settings_save(
+    state: State<'_, Arc<AppState>>,
+    prefs: crate::macos::notify::NotificationPrefs,
+) -> Result<NotificationSettings> {
+    state
+        .set_notification_prefs(prefs)
+        .map_err(CommandError::from)?;
+    notification_settings(state).await
+}
+
 #[tauri::command]
 pub async fn history_set_retention(state: State<'_, Arc<AppState>>, days: u32) -> Result<usize> {
     // A year is the ceiling: beyond that the setting is indistinguishable from "keep
@@ -11018,6 +11180,10 @@ mod tests {
                 "rm -rf /",
                 "/Users/dev/proj",
                 Some("Rust error"),
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
 
             // Held for a person, which is the decision this route is built around.
@@ -11069,6 +11235,10 @@ mod tests {
                 "deploy.sh prod",
                 "/Users/dev/proj",
                 Some("Build finished"),
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
             assert!(matches!(result.decision, Decision::Deny { .. }));
 
@@ -11110,6 +11280,10 @@ mod tests {
                 "echo done && rm -rf /",
                 "/Users/dev/proj",
                 Some("Build finished"),
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
 
             let request = match &result.decision {
@@ -11149,6 +11323,10 @@ mod tests {
                 "echo done",
                 "/Users/dev/proj",
                 Some("Build finished"),
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
             assert!(
                 matches!(head.decision, Decision::Allow { .. }),
@@ -11171,6 +11349,10 @@ mod tests {
                 "rm -rf /",
                 "/Users/dev/proj",
                 None,
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
             match &result.decision {
                 Decision::RequireApproval { request } => assert_eq!(request.actor, "user"),
@@ -11200,6 +11382,10 @@ mod tests {
                 "deploy",
                 "/Users/dev/proj",
                 Some("Rust error"),
+                // A test standing nowhere in particular: no worktree, no project, no home, so
+                // every path in these commands places as elsewhere. None of these cases is
+                // about where a path landed.
+                rules_engine::Ground::default(),
             );
             // Returned as well as used, so the sheet can show what the word became.
             assert_eq!(
@@ -11251,6 +11437,10 @@ mod tests {
                 // reason there is no record: `evaluate_action` writes its two rows for
                 // an unattended actor, and a person watching the screen is not one.
                 None,
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
 
             assert!(
@@ -11286,6 +11476,10 @@ mod tests {
                 &line(&verb),
                 "/Users/dev/proj",
                 None,
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
 
             let request = match &result.decision {

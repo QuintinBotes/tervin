@@ -3,7 +3,7 @@
   "name": "Tervin Dark",
   "note": "The default. Teal, green, amber and red on graphite.",
   "drawnFor": "dark",
-  "foreground": "#E5E8E5",
+  "foreground": "#F4F4F6",
   "cursor": "#68AEA5",
   "ansi": {
     "black": "#232624",

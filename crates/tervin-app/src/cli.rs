@@ -51,6 +51,8 @@ pub const PANE_FLAG: &str = "--pane";
 pub const SUBMIT_FLAG: &str = "--submit";
 
 /// The word that prints the manual page, answered by [`run_subcommand`].
+pub const WORD_MCP: &str = "mcp";
+
 pub const WORD_MAN: &str = "man";
 /// The word that prints a completion script, answered by [`run_subcommand`].
 pub const WORD_COMPLETIONS: &str = "completions";
@@ -282,8 +284,21 @@ pub static COMPLETIONS: WordSpec = WordSpec {
     ],
 };
 
+/// `tervin mcp`, whose dispatch lives in `mcp_server.rs`.
+///
+/// No verbs and no flags, because there is exactly one thing to do with it: an MCP client
+/// starts it, speaks JSON-RPC over stdin and stdout, and stops it by closing the pipe. A
+/// person never types this — it goes in an agent's own `mcpServers` configuration — which
+/// is why the sentence says what to do with it rather than what it does.
+pub static MCP: WordSpec = WordSpec {
+    word: WORD_MCP,
+    sentence: "serve the Tervin ledger to an agent over MCP on stdin and stdout; \
+               read-only, and off unless switched on in Settings",
+    verbs: &[],
+};
+
 /// Every word the binary answers before the app starts. The one list.
-pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MAN, &COMPLETIONS];
+pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MCP, &MAN, &COMPLETIONS];
 
 // -------------------------------------------------------------------- the dispatch
 
@@ -977,7 +992,7 @@ mod tests {
         let words: Vec<&str> = SURFACE.iter().map(|w| w.word).collect();
         assert_eq!(
             words,
-            vec![WORD_DAEMON, WORD_CTL, WORD_MAN, WORD_COMPLETIONS]
+            vec![WORD_DAEMON, WORD_CTL, WORD_MCP, WORD_MAN, WORD_COMPLETIONS]
         );
         let daemon_verbs: Vec<&str> = DAEMON.verbs.iter().map(|v| v.verb).collect();
         assert_eq!(daemon_verbs, vec![VERB_START, VERB_STATUS, VERB_STOP]);

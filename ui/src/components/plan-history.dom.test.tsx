@@ -396,7 +396,7 @@ describe("the meta numerals these surfaces redraw in place", () => {
     for (const ordinal of ordinals) {
       expect(ordinal.classList.contains("mono"), "a step ordinal is in the terminal's face").toBe(false);
       expect(ordinal.style.width, "a step ordinal's column is a fixed width").toBe("");
-      expect(ordinal.style.minWidth, "a step ordinal's column is not a floor").toBe("22px");
+      expect(ordinal.style.minWidth, "a step ordinal's column is not a floor").toBe("24px");
     }
   });
 

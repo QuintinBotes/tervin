@@ -146,21 +146,41 @@ function runFirstMatch(view: RenderResult, query: string): void {
 }
 
 /**
- * The surface the top bar says is on screen, by its name alone.
+ * The surface the shell says is on screen, by its name alone.
  *
- * The name is the entry's own text node rather than its `textContent`, because a nav
- * entry also carries a count badge — the Agents entry says how many Threads are working,
- * which is the next assertion down and not part of this one.
+ * The footer dock rather than the top bar: the redesign moved the navigation into zone 4
+ * and the bar no longer carries it. `.dock-item` and not `.dock-item` for the same
+ * reason — the dock is a different control with a different selected treatment, a fill
+ * rather than a 2px underline.
+ *
+ * The name is the entry's own text node rather than its `textContent`, because a dock
+ * entry also carries a count badge or a chord — the Agents entry says how many decisions
+ * are waiting, which is the next assertion down and not part of this one.
  */
 function markedSurface(): string {
-  const marked = document.querySelectorAll<HTMLElement>('.nav-item[aria-selected="true"]');
-  if (marked.length !== 1) throw new Error(`${marked.length} nav entries are marked, not one`);
+  const marked = document.querySelectorAll<HTMLElement>('.dock-item[aria-selected="true"]');
+  if (marked.length !== 1) throw new Error(`${marked.length} dock entries are marked, not one`);
   return marked[0]!.firstChild?.textContent ?? "";
+}
+
+/**
+ * The waiting chip's sentence, without the chord cap the redesign put beside it.
+ *
+ * The cap is read off `keysFor`, so pinning it here would make this file fail when
+ * somebody rebinds a key — a fact about the keymap and not about the count.
+ */
+function waitingSentence(): string | null {
+  const el = document.querySelector('[data-testid="waiting-chip"]');
+  if (!el) return null;
+  return [...el.childNodes]
+    .filter((node) => !(node instanceof HTMLElement && node.tagName === "KBD"))
+    .map((node) => node.textContent ?? "")
+    .join("");
 }
 
 /** The count beside a nav entry, by what the badge says it counts. */
 function navBadge(title: string): string | null {
-  return document.querySelector(`.nav-item [title="${title}"]`)?.textContent ?? null;
+  return document.querySelector(`.dock-item [title="${title}"]`)?.textContent ?? null;
 }
 
 /**
@@ -242,14 +262,14 @@ describe("Mission Control", () => {
 
     expect(markedSurface()).toBe("Agents");
 
-    // The three, counted in the top bar where they are visible from every other
-    // surface: two working beside the nav entry, one waiting in the chip. Both counts
-    // read `deckGroup`, so these are the Deck's own headings arriving in zone 1 rather
-    // than a second tally of the same rows.
-    expect(navBadge("Threads running now")).toBe("2");
-    expect(document.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
-      "1 agent waiting on you",
-    );
+    // The waiting one, counted in the top bar where it is visible from every other
+    // surface. The nav badge beside it is deliberately *not* drawn here: it counts
+    // decisions rather than Threads, and three running agents with nothing to answer is
+    // exactly the state a badge must stay dark for — a badge lit by ordinary activity is
+    // one people stop reading. The chip still carries the agent count, which is the
+    // Deck's own heading arriving in zone 1 rather than a second tally of the same rows.
+    expect(navBadge("Decisions waiting on you")).toBeNull();
+    expect(waitingSentence()).toBe("1 agent waiting on you");
 
     // Every Thread under its own heading, and the background group below all of them.
     // Three rows across two groups, none of them finished: this is what "three
@@ -399,9 +419,7 @@ describe("Mission Control", () => {
     // One agent column, not two. The waiting chip is the rest of the terminal surface's
     // agent chrome and it lives in the top bar, where it takes no width from the well.
     expect(document.querySelectorAll('[data-testid="context-inspector"]')).toHaveLength(1);
-    expect(document.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
-      "1 agent waiting on you",
-    );
+    expect(waitingSentence()).toBe("1 agent waiting on you");
 
     // What the column costs the window: its own declared width plus the gap zone 2 draws
     // between it and the canvas. The padding outside it is the surface's on both sides

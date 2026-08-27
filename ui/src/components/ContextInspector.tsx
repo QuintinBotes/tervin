@@ -77,7 +77,7 @@ const FOOTER_FILES = 12;
  * a column set by eye against a face the repository did not bundle is a number nobody
  * has ever checked.
  */
-const MARKER_COLUMN = 10;
+const MARKER_COLUMN = 11;
 
 export function ContextInspector() {
   const s = useWorkspace();

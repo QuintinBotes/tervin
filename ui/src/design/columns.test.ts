@@ -20,7 +20,7 @@
  *
  * These numbers were chosen when the app rendered in `system-ui`, because for the whole
  * life of the product `--font-ui` named a face the repository did not bundle. Spec 20.6
- * is the first pass under IBM Plex Sans, so every column that was eyeballed against San
+ * is the first pass under Geist, so every column that was eyeballed against San
  * Francisco is being measured for the first time here.
  *
  * **The measurement is taken from the shipped file, not from a table.** This reads the
@@ -296,8 +296,8 @@ function bundled(): Map<string, Face> {
 }
 
 const FACES = bundled();
-const SANS = FACES.get("IBM Plex Sans")!;
-const MONO = FACES.get("IBM Plex Mono")!;
+const SANS = FACES.get("Geist")!;
+const MONO = FACES.get("Geist Mono")!;
 
 /**
  * The width of a string at a size, in pixels, with kerning ignored.
@@ -442,12 +442,12 @@ const { names: AGENT_NAMES, ids: AGENT_RUNTIME_IDS } = agentNames();
 
 describe("the reader these measurements come out of", () => {
   it("reproduces a width somebody else measured by hand from the same file", () => {
-    // `components/palette.ranking.dom.test.tsx` records "Terminal profiles" at 87.52px
-    // in Plex Sans at 11.5px, summed from the same `hmtx` and taken independently of
+    // `components/palette.ranking.dom.test.tsx` records "Terminal profiles" at 91.25px
+    // in Geist at 11.5px, summed from the same `hmtx` and taken independently of
     // this parser. Every other assertion in this file is a "fits" check, which a parser
     // returning zeros would pass; this is the one that fails if the bytes are being
     // read wrong.
-    expect(width(SANS, "Terminal profiles", 11.5)).toBeCloseTo(87.52, 1);
+    expect(width(SANS, "Terminal profiles", 11.5)).toBeCloseTo(91.25, 1);
   });
 
   it("decodes both bundled faces rather than trusting the package metadata", () => {
@@ -485,7 +485,7 @@ describe("the Thread timeline's fixed columns", () => {
 
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in IBM Plex Sans at ${META}px ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ${META}px ` +
         `and the column reserved for it is ${column}px. The span has no overflow rule, ` +
         `so the name does not truncate: it paints across the summary beside it. Widen ` +
         `KIND_COLUMN, and DETAIL_INDENT with it.`,
@@ -509,7 +509,7 @@ describe("the Thread timeline's fixed columns", () => {
     const clock = digit.px * 6 + width(SANS, "::", META);
     expect(
       clock,
-      `A 24-hour clock is ${clock.toFixed(2)}px in IBM Plex Sans at ${META}px and the ` +
+      `A 24-hour clock is ${clock.toFixed(2)}px in Geist at ${META}px and the ` +
         `column reserved for it is ${column}px. Nothing clips it: the time would paint ` +
         `across the event kind beside it.`,
     ).toBeLessThanOrEqual(column);
@@ -547,7 +547,7 @@ describe("the Deck's columns", () => {
 
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in IBM Plex Sans at ${META}px and ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ${META}px and ` +
         `the Deck's runtime column is ${column}px. It truncates, so this does not paint ` +
         `across the state beside it — but an agent Tervin ships arriving with an ellipsis ` +
         `in the Deck is a column that was never measured against the face that draws it. ` +
@@ -648,7 +648,7 @@ describe("History's host column", () => {
 
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in IBM Plex Mono at ${META}px and ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist Mono at ${META}px and ` +
         `History's host column is ${column}px. The column truncates, so this does not ` +
         `paint across the timings beside it — but a name Tervin writes itself arriving ` +
         `with an ellipsis is a word the reader has to guess at: "unkno…" beside a ` +
@@ -691,7 +691,7 @@ describe("the inspector's change marker", () => {
     expect(
       longest.px,
       `The widest change marker is "${longest.text}" at ${longest.px.toFixed(2)}px in ` +
-        `IBM Plex Sans at ${META}px, and the column reserved for it is ${column}px. ` +
+        `Geist at ${META}px, and the column reserved for it is ${column}px. ` +
         `Nothing clips it: it paints into the gap before the path beside it, and the ` +
         `paths stop starting on one edge.`,
     ).toBeLessThanOrEqual(column);
@@ -733,7 +733,7 @@ describe("the fact list's key column", () => {
     const longest = widest(SANS, keys, META);
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in IBM Plex Sans at ${META}px and ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ${META}px and ` +
         `the fact list's key column is ${column}px. Nothing clips it: the key would paint ` +
         `across its own value. Widen the dt rule in base.css and say so in ` +
         `docs/COMPONENTS.md, or shorten the key.`,
@@ -787,7 +787,7 @@ describe("the unified diff's line-number gutter", () => {
     const advance = width(MONO, "8", META) / META;
     expect(
       advance,
-      `IBM Plex Mono's advance is ${advance.toFixed(3)}em and the columns tolerate ` +
+      `Geist Mono's advance is ${advance.toFixed(3)}em and the columns tolerate ` +
         `${Math.min(gutterCeiling, signCeiling).toFixed(3)}em.`,
     ).toBeLessThanOrEqual(Math.min(gutterCeiling, signCeiling));
   });
@@ -817,7 +817,7 @@ describe("the unified diff's sign column", () => {
     const longest = widest(MONO, signs, META);
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in IBM Plex Mono at ${META}px and ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist Mono at ${META}px and ` +
         `the sign column is ${column}px. Nothing clips it: the sign paints into the ` +
         `code beside it.`,
     ).toBeLessThanOrEqual(column);
@@ -851,7 +851,7 @@ describe("the change marker, which three surfaces draw", () => {
     expect(
       longest.px,
       `The widest change marker is "${longest.text}" at ${longest.px.toFixed(2)}px in ` +
-        `IBM Plex Sans at ${META}px, and the column reserved for it is ${review}px.`,
+        `Geist at ${META}px, and the column reserved for it is ${review}px.`,
     ).toBeLessThanOrEqual(review);
   });
 });
@@ -941,7 +941,7 @@ describe("the section label, in the mono face that draws it", () => {
       over.map((l) => `${l.where}: "${l.text}" at ${l.px.toFixed(2)}px`),
       `A section label is wider than the ${interior}px a panel header has at the ` +
         `narrowest the list column goes (${column}px less ${inset}px of padding each ` +
-        `side). At 10.5px in IBM Plex Mono, uppercased and tracked, a label is about ` +
+        `side). At 10.5px in Geist Mono, uppercased and tracked, a label is about ` +
         `7.1px per character — so this is a length limit of roughly twenty-seven ` +
         `characters, and a string past it is a sentence rather than a heading. Name ` +
         `the region in the label and put the qualification in the explanation beside ` +
@@ -999,7 +999,7 @@ describe("the plan's step ordinal", () => {
     const three = digit.px * 3;
     expect(
       three,
-      `Three tabular digits are ${three.toFixed(2)}px in IBM Plex Sans at ${META}px and ` +
+      `Three tabular digits are ${three.toFixed(2)}px in Geist at ${META}px and ` +
         `the step column is ${column}px. The column is a floor, so a longer ordinal ` +
         `widens its row rather than painting over the marker beside it — but a plan ` +
         `whose ordinals do not all fit is a list whose descriptions no longer start on ` +
@@ -1026,7 +1026,7 @@ describe("the instruction list's kind column", () => {
     const longest = widest(MONO, labels, BODY);
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in IBM Plex Mono at ${BODY}px and ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist Mono at ${BODY}px and ` +
         `the kind column is ${column}px. It is a floor, so nothing clips — the row with ` +
         `the long label pushes its own description right and the list stops lining up.`,
     ).toBeLessThanOrEqual(column);
@@ -1041,7 +1041,7 @@ describe("the instruction list's kind column", () => {
       .toBeGreaterThanOrEqual(0.63);
 
     const advance = width(MONO, "8", BODY) / BODY;
-    expect(advance, `IBM Plex Mono's advance is ${advance.toFixed(3)}em`)
+    expect(advance, `Geist Mono's advance is ${advance.toFixed(3)}em`)
       .toBeLessThanOrEqual(ceiling);
   });
 });
@@ -1091,7 +1091,7 @@ describe("Settings' section rail", () => {
 
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in IBM Plex Sans at ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ` +
         `${rung("--text-secondary")}px and the rail leaves ${box}px for it. The item ` +
         `declares no overflow, so a longer name does not truncate — it widens the ` +
         `button past the rail and paints over the section beside it.`,
@@ -1105,7 +1105,7 @@ describe("Settings' name column", () => {
     const longest = widest(SANS, AGENT_NAMES, rung("--text-body"));
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in IBM Plex Sans at ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ` +
         `${rung("--text-body")}px and the name column is ${column}px.`,
     ).toBeLessThanOrEqual(column);
 
@@ -1190,7 +1190,7 @@ describe("Settings' leading columns", () => {
     const column = constant("components/SettingsPanel.tsx", "ACTION_COLUMN");
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in IBM Plex Sans at ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ` +
         `${rung("--text-body")}px and the action column is ${column}px. The span carries ` +
         `\`flex: "none"\` and no overflow, so a longer label paints over the chord ` +
         `beside it — which is the one thing on that row somebody came to read.`,
@@ -1311,11 +1311,17 @@ const APP = readFileSync(join(SRC, "App.tsx"), "utf8");
  * A copy here would be the second list `SURFACES`' own docblock is about — it exists
  * because the palette had one, and History was the surface no search could find.
  */
+function surfaceOrder(): string[] {
+  const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
+  if (!block) throw new Error("App.tsx declares no SURFACES list");
+  return [...block[0].matchAll(/id:\s*"([^"]+)"/g)].map(([, id]) => id!);
+}
+
 function surfaceLabels(): string[] {
   const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
   if (!block) throw new Error("App.tsx declares no SURFACES list");
   const labels = [...block[0].matchAll(/label:\s*"([^"]+)"/g)].map(([, l]) => l!);
-  expect(labels.length, "the surface list is unreadable").toBe(7);
+  expect(labels.length, "the surface list is unreadable").toBe(8);
   return labels;
 }
 
@@ -1328,84 +1334,85 @@ function surfaceLabels(): string[] {
  * makes.
  */
 function topBarOuterPadding(): number {
-  const found = /padding: "0 (\d+)px 0 (\d+)px"/.exec(APP);
+  // The left inset is a literal — 84, the traffic lights plus the design's own 16 — and
+  // the right is a rung. Read as one declaration rather than two lookups so a change to
+  // either side fails here.
+  const found = /padding: "0 var\((--[a-z0-9-]+)\) 0 (\d+)px"/.exec(APP);
   if (!found) throw new Error("App.tsx no longer declares the top bar's own padding");
-  return Number(found[1]) + Number(found[2]);
+  return rung(found[1]!) + Number(found[2]);
 }
 
 /**
  * The top bar's own width, in the state where nothing in it can give way.
  *
- * Every item in this bar is `flex: 0 0 auto` — `.btn`, `.nav-item` and `.chip-waiting`
- * all declare it, each for a reason written beside the rule — with exactly one
- * exception, the branch button, which carries the `flex: 0 1 auto` spec 20.14 gave the
- * identity so that a `minWidth: 0` could finally do something. So this sum is what the
- * bar costs *after* the branch has elided its name to nothing, which is the narrowest
- * the bar can be made.
+ * **The bar this measures has changed shape, and the measurement is what allowed it.**
+ * It used to hold the surface navigation, and this function is where the arithmetic for
+ * that lived: seven labels were 344.10px against 626px of usable bar, which is what put
+ * the `NARROW` collapse in, cost the badges at small widths, and shortened the waiting
+ * chip's sentence to a count. The nav is the footer dock now. Nothing in this bar
+ * collapses any more and nothing in it changes with the window, so the floor below is
+ * simply what the bar costs — and the test on it is that a 720px window holds it.
  *
- * Two controls now, not one. The identity was a single button holding the mark, the
- * project's name, the branch and the dirty count; the name is gone — asked for twice as
- * "maybe make this only the logo??" — and the rest split off, because the mark opens the
- * palette and git state opens Review, which are different questions and cannot share a
- * press. So the floor is the mark's own button, plus a branch button that is drawn at all
- * only while the focused pane is inside the repository it describes.
- *
- * The branch button's floor is in it: the dirty-count group, which does not truncate.
- * What is not in it is the `Search` button, which is absent below `NARROW` — a duplicate
- * of the mark's own `setPalette(true)`, and the only item here that is a second route to
- * anything.
+ * One control gives way and the rest are rigid. `.ctl`, `.chip-waiting`, `.searchfield`
+ * and `.lockup` are all `flex: 0 0 auto`, each for a reason written beside its rule; the
+ * repo chip carries `flex: 0 1 auto` so that its `minWidth: 0` can do something. So this
+ * sum is what the bar costs *after* the repository's name and its branch have elided to
+ * nothing, which is the narrowest the bar can be made.
  */
 function narrowTopBarFloor(): number {
-  const btnBox = boxOf(".btn");
+  const ctlBox = boxOf(".ctl");
   const chipBox = boxOf(".chip-waiting");
   const control = rung("--text-control");
   const secondary = rung("--text-secondary");
+  const gap = rung("--dc-4");
 
-  // The mark's button: its 22px of padding and 2px of border, and a 16px mark. Nothing
-  // in it truncates because there is nothing in it but the mark.
-  const mark = btnBox + 16;
+  // The lockup: a 20px mark, the design's own 9px gap, and the wordmark. No border and
+  // no padding — it is a mark rather than a control, which is `.lockup`'s whole argument.
+  // 17px at weight 500, which is the one call site in the product for that face.
+  const lockup = 20 + rung("--dc-3") + width(SANS, "tervin", 17);
 
-  // The branch button, elided: its own padding and border, and the amber dirty count —
-  // a 5px dot, a 3px gap and up to four digits of `tabular` figures. `.btn`'s own gap
-  // sits between each pair.
-  //
-  // The `.truncate` span counts as zero *only while the button is allowed to shrink*,
-  // which is read out of the source rather than assumed: a `.btn` is `flex: 0 0 auto`,
-  // and one that has not overridden it sits at its content width with the span at its
-  // `maxWidth` cap whatever the window is. Reading it here is what makes this
-  // measurement fail on the regression rather than only the source check below.
+  // The repo chip, elided: its own padding and border, the 1px divider, and the amber
+  // dirty count — a 5px dot, a 3px gap and up to four digits of `tabular` figures. Both
+  // `.truncate` spans count as zero *only while the chip is allowed to shrink*, which is
+  // read out of the source rather than assumed: a `.ctl` is `flex: 0 0 auto`, and one
+  // that has not overridden it sits at its content width with each span at its `maxWidth`
+  // cap whatever the window is.
   const shrinkable = /data-testid="identity-branch"[\s\S]{0,3000}?flex: "0 1 auto"/.test(APP);
-  const branch = shrinkable
-    ? 0
-    : Number(/<span className="mono truncate dim" style=\{\{ maxWidth: (\d+) \}\}/.exec(APP)![1]);
-  const digits = width(SANS, "8888", control);
-  const identity = mark + btnBox + branch + 5 + 3 + digits + sp(2) * 2;
+  const caps = [...APP.matchAll(/<span className="mono truncate(?: dim)?" style=\{\{ maxWidth: (\d+) \}\}/g)]
+    .map((m) => Number(m[1]))
+    .slice(0, 2);
+  const names = shrinkable ? 0 : caps.reduce((a, b) => a + b, 0);
+  const repo = ctlBox + 1 + names + 5 + 3 + width(SANS, "8888", control) + sp(3) * 3;
 
-  // The nav, collapsed. Below `NARROW` it is one `.btn` naming the current surface, so
-  // the widest it can be is the widest label in the list — whichever surface you are
-  // standing on when the window is at its narrowest.
-  //
-  // Seven labels do not fit here and the arithmetic is the reason the collapse exists:
-  // the row measures 344.10px against the 246.20px five measured, and 626px of usable
-  // bar does not hold the difference. That is checked below rather than asserted from
-  // this comment.
-  const labels = surfaceLabels();
-  const nav = btnBox + Math.max(...labels.map((l) => width(SANS, l, control))) + sp(2);
+  // The waiting chip, whole, with its dot and its key cap. Two digits, because a
+  // workspace with a hundred agents waiting has a different problem. It used to shorten
+  // to `88 waiting` below `NARROW`; the nav's departure is what bought the room.
+  const chip =
+    chipBox + 5 + width(SANS, "88 agents waiting on you", secondary) + kbdBox("⌘2") + sp(2) * 2;
 
-  // The waiting chip, whole. Two digits, because a workspace with a hundred agents
-  // waiting has a different problem. It used to shorten to `88 waiting` below `NARROW`
-  // and no longer does — the nav's collapse is what bought the room, and this is the
-  // line that spends it.
-  const chip = chipBox + width(SANS, "88 agents waiting on you", secondary);
+  // The model chip, elided: dot, runtime id, divider, truncated name, caret.
+  const model = ctlBox + 5 + 1 + width(SANS, "▾", control) + sp(3) * 4;
 
-  // The agent profile button, elided: dot, truncated name, caret.
-  const profile = btnBox + 5 + sp(2) + sp(2) + width(SANS, "▾", control);
-  const settings = btnBox + width(SANS, "Settings", control);
+  // The search field at its floor, which is the one give in this bar. It is `0 1 224px`
+  // with a `min-width`, so 224 is where it starts and the `min-width` is what it costs
+  // when the window is at the narrowest the config permits.
+  const search = Number(/\.searchfield \{[\s\S]*?min-width:\s*(\d+)px/.exec(BASE_CSS)![1]);
 
-  // Seven items with `--sp-3` between them — the identity split into two — and the live
-  // region between the spacer and the chip is `position: absolute` and out of flow, so
-  // it opens no gap.
-  return identity + nav + chip + profile + settings + sp(3) * 6;
+  // Five items with the design's 11px between them. The live region between the spacer
+  // and the chip is `position: absolute` and out of flow, so it opens no gap.
+  return lockup + repo + chip + model + search + gap * 4;
+}
+
+/**
+ * A key cap's width, which is its glyphs and nothing else.
+ *
+ * `kbd` declares a face, a size and a colour — no padding and no border — so there is no
+ * box to add. Measured in `MONO` rather than in the system mono `--font-keycap` names:
+ * the two are not the same face, and Geist Mono is the widest advance this repository
+ * can actually measure. An over-estimate is the safe direction for a floor.
+ */
+function kbdBox(keys: string): number {
+  return width(MONO, keys, rung("--text-chip"));
 }
 
 describe("the top bar, at the narrowest window the config permits", () => {
@@ -1421,48 +1428,88 @@ describe("the top bar, at the narrowest window the config permits", () => {
     ).toBeLessThanOrEqual(usable);
   });
 
-  it("is one shrinkable control and four rigid ones, which is what makes the floor a floor", () => {
-    // The claim the measurement above rests on. `.btn` is `flex: 0 0 auto` — a label
-    // that wrapped inside a 26px control would be worse than a bar that overflows — so
-    // a `minWidth: 0` on a `.btn` does nothing on its own, which is what the identity
-    // carried for thirteen specs.
-    for (const selector of [".btn", ".nav-item", ".chip-waiting"]) {
+  it("is one shrinkable control among rigid ones, which is what makes the floor a floor", () => {
+    // The claim the measurement above rests on. `.ctl` and `.chip-waiting` are
+    // `flex: 0 0 auto` — a label that wrapped inside a 32px control would be worse than
+    // a bar that overflows — so a `minWidth: 0` on a `.ctl` does nothing on its own,
+    // which is what the identity carried for thirteen specs.
+    for (const selector of [".ctl", ".chip-waiting", ".lockup"]) {
       expect(ruleOf(selector), `${selector} no longer refuses to shrink`).toMatch(
         /flex:\s*0 0 auto/,
       );
     }
     expect(
       APP,
-      "the identity button no longer declares the flex that lets it give way",
+      "the repo chip no longer declares the flex that lets it give way",
     ).toMatch(/style=\{\{ minWidth: 0, flex: "0 1 auto" \}\}/);
+    // And the field, which is the other half: it may shrink and it may not grow, so the
+    // `1` in the middle is the one that has to stay zero.
+    expect(ruleOf(".searchfield"), "the search field can now grow into the bar").toMatch(
+      /flex:\s*0 1 224px/,
+    );
   });
 
-  it("could not fit seven surface labels, which is why the nav collapses to one button", () => {
-    // The measurement that put the collapse in. Five labels measured 260.70px and fitted
-    // with 30.20px to spare; Debug and Tasks cost 94.04px more, so the row is drawn past
-    // the window's right edge at the minimum width, taking Settings with it. Nothing in
-    // this bar wraps, no label may clip, and `app.density.dom.test.tsx` requires the
-    // identity, the surface area and Settings to all still be there at 720 — which
-    // leaves collapsing the nav as the only move left.
-    const navBox = boxOf(".nav-item");
-    const secondary = rung("--text-secondary");
+  it("fits the eight surface labels the bar could not, which is what the dock is for", () => {
+    // **The measurement that moved the navigation.** In the bar, seven labels were
+    // 344.10px against 246.20px for five, and 626px of usable bar could not hold the
+    // difference — which is what put the `NARROW` collapse in, cost the badges at small
+    // widths, and shortened the waiting chip's sentence to a count. All three are gone.
+    //
+    // In the footer the same eight labels sit beside the Keys button and the status
+    // slots, and the slots are all `.truncate` — they give way and the dock does not. So
+    // the claim here is the one that used to be impossible: every label, every badge and
+    // every chord, drawn at the narrowest window the config permits, with no collapse.
+    const dockBox = boxOf(".dock-item");
+    const size = rung("--text-control");
     const labels = surfaceLabels();
-    const full =
-      labels.reduce((total, label) => total + width(SANS, label, secondary) + navBox, 0) +
-      sp(0) * (labels.length - 1) +
-      sp(2);
-    const collapsed =
-      boxOf(".btn") + Math.max(...labels.map((l) => width(SANS, l, rung("--text-control")))) + sp(2);
-    const usable = MIN_WINDOW - topBarOuterPadding();
 
-    expect(
-      narrowTopBarFloor() - collapsed + full,
-      `${labels.length} labels are ${full.toFixed(2)}px against the collapsed button's ` +
-        `${collapsed.toFixed(2)}px, and ${usable}px of bar cannot hold the difference`,
-    ).toBeGreaterThan(usable);
-    expect(APP, "the nav no longer collapses below NARROW").toMatch(
-      /narrow \? \([\s\S]{0,200}data-testid="surface-collapsed"/,
+    // Each item is its label and then either a badge or a chord — never both, because a
+    // badged item draws no cap. The badge is the wider, so it is what a floor is measured
+    // with; the chord is measured on the rest.
+    //
+    // **Which items can badge is read out of `badgeFor` rather than assumed**, and that
+    // is the difference between a floor and a guess. Five surfaces can carry one — Plan,
+    // Agents, Review, Debug and Tasks — and Terminal, Ledger and History never do; a
+    // measurement that badged all eight over-counted by 63px and reported a dock that
+    // fits as one that does not. A sixth arm added to `badgeFor` moves this number here,
+    // which is the point of reading it.
+    const gapIn = (selector: string) =>
+      rung(new RegExp(`\\${selector} \\{[\\s\\S]*?gap:\\s*var\\((--[a-z0-9-]+)\\)`).exec(BASE_CSS)![1]!);
+    const itemGap = gapIn(".dock-item");
+    const badgeable = new Set(
+      [...APP.matchAll(/if \(surface === "([a-z]+)" && counts\./g)].map(([, id]) => id!),
     );
+    expect(badgeable.size, "badgeFor's arms are unreadable").toBe(5);
+    const badge = 16 + itemGap;
+    // The widest chord an unbadged item draws: `⌘8`, in the keycap face at the chip rung.
+    const chord = kbdBox("⌘8") + itemGap;
+    const surfaceIds = surfaceOrder();
+    const items = labels.reduce(
+      (total, label, i) =>
+        total +
+        dockBox +
+        width(SANS, label, size) +
+        (badgeable.has(surfaceIds[i]!) ? badge : chord),
+      0,
+    );
+    const settings = dockBox + width(SANS, "Settings", size);
+    const divider = 1 + sp(1) * 2;
+    // The dock's own frame: 1px of border and 3px of padding on each edge, and 2px
+    // between each pair of items.
+    const frame = 2 + rung("--dc-1") * 2 - 4;
+    const dock = items + settings + divider + frame + 2 * labels.length;
+
+    const usable = MIN_WINDOW - sp(6) * 2;
+    expect(
+      dock,
+      `the dock is ${dock.toFixed(2)}px and a ${MIN_WINDOW}px window leaves the footer ` +
+        `${usable}px. The status slots beside it all truncate, so they give way first — ` +
+        `but the dock itself cannot, and an overflow here is drawn past the window edge.`,
+    ).toBeLessThanOrEqual(usable);
+
+    // And no collapse survives anywhere: the bar's `surface-collapsed` button was the
+    // thing the old arithmetic forced, and a dock that fits has no use for it.
+    expect(APP, "a surface collapse is back").not.toMatch(/data-testid="surface-collapsed"/);
   });
 
   it("says the whole waiting sentence at the narrowest window, now that the nav collapses", () => {
@@ -1602,7 +1649,7 @@ describe("the keyboard hint bar's per-hint estimate, in the face that now draws 
     const estimate = constant("App.tsx", "KEY_HINT_WIDTH");
     expect(
       average,
-      `the average label measures ${average.toFixed(2)}px in IBM Plex Sans against the ` +
+      `the average label measures ${average.toFixed(2)}px in Geist against the ` +
         `${estimate}px this reserves for a cap, a gap and a label`,
     ).toBeLessThan(estimate);
 

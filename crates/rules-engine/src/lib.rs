@@ -6,6 +6,11 @@
 //! - [`classify`] judges what an action would do, conservatively.
 //! - [`policy`] decides what happens as a result, and records why.
 //!
+//! [`blast`] is beside `classify` and answers a different question about the same
+//! string: not how risky the action is, but *where it is pointed* — inside the worktree
+//! the agent was given, or somewhere else. A level cannot answer that, because the same
+//! command scores the same wherever it is aimed.
+//!
 //! [`explain`] is a third module and deliberately not a third decision: it turns a
 //! classification into the single plain-English sentence Guided mode may show, and
 //! answers `None` wherever there is not an honest one.
@@ -28,10 +33,12 @@
     )
 )]
 
+pub mod blast;
 pub mod classify;
 pub mod explain;
 pub mod policy;
 
+pub use blast::{blast_radius, BlastRadius, Ground, NamedPath, Reach, Widening};
 pub use classify::{
     classify, inspect, split_segments, Argument, ArgumentRole, LineParse, ParsedCommand, Segment,
 };

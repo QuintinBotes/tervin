@@ -50,7 +50,7 @@ interface Step {
  * descriptions all start on one edge. `design/columns.test.ts` measures three digits at
  * `--text-meta` in the bundled Plex Sans against it.
  */
-const STEP_COLUMN = 22;
+const STEP_COLUMN = 24;
 
 /**
  * The plan exactly as the agent wrote it, at the one treatment this surface gives it.

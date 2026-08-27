@@ -282,7 +282,7 @@ describe("the one overlay card", () => {
     expect(property(".overlay-surface", "background")).toBe("var(--tervin-overlay)");
     expect(property(".overlay-surface", "border")).toBe("1px solid var(--tervin-line)");
     expect(property(".overlay-surface", "box-shadow")).toBe("var(--shadow-overlay)");
-    expect(property(":root", "--shadow-overlay")).toBe("0 24px 60px rgba(20, 21, 20, 0.28)");
+    expect(property(":root", "--shadow-overlay")).toBe("0 24px 60px rgba(4, 4, 6, 0.28)");
     // The corner is pinned in `token-values.test.ts`, which owns the radius vocabulary
     // and records why `--radius-lg` and `--radius-panel` survive as two names. Asserted
     // here only as the link between the two files, not as a second copy of the number.

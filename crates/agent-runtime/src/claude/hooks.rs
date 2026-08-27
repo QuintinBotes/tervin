@@ -54,6 +54,27 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 /// longer trades a real stall against a gate that has already failed.
 pub const HOOK_TIMEOUT_SECS: u64 = 5;
 
+/// How long Tervin may hold a tool call here while it asks a person.
+///
+/// Derived from [`HOOK_TIMEOUT_SECS`] rather than written beside it, because the two
+/// numbers are one fact: the client above gives up after five seconds and a hook that has
+/// not answered by then is a non-blocking error, which means **the tool call proceeds**.
+/// Holding for the full five would be holding past the point where holding still stops
+/// anything — the agent would be gone, and Tervin would be waiting to affect an attempt
+/// that had already happened.
+///
+/// A second and a half of margin, which has to cover the socket round trip in both
+/// directions and the client's own read. Generous against a local Unix socket on purpose:
+/// the cost of being too generous is three and a half seconds to answer instead of four,
+/// and the cost of being too tight is a gate that thinks it is still holding.
+///
+/// **Three and a half seconds is not long enough to read a diff, and it is not meant to
+/// be.** It is long enough for a person already looking at the approval sheet to press a
+/// key. Where a real pause is wanted, the ACP gate and the `can_use_tool` bridge both
+/// wait indefinitely, and `Capabilities` is where that difference is stated to the user.
+pub const HOLD_BUDGET: std::time::Duration =
+    std::time::Duration::from_millis(HOOK_TIMEOUT_SECS * 1_000 - 1_500);
+
 /// Largest hook payload Tervin will read.
 ///
 /// Tool input can contain a whole file's contents, so this is generous — but not
@@ -304,6 +325,7 @@ impl HookHandler for ArbiterHandler {
                 tool_name: &request.tool_name,
                 input: &request.tool_input,
                 cwd: &request.cwd,
+                wait: Some(HOLD_BUDGET),
             })
             .await;
 
@@ -315,6 +337,26 @@ impl HookHandler for ArbiterHandler {
             ArbiterDecision::Allow => HookDecision::Defer {
                 reason: "Tervin Rules did not object; the runtime's own checks still apply."
                     .to_string(),
+            },
+            // Held for a person, and [`HOLD_BUDGET`] ran out before one answered.
+            //
+            // **Denied, not deferred, and the direction is the whole decision here.**
+            // Deferring would let the tool run, which is the one outcome nobody chose:
+            // Tervin said this needed a human, and no human said yes. Refusing leaves the
+            // request exactly where it was — still pending, still answerable, and the
+            // agent can be asked to retry — while deferring would spend the request on an
+            // action that had already happened.
+            //
+            // The audit row for this is written by the arbiter and says `unanswered`
+            // rather than `denied`, so the log does not attribute a refusal to a person
+            // who never took one. The reason below is what the *agent* is told, and it
+            // says which of the two it was.
+            ArbiterDecision::Unanswered { reason } => HookDecision::Deny {
+                reason: format!(
+                    "Held by Tervin Rules for a person and not answered in time: {reason} \
+                     Nothing was decided and the request is still waiting in Tervin; \
+                     answer it there and retry."
+                ),
             },
         };
 
@@ -580,6 +622,54 @@ where
 
 #[cfg(test)]
 mod tests {
+    /// The two numbers that decide whether holding a tool call still stops it.
+    ///
+    /// A separate module so `cargo test -- hold_budget` reaches it by name, the way this
+    /// file's own header explains for `notification_policy`.
+    mod hold_budget {
+        use super::super::{HOLD_BUDGET, HOOK_TIMEOUT_SECS};
+
+        #[test]
+        fn tervin_lets_go_of_a_tool_call_before_the_agent_stops_waiting_for_it() {
+            // The whole invariant. The hook *client* gives up after `HOOK_TIMEOUT_SECS`
+            // and treats a hook that has not answered as a non-blocking error — which
+            // means the tool call proceeds. So a budget at or past that line is Tervin
+            // holding an action it can no longer affect, and then denying an attempt
+            // that already happened.
+            let client_gives_up = std::time::Duration::from_secs(HOOK_TIMEOUT_SECS);
+            assert!(
+                HOLD_BUDGET < client_gives_up,
+                "Tervin would hold a tool call for {HOLD_BUDGET:?} while the agent stops \
+                 waiting after {client_gives_up:?}, so the tool would run and the gate \
+                 would still think it was deciding"
+            );
+        }
+
+        #[test]
+        fn the_margin_is_wide_enough_to_be_a_margin() {
+            // A budget one millisecond under the timeout satisfies the test above and is
+            // still wrong: what has to fit in the difference is a socket round trip in
+            // both directions and the client's own read. Half a second is the floor
+            // below which this stops being a margin and becomes a coincidence.
+            let margin = std::time::Duration::from_secs(HOOK_TIMEOUT_SECS) - HOLD_BUDGET;
+            assert!(
+                margin >= std::time::Duration::from_millis(500),
+                "only {margin:?} is left for the round trip the answer still has to make"
+            );
+        }
+
+        #[test]
+        fn a_person_already_looking_at_the_sheet_has_time_to_press_a_key() {
+            // The other direction. A budget of a few milliseconds would satisfy both
+            // tests above and hold nothing: the point of holding at all is that somebody
+            // watching the approval sheet can answer and have it count.
+            assert!(
+                HOLD_BUDGET >= std::time::Duration::from_secs(2),
+                "{HOLD_BUDGET:?} is not long enough for anyone to answer in"
+            );
+        }
+    }
+
     use super::*;
 
     fn request(tool: &str, input: Value) -> HookRequest {

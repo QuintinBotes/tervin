@@ -163,14 +163,36 @@ describe("the scales docs/DESIGN.md publishes", () => {
     ).toEqual(scale("--text-"));
   });
 
-  it("prints_the_control_heights_base_css_declares_and_no_fifth", () => {
-    const stated = claim(/Controls are \*\*([\d /]+)\*\* px tall/, "the control height set");
+  it("prints_both_height_sets_base_css_declares_and_no_member_outside_them", () => {
+    // Two sentences rather than one, because the document now publishes two closed sets:
+    // four rungs for a control inside a surface, and two chrome heights for a control
+    // inside a band. Read separately and compared as a union, so a chrome height
+    // wandering into the surface sentence fails here rather than passing as a set that
+    // still adds up.
+    const surface = claim(
+      /Controls inside a surface are \*\*([\d /]+)\*\* px tall/,
+      "the surface control height set",
+    );
+    const chrome = claim(
+      /Controls inside a \*\*chrome band\*\* are \*\*([\d /]+)\*\*/,
+      "the chrome control height set",
+    );
 
     expect(
-      numbers(stated[1]!),
-      `The control heights in docs/DESIGN.md are not the --h-* rungs base.css ` +
-        `declares. The document says there is no fifth, so a fifth token has to ` +
-        `either arrive in that sentence or not exist.`,
+      numbers(surface[1]!),
+      `The surface control heights in docs/DESIGN.md are not the four rungs. The ` +
+        `document says there is no fifth, so a fifth token has to either arrive in ` +
+        `that sentence or not exist.`,
+    ).toEqual([20, 22, 26, 30]);
+    expect(
+      numbers(chrome[1]!),
+      `The chrome control heights in docs/DESIGN.md are not --h-31 and --h-32.`,
+    ).toEqual([31, 32]);
+
+    expect(
+      [...numbers(surface[1]!), ...numbers(chrome[1]!)].sort((a, b) => a - b),
+      `The two height sentences in docs/DESIGN.md do not together account for every ` +
+        `--h-* token base.css declares.`,
     ).toEqual(scale("--h-"));
   });
 

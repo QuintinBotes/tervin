@@ -178,6 +178,50 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: pnpm exec tauri build --target universal-apple-darwin --bundles app,dmg
 
+      - name: Ad-hoc sign the bundle
+        if: steps.certcheck.outputs.signing != '1'
+        # Not a substitute for a Developer ID, and it does nothing for Gatekeeper: a
+        # browser download of the .dmg still hits the unidentified-developer wall. What it
+        # fixes is a different problem, and one that was costing something real.
+        #
+        # `tauri build` leaves the arm64 binary carrying the *linker's* automatic ad-hoc
+        # signature, which is what lets an arm64 Mach-O execute at all. That is a signed
+        # binary and not a signed bundle, and `codesign -dv` on the v1.0.2 build says so:
+        #
+        #   Identifier=tervin-6ad3da24e4eb771b     <- a linker hash, not dev.tervin.app
+        #   Info.plist=not bound
+        #   Sealed Resources=none
+        #   flags=0x20002(adhoc,linker-signed)
+        #
+        # TCC keys the permissions it remembers on the code's identity. With an unbound
+        # Info.plist and a linker-generated identifier, the notification authorisation
+        # Tervin asks for on its first post is remembered against something that changes
+        # when the binary does — so it is re-asked, or silently not honoured, and Settings
+        # reports a refusal the user never gave. Signing the bundle ad-hoc binds the
+        # Info.plist, seals the resources, and gives it `dev.tervin.app` as its identifier:
+        #
+        #   Identifier=dev.tervin.app
+        #   Info.plist entries=19
+        #   Sealed Resources version=2 rules=13 files=2
+        #
+        # Verified on 2026-08-26 against the v1.0.2 bundle: `codesign --verify --strict`
+        # reports "valid on disk" and "satisfies its Designated Requirement".
+        #
+        # No `--deep`: it is deprecated by Apple, and this bundle has exactly one
+        # executable and no frameworks or dylibs to reach.
+        #
+        # **The .dmg is not covered by this and that is not an oversight.** `tauri build`
+        # produces the .app and the .dmg in one invocation, so by the time this runs the
+        # disk image already contains the linker-signed bundle. What this step does cover
+        # is the tarball below, which is what the `curl` installer and `npx` deliver — the
+        # two routes the README recommends. The cask and the browser .dmg are the routes
+        # that hit Gatekeeper anyway, and the README says to use the others.
+        run: |
+          APP="target/universal-apple-darwin/release/bundle/macos/Tervin.app"
+          codesign --force --sign - --identifier dev.tervin.app "$APP"
+          codesign --verify --strict --verbose=2 "$APP"
+          codesign -dv --verbose=2 "$APP" 2>&1 | sed -n '1,8p'
+
       - name: Signing status
         id: signing
         run: |
@@ -188,7 +232,7 @@ jobs:
               echo "::warning::signed but not notarised, so a browser download will still be warned about"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::unsigned, which is intended. A browser download of the .dmg and a Homebrew cask install hit Gatekeeper; the curl installer, npx, and the source formula do not, because macOS applies quarantine in the downloading application."
+            echo "::warning::no Developer ID, which is intended. The .app in the tarball is ad-hoc signed — enough to bind its Info.plist and give it a stable identity for TCC, and nothing at all for Gatekeeper. A browser download of the .dmg and a Homebrew cask install still hit Gatekeeper; the curl installer, npx, and the source formula do not, because macOS applies quarantine in the downloading application."
           fi
 
       - name: Tarball for the npm and curl routes

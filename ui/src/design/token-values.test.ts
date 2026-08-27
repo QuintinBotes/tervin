@@ -233,7 +233,7 @@ describe("the one elevation and the one scrim", () => {
     // drawn from — so one overlay casts one material at two alphas rather than two
     // greys that happen to sit together. `design/geometry.test.ts` measures that
     // relationship against the chromes; this pins the value.
-    expect(resolve("--shadow-overlay")).toBe("0 24px 60px rgba(20, 21, 20, 0.28)");
+    expect(resolve("--shadow-overlay")).toBe("0 24px 60px rgba(4, 4, 6, 0.28)");
     expect(property(".overlay-surface", "box-shadow")).toBe("var(--shadow-overlay)");
   });
 
@@ -245,7 +245,7 @@ describe("the one elevation and the one scrim", () => {
     // laid a *light* film over the app and brightened what it exists to push back. A
     // token here would be a scrim that moves with the chrome, which is the same defect
     // with one level of indirection in front of it.
-    expect(property(".overlay-scrim", "background")).toBe("rgba(20, 21, 20, 0.42)");
+    expect(property(".overlay-scrim", "background")).toBe("rgba(4, 4, 6, 0.42)");
     expect(property(".overlay-scrim", "position")).toBe("fixed");
     expect(property(".overlay-scrim", "inset")).toBe("0");
     // A floor, not a placement: a dialog opened by another surface raises itself inline

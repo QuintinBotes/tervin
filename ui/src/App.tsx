@@ -37,6 +37,7 @@ import {
   runningTasks,
   tabDisplayTitle,
   threadsAwaitingPlan,
+  pendingDecisions,
   threadsNeedingUser,
   TOO_NARROW_FOR_INSPECTOR,
   useKeymap,
@@ -91,7 +92,7 @@ import {
 } from "./lib/triggers";
 import { PaneTree } from "./components/PaneTree";
 import { SearchOverlay } from "./components/SearchOverlay";
-import { Mark } from "./components/Mark";
+import { Mark, SearchGlyph } from "./components/Mark";
 import { ThreadPanel } from "./components/ThreadPanel";
 import { ReviewPanel } from "./components/ReviewPanel";
 import { ApprovalSheet } from "./components/ApprovalSheet";
@@ -101,6 +102,7 @@ import { UniversalSearch } from "./components/UniversalSearch";
 import { KeyReference } from "./components/KeyReference";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { AgentDeck } from "./components/AgentDeck";
+import { ApprovalInbox } from "./components/ApprovalInbox";
 // The tab strip's finished marker and a Block's own row have to agree about what
 // "failed" looks like, so they read the status through the same function — and the
 // same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
@@ -109,6 +111,7 @@ import { PlanSurface } from "./components/PlanSurface";
 import { DebugSurface } from "./components/DebugSurface";
 import { TasksSurface } from "./components/TasksSurface";
 import { HistorySurface } from "./components/HistorySurface";
+import { LedgerSurface } from "./components/LedgerSurface";
 import { FileExplorer } from "./components/FileExplorer";
 import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
@@ -244,16 +247,24 @@ const triggerFirePorts: TriggerFirePorts = {
  */
 export const SURFACES: { id: Surface; label: string }[] = [
   { id: "terminal", label: "Terminal" },
-  { id: "plan", label: "Plan" },
+  // Second, and the redesign's own order. Agents moved up past Plan because the
+  // question this surface answers — *what is waiting on you* — is the one with a
+  // deadline attached: an ACP agent waits indefinitely, and a Claude Code hook waits
+  // about three and a half seconds. A plan does not go stale while you read it.
   { id: "agents", label: "Agents" },
+  // Third, which is a promotion from last. The Ledger is what somebody opens to find
+  // out what actually happened, and the redesign puts it beside the surface that shows
+  // what is happening now rather than at the far end of the row with the archives.
+  { id: "ledger", label: "Ledger" },
   { id: "review", label: "Review" },
-  // Debug and Tasks go in before History rather than after it, which is what moved the
-  // History chord from ⌘5 to ⌘7. Both were in the v3 nav and in neither list here: Debug
-  // renders diagnostics and events the app already receives and showed nobody, and Tasks
-  // is the surface the background work in the Deck belongs on.
-  { id: "debug", label: "Debug" },
+  { id: "plan", label: "Plan" },
   { id: "tasks", label: "Tasks" },
-  // Last because it is the one you go to deliberately rather than watch.
+  { id: "debug", label: "Debug" },
+  // Last, and still here. The redesign's dock has seven items and History is not one of
+  // them — but an omission from a mockup is not a decision to delete a surface, and this
+  // one holds prompt history and its search, which the Ledger does not: the Ledger is
+  // what ran, and this is what was asked. Removing it would re-create by hand the exact
+  // defect CLAUDE.md records — History being the one surface a search could not find.
   { id: "history", label: "History" },
 ];
 
@@ -728,12 +739,20 @@ export default function App() {
     // The debounce above can still be pending when the window goes away, so the last
     // change is flushed here too. `pagehide` fires for a closing window where
     // `beforeunload` is unreliable inside a webview.
+    //
+    // Three listeners rather than two, and the third is not redundant: on macOS the
+    // close button hides the window instead of destroying it, which fires neither of the
+    // other two. Without `window://hidden` the one gesture people use to put an
+    // application away would be the one that stopped saving their layout — a regression
+    // with no error and no symptom until the next launch came back wrong.
     const flush = () => void useWorkspace.getState().saveSession(serialisePane);
     window.addEventListener("pagehide", flush);
     window.addEventListener("beforeunload", flush);
+    const hidden = api.on<void>(api.WINDOW_HIDDEN_EVENT, flush);
     return () => {
       window.removeEventListener("pagehide", flush);
       window.removeEventListener("beforeunload", flush);
+      void hidden.then((release) => release());
     };
   }, []);
 
@@ -887,7 +906,7 @@ export default function App() {
 
   return (
     <div className="col" style={{ height: "100%", background: "var(--tervin-bg)" }}>
-      <TopBar keymap={keymap} waitingCount={waiting.length} narrow={narrow} />
+      <TopBar keymap={keymap} waitingCount={waiting.length} />
       {/* Above zone 2 rather than inside it, and that is a decision rather than where it
           happened to be. A notice is an interruption, not a zone: it is full-bleed for the
           same reason the status rail is, it is absent whenever there is nothing to say, and
@@ -958,6 +977,7 @@ export default function App() {
             `TwoColumn` like the four above it and collapses at the same threshold. */}
         {s.surface === "debug" && <DebugSurface />}
         {s.surface === "tasks" && <TasksSurface narrow={narrow} />}
+        {s.surface === "ledger" && <LedgerSurface narrow={narrow} />}
         {s.surface === "history" && <HistorySurface narrow={narrow} />}
 
         {/*
@@ -1429,6 +1449,15 @@ function AgentsSurface({ narrow }: { narrow: boolean }) {
             <span className="meta truncate">Waiting first, then running, then done</span>
           </div>
           <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+            {/* Above the Deck, and drawing nothing when there is nothing waiting.
+                The Deck lists *agents* and groups them by state; this lists
+                *decisions*, and the two counts come apart in both directions — a
+                Thread holding three requests is one agent and three questions, and a
+                request with no Thread at all belongs to neither. Above rather than
+                below because a queue that has to be scrolled to is a queue that is
+                answered late, and the whole cost of a late answer is that the agent
+                has stopped waiting. */}
+            <ApprovalInbox />
             <AgentDeck />
           </div>
         </div>
@@ -1649,6 +1678,7 @@ function badgeFor(
   counts: {
     awaitingPlan: number;
     active: number;
+    decisions: number;
     changed: number;
     runningTasks: number;
     logErrors: number;
@@ -1661,11 +1691,22 @@ function badgeFor(
       reads: `${counts.awaitingPlan} waiting for your decision`,
     };
   }
-  if (surface === "agents" && counts.active > 0) {
+  // Decisions, not Threads, and the swap is the same argument the Debug badge makes one
+  // arm down. A count of what is *running* is lit for most of a working session — an
+  // agent running is the ordinary state, not a call for attention — and a badge that is
+  // usually lit is one people stop reading. A decision waiting is the opposite: it is the
+  // one number in the bar with a clock on it, because an ACP agent waits as long as you
+  // take and a Claude Code hook waits about three and a half seconds.
+  //
+  // `decisions` rather than Threads-in-a-waiting-state, because those are two different
+  // numbers and this is the one a person can act on: a Thread holding three requests is
+  // one agent and three questions, and a request with no Thread at all — a command you
+  // typed that a rule held — belongs to no Thread's count.
+  if (surface === "agents" && counts.decisions > 0) {
     return {
-      count: counts.active,
-      title: "Threads running now",
-      reads: `${counts.active} Thread${counts.active === 1 ? "" : "s"} running now`,
+      count: counts.decisions,
+      title: "Decisions waiting on you",
+      reads: `${counts.decisions} decision${counts.decisions === 1 ? "" : "s"} waiting on you`,
     };
   }
   if (surface === "review" && counts.changed > 0) {
@@ -1700,26 +1741,29 @@ function badgeFor(
   return null;
 }
 
-function TopBar({
-  keymap,
-  waitingCount,
-  narrow,
-}: {
-  keymap: Keymap;
-  waitingCount: number;
-  // The same `NARROW` the two-column surfaces collapse at, passed down rather than
-  // re-read from `window.innerWidth` here: a second listener would be a second answer,
-  // and the two could disagree for a frame on every drag of the window's edge.
-  narrow: boolean;
-}) {
+/**
+ * Zone 1, and what the redesign took out of it.
+ *
+ * This bar used to hold the surface navigation, and losing it is the reason everything
+ * else here could grow. The seven labels were 274.92px of rigid content in a bar that
+ * `columns.test.ts` measured at 895.80px into the 626px a 720px window leaves it, and
+ * every compromise in here was paid for by that arithmetic: the nav collapsed to one
+ * button below `NARROW`, the Search button disappeared entirely, and the waiting chip
+ * shortened its sentence to a count. All three are gone. The nav is the dock in zone 4,
+ * the field is drawn at every width, and the bar no longer takes a `narrow` prop at all
+ * because there is nothing left in it that changes with the window.
+ *
+ * What is here is four facts and two routes, left to right: which application, which
+ * repository and branch, which agent, then — after the spacer — what is waiting on you,
+ * and the way to everything else.
+ */
+function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number }) {
   const s = useWorkspace();
   // In the store rather than in this component, because ⇧⌘P opens it and `runAction`
   // has only the store to reach.
   const profileOpen = s.profileMenuOpen;
   const setProfileOpen = s.setProfileMenu;
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
-  const active = activeThreadCount(s);
-  const awaitingPlan = threadsAwaitingPlan(s).length;
   // The branch, and only while the focused pane is somewhere it describes.
   //
   // `gitStatus` is the *project's* status: `git_status` confines the directory it is
@@ -1741,20 +1785,18 @@ function TopBar({
     !paneCwd || !projectRoot || paneCwd === projectRoot || paneCwd.startsWith(projectRoot + "/");
   const git = paneInProject ? s.gitStatus : null;
   const profile = s.agents?.profiles.find((p) => p.id === s.activeProfileId);
+  // The adapter's own id — `claude-code`, `acp`, `codex` — and not a prettier name,
+  // because there is no table of prettier names to read and inventing one here would be
+  // a second vocabulary for the same thing. Drawn in mono for the same reason it is not
+  // title-cased: it is an identifier, and the design's chip draws identifiers in mono.
+  const profileRuntime = profile?.runtime_id ?? null;
   const changed = git?.files.filter((f) => f.stage !== "untracked").length ?? 0;
-  // The Deck's own derivation rather than a second filter over `s.tasks`, so the badge
-  // and the rail cannot disagree about how much background work is in flight.
-  const running = runningTasks(s);
-  // What the collapsed nav says. The id is the fallback rather than a word like
-  // "Surface": every id in `SURFACES` is already a name a reader would recognise, so a
-  // surface added to the union and not to the list degrades to `debug` rather than to a
-  // label that says nothing about where you are.
-  const activeSurfaceLabel = SURFACES.find((x) => x.id === s.surface)?.label ?? s.surface;
   // Null when the action has been unbound, and each cap below is drawn only when there
   // is a chord to draw: a key cap is a bordered box, and an empty one is a control that
   // says nothing while looking like it should.
   const profileChord = keymap.keysFor("agent.profile");
   const paletteChord = keymap.keysFor("palette.open");
+  const agentsChord = keymap.keysFor("surface.agents");
 
   // Any click outside closes the profile menu.
   useEffect(() => {
@@ -1794,9 +1836,11 @@ function TopBar({
       style={{
         height: "var(--topbar-h)",
         flex: "none",
-        // Room for the traffic lights under an overlay title bar.
-        padding: "0 10px 0 84px",
-        gap: "var(--sp-3)",
+        // Room for the traffic lights under an overlay title bar. The design's own
+        // left inset is 16, which is where the lockup would start in a window with no
+        // system buttons over it; 84 is that inset plus the three of them.
+        padding: "0 var(--dc-5) 0 84px",
+        gap: "var(--dc-4)",
       }}
     >
       {/* Two targets, not one, and the split is the second correction to this control.
@@ -1810,7 +1854,7 @@ function TopBar({
           it describes; `paneInProject` above says why. So this second button is absent
           exactly when there would be nothing true for it to open Review about. */}
       <button
-        className="btn"
+        className="lockup"
         data-testid="identity"
         onClick={() => s.setPalette(true)}
         title={[
@@ -1844,12 +1888,17 @@ function TopBar({
             Nothing is lost that was only here: the full path, the branch and the changed
             count are all in this button's `title`, and the file explorer beside the well
             names the directory it is showing. */}
-        <Mark size={16} />
+        <Mark size={20} />
+        {/* The wordmark, which is the redesign's and is not the project name that was
+            taken out of this bar twice. It says Tervin — a fact about the application
+            that cannot go stale — where the name that was removed said which project,
+            and went on saying it after the focused pane had left. */}
+        <span className="wordmark">tervin</span>
       </button>
 
       {git && (
         <button
-          className="btn"
+          className="ctl"
           data-testid="identity-branch"
           onClick={() => s.setSurface("review")}
           title={[
@@ -1871,6 +1920,17 @@ function TopBar({
           // not grow into space the bar would rather leave empty.
           style={{ minWidth: 0, flex: "0 1 auto" }}
         >
+          {/* The repository's own name, and this is where the project name comes back
+              into the bar — inside the control that is drawn only while the focused pane
+              is actually inside the repository it describes. That guard is the whole of
+              the objection the name was removed under: it was beside the mark, drawn
+              unconditionally, and went on naming a project the pane had walked out of.
+              Under `paneInProject` it is true exactly when the branch beside it is, and
+              a branch with no repository named is the half of a fact. */}
+          <span className="mono truncate" style={{ maxWidth: 120 }}>
+            {projectName(s.environment?.project_root)}
+          </span>
+          <span className="ctl-split" aria-hidden="true" />
           <span className="mono truncate dim" style={{ maxWidth: 130 }}>
             {git.detached ? "detached" : (git.branch ?? "no branch")}
           </span>
@@ -1887,93 +1947,6 @@ function TopBar({
         </button>
       )}
 
-      {/* Surface navigation: labels, and a 2px accent underline under the active
-          one. Every entry here is a surface that exists — the list is `SURFACES`,
-          which is what the switcher and the palette both read.
-
-          **Below `NARROW` it is one button rather than seven**, and that threshold is
-          not decoration. `design/columns.test.ts` measures the bar's rigid content
-          against the 720px `tauri.conf.json` permits: five labels cost 260.70px and left
-          30.20px spare, and Debug and Tasks cost 94.04px more — so the seven-label row is
-          drawn past the window's right edge at the minimum width, taking Settings with
-          it. Nothing here wraps and no label may clip, so the collapse is the mechanism
-          `docs/DESIGN.md` names: hide it and leave the control that brings it back.
-
-          The button that brings it back is the palette, which is the Search button's
-          own argument one control along — `SURFACES` is what the palette's Surface rows
-          are built from, so every one of the seven is a row there under the same label,
-          and the collapse cannot leave a surface unreachable. What the button itself
-          says is where you are, which is the half of the nav that cannot be recovered
-          from an overlay you have not opened yet.
-
-          What is lost below `NARROW` is the badges, and it is written down rather than
-          discovered: a count that is only sometimes drawn is exactly the thing the
-          honesty rule is about. The one count that may not go is the agents waiting on
-          you, and it does not — the chip beside this keeps it at every width. */}
-      <nav
-        className="row"
-        aria-label="Surfaces"
-        style={{ gap: "var(--sp-0)", marginLeft: "var(--sp-2)" }}
-      >
-        {narrow ? (
-          <button
-            className="btn"
-            data-testid="surface-collapsed"
-            // Named as the state it reports rather than as the action it takes, because
-            // the label is the current surface and a name of "Terminal" alone would be
-            // heard as a button that opens one. The sentence carries both.
-            aria-label={`Surface: ${activeSurfaceLabel}. Opens the command palette, which lists all ${SURFACES.length}.`}
-            title={`Surface: ${activeSurfaceLabel}. The palette lists all ${SURFACES.length}.`}
-            onClick={() => s.setPalette(true)}
-          >
-            {activeSurfaceLabel}
-          </button>
-        ) : (
-          SURFACES.map((surface) => {
-            // The badge and what it counts, derived as one pair rather than as five
-            // conditional spans. Drawn as a bare count — all of them the same colour,
-            // with the meaning in the tooltip — which leaves the number saying nothing
-            // on its own to anyone who cannot see which label it sits beside. `reads` is
-            // the same fact as `title`, written as the tail of a sentence, and it
-            // becomes the button's accessible name so the count is heard as what it
-            // counts.
-            const badge = badgeFor(surface.id, {
-              awaitingPlan,
-              active,
-              changed,
-              runningTasks: running.length,
-              logErrors: s.unseenLogErrors,
-            });
-            const selected = s.surface === surface.id;
-            return (
-              <button
-                key={surface.id}
-                className="nav-item"
-                aria-selected={selected}
-                // Both, and neither is redundant. `aria-selected` is what the underline
-                // is drawn from and what the switcher's tests read; `aria-current` is
-                // the attribute a navigation landmark's items actually carry, and the
-                // one a screen reader announces as "current page".
-                aria-current={selected ? "page" : undefined}
-                aria-label={badge ? `${surface.label}, ${badge.reads}` : undefined}
-                onClick={() => s.setSurface(surface.id)}
-              >
-                {surface.label}
-                {/* `.nav-badge` and not a chip: spec 20.9 pins this as a bare count,
-                    because a chip around one digit is a control-shaped thing that cannot
-                    be pressed inside a button that can. The three utilities and the
-                    inline size it used to carry are one rule now, so a second badge
-                    cannot arrive at a different size. */}
-                {badge && (
-                  <span className="nav-badge" title={badge.title}>
-                    {badge.count}
-                  </span>
-                )}
-              </button>
-            );
-          })
-        )}
-      </nav>
 
       <div className="grow" />
 
@@ -2023,19 +1996,45 @@ function TopBar({
           onClick={() => s.setSurface("agents")}
           title="An agent has stopped and is waiting for you"
         >
+          {/* The dot is the redesign's and does not pulse. A pulsing dot is what the
+              template draws here and a looping animation is one of `docs/DESIGN.md`'s
+              instant rejects — the chip's whole existence is the signal, it is drawn
+              only while something is actually waiting, and a thing that moves forever
+              in the corner of the eye is the interface asking to be noticed rather
+              than saying something. */}
+          <span className="dot dot-amber" />
           {waitingPhrase(waitingCount)}
+          {/* Where to go, on the control that says you need to. The chip and the dock's
+              Agents item are the same destination, and this is the one that is in front
+              of you at the moment it matters. */}
+          {agentsChord && <kbd>{agentsChord}</kbd>}
         </button>
       )}
 
       {/* Agent profile: how multiple accounts and installs are switched. */}
       <div style={{ position: "relative" }} onClick={(e) => e.stopPropagation()}>
         <button
-          className="btn"
+          className="ctl"
           data-testid="agent-profile-button"
           onClick={() => setProfileOpen(!profileOpen)}
           title={withChord(keymap, "Agent profile", "agent.profile")}
         >
           <span className={`dot ${profile?.sensitive ? "dot-amber" : "dot-teal"}`} />
+          {/* Which runtime, then which profile, in the design's two-part chip. The
+              runtime is the adapter's own name and the profile is what the user called
+              this install of it, and until this pass the bar showed only the second —
+              so two profiles on two different runtimes were told apart by whatever the
+              user happened to have typed. Absent when the registry has no tier for the
+              runtime, which is a real state and reads as no claim rather than a wrong
+              one. */}
+          {profileRuntime && (
+            <>
+              <span className="mono dim truncate" style={{ maxWidth: 96 }}>
+                {profileRuntime}
+              </span>
+              <span className="ctl-split" aria-hidden="true" />
+            </>
+          )}
           <span className="truncate" style={{ maxWidth: 130 }}>
             {profile?.name ?? "No agent"}
           </span>
@@ -2146,38 +2145,24 @@ function TopBar({
           keeps a control, because the nav is where you are and not merely a way to get
           somewhere. The chip is a count, the profile button is which account is running,
           and Settings is a dialog no other control in this bar opens. */}
-      {!narrow && (
-        <button className="btn" onClick={() => s.setPalette(true)}>
-          Search
-          {paletteChord && <kbd>{paletteChord}</kbd>}
-        </button>
-      )}
+      {/* Drawn at every width now, and the collapse that used to take it is gone with
+          the nav it was measured against. `columns.test.ts` had this bar's rigid content
+          at 895.80px into the 626px a 720px window leaves — the seven nav labels were
+          274.92px of that, and they are in the dock. What is left fits, so a control
+          that disappeared at small widths does not have to.
 
-      {/* Settings, out of the overflow menu it used to hide in and into the bar.
-          It is not one of the nav labels: Settings is a dialog over whatever
-          surface you were on, not a sixth place to be, so it keeps the shell
-          button's shape and says it is open by taking an accent border rather than
-          by joining the underline set. The overflow menu went with it — the two
-          entries left in it, the palette and Find in terminal, are both in the
-          palette itself, and a menu holding one thing is a second click for
-          nothing. */}
-      <button
-        className="btn"
-        data-testid="settings-button"
-        aria-pressed={s.settingsOpen}
-        onClick={() => s.setSettings(true)}
-        title={withChord(keymap, "Settings", "settings.open")}
-        // The sanctioned 1px accent outline, and `undefined` rather than a second token
-        // for the other half: the button falls back to `.btn`'s own border, which is
-        // what makes "open" a change of colour on one edge rather than two controls
-        // that happen to look similar.
-        style={{
-          borderColor: s.settingsOpen ? "var(--tervin-accent)" : undefined,
-          color: s.settingsOpen ? "var(--tervin-accent)" : undefined,
-        }}
-      >
-        Settings
+          A button drawn as a field, which is the design's and is not a lie about what it
+          is: pressing it opens the palette, where the typing happens. An `<input>` here
+          would be a second place to type that forwards its first keystroke somewhere
+          else, and the palette is the thing with the results in it. */}
+      <button className="searchfield" data-testid="search-field" onClick={() => s.setPalette(true)}>
+        <SearchGlyph />
+        <span className="grow truncate dim" style={{ textAlign: "left" }}>
+          Search or run anything
+        </span>
+        {paletteChord && <kbd>{paletteChord}</kbd>}
       </button>
+
     </header>
   );
 }
@@ -3122,6 +3107,119 @@ function formatUsd(n: number): string {
  * four to reach from outside — it belongs to the shell rather than to a surface — and
  * mounting the whole application to get at it would put a terminal in the test.
  */
+/**
+ * Surface navigation, in the footer rather than the top bar.
+ *
+ * The move is the redesign's, and it is the one structural change in it rather than a
+ * rearrangement. Three things follow from where it now sits, and each is why the old
+ * `<nav>` in the header could not simply be restyled.
+ *
+ * **The chord is drawn beside the label.** A dock item is 31px tall against the old bar
+ * item's 24, which is what makes room for it — and the chord is the half of this control
+ * that teaches. `⌘1`…`⌘8` were bound the whole time and discoverable only in the keymap
+ * table; a person who found the nav found the click and never the key. `keysFor` is what
+ * is read, so an unbound action draws no cap rather than a wrong one, and rebinding one
+ * moves the label with it.
+ *
+ * **No collapse, and none needed.** The header's row of labels was measured against the
+ * 720px minimum and did not fit — that is what `surface-collapsed` existed for, and what
+ * cost the badges at narrow widths. The footer's rigid content is this dock and the Keys
+ * button; the status slots beside it are all `.truncate` and give way first. So the eight
+ * items are drawn at every width the window permits, badges included, and the honesty
+ * problem the collapse carried — a count that is only sometimes shown — goes with it.
+ *
+ * **Settings is inside the dock and behind a divider.** It is not a ninth surface, and
+ * the rule that made it a bar button rather than a nav label has not changed: it is a
+ * dialog over wherever you are. The divider is what says so — same row, same shape,
+ * separated — where the header put it at the far end of a different group entirely.
+ */
+function SurfaceDock() {
+  const s = useWorkspace();
+  // The hook rather than a prop, so `<StatusRail />` keeps the empty signature its four
+  // test call sites render it with.
+  const keymap = useKeymap();
+  // Every badge input, derived here rather than passed in. The rail is the only caller
+  // and derives its own counts for its own slots; two components reading the same store
+  // is one answer twice, where a prop threaded through would be one answer and a copy.
+  const counts = {
+    awaitingPlan: threadsAwaitingPlan(s).length,
+    active: activeThreadCount(s),
+    decisions: pendingDecisions(s).length,
+    changed: s.gitStatus?.files.filter((f) => f.stage !== "untracked").length ?? 0,
+    runningTasks: runningTasks(s).length,
+    logErrors: s.unseenLogErrors,
+  };
+
+  return (
+    <nav className="dock" aria-label="Surfaces">
+      {SURFACES.map((surface) => {
+        // The badge and what it counts, derived as one pair rather than as five
+        // conditional spans. Drawn as a bare count, which leaves the number saying
+        // nothing on its own to anyone who cannot see which label it sits beside —
+        // `reads` is the same fact written as the tail of a sentence, and it becomes the
+        // button's accessible name so the count is heard as what it counts.
+        const badge = badgeFor(surface.id, counts);
+        const selected = s.surface === surface.id;
+        // `⌘1` through `⌘8` in the shipped keymap, and null once an action is unbound.
+        // Nothing is drawn for a null: a key cap is a bordered box, and an empty one is
+        // a control that says nothing while looking like it should.
+        const chord = keymap.keysFor(`surface.${surface.id}`);
+        return (
+          <button
+            key={surface.id}
+            className="dock-item"
+            data-testid={`dock-${surface.id}`}
+            aria-selected={selected}
+            // Both, and neither is redundant. `aria-selected` is what the fill is drawn
+            // from and what the switcher's tests read; `aria-current` is the attribute a
+            // navigation landmark's items actually carry, and the one a screen reader
+            // announces as "current page".
+            aria-current={selected ? "page" : undefined}
+            aria-label={badge ? `${surface.label}, ${badge.reads}` : undefined}
+            title={chord ? `${surface.label} · ${chord}` : surface.label}
+            onClick={() => s.setSurface(surface.id)}
+          >
+            {surface.label}
+            {badge && (
+              <span className="dock-badge" title={badge.title}>
+                {badge.count}
+              </span>
+            )}
+            {/* After the badge, and hidden from the accessible name: the chord is a
+                pointer-and-eye affordance, and a screen reader announcing "Agents, 2
+                Threads running now, Command 2" would be reading out a shortcut that the
+                platform already announces from the menu. */}
+            {chord && !badge && (
+              <span className="dock-chord" aria-hidden="true">
+                {chord}
+              </span>
+            )}
+          </button>
+        );
+      })}
+
+      <span className="dock-divider" aria-hidden="true" />
+
+      {/* Settings, in the dock and not of it. See the component header: it is a dialog
+          over whatever surface you were on rather than a ninth place to be, so it takes
+          an accent border when open rather than joining the selected set. */}
+      <button
+        className="dock-item"
+        data-testid="settings-button"
+        aria-pressed={s.settingsOpen}
+        onClick={() => s.setSettings(true)}
+        title={withChord(keymap, "Settings", "settings.open")}
+        style={{
+          borderColor: s.settingsOpen ? "var(--tervin-accent)" : undefined,
+          color: s.settingsOpen ? "var(--tervin-accent)" : undefined,
+        }}
+      >
+        Settings
+      </button>
+    </nav>
+  );
+}
+
 export function StatusRail() {
   const s = useWorkspace();
   const thread = (s.activeThreadId ? s.threads[s.activeThreadId] : null) ?? null;
@@ -3149,7 +3247,22 @@ export function StatusRail() {
   // there is no agent to describe.
   const running = activeThreadCount(s);
   const waiting = threadsNeedingUser(s).length;
-  const agents = [running > 0 ? `${running} running` : null, waiting > 0 ? `${waiting} waiting` : null]
+  // Decisions, which is a different number from agents-waiting and is not derivable from
+  // it. A Thread holding three requests is one agent and three questions, and a request
+  // with no Thread at all — a command you typed that a rule held, a trigger's command —
+  // belonged to neither count until this one existed. Both are printed because both are
+  // true and neither implies the other; the rail said "1 waiting" over five unanswered
+  // decisions before this line was here.
+  const decisions = pendingDecisions(s).length;
+  const agents = [
+    running > 0 ? `${running} running` : null,
+    waiting > 0 ? `${waiting} waiting` : null,
+    // Only when it says something the count beside it does not. One agent with one
+    // question is one fact told twice, and a rail is one line.
+    decisions > 0 && decisions !== waiting
+      ? `${decisions} ${decisions === 1 ? "decision" : "decisions"}`
+      : null,
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -3223,8 +3336,8 @@ export function StatusRail() {
       style={{
         height: "var(--statusrail-h)",
         flex: "none",
-        padding: "0 var(--sp-6)",
-        gap: "var(--sp-7)",
+        padding: "0 var(--dc-5)",
+        gap: "var(--sp-4)",
         fontSize: "var(--text-meta)",
         color: "var(--tervin-muted)",
         // One line at every width the window config permits, which this rail was not.
@@ -3242,6 +3355,8 @@ export function StatusRail() {
         whiteSpace: "nowrap",
       }}
     >
+      <SurfaceDock />
+
       {/* The whole path, not the shortened one, and never nothing: `shortenPath` elides
           the middle and `.truncate` elides the end, so this slot is the one place the
           directory can be read in full. A pane with no directory of its own falls back
@@ -4221,6 +4336,9 @@ export function dispatchAction(
       return "done";
     case "surface.tasks":
       s.setSurface("tasks");
+      return "done";
+    case "surface.ledger":
+      s.setSurface("ledger");
       return "done";
     case "surface.history":
       s.setSurface("history");

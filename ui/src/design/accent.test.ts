@@ -201,6 +201,16 @@ describe("the accent, enumerated", () => {
     // mark for the same reason. It differs from `.list-row` in density and in having no
     // rule between rows; the selection treatment is the one thing it does not change.
     '.tree-row[aria-selected="true"]': "2px left border on a selected row",
+    // The dock's count badge: 16px, which is inside the discipline's 30px bound by more
+    // than the dot below it is. It is the nav badge's successor and it takes the fill
+    // the old one did not — a bare accent number in a bar was a colour with no shape,
+    // where in a dock item the badge is the only thing that carries one.
+    ".dock-badge": "fill on a control at or below 30px",
+    // The identity lockup: the mark and the wordmark, both `currentColor` off this. The
+    // discipline's "teal as text" entry rather than a new role — a logotype is the one
+    // place in the product where the accent is an identity rather than a state, and the
+    // rule that governs it is the same one that governs a link: it is drawn, not filled.
+    ".lockup": "teal as text",
     // A marker, not a chip: 6px, or 7 with `.dot-7`.
     ".dot-teal": "fill on a control at or below 30px",
     // The 17px switch track, and the 5px divider under the pointer.
@@ -262,6 +272,10 @@ describe("the accent as a fill", () => {
   const FILL_SITES = [
     { selector: ".btn-primary", box: ".btn-lg", axis: "height" },
     { selector: ".btn-primary:hover:not(:disabled)", box: ".btn-lg", axis: "height" },
+    // 16px, declared on the rule itself rather than borrowed from a box class: the
+    // badge has no sibling to size it, which is what `.dock-badge` being both the fill
+    // and the box means.
+    { selector: ".dock-badge", box: ".dock-badge", axis: "height" },
     { selector: ".dot-teal", box: ".dot-7", axis: "height" },
     { selector: '.toggle[aria-checked="true"]', box: ".toggle", axis: "height" },
     // The short axis, for the reason the docblock gives: this one is a line.
@@ -273,7 +287,7 @@ describe("the accent as a fill", () => {
     },
   ];
 
-  it("fills_only_the_five_controls_the_discipline_names", () => {
+  it("fills_only_the_controls_the_discipline_names", () => {
     const filled = rules()
       .filter((r) => accentIn(r.body, "background") || accentIn(r.body, "background-color"))
       .map((r) => r.selector);
@@ -295,9 +309,9 @@ describe("the accent as a fill", () => {
           `product may not do.`,
       ).toEqual({ selector, over30: false });
     }
-    // Non-vacuity: a table of five sites that all resolved to zero would pass the loop
+    // Non-vacuity: a table of six sites that all resolved to zero would pass the loop
     // above, and every one of these is a real declaration in the sheet.
-    expect(measured.map((m) => m.across)).toEqual([30, 30, 7, 17, 5]);
+    expect(measured.map((m) => m.across)).toEqual([30, 30, 16, 7, 17, 5]);
   });
 
   it("writes_no_accent_fill_at_a_call_site", () => {
@@ -402,9 +416,16 @@ describe("green, amber and red", () => {
     const stateRules = rules()
       .filter((r) => /var\(--tervin-(green|amber|red)\)/.test(r.body))
       .map((r) => r.selector);
-    // A dot, a chip's outline, a tone utility, the outlined danger button, and the
-    // waiting chip — which is amber by construction because it exists only while
-    // something is waiting. No fill, no tinted panel, no coloured heading.
+    // A dot, a chip's outline, a tone utility, and the outlined danger button. No fill,
+    // no tinted panel, no coloured heading.
+    //
+    // `.chip-waiting` used to be the fifth and has left, which is a promotion rather
+    // than a removal: it draws Paper Chrome's amber *block* now — `--tervin-amber-bg`,
+    // `--tervin-amber-line`, `--tervin-amber-ink` — and this scan looks for the three
+    // bare state colours. The block is the sanctioned way to tint a surface in a state
+    // colour and the reason it is sanctioned is that it carries its own ink; a rule
+    // reaching for `--tervin-amber` as a fill is what this list still refuses, and
+    // `contrast.test.ts` is where the pill's own numbers are.
     expect(
       stateRules.sort(),
       `A rule reaches for a state colour outside the five that report a state. Green, ` +
@@ -415,7 +436,6 @@ describe("green, amber and red", () => {
       ".chip-amber",
       ".chip-green",
       ".chip-red",
-      ".chip-waiting",
       ".dot-amber",
       ".dot-green",
       ".dot-red",

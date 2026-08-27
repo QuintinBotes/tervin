@@ -51,6 +51,26 @@
   --sp-9: 26px;
 
   /*
+   * The redesign's odd rungs, added rather than substituted.
+   *
+   * `Tervin.dc.html` spaces its chrome on 5/7/9/11/14/18 where Paper Chrome spaces on
+   * 4/6/8/10/13/16 — a half-step offset that runs through every control in it: an 11px
+   * header gap, a 9px logo lockup, 14px card padding, 18px card bands. They are added
+   * beside the existing rungs instead of replacing them because the two scales are both
+   * in the tree during the migration, and a renumbering would move every surface that
+   * has not been converted yet.
+   *
+   * They are deliberately named for the redesign rather than folded into `--sp-N`.
+   * A reader meeting `--sp-10` would reasonably expect it to be the next rung up from
+   * `--sp-9`; it is not, it is 5px.
+   */
+  --dc-1: 5px;
+  --dc-2: 7px;
+  --dc-3: 9px;
+  --dc-4: 11px;
+  --dc-5: 14px;
+
+  /*
    * Type scale. Nothing below 10.5px exists, so nothing below it can be used.
    *
    * Two rungs left with spec 20.6, the pass that applied Paper Chrome's roles to the
@@ -87,6 +107,7 @@
   --text-secondary: 12px;
   --text-meta: 11.5px;
   --text-chip: 10.5px;
+
   /*
    * The tag rung collapsed onto the chip rung, because there was never room for two
    * below 11px. docs/DESIGN.md sets 10.5px as the floor for everything and then, four
@@ -141,17 +162,26 @@
   --h-26: 26px;
   /* A dialog's decisions, and the one rung at `--radius-md` rather than 5. */
   --h-30: 30px;
+  /*
+   * The redesign's control rungs. 32 is its shell control — every chip in the top bar,
+   * the search field, the inspector square — and 31 is the dock pill, which is 32 less
+   * the 1px its group frame contributes on each side, so the two read as one height.
+   */
+  --h-31: 31px;
+  --h-32: 32px;
 
   /* Chrome geometry. */
   /*
-   * 44, not the 42 this shipped at. The top bar is Paper Chrome's zone 1 and it now
-   * carries the surface navigation as well as the identity button, so the two extra
-   * pixels are what puts a 26px nav item and its 2px underline inside the bar with
-   * clear space above and below rather than touching both edges. No surface may
-   * change it: a bar that changes height between surfaces reflows the terminal
-   * underneath every time you switch.
+   * 52, and the eight pixels over the 44 this shipped at are the redesign's, not a
+   * loosening. The bar has stopped carrying the surface navigation — that is the dock
+   * in zone 4 now — and it has started carrying `.ctl`, a 32px control against the
+   * 24px `.btn` it replaced here. 52 is what puts a 32px chip in the bar with 10px
+   * clear above and below, which is the same breathing room the dock gets around its
+   * 31px item and is why the two zones read as a pair rather than as a heavy bar over
+   * a thin one. No surface may change it: a bar that changes height between surfaces
+   * reflows the terminal underneath every time you switch.
    */
-  --topbar-h: 44px;
+  --topbar-h: 52px;
   /*
    * Zone 2's inset, and the gutter between the zones sitting inside it.
    *
@@ -240,15 +270,17 @@
    * Zone 5, the status rail.
    *
    * Paper Chrome's 26, and one pixel taller than the 25 it was for a reason that is
-   * visible rather than arithmetic: the rail is the only zone with a fill of its own,
-   * so it reads as a floor rather than as more surface, and 11.5px metadata sitting in
-   * 25px of filled band leaves 6.75px above and below — half a pixel off centre once
-   * the 1px top rule is counted. 26 divides evenly around the rule.
+   * 54, and it doubled because the rail's job did. It was metadata in a filled band;
+   * it is the surface dock now, and a dock is a place you press rather than a line you
+   * read. 31px of item inside 1px of dock border with 3px of dock padding is 37px of
+   * control, and 54 leaves the same 8.5px above and below that the bar's 32px chip
+   * gets in 52 — the two zones are a pair, and a floor thinner than the ceiling would
+   * read as the dock having been squeezed into a rail rather than given one.
    *
    * The fill and the rule are `.zone-rail`, beside `.zone-bar` and the argument for
    * the asymmetry between them. This is the height only.
    */
-  --statusrail-h: 26px;
+  --statusrail-h: 54px;
   /*
    * The keybinding hint bar, which sits on top of the status rail when it is asked
    * for. This used to be a rung docs/DESIGN.md's chrome list did not have, argued here
@@ -368,21 +400,21 @@
    * The only shadow in the product, at Paper Chrome's value.
    *
    * It was `0 22px 56px rgba(0, 0, 0, 0.55)`, authored when there was one chrome and
-   * it was dark. More than half-opaque black reads as a lift on `#141514` and as a
+   * it was dark. More than half-opaque black reads as a lift on the well and as a
    * smear on Paper's `#F2EFE8`, because the page under the overlay is lighter than
    * the shadow by far more than the shadow itself is dark — the effect stops being an
    * edge and becomes a grey halo the size of the dialog.
    *
-   * 0.28 of `rgb(20, 21, 20)` is a shadow both chromes can carry, and the colour is
-   * not an arbitrary near-black: it is Paper's well, the darkest thing either chrome
-   * paints, and the same ink `.overlay-scrim` is drawn from. One overlay therefore
+   * 0.28 of `rgb(4, 4, 6)` is a shadow both chromes can carry, and the colour is
+   * not an arbitrary near-black: it sits below the darkest thing either chrome paints —
+   * Graphite's well at `#050506` — and it is the same ink `.overlay-scrim` is drawn from. One overlay therefore
    * casts one material — the wash under it and the shade at its edge are the same
    * colour at two alphas rather than two greys that happen to sit together.
    *
    * Nothing else in the product casts a shadow. Output never becomes cards and a Block
    * never gets one; `design/geometry.test.ts` is what notices if that changes.
    */
-  --shadow-overlay: 0 24px 60px rgba(20, 21, 20, 0.28);
+  --shadow-overlay: 0 24px 60px rgba(4, 4, 6, 0.28);
 
   /*
    * The interface face, bundled by design/fonts.css and imported before this file.
@@ -391,10 +423,10 @@
    * repository — so the chain was a claim about two typefaces the app did not ship,
    * and every frame it has drawn was actually `system-ui`. Naming a face that is
    * not bundled is the same defect whichever face it is, so they are gone rather
-   * than kept behind Plex: what remains after "IBM Plex Sans" is the fallback the
+   * than kept behind Geist: what remains after "Geist" is the fallback the
    * system genuinely provides.
    */
-  --font-ui: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --font-ui: "Geist", system-ui, -apple-system, sans-serif;
 
   /* Overridden at runtime from settings. */
   --font-mono: "JetBrains Mono", "Berkeley Mono", "Iosevka", ui-monospace,
@@ -405,14 +437,14 @@
 
   /*
    * Chrome metadata — event tags, the machine vocabulary that has to read as machine
-   * vocabulary. Plex Mono is bundled for this role and this role only.
+   * vocabulary. Geist Mono is bundled for this role and this role only.
    *
    * It is a separate token from `--font-mono` on purpose, and not an alias of it.
    * `--font-mono` is the terminal's, overwritten from the appearance setting on
    * every change, and its default is a Nerd Font chain chosen so powerlevel10k and
    * starship glyphs render; taking it for chrome would override a setting the user
    * chose. The fallback is `--font-mono` rather than a second literal, so a user who
-   * has set a mono face still gets theirs if Plex Mono ever fails to load.
+   * has set a mono face still gets theirs if Geist Mono ever fails to load.
    *
    * Every character `.tag` renders is ASCII — `glyphs.test.ts` measures that against
    * the bundled file rather than assuming it — so this stack resolves out of one face
@@ -424,17 +456,17 @@
    * beneath them; whether chrome and content share a mono face is spec 20's
    * question, not this slice's.
    */
-  --font-meta: "IBM Plex Mono", var(--font-mono);
+  --font-meta: "Geist Mono", var(--font-mono);
 
   /*
    * Key caps, and the one piece of chrome that names no bundled face on purpose.
    *
-   * A macOS key cap is a modifier symbol plus a letter, and the bundled Plex Mono
+   * A macOS key cap is a modifier symbol plus a letter, and the bundled Geist Mono
    * latin subset has the letter and none of the symbols. Measured against the exact
    * file `fonts.css` ships, whose cmap holds 229 codepoints: U+2318 ⌘, U+21E7 ⇧,
    * U+2325 ⌥, U+2303 ⌃, U+21B5 ↵, U+2190 ←, U+2192 →, U+21E5 ⇥, U+232B ⌫ and
    * U+2326 ⌦ are all absent. CSS font matching runs per character, so putting a cap
-   * on `--font-meta` would draw `P` out of Plex Mono and `⇧⌘` out of whatever the
+   * on `--font-meta` would draw `P` out of Geist Mono and `⇧⌘` out of whatever the
    * system supplies — two faces, two cap heights and two advances inside one
    * three-glyph cap. That is the dependency `docs/v1/specs/20-design-pass.md` rules
    * out: "the mono face is user-selectable, so never rely on a specific advance
@@ -949,6 +981,272 @@ select:focus {
 }
 
 /*
+ * The shell control: every chip in the command bar, at one height.
+ *
+ * `Tervin.dc.html` draws the top bar as a row of identical 32px outlined controls — the
+ * repo chip, the model chip, the search field, the chrome toggle, the inspector square —
+ * and the sameness is the point. They are different questions at the same weight, so the
+ * bar reads as one instrument rather than as five widgets that happened to line up.
+ *
+ * Not `.btn`, and the difference is one line worth stating: `.btn:hover` resolves to
+ * `--tervin-raised`, and this hovers to `--tervin-panel`. Under Graphite `raised` is now
+ * the *sunk* rung — it is what the footer is painted with — so a bar control lifting to
+ * it would move toward the floor rather than away from it. `panel` is the lift.
+ *
+ * `--h-32` rather than `--h-30`: the bar is 52px and a 30px control in it sits with 11px
+ * of air above and below, which reads as a control floating in a band. 32 with 10 is the
+ * proportion the redesign draws.
+ */
+.ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--h-32);
+  padding: 0 var(--sp-5);
+  border: 1px solid var(--tervin-line);
+  border-radius: var(--radius-panel);
+  background: transparent;
+  color: var(--tervin-ink);
+  font-size: var(--text-control);
+  white-space: nowrap;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.ctl:hover:not(:disabled) {
+  background: var(--tervin-panel);
+}
+
+/* The square variant: an icon and nothing else, so width follows height. */
+.ctl-square {
+  width: var(--h-32);
+  padding: 0;
+  justify-content: center;
+}
+
+/*
+ * A hairline between two things inside one control.
+ *
+ * The repo chip is `tervin | main` and the model chip is `runtime | model`: one press,
+ * two facts, and a rule rather than a gap to say they are not the same fact. 12px against
+ * a 32px control leaves it clearly inside the box.
+ */
+.ctl-split {
+  width: 1px;
+  height: 12px;
+  background: var(--tervin-line);
+  flex: none;
+}
+
+/*
+ * The identity lockup: the mark and the wordmark, as one press.
+ *
+ * Not a `.ctl`, and the difference is deliberate. Every other control in the bar is a
+ * bordered box because it holds a fact that can change — which branch, which agent, what
+ * is waiting. This one holds the application's own name, which cannot, so it is drawn as
+ * a mark rather than as a control with a mark in it. It is still a button: it opens the
+ * palette, which is where *Open a different project* lives.
+ *
+ * 9px between the two halves is the design's, and it is tighter than the bar's own 11px
+ * gap on purpose — a lockup that breathed like the row would read as two controls.
+ */
+.lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dc-3);
+  height: var(--h-32);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tervin-accent);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+/*
+ * The wordmark beside the mark.
+ *
+ * 17px is above every other rung in the bar and is the one place in the product where
+ * that is right: this is the only text on screen that is a name rather than information,
+ * and it is read once. The negative tracking is what keeps six letters at 17px from
+ * spreading wider than the mark they sit beside — the type scale's other rungs are set
+ * for reading and this one is set for a logotype.
+ */
+.wordmark {
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+/*
+ * The search field, which is a button.
+ *
+ * Drawn as a field because that is what it does — it is where you go to find something —
+ * and it may not *be* one: an `<input>` here would take a keystroke and then hand the
+ * whole interaction to the palette, so the first character you typed would land in a box
+ * that is about to be replaced. The palette is the thing with the results in it.
+ *
+ * 224 is the design's width and it is a basis rather than a fixed size. It may not
+ * *grow*: a field that took the slack would be the widest thing in the bar on a large
+ * display and would put the placeholder a long way from the magnifier that explains it.
+ * It may shrink, and it is the only control here that may, because it is the only one
+ * whose content is a placeholder — everything else in this bar is a fact, and a fact
+ * elided to make room for a route is the wrong trade. `columns.test.ts` measures the
+ * bar's floor at 720 and it is this give that keeps it under the line.
+ *
+ * 140 is where it stops. Below that the placeholder has elided past "Search or run" and
+ * the control is a magnifier next to a key cap — which is still legible as a search, but
+ * is no longer a field, and a control that changes category with the window is the thing
+ * the collapse rules exist to avoid.
+ */
+.searchfield {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--h-32);
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--tervin-line);
+  border-radius: var(--radius-panel);
+  background: var(--tervin-raised);
+  color: var(--tervin-muted);
+  font-size: var(--text-control);
+  cursor: pointer;
+  flex: 0 1 224px;
+  min-width: 140px;
+}
+
+.searchfield:hover {
+  background: var(--tervin-panel);
+}
+
+/*
+ * The footer dock: surface navigation, moved out of the command bar.
+ *
+ * This is the redesign's largest structural change and it is worth saying why it is an
+ * improvement rather than a rearrangement. In the command bar the eight surfaces
+ * competed for width with the identity, the search and the toggles, which is what forced
+ * `NARROW` to collapse them to a single button — `columns.test.ts` measured the row
+ * overflowing a 720px window. In the footer they have the width to themselves, and the
+ * status slots that used to own that band are quieter than navigation and give way to it
+ * without complaint.
+ *
+ * The group carries the frame and the items carry none, so the row reads as one segmented
+ * instrument. 31px items inside a 3px-padded 1px-bordered frame is 39px total, which is
+ * why the footer is 54 and not 44.
+ */
+.dock {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-0);
+  padding: var(--sp-1);
+  border: 1px solid var(--tervin-hairline);
+  border-radius: var(--radius-panel);
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/*
+ * One surface in the dock.
+ *
+ * Selected is a *fill* here where `.nav-item` used a 2px accent edge, and the swap needs
+ * its argument: an edge under a label in a horizontal row is read as an underline and
+ * works, but the dock's items sit inside a frame where an edge would fight the frame's
+ * own border a pixel away. The fill is `--tervin-panel`, one step up from the page — the
+ * same lift every selected row in the product uses. `aria-selected` still carries the
+ * state for anything that cannot see a fill.
+ */
+.dock-item {
+  display: inline-flex;
+  align-items: center;
+  /*
+   * The design draws a dock of seven at 13px, with 13px insets and an 8px gap. This one
+   * holds eight surfaces and Settings, and `columns.test.ts` measures the row against
+   * the 720px the window config permits: at the design's numbers it is 855px into 692px
+   * of footer, drawn past the window's edge. 12.5px type with 8px insets and a 5px gap
+   * is what fits.
+   *
+   * That is the whole of the difference. No label is shortened, no badge is dropped, no
+   * chord is hidden and nothing collapses — which is what the old bar in zone 1 had to
+   * do at this width, and what moving the navigation down here was for. The half pixel
+   * off the type is `--text-control`, an existing rung and the one every other control
+   * in the product is set at; a ninth item is what a dock of eight costs, and it is
+   * cheaper than any of the things the bar had to give up.
+   */
+  gap: var(--dc-1);
+  height: var(--h-31);
+  padding: 0 var(--sp-3);
+  border: none;
+  border-radius: var(--radius-panel);
+  background: transparent;
+  color: var(--tervin-muted);
+  font-size: var(--text-control);
+  white-space: nowrap;
+  cursor: pointer;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.dock-item:hover:not([aria-selected="true"]) {
+  color: var(--tervin-ink);
+}
+
+.dock-item[aria-selected="true"] {
+  background: var(--tervin-panel);
+  color: var(--tervin-ink);
+}
+
+/*
+ * The chord beside a dock label.
+ *
+ * Dimmed by opacity rather than by `--tervin-dim`, so it keeps the item's own colour and
+ * moves with the selection instead of staying muted under a selected label.
+ */
+.dock-chord {
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  opacity: 0.55;
+}
+
+/*
+ * The count on a dock item.
+ *
+ * Accent-filled, which in this product means *enforceably gated* everywhere else — so it
+ * is used here only for the Agents item, whose count is decisions waiting on a person.
+ * A badge on any other surface takes the quiet treatment; see `badgeFor` in App.tsx.
+ */
+.dock-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--dc-1);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-panel);
+  background: var(--tervin-accent);
+  color: var(--tervin-accent-ink);
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+/*
+ * What separates Settings from the eight surfaces beside it.
+ *
+ * 17px against the dock's 31px item, so it reads as a rule between two groups rather
+ * than as a full-height edge that would make the dock look like two docks. `--hair` and
+ * not `--line`: the dock's own border is `--hair`, and a divider inside a box may not be
+ * heavier than the box.
+ */
+.dock-divider {
+  width: 1px;
+  height: 17px;
+  margin: 0 var(--sp-1);
+  background: var(--tervin-hairline);
+  flex: none;
+}
+
+/*
  * The same navigation, stacked: Settings' section rail.
  *
  * A second navigation in the product, and it was not drawn as one. It was nine
@@ -1207,12 +1505,33 @@ select:focus {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  height: var(--h-26);
-  padding: 0 var(--sp-4);
-  border: 1px solid var(--tervin-amber);
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--tervin-amber);
+  /* The bar's own control height, because this is now a control in a row of them
+     rather than a chip beside a nav. A 26px pill against 32px chips read as a badge
+     stuck to the bar; at 32 it is one of the instruments. */
+  height: var(--h-32);
+  /* Asymmetric, and the redesign's: 13 on the left for the dot and the sentence, 7 on
+     the right because a key cap carries its own border and the padding that looks even
+     beside text looks loose beside a box. */
+  padding: 0 var(--dc-2) 0 13px;
+  /*
+   * Paper Chrome's amber block, drawn for the first time: the fill, the outline and the
+   * ink, which are three tokens and not one amber used three ways.
+   *
+   * It went in as `--tervin-amber` on `--tervin-amber-bg` and `contrast.test.ts` caught
+   * it at 2.70 under Paper — amber text on an amber wash, well under AA, on the one
+   * control in this product that has to be read the moment it appears. `--tervin-amber`
+   * is a *dot* colour: it is measured against the page, and a fill is not the page.
+   * `--tervin-amber-ink` is the ink drawn on this fill and clears 9.76 under Graphite
+   * and 6.69 under Paper.
+   *
+   * The dot inside keeps `--tervin-amber` through `.dot-amber`, and that is not an
+   * inconsistency: a 6px marker is measured as a marker, and it is the one part of this
+   * control that is a signal rather than a sentence.
+   */
+  border: 1px solid var(--tervin-amber-line);
+  border-radius: var(--radius-panel);
+  background: var(--tervin-amber-bg);
+  color: var(--tervin-amber-ink);
   font-size: var(--text-secondary);
   white-space: nowrap;
   flex: 0 0 auto;
@@ -1853,9 +2172,14 @@ select:focus {
  * whatever happens to be behind it, and it has to be the same ink under both chromes
  * or it is not a scrim under one of them.
  *
- * `rgb(20, 21, 20)` is Paper's well — the darkest colour either chrome paints, and
- * the same ink `--shadow-overlay` is drawn from, so an overlay's wash and its edge are
- * one material at two alphas. 0.42 is dark enough to push a full-bleed terminal back
+ * `rgb(4, 4, 6)` is the redesign's own scrim ink, and it has to sit below the darkest
+ * colour either chrome paints — which is now Graphite's well at `#050506`. The old value
+ * was Paper's well, and under a palette whose application background is `#08080A` that
+ * ink would have *lightened* what it covered: a scrim that brightens the terminal it is
+ * pushing back is not a scrim, and `the_scrim_darkens_the_app_under_both_chromes` is what
+ * caught it. It is the same ink `--shadow-overlay` is drawn from, so an overlay's wash
+ * and its edge are one material at two alphas. 0.42 is dark enough to push a full-bleed
+ * terminal back
  * and light enough to leave it legible, which matters here more than it would in most
  * apps: what sits behind a Tervin dialog is usually the output the dialog is asking a
  * question about.
@@ -1867,7 +2191,7 @@ select:focus {
 .overlay-scrim {
   position: fixed;
   inset: 0;
-  background: rgba(20, 21, 20, 0.42);
+  background: rgba(4, 4, 6, 0.42);
   z-index: 100;
   animation: overlay-scrim-in var(--motion-fast) var(--ease) 1;
 }
@@ -1895,7 +2219,7 @@ select:focus {
  */
 @keyframes overlay-scrim-in {
   from {
-    background-color: rgba(20, 21, 20, 0);
+    background-color: rgba(4, 4, 6, 0);
   }
 }
 

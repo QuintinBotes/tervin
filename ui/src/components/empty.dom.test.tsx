@@ -471,6 +471,17 @@ const SITES: Site[] = [
   },
 
   {
+    file: "components/LedgerSurface.tsx",
+    says: "Nothing has run yet.",
+    kind: "list",
+    // A shell, because that is genuinely what fills this list: a row appears when a
+    // command finishes or a gate refuses one, and there is nothing on the Ledger surface
+    // to press that would put one there. A control living here would be a way in that
+    // does not exist.
+    routes: [{ chord: "pane.new" }],
+  },
+
+  {
     file: "components/KeyReference.tsx",
     says: "This lists Tervin's own bindings",
     kind: "no-match",
@@ -796,6 +807,13 @@ const SITES: Site[] = [
 const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "App.tsx": { lists: true },
   "components/AgentDeck.tsx": { lists: true },
+  "components/ApprovalInbox.tsx": {
+    lists: false,
+    because:
+      "Drawn only when something is waiting, and absent entirely when nothing is. A " +
+      "heading over an empty queue would be a section people learn to stop reading, " +
+      "and this one has to be read the one time it is not empty.",
+  },
   "components/ApprovalSheet.tsx": {
     lists: false,
     because:
@@ -813,6 +831,7 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/FileExplorer.tsx": { lists: true },
   "components/GitPanel.tsx": { lists: true },
   "components/HistorySurface.tsx": { lists: true },
+  "components/LedgerSurface.tsx": { lists: true },
   "components/KeyReference.tsx": { lists: true },
   "components/Mark.tsx": { lists: false, because: "The wordmark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { lists: true },

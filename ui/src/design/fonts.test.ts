@@ -22,7 +22,7 @@
  * render.
  *
  * What is *not* checked here, and must not be read out of a green run: whether the
- * first frame is drawn in Plex. jsdom has no font stack, no headless browser is
+ * first frame is drawn in Geist. jsdom has no font stack, no headless browser is
  * wired up in this project, and `document.fonts` in the test environment is not the
  * WebView's. That half is a screenshot with the network off. It now has somewhere to
  * be recorded — `docs/MANUAL-TEST.md` section 10b — and at the time of writing it has
@@ -154,17 +154,17 @@ describe("the typefaces the chrome names", () => {
   it("puts each bundled face first, ahead of the fallbacks that stand in for it", () => {
     // A bundled face listed second is a face that never renders while the entry above
     // it resolves, which is indistinguishable from not bundling it at all.
-    expect(namedFamilies(declared("--font-ui"))[0]).toBe("IBM Plex Sans");
-    expect(namedFamilies(declared("--font-meta"))[0]).toBe("IBM Plex Mono");
+    expect(namedFamilies(declared("--font-ui"))[0]).toBe("Geist");
+    expect(namedFamilies(declared("--font-meta"))[0]).toBe("Geist Mono");
   });
 
   it("keeps the terminal's face out of the chrome token", () => {
     // `--font-meta` must not become an alias of `--font-mono`, in either direction.
     // App.tsx rewrites `--font-mono` from the appearance setting on every change; if
-    // the two were one token, bundling Plex Mono would silently overwrite a face the
+    // the two were one token, bundling Geist Mono would silently overwrite a face the
     // user chose so that powerlevel10k and starship glyphs render.
     expect(declared("--font-meta")).toContain("var(--font-mono)");
-    expect(declared("--font-mono")).not.toContain("Plex");
+    expect(declared("--font-mono")).not.toContain("Geist");
     expect(declared("--tervin-font-mono")).toBe("var(--font-mono)");
   });
 });
@@ -193,7 +193,7 @@ describe("the font files this repository bundles", () => {
       // woff2's magic number. A `.woff2` that is not one would be accepted by the
       // build, emitted, and then rejected by the WebView at paint time.
       //
-      // This says the file is a woff2 and not that it is IBM Plex: the family name
+      // This says the file is a woff2 and not that it is Geist: the family name
       // lives in the sfnt name table behind woff2's brotli stream, and reading it
       // would mean a font toolchain this project does not have. The identity of the
       // bytes rests on the exact version pinned in package.json.
@@ -248,7 +248,7 @@ describe("the font files this repository bundles", () => {
         `land on has to be worked out by a person and the result written down here.`,
     ).toEqual([]);
 
-    const sans = FACES.filter((face) => face.family === "IBM Plex Sans")
+    const sans = FACES.filter((face) => face.family === "Geist")
       .map((face) => face.weight)
       .sort();
 
@@ -262,7 +262,7 @@ describe("the font files this repository bundles", () => {
   });
 
   it("bundles one weight of the meta face, because both its readers ask for one", () => {
-    const mono = FACES.filter((face) => face.family === "IBM Plex Mono");
+    const mono = FACES.filter((face) => face.family === "Geist Mono");
     expect(mono.map((face) => face.weight)).toEqual([400]);
 
     // `.tag` and `.label` are the whole readership of `--font-meta` — the second
@@ -386,23 +386,28 @@ describe("the claim docs/DESIGN.md makes about them", () => {
     ).toEqual([...new Set(FACES.map((face) => face.weight))].sort());
   });
 
-  it("names Geist, Inter and JetBrains Mono nowhere at all", () => {
-    // The three families this document claimed for the app and the app never had. Two of
-    // them were true of the v2 mockup, so one paragraph describing that mockup used to be
-    // exempt. The mockup is no longer in the tree and neither is the paragraph, so the
-    // exemption goes with them and the rule is the flat one it always wanted to be.
+  it("names Inter and JetBrains Mono nowhere at all", () => {
+    // Three families this document once claimed for the app while the app had none of
+    // them. **Geist has come off this list, which is what the rule was for.** It was
+    // forbidden here because it was named in a specification and shipped by nobody; it is
+    // bundled in `design/fonts.css` now, so the claim follows the thing working and the
+    // document is free to say it. The other two are still absent and still forbidden.
+    //
+    // The rule this encodes is the one worth keeping either way: a face named in a
+    // specification and shipped by nobody renders as the fallback and reads as correct
+    // until somebody compares the two by eye.
     //
     // Paragraphs rather than lines, because a sentence wraps and a reflow is not a claim
     // about the app.
     const stray = DESIGN_MD.split(/\n\s*\n/).filter((paragraph) =>
-      /\bGeist\b|\bJetBrains Mono\b|\bInter\b/.test(paragraph),
+      /\bJetBrains Mono\b|\bInter\b/.test(paragraph),
     );
 
     expect(
       stray,
-      `docs/DESIGN.md names Geist, Inter or JetBrains Mono. None of the three is ` +
-        `bundled. If one is being adopted, bundle it in design/fonts.css first — the ` +
-        `standard is that the claim follows the thing working, not the other way round.`,
+      `docs/DESIGN.md names Inter or JetBrains Mono. Neither is bundled. If one is being ` +
+        `adopted, bundle it in design/fonts.css first — the standard is that the claim ` +
+        `follows the thing working, not the other way round.`,
     ).toEqual([]);
   });
 

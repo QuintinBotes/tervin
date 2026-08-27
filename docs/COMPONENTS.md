@@ -61,9 +61,20 @@ and it puts a credential on screen and into every screenshot of that screen.
 
 ## Controls
 
-Four heights exist and there is no fifth: **20** (state chip), **22** (inline),
-**26** (shell), **30** (a dialog's decisions). They are `--h-20`, `--h-22`, `--h-26` and
-`--h-30`, and a literal in that range anywhere in `ui/src` fails the test.
+Four heights exist for a control inside a surface and there is no fifth: **20** (state
+chip), **22** (inline), **26** (shell), **30** (a dialog's decisions). They are `--h-20`,
+`--h-22`, `--h-26` and `--h-30`, and a literal in that range anywhere in `ui/src` fails
+the test.
+
+Two more exist for a control inside a **chrome band**, and the distinction is the same one
+`--topbar-h` already draws against the spacing scale: a rung is a value somebody may
+re-decide for how a control reads, and a chrome height is a value the band's own geometry
+decides. **31** is the dock item and **32** is the command bar's chip; they are `--h-31`
+and `--h-32`, they are read only by zone 1 and zone 4, and each is its band's height minus
+the air the band was built to leave around it — 52 less ten above and below, 54 less the
+dock's own border and padding. They are not available to a surface, and the four above are
+not available to the bands: a 26px control in a 52px bar reads as a badge stuck to the
+chrome, which is what the pending pill was before the redesign moved it.
 
 ### Button
 

@@ -225,8 +225,8 @@ function bundledFaces(): Map<string, Set<number>> {
 }
 
 const FACES = bundledFaces();
-const PLEX_MONO = FACES.get("IBM Plex Mono")!;
-const PLEX_SANS = FACES.get("IBM Plex Sans")!;
+const GEIST_MONO = FACES.get("Geist Mono")!;
+const GEIST_SANS = FACES.get("Geist")!;
 
 /* ----------------------------------------------------------------- the UI */
 
@@ -490,12 +490,12 @@ describe("the characters the interface can draw", () => {
     const wrong = Object.entries(INVENTORY)
       .filter(([character, entry]) => {
         const code = character.codePointAt(0)!;
-        return entry.bundled !== (PLEX_MONO.has(code) && PLEX_SANS.has(code));
+        return entry.bundled !== (GEIST_MONO.has(code) && GEIST_SANS.has(code));
       })
       .map(([character, entry]) => {
         const code = character.codePointAt(0)!;
         return `${character} claims bundled: ${entry.bundled}, measured mono: ` +
-          `${PLEX_MONO.has(code)}, sans: ${PLEX_SANS.has(code)}`;
+          `${GEIST_MONO.has(code)}, sans: ${GEIST_SANS.has(code)}`;
       })
       .sort();
 
@@ -517,7 +517,7 @@ describe("the key caps", () => {
     // modifier symbols this test would otherwise keep enforcing a rule whose reason
     // had gone, and the fix then is to move key caps back onto the bundled face.
     const absent = [...caps].filter(
-      (character) => !PLEX_MONO.has(character.codePointAt(0)!),
+      (character) => !GEIST_MONO.has(character.codePointAt(0)!),
     );
     expect(
       absent.length,

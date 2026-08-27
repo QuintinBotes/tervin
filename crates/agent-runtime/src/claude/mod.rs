@@ -1039,6 +1039,13 @@ async fn handle_inbound_control(
                         tool_name: &tool_name,
                         input: &input,
                         cwd,
+                        // The `can_use_tool` control request, not the hook. The runtime
+                        // is waiting on this reply over stdio with no deadline of its
+                        // own, so the person gets as long as they need — the same
+                        // treatment ACP gets, and for the same reason. The five-second
+                        // budget belongs to `hooks.rs`, which is a different transport
+                        // with a client that gives up.
+                        wait: None,
                     })
                     .await
             }
@@ -1052,6 +1059,10 @@ async fn handle_inbound_control(
         let (behavior, message, allowed) = match &decision {
             ArbiterDecision::Allow => ("allow", String::new(), true),
             ArbiterDecision::Deny { reason } => ("deny", reason.clone(), false),
+            // Unreachable while `wait` is `None` above, and written out for the reason
+            // the ACP arm gives. `deny` is the behaviour word the runtime understands;
+            // the message is what says a person did not decide this.
+            ArbiterDecision::Unanswered { reason } => ("deny", reason.clone(), false),
         };
 
         let events = shared.normalizer.lock().tervin_decision(

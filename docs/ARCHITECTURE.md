@@ -3,7 +3,7 @@
 This document is about *why*. The code says what it does; this says which decisions
 were load-bearing and what the alternatives cost.
 
-> **In development.** Tervin v1.0.1 is released: the `curl` installer and Homebrew work,
+> **In development.** Tervin v1.0.2 is released: the `curl` installer and Homebrew work,
 > `npx tervin` is not published, and local data formats are not stable. This document
 > describes the code as it stands, including the parts that are deliberately incomplete.
 > See the [status notice](../README.md#status) in the README.
@@ -610,6 +610,38 @@ inspect is not a safe command.
 **Grants key on the exact normalised action.** Approving `rm -rf build` never licenses
 `rm -rf /`. This is the whole reason approvals are keyed on the action rather than a
 tool name.
+
+### A level cannot say where a command is pointed
+
+`rules-engine/src/blast.rs` answers a different question about the same string, and it
+exists because the risk level cannot answer the one a person actually has in front of an
+Approve button. `rm -rf node_modules` inside the worktree an agent was handed and the
+same line two directories up are the same program with the same flags, so they classify
+identically — and they are not the same decision. `../thr2/src` is one character from
+safe and is another Thread's checkout.
+
+**It reports what a command *names*, never what it will touch**, and the type has two
+halves so that stays true. `rm -rf build` names one path and destroys everything beneath
+it; a glob is expanded by the shell long after Tervin has looked; `$OUT` is the shell's
+too. So beside the placed paths sit the `Widening`s — the named reasons the real reach is
+larger than the list — and a surface that renders the paths without them is showing a
+floor as though it were a ceiling. There is deliberately **no count anywhere in the
+type**: a number like "17 files" is a claim Tervin cannot support from a string, and
+false precision under an Approve button is what makes somebody stop reading the rest of
+the sheet.
+
+Resolution is lexical, and that is a limit rather than an unfinished edge. Asking the
+filesystem would mean `canonicalize`, which fails for a path that does not exist yet —
+most of what a write names — so the answer would be missing for exactly the cases a
+person most wants placed, and it would put a syscall per argument inside the agent's
+blocking path. The cost is symlinks, and it is paid in the safe direction: a path outside
+the worktree is reported as outside.
+
+What counts as a path is deliberately narrow. `origin` in `git push origin main` is not
+one, and a rule that read every bare operand as a relative filename would put invented
+locations under the most ordinary commands there are — one invented row costs the reader
+their belief in every real one. Every form that reaches *outside* a worktree is written
+with a `/`, a `~` or a `..`, so the narrowness costs nothing that matters.
 
 ### Guided mode says one sentence, or says nothing
 
@@ -1225,6 +1257,120 @@ it would need a second Rust implementation of the pane tree; Rust reads only the
 identifying header from one — id, name, version, saved-at, pane count — so `block-engine`
 never acquires an opinion about what a pane is.
 
+## Compiling is not running, and one enum says which
+
+`tervin-core/src/platform.rs` answers two questions that used to be answered separately:
+*which machine is this*, and *what is it honest to claim here*.
+
+There were two `Platform` enums before it. The one in `macos.rs` had two arms — macOS, and
+a string for everywhere else — because the only thing that file needed to know was whether
+it was on a Mac. That is the wrong shape for a second caller: a control socket does not
+want "not macOS", it wants to know whether it is a Unix socket or a named pipe, and two
+enums for one question is how a build ends up believing it is on Linux for one decision and
+merely not-macOS for another. There is one now, with named arms and an `Other` that keeps
+anything unlisted from being rounded to the nearest neighbour.
+
+**The honest half is `exercised`, and it is a fact about people rather than about code.**
+Tervin compiles for any Unix and has been run on one platform. A pseudo-terminal layer with
+no macOS-specific assumptions will very likely work on Linux, and *very likely* is not what
+`Supported` means anywhere else in this codebase — it means something was observed working.
+So on a platform nobody has run, **nothing reaches `Supported`**, however portable the
+implementation plainly is. Flipping a platform to exercised is a claim somebody makes in a
+commit with their name on it, not a consequence of the code building.
+
+That is the honesty rule applied to the largest claim the product could make. It also
+turns the Linux and Windows work into something that can be done honestly: a row moves when
+somebody runs it, and the table says what is missing and what stands in for it in the
+meantime — ConPTY for the pseudo-terminal, a named pipe with a security descriptor for the
+socket, Windows Hello for Touch ID, WSL for tmux and zellij.
+
+## Tervin as an MCP server, and the page it had to argue with
+
+`tervin-app/src/mcp_server.rs` hands an agent the ledger over stdio. It exists because an
+agent working in a repository has what it read a moment ago and what it was told, and does
+not have what *actually happened* — which commands ran, which failed, what a gate refused.
+Tervin has all of that and had no way to pass any of it on except a person copying it into
+a prompt.
+
+**`EXTENSIBILITY.md` refuses a plugin API and states a four-condition bar for revisiting an
+out-of-process one. This is written against that page rather than around it**, and the
+conditions are met: MCP is a published protocol Tervin does not own and cannot quietly
+change, which is the condition nothing had met before — the stability promise is somebody
+else's. It runs in a separate process over stdio. It draws no chrome. And every answer is
+attributed in the Ledger as an external actor, which is the third condition met literally:
+an outside caller is a named actor there and never the user, because a process on the far
+end of a pipe cannot prove who it is — only that it runs as this user.
+
+**Every tool is read-only, and that is the design rather than the first slice.** It keeps
+the whole surface on one side of the gate: nothing to classify, nothing to approve, and no
+route from a misbehaving client to a shell. A gated *action* over MCP is a separate
+argument to have with the same page, and the shape that argument has to take is the page's
+own growth path — *more verbs on the socket, each added one at a time, because each is a
+permanent promise.*
+
+**It is off by default, and by its own switch rather than `ctl`'s.** Turning on external
+control — a socket that can type at a prompt — and turning on the handing of history to an
+agent are two different decisions, and a user who made the first must not discover they had
+made the second.
+
+What it will not send is the egress rule in code rather than in review: no command output,
+no file contents, no environment. A ledger row is a fact about the machine's history rather
+than its contents. Rows are built field by field instead of derived, because a
+`#[derive(Serialize)]` sends whatever the struct grows next, and the next field added to a
+ledger row will not be chosen with a model's context in mind.
+
+The one thing it states rather than leaves to be inferred is whether a gate was real. A
+client that had to know the gate vocabulary to work that out would eventually guess, and
+"was anything actually stopping this" is the one thing an agent must not get wrong about
+Tervin.
+
+## The ledger is a table nothing may change
+
+`block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs`
+holds the narrower question of **when Tervin knows enough to write one**. They are separate
+because the first has no opinion about Tervin and the second is nothing but opinion — every
+function in it is an argument about what can honestly be claimed from what was observed.
+
+A Run is one thing that ran, with three fields nothing else in the tree carries together:
+**who** asked, **whether the gate was real**, and a position in a hash chain. It is not a
+second copy of a Block — a command Run points at the `blocks` row holding its output, and
+`blocks` remains the mutable, in-flight view. The two have different lifetimes, which is
+why they are different tables.
+
+**A row is written once, at the moment the outcome is known, and never updated.** That
+follows from the chain rather than being a preference: a row written when a command started
+and updated when it finished would break every seal after it. The cost is that work in
+flight is not in the ledger, which is the honest shape — "what is running now" is a
+question about live state, and the fleet view owns it.
+
+There are exactly two moments where an outcome becomes known: a Block finishing, and a gate
+refusing. A refusal is *in* the ledger rather than absent from it, because a record only of
+what executed would be a record with the refusals edited out, and "an agent asked to do this
+and was told no" is what somebody opens the ledger to find.
+
+**Append-only is a mechanism, not a promise.** Two SQLite triggers abort any `UPDATE` or
+`DELETE` on `runs` with a sentence. Every other table in the schema is append-only by
+convention and the convention is enforced by nobody; a future `UPDATE` would compile, read
+like every other write in the crate, and silently break every seal after the row it touched
+— surfacing as a ledger that reports itself broken, which reads as tampering. The triggers
+are not a security boundary and must never be described as one: anything that can write the
+file can drop them. They defend the chain against Tervin's own future code, which is the
+realistic threat to it.
+
+**Tamper-evident, not signed, and the distinction is load-bearing.** An intact result means
+the file has not been edited by something that did not know how. It proves nothing against a
+determined local attacker, because that attacker can recompute the whole chain. Signing would
+need somewhere to keep a key and there is nowhere honest to put one in an application that is
+deliberately unsigned — `SECURITY.md` carries why it is unsigned. Nothing in Tervin may
+describe an export from the ledger as signed until that changes.
+
+The gate on a command Run is read back out of the `audit` table, where the arbiter already
+wrote it, rather than kept in a second place that could disagree with the first. When no
+audit row is found the Run says `Ungated` — "no rule asked" — which is exactly true for a
+command a person typed and is the weakest thing that can be said about anything else. That
+direction is deliberate: a ledger that occasionally understates its own involvement is
+recoverable, and one that overstates it is the whole product broken.
+
 ## One query, several stores, and no order between them
 
 Universal search asks every store Tervin keeps and labels each answer with where it came
@@ -1299,7 +1445,7 @@ So the section exists, in `tervin-app/src/macos.rs`, and every row carries a
 `CapabilityLevel` instead of a toggle. The type is what makes that more than a
 convention: `Unsupported` cannot be constructed without a reason and `Partial` cannot be
 constructed without a note, so a row added here has to say what it does not do and where
-the thing is instead. Twenty-one rows against the mockup's nineteen, and the three
+the thing is instead. Twenty-two rows against the mockup's nineteen, and the four
 differences are deliberate. "Shortcuts.app and URL scheme" is *split*, because one is
 blocked by code signing for ever and the other is a bundle declaration with a security
 constraint attached, and a single reason covering both would be true of neither; that is
@@ -1308,9 +1454,15 @@ describes — Screen Time is parental controls and has no bearing on whether a b
 finishes. And "AppleScript" answers no mockup switch at all: slice 32.2's scripting
 dictionary is a surface other processes can drive, and a table that did not state it
 would be hiding a capability rather than declining to draw a switch; that is the
-twenty-first row.
+twenty-first row. And "Close, hide and quit" is the twenty-second, added when the red
+button stopped ending the process and started putting the window away: a convention that
+reversed underneath the table is the mirror of what this table is for — not a capability
+overclaimed, but one nobody was told about, on the control every user presses. It is
+`Partial` rather than `Supported`, because a close request reaches an application from
+the window server and no binary `cargo test` builds has a connection to one; the suite
+holds the rule in `tervin-app/src/window.rs` and the button itself is a manual check.
 `the_section_answers_every_switch_the_mockup_drew_and_names_each_difference` holds the
-count, so a fourth difference has to be argued for before it can land.
+count, so a fifth difference has to be argued for before it can land.
 
 The table is declarative, and one row is not: following the system light/dark setting is
 `Supported` only once this window has answered the question. That is the honest split,

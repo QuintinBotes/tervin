@@ -96,6 +96,11 @@ const CONFIRMATIONS: Confirmation[] = [
     asks: "whether an agent may run a command the rules flagged, Touch ID included",
   },
   {
+    file: "components/ApprovalInbox.tsx",
+    scopes: null,
+    asks: "the same permission requests as a queue, answered oldest first",
+  },
+  {
     file: "components/ContextInspector.tsx",
     scopes: null,
     asks: "the same permission request, from the inspector",

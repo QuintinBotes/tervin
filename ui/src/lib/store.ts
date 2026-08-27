@@ -109,6 +109,7 @@ export type Surface =
   | "review"
   | "debug"
   | "tasks"
+  | "ledger"
   | "history";
 
 /**
@@ -7653,6 +7654,54 @@ export function runningTasks(state: WorkspaceState): api.Task[] {
  */
 export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
   return Object.values(state.threads).filter((t) => deckGroup(t.state) === "waiting");
+}
+
+/**
+ * Decisions waiting for an answer, oldest first.
+ *
+ * **A different number from {@link threadsNeedingUser}, and both are needed.** That one
+ * counts *agents* in a waiting state; this counts *questions*. They come apart in two
+ * directions and each was a real hole:
+ *
+ * - A request with no `thread_id` — a command you typed that a rule held, or a trigger's
+ *   command — belongs to no Thread and was counted nowhere at all.
+ * - A Thread holding three requests is one agent and three decisions, and reporting "1
+ *   waiting" hid two of them.
+ *
+ * So this sits *beside* the Thread count and never replaces it. "Two agents are waiting
+ * on you" and "there are five decisions to take" are both true and neither implies the
+ * other.
+ *
+ * Oldest first, which is the order the host already returns and the order a queue is
+ * answered in. Deliberately **not** sorted by risk: a queue that reordered itself as
+ * requests arrived would move the row under a pointer that was about to press Approve.
+ */
+export function pendingDecisions(state: WorkspaceState): api.ApprovalRequest[] {
+  return state.pendingApprovals;
+}
+
+/**
+ * Whether answering this request can still reach the thing that asked.
+ *
+ * `holds_until` absent means it waits for as long as you take — the ACP gate and the
+ * `can_use_tool` bridge — so the answer is always yes. Where a deadline is set, it is
+ * Claude Code's hook, whose client gives up after five seconds; a person reading an inbox
+ * will usually arrive after it has passed.
+ *
+ * A row that has passed is **not** removed and **not** disabled. The decision is still
+ * worth taking: it is recorded, a standing grant is created if one was asked for, and the
+ * agent's retry meets it. What the row must not do is imply it will stop the attempt that
+ * has already gone.
+ *
+ * `now` is passed in rather than read, so the claim is testable without waiting.
+ */
+export function answerStillReaches(request: api.ApprovalRequest, now: number): boolean {
+  if (!request.holds_until) return true;
+  const until = Date.parse(request.holds_until);
+  // An unparseable stamp is treated as still reachable. Of the two ways to be wrong,
+  // telling somebody their answer arrived too late when it did not is the one that stops
+  // them answering at all.
+  return !Number.isFinite(until) || now <= until;
 }
 
 /**

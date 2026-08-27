@@ -71,7 +71,7 @@ node -e '
 
 **Counts, as of 20.1's re-run.** 27 asynchronous store actions · 38 `.catch(() => {})`
 hits, of which 3 are this document's own back-references written into comments, so 35
-live sites · 29 binding-free `catch {}` · 46 `disabled={…}` expressions · 21 timers and
+live sites · 29 binding-free `catch {}` · 47 `disabled={…}` expressions · 21 timers and
 9 `requestAnimationFrame` calls · 391 distinct field names across the exported
 interfaces in `api.ts`.
 
@@ -256,8 +256,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-46 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 46 are below, grouped where one component disables several controls on one
+47 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 47 are below, grouped where one component disables several controls on one
 condition — the approval sheet's six buttons are one row here because they are one
 decision. The model is the `thread-turn-limit` row in `ThreadPanel.tsx`: an amber line
 carrying the runtime's own reason verbatim, an entry saying who is holding the prompt,
@@ -290,6 +290,7 @@ turns into a redesign. One hover settles it, and nobody has done that hover.
 | `PlanSurface` — Run it in a new Thread | the plan is empty, or one is already being sent | a `title` saying the plan goes to the composer and that nothing is sent until Send. Dim only where there is no plan to run, which is a state this surface is almost never in | added by spec 39's follow-up |
 | `Notebook` — New notebook, Export, Save, Run | an empty name, an unsaved file, no changes, or a pane that cannot report | a `title` per button — *title only* | present, with the caveat above |
 | `Workflows` — Run | another sequence is running, or the pane cannot report a step's result | the footer sentence, which is on screen and not a tooltip | present |
+| `LedgerSurface` — Check the seal | a check already running | the label itself, which reads "Checking…" for as long as it is. The strongest of the three indications rather than the weakest: the control says what it is doing in the place a reader is already looking, so nothing has to be hovered and nothing has to be inferred from a tint. The walk is the whole ledger from the first row, which is why it can take long enough to be worth saying at all | present — added with the ledger |
 | `TasksSurface` — Run | a hole with no default, another sequence running, or a pane that cannot report a step's result | the footer sentence naming which of the three, on screen and not a tooltip, plus the amber line above it listing the holes by name. Absent rather than dim where `.tervin/` is not enabled: a control offering something consent has not been given for is worse than no control | present — added by spec 21.4 |
 | `RemoteIntegration` — Install | no text, no shell chosen, or this shell has no line | a `title` per state, and a comment at the site saying that is deliberate — *title only* | present, with the caveat above |
 | `ReviewPanel` — Refresh | a load is in flight | the label becomes "…" | present |

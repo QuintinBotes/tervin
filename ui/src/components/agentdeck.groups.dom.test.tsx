@@ -69,8 +69,22 @@ function deck(): string[] {
 }
 
 /** What the top bar's waiting chip says, or null while it is absent. */
+/**
+ * The waiting chip's sentence, without the chord cap beside it.
+ *
+ * The redesign put a `<kbd>` inside this control — where the chip takes you, on the
+ * control that says you need to go — so `textContent` is the sentence plus "⌘2". The cap
+ * is read off `keysFor`, so pinning it here would make this file fail when somebody
+ * rebinds a key, which is a fact about the keymap and not about the count. The `<kbd>`
+ * is excluded by node type instead.
+ */
 function chip(): string | null {
-  return document.querySelector('[data-testid="waiting-chip"]')?.textContent ?? null;
+  const el = document.querySelector('[data-testid="waiting-chip"]');
+  if (!el) return null;
+  return [...el.childNodes]
+    .filter((n) => !(n instanceof HTMLElement && n.tagName === "KBD"))
+    .map((n) => n.textContent ?? "")
+    .join("");
 }
 
 beforeAll(() => {
@@ -169,5 +183,156 @@ describe("the Deck", () => {
 
     expect(document.querySelector('[data-testid="deck-group-waiting"]')).toBeNull();
     expect(chip()).toBeNull();
+  });
+});
+
+/**
+ * The two counts the Deck kept apart, and the clock that is one clock.
+ *
+ * The gap this closes is spec 16.5's, and it is a counting bug rather than a display one.
+ * Every count in this product read `threadsNeedingUser`, which filters *Threads* — so a
+ * Thread holding three unanswered requests was one row and one number, and a request with
+ * `thread_id: null` (a command you typed that a rule held, a trigger's command) was
+ * counted nowhere at all. The heading still counts Threads, because that is what its rows
+ * are; the badge beside it counts decisions, because that is the number with a deadline
+ * attached. Neither replaces the other — "3" over one row would read as three agents.
+ */
+describe("what the Deck counts, and how long a row has been in its state", () => {
+  /** A request as the host sends one, optionally belonging to no Thread. */
+  function request(id: string, threadId: string | null): api.ApprovalRequest {
+    return {
+      id,
+      action: "rm -rf ./build",
+      kind: "command",
+      cwd: "/Users/dev/proj",
+      host: "local",
+      thread_id: threadId,
+      actor: "claude-code",
+      risk: {
+        level: "high",
+        categories: ["filesystem_write"],
+        reasons: ["Removes a directory tree"],
+        side_effects: [],
+        matched_rule: null,
+        enforceable: true,
+      },
+      reason: "Deletes files.",
+      interceptable: true,
+      created_at: "2026-01-01T00:00:00Z",
+      available_scopes: [{ scope: "once" }],
+    };
+  }
+
+  const decisions = () =>
+    document.querySelector('[data-testid="deck-decisions"]')?.textContent ?? null;
+
+  it("counts_three_decisions_on_one_waiting_thread_without_claiming_three_agents", async () => {
+    await mountApp();
+    act(() =>
+      useWorkspace.setState({
+        surface: "agents",
+        threads: { thr_waiting: thread("thr_waiting", "waiting_for_permission", "apply it") },
+        pendingApprovals: [
+          request("a", "thr_waiting"),
+          request("b", "thr_waiting"),
+          request("c", "thr_waiting"),
+        ],
+      }),
+    );
+
+    // The heading is unchanged and still counts rows, which is the half a replacement
+    // would have broken.
+    expect(
+      document.querySelector('[data-testid="deck-group-waiting"]')?.textContent,
+    ).toBe("Waiting on you · 1");
+    expect(decisions()).toBe("3 decisions");
+  });
+
+  it("counts_a_decision_that_belongs_to_no_thread_which_nothing_used_to_count", async () => {
+    // The other half of the gap. A command you typed that a rule held has no Thread, so
+    // every count that filtered Threads missed it entirely — the Deck said nothing was
+    // waiting while something was.
+    await mountApp();
+    act(() =>
+      useWorkspace.setState({
+        surface: "agents",
+        threads: { thr_waiting: thread("thr_waiting", "waiting_for_permission", "apply it") },
+        pendingApprovals: [request("a", "thr_waiting"), request("loose", null)],
+      }),
+    );
+    expect(decisions()).toBe("2 decisions");
+  });
+
+  it("says_nothing_about_decisions_where_there_are_none", async () => {
+    // A badge that is always present and sometimes says nothing teaches the eye to stop
+    // reading it, which is the same argument the waiting chip is absent under.
+    await mountApp();
+    act(() =>
+      useWorkspace.setState({
+        surface: "agents",
+        threads: { thr_working: thread("thr_working", "executing", "run the tests") },
+        pendingApprovals: [],
+      }),
+    );
+    expect(decisions()).toBeNull();
+  });
+
+  it("ages_a_working_row_from_its_last_event_and_leaves_a_finished_one_alone", async () => {
+    // Measured from the last event rather than from a start time, because a `ThreadView`
+    // has no start time — what it has is events with a `ts`. For a waiting row that is
+    // how long the question has gone unanswered; for a working row it is how long since
+    // the last sign of life. Neither is "how long has this run", and the row does not
+    // claim it is.
+    await mountApp();
+    const spoke = (id: string, state: api.ThreadState, ago: number): ThreadView => ({
+      ...thread(id, state, "a thread that has spoken"),
+      events: [
+        {
+          id: `${id}-e1`,
+          thread_id: id,
+          ts: new Date(Date.now() - ago).toISOString(),
+          agent: { runtime_id: "claude-code", display_name: "Claude Code", tier: "full" },
+          project: null,
+          cwd: null,
+          summary: "ran something",
+          raw: null,
+          payload: { type: "runtime.text", text: "hello" },
+        } as unknown as api.TervinEvent,
+      ],
+    });
+
+    act(() =>
+      useWorkspace.setState({
+        surface: "agents",
+        threads: { thr_working: spoke("thr_working", "executing", 95_000) },
+        pendingApprovals: [],
+      }),
+    );
+    expect(document.querySelector('[data-testid="deck-thread-age"]')?.textContent).toBe(
+      "1m 35s",
+    );
+
+    // A finished Thread's age is a fact about the past, and the row's width belongs to
+    // the sentence saying how it ended — the same rule the background task rows follow.
+    act(() =>
+      useWorkspace.setState({
+        threads: { thr_done: spoke("thr_done", "completed", 95_000) },
+      }),
+    );
+    expect(document.querySelector('[data-testid="deck-thread-age"]')).toBeNull();
+  });
+
+  it("draws_no_age_on_a_thread_that_has_not_spoken_yet_rather_than_a_zero", async () => {
+    // A real state — a Thread that has started and said nothing — and `0s` would be a
+    // claim about a clock that has not started rather than a reading from one.
+    await mountApp();
+    act(() =>
+      useWorkspace.setState({
+        surface: "agents",
+        threads: { thr_working: thread("thr_working", "executing", "just started") },
+        pendingApprovals: [],
+      }),
+    );
+    expect(document.querySelector('[data-testid="deck-thread-age"]')).toBeNull();
   });
 });

@@ -18,7 +18,7 @@
 
 import { Fragment, useEffect, useState } from "react";
 import type * as api from "../lib/api";
-import { useKeymap, useWorkspace } from "../lib/store";
+import { pendingDecisions, useKeymap, useWorkspace } from "../lib/store";
 import { deckGroup, threadStatus, type DeckGroup, type Tone } from "../lib/threadstate";
 import { placementNote } from "../lib/placement";
 import { Shortcut } from "./Shortcut";
@@ -109,7 +109,7 @@ const TASK_TICK_MS = 1000;
  * arithmetic. Both copies are checked against `base.css` rather than trusted.
  */
 const TITLE_COLUMN = 150;
-const RUNTIME_COLUMN = 118;
+const RUNTIME_COLUMN = 124;
 const ROW_GAP = 6;
 
 /**
@@ -175,16 +175,7 @@ function formatElapsed(ms: number): string {
  * knows. What a running task shows instead is what is true — that it is running, and
  * for how long.
  */
-function BackgroundGroup({ tasks }: { tasks: api.Task[] }) {
-  const anyRunning = tasks.some((t) => t.state === "running");
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!anyRunning) return;
-    const handle = setInterval(() => setNow(Date.now()), TASK_TICK_MS);
-    return () => clearInterval(handle);
-  }, [anyRunning]);
-
+function BackgroundGroup({ tasks, now }: { tasks: api.Task[]; now: number }) {
   return (
     <>
       {/* The same rung, hairline and phrasing as the Thread headings above it. */}
@@ -280,6 +271,30 @@ function BackgroundGroup({ tasks }: { tasks: api.Task[] }) {
 export function AgentDeck() {
   const s = useWorkspace();
   const threads = Object.values(s.threads);
+  // Every decision waiting, including the ones that belong to no Thread. `pendingDecisions`
+  // rather than a filter over `threads`: the count in the top bar, the Approval inbox and
+  // this heading are one derivation, which is what stops the three disagreeing about the
+  // one number in this product with a deadline attached.
+  const decisions = pendingDecisions(s).length;
+  // The Deck's one clock, for the row ages below.
+  //
+  // Here rather than in `BackgroundGroup`, which had it, because two intervals ticking
+  // a second apart would draw two rows that disagree about what "3m 04s" means. Running
+  // only while something is actually in flight — a Thread working, a Thread waiting on
+  // an answer, or a task — so a Deck of finished rows has no timer at all: this is a
+  // clock and not an animation, and a finished row's age stops mattering the moment it
+  // finishes.
+  const anyLive =
+    threads.some((t) => {
+      const group = deckGroup(t.state);
+      return group === "working" || group === "waiting";
+    }) || s.tasks.some((t) => t.state === "running");
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!anyLive) return;
+    const handle = setInterval(() => setNow(Date.now()), TASK_TICK_MS);
+    return () => clearInterval(handle);
+  }, [anyLive]);
   // Empty groups are dropped rather than drawn empty, for the reason the waiting chip
   // is absent rather than zeroed: a heading that is always present and sometimes says
   // nothing teaches the eye to stop reading it.
@@ -507,6 +522,39 @@ export function AgentDeck() {
             >
               {group.heading} · {group.rows.length}
             </span>
+            {/* **Decisions, beside the Thread count and never replacing it**, and the
+                two are different questions with different answers. This heading counts
+                Threads: a Thread holding three requests is one row here, so "Waiting on
+                you · 1" over three unanswered questions was the Deck understating the
+                only number in this product with a clock on it. Replacing the count would
+                have traded one wrong number for another — "3" over one row reads as three
+                agents — so both are drawn, and the second one says what it counts.
+
+                Only on the group that can have one, and only above zero: a decision
+                belongs to a Thread that is waiting, and a badge that is always present
+                and sometimes says nothing teaches the eye to stop reading it.
+
+                Requests with `thread_id: null` are counted here too, which is the other
+                half of the gap. A command you typed that a rule held, or a trigger's
+                command, belongs to no Thread and so appeared in no count anywhere. */}
+            {group.id === "waiting" && decisions > 0 && (
+              <span
+                className="chip tone-amber"
+                // Not `deck-group-…`: that prefix is how `agentdeck.groups.dom.test.tsx`
+                // reads the Deck as a sequence of headings, and a badge matching it would
+                // arrive in the middle of that list as a sixth group.
+                data-testid="deck-decisions"
+                title={
+                  decisions === group.rows.length
+                    ? "One decision each"
+                    : `${decisions} decisions across ${group.rows.length} Thread${
+                        group.rows.length === 1 ? "" : "s"
+                      }, including any that belong to no Thread`
+                }
+              >
+                {decisions} {decisions === 1 ? "decision" : "decisions"}
+              </span>
+            )}
           </div>
           {group.rows.map((t) => {
             const last = [...t.events].reverse().find((e) => e.payload.type !== "thread.state");
@@ -671,6 +719,40 @@ export function AgentDeck() {
                   {status.label}
                   {!status.enforceable && " · observed"}
                 </span>
+                {/* How long this row has been in the state beside it, on the Deck's one
+                    clock. Only while it is working or waiting: what a finished Thread
+                    took is a fact about the past, and the row's remaining width belongs
+                    to the sentence saying how it ended — the same rule the task rows
+                    above follow.
+
+                    **Measured from the last event rather than from a start time**, and
+                    that is a narrower claim than "age" because it is the one this data
+                    supports. A `ThreadView` has no `started_at`; what it has is events
+                    with a `ts`. So this says how long since the Thread last did
+                    anything, which for the waiting group is how long the question has
+                    been unanswered and for the working group is how long since the last
+                    sign of life — both of which are what a reader scanning a Deck wants,
+                    and neither of which is "how long has this run".
+
+                    A number and no bar. `TaskProgress` has no denominator by design and
+                    a Thread has less: nothing here knows when it ends. Absent entirely
+                    for a Thread with no events, which is a real state — a Thread that has
+                    started and not yet spoken — and reads as no claim rather than `0s`. */}
+                {(deckGroup(t.state) === "working" || deckGroup(t.state) === "waiting") &&
+                  (() => {
+                    const at = t.events[t.events.length - 1]?.ts;
+                    const ms = at ? Date.parse(at) : NaN;
+                    if (!Number.isFinite(ms)) return null;
+                    return (
+                      <span
+                        className="meta tabular"
+                        data-testid="deck-thread-age"
+                        title="Since this Thread's last event"
+                      >
+                        {formatElapsed(now - ms)}
+                      </span>
+                    );
+                  })()}
                 {/* A Thread that did not survive a restart says so where its last event
                     would have been, because it has none — the row is the memory of a
                     Thread rather than a Thread, and the events went with the process.
@@ -777,7 +859,7 @@ export function AgentDeck() {
       {/* Last, and below every Thread group: background work is the thing that may be
           read after the agents rather than before them. Absent entirely in a session
           that has done none, like every other group here. */}
-      {s.tasks.length > 0 && <BackgroundGroup tasks={s.tasks} />}
+      {s.tasks.length > 0 && <BackgroundGroup tasks={s.tasks} now={now} />}
     </div>
   );
 }

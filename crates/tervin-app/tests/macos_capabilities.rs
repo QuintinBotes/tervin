@@ -222,13 +222,15 @@ mod macos_capabilities {
         let rows = rows(&status);
         assert_eq!(
             rows.len(),
-            SWITCHES_IN_THE_MOCKUP + 2,
+            SWITCHES_IN_THE_MOCKUP + 3,
             "the section is {} rows against the mockup's {SWITCHES_IN_THE_MOCKUP}. The \
-             two extras are the Shortcuts/URL-scheme split and the AppleScript row the \
+             three extras are the Shortcuts/URL-scheme split, the AppleScript row the \
              mockup never drew (slice 32.2 — a scriptable surface the table did not \
-             state would be a hidden capability); a further extra needs its own \
-             sentence in the module header and in ARCHITECTURE.md before it lands, and a \
-             missing one is a designed switch this build stopped answering: {:?}",
+             state would be a hidden capability), and \"Close, hide and quit\", which \
+             states what the red button does now that it puts Tervin away instead of \
+             ending it; a further extra needs its own sentence in the module header and \
+             in ARCHITECTURE.md before it lands, and a missing one is a designed switch \
+             this build stopped answering: {:?}",
             rows.len(),
             rows.iter().map(|r| r.id).collect::<Vec<_>>()
         );
@@ -772,7 +774,7 @@ mod macos_capabilities {
         // explaining that Linux has no Dock would be twenty copies of one fact — and the
         // appearance row would be a false absence, because following the system theme
         // does work there.
-        let status = status_on(Platform::Elsewhere("linux"), Some("dark"));
+        let status = status_on(Platform::Linux, Some("dark"));
 
         assert!(!status.on_macos);
         assert!(
@@ -782,8 +784,12 @@ mod macos_capabilities {
         let sentence = status
             .not_applicable
             .expect("a section with no rows must say why it has none");
+        // Read off the enum rather than written as a literal. The platform's own spelling
+        // is `Platform::name`'s to decide — it says "Linux" where `std::env::consts::OS`
+        // says "linux" — and a literal here would be a second opinion that goes stale the
+        // moment that spelling is corrected.
         assert!(
-            sentence.contains("linux"),
+            sentence.contains(Platform::Linux.name()),
             "the sentence does not name the platform it is talking about: {sentence}"
         );
 

@@ -793,13 +793,13 @@ export function searchInPane(
     // `var(--tervin-amber)` here would resolve to nothing. They do not move with the
     // chrome either: a match is drawn inside the well, the well is dark under both
     // Paper and Graphite, and a highlight tinted for light chrome would be a dark mark
-    // on a dark background. Amber for a match and teal for the current one, which is
-    // what every other "found" and "focused" pair in the product uses.
+    // on a dark background. Amber for a match and the accent for the current one, which
+    // is what every other "found" and "focused" pair in the product uses.
     decorations: {
       matchBackground: BRAND.amber,
       matchOverviewRuler: BRAND.amber,
-      activeMatchBackground: BRAND.teal,
-      activeMatchColorOverviewRuler: BRAND.teal,
+      activeMatchBackground: BRAND.accent,
+      activeMatchColorOverviewRuler: BRAND.accent,
     },
   };
   try {

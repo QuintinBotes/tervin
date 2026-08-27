@@ -29,7 +29,9 @@ pub mod config_watch;
 pub mod connection_profiles;
 pub mod ctl;
 pub mod hotkey;
+pub mod ledger;
 pub mod macos;
+pub mod mcp_server;
 pub mod onboarding;
 pub mod pane_agents;
 pub mod state;
@@ -37,6 +39,7 @@ pub mod tasks;
 pub mod tmux_cc;
 pub mod trigger_capture;
 pub mod update;
+pub mod window;
 
 use parking_lot::RwLock;
 use shell_integration::ShellAliases;
@@ -533,6 +536,33 @@ fn opened_urls(_event: &tauri::RunEvent) -> Vec<String> {
     Vec::new()
 }
 
+/// Whether this event is the Dock icon being clicked, and what macOS saw when it was.
+///
+/// `Some(false)` is the case that matters — the tile was clicked and the application has
+/// no window on screen — and it is deliberately not collapsed into a bare `bool`: `None`
+/// means "not a reopen at all", and a function that answered `false` to both would make
+/// every unrelated event in the loop look like a click on an already-visible Tervin.
+#[cfg(target_os = "macos")]
+fn reopen_has_visible_windows(event: &tauri::RunEvent) -> Option<bool> {
+    match event {
+        tauri::RunEvent::Reopen {
+            has_visible_windows,
+            ..
+        } => Some(*has_visible_windows),
+        _ => None,
+    }
+}
+
+/// The same question where nothing asks it.
+///
+/// `RunEvent::Reopen` is `applicationShouldHandleReopen:`, which exists on macOS and
+/// nowhere else — so this is "there is no such event" rather than "the Dock was not
+/// clicked", and the caller's loop stays one shape for the reason [`opened_urls`] gives.
+#[cfg(not(target_os = "macos"))]
+fn reopen_has_visible_windows(_event: &tauri::RunEvent) -> Option<bool> {
+    None
+}
+
 /// Act on a `tervin://` link, or write down why it was not acted on.
 ///
 /// Slice 18.5a, and the whole of what a link can cause. Every decision is in
@@ -890,6 +920,35 @@ pub fn run() -> anyhow::Result<()> {
         // its own. Which chord is taken, and what pressing it does, is decided entirely
         // in `hotkey.rs` — none of this plugin's commands are granted to the webview.
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        // The red button. Registered on the builder rather than on the window, because
+        // this has to be in force before the first frame — a close request answered by
+        // the default is the process ending, and there is no second chance to intercept
+        // it. `window::close_intent` holds the whole of the decision; everything here is
+        // the two lines that carry it out.
+        .on_window_event(|window, event| {
+            let tauri::WindowEvent::CloseRequested { api, .. } = event else {
+                return;
+            };
+            // Every window this process has, minus the one being closed. Counted rather
+            // than assumed, because "Tervin opens one window" is true today and is not
+            // something a close handler should be built on.
+            let others = window
+                .app_handle()
+                .webview_windows()
+                .keys()
+                .filter(|label| label.as_str() != window.label())
+                .count();
+            if window::close_intent(macos::host(), window.label(), others)
+                == window::CloseIntent::LetItClose
+            {
+                return;
+            }
+            // Order: refuse the close first, then hide. The reverse leaves a window that
+            // is both hidden and on its way out, and whether it survives that is the
+            // runtime's business rather than something this can assert.
+            api.prevent_close();
+            window::hide(window.app_handle());
+        })
         .manage(Arc::clone(&state))
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -1058,6 +1117,12 @@ pub fn run() -> anyhow::Result<()> {
             commands::prompts_search,
             commands::history_retention,
             commands::history_set_retention,
+            // the ledger
+            commands::ledger_recent,
+            commands::ledger_verify,
+            // notifications
+            commands::notification_settings,
+            commands::notification_settings_save,
             commands::threads_list,
             commands::thread_stop,
             commands::thread_worktrees,
@@ -1159,6 +1224,13 @@ pub fn run() -> anyhow::Result<()> {
     app.run(move |app, event| {
         for url in opened_urls(&event) {
             open_link(app, &link_state, url);
+        }
+        // The Dock icon, which is the route back that macOS provides itself and the only
+        // one a person finds without being told. `RunEvent::Reopen` is
+        // `applicationShouldHandleReopen:` and, like `Opened` above, reaches this
+        // callback and nothing else.
+        if let Some(visible) = reopen_has_visible_windows(&event) {
+            window::reopened(app, visible);
         }
         // The children this process started and nothing else will reap. `ssh -N` is
         // the only one: PTYs die with their session, the daemon is deliberately

@@ -3,7 +3,10 @@
 Notable changes, newest first. Kept by hand rather than generated from commits: a commit
 log says what changed, and this is for what it means to someone using it.
 
-## Unreleased
+## 1.0.2
+
+Shipped on 2026-08-25. One defect, and it is the kind this project exists to catch: a
+setting was respected the whole way down and what it carried was not.
 
 ### A profile's `$HOME/.claude-personal` reached the agent as a literal `$HOME`
 

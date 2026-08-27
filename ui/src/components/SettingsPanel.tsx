@@ -186,7 +186,7 @@ const RULE_COLUMN = 170;
  * what handles the rest.
  */
 const AUDIT_TIME_COLUMN = 140;
-const AUDIT_ACTOR_COLUMN = 92;
+const AUDIT_ACTOR_COLUMN = 94;
 const AUDIT_PHASE_COLUMN = 68;
 const AUDIT_DECISION_COLUMN = 62;
 
@@ -3513,6 +3513,7 @@ function BridgeSection() {
       </Field>
 
       <ExternalControl />
+      <McpServer />
 
       <Field
         label="Adapters"
@@ -3697,6 +3698,79 @@ function BridgeSection() {
  * tab` still opened a tab. So the tick is the switch, the socket is a line under it, and
  * on-with-no-socket is written out rather than being the absence of a tick.
  */
+/** Where the MCP server's switch lives. The host reads the same key. */
+export const MCP_SERVER_KEY = "mcp.server_enabled";
+
+/**
+ * Tervin as an MCP server: the Ledger, handed to an agent that asks.
+ *
+ * **Its own switch, deliberately not External control's.** Turning on a socket that can
+ * type at your prompt and turning on the handing of your command history to an agent are
+ * two different decisions, and somebody who made the first must not discover they had
+ * made the second. Two rows on one tab rather than one row with two meanings.
+ *
+ * Off until the host answers, and no control drawn from a guess — the same contract
+ * `ExternalControl` above keeps, and for the same reason: a toggle over an unread state
+ * claims one.
+ */
+function McpServer() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    api
+      .settingsGet(MCP_SERVER_KEY)
+      .then((stored) => setOn(stored === "on"))
+      .catch((e) => setProblem(describeError(e)));
+  }, []);
+
+  async function set(next: boolean) {
+    setOn(next);
+    try {
+      await api.settingsSet(MCP_SERVER_KEY, next ? "on" : "off");
+    } catch (e) {
+      // Put back rather than left showing the new state, the reason Touch ID's switch
+      // does: the host reads the stored value on every connection, so a switch that
+      // stayed on after the write failed would claim a server that is not there.
+      setOn(!next);
+      useWorkspace.getState().pushNotice(describeError(e));
+    }
+  }
+
+  return (
+    <Field
+      label="MCP server"
+      hint="Off by default. On, an agent configured to run `tervin mcp` can ask Tervin what has actually run on this machine — the command or the refusal, who asked, how it ended, and whether anything was really stopping it — and can check that the ledger's seals still agree. It is read-only: there is no tool here that does anything, so there is nothing to approve and no route from a client to a shell. It sends no command output, no file contents and no environment. Every answer is recorded in the Ledger as an external tool, never as you, because a process on the other end of a pipe cannot prove who it is. This is a separate switch from External control on purpose: a socket that can type at your prompt and a record of your history handed to an agent are two different decisions."
+    >
+      {problem !== null ? (
+        <div className="meta tone-red selectable" data-testid="mcp-server-problem">
+          {problem}
+        </div>
+      ) : on === null ? (
+        <div className="meta">Asking the host whether the MCP server is on…</div>
+      ) : (
+        <div className="col" style={{ gap: "var(--sp-1)" }}>
+          <Toggle
+            checked={on}
+            onChange={(next) => void set(next)}
+            label="Serve the Ledger over MCP"
+            testId="mcp-server-toggle"
+          />
+          {on && (
+            <div className="meta selectable" data-testid="mcp-server-how">
+              Add <code>tervin mcp</code> as an MCP server in your agent's own
+              configuration. Nothing is listening until an agent starts it: it speaks over
+              that process's stdin and stdout, and there is no socket and no port.
+            </div>
+          )}
+        </div>
+      )}
+    </Field>
+  );
+}
+
 function ExternalControl() {
   /** Null until the host answers; no control is drawn from a guess. */
   const [status, setStatus] = useState<api.CtlStatus | null>(null);
@@ -4364,6 +4438,16 @@ function MacosSection({ onOpenAppearance }: { onOpenAppearance: () => void }) {
    * a failed read is never evidence that a setting was chosen.
    */
   const [touchId, setTouchId] = useState(false);
+  /**
+   * Which notifications the user wants, and whether macOS intends to deliver any.
+   *
+   * Null until the host answers, and the three switches are not drawn until it does —
+   * the opposite of `touchId`'s "off until told otherwise". The directions differ
+   * because the wrong guesses differ: guessing Touch ID off costs a prompt nobody sees,
+   * and guessing a notification switch off would draw three controls in the position
+   * that means "you turned these off" when nobody has.
+   */
+  const [notifications, setNotifications] = useState<api.NotificationSettings | null>(null);
 
   useEffect(() => {
     void api
@@ -4374,7 +4458,46 @@ function MacosSection({ onOpenAppearance }: { onOpenAppearance: () => void }) {
       .settingsGet(TOUCH_ID_KEY)
       .then((stored) => setTouchId(stored === "true"))
       .catch(() => setTouchId(false));
+    // A failed read leaves the switches undrawn rather than drawn at a guess. The rows
+    // themselves still list what Tervin posts, which is the part that is true either way.
+    void api.notificationSettings().then(setNotifications, () => setNotifications(null));
   }, []);
+
+  /**
+   * Which notification each row's switch belongs to.
+   *
+   * Keyed on the row id rather than on its label, for the reason the id exists at all:
+   * `macos.rs` calls the id stable across releases and the label not, so a reworded row
+   * must not silently lose its control.
+   */
+  function notifyKey(rowId: string): keyof api.NotificationPrefs | null {
+    switch (rowId) {
+      case "notify_long_command":
+        return "longCommand";
+      case "notify_approval":
+        return "approval";
+      case "notify_thread_end":
+        return "threadEnd";
+      // Every other row, including the two notification rows that are stated absences.
+      default:
+        return null;
+    }
+  }
+
+  async function setNotifyTo(key: keyof api.NotificationPrefs, on: boolean) {
+    if (!notifications) return;
+    const wanted = { ...notifications.prefs, [key]: on };
+    // Optimistic, then replaced by what the host says it stored — never by what was
+    // sent. The two differ if a write half-succeeds, and the switch has to show the
+    // state that will actually be consulted the next time something wants to interrupt.
+    setNotifications({ ...notifications, prefs: wanted });
+    try {
+      setNotifications(await api.notificationSettingsSave(wanted));
+    } catch (e) {
+      setNotifications(notifications);
+      s.pushNotice(describeError(e));
+    }
+  }
 
   async function setTouchIdTo(on: boolean) {
     setTouchId(on);
@@ -4429,6 +4552,14 @@ function MacosSection({ onOpenAppearance }: { onOpenAppearance: () => void }) {
         </div>
       )}
 
+      {/* Said once, above every row it bears on, rather than repeated under each switch.
+          Three copies of one sentence reads as three problems. */}
+      {notifications?.systemNotice && (
+        <div className="meta tone-amber" data-testid="macos-notification-notice">
+          {notifications.systemNotice}
+        </div>
+      )}
+
       {status.groups.map((group) => (
         <Field key={group.title} label={group.title}>
           <div className="field-list">
@@ -4439,6 +4570,19 @@ function MacosSection({ onOpenAppearance }: { onOpenAppearance: () => void }) {
                 onOpenAppearance={row.id === "system_appearance" ? onOpenAppearance : null}
                 touchId={
                   row.id === "touch_id" ? { on: touchId, set: setTouchIdTo } : null
+                }
+                notify={
+                  notifications && notifyKey(row.id)
+                    ? {
+                        on: notifications.prefs[notifyKey(row.id)!],
+                        set: (on: boolean) => void setNotifyTo(notifyKey(row.id)!, on),
+                        // Drawn but unchecked-looking is not the claim. The switch still
+                        // records what you want; it is the system that is not delivering,
+                        // and the notice above the section says so once rather than three
+                        // times.
+                        honoured: notifications.authorisation !== "refused",
+                      }
+                    : null
                 }
               />
             ))}
@@ -4453,12 +4597,21 @@ function MacosCapabilityRow({
   row,
   onOpenAppearance,
   touchId,
+  notify,
 }: {
   row: api.MacosRow;
   /** Set on the one row Appearance owns the setting for; null on every other row. */
   onOpenAppearance: (() => void) | null;
   /** Set on the one row that has a setting of its own; null on every other row. */
   touchId: { on: boolean; set: (on: boolean) => void } | null;
+  /**
+   * Set on the three rows that describe a notification Tervin actually posts.
+   *
+   * Null on `notify_time_sensitive` and `notify_focus_filter`, which are stated
+   * absences: a switch on a row that says "Tervin does not do this" is the silent dead
+   * end this panel refuses, and it is the same rule the Dock progress row obeys.
+   */
+  notify: { on: boolean; set: (on: boolean) => void; honoured: boolean } | null;
 }) {
   const level = row.level;
   const usable = level.level === "supported" || level.level === "partial";
@@ -4517,6 +4670,22 @@ function MacosCapabilityRow({
               onChange={(e) => touchId.set(e.target.checked)}
             />
             <span className="meta">Require a fingerprint</span>
+          </label>
+        )}
+        {/* Never disabled, even where macOS has refused delivery. The switch records what
+            the user wants and the host honours it the moment the system does — disabling
+            it would throw away an answer the product can still keep, and would leave the
+            control looking like Tervin's refusal rather than the system's. What says the
+            banner is not arriving is the notice above the section. */}
+        {notify && (
+          <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={notify.on}
+              data-testid={`macos-notify-${row.id}`}
+              onChange={(e) => notify.set(e.target.checked)}
+            />
+            <span className={notify.honoured ? "meta" : "meta tone-amber"}>Notify me</span>
           </label>
         )}
       </div>

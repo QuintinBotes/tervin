@@ -356,6 +356,66 @@ export type ApprovalScope =
   | { scope: "task"; thread_id: string }
   | { scope: "workspace" };
 
+/**
+ * Where one named path lands, relative to what the agent was given.
+ *
+ * A closed set, and ordered least alarming to most on the host side — the same order
+ * `Reach` declares in `crates/rules-engine/src/blast.rs`. Nothing here is a severity: it
+ * says where something is, and the risk level beside it says what to think of it.
+ */
+export type Reach =
+  | "inside_worktree"
+  | "inside_project"
+  | "inside_home"
+  | "elsewhere"
+  | "system_root";
+
+/** The phrase to put beside a path. The host's own words, so both surfaces agree. */
+export const REACH_LABEL: Record<Reach, string> = {
+  inside_worktree: "in this worktree",
+  inside_project: "in the project, outside this worktree",
+  inside_home: "in your home directory",
+  elsewhere: "outside the project",
+  system_root: "in a system directory",
+};
+
+/** One path a command named, and where it landed. */
+export interface NamedPath {
+  /** Exactly as written on the command line. */
+  text: string;
+  /** The same path folded against the working directory, lexically. */
+  resolved: string;
+  reach: Reach;
+  /** The segment that named it also carried a flag that descends into it. */
+  recursive: boolean;
+}
+
+/**
+ * A named reason the real reach is wider than the list of paths.
+ *
+ * These are not warnings and must never be styled as a severity. They are the reason the
+ * list below them is a floor rather than a ceiling, and a surface that renders the paths
+ * without these is claiming a precision the host explicitly refused.
+ */
+export type Widening =
+  | { kind: "unparsed" }
+  | { kind: "glob"; text: string }
+  | { kind: "substitution"; text: string }
+  | { kind: "recursive"; program: string };
+
+/**
+ * Where a command is pointed, and what could not be told about it.
+ *
+ * **What the command names, never what it will touch.** `rm -rf build` names one path
+ * and destroys everything under it. There is deliberately no file count anywhere in this
+ * type: a number under an Approve button that Tervin cannot support from a string is the
+ * false precision that makes a person stop reading the rest of the sheet.
+ */
+export interface BlastRadius {
+  named: NamedPath[];
+  widenings: Widening[];
+}
+
 export interface ApprovalRequest {
   id: string;
   action: string;
@@ -365,10 +425,54 @@ export interface ApprovalRequest {
   thread_id: string | null;
   actor: string;
   risk: RiskAssessment;
+  /**
+   * Where the action is pointed. Absent on a request stored by a build that predates
+   * it, which reads as no paths and no widenings — nothing drawn, rather than a claim
+   * that the command touches nothing.
+   */
+  blast?: BlastRadius;
   reason: string;
   interceptable: boolean;
+  /**
+   * When the thing that asked stops waiting, if it ever does.
+   *
+   * **Absent means it waits for as long as you take** — an ACP agent blocked on
+   * `session/request_permission`, or Claude Code's `can_use_tool` bridge. Present means
+   * Claude Code's `PreToolUse` hook, whose client gives up after five seconds, so a
+   * person reading a queue will usually arrive after it has passed.
+   *
+   * A surface must not draw the two the same way. Offering Approve on an expired hook
+   * request as though it would reach the agent is the untruth the host's `Unanswered`
+   * decision exists to prevent, arriving one layer up.
+   */
+  holds_until?: string | null;
   created_at: string;
   available_scopes: ApprovalScope[];
+}
+
+/** The sentence a widening shows. One per variant, never assembled from parts. */
+export function wideningSentence(widening: Widening): string {
+  switch (widening.kind) {
+    case "unparsed":
+      return "Part of this line could not be read — quotes do not balance — so any path in it is not in the list below.";
+    case "glob":
+      return `\`${widening.text}\` is expanded by the shell, so what it names is decided after Tervin has looked.`;
+    case "substitution":
+      return `\`${widening.text}\` is a substitution, so what it names is decided by the shell and could be anywhere.`;
+    case "recursive":
+      return `\`${widening.program}\` was given a recursive flag, so it reaches everything beneath the paths below, not only the paths themselves.`;
+  }
+}
+
+/**
+ * Whether anything the command named landed outside the worktree the agent was given.
+ *
+ * False when nothing was placed, which is **not** "nothing is at risk" — a line made
+ * entirely of substitutions places nothing and may name the whole disk. Read the
+ * widenings beside it.
+ */
+export function leavesTheWorktree(blast: BlastRadius | undefined): boolean {
+  return (blast?.named ?? []).some((p) => p.reach !== "inside_worktree");
 }
 
 export type Decision =
@@ -1522,6 +1626,178 @@ export const historyRetention = () => invoke<RetentionInfo>("history_retention")
 /** Change the window, pruning immediately. Returns how many events went. */
 export const historySetRetention = (days: number) =>
   invoke<number>("history_set_retention", { days });
+
+/**
+ * Which system notifications Tervin posts.
+ *
+ * Three switches rather than one, and the split is the point. The single "notifications
+ * off" people reach for would take the approval banner with it — the one notification
+ * that is a question rather than a report. An agent blocked on a permission nobody saw
+ * sits there, and under Claude Code it is worse: the `PreToolUse` hook gives up after
+ * five seconds and the tool runs anyway. Silencing a finished build and silencing a
+ * question about a command about to run are not the same request.
+ */
+export interface NotificationPrefs {
+  /** A command that ran over thirty seconds finishing while you were somewhere else. */
+  longCommand: boolean;
+  /** An agent asking for permission. */
+  approval: boolean;
+  /** A Thread reaching a state it will not leave. */
+  threadEnd: boolean;
+}
+
+/**
+ * What macOS said when Tervin asked to be allowed to post.
+ *
+ * `notAsked` is not a quieter `refused`: the permission prompt is asked for on the first
+ * post, so an application that has had nothing to say has genuinely not been answered.
+ * `unknown` is every development build — a process with no application bundle has no
+ * notification centre to ask — and is also what an errored answer reads as, because "the
+ * system did not say" is not the same claim as "the user said no".
+ */
+export type NotificationAuthorisation = "notAsked" | "granted" | "refused" | "unknown";
+
+/**
+ * The switches, and whether the system is going to honour them.
+ *
+ * `systemNotice` is the half that keeps this from being three silent disabled controls.
+ * Where macOS has been told to deliver nothing from Tervin, a switch here decides
+ * nothing, and a surface that drew it anyway would be claiming a control it does not
+ * have — the honesty rule pointed at a preference instead of at a capability.
+ */
+export interface NotificationSettings {
+  prefs: NotificationPrefs;
+  authorisation: NotificationAuthorisation;
+  /** What to say above the switches, or null when there is nothing to add. */
+  systemNotice: string | null;
+}
+
+/**
+ * Who asked for a run.
+ *
+ * The same four actors Tervin Rules distinguishes, because a ledger that grouped them
+ * differently from the gate that classified them would answer "who did this" in a
+ * different vocabulary than the one that decided whether they were allowed to.
+ */
+export type LedgerActor =
+  | { kind: "human" }
+  | { kind: "agent"; runtime_id: string }
+  | { kind: "trigger"; name: string }
+  | { kind: "external"; tool: string };
+
+/**
+ * Whether anything was actually stopping a run, and what it decided.
+ *
+ * **`observed` is not a weaker `enforced_*`.** It means Tervin watched the action go past
+ * and could not have prevented it, and a surface that renders the two the same way is
+ * telling the user they have a gate they do not have. `ungated` is different again: it is
+ * the absence of a question, not a decision to allow.
+ *
+ * `enforced_unanswered` is never a refusal. Nobody decided it — Tervin held the action
+ * for a person and let go before one answered — and rendering it as a denial attributes a
+ * decision to somebody who never took one.
+ */
+export type LedgerGate =
+  | "enforced_allow"
+  | "enforced_deny"
+  | "enforced_unanswered"
+  | "observed"
+  | "ungated";
+
+/** How a run ended. `unobserved` is not a failure: nothing was seen to fail. */
+export type LedgerOutcome = "ok" | "failed" | "interrupted" | "unobserved" | "refused";
+
+/** One thing that ran, with its position in the chain and its seal. */
+export interface SealedRun {
+  id: string;
+  parent_id: string | null;
+  actor: LedgerActor;
+  /** The command line, or the prompt that opened the turn. */
+  intent: string;
+  cwd: string;
+  repo_root: string | null;
+  worktree: string | null;
+  branch: string | null;
+  started_at: string;
+  ended_at: string;
+  /** Null where no exit status was observed, which is not the same as zero. */
+  exit_code: number | null;
+  outcome: LedgerOutcome;
+  gate: LedgerGate;
+  thread_id: string | null;
+  block_id: string | null;
+  cost_json: string | null;
+  /** Position in the chain, from 1. */
+  seq: number;
+  prev_hash: string;
+  hash: string;
+}
+
+/**
+ * What a verification pass found.
+ *
+ * `broken` names **one** row — the first that does not agree. Every row after a break
+ * fails too, because that is what a chain does, so a list would report one edit as
+ * hundreds of problems and bury the only one anybody can act on.
+ */
+export type LedgerVerification =
+  | { result: "intact"; checked: number }
+  | { result: "broken"; checked: number; at_seq: number; run_id: string; detail: string };
+
+export const ledgerRecent = (limit?: number) =>
+  invoke<SealedRun[]>("ledger_recent", { limit });
+
+/**
+ * Walk the whole ledger and check its seals.
+ *
+ * **Tamper-evident, not signed.** Nothing built on this may call the result a signature
+ * or describe the ledger as proof against a determined local attacker: anything that can
+ * write the database can recompute the whole chain. What an intact result means is that
+ * the file has not been edited by something that did not know how — the realistic threat
+ * to a local file, and a real thing to be able to say.
+ */
+export const ledgerVerify = () => invoke<LedgerVerification>("ledger_verify");
+
+/** Whether a gate could actually have stopped the action it decided about. */
+export function gateWasEnforceable(gate: LedgerGate): boolean {
+  return gate === "enforced_allow" || gate === "enforced_deny" || gate === "enforced_unanswered";
+}
+
+/**
+ * The words a ledger row is read with. The host's own vocabulary, one phrase each.
+ *
+ * `ungated` says "nothing asked", not "allowed" — the two are a decision and the absence
+ * of one, and collapsing them is how a record of what Tervin did becomes a claim about
+ * what Tervin decided.
+ */
+export const GATE_LABEL: Record<LedgerGate, string> = {
+  enforced_allow: "Allowed by a gate",
+  enforced_deny: "Refused by a gate",
+  enforced_unanswered: "Held, and nobody answered",
+  observed: "Observed, not gated",
+  ungated: "Nothing asked",
+};
+
+export const OUTCOME_LABEL: Record<LedgerOutcome, string> = {
+  ok: "Succeeded",
+  failed: "Failed",
+  interrupted: "Interrupted",
+  unobserved: "Ended, unobserved",
+  refused: "Never ran",
+};
+
+export const notificationSettings = () => invoke<NotificationSettings>("notification_settings");
+
+/**
+ * Record all three switches together.
+ *
+ * All three rather than one at a time, because the host stores them as one row: a
+ * per-switch call would read, modify and write, and two of them racing would drop one of
+ * the answers. Returns the settings as they now stand, so the caller renders what was
+ * stored rather than what it sent.
+ */
+export const notificationSettingsSave = (prefs: NotificationPrefs) =>
+  invoke<NotificationSettings>("notification_settings_save", { prefs });
 
 /** One entry in a directory listing. */
 export interface DirEntry {
@@ -4168,6 +4444,24 @@ export const CTL_OPEN_TAB_EVENT = "ctl://open-tab";
  * instead of `do script`.
  */
 export const SCRIPTING_RUN_WORKFLOW_EVENT = "scripting://run-workflow";
+
+/**
+ * The window is about to be hidden by the close button, carrying nothing.
+ *
+ * On macOS the red button no longer ends the process — it puts the window away and the
+ * shells in its panes go on running. That is the behaviour people expect from a Mac
+ * application, and it takes one thing away that the workspace was relying on: `pagehide`
+ * fires for a window being torn down and not for one being hidden, so the debounced
+ * session write would silently stop being flushed and a layout changed in the last 1.2
+ * seconds before a close would be lost every time.
+ *
+ * So this is the second signal for the same job rather than a new feature, and the two
+ * listeners do the same thing. The host emits it *before* it hides, which is what makes
+ * the asynchronous save survivable: a hidden webview keeps running, so the write
+ * finishes normally — it is only a window that is already gone that has nowhere to
+ * receive the event.
+ */
+export const WINDOW_HIDDEN_EVENT = "window://hidden";
 
 // -------------------------------------------------------------- ui logging
 

@@ -143,8 +143,8 @@ describe("the ratio itself", () => {
  */
 describe("what the two chromes measure", () => {
   const CHROME_FLOORS: Record<string, { ink: number; muted: number }> = {
-    graphite: { ink: 13.72, muted: 5.73 },
-    paper: { ink: 15.69, muted: 5.14 },
+    graphite: { ink: 17.67, muted: 5.92 },
+    paper: { ink: 18.63, muted: 5.93 },
   };
 
   for (const chrome of CHROMES) {
@@ -174,21 +174,21 @@ describe("what the two chromes measure", () => {
  */
 describe("the palettes, measured against both wells", () => {
   const SLOT_FLOORS: Record<string, { graphite: number; paper: number }> = {
-    "tervin-dark": { graphite: 3.94, paper: 3.75 },
-    "tervin-light": { graphite: 1.26, paper: 1.2 },
-    "tervin-contrast": { graphite: 5.96, paper: 5.68 },
-    "graphite-mono": { graphite: 3.97, paper: 3.79 },
-    slate: { graphite: 4.02, paper: 3.83 },
-    ember: { graphite: 3.61, paper: 3.44 },
-    moss: { graphite: 4.09, paper: 3.9 },
-    "ink-blue": { graphite: 3.6, paper: 3.43 },
-    parchment: { graphite: 1.34, paper: 1.28 },
-    porcelain: { graphite: 1.25, paper: 1.2 },
-    nocturne: { graphite: 2.9, paper: 2.76 },
-    sandstone: { graphite: 1.45, paper: 1.38 },
-    carbon: { graphite: 3.58, paper: 3.42 },
-    "solar-dim": { graphite: 3.72, paper: 3.55 },
-    monochrome: { graphite: 3.77, paper: 3.59 },
+    "tervin-dark": { graphite: 4.18, paper: 4.06 },
+    "tervin-light": { graphite: 1.33, paper: 1.29 },
+    "tervin-contrast": { graphite: 6.32, paper: 6.14 },
+    "graphite-mono": { graphite: 4.22, paper: 4.09 },
+    slate: { graphite: 4.26, paper: 4.14 },
+    ember: { graphite: 3.82, paper: 3.71 },
+    moss: { graphite: 4.34, paper: 4.22 },
+    "ink-blue": { graphite: 3.82, paper: 3.7 },
+    parchment: { graphite: 1.43, paper: 1.38 },
+    porcelain: { graphite: 1.33, paper: 1.29 },
+    nocturne: { graphite: 3.08, paper: 2.99 },
+    sandstone: { graphite: 1.54, paper: 1.49 },
+    carbon: { graphite: 3.8, paper: 3.69 },
+    "solar-dim": { graphite: 3.95, paper: 3.83 },
+    monochrome: { graphite: 4, paper: 3.88 },
   };
 
   for (const palette of PALETTES) {
@@ -219,7 +219,7 @@ describe("the palettes, measured against both wells", () => {
         narrowest = Math.min(narrowest, text.ratio);
       }
     }
-    expect(narrowest).toBeCloseTo(11.62, 1);
+    expect(narrowest).toBeCloseTo(12.56, 1);
   });
 
   /**
@@ -239,21 +239,13 @@ describe("the palettes, measured against both wells", () => {
    * *fixed* is also correct, and means deleting a line.
    */
   const BELOW_AA_LARGE = [
-    "nocturne:brightBlack:graphite",
     "nocturne:brightBlack:paper",
     "parchment:brightWhite:graphite",
     "parchment:brightWhite:paper",
-    "parchment:magenta:paper",
-    "parchment:white:paper",
-    "porcelain:blue:paper",
     "porcelain:brightWhite:graphite",
     "porcelain:brightWhite:paper",
-    "porcelain:magenta:graphite",
-    "porcelain:magenta:paper",
     "sandstone:brightWhite:graphite",
     "sandstone:brightWhite:paper",
-    "sandstone:magenta:graphite",
-    "sandstone:magenta:paper",
     "tervin-light:brightWhite:graphite",
     "tervin-light:brightWhite:paper",
   ];
@@ -319,7 +311,7 @@ describe("the palettes, measured against both wells", () => {
     const dark = PALETTES.find((p) => p.id === "tervin-dark")!;
     const graphite = findChrome("graphite");
     expect(weakestPair(dark, graphite).name).toBe("ansi brightBlack on the well");
-    expect(weakestPair(dark, graphite).ratio).toBeCloseTo(3.94, 2);
+    expect(weakestPair(dark, graphite).ratio).toBeCloseTo(4.18, 2);
     expect(weakestPair(dark, graphite).ratio).toBe(weakestSlot(dark, graphite));
   });
 
@@ -391,8 +383,8 @@ describe("what the measurement covers", () => {
     // fifteen" — which is a ranking and would still hold if every palette got worse.
     // Its weakest slot is above AA on both wells, which no other palette manages, and
     // its own text is white.
-    expect(weakestSlot(contrast, findChrome("graphite"))).toBeCloseTo(5.96, 2);
-    expect(weakestSlot(contrast, findChrome("paper"))).toBeCloseTo(5.68, 2);
+    expect(weakestSlot(contrast, findChrome("graphite"))).toBeCloseTo(6.32, 2);
+    expect(weakestSlot(contrast, findChrome("paper"))).toBeCloseTo(6.14, 2);
     for (const chrome of CHROMES) {
       expect(weakestSlot(contrast, chrome)).toBeGreaterThanOrEqual(WCAG.aa);
     }
@@ -409,7 +401,7 @@ describe("what the measurement covers", () => {
     const ink = chromeContrast(graphite).find((p) => p.name === "ink on panel")!;
     expect(ink.foreground).toBe(graphite.tokens.ink);
     expect(ink.background).toBe(graphite.tokens.panel);
-    expect(ink.ratio).toBeCloseTo(13.72, 2);
+    expect(ink.ratio).toBeCloseTo(17.67, 2);
 
     const dark = PALETTES.find((p) => p.id === "tervin-dark")!;
     const cyan = paletteContrast(dark, graphite).find((p) => p.name === "ansi cyan on the well")!;
@@ -651,6 +643,20 @@ describe("the chrome's text at the size it is drawn", () => {
       surfaces: ["--tervin-accent", "--tervin-accent-hi"],
     },
     {
+      name: "the amber block",
+      why:
+        "Paper Chrome pins an amber block — a fill, an outline and an ink — and the " +
+        "pending pill is the first thing in the product to draw one. Its own family " +
+        "rather than a surface added to the chrome's, because `--tervin-amber-ink` is " +
+        "drawn on this fill and nowhere else, and `--tervin-amber` is drawn on the " +
+        "page and never on this. Measuring the chrome's inks here reported three " +
+        "failures for pairs that do not occur, and measuring this ink on a panel " +
+        "would report the token's own definition as a fault — the same argument the " +
+        "accent family one entry up is built on.",
+      inks: ["--tervin-amber-ink"],
+      surfaces: ["--tervin-amber-bg"],
+    },
+    {
       name: "the well",
       why:
         "The well's interior is the same graphite under both chromes, which is spec " +
@@ -726,6 +732,9 @@ describe("the chrome's text at the size it is drawn", () => {
       "--tervin-red": "a `.dot`, as above",
       "--tervin-well-ink-2": "a `.dot` inside a well strip",
       "--tervin-well-amber": "a `.dot` inside a well strip",
+      "--tervin-hairline":
+        "a 1px rule: the divider inside the repo and model chips, and the one " +
+        "between the dock's surfaces and Settings",
     };
 
     const painted = new Set<string>();
@@ -763,19 +772,24 @@ describe("the chrome's text at the size it is drawn", () => {
    * built to do, and it is why nothing here derives one chrome's floor from the other's.
    */
   const WORST: Record<string, { graphite: number; paper: number }> = {
-    "--tervin-ink": { graphite: 13.72, paper: 13.99 },
-    "--tervin-ink-2": { graphite: 8.11, paper: 10.15 },
-    "--tervin-muted": { graphite: 5.73, paper: 4.58 },
-    "--tervin-dim": { graphite: 2.76, paper: 2.63 },
-    "--tervin-accent": { graphite: 6.61, paper: 4.83 },
-    "--tervin-accent-hi": { graphite: 9.07, paper: 7.07 },
-    "--tervin-green": { graphite: 7.66, paper: 4.27 },
-    "--tervin-red": { graphite: 5.73, paper: 4.53 },
-    "--tervin-amber": { graphite: 7.95, paper: 2.56 },
-    "--tervin-accent-ink": { graphite: 7.14, paper: 5.09 },
-    "--tervin-well-ink": { graphite: 13.72, paper: 13.72 },
-    "--tervin-well-ink-2": { graphite: 8.11, paper: 8.11 },
-    "--tervin-well-accent": { graphite: 6.61, paper: 6.61 },
+    "--tervin-ink": { graphite: 16.73, paper: 16.97 },
+    "--tervin-ink-2": { graphite: 10.82, paper: 10.04 },
+    "--tervin-muted": { graphite: 5.6, paper: 5.4 },
+    "--tervin-dim": { graphite: 2.87, paper: 2.77 },
+    "--tervin-accent": { graphite: 5.2, paper: 5.29 },
+    "--tervin-accent-hi": { graphite: 6.86, paper: 7.03 },
+    "--tervin-green": { graphite: 10.54, paper: 4.92 },
+    "--tervin-red": { graphite: 6.21, paper: 4.99 },
+    "--tervin-amber": { graphite: 8.62, paper: 2.83 },
+    // The block's own ink, on the block's own fill and nowhere else. It joined the
+    // census when `.chip-waiting` became the first thing to draw the block; before that
+    // it was written by `applyChrome`, read by nothing, and measured by the test two
+    // blocks down that existed to stop it arriving unreadable.
+    "--tervin-amber-ink": { graphite: 9.76, paper: 6.69 },
+    "--tervin-accent-ink": { graphite: 5.66, paper: 5.57 },
+    "--tervin-well-ink": { graphite: 17.67, paper: 17.67 },
+    "--tervin-well-ink-2": { graphite: 11.43, paper: 11.43 },
+    "--tervin-well-accent": { graphite: 5.49, paper: 5.49 },
   };
 
   /** Every (ink, surface) pair one family puts together, measured under one chrome. */
@@ -834,17 +848,23 @@ describe("the chrome's text at the size it is drawn", () => {
       ratio: contrastRatio(colourOf(c, ink), colourOf(c, "--tervin-raised")),
     }));
     expect(measured.map((m) => `${m.chrome} ${m.ratio.toFixed(2)}`)).toEqual([
-      "graphite 5.98",
-      "paper 4.58",
+      "graphite 6.03",
+      "paper 5.40",
     ]);
 
-    // AA at 10.5px, because nothing on this scale is large text. Paper clears it by
-    // 0.08 — about two 8-bit steps of lightness on `#5F6B66` — which is the fact this
-    // whole block exists to have written down somewhere a person will find it.
+    // AA at 10.5px, because nothing on this scale is large text.
+    //
+    // **This block used to record a near miss and now records the opposite.** Paper
+    // Chrome's `muted` was `#5F6B66`, and the narrowest pair on the whole scale cleared
+    // AA by 0.08 — about two 8-bit steps of lightness — which was worth writing down
+    // precisely because one careless nudge would have taken it under. The redesign's
+    // `#63636E` clears by 0.90, and the graphite side by 1.53. The margin is no longer
+    // the interesting fact; what is worth keeping is the pair itself, because the
+    // narrowest pair on the scale is the one that goes under first and this is still it.
     for (const m of measured) {
       expect(m.ratio, `${m.chrome}`).toBeGreaterThanOrEqual(requiredRatio(10.5));
     }
-    expect(Math.min(...measured.map((m) => m.ratio))).toBeCloseTo(WCAG.aa + 0.08, 2);
+    expect(Math.min(...measured.map((m) => m.ratio))).toBeCloseTo(5.40, 2);
   });
 
   /**
@@ -876,22 +896,21 @@ describe("the chrome's text at the size it is drawn", () => {
    * line. An entry arriving is a colour somebody moved.
    */
   const BELOW_AA = [
-    "--tervin-amber on --tervin-bg under paper = 2.71",
-    "--tervin-amber on --tervin-block-hover under paper = 2.76",
-    "--tervin-amber on --tervin-overlay under paper = 2.78",
-    "--tervin-amber on --tervin-panel under paper = 2.88",
-    "--tervin-amber on --tervin-raised under paper = 2.56",
-    "--tervin-dim on --tervin-bg under graphite = 2.98",
-    "--tervin-dim on --tervin-bg under paper = 2.78",
-    "--tervin-dim on --tervin-block-hover under graphite = 2.84",
-    "--tervin-dim on --tervin-block-hover under paper = 2.83",
+    "--tervin-amber on --tervin-bg under paper = 2.98",
+    "--tervin-amber on --tervin-block-hover under paper = 2.83",
+    "--tervin-amber on --tervin-overlay under paper = 2.91",
+    "--tervin-amber on --tervin-panel under paper = 3.11",
+    "--tervin-amber on --tervin-raised under paper = 2.83",
+    "--tervin-dim on --tervin-bg under graphite = 3.13",
+    "--tervin-dim on --tervin-bg under paper = 2.91",
+    "--tervin-dim on --tervin-block-hover under graphite = 2.97",
+    "--tervin-dim on --tervin-block-hover under paper = 2.77",
     "--tervin-dim on --tervin-overlay under graphite = 2.87",
-    "--tervin-dim on --tervin-overlay under paper = 2.86",
-    "--tervin-dim on --tervin-panel under graphite = 2.76",
-    "--tervin-dim on --tervin-panel under paper = 2.95",
-    "--tervin-dim on --tervin-raised under graphite = 2.87",
-    "--tervin-dim on --tervin-raised under paper = 2.63",
-    "--tervin-green on --tervin-raised under paper = 4.27",
+    "--tervin-dim on --tervin-overlay under paper = 2.84",
+    "--tervin-dim on --tervin-panel under graphite = 3.04",
+    "--tervin-dim on --tervin-panel under paper = 3.04",
+    "--tervin-dim on --tervin-raised under graphite = 3.09",
+    "--tervin-dim on --tervin-raised under paper = 2.77",
   ];
 
   it("only_the_chrome_text_pairs_named_here_fall_below_the_ratio_their_size_requires", () => {
@@ -909,11 +928,29 @@ describe("the chrome's text at the size it is drawn", () => {
 
   it("the_one_state_colour_that_is_unreadable_under_a_chrome_is_amber_under_paper", () => {
     // The headline of the list above, asserted on its own so it cannot be lost inside a
-    // sorted array of sixteen strings. `.chip-waiting` is drawn in `--tervin-amber` at
-    // `--text-secondary`, and it is the control the product uses to say an agent has
-    // stopped and wants an answer.
+    // sorted array of sixteen strings.
+    //
+    // **The control this named has been fixed, and the finding has not.** It used to be
+    // `.chip-waiting`, drawn in `--tervin-amber` at `--text-secondary` — the control the
+    // product uses to say an agent has stopped and wants an answer, at 2.83 under Paper.
+    // The redesign draws that pill as Paper Chrome's amber *block* instead, so its ink
+    // is `--tervin-amber-ink` at 6.69 and the worst case has left the worst control.
+    //
+    // What remains is `.tone-amber`, the utility, which is every other amber sentence in
+    // the product and is the same 2.83 wherever it lands on `--tervin-raised`. So the
+    // token is still the one state colour that is unreadable under a chrome, and the
+    // measurement below is unchanged; the difference is that no single control now
+    // carries it as its whole message. Whoever fixes the token: this test is the record
+    // of the finding, and `.tone-amber` is the reader to check afterwards.
+    const utility = RULES.find((r) => r.selector === ".tone-amber")!;
+    expect(token(/(?:^|[;\s])color:\s*([^;]+)/.exec(utility.body)![1]!)).toBe("--tervin-amber");
+    // And the pill it used to name is out of it, asserted rather than left to the prose:
+    // a revert that put `--tervin-amber` back on the block's fill would otherwise leave
+    // this file green while re-creating the 2.70 the census caught.
     const waiting = RULES.find((r) => r.selector === ".chip-waiting")!;
-    expect(token(/(?:^|[;\s])color:\s*([^;]+)/.exec(waiting.body)![1]!)).toBe("--tervin-amber");
+    expect(token(/(?:^|[;\s])color:\s*([^;]+)/.exec(waiting.body)![1]!)).toBe(
+      "--tervin-amber-ink",
+    );
     expect(resolvePx(/font-size:\s*([^;]+)/.exec(waiting.body)![1]!)).toBe(12);
 
     const paper = findChrome("paper");
@@ -921,7 +958,7 @@ describe("the chrome's text at the size it is drawn", () => {
       colourOf(paper, "--tervin-amber"),
       colourOf(paper, "--tervin-raised"),
     );
-    expect(onRail).toBeCloseTo(2.56, 2);
+    expect(onRail).toBeCloseTo(2.83, 2);
     expect(wcagLevel(onRail)).toBe("below AA large");
     // Under Graphite the identical rule measures three times as well, which is what
     // makes this a chrome finding and not a token that was always wrong.
@@ -930,16 +967,25 @@ describe("the chrome's text at the size it is drawn", () => {
         colourOf(findChrome("graphite"), "--tervin-amber"),
         colourOf(findChrome("graphite"), "--tervin-raised"),
       ),
-    ).toBeCloseTo(8.29, 2);
+    ).toBeCloseTo(9.28, 2);
   });
 
-  it("the_amber_block_is_measured_before_anything_draws_it_rather_than_after", () => {
-    // `--tervin-amber-bg`, `--tervin-amber-line` and `--tervin-amber-ink` are written by
-    // `applyChrome` and read by nothing; `tokens.test.ts` records all three as pending
-    // the surface that draws a waiting approval as a block. They are outside the census
-    // above for exactly that reason — no rule in the stylesheet draws text in them — and
-    // measuring the pair now is what stops the block arriving already unreadable under
-    // one chrome, which is how `--tervin-amber` got where it is below.
+  it("the_amber_block_arrived_readable_because_it_was_measured_before_it_was_drawn", () => {
+    // **This test did its job and the name now says so.** It was written while
+    // `--tervin-amber-bg`, `--tervin-amber-line` and `--tervin-amber-ink` were written
+    // by `applyChrome` and read by nothing — measuring the pair years before a surface
+    // needed it, so the block could not arrive already unreadable under one chrome the
+    // way `--tervin-amber` did.
+    //
+    // The redesign's pending pill is that surface, and the measurement was waiting for
+    // it. The first attempt drew the pill as `--tervin-amber` on `--tervin-amber-bg`,
+    // which is 2.70 under Paper, and the family census caught it in the same run; these
+    // two numbers are what said which ink the block's fill actually takes.
+    //
+    // Kept as its own assertion now that the pair is inside `familyPairs` too. That is
+    // the headline number of a control the product uses to say an agent has stopped and
+    // wants an answer, and it should not be readable only as one row of a sorted array
+    // of fifty-four.
     for (const [chrome, expected] of [
       [findChrome("graphite"), 9.76],
       [findChrome("paper"), 6.69],
@@ -959,10 +1005,10 @@ describe("the chrome's text at the size it is drawn", () => {
     // measuring nothing at all.
     expect(RULES.length).toBeGreaterThan(120);
     expect(DECLARED.size).toBeGreaterThan(50);
-    expect(TEXT_COLOURS.size).toBe(13);
+    expect(TEXT_COLOURS.size).toBe(14);
     for (const chrome of CHROMES) {
       expect(PROPERTIES.get(chrome.id)!.size).toBe(29);
-      expect(familyPairs(chrome)).toHaveLength(53);
+      expect(familyPairs(chrome)).toHaveLength(54);
     }
   });
 });

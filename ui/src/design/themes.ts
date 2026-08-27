@@ -213,22 +213,50 @@ export interface TerminalPalette {
  * Kept as named constants so the brand values appear exactly once.
  */
 export const BRAND = {
-  graphite950: "#141514",
-  graphite900: "#1B1D1C",
-  graphite800: "#232624",
-  ink: "#E5E8E5",
+  /** The application background: the darkest thing the chrome itself paints. */
+  ink950: "#08080A",
+  /** Panels sitting on it. */
+  ink900: "#0D0D10",
+  /** Raised: overlays, and the surface a hovered row lifts to. */
+  ink800: "#141418",
+  /**
+   * A separating line, and the hairline under it.
+   *
+   * The redesign writes these as `rgba(255,255,255,.13)` and `.07`; they are composited
+   * over the application background and written out, because every other colour in this
+   * file is a flat value and a chrome that mixed the two would have some lines that move
+   * with what is behind them and some that do not.
+   */
+  line: "#28282A",
+  hair: "#19191B",
+  ink: "#F4F4F6",
   /** Terminal output and secondary body text. */
-  ink2: "#AEB5B1",
-  muted: "#909894",
+  ink2: "#C6C6CE",
+  muted: "#8D8D99",
   /** Timestamps, keyboard hints, placeholders. */
-  dim: "#5d635f",
-  teal: "#68AEA5",
-  tealBright: "#8CC9C1",
-  /** Overlay surface. */
-  overlay: "#171918",
-  /** Block row hover. */
-  blockHover: "#181A19",
-  green: "#85BC7E",
+  dim: "#5E5E6A",
+  accent: "#6E7BFF",
+  accentHi: "#8B95FF",
+  green: "#4ADE80",
+  /**
+   * Caution and failure, and the one deviation in this palette.
+   *
+   * **The redesign defines neither.** Its whole set is a neutral ramp, an indigo accent
+   * and a green; there is one warm value in the entire document and no token, pair or
+   * background/line/ink set behind it. The product needs them in a hundred and
+   * forty-five places, and the ones that matter are the sentences the honesty rule
+   * exists for — *Tervin cannot block this action*, *Tervin could not have stopped
+   * this*, *the agent has stopped waiting for this one*. A palette with no colour for
+   * those makes the sentence saying Tervin could not enforce something look exactly
+   * like the sentence saying it did.
+   *
+   * So these two are carried over from Paper Chrome unchanged rather than invented, and
+   * that is deliberately visible: they are warm values chosen against warm graphite and
+   * they will read as slightly foreign against a cool near-black. That is the correct
+   * state for a deviation — noticeable, and cheap to correct once the redesign says what
+   * a caution colour is. Inventing two colours here would make the gap invisible and
+   * permanent.
+   */
   amber: "#D5AB68",
   red: "#D77D79",
 } as const;
@@ -260,11 +288,11 @@ export const GRAPHITE_CHROME_ID = "graphite";
  * chrome is a dark mark on a dark background.
  */
 const WELL_INTERIOR = {
-  wellRaised: BRAND.graphite900,
-  wellHairline: BRAND.graphite800,
+  wellRaised: BRAND.ink900,
+  wellHairline: BRAND.hair,
   wellInk: BRAND.ink,
   wellInk2: BRAND.ink2,
-  wellAcc: BRAND.teal,
+  wellAcc: BRAND.accent,
   wellAmber: BRAND.amber,
 } as const;
 
@@ -275,22 +303,35 @@ export const CHROMES: ChromeTheme[] = [
     appearance: "dark",
     note: "Warm graphite furniture around a near-black well.",
     tokens: {
-      bg: BRAND.graphite950,
-      panel: BRAND.graphite900,
-      panel2: BRAND.overlay,
-      line: BRAND.graphite800,
-      line2: BRAND.graphite800,
+      bg: BRAND.ink950,
+      panel: BRAND.ink900,
+      // The redesign's `--sunk`, not its `--raised`, and the difference is the status
+      // rail. Paper Chrome's `panel2` sits *between* the page and a panel — under Paper
+      // it is darker than `panel`, which is a recess rather than a lift whatever the CSS
+      // name says — and the rail is painted from it. Mapped to `--raised` it became the
+      // brightest surface Graphite writes, which makes the floor the brightest thing in
+      // the room; `never_makes_the_floor_the_brightest_surface_either_chrome_paints` is
+      // what caught it. `--raised` is a lifted surface and lands on `overlay` below.
+      panel2: "#0A0A0C",
+      line: BRAND.line,
+      // The hairline, which the redesign separates from `line` where Paper Chrome used
+      // one value for both. A rail's own divisions are quieter than the seam between two
+      // regions, and having one value for the two made every division as loud as the
+      // loudest.
+      line2: BRAND.hair,
       ink: BRAND.ink,
       ink2: BRAND.ink2,
       muted: BRAND.muted,
       dim: BRAND.dim,
-      acc: BRAND.teal,
-      accHi: BRAND.tealBright,
+      acc: BRAND.accent,
+      accHi: BRAND.accentHi,
       // The app background rather than white: text on the accent is a *hole* in the
       // accent, and under a dark chrome the hole is the colour the chrome sits on.
-      accInk: BRAND.graphite950,
-      overlay: BRAND.overlay,
-      blockHover: BRAND.blockHover,
+      accInk: BRAND.ink950,
+      overlay: BRAND.ink800,
+      // One step above the panel it sits on and one below `overlay`, so a hovered row
+      // lifts without becoming a card.
+      blockHover: "#101014",
       amBg: "#221F17",
       amLine: "#4A4030",
       amInk: "#E0C48F",
@@ -299,10 +340,10 @@ export const CHROMES: ChromeTheme[] = [
       red: BRAND.red,
       // One step below `bg`, which is itself one step below `panel`. The whole ordering
       // exists so that the well reads as a recess rather than as another panel.
-      well: "#0E0F0E",
-      wellLine: BRAND.graphite900,
+      well: "#050506",
+      wellLine: BRAND.ink900,
       ...WELL_INTERIOR,
-      selection: "rgba(104,174,165,0.25)",
+      selection: "rgba(110,123,255,0.25)",
     },
   },
   {
@@ -311,39 +352,51 @@ export const CHROMES: ChromeTheme[] = [
     appearance: "light",
     note: "Warm off-white furniture around the same dark well.",
     tokens: {
-      bg: "#F2EFE8",
-      panel: "#F8F6F1",
-      panel2: "#EDE9E0",
-      line: "#DCD6C9",
-      line2: "#E6E1D6",
-      ink: "#1B1D1C",
-      // The value the fused themes' `color-mix(ink 68%, muted)` produced, written out.
-      ink2: "#313634",
-      muted: "#5F6B66",
-      dim: "#8A928E",
-      acc: "#2F6F67",
+      bg: "#FAFAFC",
+      panel: "#FFFFFF",
+      // The redesign's `--sunk`. See Graphite's `panel2`.
+      panel2: "#F4F4F7",
+      // The redesign's `rgba(18,18,26,.15)` and `.08`, composited over the panel and
+      // written out for the reason `BRAND.line` gives.
+      line: "#DBDBDD",
+      line2: "#ECECED",
+      ink: "#12121A",
+      ink2: "#3B3B48",
+      muted: "#63636E",
+      dim: "#93939F",
+      acc: "#4C58D0",
       // The accent 76% of the way to black, which is the direction hover moves under a
       // light chrome — the same relationship the fused light themes derived.
-      accHi: "#24544E",
-      accInk: "#F2EFE8",
-      // Between `panel` and `panel2`, as `color-mix(panel 70%, panel2)` gave.
-      overlay: "#F5F2EC",
+      accHi: "#3B46B4",
+      accInk: "#FAFAFC",
+      // Between `panel` and `panel2`, which under a light chrome is a step down.
+      overlay: "#F7F7FA",
       // A hovered row darkens under both chromes. Under Paper that means a step *down*
       // in value, which is the same move Graphite makes and looks like the same
       // gesture even though the arithmetic runs the other way.
-      blockHover: "#F4F1EB",
+      blockHover: "#F4F4F7",
       amBg: "#F7EEDC",
       amLine: "#E4CD9E",
       amInk: "#6B4E14",
       amDot: "#B98A3A",
-      grn: "#3F7A3A",
+      // The redesign's `--sageDeep`, not its `--sage`: the lighter green measures 3.63:1
+      // on white and the deep one 5.40:1, and the redesign ships the pair for exactly
+      // this. Under Graphite the two are the same value, so only Paper takes the deep one.
+      grn: "#137A40",
       red: "#A4504C",
-      well: BRAND.graphite950,
+      // Below `WELL_INTERIOR.wellRaised`, which is the constraint rather than a
+      // preference: the interior is shared between the chromes, so a well lighter than
+      // what is drawn *inside* it would stop being the darkest surface under one chrome
+      // and not the other. The redesign's own Paper `--dark` is `#101015`, which is
+      // lighter than its `--panel` for a dark card on a light page — a different job from
+      // this one. `#0A0A0C` is the redesign's `--sunk`, and it keeps the relationship
+      // Paper Chrome already had: a well a shade above Graphite's, still the floor.
+      well: "#0A0A0C",
       // Equal to `well` on purpose. See `ChromeTokens.wellLine`.
-      wellLine: BRAND.graphite950,
+      wellLine: "#0A0A0C",
       // The same interior as Graphite, which is the point of it. See `WELL_INTERIOR`.
       ...WELL_INTERIOR,
-      selection: "rgba(47,111,103,0.22)",
+      selection: "rgba(76,88,208,0.22)",
     },
   },
 ];
@@ -390,7 +443,11 @@ export const PALETTES: TerminalPalette[] = [
     "dark",
     "The default. Teal, green, amber and red on graphite.",
     BRAND.ink,
-    BRAND.teal,
+    // Its own cyan, written out rather than read off the chrome's accent. The two were
+    // the same value while the chrome was teal and are not the same *thing*: a palette is
+    // the user's prompt and must not change because the furniture around it did. Identical
+    // to what this palette shipped with, so nothing about it moves.
+    "#68AEA5",
     {
       black: "#232624",
       red: "#D77D79",

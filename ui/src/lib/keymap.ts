@@ -246,12 +246,13 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // `mod+6` and `mod+7` were unclaimed by the other bindings in this table and by
   // macOS, which puts nothing on the unshifted digits.
   { id: "surface.terminal", label: "Terminal surface", keys: "mod+1", when: "global" },
-  { id: "surface.plan", label: "Plan surface", keys: "mod+2", when: "global" },
-  { id: "surface.agents", label: "Agents surface", keys: "mod+3", when: "global" },
+  { id: "surface.agents", label: "Agents surface", keys: "mod+2", when: "global" },
+  { id: "surface.ledger", label: "Ledger surface", keys: "mod+3", when: "global" },
   { id: "surface.review", label: "Review surface", keys: "mod+4", when: "global" },
-  { id: "surface.debug", label: "Debug surface", keys: "mod+5", when: "global" },
+  { id: "surface.plan", label: "Plan surface", keys: "mod+5", when: "global" },
   { id: "surface.tasks", label: "Tasks surface", keys: "mod+6", when: "global" },
-  { id: "surface.history", label: "History surface", keys: "mod+7", when: "global" },
+  { id: "surface.debug", label: "Debug surface", keys: "mod+7", when: "global" },
+  { id: "surface.history", label: "History surface", keys: "mod+8", when: "global" },
   { id: "connections.open", label: "Connections", keys: "mod+shift+o", when: "global" },
 
   // Agents.
@@ -464,6 +465,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "surface.review": { where: "window" },
   "surface.debug": { where: "window" },
   "surface.tasks": { where: "window" },
+  "surface.ledger": { where: "window" },
   "surface.history": { where: "window" },
   "connections.open": { where: "window" },
   "thread.new": { where: "window" },

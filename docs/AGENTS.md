@@ -2,7 +2,7 @@
 
 A practical guide to the part that is genuinely different from other terminals.
 
-> **In development.** Tervin v1.0.1 is released: the `curl` installer and Homebrew work,
+> **In development.** Tervin v1.0.2 is released: the `curl` installer and Homebrew work,
 > `npx tervin` is not published, and local data formats are not stable. This document
 > describes the code as it stands, including the parts that are deliberately incomplete.
 > See the [status notice](../README.md#status) in the README.
@@ -434,6 +434,25 @@ approval sheet says so in the sheet, and a press on the banner or in the menu ba
 puts one sentence on the notice rail, because there may be no sheet on screen to read.
 The row in Settings carries what the machine itself reported, and the switch there is how
 you turn the requirement back off.
+
+### How long an agent waits for you
+
+An action that needs a person **holds the agent** rather than refusing it. What differs
+between the routes is how long it can be held, and the difference is the runtime's rather
+than Tervin's.
+
+An **ACP agent** is blocked inside `session/request_permission`, which the protocol gives
+no timeout on, and Claude Code's **`can_use_tool` bridge** is a control request the
+runtime waits on over stdio. Both wait for as long as you take: go and read the diff, and
+the answer you give is the one the agent gets.
+
+The **hook** cannot. Its client gives up after five seconds and treats a hook that has not
+answered as a non-blocking error — which means the tool call proceeds — so Tervin holds
+one for three and a half seconds and lets go before that happens. That is long enough for
+somebody already looking at the approval sheet to press a key, and it is not long enough
+to read anything. Nobody answering is **not** recorded as a refusal: the audit row says
+the request went unanswered, the request stays in the pending set, and the agent is told
+to retry after you have answered it.
 
 ### What the hook gate cannot do
 

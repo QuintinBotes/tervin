@@ -2334,8 +2334,8 @@ function sameEvent(a: api.TervinEvent, b: api.TervinEvent): boolean {
  * literal sum cannot follow a column that moves, and the detail line landing in the
  * middle of a word is not the kind of thing anybody notices in a diff.
  */
-const TIME_COLUMN = 52;
-const KIND_COLUMN = 116;
+const TIME_COLUMN = 54;
+const KIND_COLUMN = 118;
 const ROW_GAP = 6;
 const DETAIL_INDENT = TIME_COLUMN + KIND_COLUMN + ROW_GAP * 2;
 

@@ -38,6 +38,7 @@ pub mod nested;
 pub mod notebook;
 pub mod parse;
 pub mod query;
+pub mod run;
 pub mod saved;
 pub mod store;
 pub mod trigger;
@@ -54,6 +55,7 @@ pub use nested::{NestedEnvironment, NestedKind};
 // in a terminal, and `notebook::Cell` at a call site says which one is meant.
 pub use notebook::Notebook;
 pub use query::{BlockFilter, BlockSummary, SortOrder};
+pub use run::{verify, Actor, Gate, Outcome, Run, SealedRun, Verification, GENESIS};
 pub use saved::{Parameter, SavedCommand};
 pub use store::{
     AuditRecord, FileAttribution, PromptFilter, PromptHit, Store, StoreError, UnclassifiedRuntime,

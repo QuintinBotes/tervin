@@ -25,7 +25,7 @@
 //! here that does something rather than describes something. Two rows moved with it.
 //! [`dock`] and [`menu_bar`] followed, from 18.2a and 18.3, and each moved one more.
 //!
-//! Twenty-one rows against the mockup's nineteen, and the three differences are
+//! Twenty-two rows against the mockup's nineteen, and the four differences are
 //! deliberate. "Shortcuts.app and URL scheme" is split, because the two have nothing in
 //! common but a line in a mockup: one is blocked by code signing for ever and the other
 //! is a bundle declaration with a security constraint attached to it, and a single
@@ -36,29 +36,36 @@
 //! surface other processes can drive that went unstated here would be a capability this
 //! table hid.
 //!
+//! "Close, hide and quit" answers no mockup switch either, and it is here because the
+//! behaviour changed underneath the table. The red button used to end the process; it
+//! now puts the window away, which is what a Mac application does and what keeps the
+//! shells in a window's panes alive. A convention that quietly reversed would be the
+//! opposite failure to the one this table exists for — not a capability overclaimed,
+//! but a capability nobody was told about, on the one control every user presses.
+//!
 //! Later slices upgrade a row by building the thing and re-earning the level. None of
 //! them should add a control here without doing that first.
 
 use serde::Serialize;
 use tervin_core::CapabilityLevel;
 
-/// Which machine the section is being read on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-    Macos,
-    /// Anything else, carrying `std::env::consts::OS`.
-    Elsewhere(&'static str),
-}
-
 /// The platform this build was compiled for.
 ///
-/// A constant rather than a runtime check because it cannot change while the process
-/// runs, and because the two arms then differ in exactly one place instead of once per
-/// row.
-#[cfg(target_os = "macos")]
-const HOST: Platform = Platform::Macos;
-#[cfg(not(target_os = "macos"))]
-const HOST: Platform = Platform::Elsewhere(std::env::consts::OS);
+/// Re-exported from `tervin_core` rather than declared here. There used to be a second
+/// `Platform` in this file with two arms — macOS, and a string for everywhere else — and
+/// two enums for one question is how a build ends up believing it is on Linux for the
+/// purpose of one decision and merely "not macOS" for another. The shared one has the
+/// named arms a socket needs in order to choose between a Unix socket and a named pipe.
+pub use tervin_core::Platform;
+
+/// What this build was compiled for, for callers that need to ask.
+///
+/// A thin forward to [`Platform::host`], kept because `window.rs` and this module's own
+/// rows read it and a second spelling of the question is the thing removing the local
+/// enum was for.
+pub fn host() -> Platform {
+    Platform::host()
+}
 
 /// One row of the macOS section.
 #[derive(Debug, Clone, Serialize)]
@@ -152,7 +159,7 @@ pub struct MacosStatus {
 /// `commands::system_appearance` takes, where not knowing is reported as not knowing
 /// rather than rounded to a guess.
 pub fn macos_status(observed_appearance: Option<&str>) -> MacosStatus {
-    status_on(HOST, observed_appearance)
+    status_on(Platform::host(), observed_appearance)
 }
 
 /// The section as it reads on a named platform.
@@ -161,7 +168,8 @@ pub fn macos_status(observed_appearance: Option<&str>) -> MacosStatus {
 /// the Mac this is developed on. A `#[cfg]` arm that cannot be called from the platform
 /// it was written on is an arm that only ever gets read.
 pub fn status_on(platform: Platform, observed_appearance: Option<&str>) -> MacosStatus {
-    if let Platform::Elsewhere(os) = platform {
+    if !matches!(platform, Platform::Macos) {
+        let os = platform.name();
         return MacosStatus {
             on_macos: false,
             platform: os,
@@ -515,6 +523,26 @@ fn touch_id_row() -> MacosRow {
 fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
     vec![
         system_appearance_row(observed_appearance),
+        MacosRow::caveated(
+            "window_close",
+            "Close, hide and quit",
+            "What the red button does, and how Tervin comes back afterwards.",
+            "Closing the window puts Tervin away rather than ending it, which is the \
+             convention every document-less Mac application follows and the reason \
+             \u{2318}W and \u{2318}Q are different keys. It matters more here than in most: a \
+             Tervin window is holding shells, and closing one used to kill every process \
+             in every pane the supervisor daemon was not carrying. \u{2318}Q still quits, \
+             and still stops the ssh forwards this window opened on its way out. Three \
+             routes bring it back — the Dock icon, \"Open Tervin\" in the menu bar extra, \
+             and the global hotkey if you have set one — and there are three because each \
+             has a way of not being there: the hotkey is unset on a fresh profile, and \
+             the status item is a logged failure rather than a guarantee. What no test \
+             has seen is the button itself. A close request reaches an application from \
+             the window server, and no binary `cargo test` builds has a connection to \
+             one, so what the suite holds is the rule — \
+             `closing_the_only_window_on_macos_puts_tervin_away_rather_than_ending_it` — \
+             while the red button doing it is a check somebody makes by hand.",
+        ),
         MacosRow::caveated(
             "window_behaviour",
             "Native tabs, Split View, Stage Manager",
@@ -1347,6 +1375,8 @@ pub mod menu_bar {
 /// from the assembled `Tervin.app` and nowhere else, which is why both rows above are
 /// `Partial` and why `docs/MANUAL-TEST.md` carries the check no test can make.
 pub mod notify {
+    use serde::{Deserialize, Serialize};
+
     /// How long a command has to run before finishing it is worth an interruption.
     ///
     /// Thirty seconds is the spec's number, and the reasoning is what makes it that
@@ -1358,6 +1388,95 @@ pub mod notify {
     /// seconds is roughly the point at which a person stops watching a command and goes
     /// to do something else, which is exactly the moment there is something to tell them.
     pub const LONG_COMMAND_MS: u64 = 30_000;
+
+    /// Which classes of notification the user has left switched on.
+    ///
+    /// **Three switches rather than one, and that is the whole point of the type.** A
+    /// single "notifications off" is the setting people actually reach for, and here it
+    /// would take the approval banner with it — the one notification that is load-bearing
+    /// rather than informational. An agent blocked on a permission you never saw is an
+    /// agent that sits there, and on Claude Code it is worse than that: the `PreToolUse`
+    /// hook gives up after five seconds and the tool runs anyway. Silencing a report
+    /// about a build that finished and silencing a question about a command about to run
+    /// are not the same request, so they are not the same switch.
+    ///
+    /// Every field defaults to `true`, and `#[serde(default)]` is what makes that
+    /// survive: a profile written by a build that knew two switches must not read as a
+    /// profile that switched the third one off. The direction matters — the failure of
+    /// defaulting to `true` is one unwanted banner, and the failure of defaulting to
+    /// `false` is a permission request that never announced itself.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(default, rename_all = "camelCase")]
+    pub struct NotificationPrefs {
+        /// A command that ran longer than [`LONG_COMMAND_MS`] finishing while you were
+        /// away.
+        pub long_command: bool,
+        /// An agent asking for permission.
+        pub approval: bool,
+        /// A Thread reaching a terminal state.
+        pub thread_end: bool,
+    }
+
+    impl Default for NotificationPrefs {
+        fn default() -> Self {
+            Self {
+                long_command: true,
+                approval: true,
+                thread_end: true,
+            }
+        }
+    }
+
+    /// What macOS said when Tervin asked to be allowed to post.
+    ///
+    /// Recorded rather than only logged, because of what the alternative does to
+    /// Settings. Three switches drawn as though they work, over a system that has been
+    /// told not to deliver anything from Tervin, are three silent disabled controls —
+    /// which `docs/DESIGN.md` rejects by name and which is the honesty rule applied to a
+    /// preference rather than to a capability. Settings says which of the two is
+    /// stopping a banner.
+    ///
+    /// `NotAsked` is not a synonym for `Refused`. The prompt is asked for once, on the
+    /// first post, so an application that has not yet had anything to say has genuinely
+    /// not been answered — and a process with no bundle never asks at all.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum Authorisation {
+        /// Nothing has tried to post yet, or this process has no application bundle.
+        NotAsked,
+        Granted,
+        /// The user said no, in the system prompt or in System Settings afterwards.
+        Refused,
+        /// Asked, and the system answered with an error rather than a decision.
+        Unknown,
+    }
+
+    /// Whether an agent asking for permission earns a banner.
+    ///
+    /// No focus check, and that is deliberate rather than an omission. The approval
+    /// sheet is already on screen when Tervin is in front of you, so a banner is
+    /// redundant — but redundant is the safe failure here, and macOS suppresses a banner
+    /// for a frontmost application on its own unless something implements
+    /// `willPresentNotification`, which slice 18.1c deliberately did not. So the one
+    /// condition is the switch.
+    pub fn should_notify_approval(prefs: NotificationPrefs) -> bool {
+        prefs.approval
+    }
+
+    /// Whether a Thread reaching `state` earns a banner.
+    ///
+    /// The terminal-state check lives here rather than at the call site, so that both
+    /// halves of "should this be said" are in one function and a caller cannot satisfy
+    /// one and forget the other.
+    pub fn should_notify_thread_end(
+        state: tervin_core::ThreadState,
+        prefs: NotificationPrefs,
+    ) -> bool {
+        if !prefs.thread_end {
+            return false;
+        }
+        state.is_terminal()
+    }
 
     /// Whether a finished command earns a system notification.
     ///
@@ -1371,7 +1490,16 @@ pub mod notify {
     /// `duration_ms` is an `Option` because a Block's is. A command whose end was never
     /// seen has no duration, and an unknown duration is not a long one — guessing it was
     /// would post a banner for a shell that was killed while idle.
-    pub fn should_notify_long_command(duration_ms: Option<u64>, window_focused: bool) -> bool {
+    pub fn should_notify_long_command(
+        duration_ms: Option<u64>,
+        window_focused: bool,
+        prefs: NotificationPrefs,
+    ) -> bool {
+        // First, because it is the user's own answer to this exact question and the two
+        // conditions below are Tervin's guesses at it.
+        if !prefs.long_command {
+            return false;
+        }
         // The user is looking at the pane the command just finished in. The shell has
         // already printed the result on the screen in front of them, and a banner would
         // be a notification about something visible.
@@ -1673,6 +1801,49 @@ pub mod notify {
         /// the answer the user's: a denial stays denied, and Tervin does not ask again.
         static AUTHORISATION: std::sync::Once = std::sync::Once::new();
 
+        /// What came back, for Settings to read.
+        ///
+        /// An integer rather than the enum because it is written from a completion block
+        /// on whatever thread Notification Center calls back on and read from the IPC
+        /// thread; [`answer_from`] and [`remember`] are the only two places the mapping
+        /// exists, so the encoding cannot drift between writer and reader.
+        static ANSWER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+        /// The three answers, plus the absence of one, as the byte [`ANSWER`] holds.
+        fn remember(answer: super::Authorisation) {
+            let code = match answer {
+                super::Authorisation::NotAsked => 0,
+                super::Authorisation::Granted => 1,
+                super::Authorisation::Refused => 2,
+                super::Authorisation::Unknown => 3,
+            };
+            ANSWER.store(code, std::sync::atomic::Ordering::Relaxed);
+        }
+
+        /// The same mapping read back. An unrecognised byte cannot be written by
+        /// [`remember`], so it can only be a future build's answer read by this one —
+        /// which is "asked, and the answer means nothing here" rather than a refusal.
+        fn answer_from(code: u8) -> super::Authorisation {
+            match code {
+                1 => super::Authorisation::Granted,
+                2 => super::Authorisation::Refused,
+                3 => super::Authorisation::Unknown,
+                0 => super::Authorisation::NotAsked,
+                _ => super::Authorisation::Unknown,
+            }
+        }
+
+        /// What macOS said, or that it has not been asked.
+        pub fn authorisation() -> super::Authorisation {
+            if !is_bundled() {
+                // Not `NotAsked` by accident: a process with no bundle has no
+                // notification centre to ask, and saying "not asked yet" would read as
+                // something that is about to happen.
+                return super::Authorisation::Unknown;
+            }
+            answer_from(ANSWER.load(std::sync::atomic::Ordering::Relaxed))
+        }
+
         /// Whether this process is something macOS will treat as an application.
         ///
         /// `NSBundle.mainBundle` answers for a bare executable too — it hands back the
@@ -1701,11 +1872,19 @@ pub mod notify {
                 // switch off a badge it has no bearing on.
                 let answered = RcBlock::new(|granted: Bool, error: *mut NSError| {
                     if !error.is_null() {
-                        // Only logged. A refusal is an answer, not a failure, and there
-                        // is nothing for the user to fix in the surface that would carry
-                        // it — the row already says delivery is not observable here.
+                        // An error is not a refusal. The system was asked and answered
+                        // with neither yes nor no, and Settings says that rather than
+                        // telling the user to go and switch something back on.
+                        remember(super::Authorisation::Unknown);
                         tracing::debug!("notification authorisation returned an error");
-                    } else if !granted.as_bool() {
+                    } else if granted.as_bool() {
+                        remember(super::Authorisation::Granted);
+                    } else {
+                        // Recorded as well as logged, which is the difference between a
+                        // line in `TERVIN_LOG` and a sentence in Settings. Three switches
+                        // drawn over a system that will deliver nothing are three silent
+                        // disabled controls.
+                        remember(super::Authorisation::Refused);
                         tracing::debug!("notifications are not authorised for Tervin");
                     }
                 });
@@ -1895,6 +2074,14 @@ pub mod notify {
                  actions and receives no answers from one.",
             )
         }
+
+        /// Nothing was asked, because there is nothing here to ask.
+        ///
+        /// `Unknown` rather than `NotAsked` for the reason the macOS arm gives about a
+        /// process with no bundle: "not asked yet" reads as something still to come.
+        pub fn authorisation() -> super::Authorisation {
+            super::Authorisation::Unknown
+        }
     }
 
     /// Hand a notification to Notification Center, or say why nothing was handed over.
@@ -1932,6 +2119,16 @@ pub mod notify {
     /// development and in every test binary, and it is not an error: there is no
     /// notification centre in a process with no application bundle, so there is nothing
     /// to register with and nothing that could send an answer.
+    /// What macOS said when Tervin asked to be allowed to post, as Settings reads it.
+    ///
+    /// The whole reason this is a value rather than a log line: three switches drawn
+    /// over a system that has been told to deliver nothing from Tervin are three
+    /// controls that do not do what they say. Settings reports which of the two — the
+    /// user's switch here, or the system's answer — is stopping a banner.
+    pub fn authorisation() -> Authorisation {
+        platform::authorisation()
+    }
+
     pub fn install(responder: Responder) -> Installed {
         platform::install(responder)
     }

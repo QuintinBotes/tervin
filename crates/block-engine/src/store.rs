@@ -305,6 +305,83 @@ impl Store {
                 key   TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            -- The ledger: one row per thing that ran, sealed into a chain.
+            --
+            -- A table rather than more columns on `blocks`, and the reason is not
+            -- tidiness. `blocks` holds a command *and its output*, is written while the
+            -- command is still running, and is updated as it goes — and a hash chain
+            -- cannot survive a row being updated. A ledger row is written once, at the
+            -- moment the outcome is known, and never touched again. The two have
+            -- different lifetimes, so they are different tables and one points at the
+            -- other.
+            --
+            -- It also covers what `blocks` cannot: an agent's turn is a thing that ran
+            -- and has no command line, and a refusal is a thing that was asked for and
+            -- did not run at all. A record only of what executed would be a record with
+            -- the refusals edited out, which is the opposite of what this table is for.
+            --
+            -- Never pruned, for the reason `blocks` is not: it is the record somebody
+            -- goes back to in order to find out what happened, and a retention rule that
+            -- quietly removed the middle of it would break every seal after the gap as
+            -- well as losing the row. `seq` is the chain's order and is assigned on
+            -- insert under the same lock that computes the hash.
+            CREATE TABLE IF NOT EXISTS runs (
+                id          TEXT PRIMARY KEY,
+                seq         INTEGER NOT NULL UNIQUE,
+                parent_id   TEXT,
+                actor_kind  TEXT NOT NULL,
+                actor_name  TEXT NOT NULL,
+                intent      TEXT NOT NULL,
+                cwd         TEXT NOT NULL,
+                repo_root   TEXT,
+                worktree    TEXT,
+                branch      TEXT,
+                started_at  TEXT NOT NULL,
+                ended_at    TEXT NOT NULL,
+                exit_code   INTEGER,
+                outcome     TEXT NOT NULL,
+                gate        TEXT NOT NULL,
+                thread_id   TEXT,
+                block_id    TEXT,
+                cost        TEXT,
+                prev_hash   TEXT NOT NULL,
+                hash        TEXT NOT NULL
+            );
+            -- The ledger is read newest-first and walked oldest-first to verify, so the
+            -- one index serves both: SQLite reads an index backwards as happily as
+            -- forwards.
+            CREATE INDEX IF NOT EXISTS runs_seq ON runs(seq);
+            -- "what did this Thread do" is the second question anybody asks of it.
+            CREATE INDEX IF NOT EXISTS runs_thread ON runs(thread_id);
+
+            -- Append-only as a mechanism rather than a promise.
+            --
+            -- Every other table in this file is append-only by convention, and the
+            -- convention is enforced by nobody: a future `UPDATE` compiles, passes review
+            -- because it looks like every other write in the crate, and silently breaks
+            -- every seal after the row it touched. The failure would surface as a ledger
+            -- that reports itself broken, which reads as tampering — the one thing this
+            -- table exists to be able to say truthfully.
+            --
+            -- So the database refuses. A statement that would change or remove a sealed
+            -- row aborts with a sentence rather than succeeding, and the code that tried
+            -- it fails loudly at the point of the mistake.
+            --
+            -- This is not a security boundary and must never be described as one:
+            -- anything that can write this file can also drop these triggers. It defends
+            -- the chain against Tervin's own future code, which is the realistic threat
+            -- to it.
+            CREATE TRIGGER IF NOT EXISTS runs_refuse_update
+                BEFORE UPDATE ON runs
+            BEGIN
+                SELECT RAISE(ABORT, 'the ledger is append-only: a sealed run cannot be changed');
+            END;
+            CREATE TRIGGER IF NOT EXISTS runs_refuse_delete
+                BEFORE DELETE ON runs
+            BEGIN
+                SELECT RAISE(ABORT, 'the ledger is append-only: a sealed run cannot be removed');
+            END;
             "#,
         )?;
 
@@ -1512,6 +1589,146 @@ impl Store {
         Ok(())
     }
 
+    /// Append one run to the ledger, sealing it against the row before it.
+    ///
+    /// **The whole of the write path, and the only one.** The seal is computed inside the
+    /// same lock that reads the previous row and assigns the sequence number, because the
+    /// three are one operation: two threads appending at once with the read outside the
+    /// lock would compute both seals from the same predecessor, and the second row would
+    /// be a break in the chain that nobody caused.
+    ///
+    /// The store holds one `Connection` behind one mutex and there is exactly one writer
+    /// process, so this lock is the whole of the concurrency story — see the type's own
+    /// documentation. That is what makes a chain feasible here at all.
+    ///
+    /// Returns the sealed row, so a caller can show the position and the seal without
+    /// reading back what it just wrote.
+    pub fn append_run(&self, run: &crate::run::Run) -> Result<crate::run::SealedRun> {
+        let conn = self.conn.lock();
+        // `ORDER BY seq DESC LIMIT 1` rather than `MAX(seq)`, so the hash comes from the
+        // same row as the number and the two cannot describe different rows.
+        let tail: Option<(i64, String)> = conn
+            .query_row(
+                "SELECT seq, hash FROM runs ORDER BY seq DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (seq, prev_hash) = match tail {
+            Some((last_seq, last_hash)) => (last_seq + 1, last_hash),
+            None => (1, crate::run::GENESIS.to_string()),
+        };
+        let hash = run.seal(&prev_hash);
+
+        conn.execute(
+            r#"INSERT INTO runs (id, seq, parent_id, actor_kind, actor_name, intent, cwd,
+                                 repo_root, worktree, branch, started_at, ended_at,
+                                 exit_code, outcome, gate, thread_id, block_id, cost,
+                                 prev_hash, hash)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                       ?16, ?17, ?18, ?19, ?20)"#,
+            params![
+                run.id.as_str(),
+                seq,
+                run.parent_id.as_ref().map(|p| p.as_str()),
+                run.actor.kind(),
+                run.actor.name(),
+                run.intent,
+                run.cwd,
+                run.repo_root,
+                run.worktree,
+                run.branch,
+                rfc3339(&run.started_at),
+                rfc3339(&run.ended_at),
+                run.exit_code,
+                run.outcome.as_str(),
+                run.gate.as_str(),
+                run.thread_id.as_ref().map(|t| t.as_str()),
+                run.block_id.as_ref().map(|b| b.as_str()),
+                run.cost_json,
+                prev_hash,
+                hash,
+            ],
+        )?;
+
+        Ok(crate::run::SealedRun {
+            run: run.clone(),
+            seq,
+            prev_hash,
+            hash,
+        })
+    }
+
+    /// What the gate decided about `action` in `thread_id`, if it decided anything.
+    ///
+    /// **Read from the audit table rather than remembered in a map**, and that is the
+    /// whole point of the function. The arbiter already writes a `decided` row for every
+    /// agent action it sees, so a second in-memory record of the same fact would be a
+    /// second source that could disagree with the first — and the one thing a ledger may
+    /// not do is disagree with the audit trail about whether a gate was real.
+    ///
+    /// `None` means Tervin has no record of a gate for this action, which a caller must
+    /// read as "no gate was recorded" and never as "no gate ran". The two are the same in
+    /// practice for a command a person typed and are not the same for an action whose
+    /// audit row was written by a build that spelled the decision differently.
+    ///
+    /// Newest first, because an action can be asked about more than once — approved for
+    /// this task, then run again — and the decision that bears on the run that just ended
+    /// is the most recent one.
+    pub fn gate_for(&self, thread_id: &ThreadId, action: &str) -> Result<Option<crate::run::Gate>> {
+        let conn = self.conn.lock();
+        let decision: Option<String> = conn
+            .query_row(
+                r#"SELECT decision FROM audit
+                   WHERE thread_id = ?1 AND action = ?2 AND phase = 'decided'
+                   ORDER BY ts DESC, rowid DESC LIMIT 1"#,
+                params![thread_id.as_str(), action],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(decision.and_then(|d| match d.as_str() {
+            "allowed" | "approved" => Some(crate::run::Gate::EnforcedAllow),
+            "denied" => Some(crate::run::Gate::EnforcedDeny),
+            "unanswered" => Some(crate::run::Gate::EnforcedUnanswered),
+            // `held` is not a decision — it is the row written on the way into a wait,
+            // and the wait's own outcome is a later row. Reading it as one would report a
+            // gate that had not finished deciding.
+            _ => None,
+        }))
+    }
+
+    /// The most recent runs, newest first.
+    pub fn recent_runs(&self, limit: usize) -> Result<Vec<crate::run::SealedRun>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(&format!("{RUN_COLUMNS} ORDER BY seq DESC LIMIT ?1"))?;
+        let rows = stmt.query_map(params![limit as i64], run_from_row)?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    /// Every run, oldest first, for a pass that has to walk the chain in order.
+    ///
+    /// Reads the whole ledger rather than paging it, and that is a deliberate limit
+    /// rather than an oversight: a chain cannot be verified from the middle, because the
+    /// point of the first row a pass looks at is that it follows the one before it. A
+    /// paged verification would be a verification of a page, which is not the claim.
+    pub fn all_runs(&self) -> Result<Vec<crate::run::SealedRun>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(&format!("{RUN_COLUMNS} ORDER BY seq ASC"))?;
+        let rows = stmt.query_map([], run_from_row)?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    /// Walk the whole ledger and report whether its seals still agree.
+    ///
+    /// The decision is `crate::run::verify`, which is pure and takes the rows — so what
+    /// is here is the read, and the claim is tested against sequences nobody had to write
+    /// to a database first.
+    pub fn verify_ledger(&self) -> Result<crate::run::Verification> {
+        Ok(crate::run::verify(&self.all_runs()?))
+    }
+
     /// Recent audit records, newest first.
     pub fn recent_audit(&self, limit: usize) -> Result<Vec<AuditRecord>> {
         let conn = self.conn.lock();
@@ -1965,6 +2182,67 @@ pub struct AuditRecord {
 
 // ------------------------------------------------------------------ helpers
 
+/// The ledger's columns, in the order [`run_from_row`] reads them.
+///
+/// One string shared by every reader, because a `SELECT *` and a positional reader are
+/// the pair that silently mis-assigns every field the moment a column is added in the
+/// middle — and the columns here are `intent` and `cwd` and `gate`, where a shift by one
+/// puts a directory where a command line should be, in the one record the product asks to
+/// be believed about.
+const RUN_COLUMNS: &str = "SELECT id, seq, parent_id, actor_kind, actor_name, intent, cwd, \
+     repo_root, worktree, branch, started_at, ended_at, exit_code, outcome, gate, \
+     thread_id, block_id, cost, prev_hash, hash FROM runs";
+
+/// One ledger row, as [`RUN_COLUMNS`] selects it.
+///
+/// An unreadable `outcome` or `gate` does **not** drop the row and does not guess. The
+/// row is real and something happened; what this build cannot do is interpret one word of
+/// it. `Outcome::Unobserved` and `Gate::Observed` are the two arms that claim least —
+/// "it ended and Tervin cannot say how", and "Tervin saw this and could not have stopped
+/// it" — and both remain true of a row written by a build that knew a word this one does
+/// not. Reading an unknown gate as enforced would be a claim of a capability; reading it
+/// as ungated would erase one.
+fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun> {
+    let exit_code: Option<i64> = r.get(12)?;
+    let outcome: String = r.get(13)?;
+    let gate: String = r.get(14)?;
+    let parent: Option<String> = r.get(2)?;
+    let thread: Option<String> = r.get(15)?;
+    let block: Option<String> = r.get(16)?;
+    let actor_kind: String = r.get(3)?;
+    let actor_name: String = r.get(4)?;
+    let started: String = r.get(10)?;
+    let ended: String = r.get(11)?;
+    Ok(crate::run::SealedRun {
+        run: crate::run::Run {
+            id: tervin_core::RunId::from_external(r.get::<_, String>(0)?),
+            parent_id: parent.map(tervin_core::RunId::from_external),
+            actor: crate::run::Actor::from_columns(&actor_kind, &actor_name),
+            intent: r.get(5)?,
+            cwd: r.get(6)?,
+            repo_root: r.get(7)?,
+            worktree: r.get(8)?,
+            branch: r.get(9)?,
+            started_at: parse_ts(&started),
+            ended_at: parse_ts(&ended),
+            // Narrowed rather than truncated. An exit status is a byte on every platform
+            // Tervin runs on, so a value that does not fit is a row written by something
+            // that was not an exit status — and `None` says "not observed", which is the
+            // only true thing left to say about it.
+            exit_code: exit_code.and_then(|c| i32::try_from(c).ok()),
+            outcome: crate::run::Outcome::parse(&outcome)
+                .unwrap_or(crate::run::Outcome::Unobserved),
+            gate: crate::run::Gate::parse(&gate).unwrap_or(crate::run::Gate::Observed),
+            thread_id: thread.map(tervin_core::ThreadId::from_external),
+            block_id: block.map(tervin_core::BlockId::from_external),
+            cost_json: r.get(17)?,
+        },
+        seq: r.get(1)?,
+        prev_hash: r.get(18)?,
+        hash: r.get(19)?,
+    })
+}
+
 fn rfc3339(ts: &Timestamp) -> String {
     ts.to_rfc3339()
 }
@@ -2258,6 +2536,213 @@ fn row_to_event(row: &Row<'_>) -> Option<tervin_core::TervinEvent> {
         links,
         payload,
     })
+}
+
+#[cfg(test)]
+mod ledger_tests {
+    use super::*;
+    use crate::run::{Actor, Gate, Outcome, Run, Verification};
+
+    fn store() -> (Store, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        (store, dir)
+    }
+
+    fn run(intent: &str) -> Run {
+        Run {
+            id: tervin_core::RunId::new(),
+            parent_id: None,
+            actor: Actor::Agent {
+                runtime_id: "claude-code".to_string(),
+            },
+            intent: intent.to_string(),
+            cwd: "/tmp/project".to_string(),
+            repo_root: Some("/tmp/project".to_string()),
+            worktree: None,
+            branch: Some("main".to_string()),
+            started_at: tervin_core::now(),
+            ended_at: tervin_core::now(),
+            exit_code: Some(0),
+            outcome: Outcome::Ok,
+            gate: Gate::EnforcedAllow,
+            thread_id: None,
+            block_id: None,
+            cost_json: None,
+        }
+    }
+
+    #[test]
+    fn a_ledger_written_through_the_store_verifies_end_to_end() {
+        // The round trip, against a real database rather than the in-memory sequences
+        // `run.rs` checks. What this adds is everything between: the columns, their
+        // order, the timestamp format, and the sequence assigned on insert.
+        let (store, _dir) = store();
+        for intent in ["ls", "cargo test", "git push"] {
+            store.append_run(&run(intent)).unwrap();
+        }
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 3 }
+        );
+    }
+
+    #[test]
+    fn the_first_row_chains_from_genesis_and_the_rest_from_their_predecessor() {
+        let (store, _dir) = store();
+        let first = store.append_run(&run("ls")).unwrap();
+        let second = store.append_run(&run("pwd")).unwrap();
+        assert_eq!(first.seq, 1);
+        assert_eq!(first.prev_hash, crate::run::GENESIS);
+        assert_eq!(second.seq, 2);
+        assert_eq!(second.prev_hash, first.hash);
+    }
+
+    #[test]
+    fn the_database_itself_refuses_to_change_a_sealed_run() {
+        // The constraint that makes the chain worth having. Without it, "append-only" is
+        // prose: a future `UPDATE` compiles, looks like every other write in this crate,
+        // and breaks every seal after the row it touches — which surfaces as a ledger
+        // reporting itself broken, and reads as tampering.
+        let (store, _dir) = store();
+        store.append_run(&run("rm -rf /tmp/x")).unwrap();
+        let conn = store.conn.lock();
+        let changed = conn.execute("UPDATE runs SET intent = 'echo hello'", []);
+        assert!(changed.is_err(), "a sealed run was rewritten");
+        assert!(
+            changed.unwrap_err().to_string().contains("append-only"),
+            "the refusal should say why"
+        );
+    }
+
+    #[test]
+    fn the_database_itself_refuses_to_remove_a_sealed_run() {
+        // Deletion is the edit a chain exists for, and the one a retention rule would
+        // reach for by habit.
+        let (store, _dir) = store();
+        store.append_run(&run("rm -rf /tmp/x")).unwrap();
+        let conn = store.conn.lock();
+        assert!(conn.execute("DELETE FROM runs", []).is_err());
+    }
+
+    #[test]
+    fn retention_does_not_touch_the_ledger() {
+        // `prune_events` walks several tables by age. The ledger is not one of them, and
+        // this is the test that says so rather than the reader having to check.
+        let (store, _dir) = store();
+        store.append_run(&run("ls")).unwrap();
+        store.prune_events(1).unwrap();
+        assert_eq!(store.recent_runs(10).unwrap().len(), 1);
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 1 }
+        );
+    }
+
+    #[test]
+    fn a_row_edited_behind_the_stores_back_is_named_when_the_ledger_is_checked() {
+        // The threat the seal is actually for: something that is not Tervin editing the
+        // file. The triggers are dropped first, because an attacker with write access can
+        // do that too — and the claim is that the *seal* catches it even then.
+        let (store, _dir) = store();
+        store.append_run(&run("ls")).unwrap();
+        let second = store.append_run(&run("rm -rf /tmp/x")).unwrap();
+        store.append_run(&run("git status")).unwrap();
+
+        {
+            let conn = store.conn.lock();
+            conn.execute_batch("DROP TRIGGER runs_refuse_update;")
+                .unwrap();
+            conn.execute(
+                "UPDATE runs SET intent = 'echo harmless' WHERE id = ?1",
+                params![second.run.id.as_str()],
+            )
+            .unwrap();
+        }
+
+        let Verification::Broken { at_seq, run_id, .. } = store.verify_ledger().unwrap() else {
+            panic!("an edit made outside the store went unnoticed");
+        };
+        assert_eq!(at_seq, 2);
+        assert_eq!(run_id, second.run.id);
+    }
+
+    #[test]
+    fn a_refusal_is_in_the_ledger_rather_than_missing_from_it() {
+        // A record only of what executed would be a record with the refusals edited out,
+        // and "an agent asked to do this and was told no" is exactly what somebody opens
+        // the ledger to find.
+        let (store, _dir) = store();
+        let mut refused = run("rm -rf /");
+        refused.outcome = Outcome::Refused;
+        refused.gate = Gate::EnforcedDeny;
+        refused.exit_code = None;
+        store.append_run(&refused).unwrap();
+
+        let back = store.recent_runs(1).unwrap();
+        assert_eq!(back[0].run.outcome, Outcome::Refused);
+        assert_eq!(back[0].run.gate, Gate::EnforcedDeny);
+        assert_eq!(
+            back[0].run.exit_code, None,
+            "nothing ran, so nothing exited"
+        );
+    }
+
+    #[test]
+    fn every_field_survives_the_round_trip_including_the_ones_that_are_absent() {
+        // A positional reader against a column list is the pair that silently
+        // mis-assigns fields when a column is added in the middle — and the fields here
+        // are the command line, the directory and the gate.
+        let (store, _dir) = store();
+        let parent = tervin_core::RunId::new();
+        let mut full = run("cargo test --workspace");
+        full.parent_id = Some(parent.clone());
+        full.actor = Actor::External {
+            tool: "some-script".to_string(),
+        };
+        full.worktree = Some("/tmp/project/.worktrees/thr1".to_string());
+        full.exit_code = Some(101);
+        full.outcome = Outcome::Failed;
+        full.gate = Gate::Observed;
+        full.thread_id = Some(tervin_core::ThreadId::new());
+        full.block_id = Some(tervin_core::BlockId::new());
+        full.cost_json = Some(r#"{"total_cost_usd":0.12}"#.to_string());
+        store.append_run(&full).unwrap();
+
+        let sparse = Run {
+            parent_id: None,
+            repo_root: None,
+            worktree: None,
+            branch: None,
+            exit_code: None,
+            outcome: Outcome::Unobserved,
+            thread_id: None,
+            block_id: None,
+            cost_json: None,
+            ..run("a shell that went away")
+        };
+        store.append_run(&sparse).unwrap();
+
+        let back = store.recent_runs(10).unwrap();
+        // Newest first.
+        assert_eq!(back[1].run, full);
+        assert_eq!(back[0].run, sparse);
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 2 }
+        );
+    }
+
+    #[test]
+    fn an_empty_ledger_verifies_rather_than_erroring() {
+        // A fresh profile, where nothing has run. An error here would teach somebody the
+        // seal is unreliable before they had used the product at all.
+        let (store, _dir) = store();
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 0 }
+        );
+    }
 }
 
 #[cfg(test)]

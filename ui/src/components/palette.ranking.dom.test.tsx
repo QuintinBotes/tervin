@@ -57,7 +57,7 @@
  *
  * `design/columns.test.ts` measures three more columns the same way and takes its
  * advances out of the `woff2` at run time rather than by hand. It asserts "Terminal
- * profiles" at the 87.52px recorded below as its own soundness check, so the two
+ * profiles" at the 91.25px recorded below as its own soundness check, so the two
  * methods hold each other up: a hand measurement nobody can reproduce and a parser
  * that could be returning anything are each other's missing half.
  */
@@ -97,18 +97,18 @@ const MEASURED: Record<string, number> = {
   Connection: 58.63,
   File: 18.74,
   Folder: 33.2,
-  Help: 24.24,
-  History: 37.04,
-  Keyboard: 49.48,
-  Layout: 34.65,
-  Notebook: 50.53,
-  "SSH host": 46.82,
-  Surface: 39.4,
-  Tab: 19.39,
-  Task: 24.38,
-  "Terminal profiles": 87.52,
-  Workflow: 49.09,
-  Workspace: 57.48,
+  Help: 24.78,
+  History: 38.86,
+  Keyboard: 51.7,
+  Layout: 37.35,
+  Notebook: 53.29,
+  "SSH host": 49.93,
+  Surface: 42.6,
+  Tab: 20.16,
+  Task: 26.17,
+  "Terminal profiles": 91.25,
+  Workflow: 52.31,
+  Workspace: 60.87,
 };
 
 /* ------------------------------------------------------------------ the ranker */

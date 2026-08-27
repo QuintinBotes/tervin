@@ -38,7 +38,16 @@ import type * as api from "../lib/api";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
 
 /** Every surface the bar switches between, which is every place a control can be. */
-const SURFACES: Surface[] = ["terminal", "plan", "agents", "review", "debug", "tasks", "history"];
+const SURFACES: Surface[] = [
+  "terminal",
+  "plan",
+  "agents",
+  "review",
+  "debug",
+  "tasks",
+  "ledger",
+  "history",
+];
 
 /**
  * The shipped stylesheet, found from the working directory.
@@ -242,6 +251,12 @@ function fillTheWorkspace(): void {
         }),
       },
       activeThreadId: "thr_waiting",
+      // A decision waiting, because the Agents badge counts decisions rather than
+      // Threads — the number in the bar with a clock on it. Two Threads and one request
+      // is also the pair that keeps the two derivations apart: the waiting chip counts
+      // agents and the badge counts questions, and a workspace where those happened to
+      // be the same number would exercise neither.
+      pendingApprovals: [pendingRequest()],
       tasks: [task()],
       gitStatus: repo(3),
       notices: ["The directory dialog was refused, so no project was opened."],
@@ -363,7 +378,14 @@ describe("what a screen reader can reach in the workspace", () => {
     // different number from the chip beside it would leave no way to tell which one
     // the workspace means.
     expect(queryByTestId("waiting-announcement")!.textContent).toBe("1 agent waiting on you");
-    expect(queryByTestId("waiting-chip")!.textContent).toBe("1 agent waiting on you");
+    // The chip, without the chord cap the redesign put inside it: the sentence is the
+    // claim, and the cap is read off `keysFor` so pinning it here would fail on a rebind.
+    expect(
+      [...queryByTestId("waiting-chip")!.childNodes]
+        .filter((node) => !(node instanceof HTMLElement && node.tagName === "KBD"))
+        .map((node) => node.textContent ?? "")
+        .join(""),
+    ).toBe("1 agent waiting on you");
 
     act(() => useWorkspace.setState({ threads: {} }));
     expect(queryByTestId("waiting-announcement")!.textContent).toBe("");
@@ -419,13 +441,16 @@ describe("what a screen reader can reach in the workspace", () => {
     await mountApp();
     fillTheWorkspace();
 
-    const bar = namedRegion("banner", "Command bar");
-    const named = (name: string) => within(bar).queryAllByRole("button", { name });
+    // The footer's dock, not the command bar: the redesign moved the navigation into
+    // zone 4, and the badges went with it. What is asserted is unchanged — that is the
+    // point of checking it here rather than in a snapshot.
+    const dock = namedRegion("navigation", "Surfaces");
+    const named = (name: string) => within(dock).queryAllByRole("button", { name });
     // "Review, 3 changed files" rather than "Review 3", which is a number next to a
     // word and could be anything. The tooltip and the name come from one derivation,
     // so a pointer and a screen reader are told the same thing.
     expect(named("Review, 3 changed files")).toHaveLength(1);
-    expect(named("Agents, 1 Thread running now")).toHaveLength(1);
+    expect(named("Agents, 1 decision waiting on you")).toHaveLength(1);
     // And a surface with nothing to count is named by its label alone: no Thread here
     // has proposed a plan, so the Plan button carries no number to explain.
     expect(named("Plan")).toHaveLength(1);

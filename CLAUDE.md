@@ -210,7 +210,7 @@ Breaking one of these looks harmless and is not.
   an `ArrayBuffer`.
 - **Panes are a tree, not a list.** Splitting one half of an existing split is the
   second thing anyone does in a terminal, and a list cannot express it.
-- **There are seven surfaces and exactly one list of them.** `SURFACES` is exported from
+- **There are eight surfaces and exactly one list of them.** `SURFACES` is exported from
   `App.tsx` and the command palette reads it rather than declaring its own. This is a
   defect that already happened: the palette built its Surface rows from a literal of its
   own, the copy fell a member behind, and History — bound to a chord, drawn in the nav,
@@ -324,7 +324,7 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v1.0.1 is released — the `curl` installer and Homebrew work, `npx tervin` is not
+v1.0.2 is released — the `curl` installer and Homebrew work, `npx tervin` is not
 published. The number is not a stability promise: local data formats are still not stable
 and the SQLite schema gains columns as features land. macOS is the only exercised platform
 — Linux and Windows are not claimed. There is no compatibility to preserve yet, which

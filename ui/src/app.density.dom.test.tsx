@@ -430,43 +430,48 @@ describe("the shell, at the narrowest window", () => {
   it("keeps every control in the bar when an agent is waiting, which is when it is widest", async () => {
     await open("terminal", 720, GRAPHITE_CHROME_ID);
 
-    // The state the bar is widest in, and the one it used to overflow in: the identity
-    // was `flex: 0 0 auto` through `.btn`, so its 170px project and 130px branch were
-    // rigid and pushed Settings past the window's right edge. The arithmetic is in
-    // `design/columns.test.ts`; what is checked here is that the two collapses that
-    // arithmetic assumes actually happen.
+    // **This test used to check that two collapses happened. It now checks that none
+    // does**, and that is the redesign's whole argument for moving the navigation into
+    // the footer rather than restyling it in place.
     //
-    // The chip is not one of them any more. It shortened to `1 waiting` while seven
-    // surface labels did not fit either; the nav collapses instead, which is worth
-    // 274.92px against the 77.76px the sentence costs, and the chip says the whole
-    // thing at every width.
+    // The bar was widest in this state and it overflowed: the identity was
+    // `flex: 0 0 auto` through `.btn`, seven surface labels cost 344.10px, and 626px of
+    // usable bar could not hold them. What paid for that was the chip shortening to
+    // `1 waiting`, the nav collapsing to a single button, and the Search button
+    // disappearing entirely. `design/columns.test.ts` has the new arithmetic; what is
+    // checked here is that nothing in this bar changes with the window any more.
     expect(document.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
-      "1 agent waiting on you",
+      "1 agent waiting on you⌘2",
     );
     expect(
-      [...document.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Search")),
-      "the Search button is still in the bar at 720",
-    ).toBe(false);
-    // And the route it was a second copy of is still there: the identity button opens
-    // the same palette with the same call.
+      document.querySelector('[data-testid="search-field"]'),
+      "the search field is drawn at 720, which is what the nav's departure bought",
+    ).not.toBeNull();
     expect(document.querySelector('[data-testid="identity"]')).not.toBeNull();
+    // The repo chip is not asserted here: it is drawn on `gitStatus` rather than on
+    // width, and this fixture opens no repository. `topbar.dom.test.tsx` is where its
+    // presence is a claim.
   });
 
-  it("collapses the surface nav to one button naming where you are, and not to nothing", async () => {
+  it("draws every surface in the dock at 720, with no collapse and no lost badge", async () => {
     await open("review", 720, GRAPHITE_CHROME_ID);
 
-    // Seven labels do not fit at 720. What replaces them still answers the question the
-    // nav exists for — which surface is this — and it opens the palette, whose Surface
-    // rows are built from the same `SURFACES` list, so no surface becomes unreachable.
-    const collapsed = document.querySelector('[data-testid="surface-collapsed"]');
-    expect(collapsed, "the nav did not collapse at 720").not.toBeNull();
-    expect(collapsed!.textContent).toBe("Review");
-    expect(document.querySelectorAll(".nav-item").length).toBe(0);
+    // The claim the old bar could not make. Eight labels did not fit in zone 1 at this
+    // width, which is what `surface-collapsed` existed for — and what it cost was the
+    // badges, a count that is only sometimes drawn being exactly the thing the honesty
+    // rule is about. In the footer all eight are drawn at every width the config
+    // permits.
+    const items = document.querySelectorAll(".dock-item[data-testid^='dock-']");
+    expect(items.length, "the dock is not drawing every surface at 720").toBe(8);
+    expect(
+      document.querySelector('[data-testid="surface-collapsed"]'),
+      "a surface collapse is back",
+    ).toBeNull();
 
-    await act(async () => {
-      collapsed!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-    expect(useWorkspace.getState().paletteOpen).toBe(true);
+    // And it still answers the question the nav existed for: which surface is this.
+    const marked = [...items].filter((el) => el.getAttribute("aria-selected") === "true");
+    expect(marked).toHaveLength(1);
+    expect(marked[0]!.textContent).toContain("Review");
   });
 
   it("says the whole sentence to a screen reader as well as in the chip", async () => {
@@ -478,19 +483,29 @@ describe("the shell, at the narrowest window", () => {
     ).toBe("1 agent waiting on you");
   });
 
-  it("restores the seven surface labels and the bar's second route as the window widens", async () => {
+  it("draws the same shell at 720 and at 1440, because nothing in it collapses", async () => {
+    // The other half of the pair above, and the assertion that would have been
+    // impossible before: widening the window changes nothing in the chrome. This used to
+    // be "restores the eight surface labels and the bar's second route" — a test whose
+    // existence was the evidence that both had gone at the narrow end.
     await open("terminal", 720, GRAPHITE_CHROME_ID);
+    const narrow = {
+      dock: document.querySelectorAll(".dock-item[data-testid^='dock-']").length,
+      search: document.querySelector('[data-testid="search-field"]') !== null,
+      settings: document.querySelector('[data-testid="settings-button"]') !== null,
+    };
+
     await act(async () => {
       setWindowWidth(1440);
       window.dispatchEvent(new Event("resize"));
     });
 
-    expect(document.querySelectorAll(".nav-item").length).toBe(7);
-    expect(document.querySelector('[data-testid="surface-collapsed"]')).toBeNull();
-    expect(
-      [...document.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Search")),
-      "the Search button did not come back",
-    ).toBe(true);
+    expect({
+      dock: document.querySelectorAll(".dock-item[data-testid^='dock-']").length,
+      search: document.querySelector('[data-testid="search-field"]') !== null,
+      settings: document.querySelector('[data-testid="settings-button"]') !== null,
+    }).toEqual(narrow);
+    expect(narrow).toEqual({ dock: 8, search: true, settings: true });
   });
 
   it("truncates every slot in the status rail rather than wrapping one over the terminal", async () => {

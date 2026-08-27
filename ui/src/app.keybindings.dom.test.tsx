@@ -319,19 +319,22 @@ describe("which bindings actually do something", () => {
     expect(inert).toBeGreaterThan(0);
   }, EVERY_BINDING_TIMEOUT_MS);
 
-  it("mod_1_through_mod_7_reach_the_seven_surfaces_in_the_order_the_nav_shows_them", async () => {
+  it("mod_1_through_mod_8_reach_the_eight_surfaces_in_the_order_the_nav_shows_them", async () => {
     // The loop above proves each of these chords is consumed. It cannot prove they are
-    // consumed by the *right* surface, and that is the half this spec moved: Debug and
-    // Tasks went in at 5 and 6, so ⌘5 stopped meaning History and ⌘7 started meaning it.
-    // A binding table that had them in the wrong order, or a `runAction` case pasted from
-    // the row above it, would pass every other assertion in this file.
+    // consumed by the *right* surface, and that is the half every renumbering moves. This
+    // is the third: Debug and Tasks went in at 5 and 6, then the Ledger arrived, and then
+    // the redesign put Agents second and the Ledger third — the two surfaces whose
+    // questions have a clock on them, ahead of the ones that do not. A binding table with
+    // them in the wrong order, or a `runAction` case pasted from the row above it, would
+    // pass every other assertion in this file.
     const order: Surface[] = [
       "terminal",
-      "plan",
       "agents",
+      "ledger",
       "review",
-      "debug",
+      "plan",
       "tasks",
+      "debug",
       "history",
     ];
 
