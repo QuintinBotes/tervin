@@ -43,9 +43,12 @@ const SECTION_LABELS = [
   "Keyboard",
   "Shell integration",
   "Terminal profiles",
+  // With the terminals rather than beside Agents, since the rail was banded by what a
+  // reader came to change: a host is a machine a terminal opens on. The band headings
+  // are not in this list because they are not buttons, which is the claim below.
+  "Hosts",
   "Agents",
   "Bridge",
-  "Hosts",
   "Triggers",
   "Tervin Rules",
   "macOS",

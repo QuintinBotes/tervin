@@ -6,7 +6,7 @@
  * by looking at your actual work rather than at a swatch.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import {
   MAX_INACTIVE_PANE_DIM,
@@ -95,28 +95,114 @@ type Section =
   | "macos"
   | "about";
 
+/**
+ * The eleven sections and what each is called.
+ *
+ * The order here is no longer the order the rail draws: `NAV_GROUPS` below is, and this
+ * is the vocabulary table it reads names out of. What each name has to be is unchanged —
+ * "Terminal profiles" in full, never "Profiles", because the Agents section has profiles
+ * of its own that mean something else entirely, and one word for both is how a user ends
+ * up editing the wrong file.
+ */
 const SECTIONS: [Section, string][] = [
   ["appearance", "Appearance"],
   ["keys", "Keyboard"],
   ["shell", "Shell integration"],
-  // "Terminal profiles" in full, never "Profiles": the Agents section below has
-  // profiles of its own that mean something else entirely, and one word for both is
-  // how a user ends up editing the wrong file.
   ["terminals", "Terminal profiles"],
   ["agents", "Agents"],
-  // Under Agents because it is the same subject from the other side: Agents is which
-  // agent runs, Bridge is what crosses between it and Tervin — and what does not.
   ["bridge", "Bridge"],
   ["hosts", "Hosts"],
-  // Beside Tervin Rules, and above it, because the two are the same subject read in
-  // order: what starts without being typed, and what is allowed to start.
   ["triggers", "Triggers"],
   ["rules", "Tervin Rules"],
-  // Below the rules and above About, because it is read the same way About is: a list of
-  // what this build does on this machine, not a list of things to change.
   ["macos", "macOS"],
   ["about", "About"],
 ];
+
+/**
+ * The bands the rail is read in.
+ *
+ * Eleven flat rows was a list of **subsystems**, which is the shape a settings panel
+ * takes when each section is added by whoever built the thing it configures. Read down,
+ * it asks the reader to already know that what an agent is allowed to run is under
+ * "Tervin Rules", that what crosses to it is under "Bridge", and that a machine you ssh
+ * to is a "Host" — three answers you can only look up if you have them. So the rail is
+ * banded by the question that brought somebody here, and a band's members are the
+ * sections that answer it: five phrases to choose between, then two or three nouns,
+ * instead of eleven nouns and no order among them.
+ *
+ * The headings name the question and not the subsystem, which is why none of the five is
+ * a section's own name — "Which agent runs" over Agents and Bridge rather than "Agents"
+ * over them, since a band repeating the row under it teaches nothing and reads as a
+ * duplicate. They are not controls: nothing here is pressable, and pressing a band is
+ * not how a section is reached.
+ *
+ * Nothing moved out of the panel and nothing merged. Every section keeps its own name,
+ * its own `data-testid` and its own header, and the two orders that were argued for when
+ * the list was flat survive inside their bands: Bridge after Agents, because it is the
+ * same subject from the other side, and Triggers above Tervin Rules, because the pair is
+ * read in order — what starts without being typed, then what is allowed to start.
+ */
+type NavGroup = "window" | "shells" | "agents" | "running" | "build";
+
+/**
+ * Which band each section is read under.
+ *
+ * A `Record<Section, NavGroup>` and not a list of members per band, for the reason
+ * `SECTION_LINES` below is a `Record<Section, string>`: exhaustiveness is the property
+ * that matters, and this is the one shape the compiler checks it in. A twelfth section
+ * added without a band does not compile, where a list of members would have let it be
+ * declared, given a header, and drawn nowhere — a settings section reachable by nothing.
+ */
+const SECTION_GROUP: Record<Section, NavGroup> = {
+  appearance: "window",
+  keys: "window",
+  shell: "shells",
+  terminals: "shells",
+  // Under the shells rather than beside Agents, which is where the flat list left it. A
+  // host is a machine a *terminal* opens on: the question it answers is "where does this
+  // run", the same question the profile above it answers for this machine.
+  hosts: "shells",
+  agents: "agents",
+  bridge: "agents",
+  triggers: "running",
+  rules: "running",
+  macos: "build",
+  about: "build",
+};
+
+/**
+ * The bands in the order the rail draws them, and what each is called.
+ *
+ * Ordered by how often a reader comes for it, which is also how far it is from the work:
+ * appearance and keys are changed while using the product, what may run is decided once
+ * and revisited after something is refused, and the last band is not a list of things to
+ * change at all — it is what this build does on this machine, read the way About is.
+ *
+ * The longest is "Where a shell runs" at eighteen characters. `.label` is drawn
+ * uppercase and tracked at about 7.1px a character, so that is roughly 128px inside the
+ * 170px `NAV_COLUMN` leaves a label — the same headroom `columns.test.ts` measures the
+ * section names against one rung down. It is stated here rather than measured there
+ * because that scan reads literal text out of an element and these arrive through a
+ * `{heading}`, which it deliberately does not follow.
+ */
+const NAV_GROUPS: [NavGroup, string][] = [
+  ["window", "Look and input"],
+  ["shells", "Where a shell runs"],
+  ["agents", "Which agent runs"],
+  ["running", "What may run"],
+  ["build", "This build"],
+];
+
+/**
+ * How deep the rail's band headings sit.
+ *
+ * Two, the same answer and the same argument as the Deck's group headings: level one
+ * belongs to whatever names the window, and a rotor list that opened at level one on
+ * "Look and input" would say the settings rail is the top of the document. A role and a
+ * level on the span that is already there rather than an `<h2>`, which carries margins
+ * and a size that would have to be reset to nothing.
+ */
+const NAV_GROUP_HEADING_LEVEL = 2;
 
 /**
  * The one line each section opens with, under the title `SECTIONS` already carries.
@@ -385,28 +471,65 @@ export function SettingsPanel() {
             width: NAV_COLUMN,
             padding: "var(--sp-2)",
             flex: "none",
+            // The bands cost the rail about a hundred pixels of height, which is inside
+            // the 660 the card is at its tallest and outside it on a window short enough
+            // to put the card at 88vh. A flex column that overflows a fixed height clips,
+            // and what it clips first is the last thing in it — Close — so the rail
+            // scrolls rather than losing the control that shuts the dialog.
+            overflow: "auto",
+            minHeight: 0,
           }}
         >
-          {SECTIONS.map(([id, label]) => (
-            <button
-              key={id}
-              className="nav-item"
-              // Both, and neither is redundant — the same pair the top bar's navigation
-              // carries. `aria-selected` is what the accent edge is drawn from and what
-              // this panel's own tests read, but it is not supported on a button's role
-              // and assistive technology drops it. Only that half was written here, so
-              // the rail still announced eleven identical buttons and the current
-              // section was a background colour and nothing else — the exact defect the
-              // comment claimed was fixed. `aria-current="page"` is the half that is
-              // announced, and "page" is the right token because these sit inside a nav
-              // landmark. App.tsx carries the same pair for the same reason.
-              aria-selected={section === id}
-              aria-current={section === id ? "page" : undefined}
-              data-testid={`settings-nav-${id}`}
-              onClick={() => setSection(id)}
-            >
-              {label}
-            </button>
+          {NAV_GROUPS.map(([group, heading], band) => (
+            <Fragment key={group}>
+              {/* The band, in the label rung the product's other group headings are drawn
+                  in. A `role="heading"` on the span rather than a fieldset or a nested
+                  list, because the buttons under it have to stay direct children of
+                  `.nav-col` — that selector is what draws the selected section's accent
+                  edge and its fill, and a wrapper around the members would take both off
+                  the row the reader is standing on.
+
+                  The first band opens the rail, so it carries no leading space; the other
+                  four take `--sp-4` above them, which is the gap that does the grouping
+                  when the eye is moving fast enough not to read the heading at all. */}
+              <span
+                className="label"
+                data-testid={`settings-group-${group}`}
+                role="heading"
+                aria-level={NAV_GROUP_HEADING_LEVEL}
+                style={{
+                  flex: "none",
+                  padding:
+                    band === 0
+                      ? "0 var(--sp-2) var(--sp-2)"
+                      : "var(--sp-4) var(--sp-2) var(--sp-2)",
+                }}
+              >
+                {heading}
+              </span>
+              {SECTIONS.filter(([id]) => SECTION_GROUP[id] === group).map(([id, label]) => (
+                <button
+                  key={id}
+                  className="nav-item"
+                  // Both, and neither is redundant — the same pair the top bar's
+                  // navigation carries. `aria-selected` is what the accent edge is drawn
+                  // from and what this panel's own tests read, but it is not supported on
+                  // a button's role and assistive technology drops it. Only that half was
+                  // written here, so the rail still announced eleven identical buttons and
+                  // the current section was a background colour and nothing else — the
+                  // exact defect the comment claimed was fixed. `aria-current="page"` is
+                  // the half that is announced, and "page" is the right token because
+                  // these sit inside a nav landmark. App.tsx carries the same pair for the
+                  // same reason.
+                  aria-selected={section === id}
+                  aria-current={section === id ? "page" : undefined}
+                  data-testid={`settings-nav-${id}`}
+                  onClick={() => setSection(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </Fragment>
           ))}
           <div className="grow" />
           <button

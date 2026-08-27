@@ -245,16 +245,20 @@ describe("Settings' tabs", () => {
     const nav = view.getByTestId("settings-nav-appearance").parentElement!;
     const labels = [...nav.querySelectorAll(".nav-item")].map((b) => b.textContent);
 
-    // Eleven, in the order the rail draws them: Bridge under Agents because it is the
-    // same subject from the other side, Hosts beside it.
+    // Eleven, in the order the rail draws them. Bridge is still under Agents, because it
+    // is the same subject from the other side; Hosts has moved up to sit with Terminal
+    // profiles, which is what banding the rail by the reader's question did to it — a
+    // host is a machine a terminal opens on, so it answers "where does this run" rather
+    // than anything about agents. What this claim is still worth is unchanged: eleven
+    // sections are drawn, and rearranging the rail took none of them off it.
     expect(labels).toEqual([
       "Appearance",
       "Keyboard",
       "Shell integration",
       "Terminal profiles",
+      "Hosts",
       "Agents",
       "Bridge",
-      "Hosts",
       "Triggers",
       "Tervin Rules",
       "macOS",
