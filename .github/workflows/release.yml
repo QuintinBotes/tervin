@@ -386,7 +386,11 @@ jobs:
         run: |
           set -euo pipefail
           cd target/universal-apple-darwin/release/bundle/dmg
-          DMG="$(ls *.dmg | head -1)"
+          # The glob rather than `ls | head -1`. Under `pipefail` a pipeline whose reader
+          # exits first reports the writer's SIGPIPE as a failure, and this step runs at the
+          # end of a release build — an intermittent red there costs a whole rebuild.
+          set -- *.dmg
+          DMG="$1"
           # Exported, because the `node -p` below reads it out of the environment rather than
           # taking a path this file interpolates into its source.
           export OUT="${RUNNER_TEMP}/notarize.json"
@@ -440,7 +444,8 @@ jobs:
         run: |
           set -euo pipefail
           APP="target/universal-apple-darwin/release/bundle/macos/Tervin.app"
-          DMG="$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)"
+          set -- target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          DMG="$1"
 
           if codesign -dv --verbose=2 "$APP" 2>&1 | grep -q "Authority=Developer ID"; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
@@ -495,7 +500,8 @@ jobs:
           fi
 
           TARBALL="Tervin-${V}-macos-universal.tar.gz"
-          DMG="$(ls *.dmg | head -1)"
+          set -- *.dmg
+          DMG="$1"
 
           # A second name for each artefact, carrying no version, so that
           # releases/latest/download/<name> resolves — GitHub composes that URL from the
