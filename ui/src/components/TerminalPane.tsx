@@ -4591,6 +4591,9 @@ function PaneHead({
     if (!tab?.root) return null;
     return listPanes(tab.root).indexOf(paneId) + 1;
   });
+  // A name somebody typed, which outranks the ordinal and is the only thing here that
+  // does. Nothing but a person writes it, so there is no source it has to beat.
+  const name = useWorkspace((s) => s.panes[paneId]?.name ?? null);
   const cwd = useWorkspace((s) => s.panes[paneId]?.cwd ?? "");
   // A path on another machine. This machine's home is not a prefix of it however much
   // the two look alike, so the `~` folding below is refused for these.
@@ -4610,6 +4613,49 @@ function PaneHead({
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
   const noBlocks = useWorkspace((s) => s.panes[paneId]?.noBlocksReason ?? null);
   const running = useWorkspace((s) => runningInPanes(s, [paneId]).length);
+  const asked = useWorkspace((st) => st.renamingPaneId === paneId);
+
+  // What has been typed so far, and null when nothing is being renamed. Local, because
+  // an abandoned rename must leave no trace and nothing outside this header can act on
+  // a half-typed name — the store holds only *which* pane is asking, which is the one
+  // bit the context menu and the palette need to be able to set.
+  const [renaming, setRenaming] = useState<string | null>(null);
+  /**
+   * That this rename has already been answered.
+   *
+   * A ref, and it is load-bearing rather than defensive. Escape calls `commitRename`,
+   * which moves the keyboard back to the shell — and moving focus fires `onBlur`
+   * *synchronously*, before React has re-rendered, so the blur handler still attached is
+   * the one closed over the name that was being abandoned. Without this the Escape
+   * discarded the name and the blur one microtask later put it back, which is the
+   * defect `app.panehead.dom.test.tsx` reproduces from the keyboard.
+   *
+   * `useRef` rather than state for the same reason the tab strip's `abandoned` is: the
+   * two events are in one tick and a state write would not be visible to the second.
+   */
+  const settled = useRef(false);
+  useEffect(() => {
+    // Seeded with the name the pane currently has, so an edit starts from it rather than
+    // from blank — and cleared when the request is withdrawn, which is what makes a
+    // second open start from the pane's name again rather than from the last attempt.
+    settled.current = false;
+    setRenaming(asked ? (useWorkspace.getState().panes[paneId]?.name ?? "") : null);
+  }, [asked, paneId]);
+
+  /** Take what was typed, or discard it, and give the keyboard back to the shell. */
+  function commitRename(commit: boolean): void {
+    if (settled.current || renaming === null) return;
+    settled.current = true;
+    const typed = renaming;
+    setRenaming(null);
+    useWorkspace.getState().setRenamingPane(null);
+    if (commit) useWorkspace.getState().renamePane(paneId, typed);
+    // Where the keyboard was before the field took it. A field inside the terminal
+    // surface keeps focus after Return, so without this the keystroke after a rename
+    // would go to the box rather than to the shell — the same reason `BehindStrip`'s
+    // jump control calls this.
+    handlesByPane.get(paneId)?.term.focus();
+  }
 
   const where = !remote && home && cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd;
 
@@ -4698,15 +4744,71 @@ function PaneHead({
         The name, in the accent while this pane has the keyboard. The ring says the same
         thing and a colour alone is not allowed to carry a state, which is what the word
         beside this is for.
+
+        Double-click to rename, which is the tab strip's gesture and is here so that the
+        two things you can name in this product are named the same way. Unlike the tab's,
+        it has never been the *only* route: the pane's own context menu and the command
+        palette both open this field, because a gesture nobody is told about is what the
+        tab's rename spent a release being.
       */}
-      <span
-        style={{
-          flex: "none",
-          color: active ? "var(--tervin-well-accent)" : "var(--tervin-well-ink-2)",
-        }}
-      >
-        {ordinal === null ? "pane" : `pane ${ordinal}`}
-      </span>
+      {renaming === null ? (
+        <span
+          data-testid="pane-head-name"
+          onDoubleClick={() => useWorkspace.getState().setRenamingPane(paneId)}
+          title={
+            name
+              ? `${name} · renamed. Double-click to rename this pane.`
+              : "Double-click to rename this pane."
+          }
+          style={{
+            flex: "none",
+            color: active ? "var(--tervin-well-accent)" : "var(--tervin-well-ink-2)",
+          }}
+        >
+          {name ?? (ordinal === null ? "pane" : `pane ${ordinal}`)}
+        </span>
+      ) : (
+        <input
+          className="mono"
+          data-testid="pane-head-rename"
+          aria-label="Pane name"
+          value={renaming}
+          // Focused and selected on arrival so the name can be typed straight over.
+          // Guarded, because this runs on every render of an open field and re-selecting
+          // under the caret would make it unusable — the tab strip's field carries the
+          // same guard for the same reason.
+          ref={(el) => {
+            if (el && document.activeElement !== el) {
+              el.focus();
+              el.select();
+            }
+          }}
+          onChange={(e) => setRenaming(e.target.value)}
+          // The surface's own `onMouseDown={onFocus}` makes an inactive pane active, and
+          // the effect that follows calls `term.focus()` — which would take the keyboard
+          // out of this field the instant it opened on a pane that did not have it.
+          // Stopping here means a pane can be named without first being switched to.
+          onMouseDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commitRename(true);
+            else if (e.key === "Escape") commitRename(false);
+            else return;
+            e.preventDefault();
+          }}
+          onBlur={() => commitRename(true)}
+          style={{
+            flex: "none",
+            width: 140,
+            height: "var(--h-20)",
+            padding: "0 var(--sp-2)",
+            background: "var(--tervin-well-raised)",
+            border: "1px solid var(--tervin-well-accent)",
+            borderRadius: "var(--radius-chip)",
+            color: "var(--tervin-well-ink)",
+            fontSize: "var(--text-meta)",
+          }}
+        />
+      )}
       {where && (
         <span className="truncate" title={cwd} style={{ flex: "0 1 auto", minWidth: 0 }}>
           {where}
@@ -5458,6 +5560,10 @@ function ContextMenu({
 
   items.push(
     { label: "Search in this pane", run: () => s.setSearch(true) },
+    // The visible route to a rename whose gesture is a double-click on the header.
+    // `setPaneTitle` had been in the store with no interface at all, so a pane was
+    // `pane 1` for as long as it existed; the header names it, this names the header.
+    { label: "Rename pane", run: () => s.setRenamingPane(paneId) },
     { label: "Clear terminal", run: () => clearPane(paneId) },
   );
 

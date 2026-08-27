@@ -86,6 +86,19 @@ export function restoreClaim(owner: PaneOwner | null): string {
 export interface SavedPane {
   id: string;
   title: string;
+  /**
+   * A name somebody typed for this pane, when they have.
+   *
+   * Optional, and written only when set. A snapshot from before panes could be renamed
+   * has no such field, and reading its absence as "no name was typed" is the correct
+   * reading of a file that never recorded one — which is why `SESSION_VERSION` does not
+   * move for this, on exactly the reading `titlePinned` and `backendId` were added
+   * under. Refusing an older file would lose four panes over a string.
+   *
+   * Saved where `Pane.oscTitle` is deliberately not: that belongs to a process which
+   * will not exist after a restart, and this belongs to the person, who will.
+   */
+  name?: string;
   cwd: string;
   /** Set for SSH, tmux, serial and agent panes; absent for a plain shell. */
   program?: string;
@@ -190,6 +203,7 @@ export interface SnapshotSource {
     {
       id: string;
       title: string;
+      name?: string;
       cwd: string;
       program?: string;
       args?: string[];
@@ -262,6 +276,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       if (!pane) return [];
       const saved: SavedPane = { id, title: pane.title, cwd: pane.cwd };
       // Written only when set, so a snapshot of plain shells stays small and readable.
+      if (pane.name) saved.name = pane.name;
       if (pane.program) saved.program = pane.program;
       if (pane.args?.length) saved.args = pane.args;
       if (pane.env?.length) saved.env = pane.env;
@@ -306,6 +321,10 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
       panes.push({
         id: p.id,
         title: typeof p.title === "string" && p.title ? p.title : "Shell",
+        // A string and nothing else, and dropped when it is empty. It is drawn in the
+        // well's header where an ordinal would be, so anything that is not text has no
+        // meaning here and losing it costs a label rather than a pane.
+        ...(typeof p.name === "string" && p.name.trim() ? { name: p.name } : {}),
         cwd: typeof p.cwd === "string" ? p.cwd : "",
         ...(typeof p.program === "string" && p.program ? { program: p.program } : {}),
         ...(Array.isArray(p.args) ? { args: p.args.filter((a) => typeof a === "string") } : {}),

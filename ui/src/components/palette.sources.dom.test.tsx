@@ -222,13 +222,17 @@ describe("the palette sources that read state the workspace already holds", () =
     });
 
     // The tab in front is not offered *as a switch*: it is where the user is standing,
-    // and a row that moved to it could change nothing. The one row it does get is the
-    // rename, which is the opposite case — the tab in front is the only one it can act
-    // on, and until it existed the sole route to a rename was a double-click nothing
-    // named.
+    // and a row that moved to it could change nothing. The two rows it does get are the
+    // renames, which are the opposite case — what is in front is the only thing they can
+    // act on, and until they existed one was a double-click nothing named and the other
+    // was a store setter with no interface at all.
     search(view, "");
     const tabRows = paletteRows(view).filter((row) => row.category === "Tab");
-    expect(tabRows.map((row) => row.label)).toEqual([onTheStrip, "Rename tab"]);
+    expect(tabRows.map((row) => row.label)).toEqual([
+      onTheStrip,
+      "Rename tab",
+      "Rename pane",
+    ]);
 
     // Somewhere else first, because the strip lives on the terminal surface: a tab
     // activated from Review would be a selection nobody can see.

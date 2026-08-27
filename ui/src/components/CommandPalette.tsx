@@ -828,6 +828,33 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         },
       });
     }
+    // Naming the pane the keyboard is in. `setPaneTitle` was in the store with no
+    // interface behind it at all, so the well's header read `pane 1` for as long as the
+    // pane existed and there was no way to say otherwise.
+    //
+    // A row here as well as the pane's own context menu, and for the same reason the tab
+    // has both: the menu is what a pointer finds and this is what a search finds. It runs
+    // rather than asking, because the field it opens is *in the pane's header* — the name
+    // belongs beside the thing it names, and typing it here would be typing a label into
+    // a box that is about to close over the header it lands on.
+    {
+      const paneId = focusedPane();
+      if (paneId !== null) {
+        out.push({
+          id: "pane.rename",
+          label: "Rename pane",
+          category: "Tab",
+          // What it is called now, which is the ordinal until somebody has named it.
+          hint: s.panes[paneId]?.name ?? "in the well's header",
+          run: () => {
+            // The header is on the terminal surface, so a rename opened from Review
+            // would put a field somewhere nobody can see.
+            s.setSurface("terminal");
+            s.setRenamingPane(paneId);
+          },
+        });
+      }
+    }
     // Layout modes, which are surfaces with zone 4 arranged: a row here is the whole of
     // what a mode is. They sit beside the Surface rows rather than replacing them because
     // they are not the same request — "Go to Review" leaves the inspector however the

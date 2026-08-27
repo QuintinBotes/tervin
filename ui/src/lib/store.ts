@@ -222,6 +222,26 @@ export interface Pane {
    * shell wearing the name of a dead one until it happened to set its own.
    */
   oscTitle?: string;
+  /**
+   * A name somebody typed for this pane, which the well's header wears instead of
+   * `pane 1`.
+   *
+   * The third name a pane can have, and the three do not overlap. {@link Pane.title} is
+   * what the pane was *opened as* and is fixed at creation; {@link Pane.oscTitle} is what
+   * the program in it currently calls itself and changes at every prompt; this is a
+   * person's, and nothing but a person may write it. So it needs no `pinned` flag the way
+   * a tab does — a tab has one because its two other sources want the same slot, and
+   * `pane 1` is an ordinal that no program competes for.
+   *
+   * Absent until somebody types one, and absent again when they clear it, which is the
+   * only way back to the ordinal.
+   *
+   * **In `SavedPane`, unlike `oscTitle`.** The reason `oscTitle` is not saved is that it
+   * belongs to a process that will not exist after a restart; this belongs to the person,
+   * who will. A name typed on a pane and gone after a quit is worse than no rename at all
+   * — the same argument `titlePinned` is saved under.
+   */
+  name?: string;
   cwd: string;
   /** Set when this pane hosts an agent rather than a shell. */
   threadId: string | null;
@@ -1718,11 +1738,28 @@ export function overlayOpen(state: WorkspaceState): boolean {
  * and a pane can still be the document's active element underneath a dialog. Below
  * that the element decides: inside a pane is `terminal`, any other text field is
  * `composer`, and everything else is `global`.
+ *
+ * **"Inside a pane" is not the same as "on the well", and the difference is a text
+ * field.** A pane draws two of its own — the scrollback search pattern, and the header's
+ * rename box — and both are inside `.terminal-surface`, so a test written as "is it in a
+ * pane" resolved a keystroke aimed at either of them in the `terminal` context. Which
+ * means ⌘D split the pane while somebody was typing a name into it, and ⌘W could close
+ * the pane out from under the field renaming it. Those fields hold the keyboard, so what
+ * they are is composers that happen to be drawn on the well.
+ *
+ * The exception is why the order was this way round to begin with, and it has to stay
+ * stated: `.xterm-helper-textarea` **is** a `<textarea>` inside a pane, and it is the
+ * element every real keystroke in a terminal lands on. Naming it here is the whole of
+ * the carve-out — every test in this repository that types at a pane dispatches at that
+ * class, which is what makes this a check against the real element rather than against a
+ * description of it.
  */
 export function keyContextFor(target: Element | null, state: WorkspaceState): KeyContext {
   if (overlayOpen(state)) return "overlay";
-  if (target?.closest(".terminal-surface")) return "terminal";
-  if (target?.tagName === "TEXTAREA" || target?.tagName === "INPUT") return "composer";
+  const field = target?.tagName === "TEXTAREA" || target?.tagName === "INPUT";
+  const grid = target?.classList.contains("xterm-helper-textarea") ?? false;
+  if (target?.closest(".terminal-surface")) return field && !grid ? "composer" : "terminal";
+  if (field) return "composer";
   return "global";
 }
 
@@ -1807,6 +1844,23 @@ interface WorkspaceState {
    */
   historyHost: string | null;
   paletteOpen: boolean;
+  /**
+   * The pane whose header is currently showing its rename field, if any.
+   *
+   * Only *which* pane is asking, never what has been typed into it: the text lives in
+   * `PaneHead`'s own state, because an abandoned rename should leave no trace and
+   * nothing outside that header can act on a half-typed name. What is here is the one
+   * bit two other places need to set — the pane's context menu and the command palette
+   * — and neither of them can reach into a component's local state.
+   *
+   * Deliberately **not** part of `overlayOpen`. Nothing is layered over the workspace:
+   * this is a text field inside one pane, it holds the keyboard by being focused, and
+   * `keyContextFor` resolves a keystroke aimed at it in the `composer` context — which
+   * is what stops ⌘D from splitting the pane somebody is naming. Adding it to the guard
+   * would mute the terminal in every *other* pane as well, over a field none of them
+   * contains.
+   */
+  renamingPaneId: string | null;
   searchOpen: boolean;
   /**
    * The universal-search overlay: one query over Blocks, prompts, files and commits.
@@ -2694,6 +2748,8 @@ interface WorkspaceActions {
   setReviewFile: (path: string | null) => void;
   setHistoryHost: (host: string | null) => void;
   setPalette: (open: boolean) => void;
+  /** Open the rename field on one pane's header, or close whichever one is open. */
+  setRenamingPane: (paneId: string | null) => void;
   setSearch: (open: boolean) => void;
   setUniversalSearch: (open: boolean) => void;
   setSettings: (open: boolean) => void;
@@ -3022,6 +3078,15 @@ interface WorkspaceActions {
    * again, which is otherwise a state with no route out of it.
    */
   renameTab: (tabId: string, title: string) => void;
+  /**
+   * Name a pane, or give it back its ordinal.
+   *
+   * No pin, unlike {@link renameTab}: nothing but a person writes {@link Pane.name}, so
+   * there is no source for it to outrank. An empty name is still the way back, and it is
+   * the same way back, because a control whose undo is spelled differently on the two
+   * surfaces it appears on is a control with two undos to remember.
+   */
+  renamePane: (paneId: string, name: string) => void;
 
   setAppearance: (patch: Partial<Appearance>) => void;
   /**
@@ -4450,6 +4515,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   reviewFile: null,
   historyHost: null,
   paletteOpen: false,
+  renamingPaneId: null,
   searchOpen: false,
   universalSearchOpen: false,
   settingsOpen: false,
@@ -4646,6 +4712,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setHistoryHost: (historyHost) => set({ historyHost }),
 
   setPalette: (paletteOpen) => set({ paletteOpen }),
+  setRenamingPane: (renamingPaneId) => set({ renamingPaneId }),
+
   setSearch: (searchOpen) => set({ searchOpen }),
   setUniversalSearch: (universalSearchOpen) => set({ universalSearchOpen }),
   setSettings: (settingsOpen) => set({ settingsOpen }),
@@ -5754,6 +5822,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
                 { ...tab, titlePinned: false },
         ),
       };
+    }),
+
+  renamePane: (paneId, name) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane) return {};
+      // Undefined rather than "", exactly as `setPaneTitle` writes a cleared OSC title:
+      // the header falls back to the ordinal, and an empty string would leave a pane
+      // labelled with nothing.
+      const named = name.trim() || undefined;
+      // A rename to the name it already has re-renders every pane in the workspace for
+      // no change on screen. `setPaneCwd` guards the same way, one setter up, and for
+      // the same reason.
+      if (pane.name === named) return {};
+      return { panes: { ...s.panes, [paneId]: { ...pane, name: named } } };
     }),
 
   // ------------------------------------------------------------- appearance

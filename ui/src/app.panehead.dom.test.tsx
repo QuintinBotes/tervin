@@ -31,7 +31,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import {
   installBrowserGaps,
   mountApp,
@@ -40,7 +40,9 @@ import {
   setWindowWidth,
 } from "./app.harness";
 import * as api from "./lib/api";
-import { useWorkspace } from "./lib/store";
+import { keymapFor } from "./lib/keymap";
+import { keyContextFor, useWorkspace } from "./lib/store";
+import { buildSnapshot, parseSnapshot, planRestore } from "./lib/session";
 import { paneUsesAltScreen } from "./components/TerminalPane";
 
 /** Whatever the pane last handed `ptySpawn` to deliver PTY output through. */
@@ -261,5 +263,142 @@ describe("what the well's header says about its pane", () => {
       span.textContent?.includes("no prompt marks"),
     );
     expect(slot?.getAttribute("title")).toBe(sentence);
+  });
+});
+
+describe("naming a pane", () => {
+  it("wears_the_typed_name_where_the_ordinal_was_and_gives_it_back_when_it_is_cleared", async () => {
+    const paneId = await openWorkspace();
+    expect(reads()).toContain("pane 1");
+
+    // The gesture the tab strip uses, so the two things this product lets you name are
+    // named the same way.
+    await act(async () => {
+      fireEvent.doubleClick(
+        heads()[0]!.querySelector('[data-testid="pane-head-name"]')!,
+      );
+    });
+    const field = document.querySelector<HTMLInputElement>(
+      '[data-testid="pane-head-rename"]',
+    );
+    if (!field) throw new Error("double-clicking the pane's name opened no field");
+    // Seeded with what the pane is called, which for an unnamed pane is empty rather
+    // than the ordinal: `pane 1` is what the header falls back to, not a name somebody
+    // would want to edit into a different one.
+    expect(field.value).toBe("");
+
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "build" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+    });
+
+    expect(useWorkspace.getState().panes[paneId]?.name).toBe("build");
+    expect(reads()).toContain("build");
+    expect(reads()).not.toContain("pane 1");
+    expect(document.querySelector('[data-testid="pane-head-rename"]')).toBeNull();
+
+    // And back, by the same route with an empty name — the way out of a tab's pin
+    // spelled the same way, so there is one undo to remember rather than two.
+    await act(async () => {
+      fireEvent.doubleClick(
+        heads()[0]!.querySelector('[data-testid="pane-head-name"]')!,
+      );
+    });
+    const again = document.querySelector<HTMLInputElement>(
+      '[data-testid="pane-head-rename"]',
+    )!;
+    expect(again.value).toBe("build");
+    await act(async () => {
+      fireEvent.change(again, { target: { value: "   " } });
+      fireEvent.keyDown(again, { key: "Enter" });
+    });
+    expect(useWorkspace.getState().panes[paneId]?.name).toBeUndefined();
+    expect(reads()).toContain("pane 1");
+  });
+
+  it("takes_nothing_when_the_rename_is_abandoned", async () => {
+    const paneId = await openWorkspace();
+
+    await act(async () => {
+      useWorkspace.getState().setRenamingPane(paneId);
+    });
+    const field = document.querySelector<HTMLInputElement>(
+      '[data-testid="pane-head-rename"]',
+    )!;
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "build" } });
+      fireEvent.keyDown(field, { key: "Escape" });
+    });
+
+    // Escape has to beat the blur that follows it, which is the case the tab strip needed
+    // a ref for. Here closing the request first is what answers it: the field is gone
+    // before `onBlur` runs, and the guard on a null value is what a late blur meets.
+    expect(useWorkspace.getState().panes[paneId]?.name).toBeUndefined();
+    expect(document.querySelector('[data-testid="pane-head-rename"]')).toBeNull();
+    expect(reads()).toContain("pane 1");
+  });
+
+  it("resolves_a_terminal_chord_aimed_at_the_field_as_the_composers_rather_than_the_panes", async () => {
+    // The constraint this field is drawn inside. It is an `<input>` *inside*
+    // `.terminal-surface`, and `keyContextFor` answered `terminal` for anything in there
+    // — so ⌘A selected the whole scrollback and ⌘K cleared the terminal while somebody
+    // was typing a name into a box eight pixels above it. xterm's own helper textarea is
+    // the carve-out and stays `terminal`, which is the element every other key test in
+    // this repository types at.
+    //
+    // The six `when: "terminal"` bindings are what this moves, and no more than that is
+    // claimed: ⌘D and ⌘W are `when: "global"`, which matches everywhere by design, and
+    // they act on the pane from the Thread composer too. A field that suppressed them
+    // would be a fourth context nobody asked for.
+    const paneId = await openWorkspace();
+    await act(async () => {
+      useWorkspace.getState().setRenamingPane(paneId);
+    });
+    const field = document.querySelector<HTMLInputElement>(
+      '[data-testid="pane-head-rename"]',
+    )!;
+
+    expect(keyContextFor(field, useWorkspace.getState())).toBe("composer");
+    expect(keyContextFor(paneInput(), useWorkspace.getState())).toBe("terminal");
+
+    // And what those two contexts resolve the same keystroke to, through the keymap the
+    // window dispatches against rather than through a restatement of it.
+    const keymap = keymapFor({});
+    const selectAll = new KeyboardEvent("keydown", { key: "a", metaKey: true });
+    expect(keymap.resolve(selectAll, "terminal")).toBe("terminal.selectAll");
+    // Nothing, so the browser's own select-all runs in the field — which is what ⌘A in a
+    // text box is for, and what selecting the whole scrollback instead was taking away.
+    expect(keymap.resolve(selectAll, "composer")).toBeNull();
+
+    // ⌘K is the pair worth the second assertion: it is `terminal.clear` in a pane and
+    // `palette.open` everywhere else, so the field does not merely stop clearing the
+    // terminal under it — it gets the chord's other meaning back.
+    const k = new KeyboardEvent("keydown", { key: "k", metaKey: true });
+    expect(keymap.resolve(k, "terminal")).toBe("terminal.clear");
+    expect(keymap.resolve(k, "composer")).toBe("palette.open");
+  });
+
+  it("survives_a_save_and_a_restore_where_the_programs_own_title_does_not", async () => {
+    // The half that had to be built rather than wired: a name typed on a pane and gone
+    // after a quit is worse than no rename at all. `oscTitle` deliberately does not come
+    // back — it belongs to a process that no longer exists — and this does, because it
+    // belongs to the person.
+    const paneId = await openWorkspace();
+    await act(async () => {
+      useWorkspace.getState().renamePane(paneId, "build");
+      useWorkspace.getState().setPaneTitle(paneId, "~/proj");
+    });
+
+    // Through the real snapshot functions rather than a hand-written file, so what is
+    // asserted is that the writer and the reader agree.
+    const snapshot = buildSnapshot(useWorkspace.getState(), "2026-08-27T00:00:00.000Z");
+    expect(snapshot.panes[0]!.name).toBe("build");
+    const parsed = parseSnapshot(JSON.stringify(snapshot));
+    if (!parsed) throw new Error("the snapshot this workspace wrote did not parse back");
+    const plan = planRestore(parsed, (saved) => `fresh-${saved.id}`);
+    expect(plan.panes[0]!.name).toBe("build");
+    // And the program's own title is not in the file at all, which is the contrast the
+    // name is being saved against.
+    expect(JSON.stringify(snapshot)).not.toContain("~/proj");
   });
 });

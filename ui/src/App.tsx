@@ -477,6 +477,11 @@ export default function App() {
       const restored = await s.restoreSession((saved) => ({
         ...makePane(saved.cwd || undefined),
         title: saved.title,
+        // The name somebody typed on this pane, which is the person's rather than the
+        // process's — so unlike `oscTitle` it comes back. A rename that survives until
+        // the next launch and then quietly reverts is worse than no rename at all, which
+        // is the argument `titlePinned` is restored under one line of the snapshot up.
+        name: saved.name,
         // What the pane ran, from the snapshot rather than resolved again: a pane comes
         // back even after the profile that opened it was deleted.
         program: saved.program,
