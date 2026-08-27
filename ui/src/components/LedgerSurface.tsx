@@ -57,6 +57,7 @@ import { describeError, useWorkspace } from "../lib/store";
 import { Shortcut } from "./Shortcut";
 import { Cell, DataRow, DataTable, FilterChip, SurfaceHeader } from "./Surface";
 import { writeToPane } from "./TerminalPane";
+import { t } from "../lib/strings";
 import {
   gateWasEnforceable,
   ledgerRecent,
@@ -125,7 +126,7 @@ function whoRan(actor: LedgerActor): {
       // Not a username. A person is the default actor, the ledger is read on the machine
       // it was written on, and a login name in every row would be personal data in a file
       // with no need of it.
-      return { name: "You", role: null, tone: "", why: "You, at a prompt on this machine." };
+      return { name: "You", role: null, tone: "", why: t("ledger.actor.you") };
     case "agent":
       return {
         name: AGENT_NAMES[actor.runtime_id] ?? actor.runtime_id,
@@ -134,14 +135,14 @@ function whoRan(actor: LedgerActor): {
         // The identifier is not drawn and is not lost: this is where it stays reachable,
         // which is what makes dropping it from the cell a presentation decision rather
         // than a deletion.
-        why: `An agent turn. The runtime called itself ${actor.runtime_id}.`,
+        why: t("ledger.actor.agent", { id: actor.runtime_id }),
       };
     case "trigger":
       return {
         name: actor.name,
         role: "trigger",
         tone: "tone-ink2",
-        why: `A trigger you configured, named ${actor.name}.`,
+        why: t("ledger.actor.trigger", { name: actor.name }),
       };
     case "external":
       return {
@@ -149,7 +150,7 @@ function whoRan(actor: LedgerActor): {
         role: "outside",
         tone: "tone-ink2",
         // Framed as the self-report it is: a socket cannot prove who connected to it.
-        why: `Something outside Tervin that named itself ${actor.tool}. A socket cannot prove who connected to it.`,
+        why: t("ledger.actor.external", { tool: actor.tool }),
       };
   }
 }
@@ -172,7 +173,7 @@ function stoppable(run: SealedRun): { word: string; tone: string; why: string } 
     return {
       word: "yes",
       tone: "tone-green",
-      why: "Tervin held this before it ran and waited for an answer.",
+      why: t("ledger.gate.held"),
     };
   }
   if (run.gate === "observed") {
@@ -184,13 +185,13 @@ function stoppable(run: SealedRun): { word: string; tone: string; why: string } 
       // what the amber token is for. It is also the tone this column has carried since
       // the surface was written, and the sentence beside it is unchanged.
       tone: "tone-amber",
-      why: "Tervin saw this and could not stop it. It is recorded, not approved.",
+      why: t("ledger.gate.observed"),
     };
   }
   return {
     word: "—",
     tone: "tone-muted",
-    why: "No rule asked about this one, so nothing held it. That is not the same as allowing it.",
+    why: t("ledger.gate.ungated"),
   };
 }
 
@@ -259,7 +260,7 @@ function happened(run: SealedRun): { word: string; tone: string } {
 function when(at: string, now: Date): { short: string; full: string } {
   const parsed = new Date(at);
   if (Number.isNaN(parsed.getTime())) {
-    return { short: "—", full: "Tervin did not record when this started." };
+    return { short: "—", full: t("ledger.when.unrecorded") };
   }
   const short =
     parsed.toDateString() === now.toDateString()
@@ -295,19 +296,19 @@ const FILTERS: readonly {
   {
     id: "not-you",
     label: "Not you",
-    why: "Agents, triggers and anything outside Tervin.",
+    why: t("ledger.filter.notYou"),
     keeps: (r) => r.actor.kind !== "human",
   },
   {
     id: "couldnt-stop",
     label: "Couldn't stop",
-    why: "Tervin saw these go past and could not have prevented them.",
+    why: t("ledger.filter.couldntStop"),
     keeps: (r) => r.gate === "observed",
   },
   {
     id: "stopped",
     label: "Stopped",
-    why: "Refused before it ran, or stopped partway.",
+    why: t("ledger.filter.stopped"),
     keeps: (r) => r.outcome === "refused" || r.outcome === "interrupted",
   },
   { id: "failed", label: "Failed", keeps: (r) => r.outcome === "failed" },
@@ -357,7 +358,7 @@ const LABELS = [
   { label: "What they ran" },
   {
     label: "Stoppable",
-    why: "Whether Tervin held this before it ran, or only watched it go past.",
+    why: t("ledger.column.stoppable"),
   },
   { label: "What happened" },
   { label: "When" },
@@ -439,9 +440,7 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
       const paneId = tab?.activePaneId ?? null;
       if (!paneId || !writeToPane(paneId, run.intent)) {
         s.pushNotice(
-          paneId === null
-            ? "No pane is focused, so there is nowhere to put the command."
-            : "The focused pane has no shell this window can reach, so nothing was typed.",
+          paneId === null ? t("ledger.fill.noPane") : t("ledger.fill.noShell"),
         );
         return;
       }
@@ -461,8 +460,7 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
         {/* One sentence, and the clause after the dash is the whole of why it is not
             shorter: an unreadable ledger drawn as an empty one tells somebody nothing has
             happened on a machine where a great deal may have. */}
-        The ledger could not be read, which says nothing about what ran — only that this
-        window could not ask. {unread}
+        {t("ledger.unread", { detail: unread })}
       </div>
     );
   }
@@ -502,7 +500,7 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
               used to be here claimed the file. */}
           <SurfaceHeader
             kicker="ledger"
-            title="Everything that ran"
+            title={t("ledger.title")}
             line="One command or one agent turn, each row sealing the one before it."
           />
         </div>
@@ -549,7 +547,7 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
               disabled={checking}
               style={SEAL_BUTTON}
             >
-              {checking ? "Checking…" : "Check the seal"}
+              {checking ? t("ledger.seal.checking") : t("ledger.seal.check")}
             </button>
             {/* Disabled rather than absent, and the reason is on it. There is no host
                 command that writes the ledger out — `ledger_recent` and `ledger_verify`
@@ -564,10 +562,10 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
               disabled
               // The refusal and no more: the button that checks the seal is the next
               // control along, so a sentence pointing at it is pointing at itself.
-              title="Tervin has no route that writes the ledger out, so this would produce nothing."
+              title={t("ledger.seal.exportRefused")}
               style={SEAL_BUTTON}
             >
-              Export the ledger
+              {t("ledger.seal.export")}
             </button>
           </div>
 
@@ -601,13 +599,13 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
         // the chips ran together into a single bar.
         style={{ gap: "var(--dc-3)", flexWrap: "wrap", flex: "none" }}
         role="group"
-        aria-label="Narrow the ledger"
+        aria-label={t("ledger.controls.label")}
       >
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="narrow by command, who ran it, or directory"
-          aria-label="Narrow the ledger by text"
+          placeholder={t("ledger.search.placeholder")}
+          aria-label={t("ledger.search.label")}
           spellCheck={false}
           autoComplete="off"
           data-testid="ledger-search"
@@ -649,8 +647,8 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
               already the one sentence on this surface about what a seal can be relied on
               for. Two of them and the second reads as a stronger claim than the first. */}
           {checked.checked === 0
-            ? "Nothing has run yet. An empty ledger is intact."
-            : `Walked all ${checked.checked} runs. Every seal matches the row before it.`}
+            ? t("ledger.intact.empty")
+            : t("ledger.intact.walked", { n: checked.checked })}
         </div>
       )}
       {checked?.result === "broken" && (
@@ -658,14 +656,17 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
           {/* One row, never a list. Every row after a break fails too — that is what a
               chain does — so a list would report one edit as hundreds of problems and
               bury the only one anybody can act on. */}
-          Row {checked.at_seq} does not agree: {checked.detail} The {checked.checked} rows
-          before it verify.
+          {t("ledger.broken", {
+            seq: checked.at_seq,
+            detail: checked.detail,
+            n: checked.checked,
+          })}
         </div>
       )}
 
       {runs === null && (
         <div className="meta" data-testid="ledger-reading">
-          Reading the ledger…
+          {t("ledger.reading")}
         </div>
       )}
 
@@ -731,7 +732,7 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
                 <DataRow
                   key={run.id}
                   onSelect={typeable ? () => fill(run) : undefined}
-                  does="Types this into the focused pane. Nothing runs until you press Return."
+                  does={t("ledger.row.does")}
                 >
                   <span
                     className="data-cell"
@@ -807,11 +808,9 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
                 data-testid="ledger-nomatch"
                 style={{ padding: "var(--sp-9) var(--dc-5)", textAlign: "center" }}
               >
-                <div className="empty-lead">No run matches that.</div>
+                <div className="empty-lead">{t("ledger.nomatch.lead")}</div>
                 <div className="empty-way">
-                  {runs.length === 1
-                    ? "The one row this window loaded is not it."
-                    : `None of the ${runs.length} rows this window loaded is it.`}
+                  {t("ledger.nomatch.way", { n: runs.length })}
                 </div>
                 <button
                   className="btn"
@@ -821,7 +820,7 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
                     setFilter("all");
                   }}
                 >
-                  Clear the search and filters
+                  {t("ledger.nomatch.clear")}
                 </button>
               </div>
             )}
@@ -846,9 +845,9 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
  * near.
  */
 function countLine(shown: number, loaded: number): string {
-  const pieces = [`${shown} of ${loaded} shown`, "newest first"];
-  if (loaded >= LIMIT) pieces.push(`the newest ${LIMIT}, as far as this list reaches`);
-  return pieces.join(" · ");
+  return loaded >= LIMIT
+    ? t("ledger.count.paged", { shown, loaded, limit: LIMIT })
+    : t("ledger.count", { shown, loaded });
 }
 
 /**
@@ -866,32 +865,35 @@ function sealState(
 ): { state: string; detail: string; tone: string; why: string } {
   if (checking) {
     return {
-      state: "seal checking",
-      detail: "walking every row",
+      state: t("ledger.seal.state.checking"),
+      detail: t("ledger.seal.detail.checking"),
       tone: "tone-muted",
-      why: "A check starts at the first row, because a row's seal is a claim about the one before it.",
+      why: t("ledger.seal.why.checking"),
     };
   }
   if (checked === null) {
     return {
-      state: "seal not checked",
-      detail: "nothing has walked it",
+      state: t("ledger.seal.state.unchecked"),
+      detail: t("ledger.seal.detail.unchecked"),
       tone: "tone-muted",
-      why: "Nothing has verified this file in this window. An unchecked seal is not an intact one.",
+      why: t("ledger.seal.why.unchecked"),
     };
   }
   if (checked.result === "intact") {
     return {
-      state: "seal checked",
-      detail: checked.checked === 0 ? "the ledger is empty" : `${checked.checked} rows walked`,
+      state: t("ledger.seal.state.intact"),
+      detail:
+        checked.checked === 0
+          ? t("ledger.seal.detail.empty")
+          : t("ledger.seal.detail.walked", { n: checked.checked }),
       tone: "tone-green",
-      why: "Every row's seal agrees with the row before it.",
+      why: t("ledger.seal.why.intact"),
     };
   }
   return {
-    state: "seal broken",
-    detail: `row ${checked.at_seq} does not agree`,
+    state: t("ledger.seal.state.broken"),
+    detail: t("ledger.seal.detail.broken", { seq: checked.at_seq }),
     tone: "tone-amber",
-    why: "One row does not match its own seal. Every row after it fails too, because each one seals the row before it.",
+    why: t("ledger.seal.why.broken"),
   };
 }

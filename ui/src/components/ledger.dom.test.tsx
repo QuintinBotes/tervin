@@ -255,7 +255,11 @@ describe("The Ledger surface", () => {
     );
     const said = container.querySelector('[data-testid="ledger-broken"]')?.textContent ?? "";
     expect(said).toContain("Row 2");
-    expect(said).toContain("The 1 rows");
+    // The count of rows that still verify, which is the half that keeps one break from
+    // reading as a whole file. `row before it verifies` rather than the `rows … verify`
+    // this used to assert: the sentence is a catalogue entry now and its plural is the
+    // catalogue's, so a chain one row long no longer says "The 1 rows before it verify".
+    expect(said).toContain("The 1 row before it verifies");
     // And the state beside the button agrees with the sentence rather than staying green.
     expect(container.querySelector('[data-testid="ledger-seal-state"]')?.textContent).toBe(
       "seal broken",
