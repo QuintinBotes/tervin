@@ -1,0 +1,22 @@
+{
+  "name": "tervin",
+  "version": "1.0.2",
+  "description": "The Tervin CLI: the daemon, the control socket, the MCP server, the manual and the completions.",
+  "license": "MIT",
+  "type": "commonjs",
+  "bin": { "tervin": "bin/tervin.js" },
+  "files": ["bin/", "README.md", "LICENSE"],
+  "optionalDependencies": {
+    "tervin-darwin-arm64": "1.0.2",
+    "tervin-darwin-x64": "1.0.2"
+  },
+  "tervinBinaries": {
+    "darwin-arm64": "tervin-darwin-arm64",
+    "darwin-x64": "tervin-darwin-x64"
+  },
+  "engines": { "node": ">=20" },
+  "keywords": ["terminal", "agent", "claude", "acp", "developer-tools"],
+  "repository": { "type": "git", "url": "git+https://github.com/QuintinBotes/tervin.git" },
+  "bugs": { "url": "https://github.com/QuintinBotes/tervin/issues" },
+  "homepage": "https://github.com/QuintinBotes/tervin"
+}
