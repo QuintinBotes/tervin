@@ -92,8 +92,8 @@ const TITLE = "Set up Tervin";
  * until the list has been read — is what it always was.
  */
 export const IMPORT_SCOPE =
-  "This row lists what Tervin found on this machine, with a box beside each thing " +
-  "it can bring across. Nothing here is changed until you have been through that list.";
+  "What Tervin found on this machine, with a box beside each thing it can bring " +
+  "across. Nothing here is changed until you have been through that list.";
 
 /**
  * The mockup's consent line, with the moment it stops being true named.
@@ -125,12 +125,18 @@ export const NOTHING_CHANGED_YET =
  *   from another application does not name anything Tervin can do. The bindings
  *   themselves do not cross the IPC boundary at all — see `VsCodeFound` for why a field
  *   that nothing draws was deleted rather than left carried.
+ *
+ * Only the first of those three is in the sentence now. The other two are stated on the
+ * rows they are about — the tab width beside the number Tervin read, the keybindings
+ * beside the file it read them from — and a paragraph that said them again a screen
+ * lower was one machine described twice. The shell and the prompt keep their clause
+ * here because neither has a row of its own: the Prompt section draws what it found and
+ * has nothing to say about why there is no box beside it.
  */
 export const NOT_CARRIED_ACROSS =
   "Some of what Tervin found stays where it is. Your shell, your prompt and your SSH " +
   "hosts are read from their own files whenever they are used, so there is nothing to " +
-  "copy. VS Code's tab width has no setting here to go into, and its keybindings file " +
-  "is named rather than mapped onto Tervin's keyboard.";
+  "copy.";
 
 /**
  * The claim about the network, in the form a test proves.
@@ -179,14 +185,14 @@ export const PRIVACY_LINE =
  * Tervin's own enumeration can speak for.
  */
 export const PRIVACY_ENUMERATED =
-  "Tervin opens a network connection in four places, and all four are listed in " +
-  "SECURITY.md: a model endpoint you configured, which is an address on this machine " +
-  "unless you changed it; an SSH host when you open a saved connection, which is told " +
-  "one thing, that the pane is Tervin; that host again when you ask whether it is " +
-  "reachable, which sends nothing at all; and GitHub's releases API when you ask for " +
-  "an update check — which ships off, and asks nothing until you turn it on in " +
-  "Settings. An agent you run is a separate program and talks to its own provider. " +
-  "A test fails when a fifth place appears.";
+  "Tervin opens a network connection in four places, all listed in SECURITY.md: a " +
+  "model endpoint you configured, which is an address on this machine unless you " +
+  "changed it; an SSH host when you open a saved connection, told one thing — that " +
+  "the pane is Tervin; that host again when you ask whether it is reachable, which " +
+  "sends nothing; and GitHub's releases API when you ask for an update check, which " +
+  "ships off and asks nothing until you turn it on in Settings. An agent you run is a " +
+  "separate program and talks to its own provider. A test fails when a fifth place " +
+  "appears.";
 
 /**
  * The dialog's width, in pixels, as the v3 build draws it.
@@ -623,9 +629,12 @@ export function Onboarding() {
               knows where to go and is not told the product does more with it than it
               does. */}
           <div className="col" style={{ gap: "var(--sp-2)" }}>
+            {/* No third clause about what the level affects: `DISCLOSURE_READS_TODAY`
+                is the next line on screen and answers that in full, including the half
+                this one could not say — that no level removes a safety confirmation. */}
             <div className="meta" data-testid="onboarding-disclosure-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
               Tervin explains at the {DISCLOSURE_NAMES[s.disclosure]} level. Settings →
-              Appearance is where that changes; it only affects how much Tervin explains.
+              Appearance is where that changes.
             </div>
             <div
               className="meta"
@@ -722,10 +731,13 @@ function Row({ row, children }: { row: SetupRow; children: React.ReactNode }) {
 function SurveyProgress({ survey, onRetry }: { survey: SurveyState; onRetry: () => void }) {
   if (survey.state === "unread" || survey.state === "running") {
     return (
+      // One sentence. What is kept out of it is the shape of the answer — that the rows
+      // fill in as it goes — which the rows demonstrate a second later; what is kept in
+      // is that this runs a program per agent, because that is something happening on
+      // somebody's machine rather than a description of a delay.
       <div className="meta" data-testid="onboarding-survey-running" style={{ textWrap: "pretty" }}>
-        Looking at this machine. Tervin asks each agent it knows about whether it is
-        installed, which runs a program per agent, so the rows below fill in as it
-        answers.
+        Looking at this machine: Tervin runs a program per agent it knows about to ask
+        whether that agent is installed.
       </div>
     );
   }
@@ -766,8 +778,8 @@ function ShellRow({ input }: { input: SetupInput }) {
   if (!shell) {
     return (
       <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        Tervin has not been able to read which shell you run, so it has nothing to say
-        about the hook. Settings → Shell integration lists every shell it knows about.
+        Tervin could not read which shell you run, so it has nothing to say about the
+        hook. Settings → Shell integration lists every shell it knows about.
       </div>
     );
   }
@@ -842,12 +854,15 @@ function ShellRow({ input }: { input: SetupInput }) {
           </button>
         )}
       </div>
+      {/* "Optional" already says Tervin works without it, so the sentence that said so
+          is gone from both arms. What each arm keeps is the last clause, which is the
+          one thing the Install button beside it will do to a file somebody owns. */}
       <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
         {status.installed
           ? "Every command becomes a Block carrying its exact text, exit status, duration and working directory."
           : status.mechanism === "vendor_autoload"
-            ? "Optional. Tervin works without it; with it every command becomes a Block carrying its exact text, exit status, duration and working directory. This shell loads whole files from its own autoload directory, so nothing you own is edited."
-            : "Optional. Tervin works without it; with it every command becomes a Block carrying its exact text, exit status, duration and working directory. One fenced line is appended and the file is backed up first."}
+            ? "Optional. With it, every command becomes a Block carrying its exact text, exit status, duration and working directory. This shell loads whole files from its own autoload directory, so nothing you own is edited."
+            : "Optional. With it, every command becomes a Block carrying its exact text, exit status, duration and working directory. One fenced line is appended and the file is backed up first."}
       </div>
       {failed && (
         <div className="meta tone-amber" data-testid="onboarding-shell-failed" style={{ textWrap: "pretty" }}>
@@ -877,8 +892,8 @@ function ProjectRow({ input }: { input: SetupInput }) {
   if (!root) {
     return (
       <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        Tervin has not been able to read which directory it opened. The command palette
-        opens one, under Open a different project.
+        Tervin could not read which directory it opened. The command palette opens one,
+        under Open a different project.
       </div>
     );
   }
@@ -894,9 +909,10 @@ function ProjectRow({ input }: { input: SetupInput }) {
           all of it.
         </div>
       )}
+      {/* The row has no control of its own, so the route stays: this is the way out
+          rather than a description of the path above it. */}
       <div className="meta" data-testid="onboarding-project-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        A different one is opened from the command palette, under Open a different
-        project.
+        A different one: the command palette, under Open a different project.
       </div>
     </div>
   );
@@ -914,11 +930,15 @@ function AgentsRow({ survey }: { survey: SurveyState }) {
   const agents = survey.state === "read" ? (survey.survey.agents ?? []) : [];
 
   if (agents.length === 0) {
+    // Nothing at all while the survey is out. The sentence here said the rows were
+    // whatever the survey reports, which is the survey's own line at the top of the
+    // dialog said a second time — and the row's state word already reads "reading this
+    // machine". An absence that three places describe is one nobody reads twice.
+    if (survey.state !== "read") return null;
     return (
       <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        {survey.state === "read"
-          ? "Tervin found no agent it knows how to run. It works as a terminal without one, and Settings → Agents is where an install it could not see is pointed at."
-          : "The rows here are whatever the survey above reports."}
+        Tervin found no agent it knows how to run. It works as a terminal without one;
+        Settings → Agents is where an install it could not see is pointed at.
       </div>
     );
   }
@@ -952,8 +972,8 @@ function AgentsRow({ survey }: { survey: SurveyState }) {
         })}
       />
       <div className="meta" data-testid="onboarding-agents-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        Tervin does not install agents. It runs the ones already on this machine, at the
-        tier each of them supports.
+        Tervin does not install agents; it runs the ones already on this machine, at the
+        tier each supports.
       </div>
     </div>
   );
@@ -1196,9 +1216,12 @@ function SurveyFindings({
       )}
 
       {survey.profiles && survey.profiles.length > 0 && (
+        // Why two installs are usually two accounts, and what a configuration directory
+        // is for, are the argument behind the note rather than the note: one profile
+        // each, and the consequence a reader needs, is the whole of it.
         <Section
           label="Agent installs"
-          note="Kept apart, one profile each. Two installs on one machine are usually two accounts, and each profile carries its own configuration directory so an account cannot answer for the other."
+          note="Kept apart, one profile each, so an account cannot answer for the other."
         >
           {survey.profiles.map((candidate) => (
             <Choice
@@ -1268,10 +1291,12 @@ function SurveyFindings({
               halves of the same setting. The values are on the row. */}
           <Choice offer={byId.get("appearance:font")} declined={declined} onToggle={onToggle} />
           {survey.vscode.tab_size !== undefined && (
+            // The refusal and its reason both stay; what went is the sentence pointing at
+            // the missing box, which the reader can see is missing.
             <div className="meta" style={{ textWrap: "pretty" }}>
-              Tab width is {survey.vscode.tab_size} in VS Code. There is no box beside it
-              because Tervin has no tab-width setting to put it in: a terminal's tab stops
-              belong to the programs running in it.
+              Tab width is {survey.vscode.tab_size} in VS Code. Tervin has no tab-width
+              setting to put it in: a terminal's tab stops belong to the programs running
+              in it.
             </div>
           )}
           {/* The file, not a count of what is in it. A number here would be a quantity
@@ -1293,10 +1318,10 @@ function SurveyFindings({
       )}
 
       {survey.palettes && survey.palettes.length > 0 && (
-        <Section
-          label="Terminal colours"
-          note="The sixteen ANSI colours are what a prompt framework draws itself out of, so a terminal whose file Tervin will not read is listed here with the reason rather than left out."
-        >
+        // No note. It explained why a refused terminal is listed with its reason instead
+        // of being dropped — and every refused terminal below carries that reason on its
+        // own row, where the question is actually asked.
+        <Section label="Terminal colours">
           {survey.palettes.map((palette) => (
             <Palette
               key={`${palette.source}-${palette.path}`}
@@ -1312,7 +1337,7 @@ function SurveyFindings({
       {survey.folders && survey.folders.length > 0 && (
         <Section
           label="Folders you have worked in"
-          note="Read from the project list an agent keeps beside its own configuration. Each one is a directory that is there right now; accepting it adds it to the jump list and opens nothing."
+          note="Read from the project list an agent keeps beside its own configuration. Accepting one adds it to the jump list and opens nothing."
         >
           {survey.folders.map((folder) => (
             <Choice

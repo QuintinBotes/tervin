@@ -194,8 +194,13 @@ describe("the keyboard reference sheet", () => {
     // The control, and it is what makes the loop above a claim about these rows rather
     // than about every row carrying some prose: an action the window handler does
     // dispatch says nothing beyond its label and its chord.
+    //
+    // Chord first, which is the redesign's order and the reverse of what this sheet
+    // drew. Written out rather than loosened to `toContain` on the two pieces: the claim
+    // is that the row holds *nothing else*, and a containment check would pass over a row
+    // that had grown a sentence between them.
     const ordinary = view.getByTestId("key-reference-row-pane.new");
-    expect(ordinary.textContent).toBe(`New pane${formatChord("mod+t")}`);
+    expect(ordinary.textContent).toBe(`${formatChord("mod+t")}New pane`);
   });
 
   it("filtering_narrows_to_the_action_or_the_chord_and_says_when_nothing_matches", async () => {
@@ -274,5 +279,40 @@ describe("the keyboard reference sheet", () => {
       view.getByTestId("key-reference-group-global").contains(row),
       "the user-authored row is not grouped under its own scope",
     ).toBe(true);
+  });
+
+  it("opens_with_the_one_line_that_says_why_a_row_can_have_no_chord", async () => {
+    // The sheet's whole argument, and the redesign put it under the title rather than
+    // leaving it to be inferred from a handful of dimmed rows. Without it a reader who
+    // meets "Approve" with a sentence where its chord should be has to work out whether
+    // the document is broken or the chord is.
+    const view = await sheet();
+    const card = view.getByTestId("key-reference");
+    expect(card.textContent).toContain("Where nothing answers a keystroke, the row says why.");
+
+    // And it is one sentence, not two. A second line here is the surface admitting the
+    // first one did not do the job.
+    const line = [...card.querySelectorAll("div")].find(
+      (d) => d.textContent === "Where nothing answers a keystroke, the row says why.",
+    );
+    expect(line, "the line is drawn as part of something larger rather than on its own")
+      .toBeTruthy();
+  });
+
+  it("puts_the_chord_first_and_in_the_accent_so_the_column_can_be_scanned", async () => {
+    // Somebody arrives holding ⇧⌘I and wanting to know what it does far more often than
+    // the other way round, so the chord is what the eye walks down. Right-aligned against
+    // fifty labels of different lengths it was ragged and could not be walked at all.
+    //
+    // The accent is this design's mark for the thing you came here for; the words are
+    // still the whole of the row's meaning, which is what the two tests above assert.
+    const view = await sheet();
+    const chord = view.getByTestId("key-reference-chord-pane.new");
+    expect(chord.textContent).toBe(formatChord("mod+t"));
+    expect(chord.style.color).toBe("var(--tervin-accent)");
+
+    const row = view.getByTestId("key-reference-row-pane.new");
+    expect(row.firstElementChild, "the chord is no longer the first thing in the row")
+      .toBe(chord);
   });
 });

@@ -4,7 +4,7 @@
  *
  * This is the half of `docs/v1/specs/23-e2e-verification.md` §23.7 that measurement
  * cannot reach. `appearance.e2e.ts` asserts everything the design system can *state* —
- * a corner is `--radius-lg`, the well is the darkest surface, no chrome text is under
+ * a corner is `--radius-lg`, the well is a surface of its own, no chrome text is under
  * 10.5px — and that is the whole of what a token file can be held to. What it cannot see
  * is the defect `ui/src/design/overlays.test.ts` was written for and says in its own
  * header it cannot reach, being "a text scan … never about pixels": the shadow, and the

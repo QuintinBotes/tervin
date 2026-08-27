@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
-import { describeError, useWorkspace } from "../lib/store";
+import { describeError, useKeymap, useWorkspace } from "../lib/store";
 import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
@@ -46,6 +46,14 @@ function formatAge(hours: number): string {
 
 export function DirectoryJump() {
   const s = useWorkspace();
+  /**
+   * The chord in the header, read from the keymap rather than written here.
+   *
+   * Null when the user unbound it, and then the slot is simply empty: a picker that
+   * printed ⌘J to somebody who had moved it would be the printed instruction to press
+   * the wrong key that `Shortcut` exists to prevent, one control smaller.
+   */
+  const chord = useKeymap().keysFor("directory.jump");
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<api.DirSuggestion[]>([]);
   const [selected, setSelected] = useState(0);
@@ -124,28 +132,65 @@ export function DirectoryJump() {
       <div
         onClick={(e) => e.stopPropagation()}
         className="overlay-surface col"
-        style={{ width: "min(680px, 94vw)", maxHeight: "70vh" }}
+        style={{ width: "min(600px, 92vw)", maxHeight: "70vh" }}
       >
-        <input
-          ref={inputRef}
-          data-testid="directory-jump-input"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Jump to a directory you have been in"
-          aria-label="Directory query"
-          spellCheck={false}
+        {/*
+          The redesign's overlay header, with `cd` where the palette draws `❯`. It is the
+          glyph the sheet's whole argument rests on: what a row here writes is a `cd`
+          line, not a directory change, so the command is on screen before the first row.
+          Mono and in the accent because it is a command word rather than an ornament,
+          and not `aria-hidden` for the same reason — a screen-reader user meets the same
+          two letters everyone else does.
+        */}
+        <div
+          className="row"
           style={{
-            border: "none",
+            flex: "none",
+            gap: "var(--sp-4)",
+            padding: "0 var(--sp-4)",
             borderBottom: "1px solid var(--tervin-line)",
-            borderRadius: 0,
-            padding: "var(--sp-3)",
-            fontSize: "var(--text-body)",
-            background: "transparent",
           }}
-        />
+        >
+          <span
+            className="mono"
+            style={{
+              flex: "none",
+              color: "var(--tervin-accent)",
+              fontSize: "var(--text-control)",
+            }}
+          >
+            cd
+          </span>
+          <input
+            ref={inputRef}
+            data-testid="directory-jump-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder="Every directory a pane has sat in"
+            aria-label="Directory query"
+            spellCheck={false}
+            className="grow mono"
+            style={{
+              border: "none",
+              borderRadius: 0,
+              padding: "var(--sp-4) 0",
+              minWidth: 0,
+              fontSize: "var(--text-title)",
+              background: "transparent",
+            }}
+          />
+          {chord && (
+            <span
+              className="mono"
+              style={{ flex: "none", color: "var(--tervin-dim)", fontSize: "var(--text-chip)" }}
+            >
+              {chord}
+            </span>
+          )}
+        </div>
 
-        <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+        <div className="grow" style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-2)" }}>
           {hits.length === 0 ? (
             <div className="empty">
               {query ? (
@@ -164,57 +209,53 @@ export function DirectoryJump() {
             </div>
           ) : (
             hits.map((hit, i) => (
+              // `.palette-row`, which is the redesign's shape for every picker row: the
+              // fill alone marks the selection, with no rule between rows and no 2px
+              // accent border. The border went because a picker is read as a *block* of
+              // candidates with the eye walking down it — the argument is written at the
+              // rule in `base.css` — and it is the same control here as in the palette.
               <div
                 key={hit.path}
                 data-testid="directory-jump-result"
-                className="block-row"
+                className="palette-row"
                 role="button"
                 tabIndex={-1}
                 aria-selected={i === selected}
                 onMouseEnter={() => setSelected(i)}
                 onClick={() => accept(hit)}
-                style={{
-                  cursor: "pointer",
-                  background: i === selected ? "var(--tervin-hover)" : undefined,
-                  borderLeft:
-                    i === selected
-                      ? "2px solid var(--tervin-accent)"
-                      : "2px solid transparent",
-                }}
+                style={{ cursor: "pointer", alignItems: "baseline" }}
               >
-                <div
-                  className="row"
-                  style={{ padding: "6px 12px", gap: "var(--sp-2)", alignItems: "baseline" }}
+                {/* The whole path, mono, because that is what the row writes at the
+                    prompt. The directory's own name used to lead and the path followed it
+                    in meta, which drew the last segment twice; one string is what the
+                    line will say. */}
+                <span
+                  className="truncate grow mono"
+                  title={hit.path}
+                  style={{
+                    fontSize: "var(--text-control)",
+                    color: hit.missing ? "var(--tervin-muted)" : "var(--tervin-ink)",
+                    textDecoration: hit.missing ? "line-through" : undefined,
+                  }}
                 >
-                  <span
-                    style={{
-                      fontSize: "var(--text-body)",
-                      color: hit.missing ? "var(--tervin-muted)" : "var(--tervin-ink)",
-                      textDecoration: hit.missing ? "line-through" : undefined,
-                    }}
-                  >
-                    {hit.name}
+                  {hit.path}
+                </span>
+                {hit.missing ? (
+                  // Stated, not hidden. A directory that has been deleted is exactly
+                  // what someone needs to know before wondering why `cd` failed.
+                  <span className="chip" title="This directory no longer exists">
+                    gone — click to forget
                   </span>
-                  <span className="meta truncate grow" title={hit.path}>
-                    {hit.path}
+                ) : (
+                  // One string rather than the two columns this drew, which is the
+                  // redesign's row: the two numbers are read together — "often, and
+                  // recently" is the ranking — and the interpunct is how the rest of the
+                  // product joins a pair of facts about one thing. Plural written out
+                  // because "1 visits" is the kind of thing a reader stops on.
+                  <span className="meta tabular" style={{ flex: "none" }}>
+                    {hit.visits} visit{hit.visits === 1 ? "" : "s"} · {formatAge(hit.age_hours)}
                   </span>
-                  {hit.missing ? (
-                    // Stated, not hidden. A directory that has been deleted is exactly
-                    // what someone needs to know before wondering why `cd` failed.
-                    <span className="chip" title="This directory no longer exists">
-                      gone — click to forget
-                    </span>
-                  ) : (
-                    <>
-                      <span className="meta tabular" title={`${hit.visits} visits`}>
-                        ×{hit.visits}
-                      </span>
-                      <span className="meta tabular" style={{ width: 40, textAlign: "right" }}>
-                        {formatAge(hit.age_hours)}
-                      </span>
-                    </>
-                  )}
-                </div>
+                )}
               </div>
             ))
           )}
@@ -229,9 +270,19 @@ export function DirectoryJump() {
             gap: "var(--sp-2)",
           }}
         >
-          <span className="meta grow">
-            Ranked by how often you go there and how recently — then by what you typed.
-            Enter fills in <code>cd</code>; it does not run it.
+          {/* The redesign's footer sentence, with the ranking in front of it — a reader
+              who cannot see why a directory is third needs that before they need the rule
+              about Return.
+
+              Both halves of the promise, and the second is not redundancy. "Leaves the
+              Return to you" is the redesign's wording and it is the better half to read;
+              "it does not run it" is the clause `design/wording.test.ts` requires of
+              every surface that types into a shell, and it requires it because that
+              sentence is the whole of what makes a picker safe to press. Losing it while
+              rewording a label is exactly what that test was written to catch. */}
+          <span className="meta grow" style={{ textWrap: "pretty" }}>
+            Ranked by how often you go there and how recently, then by what you typed.
+            Fills in <code>cd</code> and leaves the Return to you; it does not run it.
           </span>
           <button className="btn btn-xs" data-testid="directory-jump-close" onClick={close}>
             Close

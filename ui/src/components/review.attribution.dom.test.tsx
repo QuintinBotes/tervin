@@ -106,11 +106,20 @@ describe("who changed the file on screen", () => {
     expect(attributionText(view)).toContain(
       "Attribution is file-level: the events name the file that changed, not the lines.",
     );
+    // The same claim in the four words the diff header can hold. Two renderings of one
+    // fact rather than two facts: the header is the glance, and the sentence above is
+    // what that glance does and does not cover.
+    expect(view.queryByText("changed by Claude Code")).toBeTruthy();
   });
 
   it("the_scope_the_reader_chose_is_what_the_sentence_says", async () => {
     // "Uncommitted" is true of the working tree and loses the distinction in the staged
     // scope, where the change is uncommitted *and* staged.
+    //
+    // The scope is chosen with a chip now rather than a `<select>`, and the chip's label
+    // is one word — "Staged" — because three of them have to sit across a 236px column.
+    // That is why this claim matters more than it did: the chip is the short form and
+    // this sentence is the only place the scope is written out in full.
     vi.spyOn(api, "gitDiff").mockResolvedValue([fileDiff("src/lib.rs")]);
     vi.spyOn(api, "reviewAttribution").mockResolvedValue([
       { path: "src/lib.rs", author: claim("Claude Code", "thr_c0ffee3f2a"), also: [] },
@@ -118,7 +127,7 @@ describe("who changed the file on screen", () => {
 
     const view = await reviewPanel();
     await act(async () => {
-      fireEvent.change(view.getByLabelText("Diff scope"), { target: { value: "staged" } });
+      fireEvent.click(view.getByRole("button", { name: "Staged" }));
     });
 
     await waitFor(() =>
@@ -168,7 +177,11 @@ describe("who changed the file on screen", () => {
     const text = attributionText(view);
     expect(text).not.toContain("Authored by");
     expect(text).not.toContain("Also changed by");
-    expect(text).toContain("No Thread reported changing this file.");
+    // "agent" rather than "Thread": the redesign's copy rules put plain nouns in front of
+    // the reader and keep Tervin's own vocabulary in the code. The claim is unchanged —
+    // nothing reported changing it, and Tervin does not fill that in from what was
+    // running.
+    expect(text).toContain("No agent reported changing this file.");
   });
 
   it("attribution_that_could_not_be_read_claims_nothing_at_all", async () => {
@@ -183,7 +196,13 @@ describe("who changed the file on screen", () => {
     await waitFor(() => expect(useWorkspace.getState().notices.length).toBe(1));
 
     expect(view.queryByTestId("review-attribution")).toBeNull();
-    expect(view.queryByText(/No Thread reported changing this file/)).toBeNull();
+    expect(view.queryByText(/No agent reported changing this file/)).toBeNull();
     expect(view.queryByText(/Authored by/)).toBeNull();
+    // And the header over the diff says nothing either. It carries a four-word version of
+    // the same claim — "changed by Claude Code" — and the redesign gave it a third state
+    // that is the one this test is about: absent, because a slot where a name goes reads
+    // as "nobody" and nobody is a finding.
+    expect(view.queryByText(/no agent reported changing it/)).toBeNull();
+    expect(view.queryByText(/changed by/)).toBeNull();
   });
 });

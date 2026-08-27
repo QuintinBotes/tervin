@@ -1914,7 +1914,7 @@ function probeForRenderedText(floorPx: number) {
  * run is allowed to compare a frame against it.
  *
  * The measuring half above answers questions the design system can state — a corner is
- * `--radius-lg`, the well is the darkest thing on screen, no chrome text is under
+ * `--radius-lg`, the well is a surface of its own, no chrome text is under
  * 10.5px. What it cannot see is the defect `ui/src/design/overlays.test.ts` was written
  * for and says in its own header it cannot reach: a shadow that stopped being drawn, a
  * card that no longer lifts off the page. Nothing states the correct answer to that. The

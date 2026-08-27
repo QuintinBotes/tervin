@@ -99,6 +99,28 @@
    * 18 is the section rung, and until that slice it was read by one call site: the
    * document viewer's `h2`. It has a chrome role now.
    */
+  /*
+   * The surface title, and the one rung the redesign adds above everything else.
+   *
+   * 23px at 500, drawn once per surface and nowhere else. It is deliberately not
+   * `--text-title` moved up: that rung is 16, its readers are a dialog's heading and the
+   * query line in two pickers, and it stays exactly where it is. The two are one step
+   * apart on the scale and further apart than that in what they are for — a card's
+   * heading is read *after* the card has appeared and is already the largest thing inside
+   * it, while this is the largest text on the page and its whole job is to say which of
+   * the eight surfaces you are on. A single rung serving both would put a Settings
+   * dialog's heading at the size of the surface behind it.
+   *
+   * The weight is not a token, for `.title`'s reason two rules down: a role is a size and
+   * a weight together and a custom property carries one value. 500 lives in
+   * `.surface-title`, and it costs no new font file — `fonts.css` already bundles Sans at
+   * 500 for `.wordmark`, which was the weight's only reader until this one.
+   *
+   * 23 rather than a round 24: it is the redesign's own number, and the four pixels
+   * between it and the type table's next-highest rung read as a title over a document
+   * where a step of six would read as a banner.
+   */
+  --text-surface: 23px;
   --text-section: 18px;
   --text-title: 16px;
   --text-subsection: 14px;
@@ -160,6 +182,33 @@
   --h-22: 22px;
   /* The shell: toolbars, panel headers, the top bar. The default. */
   --h-26: 26px;
+  /*
+   * The filter chip, and the fifth rung the note above spent its length arguing there
+   * could not be. The argument it makes is still right and this is not a counter-example
+   * to it, so both belong here.
+   *
+   * What that note refuses is a rung chosen *by size*: a fifth reached for because a
+   * control looked a little small is how a system acquires five button heights, every one
+   * correct at the call site that added it. This one arrives with a role already attached.
+   * The redesign pins the filter chip at 28 and the surface button at 30 — four pixels
+   * under the 32px search field the chips sit beneath — and the gap is what says the chips
+   * are a narrowing of what that field searches rather than five more instruments in the
+   * same row. At 26 they would be the shell rung, which is the default and therefore says
+   * nothing; at 30 they would be the row's decisions, which they are not.
+   *
+   * **It may not become a second default.** One reader, `.filter-chip`. `.btn` stays at
+   * 26 and `.btn-lg` at 30, and `components.test.ts` fails on a literal in this range
+   * anywhere in `ui/src` exactly so a sixth cannot arrive the way the note above
+   * describes.
+   *
+   * 28 was deleted once, by spec 20.9, and this is not that rung coming back. What was
+   * deleted was 28 *as the default button* — a rung Paper Chrome names for nothing, which
+   * twenty-one call sites wrote `.btn-sm` to escape. The reason given there was that a
+   * rung with no reader comes back later with the wrong call site attached, and the
+   * counterpart of that reason is what admits this one: a rung with one role and one
+   * reader is a rung.
+   */
+  --h-28: 28px;
   /* A dialog's decisions, and the one rung at `--radius-md` rather than 5. */
   --h-30: 30px;
   /*
@@ -265,6 +314,26 @@
   --review-tree-w: 236px;
   --review-dock-h: 172px;
   --tabstrip-h: 29px;
+  /*
+   * The pane header: one line of metadata on the inside of the well's top edge.
+   *
+   * **29 because `--tabstrip-h` is 29, and that is the whole of the reason.** The
+   * reference build draws a 30px strip over a 29px header and the two numbers there are
+   * independent; here they cannot be. The active tab is painted in the well's own fill
+   * and the header is the first line drawn inside the well, so the tab and the header
+   * are the two ends of one shape — a pixel between them puts a step in the side of it,
+   * and the step is visible at exactly the place a person looks to see which pane has
+   * the keyboard.
+   *
+   * It is a separate name rather than a second reader of `--tabstrip-h` for the reason
+   * `--radius-well` is not a second reader of `--radius-lg`: the equality is a decision
+   * about how the two shapes meet, and if the strip ever grows a control the header does
+   * not have, the header must be able to stay where it is. What holds them equal
+   * meanwhile is `design/terminal-surfaces.test.ts`, which also holds this to
+   * `PANE_HEAD_H` in `TerminalPane.tsx` — the header's height is arithmetic on that side
+   * of the boundary, and nothing but a test can hold two languages to one number.
+   */
+  --pane-head-h: 29px;
   --panelheader-h: 38px;
   /*
    * Zone 5, the status rail.
@@ -330,8 +399,23 @@
   --field-detail-indent: calc(6px + var(--sp-3));
 
   /*
-   * Radius: 4 chips · 5 controls · 6 inner cards · 8 panels and the well · 10 overlays.
+   * Radius: 4 chips · 5 controls · 6 inner cards · 8 panels · 10 the well · 12 overlays.
    * Only a state dot is round, and it gets there with `50%` rather than a rung.
+   *
+   * `--radius-well` at 10 is the eighth name and the redesign put it there: it draws the
+   * pane at `border-radius:10px`, and its own radius sentence reads "8px controls, 9–12px
+   * containers, 12–14px overlays" — under which the well is a container and 8 was a
+   * control's corner on a rectangle the size of the window. It was a separate name rather
+   * than a second reader of `--radius-lg` when the two held the same number, because the
+   * same sentence puts overlays at 12–14 and the well must not travel with them when
+   * that lands.
+   *
+   * **It landed, and the separation is what made it a one-line change.** `--radius-lg`
+   * is 12 now — every overlay card in the reference build is drawn at 12, and the
+   * spec's own band starts there — and `--radius-well` did not move a pixel. That is
+   * the entire return on having written two names for one number: the alternative was
+   * finding every reader of a shared token and asking, one at a time, which of the two
+   * things it had meant.
    *
    * `--radius-chip` at 4 is the one rung Paper Chrome's four-value sentence does not
    * list, and it survives because the same document pins it one section later: spec
@@ -341,36 +425,81 @@
    * reader is the `:focus-visible` ring below, where the radius is what stops a ring
    * around a bare `<span>` from being a rectangle with sharp corners.
    *
-   * `--radius-system` at 12 is deliberately outside Tervin's scale: it is the macOS
+   * `--radius-system` at 12 is not Tervin's decision at all: it is the macOS
    * notification's corner, and at that point the OS is speaking rather than this
    * product, so it matches the system it sits on. docs/DESIGN.md says so too.
+   *
+   * This used to read "deliberately outside Tervin's scale", and it is worth saying why
+   * that is no longer true and why nothing follows from it. `--radius-lg` moved to 12
+   * below, so the number is now inside the scale — but the *reason* for this token is
+   * unchanged, because it was never that 12 was unused. It is that this corner is read
+   * off the platform and the others are chosen here, and two decisions that agree today
+   * are still two decisions.
    */
   --radius-chip: 4px;
   --radius-control: 5px;
   --radius-panel: 8px;
+  --radius-well: 10px;
   --radius-system: 12px;
+  /*
+   * The ninth name, and the only rung above the overlay band.
+   *
+   * The `--radius-lg` note two blocks down chooses 12 over 14 for a card, and the reason
+   * it gives is the reason this rung exists at the other end of the same argument: *14 is
+   * a corner you notice*, and an overlay must not be noticed as a shape of its own. The
+   * workspace frame is the one rectangle in the product whose whole job is to be noticed
+   * as a shape — it is the boundary the terminal lives inside, drawn in the accent, and
+   * the corner is what makes it read as an enclosure rather than as four lines that meet.
+   *
+   * Its own name rather than a second reader of `--radius-lg`, for the reason
+   * `--radius-well` is not one either: the frame and an overlay card are two decisions
+   * that would have to move apart the moment either is re-drawn, and the last time two
+   * corners shared a token the separation cost a walk over every reader asking which of
+   * the two things it had meant.
+   *
+   * It does not travel with `--radius-well` either. The frame is *around* the panes and
+   * the well is one pane; a split puts four wells inside one frame, so the two corners
+   * are nested rather than the same corner named twice.
+   */
+  --radius-frame: 14px;
 
   /*
    * The size names the newer surfaces were written against. `sm` is the
    * button-and-input rung, so it is an alias rather than a repeated literal; `md` is
    * the 6px an inner card sits at, the bottom of DESIGN.md's 6–8 panel band.
    *
-   * `lg` is 10px, the Paper Chrome overlay corner, and it is now the *only* overlay
-   * corner. The note here used to hold a question open: there were two overlay radii,
-   * thirteen `.overlay-surface` users taking `--radius-panel` at 8 and seven overlays
-   * with an inline radius taking this at 10, and it said neither name could be pointed
-   * at the other until spec 20 chose. 20.7 chose, and it chose by moving the rule
-   * rather than the token — `.overlay-surface` reads `--radius-lg` now.
+   * `lg` is the overlay corner, and it is the *only* overlay corner. The note here used
+   * to hold a question open: there were two overlay radii, thirteen `.overlay-surface`
+   * users taking `--radius-panel` at 8 and seven overlays with an inline radius taking
+   * this at 10, and it said neither name could be pointed at the other until spec 20
+   * chose. 20.7 chose, and it chose by moving the rule rather than the token —
+   * `.overlay-surface` reads `--radius-lg` now.
    *
-   * So the two names survive the merge and are still not aliases, because after it
-   * they name two different things rather than one thing twice: 10 is what floats over
-   * the app, 8 is what is part of it — a panel, and the terminal well. An alias would
-   * put the well on an overlay's corner, which is the opposite of the distinction.
-   * `token-values.test.ts` records which one survived and that this slice decided it.
+   * **12 rather than the 10 it merged at.** The redesign pins overlays at 12–14 and
+   * draws every card in the prototype at 12, so this is the rung the document already
+   * specified and the product had not reached. It is the smallest number in that band on
+   * purpose: 14 is a corner you notice, and the thing an overlay has to say is that it is
+   * a card over the app rather than a shape of its own.
+   *
+   * So the two names survive the merge and are still not aliases, because after it they
+   * name two different things rather than one thing twice: 12 is what floats over the
+   * app, 8 is what is part of it. That sentence used to end "— a panel, and the terminal
+   * well", and the well is no longer in it: the redesign draws the pane at 10 and
+   * `--radius-well` above is where it went. Three names at three values now, where the
+   * merge left three at two — the well and the overlay parted company exactly as the
+   * note beside `--radius-well` said they would have to, and the only edit either
+   * required was this line. `token-values.test.ts` records the set and why each rung is
+   * in it.
+   *
+   * The one thing to know before reading the set: `--radius-system` is also 12 and is
+   * **not** this rung. It is the macOS notification's corner, matched to the OS rather
+   * than to Tervin, and the two arriving at the same number is a coincidence that says
+   * nothing. Pointing either at the other would make a change to Apple's corner a change
+   * to every dialog in this product.
    */
   --radius-sm: var(--radius-control);
   --radius-md: 6px;
-  --radius-lg: 10px;
+  --radius-lg: 12px;
 
   /*
    * Motion: one duration, for colour, border and opacity only.
@@ -407,7 +536,7 @@
    *
    * 0.28 of `rgb(4, 4, 6)` is a shadow both chromes can carry, and the colour is
    * not an arbitrary near-black: it sits below the darkest thing either chrome paints —
-   * Graphite's well at `#050506` — and it is the same ink `.overlay-scrim` is drawn from. One overlay therefore
+   * the alt-screen well at `#050506` — and it is the same ink `.overlay-scrim` is drawn from. One overlay therefore
    * casts one material — the wash under it and the shade at its edge are the same
    * colour at two alphas rather than two greys that happen to sit together.
    *
@@ -428,11 +557,25 @@
    */
   --font-ui: "Geist", system-ui, -apple-system, sans-serif;
 
-  /* Overridden at runtime from settings. */
+  /*
+   * Overridden at runtime from settings: `App.tsx` writes `appearance.fontSize` and
+   * `appearance.lineHeight` onto the root on every appearance change, so these three
+   * are what the product draws with before that effect has run and what a component
+   * rendered outside the app resolves to. They are not a second setting.
+   *
+   * 15px and 1.4, from 12.5px and 1.55. The size is the spec's, and it is the size the
+   * grid is meant to be read at rather than a chrome-side rung — a Block's command, a
+   * diff line and a path are set from the same token so that machine text in the chrome
+   * sits at the size the terminal beside it does. The leading tightens as the size grows
+   * because 1.55 was chosen to open up 12.5px type and at 15px the same multiple is
+   * 21px of line box, which puts more air between two lines of output than there is ink
+   * on either. 1.4 is also `DEFAULT_APPEARANCE.lineHeight`, so the token and the grid
+   * now agree where they used to differ by a tenth.
+   */
   --font-mono: "JetBrains Mono", "Berkeley Mono", "Iosevka", ui-monospace,
     SFMono-Regular, Menlo, monospace;
-  --font-mono-size: 12.5px;
-  --font-mono-line-height: 1.55;
+  --font-mono-size: 15px;
+  --font-mono-line-height: 1.4;
   --mono-ligatures: none;
 
   /*
@@ -867,6 +1010,40 @@ select:focus {
 }
 
 /*
+ * A button that is a toggle, while it is on.
+ *
+ * The vocabulary had no such state, and `components.test.ts`'s census is where the cost
+ * of that showed up: four `.btn`s in the product carry `aria-pressed`, three of them say
+ * which way they are set in the label — "Pin"/"Unpin", "show inspector"/"hide inspector",
+ * "Mark reviewed"/"Reviewed" — and the fourth, the tab strip's `files`, is the noun
+ * `files` in both states. With no rule here, that control announced itself to a screen
+ * reader and to nobody looking at it. A state told by the accessibility tree alone is one
+ * step past a state told by colour alone.
+ *
+ * `--tervin-raised` and not the accent, which the discipline would in any case cap at a
+ * control of 30px: the accent in this product means "this needs you", and a toggle that
+ * is simply on is not asking for anything. `color` is `.btn`'s own ink, written out for
+ * the one recipe that would otherwise stay muted — `.btn-ghost` has no border to change,
+ * so the fill and the ink are the whole of what it can say.
+ *
+ * **It is the same fill as `:hover`, and that is a real cost rather than an oversight.**
+ * A pressed button does not change under the pointer. The alternative was a second
+ * surface value for a state that is already carried by a word on three of the four call
+ * sites, and this sheet has one lift for a control; inventing a second so that hover and
+ * pressed could differ would put the ninth ground in the product behind the least of the
+ * questions a ground gets asked. Pressed is persistent and hover is under your hand,
+ * which is what keeps them apart in practice.
+ *
+ * After `:hover` on purpose, at equal specificity: a pressed control that lost its fill
+ * while the pointer was over it would flicker at exactly the moment you were about to
+ * press it again.
+ */
+.btn[aria-pressed="true"] {
+  background: var(--tervin-raised);
+  color: var(--tervin-ink);
+}
+
+/*
  * Inline: a control that lives inside a row of content rather than in a bar of its own —
  * a Block's actions, the inspector's decisions, the status rail's inspector toggle.
  *
@@ -1166,12 +1343,13 @@ select:focus {
    * of footer, drawn past the window's edge. 12.5px type with 8px insets and a 5px gap
    * is what fits.
    *
-   * That is the whole of the difference. No label is shortened, no badge is dropped, no
-   * chord is hidden and nothing collapses — which is what the old bar in zone 1 had to
-   * do at this width, and what moving the navigation down here was for. The half pixel
-   * off the type is `--text-control`, an existing rung and the one every other control
-   * in the product is set at; a ninth item is what a dock of eight costs, and it is
-   * cheaper than any of the things the bar had to give up.
+   * That is the whole of the difference. No label is shortened, no badge is dropped and
+   * nothing collapses — an item draws its badge or its chord, never both, because the
+   * pair does not fit the floor `columns.test.ts` measures — which is what the old bar
+   * in zone 1 had to do at this width, and what moving the navigation down here was for.
+   * The half pixel off the type is `--text-control`, an existing rung and the one every
+   * other control in the product is set at; a ninth item is what a dock of eight costs,
+   * and it is cheaper than any of the things the bar had to give up.
    */
   gap: var(--dc-1);
   height: var(--h-31);
@@ -1259,7 +1437,7 @@ select:focus {
  * other selected row in the product lifts. The same inversion 20.10.1 found on two
  * dialog cards and 20.10.4 found on the file explorer's selected row.
  *
- * So the mark is `.nav-item`'s: weight, ink, and a 2px accent edge — moved from the
+ * So the mark became `.nav-item`'s: weight, ink, and a 2px accent edge — moved from the
  * bottom to the leading edge, because a rail is read down and an underline under each of
  * nine stacked labels is nine rules. That edge is spec 20.8's accent discipline entry
  * for a selected row, the same 2px `.list-row` and the tab strip already draw.
@@ -1267,15 +1445,44 @@ select:focus {
  * Reserved on every item rather than added to the selected one, for `.nav-item`'s own
  * reason one rule up: a border that appears from nothing shifts the label 2px as the
  * selection walks the rail. The bottom border it replaces is switched off rather than
- * left at zero width, so the box stays exactly `--h-26` under `box-sizing: border-box`.
+ * left at zero width, so the box stays exactly its rung under `box-sizing: border-box`.
+ *
+ * **The mark is a filled pill now, and the paragraph above is why it is this fill and
+ * not the one that was here before.** The redesign draws the current section as the
+ * accent with the label as a hole in it — the accent as `background` and the page colour
+ * as `color`, at `Tervin.dc.html:1928` — and both settings screenshots show it. What was
+ * rejected was `--tervin-raised`, a *surface* used as a selection mark, which under Paper
+ * is darker
+ * than the card it sits on; that argument was never against filling the row, it was
+ * against filling it with a ground. The accent is not a ground. It is the same recipe
+ * `.btn-primary` and `.filter-chip[aria-pressed="true"]` already use, and the discipline
+ * admits it for the same reason: a control at or below 30px, where teal is a state and
+ * not a tint over a region.
+ *
+ * `--h-30` is therefore load-bearing twice. It is the top of the accent-fill bound in
+ * spec 20.8, so a rail row that grew past it would have to give the fill up; and it is
+ * what a filled pill needs to be a shape rather than a stripe — at 26 the fill is
+ * tighter around nine-pixel-tall letters than the corner on it can survive.
+ * `design/accent.test.ts` measures the box this rule declares, which is why the height is
+ * declared here rather than inherited from `.nav-item`.
+ *
+ * `--radius-panel` and not `--radius-md`: this is a container's corner on a full-width
+ * row, not a control's on a box you press between other boxes, and 8 is what the
+ * reference draws. The 2px leading edge stays, reserved and unchanged, and under the fill
+ * it is invisible — which is the point. It is what the row still has to mark itself with
+ * if the fill is ever taken away, and it costs nothing to keep.
  */
 .nav-col > .nav-item {
   width: 100%;
+  height: var(--h-30);
+  border-radius: var(--radius-panel);
   border-bottom: none;
   border-left: 2px solid transparent;
 }
 
 .nav-col > .nav-item[aria-selected="true"] {
+  background: var(--tervin-accent);
+  color: var(--tervin-accent-ink);
   border-left-color: var(--tervin-accent);
 }
 
@@ -1315,8 +1522,8 @@ select:focus {
  * two ends of the same window, and the obvious tidy is to give them the same treatment
  * — at which point the window is a slab with a filled band top and bottom, the terminal
  * is a hole in the middle of it, and Paper Chrome's one idea is gone. It is one idea:
- * the well is the darkest surface and the chrome is furniture. Furniture stands on a
- * floor; nothing stands on a ceiling.
+ * the well is a surface of its own and the chrome is furniture around it. Furniture
+ * stands on a floor; nothing stands on a ceiling.
  *
  * Only these two rules paint the shell's colour. Height, padding, flex and gap stay at
  * the call site in `App.tsx`, which is the split `.well-strip` made in spec 20.5 for
@@ -1591,6 +1798,14 @@ select:focus {
  * Selection and hover are the same declaration on purpose, because in this control they
  * are the same state: `onMouseEnter` moves the index, so a hovered row *is* the row
  * Return runs. Two treatments would be two answers to one question.
+ *
+ * The corner is `--radius-lg`, the overlay's own, and it is here because the list is
+ * inset from the card. A row that reached both edges would need none — the fill would be
+ * clipped by the card, which is what used to happen — but inside an inset the selection
+ * is a free-standing rectangle and a sharp corner on it is the only square corner in a
+ * dialog made entirely of round ones. It reads the overlay's rung rather than a control's
+ * because the row is the width of the card and follows it, not a box you press between
+ * other boxes.
  */
 .palette-row {
   display: flex;
@@ -1599,6 +1814,7 @@ select:focus {
   width: 100%;
   padding: var(--sp-3) var(--surface-pad);
   border: none;
+  border-radius: var(--radius-lg);
   background: transparent;
   text-align: left;
   min-width: 0;
@@ -1668,6 +1884,9 @@ select:focus {
  * column of controls down a panel whose first column is the thing you came to read.
  * Revealed on hover, on focus inside the row, and on selection — the third is what
  * keeps it from being mouse-only, since a keyboard reaches the row before the button.
+ * The Agent Deck's rows take the first two: `.deck-row` is the same shape without an
+ * `aria-selected`, and it wrote `tree-row-action` on Rename and Forget while matching
+ * none of these rules, so both were drawn permanently in a list read by scanning.
  *
  * `visibility` rather than `display`, so the button occupies its space at all times and
  * a name does not reflow the moment a pointer crosses it.
@@ -1677,6 +1896,23 @@ select:focus {
 }
 
 .tree-row:hover .tree-row-action, .tree-row:focus-within .tree-row-action, .tree-row[aria-selected="true"] .tree-row-action {
+  visibility: visible;
+}
+
+/*
+ * The Deck's rows, which take two of those three.
+ *
+ * A separate pair rather than two more selectors on the rules above, because the two
+ * lists genuinely differ: `.deck-row` carries no `aria-selected`, so there is no third
+ * reveal to write, and `components.test.ts` pins the tree's selector list by its exact
+ * text — a Deck arm spliced into it would read there as the tree having grown a rule it
+ * has not.
+ */
+.deck-row .tree-row-action {
+  visibility: hidden;
+}
+
+.deck-row:hover .tree-row-action, .deck-row:focus-within .tree-row-action {
   visibility: visible;
 }
 
@@ -1990,10 +2226,11 @@ select:focus {
  * geometry. The argument for what 172 buys — four `.list-row`s and part of a fifth — is
  * at `--review-dock-h`, and it holds here because the rows are the same rows.
  *
- * **No rule of its own**, unlike Review's, and for the reason the tab strip above the
- * well gives: the well already draws its own hairline all the way round, and a rule a
- * pixel below it is a second edge for one boundary. Review's dock sits between two
- * unbordered regions and has to draw the boundary itself.
+ * **No rule of its own by default**, unlike Review's, and for the reason the tab strip
+ * above the well gives: where the dock sits under a well, the well already draws its own
+ * hairline all the way round, and a rule a pixel below it is a second edge for one
+ * boundary. Review's dock sits between two unbordered regions and has to draw the
+ * boundary itself, so it draws one and this does not.
  */
 .diagnostics-dock {
   display: flex;
@@ -2001,6 +2238,61 @@ select:focus {
   height: var(--review-dock-h);
   flex: 0 0 var(--review-dock-h);
   min-width: 0;
+}
+
+/*
+ * The same dock, inside a frame with the thing above it.
+ *
+ * The redesign draws Debug as one bordered region — the event feed and the diagnostics
+ * dock under a single hairline box, which `screens/09-debug.png` shows — and inside a
+ * frame there is no well edge to borrow, so the boundary between the two has to be drawn.
+ * That is the whole of the difference and it is why this is a modifier rather than a
+ * change to the rule above: the base case still has a well over it and still must not
+ * draw a second edge a pixel from the first.
+ *
+ * `--tervin-hairline` and not `--tervin-line`. Review's dock separates two *regions* and
+ * takes the louder rule; this separates two parts of one framed region, and the frame is
+ * already the thing saying where the region ends.
+ */
+.diagnostics-dock.is-framed {
+  border-top: 1px solid var(--tervin-hairline);
+}
+
+/*
+ * One line of the event feed.
+ *
+ * A time, a kind, and what happened — three columns that are one line, and the line is
+ * the unit: the feed is read by scanning down the timestamps until something stands out
+ * and then reading across. `align-items: baseline` is what makes that scan possible, and
+ * it is not interchangeable with `center` here: the kind is set in a different face and
+ * at a different size from the message beside it, so centred boxes put two texts on two
+ * invisible lines and the row stops being a row.
+ *
+ * The hover is the one thing in this component the surface could not have written for
+ * itself. `Tervin.dc.html` gives every log row a `style-hover` painting it in the
+ * prototype's panel value, and there is nowhere at a call site to put a hover — which is
+ * how a feed of two thousand lines ended up with no way to tell which one the pointer is
+ * on while you read across it. `--tervin-panel` is the same lift every other row in the
+ * product hovers to.
+ *
+ * `--sp-0` above and below rather than a height: a message can wrap, and a fixed row
+ * would clip the second line of the one line anybody is reading closely.
+ */
+.log-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-5);
+  padding: var(--sp-0) var(--sp-6);
+  font-size: var(--text-secondary);
+  /* 1.55 rather than the sheet's default: this is the one list in the product where a
+     line routinely wraps to a second, and at a tighter leading the two halves of one
+     event read as two events. */
+  line-height: 1.55;
+  min-width: 0;
+}
+
+.log-row:hover {
+  background: var(--tervin-panel);
 }
 
 /*
@@ -2115,6 +2407,51 @@ select:focus {
 }
 
 /*
+ * A settings row, and the one place in this dialog where the last row *does* carry a
+ * hairline.
+ *
+ * It belongs beside `.field-list` because it is the exception to it, and the exception
+ * has one cause: there is no frame. A `.field-list` is a bordered card of rows, so a rule
+ * under the last one separates a row from the field below the card — a line with nothing
+ * on the far side of it. A settings row is drawn on the surface with nothing around it,
+ * and there the rule is what says the section continues past the fold. The reference
+ * writes it on every row including the last (`Tervin.dc.html:587`) and both settings
+ * screenshots show it.
+ *
+ * It cannot be written at the call site. `design/components.test.ts`'s
+ * `owns_the_hairline_so_the_last_row_cannot_carry_one` bans `borderBottom` across
+ * SettingsPanel, ThemeEditor, Triggers and ProjectInstructions, because seven lists in
+ * this dialog wrote the rule per row and every one of them ruled its own last row into
+ * the page. That ban is right and this is not a hole in it: what the ban forbids is a row
+ * deciding its own separator, and this is the row's *class* deciding it once for all of
+ * them.
+ */
+.setting-row {
+  border-bottom: 1px solid var(--tervin-hairline);
+}
+
+/*
+ * The control at the end of a settings row: 30px, not the shell's 26.
+ *
+ * §8 of the redesign pins it there, and the row is what pins it rather than the button —
+ * a settings row is a sentence with one decision at the end of it, and the decision is
+ * sized against the two lines of text beside it rather than against the toolbar it is not
+ * in. Written here rather than as `.btn-lg` at each call site for that reason: `.btn-lg`
+ * is "a dialog's decisions", the four or five controls a person is being asked to choose
+ * between, and a settings row's button is not one of a set.
+ *
+ * The corner moves with the height because Paper Chrome pins the pair — radius 5 below 30
+ * and 6 at 30 — and this is the second place the second half of it applies. A radius that
+ * stayed at 5 while the box grew four pixels reads as a *tighter* corner rather than the
+ * same one. The reference draws 8 here, which is its own global control corner and not a
+ * decision about this row; Tervin's controls are 5 and 6, so the rung above 5 is 6.
+ */
+.setting-row .btn {
+  height: var(--h-30);
+  border-radius: var(--radius-md);
+}
+
+/*
  * The same frame, around a list that is read as a block: the alias table and the audit
  * log. Two call sites, and they are the two lists in Settings that scroll.
  *
@@ -2173,7 +2510,7 @@ select:focus {
  * or it is not a scrim under one of them.
  *
  * `rgb(4, 4, 6)` is the redesign's own scrim ink, and it has to sit below the darkest
- * colour either chrome paints — which is now Graphite's well at `#050506`. The old value
+ * colour either chrome paints — which is the alt-screen well at `#050506`. The old value
  * was Paper's well, and under a palette whose application background is `#08080A` that
  * ink would have *lightened* what it covered: a scrim that brightens the terminal it is
  * pushing back is not a scrim, and `the_scrim_darkens_the_app_under_both_chromes` is what
@@ -2619,6 +2956,63 @@ kbd {
   font-size: var(--text-meta);
 }
 
+/*
+ * The pane header: which pane this is, where it is, and what is true of it.
+ *
+ * The fifth bar on the well's edge and the one that is not a `.well-strip`. Every other
+ * bar there is Tervin interrupting — a broadcast mark, a lost supervisor, a sticky
+ * command — and each is painted on `--tervin-well-raised` so it reads as a thing laid
+ * over the grid. This one is not laid over anything. It is the top edge of the well
+ * itself, present on every pane at all times, and a fill would make the well start one
+ * line lower than it does. So it takes the well's ground and draws a hairline under
+ * itself, which is the whole of what it needs to be a line rather than a strip.
+ *
+ * Height out of `--pane-head-h`, which is `--tabstrip-h` for the reason written beside
+ * the token: the tab wearing the well's fill and the first line inside the well are two
+ * ends of one shape.
+ *
+ * The face is `--tervin-font-mono` and the pane writes that property from its own
+ * resolved terminal font, for `.well-mark`'s reason one rule up — this line sits directly
+ * above the grid, and on a pane with a profile font the two would otherwise be set in
+ * different faces a pixel apart.
+ *
+ * `nowrap` and `overflow: hidden` are one decision and not two: the elastic items inside
+ * are `.truncate` and give way by eliding, and what this stops is a narrow pane wrapping
+ * the header into a second line and painting it over the first row of output.
+ */
+.pane-head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: var(--pane-head-h);
+  padding: 0 var(--sp-6);
+  gap: var(--dc-3);
+  border-bottom: 1px solid var(--tervin-well-hairline);
+  font-family: var(--tervin-font-mono, monospace);
+  font-size: var(--text-meta);
+  color: var(--tervin-well-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/*
+ * The facts at the right-hand end, tighter than the header's own rhythm.
+ *
+ * The shell, what the pane can see, and what is running: three things separated by
+ * middots, which makes them one sentence rather than three adjacent labels. The header's
+ * `--dc-3` is spaced for the pane's name, its path and its state — items that are
+ * different kinds of thing — and at that gap the middots stop reading as punctuation and
+ * start reading as three more items in the row. `--sp-1` is the tight rung, and the group
+ * exists so that one number can be different from the row's without every fact inside it
+ * having to say so.
+ *
+ * Each fact keeps its own element because each carries its own `title`, so this cannot be
+ * one string with the separators written into it.
+ */
+.pane-head-facts {
+  gap: var(--sp-1);
+}
+
 /* The secondary line on a two-line bar: a reason, a count, a distance. */
 .well-strip .meta {
   color: var(--tervin-well-ink-2);
@@ -2655,6 +3049,177 @@ kbd {
   background: var(--tervin-well-amber);
 }
 
+/* ---------------------------------------------------------- the two wells */
+
+/*
+ * The alt-screen well: the pane's ground while a program owns the grid.
+ *
+ * `TerminalPane` writes `data-alt-screen` from xterm's buffer type — the terminal's own
+ * fact, not the store's guess — and this is the whole of the colour half. It redefines
+ * `--tervin-well` *on the pane* rather than swapping a background, so everything already
+ * drawn out of the well follows in one step: the surface itself, the `.command-echo`
+ * quotation, and the ink of the accent bar that says recording is paused, which is
+ * `color: var(--tervin-well)` and would otherwise punch the wrong near-black hole in it.
+ * That is also why it is on the pane and not the root — one pane can be in `vim` while
+ * its sibling is at a prompt, and a root-level swap cannot say that.
+ *
+ * The surface's *border* deliberately does not follow. `--tervin-well-line` is the edge
+ * against the chrome, and the chrome has not moved.
+ *
+ * **The visible step is Graphite's.** `#0F0E13` to `#050506` is the redesign's own pair.
+ * Under Paper both wells are dark and one step apart, because Paper's well has not
+ * migrated to the redesign's white — see `themes.ts`, which says what that costs.
+ *
+ * 160ms linear is the redesign's own timing for this one switch, and it is the only
+ * duration in this file that is not `--motion-fast`: 120ms is a hover settling, and this
+ * is the whole terminal changing ground under text somebody is reading. It is under the
+ * 180ms ceiling `motion.test.ts` holds, which is what makes it a rung rather than an
+ * exemption. `background-color` and not `background`, so the shorthand's other seven
+ * longhands are not dragged into a transition that has nothing to say about them.
+ *
+ * It fires on a *chrome* switch too, and that is a known cost rather than an oversight:
+ * `--tervin-well` also moves when Paper and Graphite swap, so the well fades while the
+ * seventeen other properties snap — which is the "a theme switch is instant" rule bent by
+ * one element. The step it fades across is `#0F0E13` to `#0A0A0C`, five levels of
+ * near-black, and the alternative is a rule that knows *why* a custom property moved,
+ * which CSS cannot express. `docs/DESIGN.md`'s motion section carries the same note.
+ *
+ * What this does *not* time, said plainly: xterm paints its own grid from
+ * `theme.background`, which is a canvas and cannot transition. `TerminalPane` hands it
+ * the new well on the same `onBufferChange` that sets this attribute, so the grid steps
+ * in one frame while the pane's padding ring fades under it. At 160ms on two near-blacks
+ * that is a difference nobody has reported seeing, and it is written down here rather
+ * than discovered by whoever next wonders why the two do not agree.
+ */
+.terminal-surface {
+  transition: background-color 160ms linear;
+}
+
+.terminal-surface[data-alt-screen] {
+  --tervin-well: var(--tervin-well-alt);
+}
+
+/* ---------------------------------------------------- the workspace frame */
+
+/*
+ * The rectangle the terminal lives inside.
+ *
+ * One frame per window rather than one per pane: a split is four wells inside this, and
+ * the frame is the boundary between *the terminal* and the rest of the workspace. That is
+ * why the corner is `--radius-frame` and not `--radius-well` — the two are nested, and
+ * making them one token would round a four-way split's inner corners to the outer one.
+ *
+ * **Three properties this rule may never grow, and the reason is not taste.** No
+ * `filter`, no `transform`, no `opacity` below 1 — on this element or on any ancestor of
+ * it. xterm's canvas and WebGL renderers draw into their own layers, and any of the three
+ * forces the compositor to rasterise that layer through a second pass: on the WebGL
+ * renderer it drops the fast path outright, and on the canvas renderer it resamples the
+ * grid, which is a terminal rendered blurry. A fade added here to soften the frame would
+ * cost every frame of every pane inside it. The inactive-pane dim in `PaneTree` is the
+ * shape a fade has to take instead — a sibling layer over the pane, composited once.
+ *
+ * The ambient violet is two hairlines and casts nothing. The outer one is the accent at
+ * full strength, which is the frame; the inner one is the same accent at 22% over the
+ * well, drawn as an `inset` box-shadow in the 1px gutter the padding leaves. `inset`
+ * because `docs/DESIGN.md` allows exactly one elevation — `--shadow-overlay`, on an
+ * overlay — and a glow that cast outward would be a second raised surface. 22% and one
+ * pixel because the brief is "extremely subtle, not neon": at full strength the two lines
+ * read as a 2px border, and at a wider blur the frame starts to look lit.
+ *
+ * The gutter wears `--tervin-well` so the frame, every pane inside it and the selected
+ * tab above it are one continuous ground — that is what lets the tab's bottom edge open
+ * into the frame rather than stopping at a seam. It is a class rather than an inline
+ * style, which is worth naming: `app.well.dom.test.tsx` walks the well's painted
+ * ancestors and jsdom applies no stylesheet, so this fill is invisible there by
+ * construction.
+ *
+ * **Nothing wears this class yet, and no test measures the fill.** The sentence here
+ * used to say `design/terminal-surfaces.test.ts` read it back, and that file has never
+ * mentioned the frame — the stylesheet landed ahead of the markup, which is fine, and a
+ * comment promising a reader that does not exist is not. What does hold the rule today
+ * is `design/accent.test.ts`, which enumerates the two accent edges below and would fail
+ * on a third; the ground the gutter is painted in is checked by nobody until a component
+ * renders it.
+ */
+.workspace-frame {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  align-items: stretch;
+  /* The gutter the inner hairline is drawn in. A hairline's own width, so it is the
+     halo and not a spacing decision — there is no rung at 1 and there should not be. */
+  padding: 1px;
+  background: var(--tervin-well);
+  border: 1px solid var(--tervin-accent);
+  border-radius: var(--radius-frame);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tervin-accent) 22%, transparent);
+  /* Load-bearing, not tidiness: without it a pane's own square-ish corner paints
+     straight through the curve, exactly as `.terminal-surface`'s own comment says. */
+  overflow: hidden;
+}
+
+/*
+ * The line at the foot of the frame that says what the terminal is for.
+ *
+ * It is a hint and deliberately not a control: nothing here is focusable, and no
+ * keystroke reaches it. A second field at the bottom of the window would be a second
+ * place to type that forwards its first keystroke somewhere else, and the terminal below
+ * it is already the place. `overlayOpen()` stays the single guard for who owns the
+ * keyboard, and this row never asks for it.
+ *
+ * Inside the frame and below the panes, in the well's own material for the reason every
+ * mark on the well is: the well does not move when the chrome does, so a chrome ink here
+ * would be near-black on near-black the moment somebody switches to Paper.
+ */
+.frame-hint {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--sp-2);
+  min-width: 0;
+  height: var(--h-26);
+  padding: 0 var(--sp-6);
+  background: var(--tervin-well);
+  border-top: 1px solid var(--tervin-well-hairline);
+  color: var(--tervin-well-ink-2);
+  font-family: var(--tervin-font-mono, monospace);
+  font-size: var(--text-meta);
+  white-space: nowrap;
+  /* Clicks belong to the terminal above it. A hint that swallowed a click at the edge
+     of the well would take a selection drag away from the pane it started in. */
+  pointer-events: none;
+}
+
+/*
+ * The thin scrollbar the well's own viewport draws.
+ *
+ * `scrollbar-width` is the standard property and `::-webkit-scrollbar` is what WebKit
+ * actually honours; both are written because the app ships in a WKWebView and the tests
+ * run in a browser engine that reads the other one. Neither is required: a platform that
+ * honours neither draws its own, which is the correct outcome rather than a broken one.
+ *
+ * Coloured out of the well, not the chrome — a scrollbar over terminal output is on the
+ * well whatever the chrome is doing.
+ */
+.terminal-surface .xterm-viewport::-webkit-scrollbar {
+  width: var(--sp-2);
+  height: var(--sp-2);
+}
+
+.terminal-surface .xterm-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.terminal-surface .xterm-viewport::-webkit-scrollbar-thumb {
+  background: var(--tervin-well-raised);
+  border-radius: var(--radius-chip);
+}
+
+.terminal-surface .xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background: var(--tervin-well-ink-2);
+}
+
 /* -------------------------------------------------------------- xterm */
 
 /*
@@ -2673,15 +3238,44 @@ kbd {
 /*
  * The pane's box takes the well's corner, so the focus hairline follows it.
  *
- * `PaneTree` marks the focused pane with `outline: 1px solid` at `outline-offset: -1`,
- * which draws the ring one pixel inside this box — the same pixel the well's own border
+ * The ring below draws one pixel inside this box — the same pixel the well's own border
  * occupies when the pane has no strip above or below it. An outline follows the
- * element's `border-radius`, and a square ring around a radius-8 well shows as four
- * accent ticks cutting the corners off. Nothing here paints: the leaf has no background
- * of its own, so this changes the shape of the ring and nothing else.
+ * element's `border-radius`, and a square ring around a radius-10 well shows as four
+ * accent ticks cutting the corners off. Nothing in this rule paints: the leaf has no
+ * background of its own, so it changes the shape of the ring and nothing else.
  */
 [data-pane] {
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-well);
+}
+
+/*
+ * Which of two or four panes the keystrokes are going to.
+ *
+ * `PaneTree` writes `data-focused` on the leaf and this rule is the whole of what it
+ * looks like. It used to be an inline `outline` on the same element, which made
+ * `PaneTree` the one component in the product allowed to write one — an exemption
+ * `accessibility.dom.test.tsx` had to enumerate by file and line number to keep honest.
+ * It is a state with no argument in it and no per-pane value, so it is a rule.
+ *
+ * **1.5px, and it is deliberately not the focus ring.** `:focus-visible` is 2px at `+2`
+ * and outside the box, because a focus ring says which control a press acts on and must
+ * not be mistaken for the box's own edge. This says which pane has the keyboard, it is
+ * drawn *on* the well's border pixel at `-1`, and 1.5 is the redesign's own weight for
+ * it — one pixel read as an ordinary hairline against the well's edge and the two were
+ * hard to tell apart at a glance.
+ *
+ * The well's accent rather than the chrome's, because `outline-offset: -1` puts this on
+ * the well's own border pixel: the dark side of the edge is what it is read against under
+ * both chromes, and Paper's chrome accent is a dark indigo that all but disappears there.
+ *
+ * The trade, stated rather than hidden: a remote label or an exit notice takes one
+ * `--h-20` rung off the top or bottom of this box, and there the ring crosses chrome
+ * rather than the well and reads weaker under Paper. The well is the rest of the pane in
+ * every case, which is the side of the trade worth having.
+ */
+[data-pane][data-focused] {
+  outline: 1.5px solid var(--tervin-well-accent);
+  outline-offset: -1px;
 }
 
 /*
@@ -2712,8 +3306,16 @@ kbd {
   background: var(--tervin-raised);
 }
 
+/*
+ * The standard half of the scrollbar above, which Firefox and recent Chromium honour and
+ * WebKit does not. Both halves are written because neither is universal; the colours are
+ * the same two the `::-webkit-` rules name, so a platform honouring either draws the same
+ * bar, and a platform honouring neither draws its own — which is the right outcome and
+ * not a defect to work around.
+ */
 .xterm .xterm-viewport {
   scrollbar-width: thin;
+  scrollbar-color: var(--tervin-well-raised) transparent;
 }
 
 /* ---------------------------------------------------------------- bell */
@@ -2802,4 +3404,617 @@ kbd {
  */
 [data-tab-close]:hover {
   color: var(--tervin-ink);
+}
+
+/* ------------------------------------------- the redesign's surface vocabulary */
+
+/*
+ * Six components the eight surfaces are built out of, and one argument they share.
+ *
+ * Everything below is drawn by `components/Surface.tsx`, which is the only file that
+ * wears these classes. The split is the one `.well-strip` and `.zone-bar` already make in
+ * the other direction: a rule owns what every instance has in common — the geometry, the
+ * type rung, the material — and the call site owns what changes with the content. Here
+ * that means the grid template of a table, the colour of a state word and the text of
+ * every sentence stay outside this sheet, because none of them is a value a rule can
+ * carry.
+ *
+ * They are written together rather than filed beside the components they most resemble
+ * because they are read together: a surface is a header, a row of chips, and then one of
+ * a table or a list of runs, with a notice strip under it. Somebody building the ninth
+ * surface needs the set, not one entry of it.
+ */
+
+/*
+ * The surface header: the same three lines on all eight surfaces.
+ *
+ * A mono uppercase kicker naming the surface, the 23px title, and **one** line of
+ * explanation. The count is the component: the redesign's rule is one sentence per
+ * surface, on the ground that a surface needing two is a surface that is not clear, and a
+ * header that can hold two will hold two within a month. So the measure is 76ch and there
+ * is nowhere for a second line to go that does not look like a mistake.
+ *
+ * The kicker is `.label` and not a class of its own. That role — 10.5px, uppercase, .08em,
+ * the chrome's mono face, `--muted` — is already declared once and worn at forty-odd call
+ * sites, and a second rule holding the same five declarations is the drift this sheet
+ * spends most of its length undoing. What is different about a kicker is *where* it sits,
+ * and that is this rule's job rather than the label's.
+ *
+ * One gap where the reference build draws 5px above the title and 4px below it. A stack
+ * whose two gaps differ by a pixel is not a decision anybody could have made deliberately
+ * — it is the same finding as the Block row's 9/11 padding, which spec 20.10.2 collapsed
+ * for the same reason.
+ *
+ * `flex: 0 0 auto` because every surface puts this above a region that scrolls. Without
+ * it the header is the flex child that gives way, and the title is the one line on the
+ * surface that may not.
+ */
+.surface-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+/*
+ * The title: 23px at 500, and the one element on a surface drawn at this rung.
+ *
+ * A rule rather than three declarations at eight call sites, for `.title`'s reason: a
+ * role is a size and a weight together, and written at the call sites it drifts — of the
+ * six titles this replaces, four wrote a weight and two were `<strong>`, which is the
+ * user agent's 700 against a body of 400.
+ *
+ * `margin: 0` because the call site draws this as a heading element and the user agent
+ * gives `h1`–`h6` a margin proportional to the font size. At 23px that is about 18px of
+ * space above the title and the same below it, which is what put the reference build's
+ * `margin: 5px 0 0` there — a call site cancelling the user agent rather than a
+ * measurement. The gap belongs to `.surface-head`.
+ *
+ * No tracking, unlike `.title`. -0.01em at 16px is what stops a semibold line reading as
+ * a web heading; at 23px the size is doing that work already, and a second adjustment
+ * would be a value nobody could see chosen.
+ */
+.surface-title {
+  margin: 0;
+  font-size: var(--text-surface);
+  font-weight: 500;
+  text-wrap: pretty;
+}
+
+/*
+ * The one line under it.
+ *
+ * 76ch is the redesign's measure and it is wider than the 62ch an empty state gets, which
+ * is right: an empty state is a paragraph somebody stops to read in the middle of a blank
+ * surface, and this is one line under a title that has to fit on one line at a usable
+ * window width. `text-wrap: pretty` so the sentence does not break with a single word on
+ * the second line when it does wrap.
+ */
+.surface-line {
+  max-width: 76ch;
+  font-size: var(--text-control);
+  color: var(--tervin-muted);
+  text-wrap: pretty;
+}
+
+/*
+ * The filter chip: a control that narrows a list, and the only reader of `--h-28`.
+ *
+ * 28 / radius 8 / 12px, which is the redesign's pin. The rung's own argument is at
+ * `--h-28`; what is here is the treatment. Selected is a *fill* — the accent, with the
+ * label drawn in the hole that fill leaves — and idle is a `--line` outline with `--ink-2`
+ * text, so the selected chip is the only filled thing in the row and reads at a glance
+ * against four or five that are not.
+ *
+ * `--radius-panel` at 8 rather than `--radius-control` at 5, which is the one place a
+ * control in this product takes the panel corner. It is the redesign's number and it is
+ * the same 8 the `.ctl` chips in the command bar already take: a chip is a rounded slab
+ * with a word in it rather than a button with a border, and at 28px tall a 5px corner
+ * reads as a rectangle somebody forgot to round.
+ *
+ * `aria-pressed` carries the state, so the fill is reinforcement rather than the only
+ * copy of it. A row of chips where the chosen one is known only by its colour is the
+ * defect the state-word rule exists against, one control smaller.
+ *
+ * `aria-pressed` and not the `aria-selected` the nav, the dock and three row geometries
+ * use, and the difference is real rather than a spelling. Those mark *where you are* in a
+ * set of places, and their elements are the places; a chip is a toggle that changes what
+ * the list beside it shows, and it stays a button either way. `aria-selected` on a plain
+ * button is not a combination ARIA defines. The retention buttons in `PromptHistory` are
+ * the same shape and already answer this way.
+ */
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  height: var(--h-28);
+  padding: 0 var(--sp-6);
+  border: 1px solid var(--tervin-line);
+  border-radius: var(--radius-panel);
+  background: transparent;
+  color: var(--tervin-ink-2);
+  font-size: var(--text-secondary);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.filter-chip:hover:not([aria-pressed="true"]) {
+  color: var(--tervin-ink);
+}
+
+.filter-chip[aria-pressed="true"] {
+  background: var(--tervin-accent);
+  border-color: var(--tervin-accent);
+  /* The hole in the fill, in the colour each chrome puts behind it. `.btn-primary`'s
+     note has the argument for why this is not `--tervin-bg`. */
+  color: var(--tervin-accent-ink);
+}
+
+/*
+ * The data table: a sticky header over grid rows, and the sixth row geometry.
+ *
+ * A sixth needs an argument and this one is the axis. The five above are rows in a *list*
+ * — one thing per line, read down — and their internal structure is a flex row that gives
+ * way from whichever end has the least to lose. This is a table: five columns that have
+ * to start on the same x on every row, including the header, or the eye cannot read down
+ * one of them. A flex row cannot say that, and a grid whose template is written twice —
+ * once on the header and once on the row — is two claims that drift.
+ *
+ * So `.data-head` and `.data-row` share every declaration that makes them one table and
+ * the call site writes `grid-template-columns` **once**, into a custom property both of
+ * them read. That is the half a rule cannot own: the columns are the surface's, and the
+ * Ledger's five are not Debug's three.
+ *
+ * `--radius-panel` and not the reference build's 10. 10 is what floats over the app and 8
+ * is what is part of it, which spec 20.7 settled by moving `.overlay-surface` rather than
+ * either token; a table inside a surface is part of the app.
+ *
+ * The inset is 10 above and below and `--dc-5` across, where the reference build draws
+ * 15. 15 is on neither scale in this sheet — Paper Chrome's runs 12, 13, 16 and the
+ * redesign's odd rungs run 11, 14 — so it is rounded to the nearest rung either scale has,
+ * and rounded *down*, because 16 would put the first column further from the frame than
+ * the frame is from the surface.
+ */
+.data-table {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--tervin-hairline);
+  border-radius: var(--radius-panel);
+}
+
+.data-head,
+.data-row {
+  display: grid;
+  /*
+   * The columns, from the call site. The fallback is one fluid column rather than
+   * nothing, so a table whose surface forgot to declare its template draws a legible
+   * single column instead of collapsing every cell onto one line.
+   */
+  grid-template-columns: var(--data-columns, minmax(0, 1fr));
+  align-items: baseline;
+  width: 100%;
+  padding: var(--sp-4) var(--dc-5);
+  border-bottom: 1px solid var(--tervin-hairline);
+  text-align: left;
+  min-width: 0;
+}
+
+/*
+ * The header, which is the section-label role in a position `.label` cannot express.
+ *
+ * Its declarations are `.label`'s and it is not `.label`, because this one is also a
+ * sticky box with a fill: a class that owned both would be a label nobody could use
+ * anywhere else. The size is the 10.5px floor rather than the reference build's 10 — the
+ * floor is the product's rule and `type-floor.test.ts` fails on anything under it, and
+ * the same document that draws these headers at 10 draws Debug's event-kind column at
+ * 10.5, so the 10 is the prototype disagreeing with itself rather than a measurement.
+ *
+ * The fill is `--tervin-bg`, the page, because that is what the header has to hide the
+ * scrolled rows behind. It is not a lift: a header lighter than the rows under it would
+ * read as a row that had been selected.
+ */
+.data-head {
+  position: sticky;
+  top: 0;
+  /* Above the rows that scroll under it, and below every overlay: the scrim's floor is
+     100 and a dialog opened over a table has to cover its header. */
+  z-index: 2;
+  background: var(--tervin-bg);
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--tervin-muted);
+}
+
+.data-row {
+  border-left: none;
+  background: transparent;
+  color: var(--tervin-ink);
+  font-size: var(--text-control);
+}
+
+/*
+ * `--tervin-panel` is the lift every hovered row in this product uses. No selected state:
+ * a table row here is a thing you act on rather than one you choose between, so there is
+ * nothing for a selection mark to be about.
+ */
+.data-row:hover {
+  background: var(--tervin-panel);
+}
+
+/*
+ * The last row keeps no rule under it.
+ *
+ * A hairline on every row leaves the bottom one with a line separating it from the
+ * *frame* rather than from another row, drawn a pixel above the frame's own border — two
+ * edges for one boundary, which is `.field-list`'s finding written as `:not(:last-child)`.
+ * It is spelled the other way round here because a table can end with something that is
+ * not a row: an empty state under a header still wants the header's rule.
+ */
+.data-row:last-child {
+  border-bottom: none;
+}
+
+/*
+ * A cell that gives way. Worn by every column whose content Tervin does not choose — a
+ * command, a path, a name somebody typed — and by none whose content is a fixed
+ * vocabulary, because an ellipsis on a word that cannot overflow is furniture.
+ *
+ * The `title` is the call site's and `Surface.tsx` writes it from the same string it
+ * renders, so a truncated cell always has the whole of itself somewhere. That is a
+ * component rule rather than a convention: the clip is what makes the tooltip necessary,
+ * and the two have to be written in one place or a later column gets one and not the
+ * other.
+ */
+.data-cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * The run row: one command you typed, or one turn an agent took.
+ *
+ * A run is the redesign's single primitive — a Block and a Thread turn are the same
+ * record told apart by who ran it — so this is one component and not two, and the thing
+ * that says which is the actor on its second line rather than which list it is in.
+ *
+ * **The body is a two-column grid and the reason is a measurement nobody can take.** The
+ * prompt glyph sits in column one and everything else in column two, so the metadata line
+ * under the command starts exactly where the command does, with no number written down.
+ * The reference build writes `margin-left: 23px` there, which is an advance in the mono
+ * face plus a gap — and `--font-mono` is the terminal's face and a user setting, so that
+ * 23 is right for whoever it was measured against and wrong for everyone who changes
+ * their font. `docs/COMPONENTS.md`'s Fixed columns section refuses exactly this: no fixed
+ * width in this product holds text in a face Tervin does not choose. A grid track sized
+ * `auto` measures the glyph at render.
+ */
+.run-row {
+  display: flex;
+  min-width: 0;
+}
+
+/*
+ * The seam: 2px of colour beside a run, and **it does not move.**
+ *
+ * The redesign specifies a running run's seam as a striped gradient scrolling on a
+ * `.8s linear infinite` loop. That is a looping animation, which is on this product's
+ * instant-reject list, and it is the same decision already taken one component over: a
+ * pending approval pulses nothing, because a mark that moves forever is a mark the eye
+ * stops being able to ignore and the interface never stops asking for attention. The
+ * argument is not that the stripe is ugly — it is that a terminal is a surface people
+ * read for minutes at a time with something running in it, and a perpetual animation in
+ * the margin of what they are reading is the one place this costs most.
+ *
+ * So the state is carried the way every other state in this product is carried: the word
+ * `running` is on the row, and the seam is the accent while it is true and the hairline
+ * when it is not. Nothing is lost that the word was not already saying, and
+ * `motion.test.ts` pins the product's whole animation vocabulary at two keyframes —
+ * neither of which loops — so a third arriving is a decision somebody makes there.
+ *
+ * The 2px radius is half the bar's own width, which rounds its ends rather than putting a
+ * corner on a box: it is `.dot`'s `50%` at a different aspect, and it is not a rung on
+ * the radius scale for the same reason that one is not.
+ *
+ * The vertical inset is `--dc-1`, the redesign's 5px, so the seam stops short of the row
+ * above and below it and reads as a mark on this run rather than as a rule running down
+ * the list.
+ */
+.run-seam {
+  width: 2px;
+  flex: 0 0 2px;
+  margin: var(--dc-1) 0;
+  border-radius: 2px;
+  background: var(--tervin-hairline);
+}
+
+.run-seam-running {
+  background: var(--tervin-accent);
+}
+
+.run-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--sp-4);
+  row-gap: var(--dc-1);
+  flex: 1;
+  min-width: 0;
+  padding: var(--dc-2) var(--sp-7) var(--dc-5);
+}
+
+/*
+ * `❯`, in the accent. The prompt glyph is one of the six places the accent discipline
+ * lets teal appear, and it is the oldest of them: a prompt has been drawn this way since
+ * before there was a design system to write it down in.
+ *
+ * The terminal's face and not the chrome's, because this glyph stands in for the prompt a
+ * shell drew and belongs to the same material as the command beside it.
+ */
+.run-glyph {
+  grid-column: 1;
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  font-size: var(--text-control);
+  color: var(--tervin-accent);
+}
+
+/*
+ * The command line: the command, then whatever is known about how it went, pushed to the
+ * right edge.
+ *
+ * It wraps, and the wrap is the point of `row-gap`. At a narrow window the state word and
+ * the meta drop under the command rather than eliding it — a duration is worth losing a
+ * line for and a command is not, since the command is what the row is *about*.
+ *
+ * `--sp-1` where the reference build writes 3px. 3 is on neither scale in this sheet, and
+ * the nearest rung either has is 4 — `--sp-0`'s 2 would close the wrapped lines to less
+ * than the leading between them. It is the same rounding the table's inset makes one
+ * component up, in the other direction.
+ */
+.run-head {
+  grid-column: 2;
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+  row-gap: var(--sp-1);
+  min-width: 0;
+}
+
+/*
+ * 190px of basis rather than a fixed width: it is what the command asks for before
+ * anything else in the row gets to grow, and it may shrink below it. A fixed width here
+ * would be a measurement in the terminal's own face, which is the thing the grid above
+ * exists to avoid.
+ */
+.run-cmd {
+  flex: 1 1 190px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  font-size: var(--text-control);
+}
+
+.run-state {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-4);
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+}
+
+/*
+ * The state, as a word. `running`, `failed`, `stopped`, `needs you` — never a glyph and
+ * never a colour on its own; the colour is the call site's, through a `.tone-*` utility,
+ * because it changes with the state and a rule cannot carry a value that does.
+ */
+.run-word {
+  flex: 0 0 auto;
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/*
+ * `41.2s · exit 101`. Tabular so a duration ticking up does not shift the row.
+ *
+ * 11.5px where the reference build draws 11, which is the same rounding `.chip` made and
+ * for the same reason: there is no 11px rung on this type scale and there must not be
+ * one. `--text-meta` is 11.5 and `--text-chip` is 10.5, and a sixth size half a pixel
+ * from two others is drift with a token name on it. Up rather than down, because the
+ * state word beside this is already at the 10.5px floor and a duration set at the same
+ * size as the word would read as a second label rather than as the fact under it.
+ */
+.run-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-meta);
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--tervin-dim);
+}
+
+/*
+ * The second line: who asked for it, whether it could have been stopped, and the seal.
+ *
+ * `--tervin-dim` at the 10.5px floor is the quietest thing this sheet draws, and that is
+ * deliberate — it is provenance, which has to be *there* on every run and read only when
+ * somebody goes looking. docs/DESIGN.md records that `--dim` measures below AA at every
+ * size under both chromes; it is reported there rather than corrected here, because the
+ * value is the design authority's to re-pick.
+ */
+.run-sub {
+  grid-column: 2;
+  display: flex;
+  align-items: baseline;
+  gap: var(--dc-3);
+  min-width: 0;
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  color: var(--tervin-dim);
+}
+
+/*
+ * Everything a surface hangs under a run — the explain line, the output, the diagnostics,
+ * a note — in one wrapper, in column two.
+ *
+ * The wrapper exists because of how the grid places what it is not told about. The glyph
+ * is locked to column one and the two lines above are locked to column two; an unplaced
+ * child arriving after them is auto-placed at the *start* of the next row, which is column
+ * one — under the glyph, in a track sized `auto`. So the detail would both start in the
+ * wrong column and stretch the track the two-column grid exists to keep one glyph wide,
+ * pushing the command and its metadata sideways by however long the first line of output
+ * happened to be.
+ *
+ * A wrapper rather than a note asking every call site to write `grid-column: 2` on
+ * whatever it passes. That instruction is invisible at the call site until somebody looks
+ * at the rendering, it has to be repeated on each of a detail's four or five parts, and
+ * `Surface.tsx` draws this element only when there is something to put in it — an empty
+ * wrapper would still take a row and the `row-gap` above it.
+ */
+.run-detail {
+  grid-column: 2;
+  min-width: 0;
+}
+
+/*
+ * A plan step: the same run row, in the one list where it is a numbered thing rather
+ * than a record of something that happened.
+ *
+ * Three declarations, and each of them is a place where "a step" and "a run" genuinely
+ * differ. Everything else `.run-row` gives it is correct, which is why this is a modifier
+ * and not a fourth row geometry.
+ *
+ * **The hairline is the numbered list's, not `.run-row`'s.** `.run-row` is drawn in three
+ * places in this product and only this one is a list read straight down — the Ledger's
+ * runs are separated by their own seams and their metadata, and a rule under each would
+ * be a table where there is a history. So the separator belongs to the surface that needs
+ * it, and PlanSurface wrote it inline for exactly that reason with a comment asking for
+ * this home.
+ *
+ * **14 above and 14 below, where `.run-body` gives 7 and 14.** The asymmetry in the class
+ * is right for the row it was written for: a `RunRow` carries `.run-sub` under the
+ * command, so the extra space at the bottom is the gap after a *pair* of lines. A plan
+ * step draws no sub-line — no runtime tells Tervin which step it is on, so there is
+ * nothing to put there — and the same padding on a single line puts the text visibly
+ * above the middle of its own row.
+ *
+ * **The title is `--text-subsection`.** The design draws a step at 14.5px and that is the
+ * nearest rung; it is a size above the row's own body text because a step is a thing you
+ * wrote rather than a line of output you are scanning. `text-wrap: pretty` because these
+ * are sentences a person typed and they wrap: it is the one property that stops a step
+ * from ending in a single orphaned word. The strike-through for a skipped step stays at
+ * the call site, because that is state and this is geometry.
+ */
+.step-row {
+  border-bottom: 1px solid var(--tervin-hairline);
+}
+
+.step-row > .run-body {
+  padding: var(--dc-5) var(--sp-7);
+}
+
+.step-row .step-title {
+  font-size: var(--text-subsection);
+  text-wrap: pretty;
+}
+
+/*
+ * The notice strip: one line above the footer saying what the last consequential action
+ * wrote.
+ *
+ * It is not a toast and must not become one. It does not stack, it does not time out, and
+ * it does not cover anything — it takes a line of the window and stays there until it is
+ * dismissed or replaced. A message that removes itself after four seconds is a message
+ * the product has decided you did not need to read, which is the wrong decision to make
+ * about a sentence naming something that just happened to a repository.
+ *
+ * The edge is the accent at 30% rather than `--line`, and it is the discipline's "1px
+ * outline" entry: the strip is the one piece of chrome that appears because *you* did
+ * something, and the accent is what this product means by "this is about you". A full
+ * strength accent hairline would read as a control; mixed to 30% it reads as a tint on
+ * the edge of a region.
+ *
+ * `color-mix` rather than a token, because a token here would have to be a chrome
+ * property — a value `applyChrome` writes and `docs/DESIGN.md`'s table publishes — and
+ * this is one alpha of a colour that table already carries. The mix follows the accent
+ * under both chromes, which a second hex would have to be kept in step with by hand.
+ */
+.notice-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  flex: 0 0 auto;
+  min-width: 0;
+  margin: 0 var(--sp-5) var(--sp-3);
+  padding: var(--dc-3) var(--dc-5);
+  border: 1px solid color-mix(in srgb, var(--tervin-accent) 30%, transparent);
+  border-radius: var(--radius-panel);
+  color: var(--tervin-ink-2);
+  font-size: var(--text-control);
+}
+
+/*
+ * The dismiss control. No border and no box: it sits inside a strip that is already an
+ * outlined region, and a second outline four pixels inside the first is two edges for one
+ * boundary. `.btn-ghost` is the same idea and is not reused, because it carries the shell
+ * rung's height and this has to sit on one line of 12.5px text.
+ */
+.notice-dismiss {
+  flex: 0 0 auto;
+  padding: 0 var(--sp-1);
+  border: none;
+  background: transparent;
+  color: var(--tervin-muted);
+  font-size: var(--text-body);
+}
+
+.notice-dismiss:hover {
+  color: var(--tervin-ink);
+}
+
+/*
+ * The two rungs inside an empty state.
+ *
+ * `.empty` above is the box — 26px of air, a 62ch measure, muted ink — and it has been a
+ * single paragraph at one size since it was written. The redesign gives the sentence a
+ * shape: what is absent, at 16px in the page's own ink, and then the way out under it at
+ * 12.5px muted. The two-statement rule is unchanged and is the reason this works —
+ * `components/empty.dom.test.tsx` already enumerates every site in the product and fails
+ * on one that reports an absence and offers nothing, so the second line always has
+ * something to hold.
+ *
+ * **These are two rungs and not a component**, deliberately. The sentences are the call
+ * sites' and have to stay literal text in the file that draws them: that test finds every
+ * `.empty` element by scanning the sources for it and matches the prose it holds against
+ * a recorded fragment, so an `<EmptyState sentence={…} />` would move sixty enumerated
+ * sentences behind a prop and leave one site where there were sixty, with nothing failing
+ * to say so. A component that costs a machine-checked claim is not a saving.
+ *
+ * No icon and no illustration, which is the redesign's rule and this product's already:
+ * a picture of an empty box says the same thing as the box.
+ */
+.empty-lead {
+  font-size: var(--text-title);
+  color: var(--tervin-ink);
+}
+
+.empty-way {
+  margin-top: var(--sp-2);
+  font-size: var(--text-control);
+  color: var(--tervin-muted);
 }

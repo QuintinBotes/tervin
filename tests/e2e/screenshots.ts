@@ -16,7 +16,7 @@
  *
  * The same correction was forced a second time, and by a bigger change. The note said "no
  * run goes red because of what a window looked like", and three scenarios in that same
- * spec now do exactly that: an overlay's corner, the well being the darkest surface, and
+ * spec now do exactly that: an overlay's corner, the well being a surface of its own, and
  * the type floor are each asserted against the rendered window under both chromes. The
  * sentence that survives is the narrow one — no frame *in this directory* decides whether
  * a run is green — and the three claims are named beside it, because a reader who has just
@@ -103,8 +103,8 @@ nothing compares them under any.
 Three further claims go red for what the window looked like, and they are measured off
 the live window rather than off anything stored. tests/e2e/appearance.e2e.ts asserts,
 under both chromes, that every overlay draws the corner --radius-lg specifies, that the
-well is the darkest surface the window paints, and that no text outside the terminal
-renders below 10.5px. They read the running document and the frame it produced and compare
+well is a surface of its own and nothing the window paints reaches the floor, and that no
+text outside the terminal renders below 10.5px. They read the running document and the frame it produced and compare
 them against the design system's own tokens, never against a stored picture.
 
 One scenario also compares two frames, and it is not a baseline.

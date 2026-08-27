@@ -1,11 +1,8 @@
 /**
- * Tervin Deck: every agent and what it is doing, and every task Tervin is doing itself.
+ * Tervin Deck: every agent and what it is doing.
  *
- * One row per Thread, under a heading per state group, and one row per task under a
- * heading of their own at the bottom — `spec_file.md:57` asks this surface for "active
- * agents **and background work**", and a task is the background work: not a Thread,
- * not a Block, no conversation and no pane. The point of the Deck is that all of it
- * stays visible without taking over the workspace, so rows are dense and carry no
+ * One row per Thread, under a heading per state group. The point of the Deck is that all
+ * of it stays visible without taking over the workspace, so rows are dense and carry no
  * decoration.
  *
  * The groups used to be a sort key: rows were ordered by a private `rank` and the
@@ -14,14 +11,31 @@
  * rows to answer "how many are waiting on me", which is the question the Deck exists
  * for. Headings say it, and say it from the same derivation the top bar's waiting
  * chip counts with, so the two cannot disagree.
+ *
+ * ## Three components, since the Agents surface became one column
+ *
+ * `AgentsHeader` is the surface's own header — the kicker, the count, the one sentence
+ * and New Thread. It was the Deck's opening rows and is not any more, because it belongs
+ * above **both** zones: drawn inside the Deck it landed under the accent-edged queue of
+ * held decisions, so the surface opened with a band saying `needs your answer` and no
+ * title over it. It also has to survive the list being replaced by a Thread's timeline.
+ *
+ * `BackgroundWork` is what Tervin is doing itself — `spec_file.md:57` asks this surface
+ * for "active agents **and background work**", and a task is the background work: not a
+ * Thread, not a Block, no conversation and no pane. It was this Deck's sixth group and is
+ * now its own section below the list, for the reason written on it: the heading over
+ * these rows says *agent*, and an index walk is not one.
+ *
+ * `AgentDeck` is the agents, and only the agents.
  */
 
 import { Fragment, useEffect, useState } from "react";
 import type * as api from "../lib/api";
-import { pendingDecisions, useKeymap, useWorkspace } from "../lib/store";
+import { pendingDecisions, useKeymap, useWorkspace, type ThreadView } from "../lib/store";
 import { deckGroup, threadStatus, type DeckGroup, type Tone } from "../lib/threadstate";
 import { placementNote } from "../lib/placement";
 import { Shortcut } from "./Shortcut";
+import { SurfaceHeader } from "./Surface";
 import { abbreviatePath } from "./ThreadPanel";
 
 /**
@@ -88,21 +102,31 @@ const TASK_TICK_MS = 1000;
 /**
  * The Deck's columns, in pixels, and the gap between them.
  *
- * Every row here is the same four columns — marker, identity, runtime, state — so that
- * the states line up in one edge a reader can run their eye down, which is the question
- * the Deck exists to answer. The widths were written inline at the call sites and had
- * never been measured against a typeface at all: for the whole life of the product
- * `--font-ui` named a face the repository did not bundle, so they were chosen against
- * whatever `system-ui` resolved to. Spec 20.6 measured the Thread timeline's two
- * columns for the first time under the IBM Plex Sans that is now actually bundled and
- * found one of them five pixels short; `design/columns.test.ts` measures these the same
- * way, from the advances in the shipped `woff2`.
+ * The widths were written inline at the call sites and had never been measured against a
+ * typeface at all: for the whole life of the product `--font-ui` named a face the
+ * repository did not bundle, so they were chosen against whatever `system-ui` resolved
+ * to. Spec 20.6 measured the Thread timeline's two columns for the first time under the
+ * IBM Plex Sans that is now actually bundled and found one of them five pixels short;
+ * `design/columns.test.ts` measures these the same way, from the advances in the shipped
+ * `woff2`.
  *
- * `TITLE_COLUMN` and `RUNTIME_COLUMN` both hold strings Tervin does not choose — a
- * profile is named by the user and an ACP runtime id is whatever the agent was
- * registered as — so neither can be made wide enough by measurement, and both truncate.
- * The measurement is what says the built-in vocabulary fits *without* truncating, so
- * the ellipsis is the exception rather than the normal reading.
+ * **`TITLE_COLUMN` and `RUNTIME_COLUMN` are no longer two columns on a Thread row**, and
+ * the redesign is why: a Thread's title is a sentence and its runtime is four syllables,
+ * so the identity of a row is now one fluid column with the runtime on a second line
+ * under it, and the fixed widths are spent on the three answers a reader runs their eye
+ * *down* — state, stoppable, cost. What these two still size is real and is the reason
+ * they are still here:
+ *
+ * - `TASK_TITLE_WIDTH` below, which is their sum. A background task has no runtime, so
+ *   its title takes the width both of them used to have.
+ * - The rename field, which opens over a row and is held to `TITLE_COLUMN` so a flex row
+ *   cannot shrink it.
+ *
+ * Both are strings Tervin does not choose — a profile is named by the user and an ACP
+ * runtime id is whatever the agent was registered as — so neither can be made wide enough
+ * by measurement, and both truncate. The measurement is what says the built-in vocabulary
+ * fits *without* truncating, so the ellipsis is the exception rather than the normal
+ * reading.
  *
  * `ROW_GAP` is `--sp-2` copied into TypeScript, for the reason `ThreadPanel`'s copy of
  * the same number exists: the row sets its gap in CSS and the width below is
@@ -116,10 +140,49 @@ const ROW_GAP = 6;
  * The state column's floor, in pixels.
  *
  * A `min-width` and not a width: a Thread that also has to say `· observed` takes the
- * extra from the summary beside it, where left fixed it would overrun the next column
- * — and it is the half of the row a reader cannot infer from anything else on it.
+ * extra from the columns beside it, where left fixed it would overrun the next one — and
+ * it is the half of the row a reader cannot infer from anything else on it.
+ *
+ * 126 is the redesign's pin, six narrower than the 132 this was. The floor is what makes
+ * that safe: nothing clips, and the two Threads states long enough to want the extra
+ * — `waiting for permission` and `waiting for external tool` — were already over 132 and
+ * already took it from their neighbour.
  */
-const STATE_COLUMN = 132;
+const STATE_COLUMN = 126;
+
+/**
+ * The stoppable column, in pixels.
+ *
+ * 126, the redesign's pin, and a fixed width rather than a floor because — unlike the
+ * state beside it — this column has exactly two strings in it. `cannot be stopped` is the
+ * longer and is comfortably inside 126 in the bundled Geist at `--text-meta`; there is no
+ * third value it could have to grow for, because the fact is a boolean.
+ *
+ * It is a column of its own rather than a word appended to the state for the reason the
+ * honesty rule gives: whether Tervin *could have stopped* an action is not the same fact
+ * as what the agent is doing, and the two answer different questions. A reader scanning
+ * for "which of these can I actually stop" needs an edge to run their eye down.
+ */
+const GATE_COLUMN = 126;
+
+/**
+ * The cost column, in pixels.
+ *
+ * The reference build draws 54, which holds `$0.84` and nothing else — and the value this
+ * column has to draw most often is not a figure at all. A cost is evidence: it comes from
+ * a `cost.updated` snapshot the runtime actually sent, so a runtime that prices nothing,
+ * a turn that has not finished, and every row read back from disk (whose events are not
+ * loaded until it is opened) all have **no snapshot**, which is not `$0.00`. So the
+ * column is sized for the phrase and not for the figure, because an ellipsis through
+ * `not reported` reads as a truncated number.
+ *
+ * **78 is derived rather than measured, and that is worth saying.** `columns.test.ts`
+ * records `Terminal profiles` — seventeen characters — at 91.25px in Geist at 11.5px,
+ * which puts `not reported` at twelve narrow characters somewhere under 70. 78 leaves
+ * room for the difference between that average and the real advances. The cell truncates
+ * regardless, so being wrong here costs an ellipsis rather than a column painted over.
+ */
+const COST_COLUMN = 78;
 
 /**
  * How wide a task's title is drawn, in pixels.
@@ -158,33 +221,126 @@ function formatElapsed(ms: number): string {
 }
 
 /**
- * Background work, under one heading below the Threads.
+ * What this Thread has been observed costing, and null where nothing has said.
+ *
+ * **Evidence and never configuration**, which is why nothing here consults
+ * `capabilities.cost_reporting`: a runtime that declares cost reporting and has reported
+ * none has nothing to draw, and one that declares none but sends a snapshot has been
+ * observed doing it. A declared capability is a promise; a snapshot is the thing itself.
+ * The status rail reaches the same conclusion the same way, and the two agree because
+ * they read the same event rather than because anybody kept them in step.
+ *
+ * Only `total_cost_usd`, and only where the runtime priced the work. The token counts in
+ * the same snapshot are deliberately not summed into a figure here — the rail draws those
+ * for the one Thread in focus, where there is room to break them down, and a column 78
+ * pixels wide is a bad place to put a number nobody can decompose.
+ *
+ * Backwards through the events, because the newest snapshot is the current one and a
+ * Thread that has run for an hour has one per turn behind it. A row read back from disk
+ * has no events at all until it is opened, and so has no cost — which is the ordinary
+ * case rather than an edge, and is why the caller draws a phrase rather than a dash.
+ */
+function observedCost(thread: ThreadView): string | null {
+  for (let i = thread.events.length - 1; i >= 0; i--) {
+    const event = thread.events[i];
+    if (event?.payload.type !== "cost.updated") continue;
+    const snapshot = (event.payload as { snapshot?: unknown }).snapshot;
+    if (!snapshot || typeof snapshot !== "object") return null;
+    const usd = (snapshot as Record<string, unknown>).total_cost_usd;
+    // An absent field is absent rather than zero, and the difference is the whole of
+    // "where available": a provider that does not price its turns omits this, and `$0.00`
+    // would be Tervin saying the turn was free.
+    if (typeof usd !== "number" || !Number.isFinite(usd)) return null;
+    // Two decimals because that is the resolution money is read at, and because a raw
+    // float from a provider is fourteen digits of noise beside a Thread title.
+    return `$${usd.toFixed(2)}`;
+  }
+  return null;
+}
+
+/**
+ * Background work: what Tervin is doing itself, in a container of its own.
+ *
+ * **It was the last group inside the Deck and it is not any more, and that is the point
+ * of it being here.** The Deck's own heading says *agents*, and an index walk and a
+ * history prune are not agents: they have no runtime, no conversation, no pane, and
+ * nothing about them can be waiting on you. Drawn as a sixth group under "Waiting on
+ * you" and "Working" they read as two more of the same kind of thing, which is a claim
+ * about what Tervin is doing that nobody meant to make. The redesign's Agents surface
+ * has no such section at all — so the honest answer is not to delete the rows, which are
+ * the only written record of a failed walk in the product, but to take them out from
+ * under a heading that misnames them and give them their own with their own words.
  *
  * One group rather than five, because a task's state is not the question a reader has
- * about it: nothing here can be waiting on them, so there is no partition worth a
- * heading and the four states fit in the column each row already has.
+ * about it: there is no partition worth a heading and the four states fit in the column
+ * each row already has.
  *
  * Every task the session has done is listed, finished ones included, in the same order
  * the host holds them: newest first. A failed index walk is exactly the row worth
- * finding when `@path` completion has gone quiet, and it is the only place that failure
- * is ever written down.
+ * finding when `@path` completion has gone quiet.
  *
  * **There is no progress element on a row that reported no count**, and that is the
  * whole point of the group. No bar, no spinner, no animated ellipsis: neither producer
  * Tervin has can be asked how far through it is, and every one of those would claim it
  * knows. What a running task shows instead is what is true — that it is running, and
  * for how long.
+ *
+ * The `deck-` testids survive the move deliberately. They are how four test files read
+ * these rows, and renaming a query handle is churn that proves nothing; what changed is
+ * where the rows are drawn and what the heading over them says.
  */
-function BackgroundGroup({ tasks, now }: { tasks: api.Task[]; now: number }) {
+export function BackgroundWork() {
+  const tasks = useWorkspace((st) => st.tasks);
+  /**
+   * This section's own clock, and the second one on the surface.
+   *
+   * The Deck has one for its rows' ages and this has one for the elapsed times here.
+   * They were one clock while these rows were the Deck's last group, and the reason was
+   * real: two intervals ticking a second apart inside one list draw two rows that
+   * disagree about what "3m 04s" means. Two *sections* is a different question — nothing
+   * here is read against a Thread's age, and there is no row where the two meet — so the
+   * cost of the second interval is one `setInterval` and the benefit is that this
+   * component owns everything it draws.
+   *
+   * Running only while something actually is: a section of finished rows has no timer at
+   * all. This is a clock and not an animation.
+   */
+  const running = tasks.some((t) => t.state === "running");
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const handle = setInterval(() => setNow(Date.now()), TASK_TICK_MS);
+    return () => clearInterval(handle);
+  }, [running]);
+
+  // Absent entirely in a session that has done none, like every group in the Deck: a
+  // heading that is always present and sometimes says nothing teaches the eye to stop
+  // reading it.
+  if (tasks.length === 0) return null;
+
   return (
-    <>
-      {/* The same rung, hairline and phrasing as the Thread headings above it. */}
+    <section
+      className="col"
+      // Named, because this is now a region of the surface rather than the tail of the
+      // Deck's list, and the rotor is how somebody finds it. The name is the sentence
+      // the heading cannot be: "Background" alone would read as a Thread group.
+      aria-label="What Tervin is doing itself"
+      style={{
+        flex: "none",
+        border: "1px solid var(--tervin-hairline)",
+        borderRadius: "var(--radius-panel)",
+        overflow: "hidden",
+      }}
+    >
+      {/* The same rung and hairline as the Deck's group headings, because these are still
+          rows in a list; what differs is the words and which box they are in. */}
       <div
         className="row"
         style={{
           padding: "var(--sp-2) var(--sp-3)",
           borderBottom: "1px solid var(--tervin-line)",
           flex: "none",
+          gap: "var(--sp-4)",
         }}
       >
         {/* A heading for the same reason the Thread groups are: the rotor is how a
@@ -196,6 +352,16 @@ function BackgroundGroup({ tasks, now }: { tasks: api.Task[]; now: number }) {
           aria-level={GROUP_HEADING_LEVEL}
         >
           Background · {tasks.length}
+        </span>
+        {/* The sentence that keeps this section out of the agent list in words as well as
+            in layout. Nothing here is an agent and nothing here can be answered, and a
+            reader arriving from the rows above has no other way to know that.
+            It opened with "Tervin's own work." and that clause is gone: the heading says
+            Background and the region is named "What Tervin is doing itself", so it was a
+            third rendering of what two things above it already say. What is left is the
+            half a reader cannot get anywhere else. */}
+        <span className="meta truncate">
+          None of it is an agent and none of it is waiting on you.
         </span>
       </div>
       {tasks.map((task) => {
@@ -264,11 +430,130 @@ function BackgroundGroup({ tasks, now }: { tasks: api.Task[]; now: number }) {
           </div>
         );
       })}
-    </>
+    </section>
   );
 }
 
-export function AgentDeck() {
+/**
+ * How many agents there are and how many of them are stopped at a question.
+ *
+ * Agents, not decisions — one Thread holding three requests is one row in the list and
+ * the queue above draws the other number. Both are on screen at once, and they say what
+ * they count so the pair cannot be read as a disagreement.
+ *
+ * Three sentences at zero rather than one, for the reason the empty state has three:
+ * "none", "not read yet" and "could not be read" are different claims, and a heading that
+ * said "No agents yet" over a database holding ten of them is a false sentence in the
+ * largest type on the surface.
+ *
+ * The reference build's title is `2 of 4 agents need you`, which is seeded data — four
+ * agents and two of them waiting, written into the prototype. Nothing here is a literal:
+ * both numbers come off the Threads this workspace has, through the same `deckGroup`
+ * partition the top bar's waiting chip counts with, so the title and the chip cannot
+ * disagree about the one number in this product with a deadline attached.
+ */
+export function agentsHeading(
+  threads: ThreadView[],
+  threadsLoaded: "pending" | "loaded" | "failed",
+): string {
+  const waiting = threads.filter((t) => deckGroup(t.state) === "waiting").length;
+  if (threads.length === 0) {
+    if (threadsLoaded === "pending") return "Reading what this project has run";
+    if (threadsLoaded === "failed") return "What this project has run could not be read";
+    return "No agents yet";
+  }
+  const plural = threads.length === 1 ? "" : "s";
+  return waiting > 0
+    ? `${waiting} of ${threads.length} agent${plural} need${waiting === 1 ? "s" : ""} you`
+    : `${threads.length} agent${plural}, none waiting on you`;
+}
+
+/**
+ * The surface header, above everything else on Agents.
+ *
+ * Its own component and not the Deck's opening rows, because the redesign puts it above
+ * **both** zones: the accent-edged queue of decisions and the list of agents are two
+ * things under one heading, and the queue is drawn first. Inside the Deck it was drawn
+ * second — under the queue — so the surface opened with a band saying `needs your answer`
+ * and no title above it at all.
+ *
+ * It also has to survive the list being replaced. Opening a Thread swaps the list for that
+ * Thread's timeline, and a header that went with the list would take the count of what is
+ * waiting off screen at the moment somebody is reading one of them.
+ */
+export function AgentsHeader({ trailing }: { trailing?: React.ReactNode }) {
+  const s = useWorkspace();
+  const threads = Object.values(s.threads);
+  // Read from the binding rather than written here, where it was written in an order
+  // `formatChord` does not emit and would have gone stale the first time anyone moved
+  // the chord. Null when it has been unbound, and the tooltip then drops the chord.
+  const newThreadChord = useKeymap().keysFor("thread.new");
+
+  return (
+    <div
+      className="row"
+      style={{
+        flex: "none",
+        alignItems: "flex-end",
+        gap: "var(--sp-7)",
+      }}
+    >
+      <div className="grow" style={{ minWidth: 0 }}>
+        {/* One clause, and it is about the column a reader will not otherwise know how to
+            read: `stoppable` is the list's whole reason for existing beside a set of
+            agents.
+
+            It ended "— not whether it would like to", naming the misreading in order to
+            forbid it. That is an explanation of the explanation, and the column itself
+            has already answered it: the two strings under `stoppable` are *can be
+            stopped* and *cannot be stopped*, which are about capability in the word
+            itself. Nothing Tervin might prefer is on the row for the clause to be
+            distinguishing it from. The claim — that this column is about Tervin's reach
+            and not the agent's state — survives in the half that is left. */}
+        <SurfaceHeader
+          kicker="agents"
+          title={agentsHeading(threads, s.threadsLoaded)}
+          line="Each row says whether Tervin can stop that agent."
+        />
+      </div>
+      {trailing}
+      {/* The one accent-outlined control on the surface, which is where the design puts
+          its emphasis: everything else here is a hairline. Not `.btn-primary` — a filled
+          accent is what "Don't run it" wears in the queue below, and two filled accents on
+          one surface would make starting an agent look like answering a held request.
+          The label is the product's word rather than the reference build's "+ New agent":
+          `keymap.ts` names this action "New Thread" for the palette, the Deck's empty
+          state points at this button by that name, and renaming one of the three is how a
+          vocabulary ends up half-migrated. */}
+      <button
+        className="btn"
+        style={{
+          flex: "none",
+          borderColor: "var(--tervin-accent)",
+          color: "var(--tervin-accent)",
+        }}
+        onClick={() => {
+          s.startNewThread();
+          s.setSurface("agents");
+        }}
+        title={
+          newThreadChord
+            ? `Start a Thread, leaving any running one to carry on (${newThreadChord})`
+            : "Start a Thread, leaving any running one to carry on"
+        }
+      >
+        New Thread
+      </button>
+    </div>
+  );
+}
+
+/**
+ * `onOpen` is what the surface hands down so a row press can show that Thread's
+ * timeline in place of this list. Optional, and absent everywhere the Deck is mounted on
+ * its own: a press then still selects the Thread, which is what it always did.
+ */
+export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
   const s = useWorkspace();
   const threads = Object.values(s.threads);
   // Every decision waiting, including the ones that belong to no Thread. `pendingDecisions`
@@ -276,19 +561,17 @@ export function AgentDeck() {
   // this heading are one derivation, which is what stops the three disagreeing about the
   // one number in this product with a deadline attached.
   const decisions = pendingDecisions(s).length;
-  // The Deck's one clock, for the row ages below.
+  // The Deck's clock, for the row ages below. Tasks have their own now that they are
+  // their own section; the argument for that is on `BackgroundWork`.
   //
-  // Here rather than in `BackgroundGroup`, which had it, because two intervals ticking
-  // a second apart would draw two rows that disagree about what "3m 04s" means. Running
-  // only while something is actually in flight — a Thread working, a Thread waiting on
-  // an answer, or a task — so a Deck of finished rows has no timer at all: this is a
+  // Running only while something is actually in flight — a Thread working, or a Thread
+  // waiting on an answer — so a Deck of finished rows has no timer at all: this is a
   // clock and not an animation, and a finished row's age stops mattering the moment it
   // finishes.
-  const anyLive =
-    threads.some((t) => {
-      const group = deckGroup(t.state);
-      return group === "working" || group === "waiting";
-    }) || s.tasks.some((t) => t.state === "running");
+  const anyLive = threads.some((t) => {
+    const group = deckGroup(t.state);
+    return group === "working" || group === "waiting";
+  });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!anyLive) return;
@@ -325,10 +608,6 @@ export function AgentDeck() {
     ...group,
     rows: shown.filter((t) => deckGroup(t.state) === group.id),
   })).filter((group) => group.rows.length > 0);
-  // Read from the binding rather than written here, where it was written in an order
-  // `formatChord` does not emit and would have gone stale the first time anyone moved
-  // the chord. Null when it has been unbound, and the tooltip then drops the chord.
-  const newThreadChord = useKeymap().keysFor("thread.new");
 
   /**
    * Starting a Thread was previously implicit: type into the composer while
@@ -351,22 +630,19 @@ export function AgentDeck() {
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const storedCount = threads.filter((t) => t.storedOnly).length;
 
-  const newThread = (
+  // The controls that are about the list as a whole rather than about one row. Drawn as
+  // one row and only where it has something in it: a bar that is always present and
+  // usually empty is furniture, which is what the filter box's own threshold is about one
+  // control down.
+  //
+  // "composer is ready" left this row with the redesign, and it is a deletion rather than
+  // a move. It said, at the top of a list in a narrow column, that the box in the *other*
+  // column would start a Thread rather than continue one. The surface is one column now
+  // and the composer is directly under this list, where its own Send button already reads
+  // "Start Thread" — a sentence in the list restating what the button says is furniture
+  // between the reader and the rows.
+  const controls = storedCount > 0 && (
     <div className="row" style={{ padding: "var(--sp-2) var(--sp-3)", gap: "var(--sp-2)" }}>
-      <button
-        className="btn btn-xs"
-        onClick={() => {
-          s.startNewThread();
-          s.setSurface("agents");
-        }}
-        title={
-          newThreadChord
-            ? `Start a Thread, leaving any running one to carry on (${newThreadChord})`
-            : "Start a Thread, leaving any running one to carry on"
-        }
-      >
-        New Thread
-      </button>
       <div className="grow" />
       {/* Clearing the history, which is a different thing from ending a Thread and is
           why it sits here rather than on a row: it covers every Thread this project has
@@ -405,7 +681,6 @@ export function AgentDeck() {
             Clear history
           </button>
         ))}
-      {s.activeThreadId === null && <span className="meta">composer is ready</span>}
     </div>
   );
 
@@ -415,9 +690,16 @@ export function AgentDeck() {
    * Two rows do not need narrowing and a control that would change nothing is one this
    * design system calls furniture. The threshold is five, which is about where the list
    * stops fitting the eye in one pass.
+   *
+   * The second arm is not symmetry: the query keeps filtering whether or not the box is
+   * on screen. Filter to one stored row, press Forget, and the list drops below five —
+   * the box disappeared, `shown` was empty, and the empty sentence under it named a
+   * **Clear** button that was no longer drawn. A way out that is not on screen is the
+   * same defect as no way out. So while there is a query the box stays, however short
+   * the list it is narrowing has become.
    */
-  const filterBox = threads.length >= 5 && (
-    <div className="row" style={{ padding: "0 var(--sp-3) var(--sp-2)", gap: "var(--sp-2)" }}>
+  const filterBox = (threads.length >= 5 || query !== "") && (
+    <div className="row" style={{ padding: "var(--sp-2) var(--sp-3)", gap: "var(--sp-2)" }}>
       <input
         className="input grow"
         data-testid="deck-filter"
@@ -461,22 +743,28 @@ export function AgentDeck() {
       {s.threadsLoaded === "pending" ? (
         <>
           Reading the Threads this project has run…{" "}
-          <Shortcut action="thread.new" otherwise="New Thread above" /> starts a new one
-          without waiting.
+          <Shortcut action="thread.new" otherwise="New Thread above" /> starts one without
+          waiting.
         </>
       ) : s.threadsLoaded === "failed" ? (
-        // Not "you have none": a read that failed is no evidence about what is stored.
+        // Not "you have none": a read that failed is no evidence about what is stored,
+        // and that is the whole claim — said in five words now rather than in a clause
+        // ("for a reason that says nothing about how many there are") which spent its
+        // length explaining what "could not be read" already means.
         <>
-          The Threads this project has run could not be read, so this list is empty for a
-          reason that says nothing about how many there are.{" "}
-          <Shortcut action="thread.new" otherwise="New Thread above" /> still starts one.
+          The Threads this project has run could not be read, so this empty list is no
+          count of them. <Shortcut action="thread.new" otherwise="New Thread above" />{" "}
+          still starts one.
         </>
       ) : (
+        // Both halves an empty state owes: what is absent, and the way out. The third
+        // sentence — "When several are running, this shows each one's purpose, state,
+        // current action, and whether it needs you" — was neither. It described the
+        // columns of a list the reader is looking at the space where it would be, and it
+        // is the definition of a line skipped on the fifth visit.
         <>
           No agent Threads yet.{" "}
-          <Shortcut action="thread.new" otherwise="New Thread above" /> starts one. When
-          several are running, this shows each one's purpose, state, current action, and
-          whether it needs you.
+          <Shortcut action="thread.new" otherwise="New Thread above" /> starts one.
         </>
       )}
     </div>
@@ -486,17 +774,39 @@ export function AgentDeck() {
     // A named region, which is what puts the Deck in VoiceOver's rotor as a place to
     // jump to rather than as an unnamed run of rows between the composer and the
     // timeline. The name is the surface's own word for it.
-    <div className="col" role="region" aria-label="Deck" style={{ minHeight: 0 }}>
-      {newThread}
+    //
+    // The hairline box is the redesign's: the list is one container of full-width rows
+    // under the accent-edged queue, and the corner is what separates the two zones from
+    // each other now that neither has a column of its own. `--radius-panel` at 8 where the
+    // reference build draws 12, for the argument `ApprovalInbox` records above its own
+    // edge — 8 is what is part of the app and the larger corner is what floats over it.
+    <div
+      className="col"
+      role="region"
+      aria-label="Deck"
+      style={{
+        minHeight: 0,
+        flex: "none",
+        border: "1px solid var(--tervin-hairline)",
+        borderRadius: "var(--radius-panel)",
+        overflow: "hidden",
+      }}
+    >
       {filterBox}
+      {controls}
       {emptyThreads}
       {/* A query that matches nothing is said out loud rather than left as a blank
           column, which reads identically to a workspace that has no Threads — and this
           one has plenty, which is the whole reason the box is on screen. */}
       {threads.length > 0 && shown.length === 0 && (
+        // What the query searched — "each row's title, its runtime and the directory it
+        // ran in" — is gone from here because the box directly above still says it, in
+        // its own placeholder and its own `aria-label`. Two renderings of one fact, and
+        // the one under an empty result is the one a reader meets while looking for a
+        // way out rather than for a definition.
         <div className="empty" data-testid="deck-filter-empty">
-          No Thread matches “{filter.trim()}”. It searches each row's title, its runtime
-          and the directory it ran in. <strong>Clear</strong> shows every Thread again.
+          No Thread matches “{filter.trim()}”. <strong>Clear</strong> shows every Thread
+          again.
         </div>
       )}
       {groups.map((group) => (
@@ -544,13 +854,15 @@ export function AgentDeck() {
                 // reads the Deck as a sequence of headings, and a badge matching it would
                 // arrive in the middle of that list as a sixth group.
                 data-testid="deck-decisions"
-                title={
-                  decisions === group.rows.length
-                    ? "One decision each"
-                    : `${decisions} decisions across ${group.rows.length} Thread${
-                        group.rows.length === 1 ? "" : "s"
-                      }, including any that belong to no Thread`
-                }
+                // No special case for equal totals: `decisions` is `pendingDecisions(s)`,
+                // every pending approval including ones with `thread_id: null`. One waiting
+                // Thread holding no request plus one loose request from a trigger gives
+                // equal totals and "One decision each" over a Thread that has none.
+                title={`${decisions} ${decisions === 1 ? "decision" : "decisions"} across ${
+                  group.rows.length
+                } waiting Thread${
+                  group.rows.length === 1 ? "" : "s"
+                }, including any that belong to no Thread`}
               >
                 {decisions} {decisions === 1 ? "decision" : "decisions"}
               </span>
@@ -567,6 +879,49 @@ export function AgentDeck() {
             // doing. Null for a Thread this Tervin did not start, and the row then
             // says nothing about a checkout rather than assuming the default held.
             const placement = placementNote(t.placement, t.info?.metadata?.cwd);
+            /**
+             * How long this row has been in the state beside it, on the Deck's one clock.
+             *
+             * Only while it is working or waiting: what a finished Thread took is a fact
+             * about the past, and the row's remaining width belongs to the sentence
+             * saying how it ended — the same rule the task rows follow.
+             *
+             * **Measured from the last event rather than from a start time**, and that is
+             * a narrower claim than "age" because it is the one this data supports. A
+             * `ThreadView` has no `started_at`; what it has is events with a `ts`. So this
+             * says how long since the Thread last did anything, which for the waiting
+             * group is how long the question has been unanswered and for the working group
+             * is how long since the last sign of life — both of which are what a reader
+             * scanning a Deck wants, and neither of which is "how long has this run".
+             *
+             * A number and no bar. `TaskProgress` has no denominator by design and a
+             * Thread has less: nothing here knows when it ends. Null for a Thread with no
+             * events, which is a real state — a Thread that has started and not yet spoken
+             * — and reads as no claim rather than `0s`.
+             *
+             * Hoisted out of the markup, where it was an inline arrow returning an
+             * element, because the line it belongs on now has three other things that each
+             * have to be able to say "nothing" — and a line drawn when all four are
+             * nothing is an empty row of leading under every fresh Thread.
+             */
+            const age = (() => {
+              const group = deckGroup(t.state);
+              if (group !== "working" && group !== "waiting") return null;
+              const at = t.events[t.events.length - 1]?.ts;
+              const ms = at ? Date.parse(at) : NaN;
+              if (!Number.isFinite(ms)) return null;
+              return formatElapsed(now - ms);
+            })();
+            // Not the same claim as `· observed` beside the state, and not a duplicate of
+            // it: this is about the session — the runtime gates its own tool calls and
+            // Tervin sees the outcome — while the marker is about the state on this row.
+            // They differ whenever Tervin is holding a request it can answer for a session
+            // it does not otherwise gate.
+            const providerGated =
+              t.info?.permissions != null && !t.info.permissions.tervin_can_intercept;
+            const summary = t.interruptedByRestart ? null : (last?.summary ?? null);
+            const thirdLine =
+              age !== null || summary !== null || t.interruptedByRestart != null || providerGated;
             return (
               <div
                 key={t.id}
@@ -580,6 +935,52 @@ export function AgentDeck() {
                   gap: "var(--sp-2)",
                 }}
               >
+              {/* Committed on Enter or on losing focus, abandoned on Escape — the same
+                  three answers the tab strip's rename gives, because a reader who has
+                  learned one should not have to learn the other.
+
+                  Hoisted out of the row's own button. A `<button>` may not contain an
+                  interactive descendant, and assistive technology treats a button's
+                  subtree as presentational — so this field's `aria-label` was discarded
+                  and a reader who pressed the Rename button beside the row landed in
+                  something it could not describe. The pointer path worked only because
+                  `autoFocus` moves DOM focus directly.
+
+                  Held to the width of the title column it used to sit inside, and pinned
+                  so a flex row cannot shrink it: the button beside it is the flexible
+                  one and gives up exactly this width while a name is being typed, so
+                  nothing else on the row moves. The old title stays drawn beside it,
+                  which is what a reader renaming a row wants to see — the name being
+                  replaced, next to its replacement. */}
+              {renaming?.id === t.id && (
+                <input
+                  className="input"
+                  data-testid="deck-rename-input"
+                  autoFocus
+                  value={renaming.value}
+                  onChange={(e) => setRenaming({ id: t.id, value: e.target.value })}
+                  onBlur={() => {
+                    if (renaming.value.trim()) void s.renameThread(t.id, renaming.value);
+                    setRenaming(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setRenaming(null);
+                    }
+                    // The Deck's own chords must not fire while a name is being typed:
+                    // this is a text field inside a list that answers keys.
+                    e.stopPropagation();
+                  }}
+                  aria-label={`Rename ${t.title}`}
+                  spellCheck={false}
+                  style={{ width: TITLE_COLUMN, flex: "none" }}
+                />
+              )}
               <button
                 className="row grow"
                 onClick={() => {
@@ -591,6 +992,13 @@ export function AgentDeck() {
                   if (t.storedOnly) void s.openStoredThread(t.id);
                   else s.setActiveThread(t.id);
                   s.setSurface("agents");
+                  // And show it. The surface has one column now, so a Thread's timeline
+                  // takes the place of this list rather than standing beside it —
+                  // pressing a row is what asks for that, and it is the only thing that
+                  // does. Selecting and showing are two acts here and not one: the
+                  // composer under the list sends to whichever agent is selected, so
+                  // closing the timeline must not deselect the agent you are replying to.
+                  onOpen?.(t.id);
                 }}
                 style={{
                   // Not `width: 100%`. The row used to be the whole of a Deck entry, so
@@ -617,181 +1025,193 @@ export function AgentDeck() {
                 }}
               >
                 <span className={`dot dot-${status.tone}`} />
-                <span className="col truncate" style={{ width: TITLE_COLUMN, flex: "none" }}>
-                  {renaming?.id === t.id ? (
-                    // Committed on Enter or on losing focus, abandoned on Escape — the
-                    // same three answers the tab strip's rename gives, because a reader
-                    // who has learned one should not have to learn the other.
-                    //
-                    // `stopPropagation` on the pointer events: this input sits inside the
-                    // row's own button, and a click meant for the caret would otherwise
-                    // select the Thread underneath it.
-                    <input
-                      className="input"
-                      data-testid="deck-rename-input"
-                      autoFocus
-                      value={renaming.value}
-                      onChange={(e) => setRenaming({ id: t.id, value: e.target.value })}
-                      onClick={(e) => e.stopPropagation()}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onBlur={() => {
-                        if (renaming.value.trim()) void s.renameThread(t.id, renaming.value);
-                        setRenaming(null);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          e.currentTarget.blur();
-                        }
-                        if (e.key === "Escape") {
-                          e.preventDefault();
-                          setRenaming(null);
-                        }
-                        // The Deck's own chords must not fire while a name is being
-                        // typed: this is a text field inside a list that answers keys.
-                        e.stopPropagation();
-                      }}
-                      aria-label={`Rename ${t.title}`}
-                      spellCheck={false}
-                      style={{ width: "100%" }}
-                    />
-                  ) : (
-                    // Double-click to rename, which is where a person reaches first and
-                    // costs no width in a row that has none to give. The button beside
-                    // the row carries the same action for anyone not using a pointer.
-                    <span
-                      className="truncate"
-                      title={`${t.title}\nDouble-click to rename`}
-                      onDoubleClick={(e) => {
-                        e.stopPropagation();
-                        setRenaming({ id: t.id, value: t.title });
-                      }}
-                    >
-                      {t.title}
-                    </span>
-                  )}
-                  {/* The Deck is where Threads are compared, and two Threads with
-                      similar titles in different directories are otherwise identical
-                      rows. Which one is pointed at your repo matters more than either
-                      title.
+                {/* The identity of the row, and the only part of it that is fluid. A
+                    title here is a sentence somebody or some agent wrote — "Preserve the
+                    scroll region across the alternate-screen switch" — and it used to be
+                    held in a 150px column beside a runtime name in another. Two fixed
+                    columns for one answer is what left every title reading
+                    "Preserve the scroll regi…" while a fifth of the row sat empty. */}
+                <span className="col grow" style={{ gap: "var(--sp-0)" }}>
+                  {/* Double-click to rename, which is where a person reaches first and
+                      costs no width in a row that has none to give. The button beside
+                      the row carries the same action for anyone not using a pointer.
+                      A `<span>` and not a control, so this stays legal inside the row's
+                      button; the field it opens is a sibling of that button, for the
+                      reason written above the row. */}
+                  <span
+                    className="truncate"
+                    title={`${t.title}\nDouble-click to rename`}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setRenaming({ id: t.id, value: t.title });
+                    }}
+                  >
+                    {t.title}
+                  </span>
+                  {/* Who is running it and where, on one line under the title.
+                      `Claude Code · tervin/pty-reflow` is the whole of what a reader needs
+                      to tell two rows apart, and the Deck is where Threads are compared:
+                      two with similar titles in different directories are otherwise
+                      identical rows, and which one is pointed at your repo matters more
+                      than either title.
 
-                      The branch — or "shared tree" — joins that same line rather than
-                      taking a fourth column, which would take its width from the
-                      summary. It goes first because it is what the line is scanned
-                      for, and because it is the half that must not be the half the
-                      ellipsis eats. */}
-                  {(placement || t.info?.metadata?.cwd) && (
-                    <span
-                      className="meta truncate"
-                      title={[t.info?.metadata?.cwd, placement?.claim]
-                        .filter(Boolean)
-                        .join("\n")}
-                    >
-                      {placement && placement.marker}
-                      {placement && t.info?.metadata?.cwd && " · "}
-                      {t.info?.metadata?.cwd && (
-                        <span className="mono">{abbreviatePath(t.info.metadata.cwd)}</span>
+                      The runtime is not truncated to a column any more — it shares this
+                      line with the path, and the path is the half that gives way. A
+                      profile is named by whoever created it and a runtime id can be an ACP
+                      agent somebody registered, so neither string is Tervin's to bound;
+                      what stops either painting across the state beside it is that this
+                      whole line clips and carries both in its `title`. */}
+                  <span
+                    className="meta dim truncate"
+                    data-testid="deck-thread-runtime"
+                    title={[
+                      profile?.name ?? t.runtimeId,
+                      t.info?.metadata?.cwd,
+                      placement?.claim,
+                    ]
+                      .filter(Boolean)
+                      .join("\n")}
+                  >
+                    {profile?.name ?? t.runtimeId}
+                    {(placement || t.info?.metadata?.cwd) && " · "}
+                    {placement && placement.marker}
+                    {placement && t.info?.metadata?.cwd && " · "}
+                    {t.info?.metadata?.cwd && (
+                      <span className="mono">{abbreviatePath(t.info.metadata.cwd)}</span>
+                    )}
+                  </span>
+                  {/* What it last did, and how long ago — the one line on the row that is
+                      about the present rather than about the arrangement. Drawn only where
+                      there is something on it: a Thread that has started and not yet spoken
+                      has no age, no summary and no marker, and a third line of empty
+                      leading under every fresh row is what the reference build's two-line
+                      rows avoid by not having one at all. This surface has it because the
+                      information is real and there is nowhere else on the Deck for it. */}
+                  {thirdLine && (
+                    <span className="row" style={{ gap: "var(--sp-2)" }}>
+                      {age !== null && (
+                        <span
+                          className="meta dim tabular"
+                          style={{ flex: "none" }}
+                          data-testid="deck-thread-age"
+                          title="Since this Thread's last event"
+                        >
+                          {age}
+                        </span>
+                      )}
+                      {/* A Thread that did not survive a restart says so where its last
+                          event would have been, because it has none — the row is the
+                          memory of a Thread rather than a Thread, and the events went with
+                          the process.
+
+                          "did not survive the restart" and not "failed": it did not fail,
+                          it was cut off, and the difference is what tells a reader whether
+                          to look for a mistake or simply start again. The state it was in
+                          when the window closed is the one thing a restarted window cannot
+                          ask anybody about, so it is carried verbatim from the snapshot.
+                          Same rule `pane://supervisor-lost` gets right for a pane: a window
+                          that cannot reach something says so rather than drawing an empty
+                          screen. */}
+                      {t.interruptedByRestart && (
+                        <span
+                          className="meta truncate grow"
+                          data-testid="deck-thread-interrupted"
+                          title={
+                            `This Thread did not survive the restart. The agent ran as a ` +
+                            `child of the window that closed, so nothing was left to ` +
+                            `re-attach to. It was ` +
+                            `${t.interruptedByRestart.wasDoing.replace(/_/g, " ")}` +
+                            (t.interruptedByRestart.cwd
+                              ? ` in ${t.interruptedByRestart.cwd}`
+                              : "") +
+                            `.`
+                          }
+                        >
+                          did not survive the restart · was{" "}
+                          {t.interruptedByRestart.wasDoing.replace(/_/g, " ")}
+                        </span>
+                      )}
+                      {summary !== null && (
+                        <span className="meta truncate grow" title={summary}>
+                          {summary}
+                        </span>
+                      )}
+                      {providerGated && t.info?.permissions && (
+                        <span
+                          className="chip meta"
+                          style={{ flex: "none" }}
+                          title={t.info.permissions.explanation}
+                        >
+                          provider-gated
+                        </span>
                       )}
                     </span>
                   )}
                 </span>
-                {/* Truncated, and it was not. A profile is named by whoever created it
-                    and a runtime id can be an ACP agent somebody registered, so neither
-                    string is Tervin's to bound: this column held a name of any length
-                    with no `overflow` rule, which does not clip — it paints the tail of
-                    the name across the state beside it, and the state is the column the
-                    Deck is read down. The whole name is in the `title` where the
-                    ellipsis takes it, which is what the two columns either side of this
-                    one already do. */}
+                {/* The three right-aligned answers, in the order a reader asks them:
+                    what is it doing, could I stop it, what has it cost. Right-aligned so
+                    the eye runs down one edge per question rather than down a ragged one.
+
+                    **`· observed` stays on the state and is not moved into the column
+                    beside it**, and that is a scope decision rather than an oversight. The
+                    marker is one string drawn identically by five surfaces — the Deck, the
+                    Plan header, the Thread header, the inspector and the status rail — and
+                    `app.threadstate.dom.test.tsx` asserts all five agree on it, character
+                    for character. Renaming it to the redesign's "cannot be stopped" in one
+                    of the five is how a vocabulary ends up half-migrated, so the rename is
+                    a product-wide change and belongs in one commit with those five. Until
+                    then a Thread Tervin cannot hold says so twice, in two vocabularies. */}
                 <span
-                  className="meta truncate"
-                  style={{ width: RUNTIME_COLUMN, flex: "none" }}
-                  title={profile?.name ?? t.runtimeId}
-                >
-                  {profile?.name ?? t.runtimeId}
-                </span>
-                <span
-                  className={`meta tone-${status.tone}`}
-                  style={{ minWidth: STATE_COLUMN, flex: "none" }}
+                  className={`meta tone-${status.tone} truncate`}
+                  style={{ minWidth: STATE_COLUMN, flex: "none", textAlign: "right" }}
                   data-testid="deck-thread-state"
                   title={status.note ?? undefined}
                 >
                   {status.label}
                   {!status.enforceable && " · observed"}
                 </span>
-                {/* How long this row has been in the state beside it, on the Deck's one
-                    clock. Only while it is working or waiting: what a finished Thread
-                    took is a fact about the past, and the row's remaining width belongs
-                    to the sentence saying how it ended — the same rule the task rows
-                    above follow.
+                {/* Whether an answer here would actually stop anything, as a word and in
+                    the two colours the redesign rations: green is a gate that holds and the
+                    accent is a question you can answer but not enforce. The word carries the
+                    state on its own — the colour reinforces it and never replaces it — and
+                    the sentence saying *why* is the `title`, which is the runtime's own
+                    explanation where it gave one.
 
-                    **Measured from the last event rather than from a start time**, and
-                    that is a narrower claim than "age" because it is the one this data
-                    supports. A `ThreadView` has no `started_at`; what it has is events
-                    with a `ts`. So this says how long since the Thread last did
-                    anything, which for the waiting group is how long the question has
-                    been unanswered and for the working group is how long since the last
-                    sign of life — both of which are what a reader scanning a Deck wants,
-                    and neither of which is "how long has this run".
-
-                    A number and no bar. `TaskProgress` has no denominator by design and
-                    a Thread has less: nothing here knows when it ends. Absent entirely
-                    for a Thread with no events, which is a real state — a Thread that has
-                    started and not yet spoken — and reads as no claim rather than `0s`. */}
-                {(deckGroup(t.state) === "working" || deckGroup(t.state) === "waiting") &&
-                  (() => {
-                    const at = t.events[t.events.length - 1]?.ts;
-                    const ms = at ? Date.parse(at) : NaN;
-                    if (!Number.isFinite(ms)) return null;
-                    return (
-                      <span
-                        className="meta tabular"
-                        data-testid="deck-thread-age"
-                        title="Since this Thread's last event"
-                      >
-                        {formatElapsed(now - ms)}
-                      </span>
-                    );
-                  })()}
-                {/* A Thread that did not survive a restart says so where its last event
-                    would have been, because it has none — the row is the memory of a
-                    Thread rather than a Thread, and the events went with the process.
-
-                    "did not survive the restart" and not "failed": it did not fail, it
-                    was cut off, and the difference is what tells a reader whether to
-                    look for a mistake or simply start again. The state it was in when
-                    the window closed is the one thing a restarted window cannot ask
-                    anybody about, so it is carried verbatim from the snapshot. Same rule
-                    `pane://supervisor-lost` gets right for a pane: a window that cannot
-                    reach something says so rather than drawing an empty screen. */}
-                {t.interruptedByRestart ? (
-                  <span
-                    className="meta truncate grow"
-                    data-testid="deck-thread-interrupted"
-                    title={
-                      `This Thread did not survive the restart. The agent ran as a child ` +
-                      `of the window that closed, so nothing was left to re-attach to. ` +
-                      `It was ${t.interruptedByRestart.wasDoing.replace(/_/g, " ")}` +
-                      (t.interruptedByRestart.cwd ? ` in ${t.interruptedByRestart.cwd}` : "") +
-                      `.`
-                    }
-                  >
-                    did not survive the restart · was{" "}
-                    {t.interruptedByRestart.wasDoing.replace(/_/g, " ")}
-                  </span>
-                ) : (
-                  <span className="meta truncate grow">{last?.summary ?? "—"}</span>
-                )}
-                {/* Not the same claim as `· observed` beside the state, and not a
-                    duplicate of it: this is about the session — the runtime gates its
-                    own tool calls and Tervin sees the outcome — while the marker is
-                    about the state on this row. They differ whenever Tervin is holding
-                    a request it can answer for a session it does not otherwise gate. */}
-                {t.info?.permissions && !t.info.permissions.tervin_can_intercept && (
-                  <span className="chip meta" title={t.info.permissions.explanation}>
-                    provider-gated
-                  </span>
-                )}
+                    Drawn on every row rather than only on the un-stoppable ones. A marker
+                    that appears only in the bad case is a marker a reader has to know the
+                    absence of, and "I can stop this one" is exactly as load-bearing an
+                    answer as its opposite. */}
+                <span
+                  className={`meta truncate ${status.enforceable ? "tone-green" : "tone-teal"}`}
+                  style={{ width: GATE_COLUMN, flex: "none", textAlign: "right" }}
+                  data-testid="deck-thread-gate"
+                  title={
+                    status.note ??
+                    "Tervin holds this Thread's actions and waits for an answer before they run."
+                  }
+                >
+                  {status.enforceable ? "can be stopped" : "cannot be stopped"}
+                </span>
+                {/* What it has been observed costing. A figure only where a runtime sent
+                    a `cost.updated` snapshot that priced the work; a phrase, and never
+                    `$0.00`, where none has arrived. Absent is not free. */}
+                <span
+                  className="meta truncate tabular"
+                  style={{ width: COST_COLUMN, flex: "none", textAlign: "right" }}
+                  data-testid="deck-thread-cost"
+                  title={
+                    observedCost(t)
+                      ? "What this runtime has reported spending so far."
+                      : // Both reasons stay, because between them they are why the cell
+                        // is not a number and neither is a fault: a runtime that prices
+                        // nothing, and a row whose events are still on disk.
+                        "No cost snapshot has arrived. A runtime that does not price its " +
+                        "turns sends none, and a stored Thread has no events until it is " +
+                        "opened."
+                  }
+                >
+                  {observedCost(t) ?? "not reported"}
+                </span>
               </button>
               {/* Forgetting one Thread, offered only on a row that is *only* a record.
                   A live Thread is ended from its own header, where the worktree question
@@ -856,10 +1276,6 @@ export function AgentDeck() {
           })}
         </Fragment>
       ))}
-      {/* Last, and below every Thread group: background work is the thing that may be
-          read after the agents rather than before them. Absent entirely in a session
-          that has done none, like every other group here. */}
-      {s.tasks.length > 0 && <BackgroundGroup tasks={s.tasks} now={now} />}
     </div>
   );
 }

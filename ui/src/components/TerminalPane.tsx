@@ -50,7 +50,7 @@
  * state, not to guess around.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { nextMarkLine } from "../lib/blocknav";
 import { stickyCommandFor } from "../lib/sticky";
 import { describeBehind, linesBehind } from "../lib/viewport";
@@ -96,6 +96,7 @@ import {
   noteClipboardText,
   overlayOpen,
   paneAppearance,
+  runningInPanes,
   useWorkspace,
   type Appearance,
 } from "../lib/store";
@@ -109,6 +110,9 @@ import {
 } from "../lib/links";
 import { endPaneMove, paneIsMoving } from "../lib/panemove";
 import { lineFromPaneExit, lineFromSupervisorLost } from "../lib/logfeed";
+// The same walk the keyboard uses to step between panes, so the number the well's
+// header draws is the position ⌥⌘→ counts to rather than a second ordering of its own.
+import { listPanes } from "../lib/panes";
 // A type, and it has to stay a type: `steprunner` reads the store, and the store's own
 // import of it is type-only for the same reason. Nothing about a pane is imported *from*
 // there — this is the shape the two agree on, and the three functions below fill it.
@@ -1768,6 +1772,62 @@ export function paneUsesAltScreen(paneId: string): boolean {
   return term ? term.buffer.active.type === "alternate" : false;
 }
 
+/**
+ * The panes currently on the alternate screen, and the readers watching that set.
+ *
+ * `paneUsesAltScreen` above answers for one pane at the moment it is asked, which is
+ * everything an action handler needs and nothing a rendered sentence can use: the tab
+ * strip says whether Tervin is recording, and that sentence has to change when `vim`
+ * starts rather than when something else happens to re-render the strip.
+ *
+ * A module-level set with its own listeners rather than a field in the workspace store,
+ * for the reason the store's own pane records give: this is a property of the *terminal*
+ * — xterm's buffer type — and the store is the record of what the workspace was asked
+ * for. `handlesByPane` is already the registry for that half, and this is one bit of it
+ * published so React can subscribe.
+ *
+ * It is not per-frame state. `onBufferChange` fires when a program claims the grid and
+ * again when it gives it back, which is twice per full-screen program — nothing like the
+ * per-line events `scheduleBehind` coalesces a frame at a time.
+ */
+const altScreenPanes = new Set<string>();
+/** Everything that wants telling when the set above changes. */
+const altScreenListeners = new Set<() => void>();
+
+/** Record the buffer a pane is on, and tell the readers only when it actually moved. */
+function publishAltScreen(paneId: string, alternate: boolean): void {
+  if (altScreenPanes.has(paneId) === alternate) return;
+  if (alternate) altScreenPanes.add(paneId);
+  else altScreenPanes.delete(paneId);
+  for (const listener of altScreenListeners) listener();
+}
+
+function subscribeAltScreen(listener: () => void): () => void {
+  altScreenListeners.add(listener);
+  return () => altScreenListeners.delete(listener);
+}
+
+/**
+ * Whether a pane is showing a full-screen program, as a subscription.
+ *
+ * `null` for "no pane", which is a real answer here rather than a missing one: the tab
+ * strip asks about the focused pane and a tab can be between panes.
+ *
+ * Returns a boolean rather than the set, so `useSyncExternalStore`'s identity comparison
+ * is over one primitive. Handing back the `Set` would re-render every reader on every
+ * change to any pane, which is the cost this hook exists to avoid.
+ */
+export function useAltScreen(paneId: string | null): boolean {
+  return useSyncExternalStore(
+    subscribeAltScreen,
+    () => (paneId !== null && altScreenPanes.has(paneId)),
+    // The server snapshot, which this app never renders — it is required by the hook's
+    // signature and returning the same constant keeps it from being a second source of
+    // truth that could disagree with the one above.
+    () => false,
+  );
+}
+
 // ------------------------------------------------------ vi-mode scrollback
 //
 // `lib/scrollback.ts` owns the motions and the reasoning behind them; this half is the
@@ -1818,10 +1878,12 @@ export function toggleScrollback(paneId: string): ScrollbackOutcome {
   if (buffer.type !== "normal") {
     return {
       kind: "refused",
+      // The refusal and the fact behind it, and nothing after them. "So there is nothing
+      // to move a cursor over" was the same sentence a second time — it is the reasoning
+      // in the doc comment above, which is where a reader who wants it should meet it.
       reason:
         "Vi-mode scrollback is not available while a full-screen program is running: " +
-        "the alternate screen keeps no scrollback, so there is nothing to move a " +
-        "cursor over.",
+        "the alternate screen keeps no scrollback.",
     };
   }
 
@@ -2383,6 +2445,27 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // so the strip points at Connections instead of offering to look for a session
   // this window can name.
   const isTmuxCc = useWorkspace((s) => Boolean(s.panes[paneId]?.tmuxCc));
+  // Whether a program has claimed the grid in this pane, from the terminal rather than
+  // from the store: xterm's buffer type is the fact, and `publishAltScreen` is what
+  // makes it something React can subscribe to.
+  const altScreen = useAltScreen(paneId);
+  /**
+   * The command this pane is running, or null when Tervin does not know of one.
+   *
+   * Null is the common answer and an honest one rather than a gap: a Block is formed
+   * from the shell's prompt marks, so a pane whose far side has no hook — and a program
+   * started before the hook was installed — has nothing here. The strip that reads it
+   * says less in that case instead of naming a program it did not observe. **It is never
+   * a guess at what is drawing the alternate screen**: `vim` opened from inside `less`
+   * is not the command the Block recorded, and the two are told apart by saying only
+   * what the record holds.
+   *
+   * The oldest, which for one pane is the only one — `runningInPanes` sorts so that a
+   * split reporting two gives the one that has been going longest.
+   */
+  const runningCommand = useWorkspace(
+    (s) => runningInPanes(s, [paneId])[0]?.command ?? null,
+  );
   /**
    * What this pane's broadcast mark says, or null when this pane is not in a broadcast.
    *
@@ -2552,6 +2635,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         allowProposedApi: true,
         cursorBlink: a.cursorBlink,
         cursorStyle: a.cursorStyle,
+        // 2, and only the `bar` style reads it — xterm ignores it for `block` and
+        // `underline`. 1px is xterm's default and is a hairline the eye loses against
+        // output on a well this dark, particularly beside the wider stems the grid draws
+        // at 15px; 2 is the narrowest width that stays a bar rather than becoming a
+        // block. Not in `Appearance` and so not in `applyAppearance` below: it cannot
+        // change while a pane is open, because there is no control that changes it.
+        cursorWidth: 2,
         // From the resolved pair rather than from `a`: a pane opened from a profile
         // that names a font is built with it, instead of being built with the
         // workspace's and corrected a microtask later.
@@ -3359,6 +3449,25 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // the ones it was placed on — and the keys it swallows are the ones the editor needs.
     const altScreenSub = term.buffer.onBufferChange(() => {
       if (term.buffer.active.type !== "normal") exitScrollback(paneId);
+      // The other well, handed to the grid itself.
+      //
+      // The pane's own rectangle changes through `data-alt-screen` and a rule in
+      // `base.css`, which is where the 160ms lives; xterm paints its cells from
+      // `theme.background` and answers to no stylesheet, so without this line the padding
+      // ring around the grid would go dark and the grid would not. Written here, on the
+      // terminal's own event, rather than from the React render that reads
+      // `useAltScreen`: the buffer type is the fact, this is the moment it moves, and a
+      // second path deriving it would be a second answer that could disagree.
+      term.options.theme = toXtermTheme(
+        findPalette(paneColoursRef.current.paletteId),
+        findChrome(paneColoursRef.current.chromeId),
+        term.buffer.active.type,
+      );
+      // Published as well as acted on, because the sentence in the tab strip is about
+      // this same fact and nothing else knows it. `publishAltScreen` is a no-op when the
+      // bit has not moved, so the two `onBufferChange` subscriptions on this terminal
+      // cannot make two announcements out of one switch.
+      publishAltScreen(paneId, term.buffer.active.type === "alternate");
     });
 
     const startedUnlisten = api.on<api.BlockSummary>("block://started", (block) => {
@@ -3871,6 +3980,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       resizeStickySub.dispose();
       bufferSub.dispose();
       altScreenSub.dispose();
+      // And the pane leaves the published set with it. A pane closed while `vim` was up
+      // would otherwise stay in the set for the life of the window, and the strip would
+      // go on saying a program owns a grid that no longer exists.
+      publishAltScreen(paneId, false);
       // The mode's callback goes before the mode does, so leaving it cannot set state on
       // a component that is on its way out. Left on across a move, the mode would come
       // back drawing a cursor with no strip to say so: the mount on the other side starts
@@ -4052,6 +4165,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // selecting by, and rightly: a class is paint and can be renamed by a stylesheet
       // tidy that has no idea a test depends on it.
       data-testid="pane-well"
+      // Which of the chrome's two wells this pane is on, as an attribute rather than as a
+      // colour: `.terminal-surface[data-alt-screen]` in `base.css` redefines
+      // `--tervin-well` here, so every mark already drawn out of the well moves with it
+      // and nothing in this file has to know a second colour's name. `undefined` and not
+      // `false`, because React writes `data-alt-screen="false"` for the boolean and CSS
+      // would match on it.
+      data-alt-screen={altScreen || undefined}
       style={{
         // The pane's own terminal face, published to the bars drawn on its grid.
         //
@@ -4069,11 +4189,20 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // nothing new enters React and nothing is written per frame.
         "--tervin-font-mono": fontFamily,
         background: "var(--tervin-well)",
-        padding: "var(--sp-3)",
+        // A column, and the padding has moved off this box onto the grid's own wrapper
+        // below. The well now opens with a header naming the pane, which is full-bleed:
+        // it rules across the whole width of the well and cannot be inset by a padding
+        // the grid needs and it does not. Nothing else moved — the wrapper is
+        // `position: relative`, so every bar that positions itself against the pane
+        // still spans the same box it always did, with `top: 0` now meaning *under the
+        // header* rather than over it, which is the whole of the arithmetic change.
+        display: "flex",
+        flexDirection: "column",
         // The well: zone 3's subject, and a bounded region rather than a patch of the
-        // same colour as the chrome around it. `--tervin-well` is chrome-owned and is
-        // the darkest thing either chrome writes, so this is a recess under Graphite and
-        // a dark slab on a light page under Paper.
+        // same colour as the chrome around it. `--tervin-well` is chrome-owned, so no
+        // palette can light this rectangle; under Graphite it now sits one step *above*
+        // `panel` and under Paper it is still a dark slab on a light page. Which of the
+        // chrome's two wells the property holds is `data-alt-screen`'s answer above.
         //
         // One well per pane, which is what "one scroll container per pane" means when a
         // tab is split: each pane is bounded on its own and the divider between two of
@@ -4082,12 +4211,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // `overflow: hidden` below is what makes the corner cut anything — without it
         // xterm's rows paint straight through the curve. It was already here for its own
         // reasons, so this is a dependency worth naming rather than a line to remove.
-        borderRadius: "var(--radius-panel)",
+        borderRadius: "var(--radius-well)",
         // The edge of the well, and it belongs to the well rather than to the chrome:
-        // under Graphite `--tervin-well-line` is one step up from the well, which is
-        // what stops a near-black rectangle on near-black chrome from having no edge at
-        // all; under Paper it is *equal* to the well, because a dark slab on a light
-        // page needs no rim and a lighter one around it would read as a bevel.
+        // under Graphite `--tervin-well-line` is a seam between the slab and the page it
+        // sits above; under Paper it is *equal* to the well, because a dark slab on a
+        // light page needs no rim and a lighter one around it would read as a bevel. It
+        // does not follow the pane onto the alt-screen well — this pixel is the boundary
+        // with the chrome, and the chrome does not move when a program claims the grid.
         //
         // What the corner reveals is the chrome behind the pane — `--tervin-line`,
         // the fill `TerminalSurface` paints between panes — and that is now the right
@@ -4119,160 +4249,214 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       onContextMenu={onContextMenu}
     >
       {/*
-        What this pane is doing to your keystrokes, top edge first and in that order of
-        consequence: a password prompt outranks a broadcast, which outranks a reminder of
-        which command produced the output. All three can be true at once, so they stack
-        rather than cover one another.
+        Which pane this is, where it is, and what Tervin can see of it. Outside the box
+        the bars position themselves against, because it is not a bar: it takes a rung of
+        the well rather than covering one, and nothing under it is ever hidden by it.
       */}
-      {secureInput && <SecureInputStrip announce={active} />}
+      <PaneHead paneId={paneId} active={active} altScreen={altScreen} />
 
-      {/*
-        The mark, in every pane the broadcast covers — including the ones without focus,
-        which is the point of it. Above the sticky header rather than over it, because
-        both are true at once and the one that says where your keystrokes are going is
-        not a thing to hide under a command name.
-      */}
-      {broadcastLabel && (
-        <BroadcastStrip
-          label={broadcastLabel}
-          announce={active}
-          top={secureInput ? BROADCAST_STRIP_H : 0}
-        />
-      )}
-
-      {sticky && (
-        <div
-          // Pinned over the output rather than pushing it down: the terminal's row count
-          // is what the shell was told, and taking a row away mid-session would reflow
-          // everything and misalign a full-screen program.
-          //
-          // `well-strip` because this is inside the well: it draws over the grid, in the
-          // well's own material, and the command it carries is the same string the
-          // terminal drew two lines up — so it takes the well's text colour rather than
-          // the chrome's, which under Paper is near-black. `well-mark` is the rest of
-          // it: one `--h-22` line at the grid's own face and size, which this bar used
-          // to assemble out of a 3px padding and a 16px line-height.
-          className="well-strip well-mark"
-          style={{
-            position: "absolute",
-            // Below whichever strips are up, so they stack instead of one covering the
-            // other. Both are the same height, which is what makes this arithmetic
-            // rather than a measurement — see `BROADCAST_STRIP_H`.
-            top:
-              (secureInput ? BROADCAST_STRIP_H : 0) + (broadcastLabel ? BROADCAST_STRIP_H : 0),
-            left: 0,
-            right: 0,
-            zIndex: 5,
-            borderBottom: "1px solid var(--tervin-well-hairline)",
-            // Clicks belong to the terminal underneath; this is a label, not a control.
-            pointerEvents: "none",
-          }}
-          aria-hidden="true"
-          title={sticky}
-        >
-          {/* One flex item, not two, and the ellipsis is on it. `.well-mark` is a flex
-              container, so a bare text node would be an anonymous item that
-              `text-overflow` cannot reach — which is what this bar relied on while it
-              was a block box. The prompt mark takes the well's secondary ink from
-              `.well-strip .meta`, which is the token for exactly what the 0.6 opacity
-              here was approximating. */}
-          <span className="truncate">
-            <span className="meta">$ </span>
-            {sticky}
-          </span>
-        </div>
-      )}
       <div
-        ref={hostRef}
-        // `display: flex` rather than block: if anything ever does leave a second
-        // element behind, it cannot silently stack and shrink the real terminal.
-        style={{ width: "100%", height: "100%", display: "flex", minHeight: 0 }}
-      />
+        // The grid and everything drawn on it. It carries the padding the surface used
+        // to, and `position: relative` so it — rather than the surface — is what the
+        // bars below measure `top`, `bottom`, `left` and `right` against. Those four are
+        // resolved against a containing block's *padding* box, so `left: 0` still reaches
+        // the well's inside edge and not the inside of the padding: the bars span exactly
+        // the width they did before this wrapper existed.
+        style={{
+          flex: 1,
+          minHeight: 0,
+          minWidth: 0,
+          position: "relative",
+          padding: "var(--sp-3)",
+        }}
+      >
+        {/*
+          What this pane is doing to your keystrokes, top edge first and in that order of
+          consequence: a password prompt outranks a broadcast, which outranks a reminder of
+          which command produced the output. All three can be true at once, so they stack
+          rather than cover one another.
+        */}
+        {secureInput && <SecureInputStrip announce={active} />}
 
-      {/*
-        The mark for vi-mode scrollback, on the bottom edge where a modal editor puts its
-        own status and command line — which is also where `/` belongs.
+        {/*
+          The mark, in every pane the broadcast covers — including the ones without focus,
+          which is the point of it. Above the sticky header rather than over it, because
+          both are true at once and the one that says where your keystrokes are going is
+          not a thing to hide under a command name.
+        */}
+        {broadcastLabel && (
+          <BroadcastStrip
+            label={broadcastLabel}
+            announce={active}
+            top={secureInput ? BROADCAST_STRIP_H : 0}
+          />
+        )}
 
-        It takes the edge from `BehindStrip` below rather than stacking with it, for the
-        reason that strip gives about the connection strip: two strips on one edge read as
-        a mistake. Nothing is lost by it. The distance to the bottom is what `BehindStrip`
-        says, and this one says where the cursor is in the whole buffer and offers `G` to
-        reach the end of it, which is more than the distance and the jump between them.
-      */}
-      {scrollbackView && (
-        <ScrollbackStrip
-          view={scrollbackView}
-          pattern={pattern}
-          inputRef={patternRef}
-          onPattern={setPattern}
-          onSubmit={() => {
-            runScrollbackPattern(paneId, pattern);
-            // Back to the terminal whenever the field has closed itself, so the motions
-            // are answerable again; on a miss the field is still open and keeps focus.
-            if (!handlesByPane.get(paneId)?.scrollback?.searching) {
+        {sticky && (
+          <div
+            // Pinned over the output rather than pushing it down: the terminal's row count
+            // is what the shell was told, and taking a row away mid-session would reflow
+            // everything and misalign a full-screen program.
+            //
+            // `well-strip` because this is inside the well: it draws over the grid, in the
+            // well's own material, and the command it carries is the same string the
+            // terminal drew two lines up — so it takes the well's text colour rather than
+            // the chrome's, which under Paper is near-black. `well-mark` is the rest of
+            // it: one `--h-22` line at the grid's own face and size, which this bar used
+            // to assemble out of a 3px padding and a 16px line-height.
+            className="well-strip well-mark"
+            style={{
+              position: "absolute",
+              // Below whichever strips are up, so they stack instead of one covering the
+              // other. Both are the same height, which is what makes this arithmetic
+              // rather than a measurement — see `BROADCAST_STRIP_H`.
+              top:
+                (secureInput ? BROADCAST_STRIP_H : 0) + (broadcastLabel ? BROADCAST_STRIP_H : 0),
+              left: 0,
+              right: 0,
+              zIndex: 5,
+              borderBottom: "1px solid var(--tervin-well-hairline)",
+              // Clicks belong to the terminal underneath; this is a label, not a control.
+              pointerEvents: "none",
+            }}
+            aria-hidden="true"
+            // Named, because it cannot be found any other way. It is hidden from the
+            // accessibility tree — it repeats a line the terminal has already drawn — so
+            // there is no role and no name to query it by, and the shape it used to be
+            // found by was its position in the tree: the only `aria-hidden` child of the
+            // pane. It is a grandchild now that the well opens with a header, and a
+            // structural selector that quietly matched nothing would have made two
+            // `blocknav` assertions pass on `null`.
+            data-testid="sticky-command"
+            title={sticky}
+          >
+            {/* One flex item, not two, and the ellipsis is on it. `.well-mark` is a flex
+                container, so a bare text node would be an anonymous item that
+                `text-overflow` cannot reach — which is what this bar relied on while it
+                was a block box. The prompt mark takes the well's secondary ink from
+                `.well-strip .meta`, which is the token for exactly what the 0.6 opacity
+                here was approximating. */}
+            <span className="truncate">
+              <span className="meta">$ </span>
+              {sticky}
+            </span>
+          </div>
+        )}
+        <div
+          ref={hostRef}
+          // `display: flex` rather than block: if anything ever does leave a second
+          // element behind, it cannot silently stack and shrink the real terminal.
+          style={{ width: "100%", height: "100%", display: "flex", minHeight: 0 }}
+        />
+
+        {/*
+          The mark for vi-mode scrollback, on the bottom edge where a modal editor puts its
+          own status and command line — which is also where `/` belongs.
+
+          It takes the edge from `BehindStrip` below rather than stacking with it, for the
+          reason that strip gives about the connection strip: two strips on one edge read as
+          a mistake. Nothing is lost by it. The distance to the bottom is what `BehindStrip`
+          says, and this one says where the cursor is in the whole buffer and offers `G` to
+          reach the end of it, which is more than the distance and the jump between them.
+        */}
+        {scrollbackView && (
+          <ScrollbackStrip
+            view={scrollbackView}
+            pattern={pattern}
+            inputRef={patternRef}
+            onPattern={setPattern}
+            onSubmit={() => {
+              runScrollbackPattern(paneId, pattern);
+              // Back to the terminal whenever the field has closed itself, so the motions
+              // are answerable again; on a miss the field is still open and keeps focus.
+              if (!handlesByPane.get(paneId)?.scrollback?.searching) {
+                handlesByPane.get(paneId)?.term.focus();
+              }
+            }}
+            onCancel={() => {
+              closeScrollbackPattern(paneId);
               handlesByPane.get(paneId)?.term.focus();
-            }
-          }}
-          onCancel={() => {
-            closeScrollbackPattern(paneId);
-            handlesByPane.get(paneId)?.term.focus();
-          }}
-        />
-      )}
+            }}
+          />
+        )}
+
+        {/*
+          What a full-screen program has taken over, and what Tervin stopped doing while it
+          has it.
+
+          Last of the bottom-edge marks to be offered and first in consequence, so it is
+          drawn only when none of the three below it are: a pane that has lost its
+          supervisor, or whose remote session has ended, has something to say that outranks
+          "recording is paused", and two strips on one edge read as a mistake. `behind` is
+          zero on the alternate screen — there is no scrollback to be above — so the
+          jump-to-bottom strip is not a case that arises rather than one suppressed here.
+        */}
+        {altScreen &&
+          !supervisorLost &&
+          !(remote && (exited || connecting)) &&
+          !scrollbackView && <AltScreenStrip command={runningCommand} />}
+
+        {/*
+          Where the bottom is, while you are not at it.
+
+          Suppressed under the connection strip below rather than stacked over it: both sit
+          on the same edge, and a pane whose session has ended has one thing worth saying
+          and it is not how far up the output you are.
+        */}
+        {behind > 0 && !scrollbackView && !supervisorLost && !(remote && (exited || connecting)) && (
+          <BehindStrip
+            behind={behind}
+            onJump={() => {
+              const handles = handlesByPane.get(paneId);
+              if (!handles) return;
+              handles.term.scrollToBottom();
+              // The keyboard goes back where it was. A button inside the terminal surface
+              // keeps focus after a click, so without this the keystroke that follows
+              // "jump to the bottom" would go to the button rather than to the shell.
+              handles.term.focus();
+            }}
+          />
+        )}
+
+        {/*
+          Only for a pane that reaches off this machine. A local shell that exits has
+          already said so on its own last line and is closed with ⌘W; a connection that
+          drops is a different event, and the difference is that the thing at the other
+          end is gone rather than finished.
+        */}
+        {remote && !supervisorLost && (exited || connecting) && (
+          <ConnectionStrip
+            connecting={connecting}
+            exitCode={exitCode}
+            command={[program, ...(paneArgs ?? [])].filter(Boolean).join(" ")}
+            onReconnect={() => reconnectPane(paneId)}
+          />
+        )}
+
+        {/*
+          For any pane, local or remote, because losing a supervisor is not about what the
+          pane was opened to run. It takes precedence over the strip above: a pane cannot
+          both have watched its command exit and have lost sight of it, and the sentence
+          that claims an exit is the wrong one whenever this is set.
+        */}
+        {supervisorLost && isTmuxCc && <ControlModeEndedStrip reason={supervisorLost} />}
+        {supervisorLost && !isTmuxCc && (
+          <SupervisorLostStrip
+            reason={supervisorLost}
+            connecting={connecting}
+            onReattach={() => reattachPane(paneId)}
+            onNewSession={() => reconnectPane(paneId)}
+          />
+        )}
+      </div>
 
       {/*
-        Where the bottom is, while you are not at it.
-
-        Suppressed under the connection strip below rather than stacked over it: both sit
-        on the same edge, and a pane whose session has ended has one thing worth saying
-        and it is not how far up the output you are.
+        The three things that are drawn over the *whole* pane rather than on the grid,
+        and so are siblings of the wrapper above rather than children of it: a menu
+        anchored to the pointer, and two questions that must be answered before the
+        keystrokes they are about are sent. Each of them may cover the header, which is
+        right — a modal question about this pane is not a thing to read around.
       */}
-      {behind > 0 && !scrollbackView && !supervisorLost && !(remote && (exited || connecting)) && (
-        <BehindStrip
-          behind={behind}
-          onJump={() => {
-            const handles = handlesByPane.get(paneId);
-            if (!handles) return;
-            handles.term.scrollToBottom();
-            // The keyboard goes back where it was. A button inside the terminal surface
-            // keeps focus after a click, so without this the keystroke that follows
-            // "jump to the bottom" would go to the button rather than to the shell.
-            handles.term.focus();
-          }}
-        />
-      )}
-
-      {/*
-        Only for a pane that reaches off this machine. A local shell that exits has
-        already said so on its own last line and is closed with ⌘W; a connection that
-        drops is a different event, and the difference is that the thing at the other
-        end is gone rather than finished.
-      */}
-      {remote && !supervisorLost && (exited || connecting) && (
-        <ConnectionStrip
-          connecting={connecting}
-          exitCode={exitCode}
-          command={[program, ...(paneArgs ?? [])].filter(Boolean).join(" ")}
-          onReconnect={() => reconnectPane(paneId)}
-        />
-      )}
-
-      {/*
-        For any pane, local or remote, because losing a supervisor is not about what the
-        pane was opened to run. It takes precedence over the strip above: a pane cannot
-        both have watched its command exit and have lost sight of it, and the sentence
-        that claims an exit is the wrong one whenever this is set.
-      */}
-      {supervisorLost && isTmuxCc && <ControlModeEndedStrip reason={supervisorLost} />}
-      {supervisorLost && !isTmuxCc && (
-        <SupervisorLostStrip
-          reason={supervisorLost}
-          connecting={connecting}
-          onReattach={() => reattachPane(paneId)}
-          onNewSession={() => reconnectPane(paneId)}
-        />
-      )}
-
       {menu && (
         <ContextMenu
           state={menu}
@@ -4336,6 +4520,249 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
  * only a test can join them.
  */
 const BROADCAST_STRIP_H = 22;
+
+/**
+ * Height of the well's header, in pixels.
+ *
+ * 29 is the redesign's own rung for it, and it is the tab strip's height on purpose:
+ * the tab wearing the well's fill and the first line inside the well are the two ends
+ * of one shape, and a header a pixel off the strip above it reads as a misalignment
+ * rather than as a header. `--tabstrip-h` is that number in CSS and this is it in
+ * TypeScript; they are not yet joined by a test, because the header has no rule in
+ * `base.css` to hold the other end of it — see the note on `PaneHead`.
+ */
+const PANE_HEAD_H = 29;
+
+/**
+ * The well's header: which pane this is, where it is, and what Tervin can see of it.
+ *
+ * The redesign opens every pane with this line, and it is the only thing in the terminal
+ * that describes a pane rather than reporting what is happening inside one. That is what
+ * it is for: two idle shells in a split had nothing to tell them apart but which of them
+ * wore the ring, and "which of these is pane 2" is the question every chord about panes
+ * is phrased in.
+ *
+ * **Everything here is drawn out of the well's own material** — `--tervin-well-ink-2`,
+ * `--tervin-well-accent`, `--tervin-well-hairline` — and never out of the chrome's, for
+ * the reason `app.well.dom.test.tsx` enforces over every element inside this box: the
+ * well does not move when the chrome does, so a chrome colour on it is near-black ink on
+ * a near-black ground the moment somebody switches to Paper. It follows the pane to the
+ * darker well too, because those tokens are what `[data-alt-screen]` redefines.
+ *
+ * **Nothing in the row is composed to fill it.** The reference build's header ends
+ * `zsh · shell integration on · 3 runs`, and Tervin has two of those three facts:
+ *
+ * - The **shell** is the program this pane was opened to run, or the login shell the
+ *   environment reported. Absent where the environment has not been read yet, rather
+ *   than a generic noun standing where a name goes — the same care the status rail
+ *   takes with the same value.
+ * - **Whether the hook is in it** is `noBlocksReason`: the backend writes a sentence
+ *   exactly when a prompt mark cannot be expected, so its absence is an observation and
+ *   not an assumption. Said only once a session has actually answered, because before
+ *   that there is nothing to have observed.
+ * - **A count of runs** is the one this file will not draw. `blocks` in the store is a
+ *   filtered query over SQLite whose length is a fact about the last query, and there is
+ *   no per-pane total anywhere else — so the slot reports what is *running*, which the
+ *   window watches directly, and says nothing at all when nothing is.
+ *
+ * Its own component, and subscribed field by field, so the header's inputs — a `cd`, a
+ * spawn answering, a command starting — do not re-render the terminal around it.
+ *
+ * Styled inline rather than from a class, which is the one thing here that is a
+ * compromise and not a decision: this row belongs in `base.css` beside `.well-strip`,
+ * whose fill it deliberately does not take. The declarations it wants are in the
+ * handoff note for the stylesheet pass.
+ */
+function PaneHead({
+  paneId,
+  active,
+  altScreen,
+}: {
+  paneId: string;
+  active: boolean;
+  altScreen: boolean;
+}) {
+  // Where this pane sits in its own tab. `find` over the tabs rather than a lookup,
+  // because a pane knows its id and nothing else — the tree is the tab's. Null while a
+  // pane is between tabs mid-move, and then the label is `pane` with no number: a 1
+  // there would be a claim about an ordering that does not currently hold it.
+  const ordinal = useWorkspace((s) => {
+    const tab = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    if (!tab?.root) return null;
+    return listPanes(tab.root).indexOf(paneId) + 1;
+  });
+  const cwd = useWorkspace((s) => s.panes[paneId]?.cwd ?? "");
+  // A path on another machine. This machine's home is not a prefix of it however much
+  // the two look alike, so the `~` folding below is refused for these.
+  const remote = useWorkspace((s) => s.panes[paneId]?.remote ?? false);
+  const home = useWorkspace((s) => s.environment?.home ?? null);
+  // The program this pane was opened to run, or the shell the environment reported.
+  // `Shell::from_env` answers null for anything outside zsh/bash/fish/pwsh/nu, and the
+  // slot is then absent rather than filled with a noun — the rail's own argument, one
+  // line down.
+  const shell = useWorkspace(
+    (s) => s.panes[paneId]?.program?.split("/").pop() ?? s.environment?.shell ?? null,
+  );
+  // A session has answered here. Cleared again when the process exits, which is why the
+  // exit is asked about first below: `backendId` is gone by then, and "no session yet"
+  // over a shell that has been and finished would be the wrong half of the same fact.
+  const started = useWorkspace((s) => Boolean(s.panes[paneId]?.backendId));
+  const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
+  const noBlocks = useWorkspace((s) => s.panes[paneId]?.noBlocksReason ?? null);
+  const running = useWorkspace((s) => runningInPanes(s, [paneId]).length);
+
+  const where = !remote && home && cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd;
+
+  /**
+   * What Tervin is getting out of this pane, in one word, always.
+   *
+   * Five answers and no sixth, and the reason it is exhaustive rather than dropped where
+   * nothing is known is that the row would otherwise change *shape* a beat after a pane
+   * opens: the spawn answers, a slot appears, and the line the eye had settled on moves.
+   * "Unknown is a real state" is this product's own rule, and it is cheaper to keep here
+   * than to discover on the one surface where nothing is supposed to move.
+   *
+   * The alternate screen comes first because it outranks the rest: a program painting
+   * the whole grid writes no prompt marks, so whether the hook is loaded is true and
+   * beside the point while it holds.
+   *
+   * Every `why` is one clause, and each keeps the claim its word is short for: what is
+   * being recorded, or that nothing is. Naming the pane in them — "in this pane", "in
+   * this shell" — was the header saying twice over where it is drawn, and the sentences
+   * lost it rather than the fact after it.
+   */
+  const seeing: { text: string; why: string } = altScreen
+    ? {
+        text: "alternate screen",
+        why: "A program is painting the whole grid; nothing is recorded while it holds it.",
+      }
+    : exited
+      ? {
+          text: "session ended",
+          why: "The process exited; nothing is recorded until a new session starts.",
+        }
+      : !started
+        ? {
+            text: "no session yet",
+            why: "Tervin asked for a session here and has not been answered.",
+          }
+        : noBlocks
+          ? { text: "no prompt marks", why: noBlocks }
+          : {
+              text: "shell integration on",
+              why: "Tervin's hook is loaded here, so each command it reports becomes a run.",
+            };
+
+  // The right-hand end, built as a list rather than as one string with the separators
+  // written into it — which is how a dangling middot gets onto a screen at first paint.
+  const facts: { text: string; why?: string }[] = [];
+  if (shell) facts.push({ text: shell });
+  facts.push(seeing);
+  if (running > 0) {
+    facts.push({
+      text: `${running} running`,
+      // Deliberately not a count of what this pane has *run*. `blocks` in the store is a
+      // filtered query whose length is a fact about the last query, so a total there
+      // would be a number nobody could defend; this is what the window is watching.
+      why: "Commands this window watched start here and has not seen finish.",
+    });
+  }
+
+  return (
+    <div
+      className="row"
+      data-testid="pane-head"
+      style={{
+        flex: "none",
+        height: PANE_HEAD_H,
+        padding: "0 var(--sp-6)",
+        gap: "var(--dc-3)",
+        // The rule under the header is the well's own hairline, so it goes to the darker
+        // one with the pane instead of staying a line drawn in the ordinary well's.
+        borderBottom: "1px solid var(--tervin-well-hairline)",
+        // The grid's own face, not the workspace's: this line sits directly above the
+        // terminal, and on a pane with a profile font the two would otherwise be set in
+        // different faces one pixel apart. `.well-mark` takes the same property for the
+        // same reason and `terminal-surfaces.test.ts` holds it there.
+        fontFamily: "var(--tervin-font-mono, monospace)",
+        fontSize: "var(--text-meta)",
+        color: "var(--tervin-well-ink-2)",
+        // One line, whatever the width. The two elastic items are `.truncate` and give
+        // way by eliding; this is what stops a narrow pane from wrapping the row into a
+        // second line and painting it over the first row of output.
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+      }}
+    >
+      {/*
+        The name, in the accent while this pane has the keyboard. The ring says the same
+        thing and a colour alone is not allowed to carry a state, which is what the word
+        beside this is for.
+      */}
+      <span
+        style={{
+          flex: "none",
+          color: active ? "var(--tervin-well-accent)" : "var(--tervin-well-ink-2)",
+        }}
+      >
+        {ordinal === null ? "pane" : `pane ${ordinal}`}
+      </span>
+      {where && (
+        <span className="truncate" title={cwd} style={{ flex: "0 1 auto", minWidth: 0 }}>
+          {where}
+        </span>
+      )}
+      {/*
+        The state as a word. Only on the pane that has the keyboard, because "not
+        focused" on three panes at once is the same fact written where nobody needs it.
+      */}
+      {active && (
+        <span
+          data-testid="pane-head-focused"
+          style={{
+            flex: "none",
+            color: "var(--tervin-well-accent)",
+            fontSize: "var(--text-chip)",
+            letterSpacing: ".07em",
+            textTransform: "uppercase",
+          }}
+        >
+          focused
+        </span>
+      )}
+      <span style={{ flex: 1, minWidth: "var(--sp-2)" }} />
+      {/*
+        The right-hand end, in a group of its own rather than as three more items in the
+        header's row: the row is spaced for the pane's name, its path and its state, and
+        these three read as one sentence with middots in it. One tight gap here is what
+        makes them that instead of three separate labels that happen to be adjacent.
+
+        Each fact keeps its own element because each carries its own `title` — the
+        sentence behind `no prompt marks` is the backend's and does not fit on the row.
+      */}
+      <span
+        className="row"
+        data-testid="pane-head-facts"
+        style={{ flex: "0 1 auto", minWidth: 0, gap: "var(--sp-1)" }}
+      >
+        {facts.map((fact, index) => (
+          <span
+            key={fact.text}
+            className="truncate"
+            title={fact.why}
+            style={{ flex: "0 1 auto", minWidth: 0 }}
+          >
+            {/* The separator belongs to the item after it, so the row cannot end in one
+                when the last fact is absent. Inside the span rather than beside it, so a
+                middot never survives the fact it was separating. */}
+            {index > 0 ? "· " : ""}
+            {fact.text}
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+}
 
 /**
  * The mark a pane wears while a broadcast is writing to it.
@@ -4603,6 +5030,101 @@ function ScrollbackStrip({
  * live region would queue an announcement for each of them; the distance is carried in
  * the button's accessible name instead, where it is read once, when it is reached.
  */
+/**
+ * The sentence a full-screen program's arrival is owed, and the one that says how it ends.
+ *
+ * Two bars on the well's bottom edge, and they carry two different claims on purpose.
+ * The upper one is the state — Block capture is paused, because the program is painting
+ * the whole grid and there are no prompt marks in what it paints — and it is drawn in the
+ * well's accent, which is the one colour in this product that means *this concerns you*.
+ * The lower one is the way out, in the grid's own face, because it is about the terminal
+ * rather than about Tervin.
+ *
+ * **The escape row does not name a key**, and that is the whole of its honesty. `:q`
+ * leaves `vim`, `q` leaves `less`, `Ctrl-C` leaves `top`, and Tervin knows which of them
+ * is running only in the case where the shell's hook recorded the command that started —
+ * which is not the same fact as which program currently holds the grid, because a program
+ * can start another one. So the row says what Tervin observed and what will happen, and
+ * leaves the keystroke to the person who chose the program.
+ *
+ * `command` is drawn when there is one and the bar simply narrows when there is not. It
+ * is the command the Block recorded, labelled as that, so a reader can tell it apart from
+ * a claim about the foreground process — which nothing here makes.
+ *
+ * Stacked with the existing arithmetic rather than a nested column: both bars are
+ * `--h-22`, so the upper one sits exactly one rung above the lower, which is the same sum
+ * the two top-edge marks make. A column would have been one absolute box whose height is
+ * the sum of two rungs, which is the same number written twice.
+ */
+function AltScreenStrip({ command }: { command: string | null }) {
+  return (
+    <>
+      <div
+        className="row well-strip well-mark"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          // One rung up, over the escape row below it.
+          bottom: BROADCAST_STRIP_H,
+          zIndex: 6,
+          gap: "var(--sp-3)",
+          padding: "0 var(--sp-3)",
+          // The accent, filled rather than outlined: this is the one moment the pane
+          // stops doing something it does the rest of the time, and a hairline would put
+          // it at the same weight as the bars that report where the scroll is.
+          //
+          // Ink out of the well and not out of the chrome, for the reason every mark in
+          // here takes the well's material: under Paper the chrome's ink is near-black
+          // and this bar is drawn on a near-black rectangle.
+          background: "var(--tervin-well-accent)",
+          color: "var(--tervin-well)",
+          borderTop: "1px solid var(--tervin-well-accent)",
+        }}
+        // A state that arrives on its own, so it is announced — but politely, and once.
+        // A program claiming the grid is not an error and does not interrupt.
+        role="status"
+      >
+        {command && (
+          <span className="truncate" data-testid="alt-screen-command" title={command}>
+            {command}
+          </span>
+        )}
+        <span style={{ marginLeft: "auto", flex: "none" }} data-testid="alt-screen-paused">
+          Recording is paused — this program owns the grid
+        </span>
+      </div>
+      <div
+        className="row well-strip well-mark"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex: 6,
+          padding: "0 var(--sp-3)",
+          borderTop: "1px solid var(--tervin-well-hairline)",
+        }}
+        aria-hidden="true"
+      >
+        {/* `.meta` is the well's secondary ink, which is the register this belongs in:
+            the bar above it is the news and this is the standing explanation under it.
+
+            Two claims in one clause each, where it used to be two sentences: nothing is
+            gated while a program holds the grid, and the state ends. Both had to survive
+            the shortening — the first is what Tervin is *not* doing and the second is the
+            way out — and so did the property the sentence was written for, which is that
+            it names neither a key nor a program. "It goes" is the alternate screen, and
+            that is as specific as this row is allowed to be. */}
+        <span className="meta truncate" data-testid="alt-screen-escape">
+          Nothing is intercepted while this is up, and the run list comes back when it
+          goes.
+        </span>
+      </div>
+    </>
+  );
+}
+
 function BehindStrip({ behind, onJump }: { behind: number; onJump: () => void }) {
   const distance = describeBehind(behind);
   return (
@@ -5253,7 +5775,16 @@ function applyAppearance(
   // the observed system, and a terminal profile can override the palette or the font on
   // one pane. Only the caller inside React can see all of that, so it resolves and this
   // applies.
-  term.options.theme = toXtermTheme(findPalette(pane.paletteId), findChrome(pane.chromeId));
+  //
+  // Which well, though, is the terminal's to say and not the caller's: switching chrome
+  // while `vim` is up must not put the shell's well under it, and nothing in the
+  // appearance record knows the buffer type. Reading it off `term` is what keeps the two
+  // paths — this one and `onBufferChange` — from being two answers.
+  term.options.theme = toXtermTheme(
+    findPalette(pane.paletteId),
+    findChrome(pane.chromeId),
+    term.buffer.active.type,
+  );
   term.options.fontFamily = pane.fontFamily;
   term.options.fontSize = pane.fontSize;
   term.options.lineHeight = a.lineHeight;

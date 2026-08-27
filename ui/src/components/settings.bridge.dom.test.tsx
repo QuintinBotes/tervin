@@ -217,6 +217,20 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+/**
+ * The control that opens the connection a `.list-row` describes.
+ *
+ * Not the row element. `.list-row` is a container and the row's actions are siblings —
+ * `rename`, `forget`, `check`, `name` — because a button may not contain a button and a
+ * button's descendants are folded into its accessible name. The control that opens the
+ * connection is the first of them, and it is the one carrying the title and the preview.
+ */
+function openControl(row: Element): HTMLButtonElement {
+  const button = row.querySelector("button");
+  if (!button) throw new Error(`no control opens ${row.textContent}`);
+  return button as HTMLButtonElement;
+}
+
 /** Settings, opened on one section, with the reads that section fires on mount flushed. */
 async function section(id: string) {
   const view = render(<SettingsPanel />);
@@ -676,9 +690,9 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
     const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
       r.textContent?.includes("/bin/zsh"),
-    ) as HTMLButtonElement;
+    )!;
 
-    fireEvent.click(row);
+    fireEvent.click(openControl(row));
 
     await waitFor(() => expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1));
     expect(useWorkspace.getState().settingsOpen).toBe(false);
@@ -693,9 +707,9 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
     const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
       r.textContent?.includes("/bin/zsh"),
-    ) as HTMLButtonElement;
+    )!;
 
-    fireEvent.click(row);
+    fireEvent.click(openControl(row));
 
     await waitFor(() => expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1));
     expect(useWorkspace.getState().connectionsOpen).toBe(true);
@@ -716,9 +730,9 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
     const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
       r.textContent?.includes("/bin/zsh"),
-    ) as HTMLButtonElement;
+    )!;
 
-    fireEvent.click(row);
+    fireEvent.click(openControl(row));
 
     await waitFor(() =>
       expect(useWorkspace.getState().notices.at(-1)).toContain("no shell profile named zsh"),

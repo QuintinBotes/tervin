@@ -135,14 +135,30 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
         }}
       />
 
-      <span className="meta tabular" style={{ minWidth: 62, textAlign: "right" }}>
-        {regexError
-          ? "…"
-          : query === ""
-            ? ""
-            : found === false
-              ? "no match"
-              : "match"}
+      {/* `match` only on a real answer. `found` starts null and the effect above returns
+          without searching when there is no pane, so the last arm used to read `match`
+          over a pane nothing had looked at — an absence reported as a result. Null is
+          now its own arm and says nothing, and a missing pane says which of the two it
+          is. And search here is incremental with focus never leaving the input, so the
+          result of what was just typed is only ever painted: `role="status"` is what
+          gets it announced. */}
+      <span
+        className="meta tabular"
+        role="status"
+        aria-live="polite"
+        style={{ minWidth: 62, textAlign: "right" }}
+      >
+        {paneId === null
+          ? "no pane"
+          : regexError
+            ? "…"
+            : query === ""
+              ? ""
+              : found === null
+                ? ""
+                : found
+                  ? "match"
+                  : "no match"}
       </span>
 
       {toggle("caseSensitive", "Aa", "Match case")}

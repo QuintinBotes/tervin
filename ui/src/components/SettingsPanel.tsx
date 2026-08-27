@@ -20,6 +20,12 @@ import {
 } from "../lib/store";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { ProjectInstructions } from "./ProjectInstructions";
+// The header every surface in the product opens with. Taken rather than rewritten: a
+// second copy of the kicker/title/line stack is how Settings ended up naming its
+// sections at 14px while the groups inside them were 16 — the inversion
+// `design/overlays.test.ts` records as standing and hands to whoever redesigns this
+// panel. Composing the shared component is what makes that one treatment instead of two.
+import { SurfaceHeader } from "./Surface";
 import { Triggers } from "./Triggers";
 import { PASTE_HISTORY_CAP } from "../lib/pasteboard";
 import {
@@ -104,6 +110,57 @@ const SECTIONS: [Section, string][] = [
   ["about", "About"],
 ];
 
+/**
+ * The one line each section opens with, under the title `SECTIONS` already carries.
+ *
+ * **One sentence, and the type is what holds it there.** `SurfaceHeader` takes a string
+ * rather than a node for the same reason: the redesign's rule is that a surface needing
+ * two sentences of explanation is a surface that is not clear, and the way a rule like
+ * that dies is a call site quietly passing a second paragraph. Everything longer belongs
+ * on the row it is about, which is where every sentence this panel already carries lives.
+ *
+ * A second table rather than a third member on `SECTIONS`'s tuples, which is not the
+ * arrangement this codebase would normally pick — one list is the invariant. It is here
+ * because `design/columns.test.ts` finds the rail's vocabulary by matching the
+ * declaration `const SECTIONS: [Section, string][]` and a widened tuple stops it
+ * measuring anything, so the choice was between two tables and a rail nothing checks.
+ * They cannot come apart: `Record<Section, string>` is exhaustive, so a section added
+ * without a line is a compile error rather than a header with a blank under it.
+ */
+const SECTION_LINES: Record<Section, string> = {
+  appearance: "How much Tervin explains itself, and what it looks like doing it.",
+  keys: "The chord in force for every action, and the ones the terminal keeps for itself.",
+  shell: "The hook that turns what you type into Blocks, and which shells here carry it.",
+  terminals: "A saved way to open a terminal: a shell, an SSH host, tmux, zellij, a serial port.",
+  agents:
+    "Found on this machine at launch rather than configured by hand, and anything speaking ACP can be added without a release.",
+  bridge: "What crosses between Tervin and a runtime, and what each adapter says it cannot carry.",
+  hosts: "The SSH connections Tervin has been told about, edited here and switched from ⌘K.",
+  triggers: "What starts without being typed — and every one of them still goes through Tervin Rules.",
+  rules: "How risk is classified, what the policy answers, and the append-only record of both.",
+  macos: "What Tervin does natively on this machine, and what it does not.",
+  about: "What this build is, where it keeps your data, and the four places it reaches the network.",
+};
+
+/**
+ * The header a section opens with: the kicker, the section's name, and its one line.
+ *
+ * `settings` on all eleven. The kicker is the *surface's* name in the machine
+ * vocabulary and Settings is one surface however many sections it holds, so the section
+ * is the title underneath rather than a second kicker.
+ *
+ * Drawn by each section rather than once above them all, and Appearance is why: it
+ * replaces itself with the palette editor in place, and a header stating what the section
+ * is for, over an editor that is not it, describes the wrong screen.
+ */
+function SectionHead({ id }: { id: Section }) {
+  // `!` because `SECTIONS` covers every member of `Section` and the rail would be missing
+  // a row if it did not — a fact the type system cannot state about a tuple array, and
+  // one `columns.test.ts` asserts by counting the labels it finds.
+  const title = SECTIONS.find(([s]) => s === id)![1];
+  return <SurfaceHeader kicker="settings" title={title} line={SECTION_LINES[id]} />;
+}
+
 /* ------------------------------------------------------------------ columns
  *
  * Every fixed width this panel reserves, named so it can be measured.
@@ -125,14 +182,32 @@ const SECTIONS: [Section, string][] = [
 /**
  * The section rail.
  *
- * A ceiling check rather than a derivation: 178 is what this rail has always been, and
- * the label's box inside it is 152 — the rail less its own `--sp-2` inset on each side,
- * the item's `--sp-2` on each side, and the 2px selection edge. "Terminal profiles" is
- * 91.32px of that at `--text-secondary`, which is deliberate slack: a rail sized to its
- * longest string moves the whole dialog's content column every time a section is
- * renamed.
+ * A ceiling check rather than a derivation: 186 is the width the redesign pins for this
+ * rail, and the label's box inside it is 160 — the rail less its own `--sp-2` inset on
+ * each side, the item's `--sp-2` on each side, and the 2px selection edge. "Terminal
+ * profiles" is 91.32px of that at `--text-secondary`, which is deliberate slack: a rail
+ * sized to its longest string moves the whole dialog's content column every time a
+ * section is renamed.
+ *
+ * It was 178 for the same reason it is 186 — the number the design of the day named —
+ * and `design/columns.test.ts` measures the box either way, so widening it cannot clip a
+ * section name and does not need re-measuring by hand.
  */
-const NAV_COLUMN = 178;
+const NAV_COLUMN = 186;
+
+/**
+ * Where a settings row's control sits, at the row's trailing edge.
+ *
+ * 200 is the redesign's, and what it buys is that every control in a section lines up on
+ * one edge however long the label and the clause beside it run. It is a column rather
+ * than a `flex-end`, which would leave each row's control wherever its own text stopped.
+ *
+ * Wide enough for the two longest things that go in it: the refusal sentences, which wrap
+ * to three lines here and would wrap to five in half the width, and a `.btn` whose label
+ * is a state word — "Can be stopped" is 88.4px at `--text-control` plus the button's 11px
+ * inset on each side.
+ */
+const SETTING_CONTROL_COLUMN = 200;
 
 /**
  * The name column in a list row: a terminal profile, an agent profile, a discovered
@@ -274,13 +349,27 @@ export function SettingsPanel() {
       <div
         onClick={(e) => e.stopPropagation()}
         className="overlay-surface row"
-        style={{ width: "min(940px, 96vw)", height: "min(660px, 88vh)", alignItems: "stretch" }}
+        // `--sp-7` is the 16px the redesign puts between the rail and the section, in
+        // place of `.row`'s own 8. The rule that used to stand there is gone with it: the
+        // reference draws no divider at all, and it does not need one, because the
+        // selected row of the rail is a filled shape rather than an edge. Until that fill
+        // lands the selection is still marked — `.nav-col > .nav-item[aria-selected]`
+        // reserves a 2px accent edge on the leading side — so removing the divider takes
+        // nothing away that says where you are.
+        style={{
+          width: "min(940px, 96vw)",
+          height: "min(660px, 88vh)",
+          alignItems: "stretch",
+          gap: "var(--sp-7)",
+        }}
       >
         <nav
           className="col nav-col"
+          // `--sp-2` on all four sides, and `design/columns.test.ts` reads that number out
+          // of here when it works out how much of `NAV_COLUMN` a section name has to fit
+          // in. Changing it widens or narrows the box a label is measured against.
           style={{
             width: NAV_COLUMN,
-            borderRight: "1px solid var(--tervin-line)",
             padding: "var(--sp-2)",
             flex: "none",
           }}
@@ -290,11 +379,16 @@ export function SettingsPanel() {
               key={id}
               className="nav-item"
               // Both, and neither is redundant — the same pair the top bar's navigation
-              // carries. `aria-selected` is what the accent edge means, and it is the
-              // only half a screen reader has: before this the current section was a
-              // background colour and nothing else, so the rail announced nine
-              // identical buttons.
+              // carries. `aria-selected` is what the accent edge is drawn from and what
+              // this panel's own tests read, but it is not supported on a button's role
+              // and assistive technology drops it. Only that half was written here, so
+              // the rail still announced eleven identical buttons and the current
+              // section was a background colour and nothing else — the exact defect the
+              // comment claimed was fixed. `aria-current="page"` is the half that is
+              // announced, and "page" is the right token because these sit inside a nav
+              // landmark. App.tsx carries the same pair for the same reason.
               aria-selected={section === id}
+              aria-current={section === id ? "page" : undefined}
               data-testid={`settings-nav-${id}`}
               onClick={() => setSection(id)}
             >
@@ -311,7 +405,18 @@ export function SettingsPanel() {
           </button>
         </nav>
 
-        <div className="grow" style={{ overflow: "auto", padding: "var(--sp-4)", minHeight: 0 }}>
+        {/* No leading inset: the 16px gap on the card is the whole of the space between
+            the rail and the section, which is the reference's arrangement, and a padding
+            here as well would put the section title 26px off a rail whose own items start
+            at 6. The trailing `--sp-4` is the scrollbar's lane. */}
+        <div
+          className="grow"
+          style={{
+            overflow: "auto",
+            padding: "var(--sp-2) var(--sp-4) var(--sp-4) 0",
+            minHeight: 0,
+          }}
+        >
           {section === "appearance" && <AppearanceSection />}
           {section === "keys" && <KeysSection />}
           {section === "shell" && <ShellSection />}
@@ -324,8 +429,22 @@ export function SettingsPanel() {
               draws both, with `editing` on here: a second panel over one list is how one
               of them ends up stale, and there is nothing in a host list a second
               rendering would say differently. */}
-          {section === "hosts" && <ConnectionsPanel editing />}
-          {section === "triggers" && <Triggers />}
+          {section === "hosts" && (
+            // The header is drawn here rather than inside `ConnectionsPanel`, and the same
+            // for `Triggers` below: both components are drawn on their own surfaces
+            // elsewhere in the product, where a header naming a *settings section* would
+            // be wrong. Which section a component is standing in is this panel's fact.
+            <>
+              <SectionHead id="hosts" />
+              <ConnectionsPanel editing />
+            </>
+          )}
+          {section === "triggers" && (
+            <>
+              <SectionHead id="triggers" />
+              <Triggers />
+            </>
+          )}
           {section === "rules" && <RulesSection />}
           {/* The one row this section reports as built is configured in Appearance, and
               it must not gain a second control here — two switches for one setting is
@@ -369,7 +488,7 @@ function ChromeChoice() {
   return (
     <Field
       label="Chrome"
-      hint="Two: the same layout and the same type with a different token set. The terminal well is the darkest surface on screen under both, so the colours a program prints do not move when this does — those are the palette below."
+      hint="The same layout and type on a different token set — the well stays dark under both, so the colours a program prints do not move."
     >
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
         {CHROMES.map((c) => (
@@ -450,21 +569,26 @@ function ChromeChoice() {
             }
           />
           {a.themeSync && (
+            // The DEC mode 2031 clause is a comment now rather than a third line here.
+            // Nothing on this row claims a program is told when the chrome changes, so
+            // dropping the sentence cannot make Tervin look more capable than it is —
+            // and the fact behind it is that there would be nothing to tell: a program
+            // that set 2031 asked to hear about the *well* it draws in, and the well is
+            // dark under both chromes, so this control moves nothing it can see.
             <div className="meta" data-testid="chrome-followed">
               Paper while the system is light, Graphite while it is dark, so the two
-              buttons above are not yours to press while this is on. A program that asked
-              to be told — anything that set DEC mode 2031 — is not sent anything by this,
-              because the well stays dark either way and that is the only thing a program
-              drawing in it can see.
+              buttons above are not yours to press while this is on.
             </div>
           )}
         </>
       ) : (
+        // Both halves an empty state owes a reader — what is absent and the way out —
+        // in one sentence each. What went is the mechanism: the window theme is a macOS
+        // 10.14 feature and a host that cannot report it cannot be followed, which is
+        // why this arm exists and is not something the reader has to be told to act.
         <div className="meta" data-testid="theme-sync-unavailable">
-          Following the system is not available here. This machine did not answer when
-          Tervin asked which way round it is set — the window theme is a macOS 10.14
-          feature, and a host that cannot report it cannot be followed. The chrome stays
-          the one chosen above.
+          Following the system is not available here: this machine did not answer when
+          Tervin asked. The chrome stays the one chosen above.
         </div>
       )}
     </Field>
@@ -531,6 +655,7 @@ function AppearanceSection() {
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <SectionHead id="appearance" />
       {/* Spec 19.4, and the row onboarding's third step sets. First in the section
           because it is the coarsest thing here — it decides how much of everything else
           Tervin says — and because a user who arrives looking for it arrives from the
@@ -538,10 +663,14 @@ function AppearanceSection() {
 
           No new section: Appearance already owns what the workspace looks like, and a
           section of one row would make the level look like a subsystem rather than a
-          preference. */}
+          preference.
+
+          The hint keeps the safety claim and has lost the cross-reference that followed
+          it — "that is the Rules section, and it is a separate question" restated the
+          clause before it for a reader who can see Tervin Rules two rows down the rail. */}
       <Field
         label="How much Tervin explains"
-        hint="It only affects explanation. No level removes a safety confirmation and none of them changes what an agent is allowed to do — that is the Rules section, and it is a separate question."
+        hint="No level removes a safety confirmation or changes what an agent is allowed to do."
       >
         <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
           {DISCLOSURE_LEVELS.map((level) => (
@@ -595,11 +724,14 @@ function AppearanceSection() {
           this button needs.
 
           Four rows and not three steps since spec 21.7: the wizard implied an order
-          these four do not have. The level is no longer among them, which is why this
-          sentence no longer claims the flow sets it. */}
+          these four do not have — the shell hook, the project, the agents on this
+          machine, and what of your setup to bring across — and the level is not among
+          them. That enumeration used to open the hint and is a comment now: the four
+          rows are the first thing the dialog itself shows, and the fact a reader needs
+          before pressing this is which control writes. */}
       <Field
         label="First-run setup"
-        hint="One dialog with four rows: the shell hook, the project, the agents on this machine, and what of your setup to bring across. Nothing is written until you press Apply and continue, and then only what you left ticked. The level above is not part of it."
+        hint="Nothing is written until you press Apply and continue, and then only what you left ticked."
       >
         <div>
           <button
@@ -619,7 +751,7 @@ function AppearanceSection() {
 
       <Field
         label="Terminal palette"
-        hint={`${PALETTES.length} palettes ship, plus any you write. Each is a full 16-colour terminal palette, so prompt frameworks like powerlevel10k and starship render correctly. The chrome above does not change them and they do not change the chrome.`}
+        hint={`${PALETTES.length} full 16-colour terminal palettes ship, plus any you write. The chrome above does not change them.`}
       >
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(196px, 1fr))", gap: "var(--sp-2)" }}>
           {choices.map((p) => {
@@ -720,21 +852,27 @@ function AppearanceSection() {
               Edit {applied.name}
             </button>
           )}
+          {/* One copy of the shared sentence and one condition for the clause that is
+              not always true. The two branches this replaces opened with the same
+              string written twice, and the second tested `customPalettes.length > 0`
+              inside a branch `appliedIsCustom` had already made redundant — so the
+              third output was the shared sentence with a trailing space. */}
           <span className="meta">
-            {appliedIsCustom
-              ? "Starts from the applied palette. Import a palette file from inside the editor."
-              : `Starts from the applied palette. Import a palette file from inside the editor. ${
-                  s.customPalettes.length > 0
-                    ? "To change a palette you wrote, apply it first."
-                    : ""
-                }`}
+            {`Starts from the applied palette; import a palette file from inside the editor.${
+              !appliedIsCustom && s.customPalettes.length > 0
+                ? " To change a palette you wrote, apply it first."
+                : ""
+            }`}
           </span>
         </div>
       </Field>
 
       <Field
         label="Terminal font"
-        hint="A Nerd Font is needed for powerlevel10k and starship glyphs. Without one, prompts show replacement boxes — that is a missing font, not a broken prompt."
+        // The second sentence — "that is a missing font, not a broken prompt" — is the
+        // specimen's job, one control down: it names the four glyphs to look at and what
+        // boxes there mean, which is the same diagnosis made checkable instead of stated.
+        hint="powerlevel10k and starship glyphs need a Nerd Font; without one, prompts show boxes."
       >
         <input
           value={a.fontFamily}
@@ -860,9 +998,14 @@ function AppearanceSection() {
         label={`Dim inactive panes · ${
           a.inactivePaneDim > 0 ? `${Math.round(a.inactivePaneDim * 100)}%` : "off"
         }`}
-        hint={`Panes without the keyboard fade toward the terminal background. Off by default; it earns its place at four panes. It stops at ${Math.round(
+        // Off by default because it earns its place at four panes, and the ceiling is
+        // where it is because the fade covers the bell's mark on the pane border too —
+        // a bell that rang where you were not looking is the one worth seeing. Both are
+        // arguments for the numbers rather than facts a reader of the row has to hold,
+        // so the ceiling keeps only its consequence on screen and the default keeps none.
+        hint={`Panes without the keyboard fade toward the terminal background, stopping at ${Math.round(
           MAX_INACTIVE_PANE_DIM * 100,
-        )}% because the fade covers the bell's mark on the pane border too, and a bell that rang where you were not looking is the one worth seeing.`}
+        )}% so a bell's mark on the border stays visible.`}
       >
         <input
           type="range"
@@ -894,14 +1037,25 @@ function AppearanceSection() {
           `settings.translucency.dom.test.tsx` asserts the build has not quietly
           acquired it — a refusal stated here while the flag was on would be the
           honesty rule broken where it is hardest to see. */}
-      <div data-testid="window-translucency">
-        <Field
-          label="Window opacity and background blur · not offered"
-          hint="Both need a transparent window, which on macOS is a private API: Tauri compiles it in build-wide behind macOSPrivateApi and warns that an app carrying it cannot be accepted to the App Store. The blur it buys is a frosted panel behind the webview, a surface Tervin draws nowhere. Fading the terminal inside an opaque window needs no flag and is worse: it would show Tervin's own background rather than the desktop, so that stand-in is not offered either."
-        >
-          {null}
-        </Field>
-      </div>
+      {/* The row shape rather than a `Field` with nothing under it, which is what this
+          was: a label and a paragraph, and an empty child where every other Field in the
+          section has a control. `SettingRow`'s refused arm is that shape stated rather
+          than implied — the sentence sits in the column the controls line up in, so the
+          answer is where the answer would have been. The label keeps its verdict, because
+          a setting's state belongs beside its name whether or not the column repeats it,
+          and `settings.translucency.dom.test.tsx` reads it there. */}
+      <SettingRow
+        testId="window-translucency"
+        label="Window opacity and background blur · not offered"
+        // Three facts, one sentence, and every one of them is the refusal rather than an
+        // explanation of it: what is needed, why this build cannot carry it, and why the
+        // easy stand-in is not offered instead. The App Store warning and the frosted
+        // panel the blur would draw were the two sentences that went — both are evidence
+        // for the verdict, and both are in the comment above where a reader checking the
+        // claim will meet them.
+        why="Both need a transparent window, which on macOS is a private API Tauri compiles in build-wide behind macOSPrivateApi — and the stand-in, fading the terminal inside an opaque window, would show Tervin's own background rather than the desktop."
+        refused="Refused, not missing — it needs a compile-time switch this build does not carry."
+      />
 
       <div className="col" style={{ gap: "var(--sp-2)" }}>
         <Toggle
@@ -918,25 +1072,37 @@ function AppearanceSection() {
           checked={a.scrollOnInput}
           onChange={(scrollOnInput) => s.setAppearance({ scrollOnInput })}
           label="Jump to the bottom when you type"
-          hint="xterm's own behaviour, on by default: a keystroke returns the viewport to the live end. It says nothing about output. A pane you have scrolled up stays where you put it either way — output never drags the view along — and the strip on the pane's bottom edge says how far behind it has fallen."
+          // The clause that had to survive is the second one: this switch says nothing
+          // about output, and a pane you have scrolled up stays where you put it whichever
+          // way it is set. What went with the rest is where that is visible — the strip on
+          // the pane's bottom edge, which says how far behind the view has fallen and is a
+          // fact about the pane rather than about this row.
+          hint="A keystroke returns the viewport to the live end; output never drags the view along."
         />
         <Toggle
           checked={a.visualBell}
           onChange={(visualBell) => s.setAppearance({ visualBell })}
           label="Visual bell"
-          hint="A program's bell marks the pane border for a moment, and marks the tab when it rang somewhere other than the pane you are in."
+          hint="Marks the pane border for a moment, and the tab when it rang in a pane you are not in."
         />
         <Toggle
           checked={a.audibleBell}
           onChange={(audibleBell) => s.setAppearance({ audibleBell })}
           label="Audible bell"
-          hint="Plays a short tone at your system output volume. Off by default because a shell rings on every ambiguous completion."
+          // Off by default because a shell rings on every ambiguous completion, which is
+          // the argument for the default rather than something the row has to say.
+          hint="Plays a short tone at your system output volume."
         />
         <Toggle
           checked={a.keyHints}
           onChange={(keyHints) => s.setAppearance({ keyHints })}
           label="Keyboard hint bar"
-          hint="A row above the status rail naming the bindings that apply where the keyboard is: the pane's while a pane has it, the overlay's while one is open. It lists what fits and says how many it left out. The bar's own Hide control switches this back off."
+          // "It lists what fits and says how many it left out" is the half that stays: a
+          // bar claiming to name the bindings in force, while silently dropping the ones
+          // past the edge, would be the honesty rule broken in a row about keyboards. The
+          // route back off it — the bar's own Hide control — went, because the switch a
+          // reader of this row is looking at is the same one.
+          hint="A row above the status rail naming the bindings in force, which lists what fits and says how many it left out."
         />
       </div>
 
@@ -948,7 +1114,12 @@ function AppearanceSection() {
           reasoning at their declarations above. */}
       <Field
         label={`Scrollback · ${a.scrollback.toLocaleString()} lines`}
-        hint={`Rows each pane keeps past the top of the screen, held in memory for the pane's lifetime — the cost is per pane, and Find in terminal reads the whole buffer, so both grow with it. Search across panes reads the most recent ${SCROLLBACK_SEARCH_LINES.toLocaleString()} rows of each whatever this says; older output is what the Block index keeps, and the same query searches that too.`}
+        // Two facts and no reasoning: what this costs, and the ceiling it does not lift.
+        // The second is the one that had to survive a trim — a slider raised to 100,000
+        // rows that quietly left search reading 10,000 of them would be a limit nobody
+        // was told about. Where the older output does go, and that the same query still
+        // searches it, is the Block index's own claim and is made where that is drawn.
+        hint={`Rows each pane keeps in memory for its lifetime; search across panes still reads only the most recent ${SCROLLBACK_SEARCH_LINES.toLocaleString()} of each.`}
       >
         <input
           type="range"
@@ -964,7 +1135,10 @@ function AppearanceSection() {
 
       <Field
         label="Ligatures in the interface"
-        hint="Applies to Tervin's own monospaced text — Blocks, diffs, command lines in the Deck and the palette. It does not reach the terminal grid, which xterm draws one cell at a time with no ligature shaping; that stays unligated whatever this says."
+        // The clause that stays is the one about what this switch cannot reach: xterm
+        // draws the grid a cell at a time and does no ligature shaping, so a row named
+        // "Ligatures" that did not say where it stops would be promising the terminal.
+        hint="Tervin's own monospaced text; it does not reach the terminal grid, which stays unligated whatever this says."
       >
         <Toggle
           checked={a.ligatures}
@@ -1030,7 +1204,15 @@ function AppearanceSection() {
 
       <Field
         label="Paste history"
-        hint={`What you copy or paste inside Tervin is kept, so the paste-history picker can put it back — the palette and the keyboard reference name its chord, which is why this row does not. It is not the system clipboard's history: Tervin cannot read that and does not watch it, so anything copied in another application is absent. The list is held in memory only — never in the database, never on disk — is capped at ${PASTE_HISTORY_CAP} entries, and is gone when Tervin quits. It holds whatever was on the clipboard, which routinely includes a password or a token, so switching this off empties it immediately rather than at the next launch.`}
+        // Four sentences down to two, and both of the two are claims rather than
+        // explanation: where this is kept and when it goes, and the boundary — Tervin
+        // cannot read the system clipboard's history, so a row that only said "paste
+        // history" would be claiming a reach it has not got. What went is why anyone
+        // would switch it off, which is that the list holds whatever was on the
+        // clipboard and that routinely includes a password or a token. That is the
+        // argument for emptying it on the spot rather than at the next launch, and the
+        // sentence that survives is the behaviour it argued for.
+        hint={`Kept in memory only — never on disk — capped at ${PASTE_HISTORY_CAP} entries and emptied the moment you switch this off. It is not the system clipboard's history: Tervin cannot read that.`}
       >
         <Toggle
           checked={a.pasteHistory}
@@ -1056,7 +1238,7 @@ function AppearanceSection() {
           macOS owns that setting, and a second switch here could disagree with it. */}
       <Field
         label="Accessibility"
-        hint="The workspace chrome — the command bar, the Deck, a Thread's timeline, the status rail and the approval sheet — carries roles and names, and the waiting count is a live region, so an agent stopping to ask something is announced rather than only drawn. The terminal grid is read a different way, which is the switch below."
+        hint="The workspace chrome carries roles and names, and the waiting count is a live region; the terminal grid is read a different way, which is the switch below."
       >
         <Toggle
           checked={a.screenReaderMode}
@@ -1065,20 +1247,25 @@ function AppearanceSection() {
           label={
             a.screenReaderMode ? "Announcing terminal output" : "Terminal output is not announced"
           }
-          hint="xterm's own accessibility buffer: the lines the terminal draws are mirrored into a live region a screen reader can read. Off by default because the mirror is extra work on every line of output, and a build running `cargo` produces thousands. It covers the grid only; nothing else in Tervin depends on it."
+          // Off by default because the mirror is extra work on every line of output and a
+          // build running `cargo` produces thousands — the argument for the default, not
+          // something a reader deciding to turn it on needs. The scope stays: this covers
+          // the grid and nothing else in Tervin depends on it.
+          hint="The lines the terminal draws are mirrored into a live region a screen reader can read; it covers the grid only."
         />
         <div className="meta" data-testid="reduced-motion-note" style={{ maxWidth: "68ch" }}>
-          Motion follows System Settings → Accessibility → Display → Reduce motion. With
-          it on, Tervin declares no transition or animation of its own — a pane's bell
-          still marks its border for the same moment, it simply does not fade. A program
-          drawing its own animation inside the terminal is unaffected: that is the
-          program's output, and Tervin does not edit it.
+          Motion follows System Settings → Accessibility → Display → Reduce motion. A
+          program drawing its own animation inside the terminal is unaffected: Tervin
+          does not edit its output.
         </div>
       </Field>
 
       <Field
         label="Layout"
-        hint="Where the tab strip and the file explorer live. A vertical tab strip is the only arrangement that stays readable with twenty tabs open, which is why all four sides are offered rather than just top and bottom."
+        // All four sides are offered rather than top and bottom because a vertical strip
+        // is the only arrangement that stays readable at twenty tabs — the argument for
+        // the choices, which the four buttons under this make without needing it said.
+        hint="Where the tab strip and the file explorer live."
       >
         <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <span className="meta" style={{ width: ROW_LABEL_COLUMN }}>Tabs</span>
@@ -1136,16 +1323,23 @@ function AppearanceSection() {
         </div>
         <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
           {/* Says what a click does, because "inserts the path" is not the guess most
-              people would make of a file tree. */}
-          Clicking a file in the explorer types its path into the focused pane rather
-          than opening an editor — this is a terminal, and a path is usually wanted
-          inside a command.
+              people would make of a file tree — and says that it runs nothing, which is
+              the safety property rather than the description. Word for word the sentence
+              `FileExplorer.tsx` draws in its own footer, deliberately: two wordings of
+              one guarantee is two guarantees to keep in step. What went was the reason a
+              terminal does it that way, which the reader is already in a terminal for. */}
+          Clicking a file types the shell-quoted path into the focused pane and runs
+          nothing.
         </div>
       </Field>
 
       <Field
         label="Prompt editing"
-        hint="How the agent prompt box behaves. This affects the composer only — vim, emacs, and everything else in a terminal pane always get every keystroke untouched. ⌘⏎ sends in every mode; plain ⏎ is a newline, because a prompt is usually several lines."
+        // The scope is the claim: a row offering vim bindings, in a product whose panes
+        // run the real vim, has to say which of the two it is setting. Why plain ⏎ is a
+        // newline — a prompt is usually several lines — is the argument for the default
+        // rather than a fact about what these three buttons do.
+        hint="The composer only; a terminal pane always gets every keystroke untouched. ⌘⏎ sends in every mode, plain ⏎ is a newline."
       >
         <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
           {(
@@ -1213,7 +1407,13 @@ function RendererField() {
   return (
     <Field
       label="Terminal renderer"
-      hint="xterm draws the grid through WebGL, a 2D canvas, or the DOM. WebGL is what holds a streaming build log at frame rate; the other two are slower and equally correct. A GPU driver can take the whole web content process down without raising anything JavaScript can catch, so Tervin records which renderer it is attempting before it starts one — a record still there at the next launch means the previous run did not survive it, and Tervin steps down a rung."
+      // How the ladder works — a GPU driver can take the web content process down
+      // without raising anything JavaScript can catch, so the attempt is recorded before
+      // the renderer starts and a record still there at the next launch steps Tervin
+      // down a rung — is the mechanism this field's own doc comment carries. On screen
+      // it is only worth saying once it has happened, which is what the fallback notice
+      // below does, with the rung it fell from named.
+      hint="WebGL is what holds a streaming build log at frame rate; canvas and DOM are slower and equally correct."
     >
       <div className="meta" data-testid="renderer-in-use" style={{ textWrap: "pretty" }}>
         {inUse.length === 0
@@ -1473,7 +1673,11 @@ function GlobalHotkeyField() {
   return (
     <Field
       label="Global hotkey"
-      hint="One chord, held by the operating system, that brings Tervin forward from whatever you are in — and puts it away again when Tervin is already the window in front. Unset until you set one: a hotkey chosen on your behalf takes the chord from whatever already had it, without asking."
+      // Unset until you set one, and the reason is a comment now: a hotkey chosen on
+      // your behalf takes the chord from whatever already had it without asking, which
+      // argues for the default rather than telling a reader anything about pressing
+      // Record. "Not set" is drawn in the control's own column either way.
+      hint="One chord, held by the operating system, that brings Tervin forward and puts it away again."
     >
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <span data-testid="hotkey-chord" className="row" style={{ gap: "var(--sp-2)" }}>
@@ -1559,10 +1763,13 @@ function GlobalHotkeyField() {
 
       {status?.registered && (
         <div className="meta" data-testid="hotkey-caveat" style={{ textWrap: "pretty" }}>
-          Registered means the operating system took the registration. It is not proof the
-          chord arrives: a combination the system keeps for itself can be accepted and then
-          swallowed before any application sees it, which Tervin cannot observe. Press it
-          from another application once to know.
+          {/* The caveat and the way to settle it. What went between them is the
+              mechanism — a combination the system keeps for itself can be accepted and
+              then swallowed before any application sees it, and Tervin cannot observe
+              that. It is why the second half of this is a sentence telling the reader to
+              go and press the thing, and the reader does not need it to press it. */}
+          Registered means the system took the registration; it is not proof the chord
+          arrives. Press it from another application once to know.
         </div>
       )}
     </Field>
@@ -1788,7 +1995,13 @@ function CustomBindingsField() {
   return (
     <Field
       label="Your bindings"
-      hint="Bindings you author whole: an action on a chord or a two-chord sequence. A sequence's first chord is held and shown on the status rail until the second arrives; Escape lets go of it, and a second key that completes nothing goes to the program. Fall-through is offered only for actions that can answer whether anything happened."
+      // What a sequence does while it is half-pressed — the first chord held and shown
+      // on the status rail, Escape letting go of it, a second key that completes nothing
+      // going to the program — is behaviour the status rail states as it happens, which
+      // is the only moment it means anything. The clause that stays is the capability
+      // one: fall-through is not offered for every action, and a reader has to know that
+      // before looking for the checkbox on a row that does not have it.
+      hint="An action on a chord or a two-chord sequence; fall-through is offered only for actions that can answer whether anything happened."
     >
       <div className="field-list">
         {s.customKeybindings.map((binding) => (
@@ -2095,6 +2308,7 @@ function KeysSection() {
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <SectionHead id="keys" />
       {/* First, because it is the only chord here that works when Tervin does not have
           the keyboard — and the only one whose absence is the shipped default. */}
       <GlobalHotkeyField />
@@ -2272,7 +2486,10 @@ function KeysSection() {
       {orphans.length > 0 && (
         <Field
           label="Changes to actions that are gone"
-          hint="These name actions this version of Tervin does not have. They were kept rather than discarded on upgrade, because a chord you chose disappearing without a word is a decision made for you. None of them binds anything now; removing one changes only what is stored."
+          // They are here rather than discarded on upgrade because a chord you chose
+          // disappearing without a word is a decision made for you — the reason this
+          // field exists at all, which the field's own presence is the evidence for.
+          hint="Actions this version of Tervin does not have: none of them binds anything now, and removing one changes only what is stored."
         >
           <div className="field-list">
             {orphans.map((id) => {
@@ -2308,14 +2525,17 @@ function KeysSection() {
         </Field>
       )}
 
+      {/* Two claims out of four sentences. What went was the pair explaining the Reset
+          button's own absence — a row you have not changed has nothing to undo, and
+          resetting removes the stored change rather than writing the default into it —
+          which describes the buttons above rather than telling a reader anything they
+          could act on. What stays is what is stored and what happens to a chord Tervin
+          does not answer, the second of which is the invariant that keeps vim, emacs and
+          readline usable and is not something the table itself shows. */}
       <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
         Only the rows you change are stored, so an action left alone keeps following
-        Tervin's default — including a default that changes in a later release. A row you
-        have changed carries a Reset and a row you have not has nothing to undo, which is
-        why most rows show no such button. Resetting removes the stored change rather than
-        writing the current default into it, so the action goes on following the default
-        afterwards. A chord Tervin does not answer reaches the program in the pane
-        untouched, which is what keeps vim, emacs and readline usable.
+        Tervin's default. A chord Tervin does not answer reaches the program in the pane
+        untouched.
       </div>
 
       {stored.length > 0 &&
@@ -2324,8 +2544,7 @@ function KeysSection() {
             <span style={{ textWrap: "pretty" }}>
               Remove all {stored.length} stored{" "}
               {stored.length === 1 ? "change" : "changes"} and go back to Tervin's
-              defaults? There is no undo, and a chord you recorded would have to be
-              recorded again.
+              defaults? There is no undo.
             </span>
             <div className="row" style={{ gap: "var(--sp-2)" }}>
               <button
@@ -2375,6 +2594,9 @@ function ShellSection() {
   const s = useWorkspace();
   const env = s.environment;
   const [busy, setBusy] = useState<string | null>(null);
+  // Separate from `busy`, which names the shell an install or a remove is running for.
+  // Rereading the aliases is not per shell — it asks the login shell, whichever that is.
+  const [reloading, setReloading] = useState(false);
   // Off until the database says otherwise, and off if it cannot be read at all. This
   // decides whether Tervin executes programs, so every path that does not end in a
   // stored "true" has to end here.
@@ -2414,9 +2636,15 @@ function ShellSection() {
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <SectionHead id="shell" />
       <Field
         label="Shell integration"
-        hint="Optional. Tervin works without it, but with it every command becomes a Block carrying its exact text, exit status, duration, and working directory. Tervin appends one fenced line and backs the file up first — except for nushell, which loads whole files from its own autoload directory, so nothing you own is edited at all."
+        // The write claim stays whole — one fenced line, backed up first — because it is
+        // the fact somebody is deciding on. The nushell exception left it: that shell
+        // loads whole files from its own autoload directory, so nothing the user owns is
+        // edited, and the row for it already says exactly that in the tooltip on the path
+        // it proposes. Stating it twice is two wordings of one guarantee.
+        hint="Optional: with it, every command becomes a Block carrying its exact text, exit status, duration and working directory. Tervin appends one fenced line and backs the file up first."
       >
         {/* One list, not a run of rows: the completion row below reads down the same two
             columns as the shells above it — a dot, a name, a sentence — and is the same
@@ -2510,7 +2738,15 @@ function ShellSection() {
           green. */}
       <Field
         label="Pane supervisor"
-        hint="Which process owns the pseudo-terminals behind your panes. This window owns them unless a daemon is already listening when Tervin starts; Tervin never starts one itself. A daemon keeps panes running past a window that crashes or reloads, and the next window takes them back: what the daemon still held is replayed above a line saying the session is live, and a pane it could not hand back carries the old line saying nothing above it is running. Each pane says which of the two it is, so a restore where some came back and some did not is not one claim about all of them. If a daemon stops while Tervin is open, each pane it held says the connection went and offers to look for the session again; Tervin does not report those panes as exited, because nothing observed them exit. `tervin daemon status` lists what one is holding."
+        // Five sentences down to two, and everything kept is an invariant rather than a
+        // description of one. What a daemon buys, how a restore replays, the line each
+        // pane draws above it, and `tervin daemon status` are all things the panes and
+        // the CLI say for themselves at the moment they mean something. What could not
+        // go: that Tervin never starts a daemon, that the restore is decided per pane on
+        // that pane's own evidence, and that a pane whose supervisor went is never
+        // reported as exited. The last is the one a trim would take first and the one a
+        // pane saying a build ended when it did not is the cost of losing.
+        hint="Which process owns the pseudo-terminals behind your panes: this window, unless a daemon is already listening when Tervin starts — Tervin never starts one itself. A daemon keeps panes running past a window that crashes, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited, because nothing observed it exit."
       >
         {/* A list of one, and framed like the rest: this row draws the same dot and the
             same name column as the shell rows one field up, deliberately, and a frame on
@@ -2550,7 +2786,11 @@ function ShellSection() {
 
       <Field
         label="Aliases and functions"
-        hint="Read from your shell so Tervin can expand an alias before classifying its risk. An alias like deploy='kubectl apply --context prod' is only dangerous once expanded, so Tervin expands first and shows you what will actually run."
+        // The worked example — `deploy='kubectl apply --context prod'` is harmless until
+        // it is expanded — is the argument for reading them at all, and the table under
+        // this row is that argument made concrete in the reader's own aliases. What has
+        // to stay on screen is the order: expanded first, classified after.
+        hint="Read from your shell so an alias is expanded before its risk is classified, and you see what will actually run."
       >
         <div className="row" style={{ gap: "var(--sp-2)", marginBottom: "var(--sp-2)" }}>
           <span className="meta tabular">
@@ -2560,9 +2800,21 @@ function ShellSection() {
           <div className="grow" />
           <button
             className="btn"
-            onClick={() => void api.aliasesReload().then(() => s.refreshEnvironment())}
+            disabled={reloading}
+            // A subprocess and two round trips — the same cost the Install and Remove
+            // buttons above carry a changing label for. And no `.catch` at all until now:
+            // a refused `aliases_reload` became an unhandled rejection, the counts line
+            // beside it did not move, and the button read as dead.
+            onClick={() => {
+              setReloading(true);
+              void api
+                .aliasesReload()
+                .then(() => s.refreshEnvironment())
+                .catch((e) => s.pushNotice(describeError(e)))
+                .finally(() => setReloading(false));
+            }}
           >
-            Reload from shell
+            {reloading ? "Reading your shell…" : "Reload from shell"}
           </button>
         </div>
         {(env?.aliases.notes ?? []).map((note) => (
@@ -2609,7 +2861,10 @@ function ShellSection() {
           is the one thing in it that runs their programs. */}
       <Field
         label="Flag completion from --help"
-        hint="Parse --help for commands your shell has no completions for. Off by default: this runs the program to read its flags. Tervin does not do that unless you turn it on."
+        // The third sentence — "Tervin does not do that unless you turn it on" — restated
+        // the second in the other direction. One statement of the cost is the row's whole
+        // job; the bounds under the switch are what the cost is bounded by.
+        hint="Parse --help for commands your shell has no completions for. Off by default, because it runs the program to read its flags."
       >
         <Toggle
           checked={helpParsing}
@@ -2617,11 +2872,13 @@ function ShellSection() {
           label="Run the command with --help when the shell offers nothing"
         />
         <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-1)" }}>
+          {/* Every clause here is a bound on what turning the switch on lets Tervin run,
+              so this is the one block in the section a trim leaves alone: shortening it
+              would be narrowing what was promised, not tightening how it was said. */}
           When it is on: only the first word of the line, only with --help and no other
           argument, only when your shell had nothing to offer, and never for a path like
-          ./configure — only a name found on your search path. It is given one second and
-          128 KB of output from each of stdout and stderr, then stopped. An answer that
-          came from a program says so, and names the program.
+          ./configure. It is given one second and 128 KB from each of stdout and stderr,
+          then stopped. An answer that came from a program says so, and names it.
         </div>
       </Field>
     </div>
@@ -2646,6 +2903,7 @@ function RemoteHostsField() {
   const s = useWorkspace();
   const [showing, setShowing] = useState<string | null>(null);
   const [plan, setPlan] = useState<api.RemoteIntegrationPlan | null>(null);
+  const [planProblem, setPlanProblem] = useState<string | null>(null);
 
   function show(answer: RemoteIntegrationAnswer) {
     const key = remoteIntegrationKey(answer.kind, answer.target);
@@ -2655,24 +2913,38 @@ function RemoteHostsField() {
     }
     setShowing(key);
     setPlan(null);
+    setPlanProblem(null);
     if (!answer.shell) return;
     api
       .remoteIntegrationPlan(answer.shell)
       .then(setPlan)
-      .catch((e) => s.pushNotice(describeError(e)));
+      // Local state, not only the notice rail: the rail is behind this dialog, and a
+      // catch that sets nothing here leaves the expanded row saying "Reading the
+      // uninstall text…" for as long as it is open. `UnclassifiedRow` and
+      // `TerminalProfilesSection` in this same file both keep a problem for this reason.
+      .catch((e) => setPlanProblem(describeError(e)));
   }
 
   return (
     <Field
       label="Destinations you have answered about"
-      hint="When a pane's prompt goes somewhere Tervin's hook does not reach — an ssh session, a container shell, a second shell started at the prompt — the pane offers to fix that and shows the exact text first. The answer is remembered per destination so the question is asked once. Nothing here was contacted to build this list: it is what you answered, not what those machines report. A second shell records only a refusal, because loading the hook into one writes nothing to undo."
+      // The two claims out of four sentences: what the offer shows before it sends, and
+      // where this list came from. The provenance one is the honesty rule in a row —
+      // every entry looks like a report about a machine and is a record of an answer —
+      // so it survives whole. What went is that the answer is remembered per destination
+      // (which is what the list itself is) and that a second shell can only ever record
+      // a refusal, an edge case the row's own comment below carries.
+      hint="Where Tervin's hook does not reach, the pane offers to install it and shows the exact text first. Nothing here was contacted to build this list: it is what you answered, not what those machines report."
     >
       <div className="field-list">
         {s.remoteIntegrationHosts.length === 0 ? (
+          // Both halves an empty state owes: what is absent, and where the first entry
+          // comes from. The mechanism that triggers the offer — bytes back from inside a
+          // command with no prompt marks attached — is the pane's business at the moment
+          // it happens, not a thing to read here.
           <div className="empty-row" data-testid="remote-answers-empty">
-            Nothing answered yet. The offer appears in the pane, once bytes have come back
-            from inside a command with no prompt marks attached, and answering it once
-            records the host here.
+            Nothing answered yet. Answering the offer in a pane once records the host
+            here.
           </div>
         ) : (
           s.remoteIntegrationHosts.map((answer) => {
@@ -2723,9 +2995,11 @@ function RemoteHostsField() {
 
                 {showing === key && (
                   <div className="col" style={{ gap: "var(--sp-1)" }}>
+                    {/* Why Tervin opens no connection — the install went in through a
+                        pane that was already open on that host — is in this field's own
+                        doc comment. The claim is what stays: nothing here reaches out. */}
                     <span className="meta">
-                      Run this on {answer.target}. Tervin opens no connection of its own —
-                      the install went in through a pane that was already open there.
+                      Run this on {answer.target}. Tervin opens no connection of its own.
                     </span>
                     {plan ? (
                       <>
@@ -2754,9 +3028,12 @@ function RemoteHostsField() {
                           {plan.uninstall_script}
                         </pre>
                         <div className="row" style={{ gap: "var(--sp-2)" }}>
+                          {/* "Exactly that script" is the whole of it: the button hands
+                              over the block above, in one-line form, and does not
+                              compose something else. That any shell's prompt takes the
+                              encoding in one paste is why the form is what it is. */}
                           <span className="meta grow">
-                            Copy takes the one-line form of exactly that script, encoded so
-                            a prompt of any shell can be given it in one paste.
+                            Copy takes the one-line form of exactly that script.
                           </span>
                           <button
                             className="btn btn-xs"
@@ -2770,6 +3047,14 @@ function RemoteHostsField() {
                           </button>
                         </div>
                       </>
+                    ) : planProblem ? (
+                      <span
+                        className="meta tone-red selectable"
+                        data-testid="remote-uninstall-failed"
+                      >
+                        The uninstall text could not be produced, so there is nothing to
+                        show and nothing to copy: {planProblem}
+                      </span>
                     ) : (
                       <span className="meta">Reading the uninstall text…</span>
                     )}
@@ -2981,9 +3266,15 @@ function TerminalProfilesSection() {
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <SectionHead id="terminals" />
       <Field
         label="Terminal profiles"
-        hint="One profile per named terminal: a program, its arguments, where it starts, what it adds to the environment, and what it looks like. These are not the agent profiles in the Agents section — those decide which agent account runs. A theme or font set here paints that pane's terminal; the window's own chrome keeps the workspace theme, because there is one set of chrome for the whole window."
+        // The middle sentence — that these are not the agent profiles two sections down,
+        // which decide which account runs — is why the rail says "Terminal profiles" in
+        // full and never "Profiles". The name is the disambiguation; saying it again
+        // under the name is the row explaining its own label. The scope clause stays,
+        // because a picker that painted the whole window would be a different setting.
+        hint="One profile per named terminal — program, arguments, directory, environment and appearance; a theme set here paints that pane only and leaves the window chrome alone."
       >
         {config === null && (
           <div className="meta" style={{ padding: "var(--sp-2)" }}>
@@ -3098,7 +3389,10 @@ function TerminalProfilesSection() {
       {draft && (
         <Field
           label={draft.editing ? `Editing ${draft.name || draft.editing}` : "New terminal profile"}
-          hint="Leave the program empty to use your login shell. Arguments need a program to pass them to — Tervin gives the login shell its own, so they would reach nothing."
+          // Why arguments need a program — Tervin gives the login shell its own, so
+          // anything typed here would reach nothing — is the mechanism behind the limit.
+          // The limit is the half worth having on screen.
+          hint="Leave the program empty to use your login shell; arguments need a program to pass them to."
         >
           <div className="col" style={{ gap: "var(--sp-3)", maxWidth: "68ch" }}>
             <label className="col" style={{ gap: "var(--sp-0)" }}>
@@ -3235,16 +3529,27 @@ function AgentsSection() {
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <SectionHead id="agents" />
       <Field
         label="What this project already tells agents"
-        hint="Other tools write instructions into a repository, and Tervin reads them rather than asking you to repeat yourself. The useful part is the right-hand column: whether the runtime you pick will actually obey each file. The same CLAUDE.md is in force for Claude Code and ignored by Codex, so one undifferentiated list would let you believe a file is governing an agent that has never seen it."
+        // The worked case for the right-hand column — the same CLAUDE.md is in force for
+        // Claude Code and ignored by Codex, so an undifferentiated list would let a
+        // reader believe a file is governing an agent that has never seen it — is why
+        // that column exists. The column itself is the argument, per file and per
+        // runtime, and it is on screen beside every row.
+        hint="Instruction files this repository already carries, with whether the runtime you pick will obey each one."
       >
         <ProjectInstructions />
       </Field>
 
       <Field
         label="Agent profiles"
-        hint="One profile per install or account. Shell aliases cannot be used here: Tervin launches agents as direct child processes, so their environment is set explicitly. A profile fully determines which account runs — an ambient CLAUDE_CONFIG_DIR is cleared, never inherited."
+        // Why aliases cannot be used — Tervin launches agents as direct child processes,
+        // so their environment is set explicitly rather than inherited from a shell — is
+        // the mechanism the two facts after it follow from. Both facts stay: the limit,
+        // and that an ambient CLAUDE_CONFIG_DIR is cleared, which is what makes "fully
+        // determines" true rather than a hope.
+        hint="One profile per install or account, and it fully determines which account runs: shell aliases do not apply, and an ambient CLAUDE_CONFIG_DIR is cleared, never inherited."
       >
         {(agents?.profiles ?? []).length > 0 && (
           <div className="field-list">
@@ -3296,31 +3601,31 @@ function AgentsSection() {
         {(agents?.profiles ?? []).some((p) => (p.secrets_from_env ?? []).length > 0) && (
           <div className="meta" style={{ marginTop: "var(--sp-2)" }}>
             A variable shown as <code className="mono">&lt;from environment&gt;</code> is read
-            from the environment Tervin was launched in, each time a Thread starts. Tervin does
-            not store its value. If it is not set there, the Thread does not start and says
-            which variable is missing.
+            from the environment Tervin was launched in; Tervin does not store its value.
+            If it is not set there, the Thread does not start and says which is missing.
           </div>
         )}
         <div className="meta" style={{ marginTop: "var(--sp-2)" }}>
           {/* The real path, from the backend: it differs by platform, and naming the
               wrong one sends the user looking somewhere that does not exist. */}
-          Profiles live in <code className="mono">{agents?.profiles_path ?? "the Tervin config directory"}</code>.
-          Edits to that file are picked up while Tervin runs; one that does not parse is
-          reported and the profiles already loaded stay in use.
+          Profiles live in <code className="mono">{agents?.profiles_path ?? "the Tervin config directory"}</code>,
+          and an edit that does not parse is reported with the loaded profiles left in use.
           {" "}
           {/* Said separately because the two files reload differently, and one sentence
               covering both would claim for `mcp.json` something only `agents.toml` does.
               Nothing holds `mcp.json` in memory — every ACP session reads it itself. */}
           MCP servers for ACP agents live in{" "}
-          <code className="mono">{agents?.mcp_path ?? "mcp.json"}</code>. Each agent
-          session reads that file as it starts, so an edit reaches the next session.
+          <code className="mono">{agents?.mcp_path ?? "mcp.json"}</code>, read by each
+          session as it starts.
         </div>
       </Field>
 
       {(discovery?.import_candidates.length ?? 0) > 0 && (
         <Field
           label="Found on this machine"
-          hint="Tervin read these from your shell aliases and config directories. Nothing is adopted automatically — adopting a profile decides which account an agent runs as."
+          // "Nothing is adopted automatically" is the claim; what adopting one then
+          // decides is what the Add profile button beside each row does.
+          hint="Read from your shell aliases and config directories, and nothing is adopted automatically."
         >
           <div className="field-list">
             {discovery!.import_candidates.map((c) => (
@@ -3433,6 +3738,28 @@ function AgentsSection() {
           It is a fact about the wire rather than about which agent to run, and 21.8 asked
           for it there — moved rather than copied, because two places counting one query
           is how the one nobody looks at goes stale. */}
+
+      {/* Last in the section, and written down rather than left as an absence.
+          `bypassPermissions` is the one setting a reader arrives here already looking for
+          — it is Claude Code's own mode name — and finding no row for it reads as a
+          version that has not caught up rather than as a decision. The refusal is the
+          product's and not one adapter's: `SessionMode::is_bypass` lives beside the type
+          in `agent-runtime`, so an agent that reports the mode over ACP gets the same
+          answer as the CLI that ships with one.
+
+          Not a control, and never a disabled one. A greyed switch here would say the
+          capability exists and is out of reach, which is the opposite of what is true. */}
+      <SettingRow
+        testId="bypass-permissions-refused"
+        label="bypassPermissions"
+        // Three enforcement facts and no reasoning: what Tervin takes out, that it says
+        // so, and that setting it another way is refused. "Under every spelling" keeps
+        // `bypass-permissions` and `bypass_all` on screen, because a refusal naming one
+        // spelling reads as a refusal a rename gets around. Why they are the same offer
+        // is self-evident once both are printed.
+        why="Tervin removes it from any agent's mode list, says so in that session, and refuses it by name under every spelling — bypass-permissions and bypass_all alike."
+        refused="Deliberately absent. A one-click way to disable every check cannot be reconciled with telling you your actions are reviewable."
+      />
     </div>
   );
 }
@@ -3488,6 +3815,7 @@ function BridgeSection() {
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <SectionHead id="bridge" />
       <Field label="What this tab reports">
         {/* The pinned two-column list from spec 20.9, at the one width the component
             declares. Two standing statements rather than counts, because a count of
@@ -3496,17 +3824,15 @@ function BridgeSection() {
           <div>
             <dt>Observed</dt>
             <dd>
-              The lists below are things that happened — a server a session reported, a
-              message no adapter could read. A runtime with none of either is absent
-              rather than shown as zero.
+              The lists below are things that happened, and a runtime with none of either
+              is absent rather than shown as zero.
             </dd>
           </div>
           <div>
             <dt>MCP</dt>
             <dd>
-              Supported where a runtime supports it, and required nowhere. Tervin's own
-              permission gate, plan and tool events do not travel over MCP, so a machine
-              with no MCP server at all loses nothing here.
+              Supported where a runtime supports it, and required nowhere: Tervin's own
+              permission gate, plan and tool events do not travel over MCP.
             </dd>
           </div>
         </dl>
@@ -3517,7 +3843,11 @@ function BridgeSection() {
 
       <Field
         label="Adapters"
-        hint="One row per runtime Tervin recognises, and the MCP support its adapter declares. This column is a claim by the adapter rather than an observation — what was actually observed is in the two lists below."
+        // Which lists hold the observations is answered by the lists themselves, two
+        // rows down and labelled. What this row cannot lose is the word "declares" made
+        // explicit: every other number on this tab is something that happened, and this
+        // one is a runtime's own account of itself.
+        hint="One row per runtime, and the MCP support its adapter declares — a claim by the adapter rather than an observation."
       >
         {/* Said rather than shown as an empty list, in the Agents section's own words:
             "nothing installed" and "not finished looking" are different answers. */}
@@ -3563,7 +3893,10 @@ function BridgeSection() {
 
       <Field
         label="MCP servers"
-        hint="Servers a session actually reported while it was running, with the status it reported for each. Not read from mcp.json: a server configured and never started is not on the bridge, and a session that reported none is absent rather than shown as zero."
+        // That a session reporting none is absent rather than drawn as zero is one of
+        // the two standing statements at the head of this tab, which is where it covers
+        // every list below it rather than only this one.
+        hint="Servers a session reported while it was running, with the status it reported. Not read from mcp.json: a server configured and never started is not on the bridge."
       >
         {sessions.length > 0 && (
           <div className="field-list">
@@ -3631,8 +3964,7 @@ function BridgeSection() {
               directory that does not exist. */}
           MCP servers for ACP agents are configured in{" "}
           <code className="mono">{mcpPath ?? "mcp.json"}</code>, which each session reads
-          as it starts — so an edit reaches the next session rather than one already
-          running, and a server appears above once a session has reported it.
+          as it starts; a server appears above once a session has reported it.
         </div>
       </Field>
 
@@ -3651,7 +3983,9 @@ function BridgeSection() {
       {env?.completion && (
         <Field
           label="Completion"
-          hint="What Tervin could not ask your shell for. This is stated once, here, rather than as a message each time the completion menu opens."
+          // That this is said once here rather than each time the completion menu opens
+          // is the argument for the field's existence, which the field's existence makes.
+          hint="What Tervin could not ask your shell for."
         >
           <div className="field-list">
             <div
@@ -3742,7 +4076,14 @@ function McpServer() {
   return (
     <Field
       label="MCP server"
-      hint="Off by default. On, an agent configured to run `tervin mcp` can ask Tervin what has actually run on this machine — the command or the refusal, who asked, how it ended, and whether anything was really stopping it — and can check that the ledger's seals still agree. It is read-only: there is no tool here that does anything, so there is nothing to approve and no route from a client to a shell. It sends no command output, no file contents and no environment. Every answer is recorded in the Ledger as an external tool, never as you, because a process on the other end of a pipe cannot prove who it is. This is a separate switch from External control on purpose: a socket that can type at your prompt and a record of your history handed to an agent are two different decisions."
+      // A consent surface, so it is trimmed by wording and never by fact. Two sentences
+      // went and neither was one: the breakdown of what an agent can ask for — the
+      // command or the refusal, who asked, how it ended, what was stopping it — which
+      // "what has run on this machine" already covers, and why this is a separate switch
+      // from External control, which is the argument in this component's doc comment for
+      // why there are two rows. Everything left is a bound on what turning it on gives
+      // away, and `settings.mcpserver.dom.test.tsx` reads four of them back.
+      hint="Off by default. On, an agent running `tervin mcp` can read what has run on this machine and check that the ledger's seals still agree. It is read-only: no tool here does anything, so there is nothing to approve and no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you."
     >
       {problem !== null ? (
         <div className="meta tone-red selectable" data-testid="mcp-server-problem">
@@ -3761,8 +4102,8 @@ function McpServer() {
           {on && (
             <div className="meta selectable" data-testid="mcp-server-how">
               Add <code>tervin mcp</code> as an MCP server in your agent's own
-              configuration. Nothing is listening until an agent starts it: it speaks over
-              that process's stdin and stdout, and there is no socket and no port.
+              configuration. Nothing is listening until an agent starts it: there is no
+              socket and no port, only that process's stdin and stdout.
             </div>
           )}
         </div>
@@ -3802,7 +4143,15 @@ function ExternalControl() {
   return (
     <Field
       label="External control"
-      hint="Off by default, and one switch for both ways in. On, Tervin serves a local socket for the tervin ctl command — list panes, read a Block, put text at a prompt, ask for a tab — and answers the two AppleScript verbs the built app declares, new tab and run workflow. Off, there is no socket, and both verbs refuse in words naming this switch. Text fills the prompt and does not run — the rule every picker follows. A command sent with --submit passes Tervin Rules as its own external actor, one it would need an approval for is refused rather than left waiting, and every ask lands in the audit log either way. The dictionary's three read-only properties — pane count, project root, version — answer either way: they disclose what a process running as you can already read, and cannot act. Anything running as your user can reach the socket while it is on."
+      // The longest string in this panel and it stays long, because every clause in it is
+      // a disclosure rather than an explanation: this is the sentence somebody reads
+      // before ticking a box that opens a socket. What a trim could take was the wording
+      // — "one switch for both ways in" describes the row's own shape, and the properties
+      // no longer need "what a process running as you can already read" spelled out
+      // beside "cannot act". Nothing about what the switch exposes has gone, and
+      // `settings.bridge.dom.test.tsx` reads the verbs and the properties out of
+      // `macos.rs` to make sure a new one cannot leave this copy a member behind.
+      hint="Off by default. On, Tervin serves a local socket for the tervin ctl command — list panes, read a Block, put text at a prompt, ask for a tab — and answers the two AppleScript verbs the built app declares, new tab and run workflow; off, there is no socket and both verbs refuse in words naming this switch. Text put at a prompt does not run. A command sent with --submit passes Tervin Rules as its own external actor, is refused rather than left waiting if it would need an approval, and lands in the audit log either way. The dictionary's three read-only properties — pane count, project root, version — answer either way and cannot act. Anything running as your user can reach the socket while it is on."
     >
       {problem !== null ? (
         // Written out rather than drawn as a toggle that sets nothing — the silent
@@ -3898,7 +4247,11 @@ function UnclassifiedRuntimes() {
   return (
     <Field
       label="Messages Tervin could not classify"
-      hint="Anything a runtime sent that no adapter could model is kept rather than dropped, and counted here. A number that grows usually means that runtime changed its output format — the stored message is the evidence, and it is what Tervin saw, not what it made of it."
+      // What a growing number usually means — that runtime changed its output format —
+      // is a diagnosis, and the Show message button hands over the evidence to make it
+      // with. The two facts that stay are the ones the honesty rule turns on: nothing was
+      // dropped, and what is stored is what arrived rather than Tervin's reading of it.
+      hint="Anything a runtime sent that no adapter could model is kept rather than dropped and counted here — the stored message is what Tervin saw, not what it made of it."
     >
       <div className="field-list">
         {rows.map((row) => (
@@ -4066,7 +4419,11 @@ function AddLocalModel() {
   return (
     <Field
       label="Add a model endpoint"
-      hint="Anything speaking the OpenAI dialect, local or remote. The loopback addresses those servers document by default are already probed and appear under Discovered runtimes; add one here for an address Tervin does not look at — a different port, another machine, a proxy. A model answers questions about your work and carries context between agents — it cannot run commands or edit files. `/v1` is added if you leave it off."
+      // The capability boundary is the clause that cannot go: a row headed "model" in a
+      // product full of agents that run things has to say that this one does not. What
+      // an address Tervin does not look at might be — a different port, another machine,
+      // a proxy — is the reader's own situation rather than something to be told.
+      hint="Anything speaking the OpenAI dialect; loopback defaults are already probed, so add an address Tervin does not look at. A model answers questions and carries context between agents — it cannot run commands or edit files. `/v1` is added if you leave it off."
     >
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <input
@@ -4102,15 +4459,19 @@ function AddLocalModel() {
       {/* The name and address are configuration and are written down; the key is a
           credential and is not. Saying which of the three fields reaches disk is what
           keeps the form from reading either as "nothing is saved" — it was, before
-          `[[endpoint]]` existed — or as "your key is saved here", which it never is. */}
+          `[[endpoint]]` existed — or as "your key is saved here", which it never is.
+
+          The clause that went explained why a variable can be unset from Tervin's side
+          when the shell exported it: an app opened from Finder is given none of a login
+          shell's environment. That is the whole subject of `tervin_core::binaries` and it
+          is why the row under Discovered runtimes names the variable rather than leaving
+          the reader to guess — which is what this now says instead of explaining. */}
       <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
         The name and address are written to agents.toml, so the endpoint is still here
         after a restart. The third field is the name of an environment variable, not a
-        key: its value is read from the environment Tervin was launched in, and is
-        never written to disk. If that variable is not set there, the endpoint's row
-        under Discovered runtimes says so and names it — an app opened from Finder is
-        given none of a login shell&rsquo;s environment, which is where a variable you
-        exported usually lives.
+        key: its value is read from the environment Tervin was launched in and is never
+        written to disk. If it is not set there, the endpoint&rsquo;s row under Discovered
+        runtimes says so and names it.
       </div>
       {result && (
         <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
@@ -4167,7 +4528,11 @@ function AddAcpAgent() {
   return (
     <Field
       label="Add an ACP agent"
-      hint="Any agent that speaks the Agent Client Protocol works here as a full structured integration — including a real permission gate, because the agent asks Tervin before it acts. Give the command that starts it in ACP mode; over 25 agents support it, and the list above will always lag behind. Examples: `gemini --experimental-acp`, `copilot --acp`, `claude-code-acp`."
+      // The gate is the claim and it is the strong kind — the agent asks Tervin before it
+      // acts, so a refusal here can be stopped rather than only observed. The examples
+      // went because the command field's own placeholder is one, and the sentence about
+      // the list above went because this form's existence beneath it says the same thing.
+      hint="Any agent speaking the Agent Client Protocol gets a real permission gate here, because it asks Tervin before it acts. Give the command that starts it in ACP mode."
     >
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <input
@@ -4242,9 +4607,14 @@ function RulesSection() {
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <SectionHead id="rules" />
       <Field
         label="Clipboard writes from programs"
-        hint="A program in a pane can ask for the system clipboard with OSC 52, and over SSH that program is on another machine. Ask puts the request in the notice rail with the host named and the first line of what it wants to write. There is deliberately no Allow here: a blanket answer would cover every pane and every host at once, which is the situation the question exists for. An always-allow is answered about one named machine, below. The host is whatever the shell reported through OSC 7, so an ssh session with no shell integration on the far side is remembered as this machine rather than as itself."
+        // Three of these four sentences are things a trim must not touch: the refusal —
+        // there is no Allow, and why — the narrower answer that replaces it, and the
+        // caveat on how the host is identified at all. Only the second was reworded, and
+        // it still names what the notice rail shows before anything is written.
+        hint="A program in a pane can ask for the system clipboard with OSC 52, and over SSH that program is on another machine. Ask names the host and the first line in the notice rail. There is deliberately no Allow here — a blanket answer would cover every pane and every host at once; an always-allow is answered about one named machine, below. The host is whatever the shell reported through OSC 7, so an ssh session with no shell integration on the far side is remembered as this machine rather than as itself."
       >
         <div className="row" style={{ gap: "var(--sp-2)" }}>
           {(
@@ -4332,8 +4702,7 @@ function RulesSection() {
           ) : audit.length === 0 ? (
             <div className="empty-row" data-testid="audit-empty">
               Nothing recorded yet. An entry is written when a Thread asks to run
-              something and when a rule decides about it, so this fills up the first time
-              an agent reaches for the shell.
+              something and when a rule decides about it.
             </div>
           ) : (
             audit.map((r) => (
@@ -4513,39 +4882,50 @@ function MacosSection({ onOpenAppearance }: { onOpenAppearance: () => void }) {
     }
   }
 
+  // Both waiting states keep the header. This section is the only one in the panel that
+  // draws nothing until the host answers, and without it the rail said "macOS" while the
+  // content column said one sentence with no name on it — a reader who clicked and got a
+  // line about reading cannot tell whether it is the section they asked for.
   if (unread) {
     return (
-      <div className="meta tone-amber" data-testid="macos-unread">
-        Tervin could not read what its macOS integration is, so nothing is listed here.
-        This says nothing about which parts work. {unread}
+      <div className="col" style={{ gap: "var(--sp-5)" }}>
+        <SectionHead id="macos" />
+        <div className="meta tone-amber" data-testid="macos-unread">
+          Tervin could not read what its macOS integration is, so nothing is listed here.
+          This says nothing about which parts work. {unread}
+        </div>
       </div>
     );
   }
   if (!status) {
     return (
-      <div className="meta" data-testid="macos-reading">
-        Reading what this build does on macOS…
+      <div className="col" style={{ gap: "var(--sp-5)" }}>
+        <SectionHead id="macos" />
+        <div className="meta" data-testid="macos-reading">
+          Reading what this build does on macOS…
+        </div>
       </div>
     );
   }
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
-      <div>
-        {/* The section rung, 18/600, and it is the one thing on this screen that names
-            where you are twice — the rail says it too. It is 18 rather than the 14 it
-            was because the `Field` labels underneath it are `.title` at 16, and a
-            section named smaller than the groups inside it is an inversion rather than
-            a hierarchy. `.section-title` in base.css carries the argument. */}
-        <div className="section-title">macOS</div>
-        <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-0)" }}>
-          What Tervin does natively on this machine, and what it does not. Every row carries
-          the level it has earned, and a control appears beside one only once the thing
-          behind it exists — so an absence is written out rather than drawn as a toggle that
-          would never move.
-        </div>
-      </div>
-
+      {/* One heading, and it is the surface header every other section now draws. This
+          was `.section-title` at 18/600 with a paragraph under it — an arrangement whose
+          own comment argued it up from 14 because the `Field` labels *inside* it were 16,
+          and which `design/overlays.test.ts` records as the inversion left standing for
+          whoever redesigned this panel. 23/500 over 16/600 is the hierarchy that was
+          being described; two treatments of one heading in one dialog was the defect. */}
+      <SectionHead id="macos" />
+      {/* The second line under this header is gone, and what it said is in the comment on
+          `MacosCapabilityRow` below. It stated the rule the rows are drawn by — every row
+          carries the level it has earned, a control appears only once the thing behind it
+          exists, an absence is written out rather than drawn as a toggle that would never
+          move — and each of those rows then demonstrates it, with its own level and its
+          own reason beside it. A convention every row on screen is an instance of is not
+          a claim the surface has to make in advance; it is the surface describing itself
+          to a reader who can already see it. The header's one line stands alone now,
+          which is the rule this panel is being held to everywhere else. */}
       {status.not_applicable && (
         <div className="meta tone-amber" data-testid="macos-not-applicable">
           {status.not_applicable}
@@ -4742,6 +5122,12 @@ function AboutSection() {
   const keymap = useKeymap();
   return (
     <div className="col" style={{ gap: "var(--sp-4)" }}>
+      {/* The section is "About" and the block under it is "Tervin", which is a hierarchy
+          rather than the same name twice — `.surface-title` at 23, `.section-title` at 18,
+          `Field`'s `.title` at 16. The heading kept its rung: what it was missing was
+          something above it. macOS drew the same pair and lost its `.section-title`
+          instead, because there the two words were identical and one of them had to go. */}
+      <SectionHead id="about" />
       <div>
         <div className="section-title">Tervin</div>
         <div className="meta">The agent-native terminal workspace.</div>
@@ -4777,7 +5163,27 @@ function AboutSection() {
         </div>
       </Field>
       <UpdatesField />
-      <Field label="Keyboard" hint="The chords in force. Keyboard, above, has every action and is where they are changed.">
+      {/* Beside the version and the update check, which is where the question is asked:
+          a reader who has just been told what build this is asks next what vouches for
+          it. macOS, two sections up, already turns two capability rows down for this
+          reason — but it says so about *those* rows, and this is the fact itself.
+
+          `SECURITY.md` is the record and this is one sentence of it, not a summary: the
+          checksum defends the wire and the mirror and does not defend against this
+          repository being compromised, which is a distinction a settings row cannot
+          carry and the document must not lose. */}
+      <SettingRow
+        testId="signature-refused"
+        label="Signature"
+        // A refusal's reason, so what it loses is words and not facts: what is published
+        // instead, that the install routes enforce it, and the pointer to where the limit
+        // of that is written down. The caveat in the last clause is the load-bearing half
+        // — a checksum defends the wire and the mirror and nothing else — and a row that
+        // stated the substitute without it would be selling a checksum as a signature.
+        why="A Developer ID costs $99 a year on an open-source project, so every release publishes a checksum and the install routes refuse a download that does not match. SECURITY.md says what that defends and what it does not."
+        refused="Unsigned by decision. The checksum is doing the job a signature would."
+      />
+      <Field label="Keyboard" hint="The chords in force; the Keyboard section has every action and is where they are changed.">
         <div className="meta" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px var(--sp-3)" }}>
           {ABOUT_SHORTCUTS.map((id) => {
             const binding = keymap.all().find((b) => b.id === id);
@@ -4864,7 +5270,7 @@ function UpdatesField() {
         checked={consented}
         onChange={(on) => void setConsentTo(on)}
         label="Allow update checks"
-        hint="off: nothing is sent. On: pressing Check now sends one request, naming only Tervin and its version."
+        hint="Off, nothing is sent; on, pressing Check now sends one request naming only Tervin and its version."
         testId="about-updates-consent"
       />
       <div className="row" style={{ gap: "var(--sp-3)" }}>
@@ -4909,6 +5315,113 @@ function UpdatesField() {
 
 // ------------------------------------------------------------------ helpers
 
+/**
+ * One settings row: a label, one clause saying why, and one control on the trailing edge.
+ *
+ * The redesign's row shape. `Field` below is the same row unfolded — label, explanation,
+ * and the control under both — and stays, because most of what this panel holds cannot
+ * sit in a 200px column: the palette grid, the keybinding recorder, a list of hosts, an
+ * audit log. What comes here is the row whose whole answer is one word, one button, or a
+ * sentence saying there will not be one.
+ *
+ * **Refused is a state, and it is a sentence rather than a greyed control.** Three rows in
+ * this panel are decisions rather than gaps — window opacity, `bypassPermissions`, and the
+ * signature — and a dim button beside any of them would read as "not yet". A disabled
+ * control says Tervin could not; these say Tervin will not, which is a different fact and
+ * the one the honesty rule is about. The row is the whole statement, so `refused` and a
+ * control are mutually exclusive and the type says so.
+ *
+ * The third state — a control with nothing behind it, drawn dim with the reason in a
+ * `title` rather than hidden — already has an implementation in this panel and is not
+ * duplicated here: `MacosCapabilityRow` is it, and it draws a control beside a row only
+ * once the thing behind it exists.
+ *
+ * The type, and one departure, written down because this file treats a comment as the
+ * design record.
+ *
+ * **The label is the body rung and carries no weight of its own**, which is what the
+ * reference draws — 13.5/400 against a 12.5px clause under it — and it is not `.title`,
+ * the 16/600 the forty `Field` labels around it wear. That was the arrangement here and
+ * it was the wrong reading of the inconsistency: `Field` is a *group*, whose label names
+ * everything stacked under it, and this is a *row*, whose label names one control sitting
+ * beside it at 12.5px. A group heading set larger than its contents is a hierarchy; a row
+ * label set four pixels and two hundred weights above the control it introduces is a row
+ * shouting its own name. What separates the label from its clause here is ink and half a
+ * pixel, exactly as the reference has it, and that is enough because the two sit on
+ * separate lines.
+ *
+ * The vertical padding is `--sp-6` (13px) and the gap `--sp-7` (16px) where the reference
+ * draws 14 and 18; neither is on this product's spacing scale, and rounding to the nearest
+ * rung is what a scale is for.
+ *
+ * **The hairline under the row is not drawn yet, and the class is here waiting for it.**
+ * The reference draws a rule under every one of these rows, the last included, and what
+ * it reads as there is not a separator between two rows but the baseline of the statement
+ * the row makes: the label, the clause and the answer sit on it together — which is why a
+ * row alone in its section gets one too. It cannot be written here. `.field-list` owns the
+ * rule between two rows in this dialog because a border written per row inside a *frame*
+ * cannot say "not the last", and `design/components.test.ts` enforces that by banning
+ * `borderBottom` outright across the four files the dialog is built from. There is no
+ * frame around these rows and the ban still catches them, so the declaration belongs in
+ * `base.css` on `.setting-row`, beside the rule it is an exception to. Until it lands the
+ * rows draw without it, which is a missing line rather than a wrong one.
+ */
+function SettingRow({
+  label,
+  why,
+  refused,
+  testId,
+  children,
+}: {
+  label: string;
+  /** One clause. The row's own long-form evidence, where it has some, goes in `why` too. */
+  why?: string;
+  testId?: string;
+} & (
+  | { refused: string; children?: never }
+  | { refused?: never; children?: React.ReactNode }
+)) {
+  return (
+    <div
+      className="row setting-row"
+      data-testid={testId}
+      style={{
+        gap: "var(--sp-7)",
+        alignItems: "flex-start",
+        padding: "var(--sp-6) 0",
+      }}
+    >
+      <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
+        {/* No class and no weight: the body rung is the element's own, and the ink is
+            `--tervin-ink` by inheritance. See the header. */}
+        <span style={{ fontSize: "var(--text-body)" }}>{label}</span>
+        {why && (
+          <span className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+            {why}
+          </span>
+        )}
+      </div>
+      <div
+        className="row"
+        style={{
+          width: SETTING_CONTROL_COLUMN,
+          flex: "none",
+          justifyContent: "flex-end",
+          gap: "var(--sp-2)",
+        }}
+      >
+        {refused ? (
+          <span className="meta" style={{ textAlign: "right", textWrap: "pretty" }}>
+            {refused}
+          </span>
+        ) : (
+          children
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Field({
   label,
   hint,
@@ -4947,17 +5460,42 @@ function Toggle({
   /** Optional, because most toggles here are found by their label. */
   testId?: string;
 }) {
+  // Derived from the label rather than taken from `useId`, which is this codebase's
+  // idiom for an `aria-describedby` target — `approval-reason`, `rail-inspector-refusal`
+  // — and which `useId` cannot match: React numbers those off a counter that walks the
+  // whole render, so the same toggle drawn twice in one document gets two different ids
+  // and `components.dom.test.tsx`'s chrome comparison reads that as a component
+  // branching on theme. A label is what a person reads to tell two toggles apart, so it
+  // is unique in a panel by the same argument the panel is laid out on.
+  const hintId = `toggle-hint-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   return (
-    <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
-      <input
-        type="checkbox"
-        checked={checked}
-        data-testid={testId}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      <span>{label}</span>
-      {hint && <span className="meta">— {hint}</span>}
-    </label>
+    // The hint is a sibling of the `<label>`, not inside it, and that boundary is the
+    // whole point of the wrapper. A label's entire text content becomes its control's
+    // accessible name, so "Jump to the bottom when you type" was announced as its
+    // fifty-word explanation — the name a rotor lists and the name a voice-control user
+    // has to say. `aria-describedby` is where an explanation belongs: it is read after
+    // the name, and it is skippable. Same fix, same reason, as the terminal font input
+    // above, which had to say its own name because `Field` never associated one.
+    //
+    // Nothing about the drawing moves: the gap, the order and the two spans are what
+    // they were, one flex container deeper.
+    <div className="row" style={{ gap: "var(--sp-2)" }}>
+      <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
+        <input
+          type="checkbox"
+          checked={checked}
+          data-testid={testId}
+          aria-describedby={hint ? hintId : undefined}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span>{label}</span>
+      </label>
+      {hint && (
+        <span className="meta" id={hintId}>
+          — {hint}
+        </span>
+      )}
+    </div>
   );
 }
 

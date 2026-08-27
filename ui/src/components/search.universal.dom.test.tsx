@@ -296,18 +296,20 @@ describe("universal search", () => {
     openSearch(view);
     await search(view, "retry");
 
-    // Every source the host reported has a section, in the host's own order — which is
-    // also the order `hits` arrives in, and the reason nothing here re-sorts. Scrollback
-    // is ahead of all of them and is not the host's at all: it is searched in this
-    // process, because a pane's buffer never leaves its xterm instance.
+    // Every source the host reported has a section, and the order is the interface's own
+    // — `GROUP_ORDER` in `UniversalSearch.tsx`, which is the redesign's reading order:
+    // what ran, what was asked, the two stores about the repository, the panes on screen,
+    // then the group that is permanently unavailable. Scrollback is the one that is not
+    // the host's at all: it is searched in this process, because a pane's buffer never
+    // leaves its xterm instance.
     expect(
       view.queryAllByTestId(/^universal-search-group-/).map((g) => g.dataset.testid),
     ).toEqual([
-      "universal-search-group-scrollback",
       "universal-search-group-blocks",
       "universal-search-group-prompts",
       "universal-search-group-files",
       "universal-search-group-commits",
+      "universal-search-group-scrollback",
       "universal-search-group-sessions",
     ]);
 
@@ -336,6 +338,42 @@ describe("universal search", () => {
     expect(rowsUnder(view, "files")).toEqual([FILE.path]);
     expect(rowsUnder(view, "commits")).toEqual([COMMIT.subject]);
     expect(rowsUnder(view, "sessions")).toEqual([]);
+  });
+
+  it("the_group_order_is_the_interfaces_rather_than_the_order_the_answer_arrived_in", async () => {
+    // The same answer with its reports reversed. The host is entitled to report its
+    // sources in whatever order it finished them in — `search_all` runs them
+    // concurrently — and before `GROUP_ORDER` that order was the reading order, so two
+    // identical queries could draw the box two different ways round.
+    //
+    // This is the assertion the fixed order is worth having: with cross-ranking refused,
+    // position is the only thing left to scan by, and a group that moves cannot be
+    // scanned by position.
+    const backwards = results();
+    vi.mocked(api.searchAll).mockResolvedValue({
+      hits: backwards.hits,
+      sources: [...backwards.sources].reverse(),
+    });
+
+    const view = await openWorkspace();
+    openSearch(view);
+    await search(view, "retry");
+
+    expect(
+      view.queryAllByTestId(/^universal-search-group-/).map((g) => g.dataset.testid),
+    ).toEqual([
+      "universal-search-group-blocks",
+      "universal-search-group-prompts",
+      "universal-search-group-files",
+      "universal-search-group-commits",
+      "universal-search-group-scrollback",
+      "universal-search-group-sessions",
+    ]);
+
+    // And each group still holds its own rows, which is the half that would catch an
+    // ordering applied to the sections and not to the rows the arrow keys walk.
+    expect(rowsUnder(view, "prompts")).toEqual([PROMPT.text]);
+    expect(rowsUnder(view, "files")).toEqual([FILE.path]);
   });
 
   it("a_block_row_fills_the_pane_and_does_not_run_it", async () => {
@@ -403,8 +441,10 @@ describe("universal search", () => {
       ["commits", NO_REPOSITORY],
       ["sessions", NO_SESSIONS],
     ] as const) {
-      // The host's own sentence, intact.
-      expect(view.getByTestId(`universal-search-unavailable-${source}`).textContent).toBe(
+      // The host's own sentence, intact and word for word — `toContain` rather than
+      // `toBe` because one of the two carries a clause after it, and the claim here is
+      // that the host's reason survives whole, not that nothing may be added to it.
+      expect(view.getByTestId(`universal-search-unavailable-${source}`).textContent).toContain(
         sentence,
       );
       // And not a section that read as a search which found nothing: no count of zero,
@@ -419,6 +459,20 @@ describe("universal search", () => {
     // from: a store that was searched and held nothing.
     expect(view.getByTestId("universal-search-count-prompts").textContent).toBe("0 matches");
     expect(view.getByTestId("universal-search-empty-prompts")).not.toBeNull();
+
+    // And the third fact, which is the one the host cannot state: commits are missing
+    // because of where this window is pointed, and sessions are missing because there is
+    // no store to point at. Drawn the same way, the second reads as the first — as
+    // something the reader could put right by opening the right folder.
+    const NO_TABLE = "There is no table behind these";
+    expect(
+      view.getByTestId("universal-search-unavailable-sessions").textContent,
+      "the permanently unavailable source does not say that it is permanent",
+    ).toContain(NO_TABLE);
+    expect(
+      view.getByTestId("universal-search-unavailable-commits").textContent,
+      "a source unavailable because of where the window is pointed claims to be permanent",
+    ).not.toContain(NO_TABLE);
   });
 
   it("every_group_has_a_written_empty_state", async () => {

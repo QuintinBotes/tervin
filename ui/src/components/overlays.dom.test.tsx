@@ -36,6 +36,7 @@ import { resolve } from "node:path";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { CHROMES, applyChrome } from "../design/themes";
+import { formatChord } from "../lib/keymap";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { CommandHistory } from "./CommandHistory";
 import { CommandPalette } from "./CommandPalette";
@@ -280,13 +281,19 @@ describe("the card every dialog opens on", () => {
 
   it("keeps_the_approval_sheets_edge_the_only_thing_a_card_recolours", () => {
     // The one permitted deviation, asserted as a deviation rather than excluded from
-    // the sweep. The risk level is what a reader takes in before the command, so the
-    // sheet outlines itself in the state colour — the *colour* of the pinned 1px edge,
-    // never its width, its corner or its shadow, all of which the assertions above
-    // have already held it to. The level is written in a word beside it either way.
+    // the sweep. The redesign moved the edge from the risk level's colour to the accent
+    // and thickened it by half a pixel: the accent is this design's one word for *this
+    // needs you*, and it is the same edge a focused pane wears, so the card reads as the
+    // thing holding the keyboard. The level lost nothing by it — it was drawn in the edge
+    // *and* in a word and a dot in the kicker row, and those are still there.
+    //
+    // The material is still the stylesheet's, which is the half this test exists for:
+    // the fill, the corner and the shadow are untouched, and the width is the only other
+    // declaration the sheet writes.
     const { container } = mount(<ApprovalSheet />, "graphite");
     const box = card(container);
-    expect(box.style.borderColor).toBe("var(--tervin-amber)");
+    expect(box.style.borderColor).toBe("var(--tervin-accent)");
+    expect(box.style.borderWidth).toBe("1.5px");
     expect(box.style.background).toBe("");
     expect(box.style.borderRadius).toBe("");
     expect(box.style.boxShadow).toBe("");
@@ -346,4 +353,63 @@ describe("a dialog's heading", () => {
       expect(getComputedStyle(heading).getPropertyValue("font-weight")).toBe("600");
     });
   }
+});
+
+describe("the header the redesign gives every picker", () => {
+  /**
+   * The four pickers that open on a query box, and the mark each one opens with.
+   *
+   * Written out rather than derived, because the mark is a *choice* per surface: `❯` is a
+   * prompt and belongs to the two overlays whose answer is typed at one, `cd` is the
+   * command the directory picker writes, and the magnifier belongs to the box that
+   * searches stores rather than composing a line. A walk that accepted any mark would
+   * pass on a palette that had grown a magnifier.
+   */
+  const HEADED: Array<[name: string, element: React.ReactNode, mark: string]> = [
+    ["command palette", <CommandPalette key="p" onNewPane={() => {}} />, "❯"],
+    ["directory jump", <DirectoryJump key="d" />, "cd"],
+  ];
+
+  for (const [name, element, mark] of HEADED) {
+    it(`opens_the_${name.replace(/ /g, "_")}_with_its_mark_in_the_accent_beside_the_box`, () => {
+      const { container } = mount(element, "graphite");
+      const box = container.querySelector("input");
+      expect(box, "the picker drew no query box").toBeTruthy();
+
+      // The mark is the first thing in the header row and the box is beside it, which is
+      // what makes the row read as one control rather than as an ornament above a field.
+      const header = box!.parentElement!;
+      const first = header.firstElementChild as HTMLElement;
+      expect(first.textContent).toBe(mark);
+      expect(first.style.color).toBe("var(--tervin-accent)");
+      expect(header.contains(box!)).toBe(true);
+
+      // And the rule under the header belongs to the row, not to the input: an input
+      // carrying its own bottom border left the mark and the chord outside the line.
+      // Read off the longhand style, because jsdom serialises both `border` and
+      // `borderBottom` back from the shorthand and answers `medium` for a box that has
+      // written `border: none` — which is indistinguishable from a box that wrote
+      // nothing at all.
+      expect(box!.style.borderBottomStyle).toBe("none");
+      expect((header as HTMLElement).style.borderBottom).toContain("var(--tervin-line)");
+    });
+  }
+
+  it("prints_the_chord_that_opens_a_picker_only_where_one_is_bound", () => {
+    // A picker header ends in the key that reached it, and the key is read from the
+    // keymap rather than written into the component — a user who moved ⌘J would be
+    // looking at an instruction to press a key that opens nothing. The slot is empty
+    // rather than defaulted when the action has been unbound, which is the case this
+    // asserts from both ends.
+    const { container } = mount(<DirectoryJump key="d" />, "graphite");
+    const header = container.querySelector("input")!.parentElement!;
+    expect(header.lastElementChild?.textContent).toBe(formatChord("mod+j"));
+    cleanup();
+
+    useWorkspace.setState({ keybindings: { "directory.jump": null } });
+    const unbound = mount(<DirectoryJump key="d" />, "graphite").container;
+    const bare = unbound.querySelector("input")!.parentElement!;
+    expect(bare.lastElementChild?.textContent).not.toBe(formatChord("mod+j"));
+    expect(bare.textContent).not.toContain("⌘J");
+  });
 });

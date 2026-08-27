@@ -68,9 +68,20 @@ beforeEach(() => {
   useWorkspace.setState({ markdownFile: null, notices: [] });
 });
 
-/** Mount the viewer on a document whose text is `text`. */
-async function open(path: string, text: string) {
-  vi.spyOn(api, "fsReadText").mockResolvedValue({ path, bytes: text.length, text });
+/**
+ * Mount the panel on a document whose text is `text`.
+ *
+ * `not_writable: null` is the host reporting that a write handle opened, so these mount
+ * the ordinary case: a document somebody could edit, opened in Preview. The cases about
+ * a file that cannot be written pass a reason instead.
+ */
+async function open(path: string, text: string, notWritable: string | null = null) {
+  vi.spyOn(api, "fsReadText").mockResolvedValue({
+    path,
+    bytes: text.length,
+    text,
+    not_writable: notWritable,
+  });
   useWorkspace.setState({ markdownFile: path });
   const view = render(<MarkdownView />);
   await waitFor(() => expect(view.container.querySelector("h1, p, pre")).not.toBeNull());
@@ -321,18 +332,175 @@ describe("the document the testbed commits", () => {
   });
 });
 
+describe("the two modes a document has", () => {
+  const DOC = ["# Title", "", "One paragraph."].join("\n");
+
+  it("opens in Preview, and Edit shows the characters the document was made from", async () => {
+    const { container } = await open("/repo/modes.md", DOC);
+
+    // Preview is what a document opens in: the reader pressed Open on a `.md` file, and
+    // the rendering is the thing that is not available anywhere else in a terminal.
+    expect(screen.getByTestId("file-mode-preview").getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector("h1")!.textContent).toBe("Title");
+    expect(screen.queryByTestId("file-editor")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("file-mode-edit"));
+
+    // The source, exactly — the `#` that became a heading is a character again.
+    const editor = screen.getByTestId("file-editor") as HTMLTextAreaElement;
+    expect(editor.value).toBe(DOC);
+    expect(container.querySelector("h1")).toBeNull();
+  });
+
+  it("previews the unsaved edit rather than the file it came from", async () => {
+    // The claim the name "Preview" makes. A rendering of the file on disk under a button
+    // called Preview, while the box beside it holds something else, is the panel showing
+    // one thing and about to write another.
+    const { container } = await open("/repo/preview.md", DOC);
+    fireEvent.click(screen.getByTestId("file-mode-edit"));
+    fireEvent.change(screen.getByTestId("file-editor"), {
+      target: { value: "# Rewritten\n\nAnd a second paragraph.\n" },
+    });
+    fireEvent.click(screen.getByTestId("file-mode-preview"));
+
+    expect(container.querySelector("h1")!.textContent).toBe("Rewritten");
+    expect(container.textContent).toContain("And a second paragraph.");
+    expect(container.textContent).not.toContain("One paragraph.");
+    // And it says which of the two it drew, rather than leaving the reader to notice.
+    expect(container.textContent).toContain("Rendered from your unsaved edit");
+  });
+
+  it("keeps an unsaved edit through a mode switch and through closing the panel", async () => {
+    const path = "/repo/kept.md";
+    const view = await open(path, DOC);
+    fireEvent.click(screen.getByTestId("file-mode-edit"));
+    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "# Kept\n" } });
+
+    // Preview and back: the mode is a rendering choice, not a decision about the buffer.
+    fireEvent.click(screen.getByTestId("file-mode-preview"));
+    fireEvent.click(screen.getByTestId("file-mode-edit"));
+    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("# Kept\n");
+
+    // Closed, which unmounts the panel and everything React was holding for it, and
+    // opened again from scratch. This is the press that would lose the work if the edit
+    // lived in component state, and it is one press away from the reader at all times.
+    fireEvent.click(screen.getByTestId("markdown-close"));
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+    view.unmount();
+
+    // Mounted by hand rather than through `open`, which waits for a rendered document:
+    // this one comes back in Edit, and the box is the whole point of the case.
+    useWorkspace.setState({ markdownFile: path });
+    render(<MarkdownView />);
+    await screen.findByTestId("file-editor");
+    // Back in Edit rather than Preview: a panel that reopened on the rendering would be
+    // hiding the work it had just gone to the trouble of keeping.
+    expect(screen.getByTestId("file-mode-edit").getAttribute("aria-pressed")).toBe("true");
+    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("# Kept\n");
+    expect(screen.getByTestId("file-state").textContent).toContain("not in the file yet");
+  });
+
+  it("takes two presses to discard an edit, and offers the way back out of the first", async () => {
+    await open("/repo/discard.md", DOC);
+    fireEvent.click(screen.getByTestId("file-mode-edit"));
+    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "# Gone?\n" } });
+
+    fireEvent.click(screen.getByTestId("file-discard"));
+    // Armed, not done: the edit is still there and the sentence says what pressing
+    // through would cost.
+    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("# Gone?\n");
+    expect(screen.getByTestId("file-controls").textContent).toContain(
+      "Tervin cannot bring it back",
+    );
+
+    fireEvent.click(screen.getByTestId("file-discard-cancel"));
+    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("# Gone?\n");
+
+    fireEvent.click(screen.getByTestId("file-discard"));
+    fireEvent.click(screen.getByTestId("file-discard-confirm"));
+    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe(DOC);
+    expect(screen.queryByTestId("file-discard")).toBeNull();
+  });
+
+  it("sends the file as it was read, so the host can see it change underneath", async () => {
+    const write = vi
+      .spyOn(api, "fsWriteText")
+      .mockResolvedValue({ path: "/repo/save.md", bytes: 8 });
+    await open("/repo/save.md", DOC);
+
+    // Nothing changed yet, so there is nothing to write — and the reason is on screen
+    // beside the control rather than only inside a tooltip a disabled button may not
+    // open.
+    expect((screen.getByTestId("file-save") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("file-state").textContent).toContain(
+      "The file matches what is on screen",
+    );
+
+    fireEvent.click(screen.getByTestId("file-mode-edit"));
+    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "# Saved\n" } });
+    fireEvent.click(screen.getByTestId("file-save"));
+
+    // The second argument is the file exactly as it was read. That is what lets the host
+    // refuse an edit made against a copy something else has since replaced.
+    await waitFor(() => expect(write).toHaveBeenCalledWith("/repo/save.md", DOC, "# Saved\n"));
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.at(-1)).toBe("Saved 8 bytes to /repo/save.md."),
+    );
+  });
+
+  it("keeps the buffer when the host refuses the write, and says what it said", async () => {
+    vi.spyOn(api, "fsWriteText").mockRejectedValue({
+      code: "changed_on_disk",
+      message:
+        "/repo/raced.md has changed on disk since it was opened here — 40 bytes now, 24 " +
+        "when it was opened. Nothing was written.",
+    });
+    await open("/repo/raced.md", DOC);
+    fireEvent.click(screen.getByTestId("file-mode-edit"));
+    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "# Mine\n" } });
+    fireEvent.click(screen.getByTestId("file-save"));
+
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.at(-1)).toContain("Nothing was written"),
+    );
+    // The outcome this panel may not have: an edit lost to a write that did not happen.
+    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("# Mine\n");
+    expect(screen.getByTestId("file-state").textContent).toContain("not in the file yet");
+  });
+
+  it("offers no editor for a document the host could not open for writing", async () => {
+    const reason = "/repo/LICENSE.md cannot be written: Permission denied (os error 13)";
+    const { container } = await open("/repo/LICENSE.md", DOC, reason);
+
+    // No editor, no Save, and no toggle — an Edit button over a file Tervin cannot write
+    // is a capability claimed and then withdrawn after somebody has typed into it.
+    expect(screen.queryByTestId("file-editor")).toBeNull();
+    expect(screen.queryByTestId("file-save")).toBeNull();
+    expect(screen.queryByTestId("file-mode-edit")).toBeNull();
+    expect(screen.queryByTestId("file-mode-preview")).toBeNull();
+    // The host's own sentence, word for word: it is the only thing in the exchange that
+    // knows this was a permission rather than a read-only disk.
+    expect(screen.getByTestId("file-state").textContent).toBe(reason);
+    // And the document is still shown. A file that cannot be edited is still readable.
+    expect(container.querySelector("h1")!.textContent).toBe("Title");
+  });
+});
+
 describe("what the panel does when the host will not read a file", () => {
   it("shows the host's own refusal instead of an empty document", async () => {
     vi.spyOn(api, "fsReadText").mockRejectedValue({
       code: "file_too_large",
-      message: "/repo/dump.md is 4194304 bytes; this reads at most 1048576",
+      // Invented sizes — the claim here is that the panel draws the host's sentence
+      // instead of an empty document, not what the cap is. The wording tracks the host's
+      // so that nothing in the tree quotes a sentence it has stopped writing.
+      message: "/repo/dump.md is 9999999 bytes; this panel opens at most 4194304",
     });
     useWorkspace.setState({ markdownFile: "/repo/dump.md" });
     render(<MarkdownView />);
 
     const refusal = await screen.findByTestId("markdown-refusal");
+    expect(refusal.textContent).toContain("9999999");
     expect(refusal.textContent).toContain("4194304");
-    expect(refusal.textContent).toContain("1048576");
   });
 });
 
@@ -368,20 +536,22 @@ describe("the file explorer's route into the viewer", () => {
     });
   });
 
-  it("offers Open on a markdown file and on nothing else", async () => {
+  it("offers Open on every file, not only on the ones it renders", async () => {
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    const controls = screen.getAllByTestId("explorer-open-document");
-    expect(controls.length).toBe(1);
-    expect(controls[0]!.getAttribute("title")).toContain("README.md");
+    const controls = screen.getAllByTestId("explorer-open-file");
+    expect(controls.map((c) => c.getAttribute("title"))).toEqual([
+      "Render README.md in a panel",
+      "Show Cargo.toml in a panel, as its own text",
+    ]);
   });
 
   it("opens the document when Open is pressed, and types nothing", async () => {
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    fireEvent.click(screen.getByTestId("explorer-open-document"));
+    fireEvent.click(screen.getAllByTestId("explorer-open-file")[0]!);
     expect(useWorkspace.getState().markdownFile).toBe("/repo/README.md");
     // Instead of the row's own action, not as well as it: a path arriving in the
     // command somebody is writing is the thing this control must not cause.
@@ -394,7 +564,7 @@ describe("the file explorer's route into the viewer", () => {
 
     // Return on the button fires a keydown that bubbles to the row. Unstopped, the
     // row's handler runs too, and the path lands in the pane underneath.
-    fireEvent.keyDown(screen.getByTestId("explorer-open-document"), { key: "Enter" });
+    fireEvent.keyDown(screen.getAllByTestId("explorer-open-file")[0]!, { key: "Enter" });
     expect(writeToPane).not.toHaveBeenCalled();
   });
 

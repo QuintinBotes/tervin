@@ -1352,6 +1352,40 @@ function visiblePanes(state: WorkspaceState): string[] {
 }
 
 /**
+ * Everything changing surface does besides changing the surface.
+ *
+ * Extracted because there are three doors into it now — `setSurface` and the two routes
+ * between a Thread and its pane — and the two markers below are answered by *arriving*
+ * rather than by pressing the dock. A reveal that set `surface` on its own would leave a
+ * bell lit on the pane it just put in front of you, which is the marker saying "you have
+ * not seen this" over the thing you are looking at.
+ */
+function surfaceMove(
+  state: WorkspaceState,
+  surface: Surface,
+): Pick<WorkspaceState, "surface" | "panes" | "finishedBlocks" | "unseenLogErrors"> {
+  // Coming back to the panes answers the markers that were only there because the
+  // panes could not be seen — the same answer selecting a tab gives, arriving through
+  // the other door. Without this a bell rung while History was open could only be
+  // cleared by clicking a tab that was already selected.
+  //
+  // Asked of the state as it is about to be, so it is the same question the marking
+  // code asks rather than a second copy of it that can drift.
+  const shown = visiblePanes({ ...state, surface });
+  return {
+    surface,
+    panes: withoutBell(state.panes, shown),
+    finishedBlocks: withoutFinished(state.finishedBlocks, shown),
+    // Arriving at Debug is what answers its badge, for the same reason arriving at
+    // the panes answers theirs: the marker exists because the lines could not be
+    // seen, and now they can. Cleared on arrival rather than on scroll — a count of
+    // errors you have not read to the bottom of would need a record of where you
+    // read to, and there is no such record and no honest way to guess one.
+    unseenLogErrors: surface === "debug" ? 0 : state.unseenLogErrors,
+  };
+}
+
+/**
  * Whether zone 4, the context inspector, is drawn.
  *
  * Three conditions, and only the first is the user's. The Agents surface *is* the
@@ -1419,49 +1453,84 @@ export function inspectorRequest(state: WorkspaceState): api.ApprovalRequest | n
 }
 
 /**
- * Whether this request has somewhere to go if it leaves the sheet.
+ * Where this request goes if it leaves the sheet, or null if there is nowhere.
  *
  * The sheet offers the move only when pressing it would actually put the request in
- * front of the user: it has to belong to a Thread the workspace knows about, on a
- * surface where zone 4 is drawn, and it has to be the request that Thread's card would
- * show. Anything else would be a button that closes a dialog and leaves the question
- * nowhere — which is worse than not offering the move at all.
+ * front of the user. Anything else is a button that closes a dialog and leaves the
+ * question nowhere, which is worse than not offering the move at all.
+ *
+ * Two surfaces can hold a question the sheet has let go of, and they are not
+ * interchangeable:
+ *
+ * - **`"inspector"`**, zone 4's thread card, on every surface that draws zone 4. It
+ *   shows one Thread, so the request has to belong to a Thread the workspace knows
+ *   about and be the one that Thread's card would show.
+ * - **`"queue"`**, `ApprovalInbox`, drawn above the Deck on Agents and nowhere else. It
+ *   lists *every* pending request in the order they were asked, including the ones that
+ *   belong to no Thread at all — a command a rule held, a trigger's command — which is
+ *   the case the inspector cannot take.
+ *
+ * **Agents used to be excluded outright** on the grounds that zone 4 is not drawn there.
+ * That was true of the inspector and it left the queue unreachable: the queue is mounted
+ * only on Agents, it draws nothing when it is empty, and the sheet's own scrim covered
+ * it at z-index 100 every time it was not. A queue nobody can reach is not a queue, and
+ * a request with no Thread had no hand-off anywhere in the product.
+ *
+ * `inspectorForceClosed` guards both arms, and for the queue it is a **proxy** rather
+ * than the real question. What it records is that the window is too narrow for the well
+ * plus zone 4; what matters to the queue is `App`'s `NARROW`, below which a two-column
+ * surface collapses and the Agents list column goes behind a button. At every ordinary
+ * terminal font size `inspectorMinWidth` is the larger by hundreds of pixels, which is
+ * the safe direction — it refuses the move on windows that would still have drawn the
+ * queue. The two cross at the smallest font, where it falls about ten pixels below
+ * `NARROW`, and in that band the move would leave the queue one press away rather than
+ * on screen. Named here rather than papered over: the alternative is putting the window
+ * width into the store for a ten-pixel band at a nine-pixel font.
  */
-export function canAnswerInInspector(
+export function deferralTarget(
   state: WorkspaceState,
   request: api.ApprovalRequest,
-): boolean {
-  if (request.thread_id === null || !state.threads[request.thread_id]) return false;
-  // The two conditions pressing the button cannot fix. It may open a *closed*
-  // inspector, which is why this does not simply ask `inspectorVisible` — but on Agents
-  // and below the width threshold the column is not drawn whatever `inspectorOpen`
-  // says, so the move would close the sheet, fail to place the request anywhere, and
-  // `approvalSheetOpen` would put the sheet straight back. A button that flickers a
-  // dialog is worse than one that was never offered.
-  if (state.surface === "agents" || state.inspectorForceClosed) return false;
-  return (
-    state.pendingApprovals.find((r) => r.thread_id === request.thread_id)?.id === request.id
-  );
+): "inspector" | "queue" | null {
+  // The condition pressing the button cannot fix. The move may open a *closed*
+  // inspector, which is why this does not simply ask `inspectorVisible` — but below the
+  // width threshold no second surface is drawn whatever the preference says, so the
+  // move would close the sheet, place the request nowhere, and `approvalSheetOpen`
+  // would put the sheet straight back. A button that flickers a dialog is worse than
+  // one that was never offered.
+  if (state.inspectorForceClosed) return null;
+  // Before the Thread conditions rather than after them: the queue takes a request that
+  // belongs to no Thread, which is exactly the request the inspector cannot show.
+  if (state.surface === "agents") return "queue";
+  if (request.thread_id === null || !state.threads[request.thread_id]) return null;
+  return state.pendingApprovals.find((r) => r.thread_id === request.thread_id)?.id === request.id
+    ? "inspector"
+    : null;
 }
 
 /**
  * Whether the modal approval sheet is on screen.
  *
- * A pending request puts it there, unless the user moved that exact request into the
- * inspector *and* the inspector is still showing it. Derived rather than stored, so
- * closing the inspector, changing surface or pinning something else brings the sheet
- * straight back — there is no state to go stale and no request that can end up with
- * nowhere to be answered.
+ * A pending request puts it there, unless the user moved that exact request somewhere
+ * else *and* that somewhere is still showing it. Derived rather than stored, so closing
+ * the inspector, changing surface, narrowing the window or pinning something else brings
+ * the sheet straight back — there is no state to go stale and no request that can end up
+ * with nowhere to be answered.
  *
- * The sheet remains the default on purpose. It carries the whole disclosure — risk
- * categories, side effects, and the sentence saying when Tervin cannot actually block
- * the action — and a 330px card is not the place to meet a critical request for the
- * first time.
+ * The sheet remains the default on purpose, on Agents as much as anywhere else. It
+ * carries the whole disclosure — risk categories, side effects, where the command is
+ * pointed, and the sentence saying when Tervin cannot actually block the action — and
+ * neither a 330px card nor a queue row is the place to meet a critical request for the
+ * first time. What the user moves is one request they have already read; the next one
+ * gets the sheet again.
  */
 export function approvalSheetOpen(state: WorkspaceState): boolean {
   const request = state.pendingApprovals[0];
   if (!request) return false;
   if (state.deferredApprovalId !== request.id) return true;
+  // The queue lists every pending request, so it is holding this one by construction.
+  // `deferralTarget` is asked rather than the surface, because a window narrowed after
+  // the move collapses that column behind a button and the sheet has to come back.
+  if (deferralTarget(state, request) === "queue") return false;
   return inspectorRequest(state)?.id !== request.id;
 }
 
@@ -1560,8 +1629,8 @@ export function overlayOpen(state: WorkspaceState): boolean {
     // The notebook panel. It has text fields for prose and for commands, so Return in
     // one of them would otherwise reach the shell that a cell is about to be typed at.
     state.notebooksOpen ||
-    // The document viewer. It has no text field of its own, but it scrolls, and the
-    // arrow keys have to move the document rather than the shell's history.
+    // The file viewer. It has no text field of its own, but it scrolls, and the arrow
+    // keys have to move the file rather than the shell's history.
     state.markdownFile !== null ||
     state.commandHistoryOpen ||
     state.directoryJumpOpen ||
@@ -1801,12 +1870,19 @@ interface WorkspaceState {
   /** Which notebook that panel should open on, or null for its list. As above. */
   notebookFocus: string | null;
   /**
-   * The document the markdown viewer is showing, or null when it is not open.
+   * The file the viewer is showing, or null when it is not open.
+   *
+   * Any readable file in the project, not only a document: `MarkdownView` renders the
+   * markdown ones and draws the rest as their own text. The field kept the older name
+   * when the panel widened because `App.tsx` mounts on it and `PlanSurface` and
+   * `Notebook` write it — renaming a field across four components is a second concern
+   * in a diff about opening files, and a name is cheaper to explain than a rename is to
+   * review. What it holds is a path.
    *
    * A path rather than a flag, because the panel is about one file and the route in
-   * names it — the file explorer's Open control, and later a notebook. Kept here so
-   * that opening a second document from a link inside the first is one state change
-   * rather than a panel that remounts itself.
+   * names it — the file explorer's Open control, a plan's proposed document, a notebook.
+   * Kept here so that opening a second document from a link inside the first is one
+   * state change rather than a panel that remounts itself.
    */
   markdownFile: string | null;
   /** The command-history overlay. */
@@ -2159,12 +2235,13 @@ interface WorkspaceState {
   // rules
   pendingApprovals: api.ApprovalRequest[];
   /**
-   * The request the user moved out of the modal sheet and into the inspector.
+   * The request the user moved out of the modal sheet, to be answered where it lands.
    *
    * Not a decision and not a dismissal: the request stays pending, the action stays
-   * blocked, and the agent goes on waiting. It records only *where* the question is
-   * being answered, which is what stops the inspector's permission card from being a
-   * control nobody can click — the sheet covers the whole window, so two answering
+   * blocked, and the agent goes on waiting. It records only *that* the question was
+   * moved; {@link deferralTarget} decides where to — the inspector's permission card,
+   * or the queue on Agents. Either way this is what stops that card and that queue from
+   * being controls nobody can click: the sheet covers the whole window, so two answering
    * surfaces cannot both be on screen.
    *
    * Deliberately not persisted, and deliberately never cleared: `approvalSheetOpen`
@@ -2222,6 +2299,37 @@ interface WorkspaceState {
    * briefing back over the user's edits the next time the panel mounted.
    */
   pendingHandoff: string | null;
+
+  /**
+   * What the briefing sitting in the composer is, beside the words of it.
+   *
+   * The record half of a handoff, and it exists because the sentence that used to carry
+   * it was a notice. A notice is read once and dismissed; the briefing it described stays
+   * in the box for as long as it takes to pick an agent and read a hundred lines — so the
+   * one fact worth knowing before sending, *that a previous agent was already stopped
+   * doing this*, was on screen for a moment and then gone. This is the same fact with the
+   * lifetime of the thing it is about.
+   *
+   * Everything here was answered by `handoff.rs` and is copied across unchanged. Nothing
+   * in it is re-derived from the text: the user may edit every word of the briefing, and
+   * counts recomputed from an edited document would be a claim about the *record* made
+   * from a document that no longer describes it. {@link PreparedHandoff.prompt} is what
+   * makes an edit visible instead — the briefing exactly as it was prepared, compared
+   * against the draft rather than replacing it.
+   */
+  preparedHandoff: PreparedHandoff | null;
+
+  /**
+   * Where a jump between a Thread and its pane came from, or null when none was taken.
+   *
+   * One slot, because there is one jump: the two routes are each other's inverse, and a
+   * stack of them would let a reader walk back through a history nothing on screen ever
+   * showed. Cleared by {@link WorkspaceActions.setSurface}, so a way back is offered only
+   * while the surface it leads away from is the one the jump landed on — a "Back to the
+   * pane" control still sitting there after four other surfaces is furniture, not a
+   * route.
+   */
+  returnPlace: ReturnPlace | null;
 
   /**
    * Context the user has picked but not yet sent.
@@ -2349,6 +2457,23 @@ export interface ThreadView {
    */
   paneId?: string | null;
   /**
+   * The pane *in this window* that session is running in, when this window has one.
+   *
+   * Not a duplicate of {@link ThreadView.paneId}, and the difference is why the route
+   * from a Thread to its terminal never worked: `pane_id` on the wire is the id
+   * `pty_spawn` generated for a session, and `tabs` are keyed by the ids `makePane`
+   * generated in this window. `ObservedNotice` looked its pane up by the first in a tree
+   * holding only the second, found nothing, and drew no button at all — a route that
+   * silently was not there rather than one that went somewhere wrong.
+   *
+   * Resolved once, where both ids are known: `App.tsx` translates through
+   * `paneIdForBackendPane` as the observation arrives. Null is honest and expected — a
+   * Thread read back from the database, or one whose pane this window never held — and
+   * every surface treats it as "there is no pane here to show" rather than guessing at
+   * one.
+   */
+  windowPaneId?: string | null;
+  /**
    * Set when this row is the memory of a Thread rather than a Thread.
    *
    * A restarted window cannot re-attach to an agent process that died with the window
@@ -2387,6 +2512,55 @@ export interface ThreadView {
    * surfaces say nothing about a checkout nobody watched being made.
    */
   placement?: api.ThreadPlacement | null;
+}
+
+/**
+ * A briefing in the composer, and the record it was built from.
+ *
+ * Written once, by `Hand off`, and never recomputed. See
+ * {@link WorkspaceState.preparedHandoff} for why the two halves are kept apart.
+ */
+export interface PreparedHandoff {
+  /** The Thread it came out of. Kept because `prepareHandoff` deselects that Thread. */
+  fromThreadId: string;
+  /** That Thread's title, so the strip can name it after it is no longer selected. */
+  fromTitle: string;
+  /** `handoff.rs::describe`'s own sentence — `carries 4 files, 12 commands`. */
+  summary: string;
+  /** The bundle as the backend built it, for the counts and the carried refusals. */
+  bundle: api.ContextBundle;
+  /**
+   * The briefing exactly as it was prepared.
+   *
+   * Compared against the draft to say whether it has been edited, and never written back
+   * over it: a handoff lands in a composer *so that* it can be changed, and a slot that
+   * restored the original would be the defect `pendingHandoff` was already fixed for.
+   */
+  prompt: string;
+}
+
+/**
+ * Somewhere the user was, kept so that one jump can be undone by one press.
+ *
+ * A Thread and the pane it runs in are two surfaces apart, and the cost of crossing
+ * between them was never the crossing — it was arriving and having to rebuild where you
+ * had been: which Thread was open, which tab, which pane. All four are here, and the way
+ * back restores all four.
+ */
+export interface ReturnPlace {
+  surface: Surface;
+  /** The Thread that was open, or null for none. Not "the newest" on the way back. */
+  threadId: string | null;
+  tabId: string | null;
+  paneId: string | null;
+  /**
+   * What the control offering the way back says, written when the jump was taken.
+   *
+   * Written then rather than derived on render, because by the time it is drawn the
+   * subject may be gone — a pane closed, a Thread forgotten — and a label derived from a
+   * missing record would either read as an empty phrase or claim the wrong destination.
+   */
+  label: string;
 }
 
 /** One prompt Tervin is holding until the Thread's current turn ends. */
@@ -2459,8 +2633,9 @@ interface WorkspaceActions {
   /** Freeze the inspector on a Thread, or follow the focus again with null. */
   setInspectorPin: (threadId: string | null) => void;
   /**
-   * Move a pending request out of the modal sheet and into the inspector, or bring it
-   * back to the sheet with null. Neither is a decision: the request stays pending.
+   * Move a pending request out of the modal sheet and into whichever surface
+   * {@link deferralTarget} names, or bring it back to the sheet with null. Neither is a
+   * decision: the request stays pending.
    */
   deferApproval: (requestId: string | null) => void;
   /** Select a changed file on the Review surface, from anywhere. */
@@ -3361,8 +3536,37 @@ interface WorkspaceActions {
    * Its events arrive on the same channel as any other Thread's, and
    * `appendThreadEvent` drops events for a Thread it has never heard of — so this has
    * to land first, which the backend guarantees by emitting it before the events.
+   *
+   * `windowPaneId` is passed rather than read off `thread.pane_id` because the two are
+   * different ids — see {@link ThreadView.windowPaneId}. The translation needs the
+   * module that owns the terminals, which this one may not import, so the caller that
+   * already has both does it. Omitted means "not resolved", which is what a test and a
+   * replay both honestly are.
    */
-  observeThread: (thread: api.ObservedThread) => void;
+  observeThread: (thread: api.ObservedThread, windowPaneId?: string | null) => void;
+  /**
+   * Show the pane a Thread is running in, remembering where this was asked from.
+   *
+   * False when there is no such pane in this window — a Thread Tervin started, one read
+   * back from the database, one whose pane has been closed — and the caller draws its
+   * control disabled with that reason rather than a button that goes nowhere.
+   */
+  revealThreadPane: (threadId: string) => boolean;
+  /**
+   * Open the Thread driving a pane, remembering where this was asked from.
+   *
+   * False when that pane has no Thread, or has one this window has no record of.
+   */
+  revealPaneThread: (paneId: string) => boolean;
+  /**
+   * Go back to where {@link WorkspaceActions.revealThreadPane} or
+   * {@link WorkspaceActions.revealPaneThread} was pressed.
+   *
+   * Restores the surface, the Thread that was open, and the tab and pane that were
+   * focused — all four, because losing any one of them is what made the crossing cost
+   * something. A no-op when nothing was recorded.
+   */
+  returnFromReveal: () => void;
   setThreadState: (threadId: string, state: api.ThreadState) => void;
   setActiveThread: (threadId: string | null) => void;
   /**
@@ -3553,6 +3757,12 @@ interface WorkspaceActions {
    * being shared before it leaves the machine. Which composer is the composer's own
    * answer — it writes the text into the draft for whatever Thread is active — so a
    * caller elsewhere in the interface hands over a string and nothing else.
+   *
+   * A non-null prompt also drops {@link WorkspaceState.preparedHandoff}, because it is
+   * about to overwrite the composer: a record describing a briefing that is no longer in
+   * the box would be the wrong half of the honesty rule — not a missing fact, an
+   * asserted one. Null does not, and that is the difference between "the slot has been
+   * emptied because the briefing reached the draft" and "different text has arrived".
    */
   setHandoff: (prompt: string | null) => void;
   /**
@@ -3574,8 +3784,14 @@ interface WorkspaceActions {
    * It is also what puts the briefing somewhere visible for a Thread observed in a
    * pane, where the composer is replaced by a notice: with nothing selected there is
    * no observed session, and the composer that starts a Thread is drawn.
+   *
+   * `prepared` is the record the briefing was built from, and is optional because not
+   * every text that takes this route is one: `PlanSurface` sends a plan to a new Thread
+   * through the same door, and a plan carries no previous runtime's refusals. Absent
+   * means the composer draws no strip, which is the honest reading — there is no record
+   * to describe rather than an empty one.
    */
-  prepareHandoff: (prompt: string) => void;
+  prepareHandoff: (prompt: string, prepared?: PreparedHandoff | null) => void;
   /**
    * Take a notice off the rail, and stop the backend's list from re-delivering it.
    *
@@ -3716,10 +3932,18 @@ export const TOO_NARROW_FOR_INSPECTOR =
  * Said by `toggleInspector` after the press and by the status rail's toggle before it,
  * which is the pair that would otherwise drift: a tooltip promising a column and a
  * notice explaining there is none are the same sentence at two moments.
+ *
+ * The second sentence used to name four surfaces — "Terminal, Plan, Review or History" —
+ * while `inspectorVisible` refuses exactly one. Ledger, Tasks and Debug draw the column
+ * and were absent from the list, so the sentence a user read while being told where the
+ * inspector works left out three of the places it does. That is the palette-literal
+ * defect one size smaller: a hand-written list beside a derivation that reads
+ * `surface !== "agents"`. There is nothing left to keep in step, because the sentence
+ * now says what the derivation says.
  */
 export const NO_INSPECTOR_ON_AGENTS =
   "The Agents surface is the Thread, so the inspector has nothing to add beside it. " +
-  "Switch to Terminal, Plan, Review or History and it opens there.";
+  "It opens on every other surface.";
 
 /**
  * Note text that crossed the clipboard here, if the user is keeping a list.
@@ -4257,6 +4481,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   stepRun: null,
   workflowRuns: {},
   pendingHandoff: null,
+  preparedHandoff: null,
+  returnPlace: null,
   stagedAttachments: [],
   connections: null,
   notices: [],
@@ -4270,27 +4496,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   // ---------------------------------------------------------------- layout
 
   setSurface: (surface) =>
-    set((s) => {
-      // Coming back to the panes answers the markers that were only there because the
-      // panes could not be seen — the same answer selecting a tab gives, arriving through
-      // the other door. Without this a bell rung while History was open could only be
-      // cleared by clicking a tab that was already selected.
-      //
-      // Asked of the state as it is about to be, so it is the same question the marking
-      // code asks rather than a second copy of it that can drift.
-      const shown = visiblePanes({ ...s, surface });
-      return {
-        surface,
-        panes: withoutBell(s.panes, shown),
-        finishedBlocks: withoutFinished(s.finishedBlocks, shown),
-        // Arriving at Debug is what answers its badge, for the same reason arriving at
-        // the panes answers theirs: the marker exists because the lines could not be
-        // seen, and now they can. Cleared on arrival rather than on scroll — a count of
-        // errors you have not read to the bottom of would need a record of where you
-        // read to, and there is no such record and no honest way to guess one.
-        unseenLogErrors: surface === "debug" ? 0 : s.unseenLogErrors,
-      };
-    }),
+    // `returnPlace: null` because this is the user moving of their own accord, and a way
+    // back to a pane still on offer three surfaces later is furniture. The two reveals
+    // below go through the same helper and then write their slot, so the clear is the
+    // default and keeping it is the deliberate act.
+    set((s) => ({ ...surfaceMove(s, surface), returnPlace: null })),
 
   setListColumnWidth: (width) => {
     // Clamped so a drag can never leave the list unusable or the detail pane
@@ -4559,11 +4769,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setProfileMenu: (profileMenuOpen) => set({ profileMenuOpen }),
 
   markBootstrapped: () => set({ bootstrapped: true }),
-  setHandoff: (pendingHandoff) => set({ pendingHandoff }),
+  setHandoff: (pendingHandoff) =>
+    // See the declaration: text arriving drops the record, an emptied slot does not.
+    set(pendingHandoff === null ? { pendingHandoff } : { pendingHandoff, preparedHandoff: null }),
 
-  // Both fields at once. See the declaration for why a briefing cannot stay with the
-  // Thread it summarises.
-  prepareHandoff: (pendingHandoff) => set({ pendingHandoff, activeThreadId: null }),
+  // Every field at once. See the declaration for why a briefing cannot stay with the
+  // Thread it summarises, and `preparedHandoff` for why its record is kept beside it
+  // rather than read back out of the words.
+  // Sending is not here and does not need to be: the composer empties its own draft as
+  // the prompt goes, and an empty draft is what `setComposerDraft` reads as "there is no
+  // briefing in this box any more". One rule with one writer, rather than a second call
+  // at every site that sends.
+  prepareHandoff: (pendingHandoff, prepared = null) =>
+    set({ pendingHandoff, preparedHandoff: prepared, activeThreadId: null }),
 
   // ------------------------------------------------------------------ panes
 
@@ -6808,17 +7026,38 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       activeThreadId: s.activeThreadId ?? thread.id,
     })),
 
-  observeThread: (thread) =>
+  observeThread: (thread, windowPaneId = null) =>
     set((s) => {
       const existing = s.threads[thread.id];
+      // The link the other way, which was declared on `Pane` from the beginning and
+      // never written by anything. Without it a pane knows it is running an agent only
+      // in the sense that the agent's output is on its screen: nothing in the workspace
+      // could get from the terminal you are typing in to the Thread recording it, and
+      // "which agent is this" was a question you answered by reading the scrollback.
+      //
+      // Only when the translation actually resolved. A pane record left pointing at a
+      // Thread because the id happened to be non-null would offer a route to a timeline
+      // belonging to some other session.
+      const linked = windowPaneId && s.panes[windowPaneId];
       return {
+        panes: linked
+          ? { ...s.panes, [windowPaneId]: { ...s.panes[windowPaneId]!, threadId: thread.id } }
+          : s.panes,
         threads: {
           ...s.threads,
           [thread.id]: {
             id: thread.id,
             profileId: existing?.profileId ?? "",
             runtimeId: thread.agent.runtime_id,
-            title: thread.task_title,
+            // The same fallback the history path already had, and this path did not.
+            // `task_title` is a `String` on the wire rather than an `Option`, so a
+            // Thread with no title reaches here as `""` — which is not null and so
+            // survives every `??` — and the Deck drew it as a row with a dot, a state
+            // and no identity at all. The rename field showed the name because it is
+            // seeded from elsewhere, which is what made this read as a drawing bug
+            // rather than as the empty string it is. Trimmed, because a title of one
+            // space is the same absence wearing a different value.
+            title: thread.task_title.trim() || existing?.title || "Thread",
             state: thread.state,
             events: existing?.events ?? [],
             // Null on purpose: there is no session to ask, and inventing them would
@@ -6827,6 +7066,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
             permissions: null,
             info: existing?.info ?? null,
             paneId: thread.pane_id,
+            // Kept from the previous observation when this one could not resolve: an
+            // agent emits its lifecycle many times, and a translation that failed once
+            // — a pane mid-remount, a handle not yet registered — must not retract a
+            // route that was already established for the same session.
+            windowPaneId: windowPaneId ?? existing?.windowPaneId ?? null,
           },
         },
         // Not selected automatically. An agent starting in a pane must not yank the
@@ -6889,6 +7133,98 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   },
 
   setActiveThread: (activeThreadId) => set({ activeThreadId }),
+
+  revealThreadPane: (threadId) => {
+    const s = get();
+    const thread = s.threads[threadId];
+    const paneId = thread?.windowPaneId ?? null;
+    // All three have to be here. A `windowPaneId` naming a pane that has since been
+    // closed is the ordinary end of a session, and the refusal belongs to the caller —
+    // which reads the same facts to decide whether to draw the control at all.
+    if (!thread || !paneId || !s.panes[paneId]) return false;
+    const tab = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    if (!tab) return false;
+    set((state) => {
+      // The focus change first, and the surface move computed against it. `visiblePanes`
+      // reads the *active* tab, so asking it before the tab has moved would answer for
+      // the tab being left and leave a bell lit on the pane this crossing is putting in
+      // front of the reader. One `set` for the whole crossing as well: a surface change
+      // and a focus change in two of them draws a frame of the terminal with the wrong
+      // pane outlined.
+      const tabs = state.tabs.map((t) => (t.id === tab.id ? { ...t, activePaneId: paneId } : t));
+      const moved = surfaceMove({ ...state, tabs, activeTabId: tab.id }, "terminal");
+      return {
+        ...moved,
+        tabs,
+        activeTabId: tab.id,
+        // Looking at the pane is the acknowledgement, exactly as it is in `setActivePane`.
+        panes: withoutBell(moved.panes, [paneId]),
+        returnPlace: {
+          surface: state.surface,
+          threadId: state.activeThreadId,
+          tabId: state.activeTabId,
+          paneId: state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId ?? null,
+          // The Thread by name, because that is what the reader is going back to and the
+          // titles in this product are the first prompt: "Back to the Thread" would be
+          // true of every one of them.
+          label: `Back to ${thread.title}`,
+        },
+      };
+    });
+    return true;
+  },
+
+  revealPaneThread: (paneId) => {
+    const s = get();
+    const threadId = s.panes[paneId]?.threadId ?? null;
+    // A Thread this window has no record of is not a destination. The pane's link is
+    // written from an observation, and `forgetThread` can take the row out from under
+    // it — which leaves a pointer at a timeline nothing can draw.
+    if (!threadId || !s.threads[threadId]) return false;
+    set((state) => ({
+      ...surfaceMove(state, "agents"),
+      activeThreadId: threadId,
+      returnPlace: {
+        surface: state.surface,
+        threadId: state.activeThreadId,
+        tabId: state.activeTabId,
+        paneId,
+        // The pane by what it is called rather than by its id, which is a UUID nobody
+        // has ever seen. `oscTitle` first: it is what the program in the pane calls
+        // itself, and it is the name on the tab the user is going back to.
+        label: `Back to ${state.panes[paneId]?.oscTitle || state.panes[paneId]?.title || "the pane"}`,
+      },
+    }));
+    return true;
+  },
+
+  returnFromReveal: () => {
+    const place = get().returnPlace;
+    if (!place) return;
+    set((state) => ({
+      ...surfaceMove(state, place.surface),
+      // Restored rather than left alone, and only where the subject still exists. A
+      // Thread forgotten while its pane was in front of you comes back as no selection,
+      // which is what is true; re-selecting a missing id would put the Deck's empty
+      // timeline under a header naming a Thread that is gone.
+      activeThreadId: place.threadId && state.threads[place.threadId] ? place.threadId : null,
+      activeTabId: place.tabId && state.tabs.some((t) => t.id === place.tabId)
+        ? place.tabId
+        : state.activeTabId,
+      tabs:
+        place.paneId && place.tabId
+          ? state.tabs.map((t) =>
+              t.id === place.tabId && t.root && listPanes(t.root).includes(place.paneId!)
+                ? { ...t, activePaneId: place.paneId }
+                : t,
+            )
+          : state.tabs,
+      // One way back per jump. Leaving it would make the control a toggle between two
+      // places, which is a different thing from undoing a crossing and would go on
+      // offering itself long after the crossing was forgotten.
+      returnPlace: null,
+    }));
+  },
 
   openStoredThread: async (threadId) => {
     const existing = get().threads[threadId];
@@ -7067,6 +7403,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setComposerDraft: (threadId, text) =>
     set((s) => ({
       composerDrafts: { ...s.composerDrafts, [threadId ?? NEW_THREAD_DRAFT]: text },
+      // An emptied box holds no briefing, so the record of one expires with it. Only on
+      // the slot a briefing lands in — `prepareHandoff` deselects, so that is the new
+      // Thread's — and only on empty: every other edit is the reason a handoff goes to a
+      // composer at all, and `preparedHandoff` is what makes those edits *visible*
+      // rather than silent.
+      preparedHandoff:
+        threadId === null && text.trim() === "" ? null : s.preparedHandoff,
     })),
 
   // --------------------------------------------------------------- notices

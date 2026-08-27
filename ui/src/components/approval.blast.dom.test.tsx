@@ -277,7 +277,7 @@ describe("Whether an answer can still reach the agent", () => {
     });
     const { container } = render(<ApprovalSheet />);
     const approve = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Approve once",
+      (b) => b.textContent === "Allow once",
     );
     expect(approve, "the sheet stopped offering an answer").toBeDefined();
     expect(approve?.disabled).toBe(false);

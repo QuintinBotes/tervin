@@ -89,16 +89,23 @@ function resolve(name: string, seen: string[] = []): string {
 }
 
 describe("the radius vocabulary the overlays read", () => {
-  it("draws an overlay at 10px", () => {
+  it("draws an overlay at 12px", () => {
     // Seven dialogs used to write `borderRadius: var(--radius-lg)` inline — App.tsx,
     // CommandPalette, ApprovalSheet, SettingsPanel, DirectoryJump, CommandHistory and
     // SavedCommands. Spec 20.10.1 moved all of them onto `.overlay-surface`, so the
     // token now has exactly one reader and `design/overlays.test.ts` is what keeps it
     // that way. The value is still pinned here, because the rule below reads it.
-    expect(resolve("--radius-lg")).toBe("10px");
+    //
+    // 12 since the redesign, and it was 10 for as long as this file has existed. The
+    // spec's radius sentence puts overlays at 12–14 and every card in its prototype is
+    // drawn at 12, so this is the number the document had been specifying while the
+    // product sat one rung under it. What made the move a single line is the thing the
+    // test below spends its length on: the well kept a name of its own at 10 rather than
+    // reading this token, so nothing but overlays travelled.
+    expect(resolve("--radius-lg")).toBe("12px");
   });
 
-  it("puts .overlay-surface on that same 10px corner, which is spec 20.7's merge", () => {
+  it("puts .overlay-surface on that 12px corner, which is spec 20.7's merge moved once", () => {
     // This assertion used to say the opposite, and the difference is the slice.
     //
     // The product carried two overlay radii: thirteen `.overlay-surface` users on
@@ -109,15 +116,39 @@ describe("the radius vocabulary the overlays read", () => {
     //
     // 20.7 decided, and it moved the *rule* rather than either token: an overlay is 10.
     // So the two names survive and are still not aliases, because after the merge they
-    // name two different things instead of one thing twice — 10 is what floats over the
-    // app, 8 is what is part of it. `[data-pane]` is the other reader of the 8, and the
-    // well taking an overlay's corner is exactly the confusion an alias would create.
+    // name two different things instead of one thing twice — what floats over the app,
+    // and what is part of it. The redesign then moved the first of those to 12 and left
+    // the second where it was, which is the sentence being two sentences paying off.
     expect(property(".overlay-surface", "border-radius")).toBe("var(--radius-lg)");
     expect(resolve("--radius-panel")).toBe("8px");
-    expect(property("\\[data-pane\\]", "border-radius")).toBe("var(--radius-panel)");
     // Distinct values, asserted from the other end: an alias would now be a change to
     // what a panel is rather than to what an overlay is, and it would still be silent.
     expect(resolve("--radius-lg")).not.toBe(resolve("--radius-panel"));
+
+    // The well used to be the other reader of the 8 and is not any more. The redesign
+    // draws the pane at 10 — its radius sentence is "8px controls, 9–12px containers,
+    // 12–14px overlays", under which a window-sized rectangle at a control's corner was
+    // the wrong rung — so `[data-pane]` and the surface inside it take `--radius-well`.
+    //
+    // It arrived as a third name at a value `--radius-lg` already held, which is the
+    // thing the two paragraphs above spend their length refusing, so it was worth being
+    // exact about the difference: an *alias* would have made the well read an overlay's
+    // token, and moving overlays to the redesign's 12–14 would then silently take the
+    // well with them.
+    //
+    // **That move has happened, and this is the assertion that says what it cost.**
+    // `--radius-lg` is 12 and `--radius-well` is 10, so the two names now hold two
+    // values and the pane's corner did not move a pixel when every dialog's did. The
+    // whole of the work was one line in `base.css`. Had they been folded, the same
+    // change would have been an audit of every reader asking which of the two things it
+    // had meant — and the readers that were wrong would have looked exactly like the
+    // ones that were right.
+    expect(resolve("--radius-lg")).not.toBe(resolve("--radius-well"));
+    expect(resolve("--radius-well")).toBe("10px");
+    expect(property("\\[data-pane\\]", "border-radius")).toBe("var(--radius-well)");
+    expect(property("\\[data-pane\\]\\[data-focused\\]", "outline")).toBe(
+      "1.5px solid var(--tervin-well-accent)",
+    );
   });
 
   it("puts an inner card at 6px and a control at 5px", () => {
@@ -136,15 +167,36 @@ describe("the radius vocabulary the overlays read", () => {
     //
     // Seven names carrying six values, and the two ends are the ones no other line in
     // this file claims: `--radius-chip` is the 4px chip corner, and `--radius-system`
-    // is the macOS notification's 12, deliberately outside Tervin's scale because at
-    // that point the OS is speaking rather than this product.
+    // is the macOS notification's 12, which is not a rung Tervin chose at all — at that
+    // point the OS is speaking rather than this product.
     //
-    // Spec 20.7 landed and this list did not move, which is the interesting part. The
-    // overlay merge changed which name `.overlay-surface` reads and left the vocabulary
-    // alone — the alternative, folding 8 into 10, would have taken the well's corner
-    // with it. `--radius-chip` is the rung Paper Chrome's four-value sentence omits and
-    // it stays, because 20.9 pins the state chip at 20/4/11 precisely to keep it a
+    // Spec 20.7 landed and this list did not move, which was the interesting part then.
+    // The overlay merge changed which name `.overlay-surface` reads and left the
+    // vocabulary alone — the alternative, folding 8 into 10, would have taken the well's
+    // corner with it. `--radius-chip` is the rung Paper Chrome's four-value sentence omits
+    // and it stays, because 20.9 pins the state chip at 20/4/11 precisely to keep it a
     // different control from the 26/5/12 waiting chip.
+    //
+    // It has moved twice since. **`--radius-well` at 10** was added when the redesign put
+    // the pane on a 10px corner, and the reason it is a name rather than a second reader
+    // of `--radius-lg` is the one the merge gave for not folding 8 into 10 — the redesign
+    // also moves overlays to 12–14, and the well must not travel with them when that
+    // lands.
+    //
+    // **It landed: `--radius-lg` is 12.** The set is the same six values it was, because
+    // 12 was already in it as `--radius-system` — which is the one thing here worth
+    // saying out loud, since a list of values cannot see the difference between an
+    // overlay's corner and Apple's. They are two decisions that agree, one read off the
+    // platform and one chosen here, and folding them to shorten this list would make a
+    // change to macOS a change to every dialog in this product.
+    //
+    // **A ninth name arrived with the workspace frame, and it is the seventh value.**
+    // `--radius-frame` at 14 is the top of the same 12–14 band `--radius-lg` sits at the
+    // bottom of, and the two ends are opposite decisions rather than a range: an overlay
+    // is a card over the app and must not read as a shape of its own, while the frame is
+    // the boundary the terminal lives inside and reading as a shape is what it is for. It
+    // is not `--radius-well` either — a split puts four wells inside one frame, so the two
+    // corners are nested. docs/DESIGN.md carries the same paragraph.
     const scale = [...DECLARATIONS.keys()]
       .filter((name) => name.startsWith("--radius-"))
       .sort()
@@ -157,11 +209,13 @@ describe("the radius vocabulary the overlays read", () => {
     ).toEqual([
       "--radius-chip: 4px",
       "--radius-control: 5px",
-      "--radius-lg: 10px",
+      "--radius-frame: 14px",
+      "--radius-lg: 12px",
       "--radius-md: 6px",
       "--radius-panel: 8px",
       "--radius-sm: 5px",
       "--radius-system: 12px",
+      "--radius-well: 10px",
     ]);
   });
 });
@@ -301,7 +355,14 @@ describe("the type rungs the newer surfaces read", () => {
     //
     // A third left with spec 20.10.6 and the reason is the same one: `--text-heading`
     // was a second name for the 14px subsection rung, and every surface written against
-    // it was a section heading that has since moved to 18. Nine names now, eight values.
+    // it was a section heading that has since moved to 18.
+    //
+    // One arrived with the redesign, and it is the first rung this scale has gained
+    // rather than lost. `--text-surface` is 23px, drawn once per surface by
+    // `.surface-title` and nowhere else. It is deliberately not `--text-title` moved up:
+    // that rung is 16, its readers are a dialog's heading and two pickers' query lines,
+    // and one rung serving both would set a Settings dialog's heading at the size of the
+    // surface behind it. Ten names now, nine values.
     const scale = [...DECLARATIONS.keys()]
       .filter((name) => name.startsWith("--text-"))
       .sort()
@@ -320,6 +381,7 @@ describe("the type rungs the newer surfaces read", () => {
       "--text-secondary: 12px",
       "--text-section: 18px",
       "--text-subsection: 14px",
+      "--text-surface: 23px",
       "--text-tag: 10.5px",
       "--text-title: 16px",
     ]);

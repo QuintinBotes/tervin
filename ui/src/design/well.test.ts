@@ -69,6 +69,14 @@ function written(chromeId: string): Map<string, string> {
  * The body of a CSS rule contains no braces, so this finds rules nested in an `@media`
  * or a `@keyframes` block as readily as top-level ones — which matters, because the
  * bell's fade lives in both.
+ *
+ * `.pane-head` is in the list and is not a `.well-strip`, which is the one entry worth a
+ * line. Every other bar on that edge is Tervin interrupting and is painted on
+ * `--tervin-well-raised`, so `.well-strip` catches it; the pane header has no fill at all
+ * because it *is* the top edge of the well rather than something laid over it. Matching
+ * on the class it wears would therefore have missed the one rule on the well that draws
+ * only ink and a hairline — which is precisely the shape of rule this file exists to
+ * check, since ink is what goes invisible when it comes out of the chrome.
  */
 function wellRules(): Array<{ selector: string; body: string }> {
   const withoutComments = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -76,7 +84,9 @@ function wellRules(): Array<{ selector: string; body: string }> {
   const out: Array<{ selector: string; body: string }> = [];
   for (const [, selector, body] of withoutComments.matchAll(rules)) {
     const name = selector!.trim();
-    if (/\.well-strip|\.terminal-surface/.test(name)) out.push({ selector: name, body: body! });
+    if (/\.well-strip|\.terminal-surface|\.pane-head/.test(name)) {
+      out.push({ selector: name, body: body! });
+    }
   }
   return out;
 }
@@ -87,13 +97,17 @@ function tokensIn(body: string): string[] {
 }
 
 /**
- * The two names allowed to be exactly as dark as the well rather than lighter.
+ * The three names that are grounds rather than things drawn on a ground.
  *
- * `--tervin-well` is the well. `--tervin-well-line` is equal to it under Paper on
- * purpose: against light chrome a dark slab needs no rim, and a lighter one reads as a
- * bevel. Every other colour drawn on the well has to lift off it.
+ * `--tervin-well` is the well itself. `--tervin-well-alt` is the other well, the one a
+ * pane drops to when a program claims the grid — darker than the well by decree, which is
+ * the opposite of the rule below and the reason it has to be named here rather than
+ * caught by it. `--tervin-well-line` is the well's boundary with the chrome and is equal
+ * to the well under Paper on purpose: against light chrome a dark slab needs no rim, and a
+ * lighter one reads as a bevel. Every other colour drawn on either well has to lift off
+ * it.
  */
-const AT_WELL_DEPTH = new Set(["--tervin-well", "--tervin-well-line"]);
+const AT_WELL_DEPTH = new Set(["--tervin-well", "--tervin-well-alt", "--tervin-well-line"]);
 
 describe("what the stylesheet draws on the well", () => {
   it("finds_the_rules_it_measures_so_a_renamed_class_cannot_pass_silently", () => {
@@ -111,6 +125,9 @@ describe("what the stylesheet draws on the well", () => {
     // because "the count went down" is the only trace a reader would otherwise have.
     expect(rules.length).toBeGreaterThanOrEqual(8);
     expect(rules.some((r) => r.selector.includes(".well-strip"))).toBe(true);
+    // The pane header, named separately because it is the one rule here that is not a
+    // `.well-strip` and would therefore vanish from this walk without anything failing.
+    expect(rules.some((r) => r.selector === ".pane-head")).toBe(true);
   });
 
   it("colours_every_surface_on_the_well_out_of_the_well_and_never_out_of_the_chrome", () => {

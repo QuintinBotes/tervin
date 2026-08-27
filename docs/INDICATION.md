@@ -71,7 +71,8 @@ node -e '
 
 **Counts, as of 20.1's re-run.** 27 asynchronous store actions · 38 `.catch(() => {})`
 hits, of which 3 are this document's own back-references written into comments, so 35
-live sites · 29 binding-free `catch {}` · 47 `disabled={…}` expressions · 21 timers and
+live sites · 29 binding-free `catch {}` · 59 `disabled={…}` expressions, of which 1 is
+again a back-reference written into a comment, so 58 controls · 21 timers and
 9 `requestAnimationFrame` calls · 391 distinct field names across the exported
 interfaces in `api.ts`.
 
@@ -229,6 +230,9 @@ and the question each row answers is what the flag *shows* while it is set.
 | `ConnectionsPanel` | open a connection | the rows go dim; the outcome is a new pane or a notice | recorded — one IPC read, and both of its outcomes are visible. A "connecting…" line for a call that resolves before the next frame would be a flash. |
 | `ConnectionsPanel` | check reachability | the button reads "checking…" | present |
 | `SettingsPanel` | install or remove shell integration | "Installing…" / "Removing…" | fixed here — and the Remove button was worse than silent: it was `disabled` by a flag its own handler never set, so the guard against a second click at a half-written rc file did not exist |
+| `SettingsPanel` | reload the aliases from the shell | the label becomes "Reading your shell…" and the button is dim; a refusal is a notice | added here. It had no `.catch` at all, which is why neither grep in §1 found it: grep 2 matches `.catch(() => {})` and grep 3 matches `} catch {`, and a promise with no catch matches neither. A refused `aliases_reload` became an unhandled rejection, the counts line beside the button did not move, and the press read as dead. A missing catch is a blind spot in this document's own instrument, not only in the code |
+| `SettingsPanel` | read a destination's uninstall text | the expanded row says "Reading the uninstall text…", and on a refusal says the text could not be produced, so there is nothing to show and nothing to copy — the host's own reason quoted | fixed here. The failure went to the notice rail, which is drawn *behind* this dialog, and the value it never set is the one the row reads: the row went on saying it was reading for as long as it was open. `RemoteIntegration.tsx` already says this sentence for the same backend call |
+| `TasksSurface` | read `.tervin/` sequences, read the trigger set | the group header says "Reading .tervin/…" / "Reading your triggers…", and "Could not be read" once the read has failed | fixed here. Both headers knew only "answer or no answer", so a rejection left them stating a read in progress — in the triggers' case directly above "Your triggers could not be read: …". Two statements about one fact, the false one where a reader looks first |
 | `SettingsPanel` | add a local model endpoint | "Checking…" | present |
 | `SettingsPanel` | add an ACP agent | "Adding…" | present |
 | `SettingsPanel` | change help-parsing | the switch is put back if the write failed, rather than left describing a permission that was never granted | present |
@@ -256,12 +260,14 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-47 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 47 are below, grouped where one component disables several controls on one
-condition — the approval sheet's six buttons are one row here because they are one
-decision. The model is the `thread-turn-limit` row in `ThreadPanel.tsx`: an amber line
-carrying the runtime's own reason verbatim, an entry saying who is holding the prompt,
-and a cancel beside it.
+59 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 59 are below — 58 controls and, as in §1's `.catch` count, one comment
+written at a site *about this grep*, which is listed because a reader who found it and
+no entry would not know whether it had been missed. Grouped where one component disables
+several controls on one condition — the approval sheet's six buttons are one row here
+because they are one decision. The model is the `thread-turn-limit` row in
+`ThreadPanel.tsx`: an amber line carrying the runtime's own reason verbatim, an entry
+saying who is holding the prompt, and a cancel beside it.
 
 **A `title` is the weakest of the three, and on a `disabled` element it may be no
 indication at all.** A browser does not dispatch pointer events to a disabled control,
@@ -279,15 +285,19 @@ turns into a redesign. One hover settles it, and nobody has done that hover.
 
 | Control | Why it is dim | Says so by | Verdict |
 |---|---|---|---|
+| `ApprovalInbox` — Detail | the sheet answers `pendingApprovals[0]` and this row is not it, so the press would close nothing and open nothing | a `title` per state, and the two say different things rather than one saying nothing: the live arm names what the sheet adds, the dim arm says the sheet is answering an earlier request and that answering it makes this row the sheet's. Dim rather than hidden — a control that disappears on the rows where it does not apply teaches the reader that the route does not exist | added by the redesign, with the queue |
 | `ApprovalSheet` — all six decision buttons | a decision is on its way to the rules engine | an adjacent "Recording your decision…" | fixed here |
 | `ContextInspector` — Deny, Approve once | the same decision, the same window | the same sentence | fixed here |
 | `TerminalPane` — context menu Copy | nothing is selected in the pane | "nothing selected", drawn in the row itself | fixed here |
+| `DebugSurface` — the diagnostic's path | the parser named a file Tervin has not seen on disk, so there is nowhere to send the reader | `no route`, a word in the row's own route column, plus a `title` saying what was not found. The control is `disabled` rather than replaced by a `<span>` for the reason written at the site: a path drawn with nothing beside it reads as a dock that does not route to files at all. Two of the 58 expressions are here — this control, and a comment at the site explaining why it is written `disabled={true}` and not as the bare attribute, which this table's own grep cannot see | added by the redesign, with the diagnostics dock |
 | `ThreadPanel` — mode picker | busy, or there is no running process to set a mode on | "no running process to set it on" beside the control, and a `title` naming which of the two and where the next Thread's mode is set instead | fixed here |
+| `ThreadPanel` — the profile picker's second option under one id | `agents.toml` holds two profiles saved under the same id, and every lookup that resolves one takes the first, so this option names a profile that cannot be selected or started | the option's own label gains "— a second profile under this id", plus a `title` naming the id and the file to change it in. Listed rather than dropped from the picker: the row is the only thing on screen saying the file has a duplicate in it, and a list that quietly showed one of the two would be Tervin hiding a config problem it can see. The same decision, in the same words, is drawn in the top bar's profile menu in `App.tsx`, which this table's `components/` grep does not reach | added by the Agents restructure, which is where React reported the duplicate key |
 | `ThreadPanel` — Send | busy, no text, or a turn is in flight on a runtime that would refuse a second one | the amber turn-limit line quoting the runtime, and the button reads "Hold" when it will hold rather than send | present |
 | `ThreadPanel` — End Thread confirm, Hand off | busy | "Ending…", "Preparing…" | present |
 | `PlanSurface` — Approve, Send revised plan | busy, or the agent is not waiting on a decision, or nothing has been edited | "Sending…", plus a `title` per button naming the unmet condition | present |
 | `PlanSurface` — Save to the file | nothing has been changed yet, or a save is in flight | a `title` naming which of the two, and the label reads "Saving…" while it is | added by spec 39's follow-up |
 | `PlanSurface` — Run it in a new Thread | the plan is empty, or one is already being sent | a `title` saying the plan goes to the composer and that nothing is sent until Send. Dim only where there is no plan to run, which is a state this surface is almost never in | added by spec 39's follow-up |
+| `MarkdownView` — Save | nothing has been changed yet, or a save is in flight | the sentence beside it, which is drawn in both states rather than only in the dim one: "The file matches what is on screen." while there is nothing to write, "This edit is not in the file yet." while there is. Plus a `title` naming which of the two, and the label reads "Saving…" while it is. The sentence is deliberately the primary indication and the `title` the spare — this section's own caveat, applied at the site that was written after it | added with the file panel's editor |
 | `Notebook` — New notebook, Export, Save, Run | an empty name, an unsaved file, no changes, or a pane that cannot report | a `title` per button — *title only* | present, with the caveat above |
 | `Workflows` — Run | another sequence is running, or the pane cannot report a step's result | the footer sentence, which is on screen and not a tooltip | present |
 | `LedgerSurface` — Check the seal | a check already running | the label itself, which reads "Checking…" for as long as it is. The strongest of the three indications rather than the weakest: the control says what it is doing in the place a reader is already looking, so nothing has to be hovered and nothing has to be inferred from a tint. The walk is the whole ledger from the first row, which is why it can take long enough to be worth saying at all | present — added with the ledger |
@@ -297,12 +307,14 @@ turns into a redesign. One hover settles it, and nobody has done that hover.
 | `SettingsPanel` — Paper, Graphite | "Follow the system light/dark setting" is on, so the chrome is the system's to choose | the `chrome-followed` sentence directly under the row, which renders on exactly the condition that dims them and says what decides the chrome instead | present — added by spec 20.4, read by the re-run |
 | `SettingsPanel` — `Choice`, the shared pressed-button primitive | nothing of its own: `disabled` is a pass-through its callers set | the caller's row. Counted because the grep counts expressions and this is one, listed because a reader who found it and no entry would not know whether it had been missed. Its only disabling caller today is the chrome pair above | recorded |
 | `SettingsPanel` — Install / Remove | that shell's install is running | the label | fixed here |
+| `SettingsPanel` — Reload from shell | the aliases are being read again | the label becomes "Reading your shell…". It is a subprocess and two round trips, the same cost Install and Remove above carry a changing label for, and it had neither the label nor the flag: the counts line beside it does not move until the answer lands, so the button read as dead | added here, with the missing `.catch` beside it — §4 |
 | `SettingsPanel` — Add (local model), Add (ACP) | busy, or a required field is empty | the label while busy; the empty field itself while not | present — the unmet precondition is the empty input the button sits beside, which is on screen and cannot be missed |
 | `SettingsPanel` — Require a fingerprint | this Mac reports it cannot ask for one | the row's own `reason`, drawn underneath in full — macOS's answer, not a paraphrase. It is disabled only while it is *off*: a machine whose sensor stops working must not take away the control that turns the resulting refusals back off | present — added by spec 18, read by the re-run |
 | `SettingsPanel` — Check now (updates) | the consent switch above it is off, or a check is in flight | the switch's own hint — "off: nothing is sent" — is the sentence, on screen directly above; the button adds a `title` saying nothing is asked of GitHub until the switch is on, and while checking an adjacent "Asking GitHub for the latest release…" replaces the silence. Disabled rather than failing on press: the Rust gate would refuse anyway, and a control that always errors is a worse indication than one that says why it is off | present — added by spec 30.1 |
 | `SavedCommands` — Save | name or template is empty | as above | present |
 | `ConnectionsPanel` — every row, `Row.disabled` | a connection is opening | §4 | recorded |
-| `ConnectionsPanel` — check | that host is being probed | the label becomes "checking…" | present |
+| `ConnectionsPanel` — `name`, `rename`, `forget`, `history`, Attach as tabs, Detach | the same panel-wide flag: a connection is opening | §4, the same as the row each sits on. Six expressions where there used to be none, and nothing about the drawing changed: these controls were inside the row's own `<button>` and inherited its `disabled` — which is also why a screen reader announced them as part of the row's label rather than as controls. A button may not contain a button, so they are siblings now, and what they inherited they carry | recorded — the inheritance made explicit, not a new state |
+| `ConnectionsPanel` — check | that host is being probed, or a connection is opening | the label becomes "checking…" for the first; §4 for the second, which is the condition every other control in the row is dim on and which used to arrive through the button this one sat inside | present |
 | `ConnectionsPanel` — Start forwards, Stop | the same panel-wide flag as every other row: a connection is opening | §4. Listed apart from the `Row.disabled` group above only because a reader counting that group against the grep would come up two short — these two are the panel's only controls that act on a process rather than open one, and they are dim on the other rows' condition rather than on one of their own. Neither is dim while the forwards themselves start or stop: that call leaves `busy` alone, and a second press is answered by the registry's own "already running" refusal, which names the pid | recorded — added by spec 32.5 |
 | `Onboarding` — Apply and continue | its own writes are in flight | the label becomes "Applying…", and a `title` saying what is being written. It is the control that writes to Tervin's own settings and to `agents.toml`, and the dialog says so out loud in `NOTHING_CHANGED_YET` rather than leaving it to be inferred from a button | present |
 | `Onboarding` — Install (shell integration) | its own install is running | the label becomes "Installing…", which is the same treatment `SettingsPanel`'s Install carries and for the same reason: the call writes to a file the user owns and then re-reads the whole environment, which is long enough that a button only going dim reads as a click that did not register. A failure is drawn *in the row* rather than pushed to the notice rail, which is under this overlay | present — added by spec 21.7 |

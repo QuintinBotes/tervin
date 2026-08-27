@@ -2,19 +2,33 @@
  * @vitest-environment jsdom
  *
  * The two claims spec 20.4 makes about the chrome/palette split, asserted rather than
- * described.
+ * described — with the first one **replaced** rather than relaxed.
  *
- * Paper Chrome has one idea — *the terminal well is always the darkest surface on
- * screen; chrome is furniture around it* — and before this split that idea was false in
- * the code. `SurfaceTokens.terminalBg` was documented "usually equal to `panel`", the
- * default theme set it to the very same value as the chrome panel, and four themes
- * shipped a *light* well. So the two things worth testing are the two things that were
- * wrong:
+ * Paper Chrome had one idea: *the terminal well is always the darkest surface on screen;
+ * chrome is furniture around it.* Before the split that idea was false in the code —
+ * `SurfaceTokens.terminalBg` was documented "usually equal to `panel`", the default theme
+ * set it to the very same value as the chrome panel, and four themes shipped a *light*
+ * well — and the first test here was what made it true.
  *
- * 1. The well is the darkest colour either chrome writes. Measured through
- *    `relativeLuminance` off the properties `applyChrome` actually set on an element,
- *    so it keeps holding when a token moves and fails when a new one is added below
- *    the well — which is exactly the erosion this invariant is exposed to.
+ * It is no longer the rule, and this file is where that was decided rather than where it
+ * quietly stopped being enforced. **The design has two wells**: an ordinary one at
+ * `#0F0E13` under Graphite and a darker one at `#050506` that takes over when a program
+ * claims the alternate screen. Tervin painted `#050506` all the time — the alt-screen
+ * value — so it was already at the bottom of its range with nowhere darker to go, and a
+ * full-screen `vim` arrived on exactly the rectangle the shell had been on. A rule that
+ * makes the ordinary well the floor is a rule that forbids the second well, and the
+ * second well is the design.
+ *
+ * So the ordering claim moved down one surface rather than being deleted:
+ *
+ * 1. **The alt-screen well is the darkest colour either chrome writes**, strictly, with
+ *    no exceptions — where the old rule needed two names allowed to tie with the well.
+ *    Measured the same way, through `relativeLuminance` off the properties `applyChrome`
+ *    actually set on an element, so it keeps holding when a token moves and fails when a
+ *    new one is added below the floor. What is *given up* is asserted too, because a rule
+ *    that is merely absent is a rule somebody re-adds: the ordinary well may now sit above
+ *    `panel`, and `the_ordinary_well_is_free_to_sit_above_the_chrome_around_it` says which
+ *    surfaces it is above under which chrome so that a change to either is a decision.
  * 2. No palette carries a background at all. Not a light one, not a defaulted one, not
  *    an optional one: the field is gone, and a palette that grew one back would be a
  *    palette able to break claim 1 from the other side.
@@ -27,6 +41,7 @@ import { describe, expect, it } from "vitest";
 import {
   CHROMES,
   CHROME_REQUIRED,
+  GRAPHITE_CHROME_ID,
   PALETTES,
   PAPER_CHROME_ID,
   allPalettes,
@@ -48,12 +63,12 @@ function written(chromeId: string): Map<string, string> {
   return out;
 }
 
-describe("the well against the chrome around it", () => {
+describe("the two wells against the chrome around them", () => {
   for (const chrome of CHROMES) {
-    it(`the_well_is_the_darkest_colour_${chrome.id}_writes`, () => {
+    it(`the_alt_screen_well_is_the_darkest_colour_${chrome.id}_writes`, () => {
       const properties = written(chrome.id);
-      const well = properties.get("--tervin-well");
-      expect(well, "applyChrome must write the well").toBeTruthy();
+      const floor = properties.get("--tervin-well-alt");
+      expect(floor, "applyChrome must write the alt-screen well").toBeTruthy();
 
       const measured = [...properties]
         // Everything `applyChrome` writes is a hex colour by construction — the two
@@ -66,37 +81,80 @@ describe("the well against the chrome around it", () => {
       for (const [name, value] of measured) {
         expect(
           value,
-          `${name} is not a hex colour, so nothing can check it against the well`,
+          `${name} is not a hex colour, so nothing can check it against the floor`,
         ).toMatch(/^#[0-9a-fA-F]{6}$/);
       }
 
-      const wellLuminance = relativeLuminance(well!);
+      const floorLuminance = relativeLuminance(floor!);
       for (const [name, value] of measured) {
-        const luminance = relativeLuminance(value);
+        if (name === "--tervin-well-alt") continue;
         expect(
-          luminance,
-          `${name} is darker than the well, so the well is no longer the darkest surface`,
-        ).toBeGreaterThanOrEqual(wellLuminance);
-        // Strictly below everything except its own outline. Under Paper `--tervin-well`
-        // and `--tervin-well-line` are deliberately the same colour: against light
-        // chrome the value gap already draws the edge, and a lighter rim around a dark
-        // rectangle reads as a bevel.
-        if (name !== "--tervin-well" && name !== "--tervin-well-line") {
-          expect(
-            luminance,
-            `${name} is exactly as dark as the well, which makes the well a patch of ` +
-              `chrome rather than a recess in it`,
-          ).toBeGreaterThan(wellLuminance);
-        }
+          relativeLuminance(value),
+          `${name} is ${value}, which is not above the alt-screen well at ${floor}. ` +
+            `A full-screen program going darker than the shell it came from is the ` +
+            `whole of what the second well says, and it can only say it while nothing ` +
+            `else the chrome writes is down there with it.`,
+        ).toBeGreaterThan(floorLuminance);
       }
     });
   }
 
-  it("the_well_is_dark_under_both_chromes_including_the_light_one", () => {
+  it("the_ordinary_well_is_free_to_sit_above_the_chrome_around_it", () => {
+    // The rule this file gave up, written as what it was traded for rather than left as
+    // an absence. Under Graphite four distinct colours are now below the well —
+    // `#050506`, `#08080A`, `#0A0A0C` and `#0D0D10`, arriving under seven property names
+    // because the near-black ramp is shared — where the old rule said none could be.
+    // Under Paper the well is still the floor of the chrome, because Paper's well has not
+    // migrated to the design's white. Both are stated, so that either moving is a
+    // decision somebody makes here.
+    const below = (chromeId: string) => {
+      const properties = written(chromeId);
+      const well = relativeLuminance(properties.get("--tervin-well")!);
+      return [...properties]
+        .filter(([name, value]) => name !== "--tervin-well" && relativeLuminance(value) < well)
+        .map(([name]) => name)
+        .sort();
+    };
+
+    expect(
+      below(GRAPHITE_CHROME_ID),
+      `Which of Graphite's colours are darker than its well changed. The well is the ` +
+        `redesign's #0F0E13 and sits above the page, the panel and the sunk surface ` +
+        `painted from it — it is identified by being a bounded surface with its own ink, ` +
+        `not by being the darkest thing on screen.`,
+    ).toEqual([
+      "--tervin-accent-ink",
+      "--tervin-bg",
+      "--tervin-hover",
+      "--tervin-panel",
+      "--tervin-raised",
+      "--tervin-well-alt",
+      "--tervin-well-line",
+    ]);
+
+    // Paper's, and it is one name: the floor a program drops to. Nothing else the light
+    // chrome writes goes under a near-black well, which is what makes the six pinned
+    // well-interior colours legible on it under both chromes at once.
+    expect(below(PAPER_CHROME_ID)).toEqual(["--tervin-well-alt"]);
+  });
+
+  it("both_wells_are_dark_under_both_chromes_including_the_light_one", () => {
     // What a program asking about its background is told, and the one place the chrome's
-    // own light/dark is the *wrong* answer: Paper is a light chrome with a `#141514`
+    // own light/dark is the *wrong* answer: Paper is a light chrome with a near-black
     // well, so a TUI told "light" would draw dark text into a black rectangle.
-    for (const chrome of CHROMES) expect(wellIsDark(chrome)).toBe(true);
+    //
+    // Both wells, because `wellIsDark` takes no argument saying which — the program
+    // asking is usually the one about to claim the grid, so the well it is answered about
+    // and the well it will draw on are not the same rectangle. That is only sound while
+    // every well is dark, which is asserted here rather than assumed there.
+    for (const chrome of CHROMES) {
+      expect(wellIsDark(chrome)).toBe(true);
+      const properties = written(chrome.id);
+      for (const name of ["--tervin-well", "--tervin-well-alt"]) {
+        expect(relativeLuminance(properties.get(name)!), `${name} under ${chrome.name}`)
+          .toBeLessThan(0.5);
+      }
+    }
     expect(CHROMES.find((c) => c.id === PAPER_CHROME_ID)!.appearance).toBe("light");
   });
 
@@ -109,13 +167,14 @@ describe("the well against the chrome around it", () => {
   });
 
   it("every_token_a_chrome_declares_reaches_a_custom_property_or_is_named_as_not", () => {
-    // One token is deliberately not a custom property, and it is named here rather than
-    // left as a gap somebody would later "fix" by writing it: `selection` is composited
-    // by xterm.js over the cell underneath, so it is translucent — and no stylesheet
-    // reads it. One custom property has no token of its own for the reverse reason:
-    // `--tervin-hover` is the raised surface, so it tracks `panel2` rather than being a
-    // fourth near-identical value somebody has to keep in step.
-    const notWritten = new Set(["selection"]);
+    // Two tokens are deliberately not custom properties, and they are named here rather
+    // than left as a gap somebody would later "fix" by writing them: `selection` and
+    // `selectionInactive` are composited by xterm.js over the cell underneath, so they are
+    // translucent — and no stylesheet reads either. One custom property has no token of
+    // its own for the reverse reason: `--tervin-hover` is the raised surface, so it tracks
+    // `panel2` rather than being a fourth near-identical value somebody has to keep in
+    // step.
+    const notWritten = new Set(["selection", "selectionInactive"]);
     const withoutAToken = 1;
 
     for (const chrome of CHROMES) {
@@ -124,6 +183,7 @@ describe("the well against the chrome around it", () => {
       expect(properties.size).toBe(declared.length + withoutAToken);
       expect(properties.get("--tervin-hover")).toBe(properties.get("--tervin-raised"));
       expect(chrome.tokens.selection).toMatch(/^rgba\(/);
+      expect(chrome.tokens.selectionInactive).toMatch(/^rgba\(/);
     }
   });
 });

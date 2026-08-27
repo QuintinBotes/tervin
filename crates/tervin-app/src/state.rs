@@ -71,6 +71,16 @@ pub struct ThreadRuntime {
     pub session: Arc<dyn AgentSession>,
     pub profile_id: String,
     pub runtime_id: String,
+    /// The directory this Thread's edits land in — its worktree when it was given one,
+    /// and the directory it was started in when it shares.
+    ///
+    /// Held because it is the only record of where a *sharing* Thread works.
+    /// [`AppState::worktrees`] answers the question for a Thread with a checkout of its
+    /// own and says nothing at all about one without, so attribution built on that
+    /// registry alone could name the isolated Threads and had to guess about the rest.
+    /// A guess about who edited somebody's file is the guess this codebase least wants
+    /// to make. See [`AppState::thread_locations`].
+    pub cwd: PathBuf,
 }
 
 /// A git worktree Tervin cut for one Thread, so two agents editing one repository
@@ -975,6 +985,12 @@ pub struct AppState {
     /// uncommitted work keeps its checkout, and the reason it was kept — there is
     /// work in there — is also the reason Review must still be able to look at it.
     pub worktrees: RwLock<HashMap<ThreadId, ThreadWorktree>>,
+    /// The files the file panel currently has open, and what is known about each.
+    ///
+    /// Deliberately narrow, and the narrowness is the decision: see
+    /// [`crate::open_files`], which opens with why this is not the file watching the
+    /// explorer refuses to do.
+    pub open_files: crate::open_files::OpenFiles,
     /// Directory large Block outputs spill to.
     pub spill_dir: PathBuf,
     /// The project the workspace is currently pointed at.
@@ -1222,6 +1238,7 @@ impl AppState {
             terminal_profiles: RwLock::new(terminal_profiles),
             threads: RwLock::new(HashMap::new()),
             worktrees: RwLock::new(HashMap::new()),
+            open_files: crate::open_files::OpenFiles::new(),
             spill_dir,
             project_root: Mutex::new(project_root),
             startup_notices: RwLock::new(notices),
@@ -1481,6 +1498,77 @@ impl AppState {
     /// The worktree a Thread's edits go to, if it has one of its own.
     pub fn thread_worktree(&self, id: &ThreadId) -> Option<ThreadWorktree> {
         self.worktrees.read().get(id).cloned()
+    }
+
+    /// Where every Thread this process knows about is working, as one snapshot.
+    ///
+    /// The two registries answer different halves and neither is enough alone.
+    /// [`Self::threads`] holds what is *running* and where it was started;
+    /// [`Self::worktrees`] holds the checkouts Tervin cut, including ones kept after
+    /// their Thread stopped because there was uncommitted work in them. A snapshot built
+    /// from `worktrees` alone would name only the isolated Threads and would have to
+    /// guess about every sharing one; a snapshot built from `threads` alone could not
+    /// tell a directory Tervin created for one Thread from a directory anybody can write
+    /// to, which is the whole difference between the two strengths of claim
+    /// [`crate::open_files::attribute`] makes.
+    ///
+    /// A worktree with no running Thread is included with `running: false` rather than
+    /// dropped. "This is the checkout Tervin kept from that Thread, and that Thread has
+    /// stopped" is a true and useful sentence; leaving it out would report the file as
+    /// unattributable when the tree it is in has a name.
+    ///
+    /// Taken as a snapshot rather than held, for [`Self::worktree_roots`]'s reason: the
+    /// caller canonicalises paths against it, and doing that under the registry locks
+    /// would put a `stat` per Thread in the way of every Thread that wanted to start.
+    pub fn thread_locations(&self) -> Vec<crate::open_files::ThreadLocation> {
+        let names = crate::commands::runtime_display_names(&self.agents.read());
+        let named = |runtime_id: &str| {
+            names
+                .get(runtime_id)
+                .cloned()
+                .unwrap_or_else(|| runtime_id.to_string())
+        };
+
+        let running = self.threads.read();
+        let worktrees = self.worktrees.read();
+        let mut locations: Vec<crate::open_files::ThreadLocation> = worktrees
+            .iter()
+            .map(|(id, worktree)| {
+                let live = running.get(id);
+                // The runtime id from the live Thread where there is one. A kept
+                // worktree whose Thread has gone has no adapter to ask, and the branch
+                // Tervin cut is what still names it — so the id falls back to the
+                // branch's own prefix rather than to a guess at which agent it was.
+                let runtime_id = live
+                    .map(|r| r.runtime_id.clone())
+                    .unwrap_or_else(|| worktree.branch.clone());
+                crate::open_files::ThreadLocation {
+                    thread_id: id.to_string(),
+                    runtime_name: named(&runtime_id),
+                    runtime_id,
+                    dir: worktree.path.clone(),
+                    branch: Some(worktree.branch.clone()),
+                    running: live.is_some(),
+                }
+            })
+            .collect();
+
+        // Then the Threads with no checkout of their own, which are the ones sharing a
+        // directory with the user and with each other.
+        locations.extend(
+            running
+                .iter()
+                .filter(|(id, _)| !worktrees.contains_key(*id))
+                .map(|(id, runtime)| crate::open_files::ThreadLocation {
+                    thread_id: id.to_string(),
+                    runtime_name: named(&runtime.runtime_id),
+                    runtime_id: runtime.runtime_id.clone(),
+                    dir: runtime.cwd.clone(),
+                    branch: None,
+                    running: true,
+                }),
+        );
+        locations
     }
 
     /// How shell integration reaches a new pane.

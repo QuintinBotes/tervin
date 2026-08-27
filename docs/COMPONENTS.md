@@ -61,10 +61,22 @@ and it puts a credential on screen and into every screenshot of that screen.
 
 ## Controls
 
-Four heights exist for a control inside a surface and there is no fifth: **20** (state
-chip), **22** (inline), **26** (shell), **30** (a dialog's decisions). They are `--h-20`,
-`--h-22`, `--h-26` and `--h-30`, and a literal in that range anywhere in `ui/src` fails
-the test.
+Five heights exist for a control inside a surface and there is no sixth: **20** (state
+chip), **22** (inline), **26** (shell), **28** (filter chip), **30** (a dialog's
+decisions). They are `--h-20`, `--h-22`, `--h-26`, `--h-28` and `--h-30`, and a literal in
+that range anywhere in `ui/src` fails the test.
+
+**28 was deleted once and this is not that rung coming back.** What spec 20.9 deleted was
+28 as the *default button* — a height Paper Chrome names for nothing, reached for by
+default and then walked back with `.btn-sm` at twenty-one call sites. What is here is the
+filter chip, which the redesign pins at 28 and sets four pixels under the 32px search
+field the chips narrow, and which has exactly one reader. That distinction is the
+discipline itself: a rung arrives with a role attached or it does not arrive, because a
+height chosen because a control looked small is how a system acquires five button heights,
+every one correct at the call site that added it. The reason 20.9 gave for the deletion is
+what admits this one — a rung with no reader comes back later with the wrong call site
+attached, and a rung with one role and one reader is a rung.
+`ui/src/design/surface-vocabulary.test.ts` asserts the reader by name.
 
 Two more exist for a control inside a **chrome band**, and the distinction is the same one
 `--topbar-h` already draws against the spacing scale: a rung is a value somebody may
@@ -113,6 +125,17 @@ Disabled is 45% opacity on whatever the variant already is, plus `cursor: not-al
 and it explains itself in the label or in a sibling line. Never a silent grey button.
 Pointer events are deliberately **not** turned off; the reasoning is at `:disabled` in
 `base.css` and in `docs/INDICATION.md` §5.
+
+**Pressed is `--raised` with `--ink`**, on any recipe, for a button that is a toggle while
+it is on. The vocabulary had no such state and one control paid for it: four `.btn`s carry
+`aria-pressed`, three say which way they are set in the label — "Pin"/"Unpin", "show
+inspector"/"hide inspector", "Mark reviewed"/"Reviewed" — and the tab strip's `files` is
+the same noun in both. With no rule for it, that control announced itself to a screen
+reader and to nobody looking at it, which is one step past a state told by colour alone.
+Not the accent: the accent means "this needs you", and a toggle that is simply on is not
+asking for anything. It is the same fill as `:hover`, which is a real cost — a pressed
+button does not change under the pointer — and the alternative was a second lift in a
+sheet that has one, invented for the least of the questions a ground gets asked.
 
 ### State chip — `.chip`
 
@@ -173,6 +196,11 @@ that for a result nobody has read yet.
 Five row geometries. The third is a decision rather than a discovery, the fourth is not
 a row in a list at all, and the fifth is a measurement.
 
+Two more arrived with the redesign and are argued in **The surface vocabulary** below
+rather than here: the table row, whose columns have to start on the same x on every line
+including the header, and the run row, which is a marker and a two-column grid rather than
+a line of content.
+
 | Row | Class | Padding | Rule | Selected |
 |---|---|---|---|---|
 | List | `.list-row` | 12 / 13 | hairline bottom | 2px accent left border + `--panel` fill |
@@ -214,6 +242,13 @@ the content.
 
 In the palette, hover and selection are the **same** state and share one declaration:
 `onMouseEnter` moves the index, so a hovered row *is* the row Return runs.
+
+**Its corner is the overlay's, `--radius-lg`.** A row that reached both edges of the card
+would need none — the fill would be clipped by the card, which is what used to happen — but
+the list is inset now, and inside an inset the selection is a free-standing rectangle. A
+sharp corner on it is the only square corner in a dialog made entirely of round ones. It
+reads the overlay's rung rather than a control's because the row is the width of the card
+and follows it, not a box you press between other boxes.
 
 `.block-row` has no card, no border and no background at rest — the row *is* the unit,
 and hover reveals it. That is what lets a 200-row scrollback stay scannable while still
@@ -454,20 +489,37 @@ its tooltip, derived together.
 
 ### Tab label
 
-29 tall, mono at 11.5px, and **no chrome at all** — no border, no fill, no radius, on any
-of the four sides the strip can sit on. Selection is weight and colour only: `--ink` at
-600 against `--muted` at 400.
+29 tall, mono at 11.5px. An unselected tab has **no chrome at all** — no fill, and no edge
+that paints, on any of the four sides the strip can sit on. The selected tab is **the near
+end of the well**: `--tervin-well` behind it, `--tervin-well-ink` on it, a 1px
+`--tervin-line` rule on three sides, and the fourth — the one facing the well — left
+transparent, with the two corners on that edge square and the other two at
+`--radius-panel`. Selection is still weight and colour as well: 600 against 400.
 
-It costs no layout, because a monospaced face draws both weights on the same advance, so
-the selected tab is exactly as wide as it was. This is pinned as a component precisely
-because Paper Chrome's list has no tab entry, and without a row saying so the next person
-builds a button: the well below is the subject of that zone, and a tab that looks like a
-button competes with it. The surface navigation one zone up has to reserve two transparent
-pixels to say the same thing; here there is nothing to reserve.
+Every tab reserves the 1px in `transparent` whether or not it is selected, so gaining and
+losing the rule does not move the eleven tabs after it sideways — the same reservation
+`.nav-item` below makes for its accent border, for the same reason. The weight costs no
+layout either, because a monospaced face draws both on the same advance.
 
-Styled inline in `App.tsx` rather than as a class, which is honest about what it is —
-there is no shared treatment to name, only the absence of one. The test asserts the
-absence.
+**This entry used to say the tab carries no chrome at all, and the half of that argument
+which survives is worth keeping**: the well below is the subject of zone 3, and a *row* of
+buttons competes with it, which is why an unselected tab still paints nothing and the strip
+itself paints nothing. What weight alone could not say is which rectangle the row belongs
+to. With three tabs open — and especially with the panes hidden behind another surface —
+the strip and the well read as two unrelated rows, and the fill is what makes them one
+shape. It is not a new colour: it is the colour already directly below it.
+
+The fill is not on its own a state, and that is the reason the weight and the colour stayed
+rather than being replaced by it. A state carried by a background alone is a state told by
+colour, which the brief refuses, and a fill is what a hovered row will want next.
+
+Styled inline in `App.tsx`, and written as four side colours rather than a `border`
+shorthand with one override. The two paint identically; they differ to CSSOM, where a
+shorthand holding a `var()` becomes a pending substitution as soon as one of its longhands
+disagrees and every property it covers then serialises as an empty string — so the three
+ruled sides would be asserted against nothing and would pass however they were drawn.
+`design/components.test.ts` pins the form as well as the values for that reason, and
+`app.zones.dom.test.tsx` reads them back off a mounted tab in all four strip positions.
 
 ### Surface navigation — `.nav-item`
 
@@ -478,18 +530,53 @@ filled pills: the top bar is the only place surfaces are switched, and a pill pe
 reads as a row of buttons rather than as a statement of where you are.
 
 **Stacked — `.nav-col > .nav-item`.** Settings' section rail is the same component read
-down instead of across, so the mark moves from the bottom edge to the leading one: an
-underline under each of nine stacked labels is nine rules, and a 2px left border is what
-the product already gives a selected row. The 2px is reserved the same way, and the
-bottom border is switched *off* rather than left at zero width so the box stays exactly
-26 under `box-sizing: border-box`.
+down instead of across. **30** tall, radius **8**, full width, and the selected row is the
+accent as the fill with the label as `--accInk` — the redesign's pill, which both settings
+screenshots show. The bottom border is switched *off* rather than left at zero width so the
+box stays exactly 30 under `box-sizing: border-box`, and the 2px leading edge is still
+reserved on every item and still turns teal on the selected one. Under the fill it is
+invisible; it is what the row marks itself with if the fill is ever taken away, and it
+costs nothing to keep.
+
+The height is load-bearing twice. 30 is where spec 20.8 stops calling an accent fill a
+control, so a rail row that grew past it would have to give the fill up; and at 26 the
+fill is tighter around the letters than the corner on it can survive.
+`design/accent.test.ts` measures the box this rule declares, which is why the stacked rule
+carries a height instead of inheriting the bar's.
 
 This replaced nine `.btn.btn-ghost` carrying an inline `background`/`color` pair, which
 was three defects in one: a fill written at the call site, a selection with no state a
 screen reader could read, and — the part that was not merely drift — `--raised` as the
 mark. That token is Paper Chrome's `panel2`, `#EDE9E0` against the dialog card's
 `#F5F2EC`, so under the light chrome the current section *sank* into the rail while every
-other selected row in the product lifts.
+other selected row in the product lifts. **The pill is not that mistake returning.** What
+was wrong there was a *surface* used as a selection mark, which inverts between the two
+chromes because a ground has to. The accent does not: it is the same value under both, and
+the label is a hole in it.
+
+### Settings row — `.setting-row`
+
+A label and a sentence on the left, one control on the right, and a hairline underneath —
+**including under the last row**, which is the one place in the Settings dialog where that
+is correct. A `.field-list` is a bordered card, so a rule under its last row separates a
+row from the field below the card; a settings row has no frame around it, and there the
+rule is what says the section continues past the fold. The reference rules the last one
+too.
+
+It is written in `base.css` and cannot be written at the call site:
+`owns_the_hairline_so_the_last_row_cannot_carry_one` bans `borderBottom` across
+SettingsPanel, ThemeEditor, Triggers and ProjectInstructions, because seven lists in this
+dialog wrote the rule per row and every one of them ruled its own last row into the page.
+That ban forbids a *row* deciding its own separator; this is the row's class deciding it
+once for all of them.
+
+**Its control is `--h-30`, not the shell's 26** — `.setting-row .btn`, with the corner
+moving to 6 alongside, because Paper Chrome pins the pair at radius 5 below 30 and 6 at 30
+and this is the second place the second half applies. The row pins the geometry rather than
+the button: a settings row is a sentence with one decision at the end of it, sized against
+the two lines of text beside it. Not `.btn-lg` at each call site — that rung is "a dialog's
+decisions", the four or five controls a person is choosing *between*, and this button is
+not one of a set.
 
 ### Empty state — `.empty`, and the list rung beside it
 
@@ -587,9 +674,236 @@ character's UTF-8 bytes, at the shell's cursor, and never a carriage return.
 
 ---
 
+## The surface vocabulary
+
+Six components the redesign's eight surfaces are built out of, and the reason they are a
+layer rather than a stylesheet section. Five of them are drawn by
+[`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx); the sixth, the empty
+state, is two class names for a reason given under its own entry.
+
+The geometry is in `ui/src/design/base.css` beside the argument for each number, and
+`ui/src/design/surface-vocabulary.test.ts` reads it back out — the same arrangement the
+rest of this document has. What is new is that four of the six carry a rule about
+*behaviour*, and a behavioural rule is invisible in a declaration, so that file also mounts
+each component and reads the rule back out of the rendered markup.
+
+**The four behavioural rules.** A truncating cell keeps the whole of itself in a `title`.
+A run's state is a word and not only the colour of its seam. A row that answers no press
+is not drawn as a control. A percentage a program stated about itself is text, with no
+track behind it and no denominator invented to draw one.
+
+### Surface header — `.surface-head` / `.surface-title` / `.surface-line`
+
+A mono uppercase kicker, a **23px / 500** title, and **one** 12.5px `--muted` line on a
+76ch measure. Identical on all eight surfaces. 4px between each of the three, where the
+reference build draws 5 above the title and 4 below it — a stack whose two gaps differ by
+a pixel is not a decision anybody made, which is the finding that collapsed the Block
+row's 9/11 padding.
+
+**The one line is the component.** The rule is one sentence of explanation per surface, on
+the ground that a surface needing two is a surface that is not clear, and the way that
+rule dies is a header that can hold two. So `SurfaceHeader` takes a `string` rather than a
+node, and the measure leaves nowhere for a second paragraph to sit that does not look like
+a mistake.
+
+The kicker is `.label`, the section-label role the rest of the product already wears —
+10.5px, uppercase, .08em, the chrome's mono face, `--muted`. There is no `.surface-kicker`,
+and a second rule holding those five declarations is the drift this system spends most of
+its length undoing. The title is an `h2`: the application's own name in the command bar is
+the only thing above a surface, and a heading level chosen to get a font size is the defect
+`.title` was written to remove.
+
+### Filter chip — `.filter-chip`
+
+**28** tall, radius **8**, 12px, and the only reader of `--h-28`. Selected is the accent as
+a fill with the label in `--accent-ink`; idle is a 1px `--line` outline with `--ink-2` text.
+`aria-pressed` carries the state as well as the fill, so a row of chips whose chosen one
+is known only by colour is not reachable through this component — a toggle rather than
+the `aria-selected` the nav, the dock and three row geometries use, because those mark
+where you are among places and a chip changes what the list beside it shows.
+
+Radius 8 and not the control rung's 5 — the one place a control in this product takes the
+panel corner. It is the redesign's number and it is the 8 the command bar's own `.ctl`
+chips already take: a chip is a rounded slab with a word in it rather than a button with a
+border, and at 28 tall a 5px corner reads as a rectangle somebody forgot to round.
+
+A chip that would match nothing is still drawn and still pressable. An empty result is a
+fact about the list; a filter that vanished when it had no matches would make the row
+change shape as the data does.
+
+### Data table — `.data-table` / `.data-head` / `.data-row` / `.data-cell`
+
+A sticky header over grid rows, inside a 1px `--hairline` frame at radius **8**. Rows and
+header are inset **10 / 14** and share `align-items: baseline`. The header is the
+section-label treatment — mono, uppercase, .08em, `--muted` — at the **10.5px floor**, and
+the fill behind it is `--bg`, the page, because its job is to hide the rows scrolling under
+it rather than to lift off them.
+
+Radius 8 and not the reference build's 10: 10 is what floats over the app and 8 is what is
+part of it, which is the distinction spec 20.7 settled by moving `.overlay-surface` rather
+than either token. The 10.5 is not the build's 10 either — the floor is the product's rule,
+and the same document draws Debug's event-kind column at 10.5, so the 10 is the prototype
+disagreeing with itself.
+
+**The column template is written once.** The call site puts a `grid-template-columns` value
+into `--data-columns` on the table and both halves read it. Two copies is the drift the
+component exists to prevent: a column added to the header and not to the row shifts every
+cell in the table by one and nothing anywhere fails.
+
+`.data-cell` clips with an ellipsis and carries the whole of its content in `title`,
+written from the same string it renders unless the call site names a different one — a
+`Stoppable` cell reads `no` and its tooltip is the reason. It goes on every cell rather
+than the ones somebody guessed would be long, because CSS decides whether a cell clips and
+no call site can know. It is therefore always the *second* copy of a string and never the
+only one; `docs/INDICATION.md` §5 records that a tooltip may never open in the shipped
+webview, and a cell whose whole content matters is a cell that gets its own column.
+
+**No table semantics, and that is a limitation rather than an omission.** A row is a
+`<button>` when it acts, so `role="table"` over these rows would be a claim the markup
+cannot support — the row would have to stop being a button to be a row. Column headers are
+associated with their cells visually and by order and by nothing a screen reader can
+follow. The honest fix is a real `<table>` with `<th>`, which cannot hold a sticky header
+over a grid whose template the surface chooses. It is written here so the next person does
+not add the roles and believe the problem solved.
+
+### Run row — `.run-row` and its seven parts
+
+One command you typed, or one turn an agent took. They are one component because in this
+design they are one record, told apart by *who ran it* rather than by which list they live
+in. A 2px seam, `❯` in the accent, the command in mono, an optional percentage, the state
+word, the meta (`41.2s · exit 101`), and a second line at 10.5px mono `--dim`:
+who · gate · seal.
+
+The rungs are the ones the scale already has: **12.5** for the glyph and the command,
+**10.5** for the state word and the second line, **11.5** for the meta. That last one is
+the reference build's 11 rounded, and it is the rounding `.chip` already made — there is
+no 11px rung here and there must not be one, because a sixth size half a pixel from
+`--text-meta` and `--text-chip` is drift with a token name on it. Up rather than down: the
+state word beside the meta is already on the 10.5 floor, and a duration set at the same
+size as the word reads as a second label instead of the fact under it.
+
+**The seam is 2px at radius 2 and it does not move.** The radius is half the bar's own
+width, so its ends are round rather than its corners cut — it is `.dot`'s `50%` at a
+different aspect and is not a rung on the radius scale. The redesign specifies a striped
+gradient looping forever beside a running run; that is refused, on the waiting dot's
+precedent, and `docs/DESIGN.md`'s Motion section carries the argument. The seam is the
+accent while the run is running and `--hairline` when it is not, and the word `running` on
+the row is what actually says so.
+
+**The body is a two-column grid, and the reason is a measurement nobody can take.** The
+prompt glyph is column one and everything else is column two, so the metadata line starts
+exactly where the command starts with no number written down. The reference build writes
+`margin-left: 23px` there — one advance in the mono face plus a gap — and `--font-mono` is
+the terminal's face and a user setting, so that 23 is right for whoever measured it and
+wrong for everybody who changes their font. It is the same refusal the Fixed columns
+section makes: no fixed width in this product holds text in a face Tervin does not choose.
+
+Three props are required and each is the honesty rule in a type signature. **`state`** is
+the word, so there is no way to draw a run whose state is only a seam colour. **`gate`** is
+what Tervin could have done about it — *can be stopped*, *cannot be stopped*, *not known* —
+and the third is an answer rather than a gap, because a run drawn with that slot empty
+would be claiming to have been gated by a check nobody ran. **`actor`** is a plain noun:
+`You`, `Claude Code`, `Codex`, never an identifier.
+
+`seal` is optional and absent where there is none: an open run has not been sealed, and an
+empty seal drawn anyway would be a claim about the record.
+
+The detail a surface hangs under a run — the explain line, the output, the diagnostics, a
+note — goes in `.run-detail`, which is drawn only when there is one and is the second
+thing in column two. It has to be told that: the glyph is locked to column one and the two
+lines above it to column two, so an unplaced child arriving after them is auto-placed at
+the start of the next row, which is column one — under the glyph, in the track sized to
+fit that one character. It would misalign and stretch the track the grid exists to keep
+narrow, pushing the command sideways by however long the first line of output happened to
+be.
+
+### Plan step — `.step-row`, a modifier on the run row
+
+Three declarations, and each is a place where "a step" and "a run" genuinely differ.
+Everything else `.run-row` gives it is correct, which is why this is a modifier and not a
+fourth row geometry.
+
+**The hairline is the numbered list's, not the run row's.** `.run-row` is drawn in three
+places and only the plan is a list read straight down; the Ledger's runs are separated by
+their own seams and their metadata, and a rule under each would make a table out of a
+history. So the separator belongs to the surface that needs it.
+
+**14 above and below, where `.run-body` gives 7 and 14.** The class's asymmetry is right
+for the row it was written for: a run carries `.run-sub` under the command, so the extra
+space at the bottom is the gap after a *pair* of lines. A plan step draws no sub-line — no
+runtime tells Tervin which step it is on — and the same padding on a single line puts the
+text visibly above the middle of its own row.
+
+**`.step-title` is `--text-subsection`**, the nearest rung to the design's 14.5, with
+`text-wrap: pretty` because these are sentences a person typed and a step should not end in
+one orphaned word. The strike-through on a skipped step stays at the call site: that is
+state, and this is geometry.
+
+### Event feed row — `.log-row`
+
+One line of the Debug surface's feed: a time, a kind, and what happened. Inset `--sp-0` /
+`--sp-6`, gap `--sp-5`, `--text-secondary` at line-height 1.55, and
+`align-items: baseline`.
+
+**Baseline is not interchangeable with centre here.** The kind is set in a different face
+and at a different size from the message beside it, so centred boxes put two texts on two
+invisible lines and the row stops being a row — which is the whole reading model of a feed:
+scan down the timestamps until something stands out, then read across.
+
+**The hover is the one thing the surface could not have written for itself.** The reference
+paints every log row on hover and there is nowhere at a call site to put a hover, which is
+how a feed of two thousand lines ended up with no way to tell which line the pointer is on
+while you read across it. `--tervin-panel`, the same lift every other row in the product
+hovers to. The 1.55 leading is the other number with a reason: this is the one list where a
+line routinely wraps, and tighter than that the two halves of one event read as two events.
+
+**`.diagnostics-dock.is-framed`** is the rule between the feed and the dock, and it is a
+modifier rather than the base rule on purpose. Debug draws the two as one bordered region,
+where there is no well edge to borrow and the boundary has to be drawn; the unmodified dock
+sits under a well that already draws its own hairline all the way round, and a second edge
+a pixel below the first is one boundary drawn twice. `--hairline` and not `--line`, because
+this divides two parts of one framed region rather than two regions.
+
+### Notice strip — `.notice-strip`
+
+One line above the footer, inset 9 / 14, radius **8**, with a 1px edge in the accent at 30%
+and a `✕` that dismisses it. Every consequential action writes one, saying what happened
+and what it wrote.
+
+**It is not a toast and must not become one.** It does not stack, it does not time out, and
+it covers nothing — it takes a line of the window and stays there until it is dismissed or
+replaced. A message that removes itself after four seconds is a message the product has
+decided you did not need to read, which is the wrong decision to make about a sentence
+naming something that just happened to a repository.
+
+The edge is the accent because the strip is the one piece of chrome that appears because
+*you* did something, and the accent is what this product means by "this is about you". At
+full strength that edge reads as a control; at 30% it reads as a tint on a region.
+`color-mix` rather than a token, because a token here would have to be a chrome property —
+a value `applyChrome` writes and `DESIGN.md`'s table publishes — and this is one alpha of a
+colour that table already carries. `onDismiss` is required: the `✕` is drawn
+unconditionally, and a dismiss control that answers no press is the defect the sweep before
+the redesign spent six edits removing.
+
+### Empty state, redrawn — `.empty-lead` / `.empty-way`
+
+The box is still `.empty`: 26px of air, a 62ch measure, `--muted`. What the redesign adds
+is the shape of the sentence inside it — the absence at **16px** in the page's own ink,
+then the way out under it at **12.5px** `--muted`. Never an icon and never an illustration:
+a picture of an empty box says what the box says.
+
+**Two rungs and deliberately not a component.** `ui/src/components/empty.dom.test.tsx`
+enumerates every empty state in the product by scanning the sources for the literal
+`<div className="empty">` and matching the prose inside it against a recorded fragment. An
+`<EmptyState sentence={…} />` would move sixty enumerated sentences behind a prop and leave
+one site where there were sixty, with nothing failing to say so. A component that costs a
+machine-checked claim is not a saving.
+
+---
+
 ## Surfaces
 
-**Overlay** — `.overlay-surface`: `--overlay` fill, 1px `--line`, radius **10**, the one
+**Overlay** — `.overlay-surface`: `--overlay` fill, 1px `--line`, radius **12**, the one
 allowed shadow `0 24px 60px rgba(20,21,20,0.28)`. Over `.overlay-scrim` at
 `rgba(20,21,20,0.42)`, which fades in over 120ms while the card itself does not move.
 Escape always closes; the first row is preselected.
@@ -603,7 +917,8 @@ the level is what a reader takes in before the command, and it overrides `overfl
 `auto` because it is the one dialog with no inner scroll container. A dialog's heading
 is `.title`; a heading with a size written on it is the drift this replaced.
 
-**Well** — `[data-pane]`: one per pane, radius 8, `overflow: hidden` so the corner
+**Well** — `[data-pane]`: one per pane, radius **10** — `--radius-well`, which is its own
+name and did not move when overlays went to 12 — `overflow: hidden` so the corner
 actually cuts the terminal's rows. The pane box behind it takes the same radius, so the
 1px accent hairline marking the focused pane follows the corner instead of crossing it.
 
@@ -621,6 +936,26 @@ secure-input marks, and the vi-mode scrollback strip. `--h-22`, inset `--sp-3`,
 grid. The three `.well-strip` bars that are sentences with buttons in them deliberately
 do not take this. `BROADCAST_STRIP_H` in `TerminalPane` is the same 22 in TypeScript, and
 `design/terminal-surfaces.test.ts` holds the two equal.
+
+**The pane header** — `.pane-head`: which pane this is, where it is, and what is true of
+it, on one line inside the well's top edge. `--pane-head-h` (**29**, and it is
+`--tabstrip-h` — see Geometry in DESIGN.md), inset `--sp-6`, gap `--dc-3`,
+`--text-meta` in `--tervin-well-ink-2`, with a `--tervin-well-hairline` underneath.
+
+**It is the one bar on that edge that is not a `.well-strip`,** and the difference is
+what it is. Every other bar there is Tervin interrupting — a broadcast mark, a lost
+supervisor, a sticky command — and each is painted on `--tervin-well-raised` so it reads
+as a thing laid over the grid. This one is not laid over anything: it is the top edge of
+the well, present on every pane at all times, and a fill would make the well start one
+line lower than it does. The face is `--tervin-font-mono` for `.well-mark`'s reason.
+`nowrap` with `overflow: hidden` is what stops a narrow pane wrapping the header onto a
+second line and painting it over the first row of output; the elastic items inside are
+`.truncate` and give way by eliding.
+
+`.pane-head-facts` is the tight group at the right-hand end — the shell, what the pane can
+see, and what is running — at `--sp-1` rather than the header's `--dc-3`. Three things
+separated by middots are one sentence; at the header's gap the middots stop reading as
+punctuation and start reading as three more items in the row.
 
 **Bars outside the well** — `.pane-bar`: the `remote` label above a pane and the exit
 notice below it. `--h-20` as a `min-height` so a wrapped sentence still fits, inset

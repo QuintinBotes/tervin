@@ -454,10 +454,13 @@ describe("what the stylesheet is allowed to animate", () => {
   it("reads_enough_of_the_stylesheet_that_a_broken_parse_cannot_pass_silently", () => {
     // Every assertion above is a filter over a set, and an empty set passes all of
     // them. The counts are the ones the product has today: seven transitions before
-    // 20.11 and six after, since the knob's was the one deleted.
+    // 20.11 and six after, since the knob's was the one deleted — and seven again now
+    // that `.terminal-surface` times the switch between the two wells. That one is also
+    // the only duration in the sheet that is not `--motion-fast`: 160ms is the redesign's
+    // own figure for it and the reason is written at the rule.
     expect(SHEETS.length).toBeGreaterThanOrEqual(2);
     expect(ROOT.size).toBeGreaterThan(40);
-    expect(TRANSITIONS.length).toBe(6);
+    expect(TRANSITIONS.length).toBe(7);
     expect(DECLARATIONS.length).toBeGreaterThan(200);
 
     // Two animations, and the walk reaches inside both. `@keyframes` nests, so a brace

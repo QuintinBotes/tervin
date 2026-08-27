@@ -1,0 +1,226 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The Agents surface as one full-width column, in the order the zones are read.
+ *
+ * It was two columns — a resizable list holding the decisions queue and the Deck, with
+ * the selected Thread's timeline beside it — and the redesign makes it one:
+ *
+ * ```
+ *   header             agents · the count · one sentence · New Thread
+ *   needs your answer  the accent-edged queue
+ *   the agents         hairline rows, or one Thread's timeline in their place
+ *   Tervin's own work  only where there is any
+ *   composer           pinned under whichever of the two is above it
+ * ```
+ *
+ * Three of those are claims a screenshot cannot make and a component test cannot either,
+ * because each is about where one component sits relative to another. So the whole
+ * application is mounted and the assertions are about **document order inside zone 2**.
+ *
+ * `app.density.dom.test.tsx` owns the widths, and it records the other half of this
+ * change: Agents has no supporting column to collapse at 720 any more, which is the same
+ * answer Plan and Tasks reached when the redesign made them one column.
+ *
+ * **What this cannot say.** jsdom lays nothing out, so "the header is above the queue" is
+ * document order rather than a measured y. The pixels are `docs/MANUAL-TEST.md` and spec
+ * 22's screenshots; what is checked here is the tree those pixels are drawn from.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { act, cleanup } from "@testing-library/react";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
+import type * as api from "./lib/api";
+import { useWorkspace, type ThreadView } from "./lib/store";
+
+function thread(over: Partial<ThreadView> = {}): ThreadView {
+  return {
+    id: "thr_one",
+    profileId: "p1",
+    runtimeId: "claude-code",
+    title: "Preserve the scroll region across the alternate-screen switch",
+    state: "executing",
+    events: [],
+    capabilities: null,
+    permissions: null,
+    info: null,
+    paneId: null,
+    ...over,
+  };
+}
+
+/** A walk Tervin is doing itself — not an agent, and the surface has to say so. */
+function walk(): api.Task {
+  return {
+    id: "tsk_walk",
+    kind: "project_index",
+    title: "Index /Users/dev/Projects/tervin",
+    state: "running",
+    started_at: new Date().toISOString(),
+  } as unknown as api.Task;
+}
+
+beforeAll(() => {
+  installBrowserGaps();
+  // The Thread timeline scrolls itself to its newest row, and jsdom implements neither
+  // call. They exist in every real browser and in the WebView Tervin ships.
+  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollTo = () => {};
+});
+
+beforeEach(() => {
+  resetWorkspace();
+  // Comfortably above `NARROW`. The point of this file is that the surface is the same
+  // shape at every width, and starting narrow would make the first reading the exception.
+  setWindowWidth(1400);
+});
+
+afterEach(cleanup);
+
+/** Zone 2's surface: the child after the always-mounted terminal holder. */
+function surface(): HTMLElement {
+  const area = document.querySelector('[data-testid="surface-area"]');
+  if (!area) throw new Error("zone 2 is not on screen");
+  const found = area.children[1] as HTMLElement | undefined;
+  if (!found) throw new Error("no surface is drawn beside the terminal holder");
+  return found;
+}
+
+/** Open the Agents surface with a workspace that has something in every zone. */
+async function open(over: Partial<Parameters<typeof useWorkspace.setState>[0]> = {}) {
+  await mountApp();
+  await act(async () => {
+    useWorkspace.setState({
+      threads: { thr_one: thread() },
+      activeThreadId: null,
+      tasks: [walk()],
+      ...over,
+    });
+    useWorkspace.getState().setSurface("agents");
+  });
+}
+
+/**
+ * Where a selector's first match sits among zone 2's descendants, or -1.
+ *
+ * An index into one flat walk of the subtree, which is what makes "above" comparable
+ * across components: two `indexOf` calls on separate queries would answer about two
+ * different lists.
+ */
+function orderOf(...selectors: string[]): number[] {
+  const all = [...surface().querySelectorAll<HTMLElement>("*")];
+  return selectors.map((selector) => all.findIndex((el) => el.matches(selector)));
+}
+
+describe("the Agents surface, in one column", () => {
+  it("puts_the_header_above_the_decisions_and_the_decisions_above_the_agents", async () => {
+    // The order this fixes. The header used to be the Deck's opening rows, and the Deck
+    // is drawn *under* the queue — so the surface opened with an accent band reading
+    // `needs your answer` and no title above it at all.
+    await open();
+
+    const [header, queue, deck] = orderOf(
+      ".surface-head",
+      '[data-testid="approval-inbox"]',
+      '[role="region"][aria-label="Deck"]',
+    );
+    expect(header, "the surface drew no header").toBeGreaterThanOrEqual(0);
+    expect(queue, "the surface drew no decisions queue").toBeGreaterThan(header!);
+    expect(deck, "the surface drew no agent list").toBeGreaterThan(queue!);
+  });
+
+  it("draws_no_second_column_and_no_divider_between_two", async () => {
+    // The structural half. A `TwoColumn` puts a `separator` between its halves and gives
+    // the left one a pixel width off `listColumnWidth`; neither survives here.
+    await open();
+
+    expect(surface().querySelector('[role="separator"]')).toBeNull();
+    // The surface's own children and not every descendant: a row's `stoppable` cell is
+    // 126px and its cost cell is 78, which are column measurements inside a row rather
+    // than a claim about the layout. `design/columns.test.ts` owns those. What a second
+    // column would look like here is a *zone* with a pixel width on it.
+    const widths = [...surface().children]
+      .filter((el): el is HTMLElement => el instanceof HTMLElement)
+      .filter((el) => /^\d+(\.\d+)?px$/.test(el.style.width))
+      .map((el) => `${el.tagName.toLowerCase()}.${el.className} asks for ${el.style.width}`);
+    expect(widths, "a zone of the Agents surface asked for a width of its own").toEqual([]);
+  });
+
+  it("keeps_one_composer_on_screen_with_the_list_and_one_with_a_thread_open", async () => {
+    // The composer is pinned under whichever of the two middle zones is drawn, and this
+    // is what stops it being two: the timeline brings its own, so a surface that mounted
+    // both would have two boxes writing to one draft and two Send buttons under them.
+    await open();
+    expect(surface().querySelectorAll('[data-testid="thread-composer"]')).toHaveLength(1);
+
+    await act(async () => {
+      useWorkspace.getState().setActiveThread("thr_one");
+    });
+    expect(surface().querySelectorAll('[data-testid="thread-composer"]')).toHaveLength(1);
+    expect(surface().querySelector('[data-testid="thread-timeline"]')).not.toBeNull();
+  });
+
+  it("shows_a_threads_timeline_in_the_agents_place_and_offers_the_way_back", async () => {
+    // The one decision the redesign left open, made and asserted: there is no second
+    // column, so a Thread's timeline replaces the list rather than standing beside it —
+    // and the queue of held decisions stays above both, because a request nobody can see
+    // while they read a transcript is a request answered late.
+    await open();
+    // Pressing the row is what opens it, because selecting an agent and showing its
+    // transcript are two acts here — the composer under the list sends to whichever agent
+    // is selected, and closing the transcript must not take that away.
+    const row = [...surface().querySelectorAll("button")].find((b) =>
+      (b.textContent ?? "").includes("Preserve the scroll region"),
+    );
+    expect(row, "the agent list drew no row to press").toBeDefined();
+    act(() => row!.click());
+
+    expect(surface().querySelector('[data-testid="thread-timeline"]')).not.toBeNull();
+    expect(surface().querySelector('[role="region"][aria-label="Deck"]')).toBeNull();
+    expect(surface().querySelector('[data-testid="approval-inbox"]')).not.toBeNull();
+
+    // Back to the list, and the agent stays selected — the composer under the list is
+    // still the one that replies to it, so closing a transcript must not deselect it.
+    act(() => document.querySelector<HTMLElement>('[data-testid="agents-close-timeline"]')!.click());
+    expect(surface().querySelector('[role="region"][aria-label="Deck"]')).not.toBeNull();
+    expect(useWorkspace.getState().activeThreadId).toBe("thr_one");
+  });
+
+  it("draws_tervins_own_background_work_outside_the_list_that_is_headed_agents", async () => {
+    // A task has no runtime, no conversation and no pane, and nothing about it can be
+    // waiting on you. It was the Deck's sixth group, under a heading that says agent, and
+    // the reference build has no such section on this surface at all — so it is out of
+    // the list and under its own heading rather than deleted, because these rows are the
+    // only written record of a failed index walk in the product.
+    await open();
+
+    const deck = surface().querySelector('[role="region"][aria-label="Deck"]')!;
+    expect(deck.querySelector('[data-testid="deck-task"]'), "a task is inside the agent list")
+      .toBeNull();
+
+    const own = surface().querySelector('[aria-label="What Tervin is doing itself"]');
+    expect(own, "Tervin's own background work is not on the surface at all").not.toBeNull();
+    expect(own!.querySelector('[data-testid="deck-task"]')).not.toBeNull();
+    // And it is below the agents rather than above them: it is the thing read after them.
+    const [deckAt, ownAt] = orderOf(
+      '[role="region"][aria-label="Deck"]',
+      '[aria-label="What Tervin is doing itself"]',
+    );
+    expect(ownAt).toBeGreaterThan(deckAt!);
+  });
+
+  it("counts_the_agents_it_has_rather_than_the_number_the_mockup_was_seeded_with", async () => {
+    // "2 of 4 agents need you" is invented data — four agents and two of them waiting,
+    // written into the reference build. Neither number is a literal here.
+    await open({
+      threads: {
+        thr_one: thread(),
+        thr_two: thread({ id: "thr_two", title: "Draft the changelog", state: "waiting_for_permission" }),
+      },
+    });
+
+    expect(surface().querySelector(".surface-title")?.textContent).toBe(
+      "1 of 2 agents needs you",
+    );
+  });
+});

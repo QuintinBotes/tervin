@@ -122,12 +122,24 @@ describe("a plan the agent wrote as a document", () => {
     // The step column asked "Select a step to see what it says." beside a plan with no
     // steps — an instruction for something the reader cannot do, which reads as a
     // control that is broken rather than as one that does not apply.
+    //
+    // The redesign settles it one level up rather than by wording the two arms better:
+    // the column that read a selection is gone, so this surface has no selection to ask
+    // for. That is asserted as the *absence of the claim* and not only of the sentence —
+    // an `aria-selected` or a `role="option"` left behind would be the surface still
+    // telling assistive technology that one of these rows is chosen, on a surface where
+    // choosing one does nothing. Both halves have to hold, or a later editor restoring
+    // the ARIA would pass a test named for exactly what they had broken.
     show(documentPlan(true));
     const { container } = render(<PlanSurface narrow={false} />);
 
     expect(container.textContent).not.toContain("Select a step to see what it says");
-    expect(container.textContent).toContain("wrote this plan as a document");
-    expect(container.textContent).toContain("This plan has no steps");
+    expect(container.querySelectorAll("[aria-selected]").length).toBe(0);
+    expect(container.querySelectorAll('[role="option"]').length).toBe(0);
+
+    // And what is true about this plan is still said, in the sentence that was always
+    // carrying it rather than in the pane's caption.
+    expect(container.textContent).toContain("nothing here to reorder or skip");
   });
 
   it("offers_the_two_routes_a_document_plan_actually_has", () => {
@@ -191,10 +203,13 @@ describe("a plan the agent wrote as a document", () => {
     const said = container.querySelector('[data-testid="plan-guidance"]');
     expect(said).not.toBeNull();
     expect(said!.classList.contains("truncate")).toBe(false);
-    // And it is true for this shape: offering to revise steps that do not exist is the
-    // same defect one sentence along.
-    expect(said!.textContent).toContain("no steps to revise");
-    expect(said!.textContent).toContain("edit the file above");
+    // And it names a control on this screen. `edited` reads the textarea as well as the
+    // step moves, so *Send revised plan* is live for this shape — a sentence sending the
+    // reader off to edit the file and have the agent re-read it routes them round the
+    // enabled button beside it, and on a plan carrying `raw_text` and no path it names a
+    // file that does not exist.
+    expect(said!.textContent).toContain("Edit the plan above and send the revision back");
+    expect(said!.textContent).not.toContain("edit the file above");
   });
 
   it("still_offers_the_step_wording_to_a_plan_that_has_steps", () => {
@@ -203,7 +218,9 @@ describe("a plan the agent wrote as a document", () => {
     show(view);
     const { container } = render(<PlanSurface narrow={false} />);
     const said = container.querySelector('[data-testid="plan-guidance"]');
-    expect(said!.textContent).not.toContain("no steps to revise");
+    // The two arms stay two sentences: this one has steps to revise and says so.
+    expect(said!.textContent).toContain("Revising the steps");
+    expect(said!.textContent).not.toContain("Edit the plan above");
   });
 
   it("says_the_thread_ended_before_it_says_anything_about_steps", () => {
@@ -630,5 +647,337 @@ describe("a plan the agent wrote as a document", () => {
       });
     }).not.toThrow();
     expect(container.textContent).toContain("No Thread selected");
+  });
+});
+
+// ------------------------------------------------------- the redesigned single column
+
+/** A `permission.denied` event, which is the only thing a refusal row is built from. */
+function denied(over: Record<string, unknown> = {}) {
+  return {
+    id: `refusal_${Math.random()}`,
+    thread_id: "thr_doc",
+    ts: "2026-08-24T17:04:00Z",
+    agent: { runtime_id: "claude", display_name: "Claude Code", tier: "1" },
+    summary: "denied",
+    links: [],
+    payload: {
+      type: "permission.denied",
+      action: "rm -rf target/debug",
+      authority: "tervin",
+      reason: "High: the shipped rule “recursive delete” matched the path.",
+      ...(over.payload as Record<string, unknown>),
+    },
+    ...over,
+  };
+}
+
+/**
+ * The document fixture with a placement, a named runtime, and whatever refusals a case
+ * wants.
+ *
+ * `documentPlan` deliberately carries no `agent` on its plan event — it is the shape a
+ * Thread read back from disk has — so the name is put on here rather than there, and the
+ * case below keeps the bare fixture to assert what happens without one.
+ */
+function withRefusals(...events: unknown[]): ThreadView {
+  const view = documentPlan(true);
+  (view.events[0] as unknown as Record<string, unknown>).agent = {
+    runtime_id: "claude",
+    display_name: "Claude Code",
+    tier: "1",
+  };
+  (view as unknown as Record<string, unknown>).placement = {
+    kind: "isolated",
+    worktree: {
+      path: "/w",
+      cwd: "/w",
+      repo: "/r",
+      branch: "tervin/pty-reflow",
+    },
+  };
+  (view.events as unknown[]).push(...events);
+  return view;
+}
+
+describe("the header names who is working and where its edits land", () => {
+  it("says_the_runtime_the_branch_and_that_it_cannot_see_your_uncommitted_work", () => {
+    // Three facts and one sentence, and every one of them read off the Thread. The
+    // runtime's plain name comes from the plan event's own `display_name`, which is the
+    // copy rule about naming agents held at the one place a name enters this surface —
+    // "Claude Code", never `claude-code`.
+    //
+    // "at HEAD" is a fact rather than a flourish: `git worktree add -b <branch> <path>`
+    // with no start point branches from HEAD, so the agent's tree holds the last commit
+    // and none of the working tree beside it.
+    show(withRefusals());
+    const { container } = render(<PlanSurface narrow={false} />);
+    const line = container.querySelector(".surface-line")!;
+
+    expect(line.textContent).toBe(
+      "Claude Code · tervin/pty-reflow · its own copy of the repo at HEAD — it cannot " +
+        "see your uncommitted work",
+    );
+  });
+
+  it("falls_back_to_the_identifier_rather_than_leaving_the_line_headless", () => {
+    // The copy rule says never to show an identifier where a plain noun exists, and this
+    // is the case where one does not: a Thread read back from disk carries no
+    // `display_name` on its events, and the workspace's agent list may not have loaded.
+    // An empty name in a provenance line is worse than an ugly one — the line would open
+    // with a separator and read as a fact that had gone missing.
+    show(documentPlan(true));
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    expect(container.querySelector(".surface-line")!.textContent).toContain("claude · ");
+  });
+
+  it("does_not_claim_a_checkout_nobody_watched_being_made", () => {
+    // The arm that matters most and is the easiest to write as a fallback. `placement` is
+    // null for a Thread this window did not start — one observed in a pane, or one read
+    // back after a restart — and "its own copy of the repo" is a claim about a checkout
+    // somebody watched git make. A reader who believes an agent is confined to a worktree
+    // and is wrong approves a plan on that belief, so the absence is stated rather than
+    // resolved to the safer-sounding of the two.
+    show(documentPlan(true));
+    const { container } = render(<PlanSurface narrow={false} />);
+    const line = container.querySelector(".surface-line")!;
+
+    expect(line.textContent).toContain("where its edits land was not recorded");
+    expect(line.textContent).not.toContain("its own copy of the repo");
+    expect(line.textContent).not.toContain("your project directory");
+  });
+
+  it("keeps_the_one_line_one_line", () => {
+    // The redesign's rule for this slot, and `SurfaceHeader` takes `line` as a `string`
+    // so that a call site cannot break it with a second paragraph. Asserted here as well
+    // because the constraint is only as good as what this surface hands it: a sentence
+    // built by joining clauses is exactly the shape that grows a second one.
+    show(withRefusals());
+    const { container } = render(<PlanSurface narrow={false} />);
+    const lines = container.querySelectorAll(".surface-line");
+
+    expect(lines.length).toBe(1);
+    expect(lines[0]!.querySelectorAll("*").length, "the line grew a structure").toBe(0);
+  });
+});
+
+describe("a refusal kept on the record", () => {
+  it("is_built_from_the_event_stream_and_not_from_a_seeded_example", () => {
+    // The whole block is `permission.denied` rows on the Thread's own append-only stream.
+    // Nothing about it is composed: the action, who asked, the reason and the clock are
+    // four fields off one event, so there is no version of this surface where a refusal
+    // is quietly not shown, and none where one is shown that did not happen.
+    show(withRefusals(denied()));
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    expect(container.textContent).toContain("rm -rf target/debug");
+    expect(container.textContent).toContain("Claude Code");
+    expect(container.textContent).toContain("the shipped rule “recursive delete”");
+    expect(container.textContent).toContain("refused");
+  });
+
+  it("draws_nothing_where_the_agent_was_refused_nothing", () => {
+    // An absence of refusals is not a fact about this plan worth a heading. Being refused
+    // nothing is the ordinary case, and a section title over an empty region reads as a
+    // part of the surface that failed to load.
+    show(withRefusals());
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    expect(container.textContent).not.toContain("stays on the record");
+    expect(container.textContent).not.toContain("travels in the briefing");
+  });
+
+  it("says_who_stopped_it_rather_than_only_that_it_was_stopped", () => {
+    // The honesty rule in one row. A runtime's own permission system refusing itself and
+    // Tervin Rules answering a runtime that was blocked waiting are not two spellings of
+    // one fact, and a row that said only "stopped" would let a reader take the second for
+    // the first — which is presenting an observation as a gate.
+    show(
+      withRefusals(
+        denied(),
+        denied({
+          payload: {
+            type: "permission.denied",
+            action: "Bash: git push --force",
+            authority: "provider_native",
+          },
+        }),
+      ),
+    );
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    expect(container.textContent).toContain("Tervin Rules stopped it");
+    expect(container.textContent).toContain(
+      "the runtime stopped it — Tervin saw the decision and did not take it",
+    );
+  });
+
+  it("keeps_the_green_for_the_gate_tervin_actually_held", () => {
+    // Green is what this design reserves for "enforceably gated". Tervin Rules answering a
+    // blocked runtime earns it; a runtime refusing itself does not, and a tint there would
+    // be Tervin taking credit for a gate it did not hold. The word is on both rows either
+    // way — the colour is reinforcement and never the claim.
+    show(
+      withRefusals(
+        denied(),
+        denied({
+          payload: {
+            type: "permission.denied",
+            action: "Bash: git push --force",
+            authority: "provider_native",
+          },
+        }),
+      ),
+    );
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    const words = Array.from(container.querySelectorAll(".run-word"));
+    expect(words.map((w) => w.textContent)).toEqual(["stopped", "stopped"]);
+    expect(words[0]!.classList.contains("tone-green")).toBe(true);
+    expect(words[1]!.classList.contains("tone-green")).toBe(false);
+  });
+
+  it("reports_an_authority_it_does_not_know_rather_than_guessing_one", () => {
+    // The wire is the host's and this is a string on it. An authority a later build sends
+    // that this one has no arm for is reported as not recorded — attributing the decision
+    // to the nearest arm would put a person's name on a refusal nobody took.
+    show(
+      withRefusals(
+        denied({
+          payload: {
+            type: "permission.denied",
+            action: "rm -rf target/debug",
+            authority: "some_future_authority",
+          },
+        }),
+      ),
+    );
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    expect(container.textContent).toContain("who stopped it was not recorded");
+    expect(container.textContent).not.toContain("Tervin Rules stopped it");
+  });
+
+  it("claims_only_the_two_things_that_follow_from_a_refusal", () => {
+    // Said once for the group rather than once per row, and both halves are descriptions
+    // of code: a `permission.denied` is the answer having reached the runtime, and
+    // `agent_runtime::handoff` puts every one of these under "Refused actions" in the
+    // briefing.
+    //
+    // **And the Ledger is not claimed**, which is the assertion that will look wrong to
+    // somebody holding the design handoff. A refusal a *rule* took is written to the
+    // ledger by `record_refusal`; one a person answered at the approval sheet writes an
+    // audit row and no ledger run at all — so "the run is in the Ledger with your decision
+    // on it" would be false about the commonest case. The gap is the host's and a sentence
+    // here cannot close it.
+    show(withRefusals(denied()));
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    expect(container.textContent).toContain(
+      "The agent was told, and a refusal travels in the briefing if this work moves to " +
+        "another runtime.",
+    );
+    expect(container.textContent).not.toContain("in the Ledger");
+  });
+
+  it("draws_no_row_for_a_refusal_that_does_not_say_what_was_refused", () => {
+    // The row's whole subject is the action. One saying only that *something* was refused
+    // is a claim the reader can neither check nor act on, and it would be the only row on
+    // this surface that named nothing.
+    show(
+      withRefusals(
+        denied({ payload: { type: "permission.denied", action: "", authority: "tervin" } }),
+      ),
+    );
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    expect(container.querySelectorAll(".run-row").length).toBe(0);
+    expect(container.textContent).not.toContain("stays on the record");
+  });
+});
+
+describe("a step's state is a word", () => {
+  it("says_skipped_rather_than_drawing_a_line_through_it_and_stopping", () => {
+    // The sweep before this redesign found five states told by colour alone, and a
+    // strike-through with a 0.5 opacity was one of them: it reaches assistive technology
+    // as nothing at all. The line-through stays as reinforcement and the word carries the
+    // claim, which is the rule this product states as "a state reads as a word".
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+
+    const words = () =>
+      Array.from(container.querySelectorAll(".run-word")).map((w) => w.textContent);
+    expect(words()).toEqual(["included", "included", "included"]);
+
+    act(() => {
+      (Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent === "Skip",
+      ) as HTMLElement).click();
+    });
+    expect(words()).toEqual(["skipped", "included", "included"]);
+  });
+
+  it("claims_no_state_the_runtime_never_reported", () => {
+    // `plan.proposed` carries a description and the files a step expects to touch, and no
+    // runtime tells Tervin which step it is on. The reference design draws `done` and
+    // `running` down this column; both would be states this surface invented, so the only
+    // per-step state here is the reader's own decision about it.
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+
+    for (const invented of ["done", "running", "in progress", "needs you"]) {
+      expect(
+        Array.from(container.querySelectorAll(".run-word")).map((w) => w.textContent),
+      ).not.toContain(invented);
+    }
+  });
+
+  it("numbers_the_steps_two_digits_wide_so_the_tenth_does_not_step_the_column", () => {
+    // The redesign's ordinal. In a proportional set a `1` is narrower than an `8`, which
+    // is what `.tabular` is on the span for; the second digit is what stops the *column*
+    // moving when a list reaches ten, which no font feature can do.
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+
+    expect(
+      Array.from(container.querySelectorAll(".meta.dim.tabular")).map((o) => o.textContent),
+    ).toEqual(["01", "02", "03"]);
+  });
+});
+
+describe("the surface at a width that cannot hold everything", () => {
+  it("drops_the_absolute_path_and_nothing_that_only_it_says", () => {
+    // `LedgerSurface` makes the same call on a row's `cwd`, and the argument is the same:
+    // an absolute path is the longest string in the row and the least of what the row is
+    // about. What may not go with it is anything this row is the only copy of — the
+    // controls, the state of the file, and the sentence saying why the save is dim all
+    // stay, and the path is still named in *Save to the file*'s own title.
+    show(documentPlan(true));
+    const { container } = render(<PlanSurface narrow={true} />);
+
+    expect(container.textContent).not.toContain("On disk at");
+    expect(container.textContent).toContain("The file matches this plan.");
+    expect(container.querySelector('[data-testid="plan-save-file"]')).toBeTruthy();
+    expect(
+      container
+        .querySelector('[data-testid="plan-open-rendered"]')
+        ?.getAttribute("title"),
+    ).toBe("Read it laid out, in Tervin's markdown view");
   });
 });

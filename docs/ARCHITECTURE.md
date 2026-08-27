@@ -1009,6 +1009,84 @@ config directory with `HOME` pointed somewhere disposable, and asserts the live
 profiles are byte-identical after a malformed save rather than merely that something
 was reported.
 
+## The files the panel has open are watched; the tree is not
+
+`tervin-app/src/open_files.rs` is the second watcher, and the first thing to say about it
+is what it is not. The file explorer refuses to watch a directory — its own comment and
+the notice its Refresh control prints both say there is no file watching and no
+auto-reveal — because a watcher on a repository is a permanent background cost for
+something you look at occasionally, and rows that move while you are reading them are
+worse than rows a few seconds old. **That decision is about the tree and it stands.**
+Nothing here is recursive, nothing here walks a directory, and the only thing it can make
+move on screen is a line about the file you already have open.
+
+The gap it closes is a real one. `fs_write_text` compares the whole file against the
+bytes the panel read and refuses a write over somebody else's edit — but that check runs
+when Save is pressed, so ten minutes of typing against a file an agent rewrote in the
+first thirty seconds ended in a refusal with all of that work behind it. The refusal is
+right and stays; arriving at the end is the problem. Registration is explicit at both
+ends — `fs_watch_open` on open, `fs_watch_close` on close — so the watch set is exactly
+what is on screen, and it is bounded as well: a caller that stops closing files is
+refused with a sentence rather than silently unwatched.
+
+**A watch that could not be established is reported as not established.** `WatchedFile`
+carries `watching: false` and the operating system's own sentence when the file could not
+be stat-ed or read, and nothing is registered. The panel then knows the only protection
+left is the check at Save, which is exactly as strong as it was before this module
+existed. Nothing degrades quietly and nothing claims to be watching a file it is not.
+
+What "changed" means here is what it means at Save: a SHA-256 of the bytes against the
+digest of the text the caller passed in, so an event is *what is on disk is no longer
+what you opened* and not "the mtime moved". A stamp comparison would have reported a
+`touch`, or a formatter that rewrote a file with the bytes it already had, as a conflict
+Save would then accept. The baseline is the caller's own copy and never a fresh read: a
+read taken at registration would hash whatever is on disk at that instant, so a change
+made between the panel's read and the registration would quietly become the baseline and
+never be reported — the one failure the module exists to prevent, reintroduced by the
+convenience of not passing the text. Tervin's own save moves that baseline with it, which
+is why `save_project_text` exists beside `write_project_text` rather than inside the
+command.
+
+**Attribution is three answers and deliberately not one scale.** A file inside a checkout
+`place_thread` cut names that Thread, because Tervin created that directory for it and
+gave it to no other — a statement about the tree rather than a guess about the writer, so
+the sentence names the checkout and stops there. A file in a directory a *running* Thread
+shares says *may have*, because the user's own panes and every other sharing Thread write
+to the same tree. A file nothing can be placed against is not attributed at all: an
+unattributed change is as likely to be a `git checkout` in a pane as anything an agent
+did. `AppState::thread_locations` is what makes the middle case answerable — `worktrees`
+alone names only the isolated Threads and has to guess about the rest, which is why
+`ThreadRuntime` now records the directory its Thread was started in.
+
+`tervin-app/tests/open_file_watch.rs` drives all of it against real files, a real second
+writer, a real `git worktree add` and the real save path;
+`a_file_another_writer_changes_is_reported_while_it_is_still_open` and
+`tervins_own_save_is_not_reported_as_somebody_elses_change` are the two halves that have
+to hold together, and
+`a_checkout_whose_thread_has_stopped_does_not_claim_that_thread_made_the_change` is the
+attribution the honesty rule is most likely to lose.
+
+### The text cap is an editor's number now
+
+`MAX_TEXT_FILE` was a mebibyte, chosen when the panel rendered markdown and the largest
+document in the repository was about 120 KB. The largest file in the tree is
+`crates/tervin-app/src/commands.rs` at about 651 KB — within a factor of 1.6 of that cap
+— so one crate's ordinary growth would have put the file this panel is most likely to be
+pointed at out of reach. Four mebibytes admits every source file here six times over and
+the generated files that sit beside source and are legitimately opened, and still refuses
+a core dump, a database, a heap snapshot, a recording or a model checkpoint by size
+alone, before a byte is read: those are orders of magnitude above the line rather than
+just over it. What is *not* measured, and is written in the constant rather than implied,
+is how a file near the cap behaves in the panel's `<textarea>`, which is handed its whole
+value again on every keystroke — so the number is the point past which Tervin refuses,
+not a promise about how everything under it feels to edit.
+
+Over the cap is a refusal naming both figures and what can still be done, never a
+truncation: truncating in an editor means saving part of a file over the whole of it. A
+file that is not UTF-8 is refused by name for the same reason — a lossy decode
+round-trips wrongly, and a wrong round trip through Save is data loss with a green tick
+on it.
+
 ### tmux control mode is spoken, not reimplemented
 
 `session-manager/src/tmux_control.rs` is the one deliberate exception to that crate's
@@ -1676,9 +1754,10 @@ History's chord — and the chord moving is the visible part of there being one 
 split what used to be one `Theme`. A `ChromeTheme` is the workspace furniture and there
 are exactly two, Paper and Graphite; a `TerminalPalette` is the sixteen ANSI colours,
 the foreground and the cursor, and fifteen ship. A palette carries **no background at
-all** — the terminal well is `ChromeTheme.tokens.well` and is the darkest colour either
-chrome writes, which is what stops a palette putting a light rectangle in the middle of
-the workspace. The two are chosen independently and "follow the system light/dark
+all** — the terminal well is `ChromeTheme.tokens.well`, which is what stops a palette
+putting a light rectangle in the middle of the workspace. There are two of them:
+`tokens.wellAlt` replaces the well while a program owns the alternate screen, and it, not
+the ordinary well, is the darkest colour either chrome writes. The two are chosen independently and "follow the system light/dark
 setting" moves the chrome alone, because the palette is what a prompt framework draws
 itself out of and a user whose room gets dark must not watch powerlevel10k change
 colour. A component never branches on which chrome is active; only tokens do, and

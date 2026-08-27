@@ -299,27 +299,46 @@ const SURFACES: { id: Surface; label: string; present: string; collapses: string
     id: "plan",
     label: "Plan",
     present: "Move the OSC scanner off its per-read buffer",
-    collapses: "Steps",
+    // Nothing to collapse any more. Plan was a `TwoColumn` whose supporting column held
+    // the selected agent's list of steps; the redesign made the steps the surface itself,
+    // with the refusal kept on the record under them, so there is no second column at any
+    // width and no control that could bring one back.
+    collapses: null,
   },
   {
     id: "agents",
     label: "Agents",
     present: "Port the scanner to the new event vocabulary",
-    collapses: "Threads",
+    // Nothing to collapse any more, and Agents is the third surface to reach that answer
+    // — Plan and Tasks are above and below. It was a `TwoColumn` whose supporting column
+    // held the Deck with the selected Thread's timeline beside it; the redesign draws one
+    // full-width column of zones — the header, the decisions held, the agents, the
+    // composer — and a Thread's timeline takes the agents' place rather than standing
+    // beside them. So there is no second column at any width and no control that could
+    // bring one back.
+    collapses: null,
   },
   { id: "review", label: "Review", present: "Side by side", collapses: "Repository" },
-  // Debug is the one surface with no column to collapse — the log is stacked over the
-  // dock at every width — and it is found by the sentence its own empty log draws rather
-  // than by the word "Log" on the tab: the tab row is `TabStrip`, which the Terminal
-  // surface draws too.
+  // Debug has no column to collapse — the log is stacked over the dock at every width —
+  // and it is found by the sentence its own empty log draws rather than by the word "Log"
+  // on the tab: the tab row is `TabStrip`, which the Terminal surface draws too. Plan
+  // above and Tasks below are the second and third such surfaces since the redesign,
+  // which turned both from two columns into one. Worth watching rather than worth
+  // objecting to: a surface with nothing to collapse is a surface this table stops
+  // checking at 720, and four of eight would mean the claim is about the exception.
   { id: "debug", label: "Debug", present: "No log lines yet.", collapses: null },
   {
     id: "tasks",
     label: "Tasks",
-    // The step column, which is the one that stays: "Background work" is a heading in the
-    // list column and that column is gone at this width by design.
-    present: "Choose a sequence to see the exact command lines it would submit",
-    collapses: "Tasks",
+    // The surface's own explanation line, which is the one thing on it that does not
+    // depend on `.tervin/` holding anything: the three lists below can all be empty, and
+    // in this harness the host answers none of them, so every heading under it is a
+    // "could not be read" rather than content.
+    present: "Every line here is a command. Opening the project listed them and ran none.",
+    // And no column to bring back, for the same reason Plan has none: the redesign made
+    // Tasks one column of sequences with their steps and their consent line inline, so
+    // the list and the detail are the same rows rather than two columns of them.
+    collapses: null,
   },
   { id: "history", label: "History", present: "About these results", collapses: "History" },
 ];
@@ -462,7 +481,7 @@ describe("the shell, at the narrowest window", () => {
     // rule is about. In the footer all eight are drawn at every width the config
     // permits.
     const items = document.querySelectorAll(".dock-item[data-testid^='dock-']");
-    expect(items.length, "the dock is not drawing every surface at 720").toBe(8);
+    expect(items.length, "the dock is not drawing every surface at 720").toBe(7);
     expect(
       document.querySelector('[data-testid="surface-collapsed"]'),
       "a surface collapse is back",
@@ -505,7 +524,7 @@ describe("the shell, at the narrowest window", () => {
       search: document.querySelector('[data-testid="search-field"]') !== null,
       settings: document.querySelector('[data-testid="settings-button"]') !== null,
     }).toEqual(narrow);
-    expect(narrow).toEqual({ dock: 8, search: true, settings: true });
+    expect(narrow).toEqual({ dock: 7, search: true, settings: true });
   });
 
   it("truncates every slot in the status rail rather than wrapping one over the terminal", async () => {

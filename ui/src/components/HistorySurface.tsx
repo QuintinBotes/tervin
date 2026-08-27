@@ -175,12 +175,22 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
               {/* The running count is named separately rather than added in. A Block is
                   written when it finishes, so a running command is in neither the query
                   nor the number it produced — folding it into one total would make the
-                  header disagree with the rows underneath it. */}
+                  header disagree with the rows underneath it.
+
+                  "No matches" before "Nothing captured yet", because `s.blocks` is the
+                  answer to the query this surface last sent rather than the archive. A
+                  filter that matched nothing made a machine holding a year of history
+                  report that it had never captured a command — an absence nothing looked
+                  for. Every input to `refreshBlocks` above is named here, so a filter
+                  added there and forgotten here brings the false sentence back. The list
+                  in the column below draws the same distinction and owns the way out. */}
               {[
                 s.blocks.length === 0
-                  ? runningCount === 0
-                    ? "Nothing captured yet"
-                    : null
+                  ? query.trim() || failuresOnly || bookmarkedOnly || thisProject || tag || host
+                    ? "No matches"
+                    : runningCount === 0
+                      ? "Nothing captured yet"
+                      : null
                   : `${s.blocks.length} block${s.blocks.length === 1 ? "" : "s"}`,
                 runningCount > 0 ? `${runningCount} running` : null,
               ]
@@ -279,7 +289,13 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
                 filter is built from, so a machine that has never recorded a remote Block
                 gets neither, and the two can never disagree about how many machines this
                 history holds. */}
-            <BlocksPanel failuresOnly={failuresOnly} hostColumn={hosts.length > 1} />
+            <BlocksPanel
+              failuresOnly={failuresOnly}
+              hostColumn={hosts.length > 1}
+              filtered={Boolean(
+                query.trim() || failuresOnly || bookmarkedOnly || thisProject || tag || host,
+              )}
+            />
           </div>
         </div>
       }

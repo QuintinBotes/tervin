@@ -224,6 +224,16 @@ interface Props {
    * all. The column and the control that acts on it appear together.
    */
   hostColumn?: boolean;
+  /**
+   * Whether a filter is narrowing what the store holds.
+   *
+   * `s.blocks` is a query result rather than the archive, so an empty one means either
+   * "nothing was ever recorded" or "your filter matched nothing" and this panel cannot
+   * tell which — only the surface that built the query knows. Off by default, which is
+   * the first-run reading and the safe one: a caller that forgets to pass it says the
+   * teaching sentence, not a claim about a filter it never applied.
+   */
+  filtered?: boolean;
 }
 
 /**
@@ -234,7 +244,11 @@ interface Props {
  * and each re-triggered the other. Whoever mounts this owns the query; the panel
  * renders whatever is in the store.
  */
-export function BlocksPanel({ failuresOnly = false, hostColumn = false }: Props) {
+export function BlocksPanel({
+  failuresOnly = false,
+  hostColumn = false,
+  filtered = false,
+}: Props) {
   const s = useWorkspace();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [fullOutput, setFullOutput] = useState<Record<string, string>>({});
@@ -316,7 +330,26 @@ export function BlocksPanel({ failuresOnly = false, hostColumn = false }: Props)
         {blocks.length === 0 ? (
           // Only when there is genuinely nothing: a running command is a Block, so this
           // sentence under a Running group would be a contradiction on one screen.
-          running.length === 0 && (
+          running.length === 0 &&
+          (filtered ? (
+            // A machine holding a year of history reads as one holding none the moment a
+            // filter matches nothing, and the first-run sentence then sends the reader off
+            // to set up shell integration that is already working. The way out is the box
+            // above, not the setup below. PromptHistory already splits these two.
+            //
+            // Six inputs can raise `filtered` and only three of them are named toggles, so
+            // the sentence points at the row rather than listing its members: a reader who
+            // narrowed by a tag chip was otherwise told to switch off three buttons that
+            // were all already off, which is a route that does nothing. The chips are
+            // named conditionally because they are drawn conditionally — `tags` and
+            // `hosts` can both be empty, and naming a control that is not there is the
+            // defect this sentence exists to avoid, one surface over.
+            <div className="empty">
+              No Blocks match this filter. Clear the search box above, or turn off the
+              filters under it — Failed, Bookmarked, This project, and any tag or host
+              chip that is on.
+            </div>
+          ) : (
             <div className="empty">
               No Blocks yet.{" "}
               <Shortcut action="pane.new" otherwise="New pane in the command palette" />{" "}
@@ -324,7 +357,7 @@ export function BlocksPanel({ failuresOnly = false, hostColumn = false }: Props)
               needs shell integration — Settings → Shell integration shows the one line
               it adds and why.
             </div>
-          )
+          ))
         ) : (
           blocks.map((block) => (
             <BlockRow
@@ -682,7 +715,22 @@ function BlockRow({
               title="Type this command into the focused pane, without running it"
               onClick={() => {
                 const tab = s.tabs.find((t) => t.id === s.activeTabId);
-                if (tab?.activePaneId) writeToPane(tab.activePaneId, block.command);
+                const paneId = tab?.activePaneId ?? null;
+                // The same refusal App.tsx and ThreadPanel write for the same two failures:
+                // a tab whose last pane closed has nowhere to put it, and a pane whose
+                // supervisor this window has lost refuses the bytes.
+                if (!paneId || !writeToPane(paneId, block.command)) {
+                  s.pushNotice(
+                    paneId === null
+                      ? "No pane is focused, so there is nowhere to put the command."
+                      : "The focused pane has no shell this window can reach, so nothing was typed.",
+                  );
+                  return;
+                }
+                // This panel only ever draws inside History, so a successful write lands on
+                // a surface the reader is not looking at. A line written where nobody is
+                // looking is consent nobody gave.
+                s.setSurface("terminal");
               }}
             >
               Re-run

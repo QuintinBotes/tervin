@@ -243,6 +243,26 @@ describe("the accent, enumerated", () => {
     // accent is what this product means by "this is about you". At full strength the same
     // edge would read as a control.
     ".notice-strip": "1px control outline",
+    // The frame around the terminal: the accent at full strength on a 1px border, and
+    // the same accent at 22% on a 1px `inset` box-shadow in the gutter under it. Two
+    // edges, so two readings of the "1px outline" entry rather than a new role — and the
+    // second one is `inset` precisely so it stays an edge: a shadow cast outward would be
+    // a raised surface, which is the elevation `docs/DESIGN.md` allows exactly one of and
+    // spends on an overlay.
+    //
+    // It is the one rule on this list that is not a control, and that is the whole
+    // argument for it. Everything else here is something you press, pick or focus; this
+    // is the boundary the terminal lives inside, and `docs/DESIGN.md`'s radius section
+    // gives it a corner of its own on the same grounds — being noticed as a shape is its
+    // job. What keeps that from being a licence for tinted regions is the fill scan
+    // below, which this rule does not appear in: its interior is `--tervin-well`, and the
+    // accent never crosses from the edge into the field.
+    //
+    // **Nothing wears the class yet.** The stylesheet half of the violet frame landed
+    // ahead of its markup, so this entry closes the list against a rule no component has
+    // rendered — which is the right order for a closed list to be written in, and is not
+    // evidence the frame ships.
+    ".workspace-frame": "1px control outline",
     // Teal as text: the anchor default, the utility, and the one component.
     a: "teal as text",
     "a:hover": "teal as text",
@@ -445,17 +465,21 @@ describe("the accent as a fill", () => {
     // until somebody ticks it the claim here is about the values and not about the chip.
     //
     // **One seam is under the floor, and it is enumerated rather than excused by moving
-    // the floor.** The redesign lifted Graphite's ordinary well from `#050506` to
-    // `#101014` so that the alt-screen well has somewhere darker to be, and `#101014` is
-    // nearer the rule than the page is — so the chip's second seam went from 1.3845:1 to
-    // 1.2901:1 while the floor stayed at 1.3599:1. It used to clear by 0.02 and now
-    // misses by 0.07, which is the honest size of it: this seam was never comfortable and
-    // is now slightly worse. What did not move is which side of the defect the chip is
-    // on — the flat square this test replaced measured 1.05:1 — and the number that
-    // carries the chip's actual content improved: `bg` against `well`, the two fields the
-    // rule divides, went from 1.0181:1 to 1.0542:1. The exception carries its measured
-    // value, so any further erosion of it fails here rather than accumulating.
-    const BELOW_THE_RULE: Record<string, number> = { "graphite line/well": 1.2901 };
+    // the floor.** The redesign lifted Graphite's ordinary well off `#050506` so that the
+    // alt-screen well has somewhere darker to be, and the lifted well is nearer the rule
+    // than the page is — so the chip's second seam went from 1.3845:1 to 1.2901:1 while
+    // the floor stayed at 1.3599:1. It used to clear by 0.02 and then missed by 0.07,
+    // which was the honest size of it: this seam was never comfortable.
+    //
+    // The violet pass took the well two levels darker again, from `#101014` to `#0F0E13`,
+    // and the seam recovered to 1.3063:1 — still under the floor, by 0.05 instead of
+    // 0.07. It is a partial recovery and is recorded as one rather than deleted, because
+    // the entry has to carry its measured value for any further erosion to fail here. The
+    // cost of the same two levels is at the other seam: `bg` against `well`, the two
+    // fields the rule divides, fell from 1.0542:1 to 1.0411:1. Neither number changes
+    // which side of the defect the chip is on — the flat square this test replaced
+    // measured 1.05:1.
+    const BELOW_THE_RULE: Record<string, number> = { "graphite line/well": 1.3063 };
 
     const source = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
     const gradient = /linear-gradient\(([^`]*?)\)/.exec(source.text)![1]!;

@@ -61,6 +61,13 @@ tauri-plugin-dialog = "2.7.2"
 tauri-plugin-global-shortcut = "2.3.2"
 async-trait.workspace = true
 dirs = "6.0.0"
+# `src/open_files.rs` hashes an open file to decide whether what is on disk is still what
+# the panel opened. A cheap checksum would be faster and would trade a collision — which
+# here is a change that is never reported, and so an edit silently lost — against a cost
+# nobody can measure on a file that module already caps. Same version block-engine already
+# depends on, so the workspace lock file resolves one copy and this is a direct edge into
+# it rather than a new crate.
+sha2 = "0.10.9"
 
 # The embedded W3C WebDriver server that drives the app in E2E tests. Optional and
 # off by default: a shipped Tervin must not carry a socket that can script the

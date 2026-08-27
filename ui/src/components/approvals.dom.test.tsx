@@ -20,8 +20,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { approvalSheetOpen, useWorkspace } from "../lib/store";
 import { ApprovalSheet } from "./ApprovalSheet";
+import { ApprovalInbox } from "./ApprovalInbox";
 
 /**
  * A permission request waiting on an answer, in the shape `rules_pending` returns.
@@ -74,6 +75,12 @@ beforeEach(() => {
     pendingApprovals: [pendingRequest()],
     notices: [],
     resolveApproval: decisionPath,
+    // Named rather than left to whatever ran last. The store is module state that
+    // outlives `cleanup()`, and the surface decides whether the sheet has anywhere to
+    // hand a request to — so a test below that walks to Agents would otherwise be
+    // choosing the starting point for every test after it.
+    surface: "terminal",
+    inspectorOpen: false,
   });
 });
 
@@ -93,7 +100,7 @@ describe("Answering a permission request", () => {
     const { container } = render(<ApprovalSheet />);
 
     await act(async () => {
-      fireEvent.click(button(container, "Approve once"));
+      fireEvent.click(button(container, "Allow once"));
     });
 
     // The exact outcome, not merely "something was resolved". `scope` is the rules
@@ -117,10 +124,14 @@ describe("Answering a permission request", () => {
   });
 
   it("denying_from_the_sheet_sends_a_deny_outcome_and_never_an_approval", async () => {
+    // The button reads "Don't run it" and the outcome on the wire is still `deny`, which
+    // is the split the redesign's copy rule asks for: a control is named for what the
+    // press writes, and the rules engine's vocabulary is not the user's. The test name
+    // stays with the outcome, because that is what this claim is about.
     const { container } = render(<ApprovalSheet />);
 
     await act(async () => {
-      fireEvent.click(button(container, "Deny"));
+      fireEvent.click(button(container, "Don't run it"));
     });
 
     expect(api.rulesResolve).toHaveBeenCalledTimes(1);
@@ -162,7 +173,7 @@ describe("Answering a permission request", () => {
     const { container } = render(<ApprovalSheet />);
 
     await act(async () => {
-      fireEvent.click(button(container, "Approve for this workspace"));
+      fireEvent.click(button(container, "Allow for this workspace"));
     });
 
     expect(decide).toHaveBeenCalledWith("req-1", {
@@ -197,6 +208,155 @@ describe("Answering a permission request", () => {
     expect(useWorkspace.getState().notices).toContain("rules engine unavailable");
     // And the sheet can be answered again: a failed decision that left every button
     // disabled would be a gate nobody can pass.
-    expect(button(container, "Deny").disabled).toBe(false);
+    expect(button(container, "Don't run it").disabled).toBe(false);
+  });
+});
+
+describe("Moving a request out of the sheet", () => {
+  it("hands_a_request_to_the_queue_on_agents_rather_than_to_an_inspector_that_is_not_drawn", async () => {
+    // The queue is mounted on one surface and the sheet covers that surface with a
+    // full-window scrim at z-index 100, so for as long as Agents was excluded from the
+    // hand-off the queue was a component nobody could reach: it draws nothing when it is
+    // empty, and it was underneath the scrim every time it was not.
+    //
+    // This request belongs to no Thread — a command a rule held — which is the second
+    // half of it: the inspector's card shows one Thread and can never take this one, so
+    // before the queue was a destination there was no hand-off for it anywhere.
+    useWorkspace.setState({ surface: "agents" });
+    const { container } = render(<ApprovalSheet />);
+
+    const move = container.querySelector<HTMLButtonElement>(
+      '[data-testid="approval-to-queue"]',
+    );
+    if (!move) throw new Error("the sheet offered no hand-off on the surface that has a queue");
+    // The label names the surface the press actually reaches. It read "Answer in the
+    // inspector" everywhere until the destination and the word came off one answer.
+    expect(move.textContent).toBe("Answer in the queue");
+
+    await act(async () => {
+      fireEvent.click(move);
+    });
+
+    // Moving is not deciding: nothing left the process, and the request is still pending
+    // with the action still blocked.
+    expect(api.rulesResolve).not.toHaveBeenCalled();
+    expect(useWorkspace.getState().pendingApprovals).toHaveLength(1);
+    // The scrim has to go, or the queue is exactly as unreachable as it was.
+    expect(approvalSheetOpen(useWorkspace.getState())).toBe(false);
+    // And no preference was recorded on the way. `setInspectorOpen` persists, so opening
+    // a column that this surface does not draw would arrive as a surprise on the next
+    // surface the user walked to.
+    expect(useWorkspace.getState().inspectorOpen).toBe(false);
+
+    // Where it went, which is the whole claim: the question is on screen, in a row with
+    // its own buttons, rather than merely no longer in a dialog.
+    const queue = render(<ApprovalInbox />).container;
+    const row = queue.querySelector('[data-testid="approval-inbox-row"]');
+    expect(row?.textContent ?? "").toContain("rm -rf build");
+    expect(queue.querySelector('[data-testid="approval-inbox-approve"]')).not.toBeNull();
+  });
+
+  it("brings_the_sheet_back_when_the_surface_that_took_the_question_is_gone", async () => {
+    // The derivation rather than a stored flag, and this is what it buys: leaving Agents
+    // leaves the queue behind, so the request has nowhere to be answered again and the
+    // sheet returns without anything having to remember to put it back.
+    useWorkspace.setState({ surface: "agents", deferredApprovalId: "req-1" });
+    expect(approvalSheetOpen(useWorkspace.getState())).toBe(false);
+
+    useWorkspace.setState({ surface: "terminal" });
+    expect(approvalSheetOpen(useWorkspace.getState())).toBe(true);
+  });
+});
+
+describe("what the sheet says before a decision is taken", () => {
+  /** The `dd` under the `dt` whose text is `key`, or a failure naming what was drawn. */
+  function fact(container: HTMLElement, key: string): string {
+    const term = [...container.querySelectorAll("dt")].find((t) => t.textContent === key);
+    if (!term) {
+      throw new Error(
+        `no fact labelled “${key}”; the sheet drew ` +
+          [...container.querySelectorAll("dt")].map((t) => t.textContent).join(" | "),
+      );
+    }
+    return term.parentElement?.querySelector("dd")?.textContent ?? "";
+  }
+
+  it("says_whether_it_can_be_stopped_in_a_word_and_again_in_a_fact", async () => {
+    // The one fact the whole sheet exists to make visible, and the one a colour must
+    // never be the only copy of. It is said twice on purpose — as the gate word in the
+    // kicker row, where the eye lands first, and as a fact in the list, where somebody
+    // reading down finds it beside what the action reaches.
+    const { container } = render(<ApprovalSheet />);
+    expect(container.querySelector('[data-testid="approval-gate"]')?.textContent).toBe(
+      "can be stopped",
+    );
+    expect(fact(container, "Stoppable")).toBe("yes");
+    expect(fact(container, "Who asked")).toBe("claude");
+
+    // "Enforceable" is the word the engine uses and it is not a word this product says
+    // to anybody. A sheet that leaked it would be asking a reader to know the type.
+    expect(container.textContent).not.toContain("enforceable");
+  });
+
+  it("says_it_cannot_be_stopped_in_the_same_two_places_when_it_cannot", async () => {
+    // The half that matters more: an observation drawn like a gate teaches somebody to
+    // trust a check that is not there. Both copies have to move together, which is why
+    // this is the same two assertions rather than a check that the disclosure box exists.
+    useWorkspace.setState({
+      pendingApprovals: [{ ...pendingRequest(), interceptable: false }],
+    });
+    const { container } = render(<ApprovalSheet />);
+
+    expect(container.querySelector('[data-testid="approval-gate"]')?.textContent).toBe(
+      "cannot be stopped",
+    );
+    expect(fact(container, "Stoppable")).toBe("no");
+    // And every decision word moves with it: nothing on the sheet may promise to stop
+    // an action Tervin has already said it cannot stop.
+    expect(button(container, "Record a refusal")).toBeTruthy();
+    expect(button(container, "Acknowledge")).toBeTruthy();
+    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
+      "Don't run it",
+    );
+  });
+
+  it("reports_a_reach_it_did_not_measure_as_unmeasured_rather_than_as_nothing", async () => {
+    // `blast_radius` reads a command line, so a tool call arrives with no radius at all.
+    // Zero paths and no radius are two different facts, and the row that drew them the
+    // same way would be reporting an absence in something nothing looked at — which is
+    // the defect the count in the Ledger and the readout in the find bar were both fixed
+    // for.
+    const { container } = render(<ApprovalSheet />);
+    const reaches = fact(container, "It reaches");
+    expect(reaches).toContain("did not work this out");
+    expect(reaches).not.toContain("Nothing");
+  });
+
+  it("keeps_the_grant_from_reading_as_a_grant_over_the_program", async () => {
+    // The sentence people get wrong about a standing allow, and the reason it is the
+    // last line rather than a tooltip on the button: it is read by somebody deciding,
+    // not by somebody hovering.
+    const { container } = render(<ApprovalSheet />);
+    expect(container.textContent).toContain(
+      "becomes one row in the Ledger with your name on it",
+    );
+    expect(container.textContent).toContain("the rule matched this path, not the program");
+  });
+
+  it("quotes_the_line_on_the_wells_material_under_a_label_that_says_it_is_verbatim", async () => {
+    // The command is terminal text quoted inside a card, so it is drawn on the material
+    // terminal text is drawn on — `.command-echo`, which `design/components.test.ts`
+    // holds to the well's fill under both chromes. The label above it is the claim:
+    // this is the line as it will run, which means a variable is shown as the variable.
+    const { container } = render(<ApprovalSheet />);
+    const box = container.querySelector<HTMLTextAreaElement>('[data-testid="approval-action"]')!;
+    expect(box.className).toContain("command-echo");
+    expect(box.value).toBe("rm -rf build");
+
+    const label = [...container.querySelectorAll("label")].find(
+      (l) => l.getAttribute("for") === "approval-action",
+    );
+    expect(label?.textContent).toBe("the line that will run");
+    expect(container.textContent).toContain("as it will run");
   });
 });

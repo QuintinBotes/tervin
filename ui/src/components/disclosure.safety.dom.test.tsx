@@ -272,7 +272,12 @@ describe("Expert and the confirmations it does not touch", () => {
     // A sheet that rendered nothing at every level would pass a comparison and prove
     // nothing, so the fixture is asserted to be on screen first.
     expect(first.text).toContain("rm -rf build");
-    expect(first.buttons).toContain("Deny");
+    // The refusal, in the redesign's words: the button says what the press writes rather
+    // than naming the outcome enum, and the fixture is `interceptable` so it is this arm
+    // of the pair and not "Record a refusal". Asserted at all so that a sheet which drew
+    // no decisions could not pass the three-way comparison below by being equally empty
+    // at every level.
+    expect(first.buttons).toContain("Don't run it");
 
     for (const other of drawn.slice(1)) {
       expect(other.buttons, `${other.level} offers different decisions`).toEqual(first.buttons);

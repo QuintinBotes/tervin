@@ -121,7 +121,13 @@ instant reject.
 
 ## Pull requests
 
-- One concern per PR. A refactor and a fix in the same diff cannot be reviewed.
+- One concern per PR, and one per commit where the vocabulary lets you. A refactor and
+  a fix in the same diff cannot be reviewed.
+- **Expect some changes to be atomic.** The consistency tests bind a module to the
+  document that names it, a registered command to its caller, an export to its consumer,
+  and the six status notices to one version — so a change touching several of those moves
+  in one commit or the tree is red in between. Split what separates, keep the rest whole,
+  and name the binding tests in the message. CLAUDE.md's Style section lists them.
 - Say what you verified and how. "Tested manually" is not a verification; "drove
   `vim` through the change and the alternate-screen assertions still pass" is.
 - If you removed a constraint, say why it was safe. Several of them look arbitrary

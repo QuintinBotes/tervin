@@ -1,0 +1,652 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Opening a file that is not a document, editing it, saving it, and being told why when
+ * any of that is impossible.
+ *
+ * `markdown.dom.test.tsx` beside this one proves the rendered half and the two modes a
+ * document has. This proves the claims the plain-text half rests on: that a file with no
+ * markdown in it reaches the panel as its own characters rather than as a parse of them,
+ * that an edit made here ends up as bytes on disk, that a file the host cannot write is
+ * drawn rather than offered an editor, that the explorer's one-click contract survived
+ * gaining a second route, and that each of the host's refusals reaches the reader as the
+ * sentence the host wrote.
+ *
+ * ## What is real here and what is stood in for
+ *
+ * The files are **real files**, and so is everything asked about them: a real temporary
+ * file a byte over the host's cap, a real file holding real bytes that are not UTF-8, a
+ * real file with its write bits taken away, and — for the save — a real file whose bytes
+ * are read back off disk afterwards by something that had no part in writing them. The
+ * cap is read out of `crates/tervin-app/src/commands.rs` rather than typed in here, the
+ * sizes come from `stat`, the encoding is decided by a real strict decode of the real
+ * bytes, and whether a file can be written is decided by really opening it for writing.
+ *
+ * What is stood in for is exactly one thing: the IPC hop. `read_project_text` and
+ * `write_project_text` are Rust behind Tauri commands and vitest has no host to call, so
+ * `hostRead` and `hostWrite` below are those two, running the same checks in the same
+ * order over the same file and formatting each refusal from the same words — which are
+ * also asserted, in this file, against the Rust source, so the two cannot drift apart in
+ * silence. That the commands themselves produce these is proved where they live:
+ * `a_file_over_the_cap_is_refused_by_size_rather_than_returned_in_part`,
+ * `a_file_that_is_not_utf8_is_refused_rather_than_converted_with_replacement_characters`,
+ * `a_directory_is_refused_by_the_reader_rather_than_failing_as_an_unreadable_file`,
+ * `an_edit_saved_from_the_panel_is_the_bytes_that_are_on_disk_afterwards` and
+ * `a_file_that_changed_on_disk_is_not_overwritten_by_an_edit_of_the_old_one`. What is
+ * proved here is the half those cannot see: what the panel draws, what it sends, and
+ * what it does with the buffer when the answer is no.
+ *
+ * The file used throughout is this repository's own `Cargo.toml`, off disk. Nobody
+ * editing it is thinking about this test, which is what makes it evidence rather than a
+ * fixture written to pass — and it opens with `#` comment lines, so a panel that had
+ * quietly run the markdown parser over it would draw a heading and be caught. Where a
+ * case needs a file it may not change, it uses a copy of those same bytes with the write
+ * bits removed; the repository's own copy is never written to.
+ */
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as api from "../lib/api";
+import { useWorkspace } from "../lib/store";
+import { FileExplorer } from "./FileExplorer";
+import { MarkdownView } from "./MarkdownView";
+
+/** The repository root, walked up from wherever vitest was started. */
+function repoRoot(): string {
+  let dir = process.cwd();
+  for (let up = 0; up < 6; up += 1) {
+    if (existsSync(join(dir, "README.md")) && existsSync(join(dir, "Cargo.toml"))) return dir;
+    dir = join(dir, "..");
+  }
+  throw new Error(`the repository root is not above ${process.cwd()}`);
+}
+
+const REPO = repoRoot();
+const COMMANDS_RS = readFileSync(join(REPO, "crates/tervin-app/src/commands.rs"), "utf8");
+
+/**
+ * The host's cap, evaluated out of the constant that enforces it.
+ *
+ * Read rather than copied, because a limit written down twice is a limit that can
+ * disagree with itself — and the refusal this file asserts names the number, so a stale
+ * copy here would assert the wrong sentence and pass.
+ */
+function maxTextFile(): number {
+  const declaration = /const MAX_TEXT_FILE: u64 = ([^;]+);/.exec(COMMANDS_RS);
+  expect(declaration, "commands.rs no longer declares MAX_TEXT_FILE").toBeTruthy();
+  return declaration![1]!
+    .split("*")
+    .map((part) => Number(part.trim()))
+    .reduce((a, b) => a * b, 1);
+}
+
+const CAP = maxTextFile();
+
+/**
+ * The clause the size refusal is worth keeping for, taken from the source that writes it.
+ *
+ * It is the honesty rule in one sentence — the alternative to refusing a large file is
+ * truncating it, and a truncated file drawn as a file is the quietly-incomplete answer
+ * this codebase does not give. Asserted against the Rust source first so that a rewording
+ * there fails here rather than leaving this file testing a sentence nothing says.
+ */
+const NOT_IN_PART = "will not show part of a file as though it were the whole of it";
+
+/** A directory this file owns, cleaned up whatever the cases do. */
+let scratch: string;
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollTo = () => {};
+  scratch = mkdtempSync(join(tmpdir(), "tervin-file-view-"));
+});
+
+afterAll(() => {
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+/**
+ * `read_project_text`, over a real path, without the IPC hop.
+ *
+ * The three checks in the order the command runs them, over the real file: is it a file,
+ * is it within the cap, is it UTF-8. `TextDecoder` with `fatal` is a real strict decode —
+ * it throws on the same byte `String::from_utf8` rejects — and the offset it cannot
+ * report is recovered by walking the bytes, because "the first byte that is not runs at
+ * offset N" is the part of that refusal a reader can act on.
+ */
+function hostRead(path: string): api.TextFile {
+  const meta = statSync(path);
+  if (!meta.isFile()) {
+    throw { code: "not_a_file", message: `${path} is not a file.` };
+  }
+  if (meta.size > CAP) {
+    throw {
+      code: "file_too_large",
+      // The second sentence is the half a refusal needs to not be a dead end, and the
+      // host now writes one: a bound is not an absence, and the file is still openable
+      // somewhere this panel is not.
+      message:
+        `${path} is ${meta.size} bytes; this panel opens at most ${CAP} and ${NOT_IN_PART}. ` +
+        `A pane can still open it — \`less ${path}\`, or your own editor.`,
+    };
+  }
+  const bytes = readFileSync(path);
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return { path, bytes: bytes.length, text, not_writable: notWritable(path) };
+  } catch {
+    throw {
+      code: "not_text",
+      message:
+        `${path} is not UTF-8 text — the first byte that is not runs at offset ${validUpTo(bytes)}. ` +
+        `A pane can still read it as bytes — \`od -c ${path}\` — which is what it is.`,
+    };
+  }
+}
+
+/**
+ * Why a file cannot be written, or null — found out the way the host finds out.
+ *
+ * A real `open` for writing and a real `close`, not a look at the mode bits: that is the
+ * observation `observe_writability` makes in Rust, and a stand-in that checked
+ * permissions instead would answer differently on exactly the files the distinction
+ * exists for.
+ */
+function notWritable(path: string): string | null {
+  try {
+    closeSync(openSync(path, "r+"));
+    return null;
+  } catch (e) {
+    return `${path} cannot be written: ${(e as Error).message}`;
+  }
+}
+
+/**
+ * `write_project_text`, over a real path, without the IPC hop.
+ *
+ * The same four checks in the same order — is it a file, is the edit within the cap, is
+ * the file on disk still the one that was read, then write — and the real write at the
+ * end, so the assertions afterwards are about bytes rather than about calls.
+ */
+function hostWrite(path: string, expected: string, text: string): api.WrittenFile {
+  const meta = statSync(path);
+  if (!meta.isFile()) {
+    throw { code: "not_a_file", message: `${path} is not a file.` };
+  }
+  const size = Buffer.byteLength(text);
+  if (size > CAP) {
+    throw {
+      code: "file_too_large",
+      message:
+        `This edit is ${size} bytes; ${path} writes at most ${CAP}, which is what it can read back. ` +
+        `Nothing was written and the edit is still here — shorten it, or copy it out of the panel.`,
+    };
+  }
+  const onDisk = readFileSync(path);
+  if (!onDisk.equals(Buffer.from(expected, "utf8"))) {
+    const how =
+      onDisk.length === Buffer.byteLength(expected)
+        ? "the same number of bytes, holding something else"
+        : `${onDisk.length} bytes now, ${Buffer.byteLength(expected)} when it was opened`;
+    throw {
+      code: "changed_on_disk",
+      message: `${path} has changed on disk since it was opened here — ${how}. Nothing was written.`,
+    };
+  }
+  writeFileSync(path, text);
+  return { path, bytes: size };
+}
+
+/** How many bytes of a buffer decode before the first that does not. */
+function validUpTo(bytes: Buffer): number {
+  const strict = new TextDecoder("utf-8", { fatal: true });
+  for (let at = 0; at <= bytes.length; at += 1) {
+    try {
+      strict.decode(bytes.subarray(0, at));
+    } catch {
+      // The prefix stopped decoding, so the bad byte is inside it — but a truncated
+      // multi-byte sequence fails the same way, which is why this walks forwards and
+      // reports the last length that worked rather than the first that did not.
+      return at - 1;
+    }
+  }
+  return bytes.length;
+}
+
+/**
+ * The route into a pane, stood in for: there is no mounted pane in a jsdom test.
+ *
+ * Typed with the real signature rather than left inferring `() => boolean`, because two
+ * of the cases below read the *second* argument — what was typed — and an untyped mock
+ * records the calls without letting anything ask about them.
+ */
+const writeToPane = vi.hoisted(() =>
+  vi.fn((_paneId: string, _text: string): boolean => true),
+);
+vi.mock("./TerminalPane", () => ({ writeToPane }));
+
+beforeEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  writeToPane.mockReset();
+  writeToPane.mockReturnValue(true);
+  useWorkspace.setState({
+    markdownFile: null,
+    notices: [],
+    tabs: [
+      {
+        id: "tab_1",
+        title: "Shell",
+        titlePinned: false,
+        root: null,
+        activePaneId: "pane_1",
+        zoomedPaneId: null,
+      },
+    ],
+    activeTabId: "tab_1",
+  });
+});
+
+/** Mount the panel on a real file, read and written through the two above. */
+async function openReal(path: string) {
+  vi.spyOn(api, "fsReadText").mockImplementation(async (asked) => hostRead(asked));
+  vi.spyOn(api, "fsWriteText").mockImplementation(async (asked, expected, text) =>
+    hostWrite(asked, expected, text),
+  );
+  useWorkspace.setState({ markdownFile: path });
+  const view = render(<MarkdownView />);
+  await waitFor(() =>
+    expect(
+      view.container.querySelector(
+        '[data-testid="file-editor"], [data-testid="file-view"], [data-testid="markdown-refusal"], h1',
+      ),
+    ).not.toBeNull(),
+  );
+  return view;
+}
+
+/** The repository's own `Cargo.toml`, copied somewhere it can be edited or locked. */
+function copyOfCargoToml(name: string, mode?: number): string {
+  const path = join(scratch, name);
+  writeFileSync(path, readFileSync(join(REPO, "Cargo.toml")));
+  if (mode !== undefined) chmodSync(path, mode);
+  return path;
+}
+
+/**
+ * Whether the write bits actually stop this process writing.
+ *
+ * They do not when the tests are run as root, and the cases about a file that cannot be
+ * written have nothing to observe there. Skipped rather than failed: a red suite that is
+ * red because of who ran it teaches nobody anything.
+ */
+function locksHold(path: string): boolean {
+  return notWritable(path) !== null;
+}
+
+describe("a file that is not a document", () => {
+  it("opens in an editor holding every character of the real file", async () => {
+    const path = copyOfCargoToml("editable.toml");
+    await openReal(path);
+
+    // The whole file, byte for byte, in a box somebody can type in. A source file has no
+    // rendering to switch to, so this is the panel's only mode for it.
+    const editor = screen.getByTestId("file-editor") as HTMLTextAreaElement;
+    expect(editor.value).toBe(readFileSync(path, "utf8"));
+    expect(editor.value.length).toBeGreaterThan(100);
+  });
+
+  it("draws no mode toggle, because there is nothing to preview a Cargo.toml as", async () => {
+    await openReal(copyOfCargoToml("no-toggle.toml"));
+
+    // Not a disabled Preview and not a Preview that does nothing: no toggle at all. A
+    // grey control with no explanation is the silent disabled control DESIGN.md rejects.
+    expect(screen.queryByTestId("file-mode-edit")).toBeNull();
+    expect(screen.queryByTestId("file-mode-preview")).toBeNull();
+  });
+
+  it("shows a heading-shaped comment as the characters it is, not as a heading", async () => {
+    // `Cargo.toml` opens with `#` lines. Run through the markdown parser those become
+    // `h1`s, so this is the assertion that the panel branched on the path rather than
+    // parsing everything and hoping.
+    const path = copyOfCargoToml("comments.toml");
+    const { container } = await openReal(path);
+
+    expect(container.querySelector("h1, h2, h3")).toBeNull();
+    expect(container.querySelector('[data-testid="markdown-code"]')).toBeNull();
+    const hashes = readFileSync(path, "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("#"));
+    expect(hashes.length, "Cargo.toml no longer opens with a comment").toBeGreaterThan(0);
+    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toContain(hashes[0]!);
+  });
+
+  it("says it is a File, and says why nothing in it is coloured", async () => {
+    const { container } = await openReal(copyOfCargoToml("labelled.toml"));
+
+    expect(container.querySelector(".panel-header .label")!.textContent).toBe("File");
+    // The absence is explained rather than left to be noticed. A panel that silently did
+    // not highlight reads as one that failed to.
+    expect(container.textContent).toContain("Tervin does not colour a guess");
+  });
+});
+
+describe("a file the host could not open for writing", () => {
+  it("draws every line of the real file, in order, numbered from one", async () => {
+    const path = copyOfCargoToml("locked.toml", 0o444);
+    if (!locksHold(path)) return;
+    const { container } = await openReal(path);
+
+    const source = readFileSync(path, "utf8");
+    // The same arithmetic the component does, stated independently of it: a trailing
+    // newline terminates the last line rather than starting another.
+    const lines = source.split("\n");
+    if (source.endsWith("\n")) lines.pop();
+
+    const rows = [...container.querySelectorAll('[data-testid="file-view"] > .row')];
+    expect(rows.length).toBe(lines.length);
+    expect(rows.length).toBeGreaterThan(10);
+
+    rows.forEach((row, i) => {
+      const [gutter, content] = [...row.children];
+      expect(gutter!.textContent).toBe(String(i + 1));
+      expect(content!.textContent).toBe(lines[i]);
+    });
+  });
+
+  it("offers no editor and no Save, and says in the host's words why not", async () => {
+    const path = copyOfCargoToml("no-editor.toml", 0o444);
+    if (!locksHold(path)) return;
+    const { container } = await openReal(path);
+
+    expect(screen.queryByTestId("file-editor")).toBeNull();
+    expect(screen.queryByTestId("file-save")).toBeNull();
+    // The sentence is the operating system's, carried through the host unedited — it is
+    // the only thing in the exchange that knows a permission from a read-only disk.
+    const said = screen.getByTestId("file-state").textContent!;
+    expect(said).toContain(path);
+    expect(said.toLowerCase()).toContain("permission denied");
+    // And the file is still shown, rather than the panel becoming a refusal.
+    expect(container.querySelector('[data-testid="file-view"]')).not.toBeNull();
+  });
+
+  it("keeps the ruler out of a selection, so copying the file copies the file", async () => {
+    const path = copyOfCargoToml("selection.toml", 0o444);
+    if (!locksHold(path)) return;
+    const { container } = await openReal(path);
+
+    const gutter = container.querySelector('[data-testid="file-view"] > .row > span')!;
+    expect((gutter as HTMLElement).style.userSelect).toBe("none");
+  });
+
+  it("reports a missing final newline rather than drawing two files the same", async () => {
+    const unterminated = join(scratch, "no-newline.txt");
+    writeFileSync(unterminated, "one\ntwo");
+    chmodSync(unterminated, 0o444);
+    const terminated = join(scratch, "newline.txt");
+    writeFileSync(terminated, "one\ntwo\n");
+    chmodSync(terminated, 0o444);
+    if (!locksHold(unterminated)) return;
+
+    const { container, unmount } = await openReal(unterminated);
+    expect(container.querySelectorAll('[data-testid="file-view"] > .row').length).toBe(2);
+    // git's own words for it, which is what the row is a rendering of.
+    expect(screen.getByTestId("file-view-no-newline").textContent).toContain(
+      "No newline at end of file.",
+    );
+    unmount();
+
+    const second = await openReal(terminated);
+    // Two lines either way — the difference is the note, which is the only thing on
+    // screen that can carry it.
+    expect(second.container.querySelectorAll('[data-testid="file-view"] > .row').length).toBe(2);
+    expect(second.container.querySelector('[data-testid="file-view-no-newline"]')).toBeNull();
+  });
+});
+
+describe("saving, against a real file on a real disk", () => {
+  it("writes the edit, and the bytes on disk afterwards are the edit", async () => {
+    const path = join(scratch, "saved.toml");
+    writeFileSync(path, "[package]\nname = \"before\"\n");
+    await openReal(path);
+
+    const edited = "[package]\nname = \"after\"\nedition = \"2021\"\n";
+    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: edited } });
+    fireEvent.click(screen.getByTestId("file-save"));
+
+    // Read back off disk by something that had no part in writing it. Asserting that the
+    // call was made would be asserting that the panel agrees with its own mock.
+    await waitFor(() => expect(readFileSync(path, "utf8")).toBe(edited));
+    // And it says what it wrote and where, because a save is consequential and a save
+    // that succeeded in silence is indistinguishable from one that did nothing.
+    const notice = useWorkspace.getState().notices.at(-1)!;
+    expect(notice).toBe(`Saved ${Buffer.byteLength(edited)} bytes to ${path}.`);
+    // The buffer is no longer an edit, so there is nothing left to write.
+    expect((screen.getByTestId("file-save") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("file-state").textContent).toContain("matches what is on screen");
+  });
+
+  it("saves twice in a row without the second one racing the first", async () => {
+    // The regression this catches is subtle and would have shipped: the panel sends the
+    // text it read as `expected`, so a save that did not move that base would send a
+    // stale one the second time and be refused — by its own previous write.
+    const path = join(scratch, "twice.txt");
+    writeFileSync(path, "one\n");
+    await openReal(path);
+
+    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "two\n" } });
+    fireEvent.click(screen.getByTestId("file-save"));
+    await waitFor(() => expect(readFileSync(path, "utf8")).toBe("two\n"));
+
+    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "three\n" } });
+    fireEvent.click(screen.getByTestId("file-save"));
+    await waitFor(() => expect(readFileSync(path, "utf8")).toBe("three\n"));
+    expect(useWorkspace.getState().notices.join(" ")).not.toContain("changed on disk");
+  });
+
+  it("refuses to overwrite a file something else has changed, and keeps the edit", async () => {
+    const path = join(scratch, "raced.txt");
+    writeFileSync(path, "mine\n");
+    await openReal(path);
+
+    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "my edit\n" } });
+    // Somebody else writes it in the meantime — an editor, a `sed -i`, an agent.
+    writeFileSync(path, "theirs\n");
+    fireEvent.click(screen.getByTestId("file-save"));
+
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.at(-1)).toContain("has changed on disk"),
+    );
+    // Neither half of the loss this exists to prevent happened: the other writer's file
+    // is intact, and the edit is still in the box.
+    expect(readFileSync(path, "utf8")).toBe("theirs\n");
+    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("my edit\n");
+    expect(screen.getByTestId("file-state").textContent).toContain("not in the file yet");
+  });
+
+  it("catches a change that left the file exactly the same size", async () => {
+    // Why `expected` is the text rather than the byte count it would have been cheapest
+    // to send. A one-character substitution is the most likely edit anybody makes, and a
+    // length check waves every one of them through.
+    const path = join(scratch, "same-size.txt");
+    writeFileSync(path, "port = 8080\n");
+    await openReal(path);
+
+    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "port = 1234\n" } });
+    writeFileSync(path, "port = 9090\n");
+    expect(statSync(path).size).toBe(12);
+    fireEvent.click(screen.getByTestId("file-save"));
+
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.at(-1)).toContain(
+        "the same number of bytes, holding something else",
+      ),
+    );
+    expect(readFileSync(path, "utf8")).toBe("port = 9090\n");
+  });
+
+  it("keeps an unsaved edit when the panel is closed, and brings it back with the file", async () => {
+    const path = join(scratch, "kept.txt");
+    writeFileSync(path, "original\n");
+    const { unmount } = await openReal(path);
+
+    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "in progress\n" } });
+    fireEvent.click(screen.getByTestId("markdown-close"));
+    unmount();
+    // Nothing was written by closing. The edit is Tervin's to hold, not the file's.
+    expect(readFileSync(path, "utf8")).toBe("original\n");
+
+    await openReal(path);
+    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("in progress\n");
+
+    // And it is still an edit against the file, so saving it now lands.
+    fireEvent.click(screen.getByTestId("file-save"));
+    await waitFor(() => expect(readFileSync(path, "utf8")).toBe("in progress\n"));
+  });
+});
+
+describe("the host's refusals, driven against real files", () => {
+  it("quotes commands.rs, so this file cannot go on asserting a sentence nothing writes", () => {
+    // Both halves of the size refusal: the clause worth keeping, and a guard that the
+    // parse above produced the whole number rather than a piece of it.
+    expect(COMMANDS_RS).toContain(NOT_IN_PART);
+    // A bracket rather than a second copy of the figure. `MAX_TEXT_FILE` is a product of
+    // literals, so a regex that read `4` out of `4 * 1024 * 1024` would leave every size
+    // case below asserting a refusal about four bytes — and passing. The lower bound is
+    // the change itself: the cap was a mebibyte while this panel rendered markdown, and
+    // it is an editor's number now that the panel edits source. The upper one is loose on
+    // purpose; `commands.rs` holds the argument for the exact figure, and pinning it in a
+    // second place is how a limit comes to disagree with itself.
+    expect(CAP).toBeGreaterThan(1024 * 1024);
+    expect(CAP).toBeLessThanOrEqual(64 * 1024 * 1024);
+  });
+
+  it("shows the size refusal, with both real numbers, over a real oversized file", async () => {
+    const path = join(scratch, "dump.log");
+    // One byte over, so the refusal is about the cap rather than about a file that is
+    // merely enormous — and written once, because a megabyte per case is real I/O.
+    const size = CAP + 1;
+    writeFileSync(path, Buffer.alloc(size, 0x78));
+    expect(statSync(path).size).toBe(size);
+
+    const { container } = await openReal(path);
+
+    const refusal = screen.getByTestId("markdown-refusal").textContent!;
+    expect(refusal).toContain(String(size));
+    expect(refusal).toContain(String(CAP));
+    expect(refusal).toContain(NOT_IN_PART);
+    // The refusal instead of the file, not beside it: half a file drawn as a file is
+    // the outcome the cap exists to prevent.
+    expect(container.querySelector('[data-testid="file-view"]')).toBeNull();
+  });
+
+  it("shows the encoding refusal, naming where the text stops being text", async () => {
+    const path = join(scratch, "notes.bin");
+    // Valid text, then a lone continuation byte: the case where a lossy conversion
+    // returns something that looks like a file and is not one.
+    const bytes = Buffer.from([0x66, 0x6e, 0x20, 0x6d, 0x61, 0x69, 0x6e, 0x9f]);
+    writeFileSync(path, bytes);
+
+    await openReal(path);
+
+    const refusal = screen.getByTestId("markdown-refusal").textContent!;
+    expect(refusal).toContain("is not UTF-8 text");
+    expect(refusal).toContain("offset 7");
+    expect(screen.queryByTestId("file-view")).toBeNull();
+  });
+
+  it("is not a dead end: the refusal offers the path at the prompt, and runs nothing", async () => {
+    const path = join(scratch, "a name with spaces.bin");
+    writeFileSync(path, Buffer.from([0xff, 0xfe, 0x00]));
+
+    await openReal(path);
+    expect(screen.getByTestId("markdown-refusal")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("viewer-type-path"));
+    // Quoted, because the name has spaces in it, and with no carriage return anywhere:
+    // the line sits at the prompt to be read.
+    expect(writeToPane).toHaveBeenCalledWith("pane_1", `'${path}'`);
+    expect(writeToPane.mock.calls[0]![1]).not.toContain("\r");
+    // And the panel is out of the way, because the reader is now looking at a prompt.
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+  });
+
+  it("keeps the panel open when there was nowhere to type, and says so", async () => {
+    const path = join(scratch, "unreadable.bin");
+    writeFileSync(path, Buffer.from([0xc3, 0x28]));
+    writeToPane.mockReturnValue(false);
+
+    await openReal(path);
+    fireEvent.click(screen.getByTestId("viewer-type-path"));
+
+    // A panel that closed over a write that never happened would be the interface
+    // agreeing with a claim nothing carried out.
+    expect(useWorkspace.getState().markdownFile).toBe(path);
+    expect(useWorkspace.getState().notices.at(-1)).toContain("no shell this window can reach");
+  });
+});
+
+describe("the explorer's one-click contract, after the second route arrived", () => {
+  const entry = (name: string): api.DirEntry => ({
+    name,
+    path: `/repo/${name}`,
+    is_dir: false,
+    hidden: false,
+    ignored: false,
+    symlink: false,
+  });
+
+  beforeEach(() => {
+    vi.spyOn(api, "fsListDir").mockResolvedValue([entry("main.rs"), entry("README.md")]);
+  });
+
+  it("still types the path when a non-markdown row is clicked, and opens nothing", async () => {
+    render(<FileExplorer />);
+    const row = await screen.findByText("main.rs");
+
+    fireEvent.click(row);
+    expect(writeToPane).toHaveBeenCalledWith("pane_1", "/repo/main.rs");
+    // The invariant the widening had to survive: a row that inserted a path yesterday
+    // does not open a panel today, whatever kind of file it names.
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+  });
+
+  it("opens the file from its own control, and types nothing", async () => {
+    render(<FileExplorer />);
+    await screen.findByText("main.rs");
+
+    const open = screen
+      .getAllByTestId("explorer-open-file")
+      .find((c) => c.getAttribute("title")!.includes("main.rs"))!;
+    fireEvent.click(open);
+
+    expect(useWorkspace.getState().markdownFile).toBe("/repo/main.rs");
+    expect(writeToPane).not.toHaveBeenCalled();
+  });
+
+  it("tells the reader both things its footer now has to say", async () => {
+    const { container } = render(<FileExplorer />);
+    await screen.findByText("main.rs");
+
+    const footer = container.textContent!;
+    // The half people rely on, unchanged and still stated in the same words.
+    expect(footer).toContain(
+      "A click types the shell-quoted path into the focused pane and runs nothing.",
+    );
+    // And the half that is new, naming both renderings rather than promising one.
+    expect(footer).toContain("markdown rendered, anything else as its own text");
+  });
+});

@@ -136,14 +136,21 @@ function repo(branch: string, changed: number): api.RepoStatus {
   };
 }
 
-/** Every surface the bar switches between. */
+/**
+ * Every surface the bar switches between.
+ *
+ * `tasks` is deliberately not here. The surface still exists and still renders when
+ * something sets it, but it is out of the dock, so the claim below — that exactly one
+ * dock item is marked and it is the one on screen — has nothing to find for it. A
+ * surface with no dock row is not an unmarked dock; it is a surface this list is not
+ * about.
+ */
 const SURFACES: Surface[] = [
   "terminal",
   "plan",
   "agents",
   "review",
   "debug",
-  "tasks",
   "ledger",
   "history",
 ];

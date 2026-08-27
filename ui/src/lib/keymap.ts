@@ -250,7 +250,6 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "surface.ledger", label: "Ledger surface", keys: "mod+3", when: "global" },
   { id: "surface.review", label: "Review surface", keys: "mod+4", when: "global" },
   { id: "surface.plan", label: "Plan surface", keys: "mod+5", when: "global" },
-  { id: "surface.tasks", label: "Tasks surface", keys: "mod+6", when: "global" },
   { id: "surface.debug", label: "Debug surface", keys: "mod+7", when: "global" },
   { id: "surface.history", label: "History surface", keys: "mod+8", when: "global" },
   { id: "connections.open", label: "Connections", keys: "mod+shift+o", when: "global" },
@@ -464,7 +463,6 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "surface.agents": { where: "window" },
   "surface.review": { where: "window" },
   "surface.debug": { where: "window" },
-  "surface.tasks": { where: "window" },
   "surface.ledger": { where: "window" },
   "surface.history": { where: "window" },
   "connections.open": { where: "window" },
@@ -477,18 +475,22 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   //
   // The reason had to be rewritten when the request stopped always being under a sheet.
   // It said the sheet is "in front of you and holding the keyboard whenever there is
-  // one", which is exactly what `Answer in the inspector` makes untrue: the sheet steps
-  // aside, the terminal keeps the keyboard, and the request is pending in a 330px card.
-  // Read in Settings → Keyboard, that sentence would have described a dialog that is not
-  // on screen — a disclosure about the gate that is wrong about where the gate is.
+  // one", which is exactly what the sheet's hand-off makes untrue: the sheet steps
+  // aside, the terminal keeps the keyboard, and the request is pending in a 330px card
+  // or in the queue above the Deck. Read in Settings → Keyboard, that sentence would
+  // have described a dialog that is not on screen — a disclosure about the gate that is
+  // wrong about where the gate is. It names both destinations for the same reason:
+  // `deferralTarget` decides which one, and a sentence that knew about one of them
+  // would be wrong on whichever surface it did not name.
   "agent.approve": {
     where: "none",
     reason:
       "Nothing dispatches it, and the chord does nothing. A pending request is " +
-      "answered where it is shown — the approval sheet, or the inspector's thread " +
-      "card once you have moved it there — and answering it is several decisions, " +
-      "not one: deny, run an edited command, or approve once, for this workspace, or " +
-      "for this task. A chord would have to pick one of them without saying which.",
+      "answered where it is shown — the approval sheet, or, once you have moved it " +
+      "there, the inspector's thread card or the queue on the Agents surface — and " +
+      "answering it is several decisions, not one: deny, run an edited command, or " +
+      "approve once, for this workspace, or for this task. A chord would have to pick " +
+      "one of them without saying which.",
   },
   "agent.stop": { where: "window" },
   "agent.mode": {

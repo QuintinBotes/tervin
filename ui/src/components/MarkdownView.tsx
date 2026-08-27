@@ -1,8 +1,67 @@
 /**
- * The document viewer. A viewer, not an editor.
+ * The file panel: one file, read, edited and written back.
  *
- * `README.md`, `AGENTS.md`, a design document, later a notebook — read inside Tervin
- * instead of in a pager that loses the table or an editor that opens a second window.
+ * `README.md`, `AGENTS.md`, a design document, a notebook — read inside Tervin instead
+ * of in a pager that loses the table or an editor that opens a second window. And, since
+ * the panel widened, any other readable file in the project: `FileView` draws those as
+ * their own text and everything below this line is about the markdown half.
+ *
+ * The module is still called `MarkdownView` because `App.tsx` mounts it, `PlanSurface`
+ * and `Notebook` reach it, and renaming a component across four files is a second
+ * concern in a diff about opening files. What it is, is the panel; what it renders
+ * depends on the path it was given.
+ *
+ * ## Two modes, and only where there are two
+ *
+ * A markdown file has a source and a rendering of it, so it gets both: **Edit** is the
+ * characters in the file and **Preview** is the document they make. Every other text
+ * file has one — there is nothing to render a `Cargo.toml` *into* — so it is drawn in
+ * one mode with no toggle at all. A Preview control that could not be pressed, or could
+ * be pressed and changed nothing, is the silent disabled control `DESIGN.md` rejects;
+ * the honest form of "there is nothing to preview" is an absence rather than a grey
+ * button.
+ *
+ * "Edit" and "Preview" rather than the "Raw" the same pair is usually called. *Raw*
+ * names the encoding, which is a fact about the bytes and not about what the reader can
+ * do; *Edit* is the answer to "what does this mode let me do", which is the question
+ * somebody looking at a toggle is asking.
+ *
+ * ## An unsaved edit is kept, never asked about
+ *
+ * Switching modes, following a link to another document, and closing the panel all
+ * **keep** the edit: it goes into `DRAFTS` below, keyed by path, and comes back when the
+ * file does. Nothing on this path asks *are you sure* and nothing on it discards on a
+ * single press.
+ *
+ * The alternative — a confirmation on the way out — is the design that loses work,
+ * because it puts the destructive answer one keystroke from a dialog somebody is
+ * dismissing to get back to what they were doing. Keeping costs a `Map` entry and
+ * removes the class of mistake. The one route that does throw an edit away is armed and
+ * then confirmed, which is the shape `ReviewPanel`'s revert and `ThemeEditor`'s delete
+ * already use, and it says in the arming sentence that Tervin cannot bring the edit
+ * back.
+ *
+ * ## What a file that cannot be written gets
+ *
+ * The host says whether a file is writable by opening it for writing, so the panel knows
+ * before it draws anything. Where writing was not observed to work there is no editor,
+ * no Save, and no toggle: the file is drawn as it always was — rendered, or as its own
+ * characters through `FileView` — under the host's own sentence saying why it cannot be
+ * changed here. An editor over a file Tervin cannot write is a capability claimed and
+ * then withdrawn after somebody has typed into it.
+ *
+ * ## Nothing here can be shown in part
+ *
+ * Every refusal `fs_read_text` raises — too large, not UTF-8, not a file, outside the
+ * project — arrives as the host's own sentence and is drawn as that sentence. None of
+ * them is swallowed into an empty view, and the largest of them is the product's voice
+ * exactly: *this panel opens at most N bytes and will not show part of a file as though
+ * it were the whole of it*. The number is deliberately not repeated here — `MAX_TEXT_FILE`
+ * in `commands.rs` carries it and the argument for it, and a figure quoted in a comment
+ * is a figure that goes stale in silence when the constant moves, which is exactly what
+ * happened to this paragraph. A refusal is also not a dead end — the panel offers the route
+ * the file explorer has always offered, which is the path at the focused pane's prompt,
+ * where `less` and `xxd` and an editor are all one command away.
  *
  * ## No HTML is produced anywhere on this path
  *
@@ -46,15 +105,8 @@ import {
   type MdInline,
   type MdTarget,
 } from "../lib/markdown";
-
-/** Files this viewer renders as markdown rather than handing to the system. */
-const MARKDOWN_SUFFIXES = [".md", ".markdown", ".mdown", ".mkd"];
-
-/** Whether a path is a document this viewer can open. */
-export function isMarkdownPath(path: string): boolean {
-  const lower = path.toLowerCase();
-  return MARKDOWN_SUFFIXES.some((suffix) => lower.endsWith(suffix));
-}
+import { FileView, isMarkdownPath } from "./FileView";
+import { typePathAtPrompt } from "./FileExplorer";
 
 /**
  * The measure, in characters.
@@ -66,6 +118,32 @@ export function isMarkdownPath(path: string): boolean {
  */
 const MEASURE = "74ch";
 
+/**
+ * Edits that have been made and not yet written, by path.
+ *
+ * Outside React on purpose. The panel unmounts every time it is closed and every time
+ * the workspace re-renders it away, and state that lived inside it would take the edit
+ * with it — so this is what makes *Close* a safe key to press with an unsaved change on
+ * screen. It is also what makes following a link out of a document and coming back
+ * return the reader to their own text rather than to the file's.
+ *
+ * An entry is written on the first keystroke that differs from the file, removed when
+ * the buffer comes back to matching it, removed on a save, and removed on a confirmed
+ * discard. So the map holds exactly the files that have work in them, which is what
+ * lets `edited` be a fact rather than a comparison the panel has to keep redoing — and
+ * it is bounded by how many files somebody has edited without saving, which is a number
+ * a person produces rather than a loop.
+ *
+ * It is deliberately not persisted anywhere. A draft that survived quitting Tervin would
+ * be a second copy of somebody's file living in Tervin's own storage, out of sight of
+ * git and of every tool they would look for it with; the honest lifetime for an
+ * unwritten edit is the session it was typed in.
+ */
+const DRAFTS = new Map<string, string>();
+
+/** Which of a markdown file's two renderings is on screen. */
+type Mode = "edit" | "preview";
+
 export function MarkdownView() {
   const s = useWorkspace();
   const path = s.markdownFile;
@@ -73,6 +151,12 @@ export function MarkdownView() {
   const [refusal, setRefusal] = useState<string | null>(null);
   /** Documents opened from a link in another one, so Back means something. */
   const [history, setHistory] = useState<string[]>([]);
+  /** The edit, or null when the buffer is exactly what the file holds. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>("preview");
+  const [saving, setSaving] = useState(false);
+  /** Whether *Discard the edit* has been armed. Never armed across a file change. */
+  const [discarding, setDiscarding] = useState(false);
   const scroller = useRef<HTMLDivElement | null>(null);
 
   const close = () => s.setMarkdownFile(null);
@@ -82,6 +166,19 @@ export function MarkdownView() {
     let current = true;
     setFile(null);
     setRefusal(null);
+    // An armed destructive control must not survive the file it was armed over. Two
+    // presses in the same place would otherwise discard an edit to a file nobody had
+    // pressed anything about.
+    setDiscarding(false);
+
+    const kept = DRAFTS.get(path) ?? null;
+    setDraft(kept);
+    // The mode a file opens in. A kept edit opens in Edit, whatever kind of file it is:
+    // landing in Preview over unsaved work would hide the thing the panel just went out
+    // of its way to keep, and the reader would have to find it. A file with no source
+    // and rendering to choose between has one mode and this is that mode's name.
+    setMode(kept !== null || !isMarkdownPath(path) ? "edit" : "preview");
+
     api
       .fsReadText(path)
       .then((read) => {
@@ -133,8 +230,83 @@ export function MarkdownView() {
     [navigate, path],
   );
 
+  /**
+   * Take a keystroke, and keep it.
+   *
+   * A buffer that has come back to matching the file is not an edit, so its entry goes
+   * rather than lingering as an "unsaved" claim about a file that already holds this —
+   * which would leave Save enabled over a write with nothing in it and *Discard the
+   * edit* offering to throw away an edit that no longer exists.
+   */
+  function edit(next: string) {
+    if (path === null || file === null) return;
+    if (next === file.text) {
+      DRAFTS.delete(path);
+      setDraft(null);
+      return;
+    }
+    DRAFTS.set(path, next);
+    setDraft(next);
+  }
+
+  /**
+   * Write the buffer back, and say what was written and where.
+   *
+   * A save is consequential twice over — it replaces somebody's file, and the thing it
+   * replaces it with came out of a box in a panel — so it is a press rather than
+   * anything automatic, and it reports rather than succeeding quietly. The notice names
+   * the resolved path the host wrote to, which is not always the path that was clicked:
+   * a symlinked document is written through to its destination and that is the file that
+   * changed.
+   *
+   * **A failed save keeps the buffer.** `draft` is cleared in the success arm only, so a
+   * refusal — the file changed underneath, it stopped being writable, it is no longer a
+   * file — leaves the text exactly where it was and puts the host's sentence on the
+   * rail. Losing an edit to a failed write is the one outcome this panel may not have.
+   */
+  function save() {
+    if (path === null || file === null || draft === null) return;
+    const text = draft;
+    setSaving(true);
+    api
+      .fsWriteText(path, file.text, text)
+      .then((written) => {
+        // The file now holds what the buffer does, so the buffer stops being an edit and
+        // the base it is compared against moves with it. Without the second half, the
+        // next save would send a stale `expected` and be refused as a file that changed
+        // on disk — by this panel's own write.
+        DRAFTS.delete(path);
+        setDraft(null);
+        setFile({ ...file, path: written.path, bytes: written.bytes, text });
+        s.pushNotice(
+          `Saved ${written.bytes.toLocaleString()} bytes to ${written.path}.`,
+        );
+      })
+      .catch((e) => s.pushNotice(describeError(e)))
+      .finally(() => setSaving(false));
+  }
+
   if (path === null) return null;
-  const blocks = file ? parseMarkdown(file.text) : [];
+  // Which of the two renderings this file gets, decided once and read four times below.
+  // The parse is the markdown arm's alone: running it over a lock file to throw the
+  // result away would be work done to answer a question already answered by the name.
+  const rendered = isMarkdownPath(path);
+  // Whether there is an editor at all, which is the host's answer and not this panel's:
+  // `not_writable` is null only where a write handle actually opened. See `api.ts`.
+  const editable = file !== null && file.not_writable === null;
+  const edited = draft !== null;
+  // What is on screen and what a save would write — the same string, which is what makes
+  // Preview a preview of the edit rather than of the file it came from. A reader
+  // checking a table they have just rewritten is checking their own version of it.
+  const text = draft ?? file?.text ?? "";
+  const blocks = file && rendered ? parseMarkdown(text) : [];
+  // Nothing to draw, which is now a claim about the *rendering* rather than about the
+  // file. In Edit there is always a box, and an empty box holding an empty file is
+  // legible; it is Preview over a document that parsed to no blocks, and a file with no
+  // characters that cannot be edited, that would otherwise be a blank panel.
+  const showing = editable && (!rendered || mode === "edit") ? "editor" : "reading";
+  const nothingToShow =
+    file !== null && showing === "reading" && (rendered ? blocks.length === 0 : text === "");
 
   return (
     <div
@@ -152,7 +324,10 @@ export function MarkdownView() {
         style={{ width: "min(860px, 94vw)", maxHeight: "80vh" }}
       >
         <div className="panel-header">
-          <span className="label">Document</span>
+          {/* Which of the two the reader is looking at, said rather than left to be
+              inferred from whether the type has serifs. "Document" is a rendering and
+              the file behind it is not on screen; "File" is the file. */}
+          <span className="label">{rendered ? "Document" : "File"}</span>
           <span className="meta truncate grow" title={file?.path ?? path}>
             {basename(path)}
             {file && ` · ${file.bytes.toLocaleString()} bytes`}
@@ -162,10 +337,147 @@ export function MarkdownView() {
               Back
             </button>
           )}
+          {/* Close, with an unsaved edit on screen, is safe by construction rather than
+              by a question: the edit is in `DRAFTS` and comes back with the file. So
+              there is no confirmation here and the label does not change — a control
+              that sometimes asks is one people learn to dismiss. */}
           <button className="btn btn-xs btn-ghost" data-testid="markdown-close" onClick={close}>
             Close
           </button>
         </div>
+
+        {/* The editing row, and it exists only once the host has answered: before that
+            there is no file, no writability and nothing true to put in it. A second
+            `.panel-header` rather than more controls crowded into the first, which is
+            already carrying the name, the size, Back and Close — and the row has a
+            sentence in it as well as buttons, which the header has no width for. */}
+        {file !== null && refusal === null && (
+          <div className="panel-header" data-testid="file-controls">
+            {/* Two modes, drawn only where there are two. A source file has no rendering
+                to switch to, so it gets no toggle at all rather than a Preview that is
+                grey and unexplained. Accent on the pressed one, `aria-pressed` for
+                anything that cannot see it — the pair `SearchOverlay` uses. */}
+            {editable && rendered && (
+              <div className="row" role="group" aria-label="How this file is shown">
+                {/* Written out twice rather than mapped over the two names, and neither
+                    the labels nor the colours are lifted into a constant. Both are read
+                    by scans that see source rather than a running interface:
+                    `empty.dom.test.tsx` strips balanced braces out of a `<button>`
+                    before looking for the control a sentence names, so a mapped label
+                    would be no label at all — and `design/components.test.ts` takes its
+                    census of pressed controls off the accent pair *in the opening tag*,
+                    so a shared style object would file this pair under "draws no accent
+                    outline", which is the opposite of what it does. */}
+                <button
+                  className="btn btn-xs"
+                  data-testid="file-mode-edit"
+                  aria-pressed={mode === "edit"}
+                  title="The characters in the file, in a box you can type in"
+                  onClick={() => setMode("edit")}
+                  style={{
+                    borderColor: mode === "edit" ? "var(--tervin-accent)" : "var(--tervin-line)",
+                    color: mode === "edit" ? "var(--tervin-accent)" : "var(--tervin-muted)",
+                  }}
+                >
+                  Edit
+                </button>
+                <button
+                  className="btn btn-xs"
+                  data-testid="file-mode-preview"
+                  aria-pressed={mode === "preview"}
+                  title="The document those characters make, including your unsaved edit"
+                  onClick={() => setMode("preview")}
+                  style={{
+                    borderColor:
+                      mode === "preview" ? "var(--tervin-accent)" : "var(--tervin-line)",
+                    color: mode === "preview" ? "var(--tervin-accent)" : "var(--tervin-muted)",
+                  }}
+                >
+                  Preview
+                </button>
+              </div>
+            )}
+
+            {discarding ? (
+              <>
+                {/* The rollback path, said because there is not one. An unwritten edit is
+                    in no file and in no git object, so nothing in Tervin and nothing
+                    outside it brings it back — and a confirmation that does not say that
+                    is asking about a reversible action. `ReviewPanel`'s revert arms the
+                    same way and for the same reason. */}
+                <span className="meta tone-amber grow truncate">
+                  Discard this edit? Tervin cannot bring it back.
+                </span>
+                <button
+                  className="btn btn-xs btn-danger"
+                  data-testid="file-discard-confirm"
+                  onClick={() => {
+                    DRAFTS.delete(path);
+                    setDraft(null);
+                    setDiscarding(false);
+                  }}
+                >
+                  Discard
+                </button>
+                {/* The way back out of an armed control. Without it the only escape from
+                    having pressed *Discard the edit* by mistake is to press the
+                    destructive button beside it — which is the dead end `ThemeEditor`
+                    records. "Keep it" rather than "Cancel", because Cancel next to
+                    Close would be two words for two different retreats. */}
+                <button
+                  className="btn btn-xs"
+                  data-testid="file-discard-cancel"
+                  onClick={() => setDiscarding(false)}
+                >
+                  Keep it
+                </button>
+              </>
+            ) : (
+              <>
+                {/* Where the edit stands, in words, beside the control rather than only
+                    inside its `title`: DESIGN.md's Interaction section records that a
+                    browser is not obliged to open a tooltip over a `disabled` element and
+                    that nobody has checked whether this webview does. So the reason Save
+                    is dim is on screen either way. */}
+                <span className="meta grow truncate" data-testid="file-state">
+                  {!editable
+                    ? // The host's own sentence, verbatim — it is the only thing in the
+                      // exchange that knows whether this was a permission, a read-only
+                      // filesystem or a locked file.
+                      file.not_writable
+                    : edited
+                      ? "This edit is not in the file yet."
+                      : "The file matches what is on screen."}
+                </span>
+                {editable && (
+                  <button
+                    className="btn btn-xs"
+                    data-testid="file-save"
+                    disabled={saving || !edited}
+                    title={
+                      edited
+                        ? `Write this back to ${file.path}, replacing what is there`
+                        : "Nothing has been changed yet"
+                    }
+                    onClick={save}
+                  >
+                    {saving ? "Saving…" : "Save"}
+                  </button>
+                )}
+                {editable && edited && (
+                  <button
+                    className="btn btn-xs btn-ghost"
+                    data-testid="file-discard"
+                    title="Throws this edit away; you will be asked to confirm"
+                    onClick={() => setDiscarding(true)}
+                  >
+                    Discard the edit
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
         <div
           ref={scroller}
@@ -174,17 +486,101 @@ export function MarkdownView() {
           style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-7)" }}
         >
           {refusal ? (
-            <div className="empty" data-testid="markdown-refusal">
-              {refusal}
+            <div className="col" style={{ alignItems: "flex-start" }}>
+              <div className="empty" data-testid="markdown-refusal">
+                {refusal}
+              </div>
+              {/* The way out, so a refusal is an answer rather than a dead end.
+                  A file this panel will not show is still a file the shell will:
+                  `less` reads past the cap, `xxd` reads what is not UTF-8, and an
+                  editor opens both. This control is the explorer's own route —
+                  the shell-quoted path at the focused pane's prompt, nothing run —
+                  offered from the place the reader hit the wall rather than left
+                  to be rediscovered by closing the panel and finding the row again.
+
+                  Outside the `.empty` element on purpose: the sentence in there is
+                  the host's, word for word, and a button folded into it would read
+                  as part of what the host said. */}
+              <div style={{ padding: "0 var(--sp-9) var(--sp-9)" }}>
+                <button
+                  className="btn btn-xs"
+                  data-testid="viewer-type-path"
+                  title={`Types ${path} at the focused pane's prompt and runs nothing`}
+                  onClick={() => {
+                    if (typePathAtPrompt(path)) close();
+                  }}
+                >
+                  Type the path at the prompt
+                </button>
+              </div>
             </div>
           ) : file === null ? (
             <div className="meta">Reading…</div>
-          ) : blocks.length === 0 ? (
-            <div className="empty">This file is empty.</div>
-          ) : (
+          ) : nothingToShow ? (
+            <div className="empty">
+              This file is empty.{" "}
+              {editable ? (
+                <>
+                  Switch to <strong>Edit</strong> to put the first line in it.
+                </>
+              ) : (
+                // No route, because there is none: the host said this file cannot be
+                // written, so an offer to add a line to it would be the empty state
+                // pointing at a control the panel is deliberately not drawing.
+                <>Nothing can be added to it here: {file.not_writable}</>
+              )}
+            </div>
+          ) : showing === "editor" ? (
+            // The whole file in one box. No line numbers beside it, and that is the
+            // trade the numbered view is on the other side of: a gutter can only stay
+            // aligned with a textarea if both wrap identically, and two elements with
+            // different wrapping rules drift a line apart on the first long line. A file
+            // that cannot be edited gets `FileView` and its numbers; a file that can
+            // gets the characters, editable, wrapped the way the box wraps them.
+            <textarea
+              className="mono selectable"
+              data-testid="file-editor"
+              aria-label={`${basename(path)}, editable`}
+              value={text}
+              spellCheck={false}
+              onChange={(e) => edit(e.target.value)}
+              style={{
+                width: "100%",
+                // The user's own monospace size and leading, for `FileView`'s reason:
+                // somebody who set the terminal to 16px did not mean it only for the
+                // shell, and this is the same content seen whole.
+                fontSize: "var(--font-mono-size)",
+                lineHeight: "var(--font-mono-line-height)",
+                // Tall enough that a short file is not a slot and a long one is a page,
+                // and it grows no further because the panel is capped at 80vh and the
+                // box scrolls inside it. 60vh leaves the two header rows and the footer
+                // on screen at the sizes the panel is drawn at.
+                minHeight: "60vh",
+                padding: "var(--sp-4)",
+                background: "var(--tervin-bg)",
+                border: "1px solid var(--tervin-line)",
+                borderRadius: "var(--radius-md)",
+                color: "var(--tervin-ink)",
+                // No drag handle: the box is already the width of the panel and as tall
+                // as the panel allows, so resizing it can only make it smaller than the
+                // space it has.
+                resize: "none",
+                // Eight, which is what the terminal an inch to the left does with the
+                // same byte and what `FileView` draws a tab as. The same file must not
+                // change shape depending on which of the two is showing it.
+                tabSize: 8,
+              }}
+            />
+          ) : rendered ? (
             <div className="col" style={{ gap: "var(--sp-6)", maxWidth: MEASURE }}>
               <MarkdownBlocks blocks={blocks} onFollow={follow} />
             </div>
+          ) : (
+            // No measure. `MEASURE` is a bound on prose, where a line running the width
+            // of the panel is a line nobody finishes; a source file's own line breaks
+            // are already where its author put them, and narrowing the column would
+            // wrap lines that fit for the sake of a rule about paragraphs.
+            <FileView text={text} />
           )}
         </div>
 
@@ -197,11 +593,44 @@ export function MarkdownView() {
             textWrap: "pretty",
           }}
         >
-          {/* Said once, here, rather than implied by three different absences. */}
-          Rendered from the file's own text. HTML in a document is shown as written
-          rather than drawn, images are named rather than fetched, and a link opens
-          through Tervin — in your browser, in your editor, or here — never in this
-          window.
+          {/* Said once, here, rather than implied by three different absences — and one
+              sentence per thing on screen, because what a rendered document owes a
+              reader, what a box of characters owes them, and what a file they cannot
+              change owes them are three different sentences.
+
+              The old footer ended "This panel reads and never writes", which was the
+              whole truth about it and is not any more. What replaces it is not a
+              capability claimed louder but the same claim made exactly: an edit sits
+              here until Save is pressed, and nothing else on this path writes. */}
+          {showing === "editor" ? (
+            <>
+              The file's own characters, in a box. Nothing is written until you press
+              Save, and an edit you have not saved is kept while you look at other files
+              and while this panel is closed — it comes back when the file does. Nothing
+              is coloured by language: which language a file is in would be a guess from
+              its name, and Tervin does not colour a guess.
+            </>
+          ) : rendered ? (
+            <>
+              Rendered from {edited ? "your unsaved edit" : "the file's own text"}. HTML
+              in a document is shown as written rather than drawn, images are named
+              rather than fetched, and a link opens through Tervin — in your browser, in
+              your editor, or here — never in this window.
+            </>
+          ) : (
+            <>
+              The file's own characters, with its own line numbers beside them. Nothing
+              is coloured by language: which language a file is in would be a guess from
+              its name, and Tervin does not colour a guess.
+              {/* Only once the host has answered. During a read, and under a refusal,
+                  "there is no editor" would be a claim about a file nobody has looked
+                  at yet — and the refusal already has the panel's whole attention. */}
+              {file !== null && !editable && (
+                <> There is no editor here: writing to this file was not possible, and
+                the reason is above.</>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>

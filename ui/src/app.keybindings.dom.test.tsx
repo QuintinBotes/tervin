@@ -319,7 +319,7 @@ describe("which bindings actually do something", () => {
     expect(inert).toBeGreaterThan(0);
   }, EVERY_BINDING_TIMEOUT_MS);
 
-  it("mod_1_through_mod_8_reach_the_eight_surfaces_in_the_order_the_nav_shows_them", async () => {
+  it("mod_1_through_mod_8_reach_the_seven_surfaces_and_mod_6_reaches_the_terminal", async () => {
     // The loop above proves each of these chords is consumed. It cannot prove they are
     // consumed by the *right* surface, and that is the half every renumbering moves. This
     // is the third: Debug and Tasks went in at 5 and 6, then the Ledger arrived, and then
@@ -327,26 +327,40 @@ describe("which bindings actually do something", () => {
     // questions have a clock on them, ahead of the ones that do not. A binding table with
     // them in the wrong order, or a `runAction` case pasted from the row above it, would
     // pass every other assertion in this file.
-    const order: Surface[] = [
-      "terminal",
-      "agents",
-      "ledger",
-      "review",
-      "plan",
-      "tasks",
-      "debug",
-      "history",
+    // Digit by digit rather than by position, because ⌘6 is now a hole. Tasks was taken
+    // out of the dock and its binding removed with it, and Debug and History deliberately
+    // kept ⌘7 and ⌘8 rather than shuffling down a rung for a removal that is meant to be
+    // temporary — so the digits are no longer the indices of the list.
+    const order: [string, Surface][] = [
+      ["1", "terminal"],
+      ["2", "agents"],
+      ["3", "ledger"],
+      ["4", "review"],
+      ["5", "plan"],
+      ["7", "debug"],
+      ["8", "history"],
     ];
 
     await mountApp();
-    for (const [index, surface] of order.entries()) {
-      const digit = String(index + 1);
+    for (const [digit, surface] of order) {
       const { reachedTarget } = pressKey(document.body, digit, { meta: true });
       expect(
         { chord: `mod+${digit}`, surface: useWorkspace.getState().surface, reachedTarget },
         `⌘${digit} did not land on ${surface}`,
       ).toEqual({ chord: `mod+${digit}`, surface, reachedTarget: false });
     }
+
+    // The hole itself, asserted rather than left as a gap in the loop above. An unbound
+    // chord must fall through to the terminal — that is the invariant that keeps `vim`
+    // and `emacs` usable — so the claim is not merely "the surface did not change" but
+    // "nothing handled it and the keystroke reached the target". A removal that left the
+    // key consumed would be indistinguishable from a surface that failed to draw.
+    const before = useWorkspace.getState().surface;
+    const { reachedTarget } = pressKey(document.body, "6", { meta: true });
+    expect(
+      { surface: useWorkspace.getState().surface, reachedTarget },
+      "⌘6 is unbound, so it must change no surface and must reach the terminal",
+    ).toEqual({ surface: before, reachedTarget: true });
   });
 
   it("no_chord_answers_a_pending_permission_request", async () => {

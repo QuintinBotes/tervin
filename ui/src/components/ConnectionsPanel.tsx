@@ -404,25 +404,26 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
             // Resolved by the backend on every read, so the row cannot preview one
             // command and open another.
             preview={[entry.spec.program, ...entry.spec.args].join(" ")}
+            // `disabled` on each, because `Row` no longer wraps these in the button
+            // they used to inherit it from — and the panel-wide dim while a connection
+            // opens is what INDICATION.md §4 records for every row here.
             trailing={
               <>
                 <button
                   className="btn btn-xs btn-ghost"
                   title="Change this connection's name"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void startNaming(entry.profile.kind, entry.profile.label, entry.profile.id);
-                  }}
+                  disabled={busy}
+                  onClick={() =>
+                    void startNaming(entry.profile.kind, entry.profile.label, entry.profile.id)
+                  }
                 >
                   rename
                 </button>
                 <button
                   className="btn btn-xs btn-ghost"
                   title="Forget this saved connection. The host itself is untouched."
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void forget(entry.profile.id);
-                  }}
+                  disabled={busy}
+                  onClick={() => void forget(entry.profile.id)}
                 >
                   forget
                 </button>
@@ -521,24 +522,21 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                       <button
                         className="btn btn-xs btn-ghost"
                         title={`Commands recorded on ${recordedName}, in History`}
-                        onClick={(e) => {
-                          // The row itself opens a connection; this navigates instead
-                          // and must not do both.
-                          e.stopPropagation();
-                          openHostHistory(recordedName);
-                        }}
+                        disabled={busy}
+                        onClick={() => openHostHistory(recordedName)}
                       >
                         history
                       </button>
                     )}
+                    {/* Two reasons to be dim and they are not the same one: this host is
+                        being probed, or a connection is opening somewhere in the panel.
+                        The label carries the first; the second is the row's condition
+                        and used to arrive through the button this one sat inside. */}
                     <button
                       className="btn btn-xs btn-ghost"
                       title="Check whether this host answers on its SSH port"
-                      disabled={checking === host.alias}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void check(host.alias);
-                      }}
+                      disabled={busy || checking === host.alias}
+                      onClick={() => void check(host.alias)}
                     >
                       {checking === host.alias ? "checking…" : "check"}
                     </button>
@@ -644,12 +642,8 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                           className="btn btn-xs btn-ghost"
                           data-testid={`tmux-cc-attach-${session.name}`}
                           title="Attach in control mode: a tab per tmux window, a split per pane. The note above says what that covers."
-                          onClick={(e) => {
-                            // The row itself opens the session as one pane; this is
-                            // a different action on the same row and must not do both.
-                            e.stopPropagation();
-                            void attachAsTabs(session.name);
-                          }}
+                          disabled={busy}
+                          onClick={() => void attachAsTabs(session.name)}
                         >
                           Attach as tabs
                         </button>
@@ -659,12 +653,12 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                         className="btn btn-xs btn-ghost"
                         data-testid={`tmux-cc-detach-${session.name}`}
                         title="Detach this window's control-mode connection. The session and everything in it keeps running under tmux."
-                        onClick={(e) => {
-                          e.stopPropagation();
+                        disabled={busy}
+                        onClick={() =>
                           void api
                             .tmuxCcDetach(live[0])
-                            .catch((err) => s.pushNotice(describeError(err)));
-                        }}
+                            .catch((err) => s.pushNotice(describeError(err)))
+                        }
                       >
                         Detach
                       </button>
@@ -1171,41 +1165,58 @@ function Row({
   onName?: () => void;
   disabled?: boolean;
 }) {
+  // Two controls side by side in a plain row rather than one control wrapping the
+  // other, which is `DebugSurface.tsx`'s phrasing for the same fix. A `<button>` may not
+  // contain interactive content: every caller fills `trailing` with buttons, and a
+  // button's descendants are flattened into its accessible name — so `name`, `check`,
+  // `rename`, `forget`, `history`, `Attach as tabs` and `Detach` were announced as part
+  // of the row's label rather than as controls a screen reader could reach, and
+  // `disabled` on the outer button made every one of them unclickable by inheritance.
+  //
+  // That inheritance is the part that had to be replaced rather than simply dropped.
+  // `docs/INDICATION.md` §4 records "a connection is opening → the rows go dim" for this
+  // whole panel, so each control now carries `disabled` itself. The chips no longer dim
+  // with them, and that is the right side of the line: a chip is a fact about the host,
+  // not a control, and it stays legible while something else is opening.
+  //
+  // `onMouseEnter` moves to the wrapper and `onFocus` stays on the open button, so the
+  // guarantee that the preview is read before the row can be opened is unchanged.
   return (
-    <button
-      className="list-row col"
+    <div
+      className="list-row row"
       onMouseEnter={onHover}
-      onFocus={onHover}
-      onClick={onOpen}
-      disabled={disabled}
-      style={{ alignItems: "stretch", gap: "var(--sp-0)" }}
-      // The command that will run, so nothing is a surprise.
-      title={preview ? `Runs: ${preview}` : undefined}
+      // `.list-row`'s own 12 is the gap between a control and its label. These are the
+      // three fields the inner `.row` used to hold, so they keep the 8 they had.
+      style={{ gap: "var(--sp-3)" }}
     >
-      <div className="row">
-        <span className="truncate grow" style={{ fontSize: "var(--text-control)" }}>
+      <button
+        className="col grow"
+        onFocus={onHover}
+        onClick={onOpen}
+        disabled={disabled}
+        // 2px between the name and the command under it: one thing on two lines, which
+        // is the stack the wrapper used to be.
+        style={{ alignItems: "stretch", gap: "var(--sp-0)", textAlign: "left" }}
+        // The command that will run, so nothing is a surprise.
+        title={preview ? `Runs: ${preview}` : undefined}
+      >
+        <span className="truncate" style={{ fontSize: "var(--text-control)" }}>
           {title}
         </span>
-        {trailing}
-        {onName && (
-          <button
-            className="btn btn-xs btn-ghost"
-            title="Give this connection a name of your own, kept by Tervin"
-            onClick={(e) => {
-              // The row itself opens the connection; this is a different action on
-              // the same row and must not do both.
-              e.stopPropagation();
-              onName();
-            }}
-          >
-            name
-          </button>
-        )}
-      </div>
-      <span className="mono meta truncate" style={{ textAlign: "left" }}>
-        {preview ?? detail}
-      </span>
-    </button>
+        <span className="mono meta truncate">{preview ?? detail}</span>
+      </button>
+      {trailing}
+      {onName && (
+        <button
+          className="btn btn-xs btn-ghost"
+          title="Give this connection a name of your own, kept by Tervin"
+          disabled={disabled}
+          onClick={onName}
+        >
+          name
+        </button>
+      )}
+    </div>
   );
 }
 

@@ -37,7 +37,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { installBrowserGaps, mountApp, pressKey, resetWorkspace, setWindowWidth } from "../app.harness";
 import * as api from "../lib/api";
-import { useWorkspace, type ThreadView } from "../lib/store";
+import { NO_INSPECTOR_ON_AGENTS, useWorkspace, type ThreadView } from "../lib/store";
 
 /** The shipped stylesheet, found from either working directory vitest may run in. */
 function baseCss(): string {
@@ -294,7 +294,12 @@ describe("opening and closing zone 4", () => {
     expect(said()).toHaveLength(1);
     // The sentence names where it does work rather than naming a chord, because a chord
     // written into a sentence goes stale the moment somebody rebinds it.
-    expect(said()[0]).toContain("Terminal, Plan, Review or History");
+    //
+    // Read from the constant rather than quoted. This used to assert the words
+    // "Terminal, Plan, Review or History", which is four of the seven surfaces that draw
+    // the column — the sentence was wrong about Ledger, Tasks and Debug, and quoting it
+    // here made the test agree with it.
+    expect(said()[0]).toBe(NO_INSPECTOR_ON_AGENTS);
 
     // Pressed twice, it says the same thing once: a refusal that stacked up a rail full
     // of identical lines would be worse than the silence it replaced.
@@ -437,10 +442,16 @@ describe("answering a permission request", () => {
     await mountApp();
 
     await act(async () => {
+      // "Allow once" is the redesign's word for the same decision the inspector's
+      // `inspector-approve` sends. The two surfaces are deliberately not asserted to use
+      // the same *label* — the whole claim below is that they send the same call and
+      // leave the same state — but they do have to be the same decision, so this picks
+      // the sheet's once-scoped button by the words on it rather than by position.
       const approve = [...document.querySelectorAll("button")].find(
-        (b) => b.textContent === "Approve once",
+        (b) => b.textContent === "Allow once",
       );
-      fireEvent.click(approve!);
+      if (!approve) throw new Error("the sheet drew no once-scoped approval");
+      fireEvent.click(approve);
     });
 
     // One call each, the same call, and the same state afterwards. Anything else is

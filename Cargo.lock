@@ -4988,6 +4988,7 @@ dependencies = [
  "serde",
  "serde_json",
  "session-manager",
+ "sha2",
  "shell-integration",
  "tauri",
  "tauri-build",

@@ -379,6 +379,32 @@ export const REACH_LABEL: Record<Reach, string> = {
   system_root: "in a system directory",
 };
 
+/**
+ * The colour role for a risk level, matching what `RiskLevel::tone` says in Rust.
+ *
+ * Low gets no colour at all. The interface does not light up for ordinary work, which
+ * is what keeps the colour meaning something when it does appear.
+ *
+ * Here rather than in each surface that draws a level, and a table rather than a chain
+ * of comparisons, because both halves of that were a real defect. Four surfaces wrote
+ * this mapping out by hand and a fifth wrote `tone-${level}` instead — and `tone-high`
+ * exists in no stylesheet, so every row in the approval queue drew in the default muted
+ * and a critical request looked like a low one. A `Record` keyed on the union means a
+ * level added on the Rust side and mirrored into {@link RiskLevel} fails the type check
+ * here, rather than drawing grey in whichever surfaces nobody remembered to update.
+ */
+const RISK_TONE: Record<RiskLevel, string> = {
+  low: "muted",
+  moderate: "amber",
+  high: "amber",
+  critical: "red",
+};
+
+/** The `tone-`, `dot-` and `--tervin-` suffix for a risk level. See {@link RISK_TONE}. */
+export function riskTone(level: RiskLevel): string {
+  return RISK_TONE[level];
+}
+
 /** One path a command named, and where it landed. */
 export interface NamedPath {
   /** Exactly as written on the command line. */
@@ -1835,16 +1861,178 @@ export interface TextFile {
   path: string;
   bytes: number;
   text: string;
+  /**
+   * Why this file cannot be written, or `null` when a write handle opened on it.
+   *
+   * An observation rather than a permission bit: the host opens the file for writing
+   * and closes it again without changing a byte, so `null` means writing was seen to
+   * work a moment ago. A mode check would have called a file on a read-only mount, a
+   * file another account owns and a file macOS has locked all writable, and the panel
+   * would have drawn an editor over each of them.
+   *
+   * It is not a promise about the save that follows — the file can change under Tervin
+   * between the two. What it decides is whether an editor is offered at all.
+   */
+  not_writable: string | null;
 }
 
 /**
- * Read one text file out of the open project, for the markdown viewer.
+ * Read one text file out of the open project, for the file viewer.
  *
  * Confined by the same helper `fs_list_dir` uses, so the explorer and the viewer
  * cannot disagree about what is inside the project. A file that is not UTF-8, or is
  * over the host's cap, is refused by name rather than returned in part.
+ *
+ * Every one of those refusals is a sentence saying which file and why, and each is the
+ * "within limits" of a viewer that opens any file: the caller's job is to show it, never
+ * to swallow it into an empty panel. `MarkdownView` draws them verbatim.
  */
 export const fsReadText = (path: string) => invoke<TextFile>("fs_read_text", { path });
+
+/** What a save did: the file the bytes went into, and how many of them. */
+export interface WrittenFile {
+  path: string;
+  bytes: number;
+}
+
+/**
+ * Write one text file back into the open project, from the file panel's editor.
+ *
+ * The same containment as the read above and deliberately not a second one — the tree
+ * the explorer lists, the file the panel reads and the file this writes have to be the
+ * same tree, and this is the one where a disagreement costs a file rather than a view.
+ *
+ * `expected` is the file exactly as it was read. The host compares it against what is on
+ * disk now and refuses the write when they differ, so an edit made against a copy that
+ * something else has since replaced is reported rather than applied over the top of it.
+ * The comparison is the whole text and not its length: a one-character substitution is
+ * the most likely edit anybody makes, and a length check waves every one of them past.
+ *
+ * Nothing is created. A path naming no file is refused, because the panel is only ever
+ * looking at a file the explorer already listed.
+ *
+ * Every refusal is the host's own sentence naming the file and the reason — not
+ * writable, outside the project, no longer a file, changed underneath — and the caller's
+ * job is to show it and keep the buffer.
+ */
+export const fsWriteText = (path: string, expected: string, text: string) =>
+  invoke<WrittenFile>("fs_write_text", { path, expected, text });
+
+/** What a file on disk is now, relative to what the panel opened. */
+export type OpenFileState = "as_opened" | "differs" | "gone";
+
+/** What registering a watch established. Mirrors `open_files::WatchedFile`. */
+export interface WatchedFile {
+  /** The resolved path, which is the key every event about this file will name. */
+  path: string;
+  /**
+   * Whether anything is watching this file.
+   *
+   * False is not an error and is not a reason to close the panel. The check at Save is
+   * unchanged — the host still compares the whole file and still refuses a write over
+   * somebody else's edit — so what a false costs is the early warning and nothing else.
+   * A caller must not draw a "watching" state from it.
+   */
+  watching: boolean;
+  /**
+   * Why not, in the words of whoever refused: the operating system's sentence where the
+   * operating system refused, and the host's where the host did. `null` when `watching`.
+   */
+  not_watching: string | null;
+  /**
+   * What the file on disk already was, relative to the text passed in.
+   *
+   * `"differs"` here is the file having changed between the read and this call, which is
+   * a real race and is answered at once rather than waited for. `null` when nothing could
+   * be read, because then nothing is known.
+   */
+  state: OpenFileState | null;
+}
+
+/**
+ * Watch one open file, so a change is noticed while it is open rather than at Save.
+ *
+ * Narrower than it sounds, and deliberately: this watches the files the panel has on
+ * screen, never the tree. The explorer's refusal to watch a directory stands, for the
+ * reasons it gives — a watcher on a repository is a permanent cost, and rows that move
+ * while you read them are worse than rows a few seconds old.
+ *
+ * `expected` is the file exactly as it was read, the same string {@link fsWriteText}
+ * takes. The host hashes the caller's copy rather than re-reading the file, because a
+ * fresh read would take whatever is on disk at that instant as the baseline and a change
+ * made in between would never be reported.
+ *
+ * Registration is explicit at both ends: this on open, {@link fsWatchClose} on close.
+ * The set is what the panel is showing, and the host bounds it — a caller that stops
+ * closing files is refused with a sentence rather than silently unwatched.
+ */
+export const fsWatchOpen = (path: string, expected: string) =>
+  invoke<WatchedFile>("fs_watch_open", { path, expected });
+
+/**
+ * Stop watching a file the panel has closed.
+ *
+ * Answers whether anything was watching it. Closing a path nothing was watching is not
+ * an error — a file whose watch the host refused is closed exactly like one whose watch
+ * it established.
+ */
+export const fsWatchClose = (path: string) => invoke<boolean>("fs_watch_close", { path });
+
+/** How much can honestly be said about who changed a file. */
+export type Attribution = "worktree" | "shared" | "unattributed";
+
+/** One Thread named in an attribution. Mirrors `open_files::AttributedThread`. */
+export interface AttributedThread {
+  thread_id: string;
+  runtime_id: string;
+  runtime_name: string;
+  /** The branch of the checkout Tervin cut, when this is that kind of claim. */
+  branch: string | null;
+  /**
+   * Whether the Thread is still running.
+   *
+   * A worktree kept because it held uncommitted work outlives its Thread, so a checkout
+   * can be named after nothing is writing to it. That is a weaker claim and the
+   * `sentence` below already says so.
+   */
+  running: boolean;
+}
+
+/** Who changed a file, as far as it can be told. Mirrors `open_files::ChangeAttribution`. */
+export interface ChangeAttribution {
+  confidence: Attribution;
+  /** The Threads this names. Empty for `"unattributed"`. */
+  threads: AttributedThread[];
+  /**
+   * The whole claim as one sentence, already weakened to fit `confidence`.
+   *
+   * Printed verbatim, as a refusal is. The host composes it because the calibration is
+   * the honesty decision — "is the only Thread working in it" and "may have changed it"
+   * are the same facts at two strengths — and a caller assembling that sentence from the
+   * fields above would be re-taking a decision that has been taken.
+   */
+  sentence: string;
+}
+
+/** One watched file moved. Mirrors `open_files::OpenFileChanged`. */
+export interface OpenFileChanged {
+  path: string;
+  state: OpenFileState;
+  /** What is on disk now. `null` for `"gone"`, which has no length. */
+  bytes: number | null;
+  /** RFC3339, when the host noticed — not when the change was made. */
+  ts: string;
+  attribution: ChangeAttribution;
+}
+
+/**
+ * A file the panel has open changed on disk.
+ *
+ * Only ever about a file {@link fsWatchOpen} registered. `"as_opened"` arrives on the way
+ * back — a change that was undone, which is what a `git checkout` of an agent's work
+ * looks like from here — so a warning raised can also be cleared.
+ */
+export const FILE_CHANGED_EVENT = "file://changed";
 
 // -------------------------------------------------------------------- git
 
@@ -2084,6 +2272,30 @@ export const agentsSaveProfiles = (
  * Any such agent gets the full structured integration — plans, tool events, and a
  * real permission gate — without Tervin knowing anything about it in advance.
  */
+/**
+ * Who stopped an action, in the only three forms a bundle can honestly report.
+ *
+ * `tervin_rules` is Tervin's own gate, which is in front of whoever picks the work up
+ * as well — one arbiter serves every adapter. `runtime` is the agent's own permission
+ * system, which says nothing at all about the next agent's. `unattributed` is a refusal
+ * read back out of a briefing somebody edited: still a refusal, with no gate named, and
+ * kept rather than guessed at.
+ */
+export type RefusedBy = "tervin_rules" | "runtime" | "unattributed";
+
+/** One action that did not run, and what the next agent needs to know about why. */
+export interface Refusal {
+  /** The action as the gate named it — a command line, or a tool name. */
+  action: string;
+  by: RefusedBy;
+  reason: string | null;
+  /**
+   * The agent this happened to, when it happened before the Thread the bundle came
+   * from. `null` means it happened in that Thread.
+   */
+  carried_from: string | null;
+}
+
 /** A portable handoff built from a Thread's recorded work. */
 export interface ContextBundle {
   task: string | null;
@@ -2094,8 +2306,24 @@ export interface ContextBundle {
   commands: { command: string; exit_code: number | null; excerpt: string | null }[];
   tests: string[];
   problems: string[];
-  refusals: string[];
+  /**
+   * The whole chain's refusals, not this Thread's share of them.
+   *
+   * A Thread started from another agent's briefing carries that agent's refusals into
+   * its own bundle, so a handoff that has moved three times still arrives with the wall
+   * the first agent hit — see `crates/agent-runtime/src/handoff.rs`.
+   */
+  refusals: Refusal[];
   last_message: string | null;
+  /** The agent that had this work before the Thread the bundle was built from. */
+  carried_from: string | null;
+  /**
+   * An earlier briefing carried whole, because its headings had been edited.
+   *
+   * The honest fallback rather than a failure: nothing in the record is lost, only the
+   * filing, and `omissions` says so.
+   */
+  carried_briefing: string | null;
   omissions: string[];
 }
 

@@ -418,12 +418,14 @@ describe("a section's own heading", () => {
     fireEvent.click(view.getByTestId("settings-nav-macos"));
     const dialog = view.getByTestId("settings-dialog");
     // The section asks the host what this build does before it draws anything.
-    await waitFor(() => expect(dialog.querySelector(".section-title")).not.toBeNull());
+    await waitFor(() => expect(dialog.querySelector(".surface-title")).not.toBeNull());
 
     // The inversion spec 20.10.1 found and handed here: "macOS" and "Tervin" were 14px
-    // above `Field` labels at 16. Asserted as the *relationship* rather than as two
-    // numbers, because the fix has to survive either rung moving.
-    const heading = dialog.querySelector(".section-title");
+    // above `Field` labels at 16, then 18 above 16, and are now the surface rung. The
+    // claim has not moved and the rung under it has twice — which is the argument for
+    // asserting the *relationship* rather than two numbers: what must never be true is a
+    // section named smaller than the groups inside it, and neither half is pinned here.
+    const heading = dialog.querySelector(".surface-title");
     expect(heading, "the macOS section lost its heading").not.toBeNull();
     expect(heading!.textContent).toBe("macOS");
 
@@ -432,13 +434,56 @@ describe("a section's own heading", () => {
       Number(new RegExp(`${name}:\\s*([\\d.]+)px`).exec(css)![1]);
 
     expect(
-      rung("--text-section"),
+      rung("--text-surface"),
       "a section is named smaller than the groups inside it again",
     ).toBeGreaterThan(rung("--text-title"));
-    expect(getComputedStyle(heading!).fontSize).toBe("var(--text-section)");
+    expect(getComputedStyle(heading!).fontSize).toBe("var(--text-surface)");
 
     // And there is still a group under it wearing the title role, so the comparison is
     // about two things that are actually on screen together.
     expect(dialog.querySelectorAll(".title").length).toBeGreaterThan(0);
+
+    // And it is the section's only heading. This section drew two — `.section-title`
+    // reading "macOS" over a paragraph, with the rail saying "macOS" a third time — and
+    // one of them had to go because they were the same word rather than two levels.
+    // About keeps its `.section-title`, where the block under the header is called
+    // "Tervin" and the pair is a hierarchy: 23 over 18 over `Field`'s 16.
+    expect(
+      dialog.querySelectorAll(".section-title").length,
+      "the macOS section names itself twice again",
+    ).toBe(0);
+  });
+
+  it("opens_every_section_with_the_same_kicker_title_and_one_line", () => {
+    const view = open();
+    const dialog = view.getByTestId("settings-dialog");
+
+    // Every section the rail offers, by the id its button carries. The rail is the list
+    // — a second copy here would fall behind it, which is the defect the panel's own
+    // `SECTION_LINES` is a `Record<Section, string>` to prevent one level down.
+    const rail = [...dialog.querySelectorAll<HTMLElement>("[data-testid^='settings-nav-']")];
+    expect(rail.length, "the section rail is empty").toBeGreaterThan(0);
+
+    for (const button of rail) {
+      fireEvent.click(button);
+      const head = dialog.querySelector(".surface-head");
+      expect(head, `${button.textContent} draws no surface header`).not.toBeNull();
+
+      // The kicker is the *surface's* name, not the section's: Settings is one surface
+      // however many sections it holds, and the section is the title underneath.
+      expect(head!.querySelector(".label")!.textContent).toBe("settings");
+      expect(head!.querySelector(".surface-title")!.textContent).toBe(button.textContent);
+
+      // One sentence, and one is the whole rule — a surface needing two is a surface
+      // that is not clear. Counted rather than eyeballed: a full stop mid-sentence is
+      // what an abbreviation looks like, so this counts sentence *ends*, which is a
+      // terminator followed by the end of the string or by a space and a capital.
+      const line = head!.querySelector(".surface-line")!.textContent!;
+      expect(line.length, `${button.textContent} opens with no line`).toBeGreaterThan(0);
+      expect(
+        [...line.matchAll(/[.?!](?=$|\s+[A-Z])/g)].length,
+        `${button.textContent} explains itself in more than one sentence: "${line}"`,
+      ).toBe(1);
+    }
   });
 });

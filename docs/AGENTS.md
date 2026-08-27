@@ -88,6 +88,29 @@ Two consequences worth knowing:
 Any agent that adopts the same envelope is picked up the same way; nothing in the
 handling is specific to Claude Code beyond the names it reports.
 
+### Getting between the pane and the Thread
+
+The agent is in a pane and the record of it is on another surface, so both directions
+are one press and both leave the way back.
+
+- **From the pane.** With that pane focused, **Open the Thread** on the status rail
+  opens its timeline. It is drawn only for a pane that has one, and only while Tervin
+  still holds that Thread — a session whose Thread has been forgotten offers nothing
+  rather than a control that leads nowhere.
+- **From the Thread.** **Show the pane**, under the read-only notice where the composer
+  would be, focuses the pane and shows the terminal. It is absent when this window has
+  no pane for that session, which is the ordinary state of a Thread read back from disk
+  or one whose pane has been closed.
+
+Either crossing leaves a **Back to …** where it lands — on the rail coming one way, in
+the Thread's header coming the other — and it restores all four things you had: the
+surface, the Thread that was open, and the tab and pane that were focused. It is one way
+back per crossing, and it goes as soon as you choose a surface yourself.
+
+Both routes exist only for a session Tervin can see in a pane of this window. A Thread
+Tervin started has no pane at all — its agent is a child of the app, not of a shell —
+so there is nothing to cross to and nothing is offered.
+
 ## A trigger is a way a Thread starts
 
 A trigger is a regular expression matched against a pane's output — one line at a time,
@@ -549,6 +572,15 @@ and anything that was refused.
 It loads into the composer rather than sending. Pick who receives it, read it, edit it:
 nothing is shared until you submit.
 
+A strip above the composer says what is in it for as long as it is there — which Thread
+and which runtime it came from, the hop before that where there was one, every action
+that was stopped with the gate that stopped it and the agent it happened to, and what the
+bundle left out. Nothing in that strip is read back out of the briefing: it is the record
+`handoff.rs` built, so editing the text moves no count. What an edit does change is one
+word — the strip says **edited**, meaning the document and the record beside it no longer
+match. Emptying the box withdraws the strip, because there is then no briefing for it to
+be about.
+
 What a bundle leaves out, and says it left out:
 
 - **Reasoning traces**, because a receiving model reads a predecessor's thinking as
@@ -559,6 +591,46 @@ What a bundle leaves out, and says it left out:
 
 A handoff taken from a Thread that is still working says so: *"It was still working
 (editing) when this handoff was taken, so its changes may be incomplete."*
+
+### Work that has moved more than once
+
+One handoff is the easy case. The one that matters is the second: Claude Code hands to an
+ACP agent, which hands to Codex, and by the third runtime nothing is left of what the
+first one was refused.
+
+A bundle is built from one Thread's events, and the second Thread has none of the first
+Thread's — what it has is the briefing, sitting in its stream as your first prompt. So a
+prompt that opens with the sentence Tervin writes at the top of every briefing is read
+back rather than quoted as the task, and three things come out of it: the task the first
+agent was given, the refusals, and which agent hit them. They arrive in the next briefing
+under **Refused actions** — the heading that makes them an instruction — each one naming
+the agent it happened to rather than the agent it last travelled through. One wall hit
+once is listed once however far the work goes.
+
+That read-back is by exact heading and never by inference. A briefing lands in the
+composer so that you can edit it, and one whose headings you have rewritten is carried
+**whole**, under a heading of its own, with the omission list saying that is what
+happened. Nothing in the record is lost; only the filing is.
+
+### What a refusal in a briefing may claim
+
+It says what was refused and who refused it. It does not say the next agent will be
+refused too, because Tervin cannot know that:
+
+- **Tervin Rules stopped it.** One arbiter serves every adapter, so that gate is in front
+  of whoever picks the work up as well — retrying puts the same question to you again
+  rather than going around it. Whether you give the same answer is yours, and the event
+  stream does not record whether a standing rule or your own one-off decision produced
+  the first one.
+- **The agent's own permission system refused it.** That is that runtime's policy. Claude
+  Code declining something is not evidence about what Codex will do, in either direction,
+  and the briefing says so rather than presenting it as a wall.
+- **The briefing named no gate.** A refusal read back out of a briefing somebody edited is
+  kept and attributed to nobody. Guessing would put Tervin's name on another runtime's
+  decision, or the reverse.
+
+Either way the briefing ends the section with *"Do not retry any of them without asking
+the user."*
 
 ## What an agent can reach
 

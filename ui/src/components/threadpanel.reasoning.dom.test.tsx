@@ -327,10 +327,13 @@ describe("the reasoning a runtime actually sends", () => {
     fireEvent.click(getByText("Show reasoning"));
 
     // "This runtime reports a token count" is a claim, and it is false for a runtime
-    // that reported nothing at all. The two absences get two sentences.
+    // that reported nothing at all. The two absences are both named — in one sentence
+    // now rather than two, because the second used to say "Nothing has arrived under
+    // this toggle", which is what the first sentence already said. The claim asserted
+    // here is unchanged: neither the words nor the measure came, and each is named.
     const note = getByTestId("thread-reasoning-note").textContent ?? "";
     expect(note).toContain("No reasoning in this Thread");
-    expect(note).toContain("neither reasoning text nor a count of it");
+    expect(note).toContain("neither the text nor a count of it");
     expect(note).not.toContain("This runtime reports");
   });
 });

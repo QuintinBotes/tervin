@@ -17,17 +17,20 @@
  * Scrollback is searched here, in the renderer, and it has to be: a pane's buffer lives
  * inside its xterm instance and never enters React state or crosses IPC, which is one of
  * the load-bearing invariants rather than an implementation detail. There is no store to
- * ask, so `searchScrollback` walks the panes themselves. It is drawn first, because it is
- * the only group about what is on screen right now, and its heading says what separates
+ * ask, so `searchScrollback` walks the panes themselves. Its heading says what separates
  * it from ⌘F: that searches the one pane in front of you, this one searches all of them.
  *
- * ## Grouped, and never ranked across groups
+ * ## A fixed order, and never ranked across groups
  *
  * `search_all` answers source by source and says so: a FTS5 rank, a fuzzy path score and
  * a commit date are not comparable numbers, and interleaving them would be a claim about
- * relevance nobody computed. So the host's sections are drawn in the order the host
- * reports them, each with its own heading and its own count, and the arrow keys walk the
- * flat list that produces.
+ * relevance nobody computed. So each source keeps its own heading and its own count, and
+ * the arrow keys walk the flat list that produces.
+ *
+ * The order those groups appear in is this file's — see `GROUP_ORDER` — rather than the
+ * order the answer arrived in. With cross-ranking refused, position is the only thing
+ * left to scan by, and a group that can change places between two queries cannot be
+ * scanned by position.
  *
  * ## What an empty section says
  *
@@ -318,14 +321,30 @@ interface Section {
   kind: api.SearchHit["kind"] | null;
   /** What was searched, and what would put something here. */
   empty: (query: string) => string;
+  /**
+   * Whether this source is unavailable by construction rather than by circumstance.
+   *
+   * Commits are unavailable outside a repository and available inside one; Sessions has
+   * no store behind it on any machine, and never will until one is built. Both arrive
+   * from the host as an `unavailable` sentence, and drawn identically the second reads
+   * as the first — as something the user could put right by opening the right folder.
+   *
+   * So the permanent one carries a clause the host does not write, and the clause says
+   * the thing a count cannot: this is not the same answer as "nothing matched". It is
+   * `true` on exactly the sections whose {@link kind} is null *in this table* — a source
+   * a newer host reports and this build has never heard of is also drawn with no rows,
+   * and it is not permanent, it is unknown.
+   */
+  permanent?: boolean;
 }
 
 /**
  * The five sources, by the name the host reports each under.
  *
- * Keyed rather than ordered: the order is the host's, read off `SearchResults.sources`,
- * because that is also the order `hits` arrives in and a second ordering here would be
- * free to disagree with it.
+ * Keyed rather than ordered, and the order is `GROUP_ORDER`'s: what a source *is* and
+ * where it is drawn are two different decisions, and a table that carried both would make
+ * adding a source and moving one the same edit. `hits` arriving in the host's order costs
+ * nothing here — a section takes its rows by `kind`, so nothing reads the sequence.
  */
 const SECTIONS: Record<api.SearchSource, Section> = {
   blocks: {
@@ -334,10 +353,11 @@ const SECTIONS: Record<api.SearchSource, Section> = {
     // The sentence History already gives for the same absence, because it is the same
     // absence: a workspace with no Blocks in it has a shell that is not reporting, and
     // saying "no matches" to somebody in that state answers the wrong question.
+    // How the hook gets there — injected per pane — is the mechanism rather than the way
+    // out, and the way out is the half an empty state owes the reader.
     empty: (query) =>
-      `No Block matches “${query}”. Blocks need shell integration, which Tervin injects ` +
-      `per pane — open a terminal, run something, and the command, its output and its ` +
-      `exit code are searchable here.`,
+      `No Block matches “${query}”. Blocks need shell integration: run a command in a ` +
+      `terminal and its text, its output and its exit code are searchable here.`,
   },
   prompts: {
     heading: "Prompts",
@@ -345,17 +365,16 @@ const SECTIONS: Record<api.SearchSource, Section> = {
     // The exclusion is named rather than left to be discovered. Somebody searching for a
     // phrase they remember an agent producing, and not finding it, is owed the reason.
     empty: (query) =>
-      `No prompt or reply matches “${query}”. Every Thread's prompts and what agents ` +
-      `answered are kept and searchable; an agent's reasoning is deliberately left out ` +
-      `of the index, so a phrase that appeared only there is not findable.`,
+      `No prompt or reply matches “${query}”. An agent's reasoning is deliberately left ` +
+      `out of the index, so a phrase that appeared only there is not findable.`,
   },
   files: {
     heading: "Files",
     kind: "file",
     empty: (query) =>
       `No file matches “${query}”. The index walks the open project and honours ` +
-      `.gitignore, so a file outside the project root, or one git is told to ignore, ` +
-      `is not searched.`,
+      `.gitignore, so a file outside the project root, or one git ignores, is not ` +
+      `searched.`,
   },
   commits: {
     heading: "Commits",
@@ -369,6 +388,7 @@ const SECTIONS: Record<api.SearchSource, Section> = {
     // No hit variant, and none is coming: the source exists to report why it cannot
     // answer. See `SearchSource` in `lib/api.ts`.
     kind: null,
+    permanent: true,
     // Never drawn while the host declares this source unavailable, which it does on
     // every query. Written anyway rather than left blank, so a build where sessions
     // start answering shows a sentence instead of an empty box.
@@ -389,6 +409,41 @@ interface Row {
 }
 
 /**
+ * The order the groups are drawn in, decided here and never by what came back.
+ *
+ * The redesign's rule for this box is one line: a fixed group order, never cross-ranked.
+ * The second half has always held — see the header — and the first did not: the sections
+ * were drawn in the order `SearchResults.sources` happened to list them, which is the
+ * host's ordering of its own work rather than a reading order anybody chose. A box whose
+ * groups can change places between two queries cannot be scanned by position, and
+ * position is the only thing left to scan by once ranking across groups is refused.
+ *
+ * The order is the one the reference draws: what ran, then what was asked, then the two
+ * stores that are about the repository rather than about the session, then the panes on
+ * screen, then the group that is permanently unavailable. `scrollback` moved out of first
+ * place to get here. It answers before the round trip does, which is why it was first,
+ * but that is an argument about *when* it can be drawn and this is a decision about
+ * *where* — and drawn first it took the top of the box, above the Blocks the same query
+ * finds, for the one source whose rows are all from panes already in front of you.
+ *
+ * `sessions` last and stated rather than omitted: it is the group that reports why it
+ * cannot answer, and a permanent absence read at the foot of the list is a fact about the
+ * product. See `Section.permanent`.
+ *
+ * A source the host reports and this table does not name is drawn after all six, in the
+ * host's own order — the host being newer than this interface is not a reason to hide
+ * what it found.
+ */
+const GROUP_ORDER: readonly (api.SearchSource | "scrollback")[] = [
+  "blocks",
+  "prompts",
+  "files",
+  "commits",
+  "scrollback",
+  "sessions",
+];
+
+/**
  * One section as it is drawn.
  *
  * A local shape rather than a `SourceReport` with rows beside it, because the Scrollback
@@ -404,6 +459,8 @@ interface DrawnSection {
   /** True when that count is the number asked for rather than the number there are. */
   atLimit: boolean;
   unavailable: string | null;
+  /** See {@link Section.permanent}. Never true for the Scrollback group, which is real. */
+  permanent: boolean;
   partial: string | null;
   empty: (query: string) => string;
   rows: Row[];
@@ -433,7 +490,16 @@ interface ScrollbackAnswer {
 
 export function UniversalSearch() {
   const s = useWorkspace();
-  const findChord = useKeymap().keysFor("search.open");
+  const keymap = useKeymap();
+  const findChord = keymap.keysFor("search.open");
+  /**
+   * This box's own chord, drawn in the header.
+   *
+   * Read from the keymap for `findChord`'s reason and not written here: a user who moved
+   * ⇧⌘F would be reading an instruction to press a key that opens nothing. Null when it
+   * has been unbound, and then the slot is empty rather than filled with a default.
+   */
+  const ownChord = keymap.keysFor("search.everywhere");
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
@@ -588,9 +654,12 @@ export function UniversalSearch() {
       writeToPane(pane, command);
     };
 
-    // First, and from this process rather than from the host. It is the only group about
-    // what is on screen right now, and it is the one that answers before a round trip.
-    if (scrollback !== null) {
+    // The one group this process answers itself rather than asking the host for. Written
+    // as a closure so it can be called from the one loop below that decides the order:
+    // `index` is the flat position the arrow keys walk, so rows have to be pushed in the
+    // order their sections are drawn, and a group built outside that loop could not be.
+    const pushScrollback = () => {
+      if (scrollback === null) return;
       const drawn: Row[] = scrollback.hits.map((hit, i) => ({
         // A pane and a row is unique: one row is drawn per line, not per match in it.
         key: `scrollback.${hit.paneId}.${hit.line}`,
@@ -631,19 +700,21 @@ export function UniversalSearch() {
             ? "No pane has a terminal yet, so there is no scrollback to search. A tab " +
               "that has never been on screen has not started a shell."
             : null),
+        // Never permanent: every reason this group has nothing is a reason that goes
+        // away — open a pane, or clear the filter it cannot answer.
+        permanent: false,
         partial:
           scrollback.unavailable !== null || scrollback.panes === 0
             ? null
             : scrollbackBound(scrollback.panes, findChord),
         empty: (query) =>
-          `No line on screen matches “${query}”. This reads what the open panes are ` +
-          `holding, so a command whose pane has been closed is not here — it is under ` +
-          `Blocks, which is searched by the same query.`,
+          `No line on screen matches “${query}”. A command whose pane has closed is not ` +
+          `here — it is under Blocks, searched by the same query.`,
         rows: drawn,
       });
-    }
+    };
 
-    for (const report of results?.sources ?? []) {
+    const pushHostSource = (report: api.SourceReport) => {
       // A source this build has no section for is named rather than dropped: the host is
       // then newer than the interface, and a silently missing section is how a search
       // comes to look complete while answering with part of itself.
@@ -669,10 +740,36 @@ export function UniversalSearch() {
         matches: report.matches,
         atLimit: report.matches >= PER_SOURCE_LIMIT,
         unavailable: report.unavailable,
+        // From the table this build ships, so a source the host invented after this
+        // build was compiled is drawn as unknown rather than as permanently absent.
+        permanent: known?.permanent === true,
         partial: report.partial,
         empty: section.empty,
         rows: drawn,
       });
+    };
+
+    // The order is `GROUP_ORDER`'s, and what the host sent is only consulted for whether a
+    // group is there at all. A source reported twice would be drawn once, which is the
+    // right answer to a host contradicting itself and is why the map is keyed rather than
+    // filtered.
+    const reports = results?.sources ?? [];
+    const unplaced = new Map(reports.map((report) => [report.source, report]));
+    for (const source of GROUP_ORDER) {
+      if (source === "scrollback") {
+        pushScrollback();
+        continue;
+      }
+      const report = unplaced.get(source);
+      if (report) {
+        unplaced.delete(source);
+        pushHostSource(report);
+      }
+    }
+    // Whatever is left is a source this build has never heard of. Drawn after the six it
+    // knows, in the host's own order, with the sentence `pushHostSource` writes for it.
+    for (const report of reports) {
+      if (unplaced.has(report.source)) pushHostSource(report);
     }
     return { sections, rows };
   }, [results, scrollback, findChord, s]);
@@ -719,8 +816,42 @@ export function UniversalSearch() {
       <div
         onClick={(e) => e.stopPropagation()}
         className="overlay-surface col"
-        style={{ width: "min(760px, 94vw)", maxHeight: "72vh" }}
+        // The redesign's 780 and 76vh. Twenty pixels and four points of viewport more
+        // than this carried, and both go to the same thing: six groups, each with a
+        // heading, a count and up to twenty rows, is the tallest overlay in the product.
+        style={{ width: "min(780px, 94vw)", maxHeight: "76vh" }}
       >
+        {/*
+          The redesign's overlay header. The mark is the magnifier — one of the three
+          icons the design system allows, at Lucide's 15px and stroke 2.75 — drawn inline
+          rather than pulled from a package, because it is two shapes and the tree has no
+          icon dependency to add one to. `stroke="currentColor"` so the accent comes from
+          the wrapper and the icon follows the theme with everything else.
+        */}
+        <div
+          className="row"
+          style={{
+            flex: "none",
+            gap: "var(--sp-4)",
+            padding: "0 var(--sp-4)",
+            borderBottom: "1px solid var(--tervin-line)",
+          }}
+        >
+          <svg
+            aria-hidden="true"
+            focusable="false"
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.75"
+            strokeLinecap="round"
+            style={{ flex: "none", color: "var(--tervin-accent)" }}
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-4.3-4.3" />
+          </svg>
         <input
           ref={inputRef}
           data-testid="universal-search-input"
@@ -746,17 +877,27 @@ export function UniversalSearch() {
           placeholder="Search scrollback, Blocks, prompts, files and commits"
           aria-label="Search everywhere"
           spellCheck={false}
+          className="grow"
           style={{
             border: "none",
-            borderBottom: "1px solid var(--tervin-line)",
             borderRadius: 0,
-            padding: "var(--sp-3) var(--sp-4)",
+            padding: "var(--sp-4) 0",
+            minWidth: 0,
             // The size of a surface title, not the `.title` role: the palette's search
             // line takes the same decision one overlay over, for the same reason.
             fontSize: "var(--text-title)",
             background: "transparent",
           }}
         />
+          {ownChord && (
+            <span
+              className="mono"
+              style={{ flex: "none", color: "var(--tervin-dim)", fontSize: "var(--text-chip)" }}
+            >
+              {ownChord}
+            </span>
+          )}
+        </div>
 
         <Filters
           state={filters}
@@ -767,13 +908,16 @@ export function UniversalSearch() {
 
         <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
           {view.sections.length === 0 ? (
+            // What is searched, and nothing about what the box will do afterwards. The
+            // two sentences that went both described behaviour that announces itself
+            // where it happens: a group that could not be asked prints the reason under
+            // its own heading, and a source a filter stood down names that filter. An
+            // empty box explaining what a full one will look like is a paragraph read
+            // once and skipped for ever.
             <div className="empty">
               Type to search what the open panes are holding, the commands you have run,
               the prompts and replies of every Thread, the files in this project, and this
-              repository's commits. Each group below reports what it searched, so an empty
-              one says whether nothing matched or nothing could be asked. The controls
-              above narrow the answer, and a source that cannot answer one of them says
-              which — a path has no branch and a line of output has no exit status.
+              repository's commits.
             </div>
           ) : (
             <>
@@ -1163,16 +1307,37 @@ function Group({
 }) {
   return (
     <div data-testid={`universal-search-group-${section.source}`}>
+      {/*
+        The redesign's group header: the name, a hairline running to the end of the row,
+        and the count hard right. The rule moved *into* the row from the top of the group
+        for a reason worth keeping — a full-width line above a heading separates the
+        heading from its own rows, and this one separates the heading from the space
+        beside it. The count then reads as belonging to the group rather than floating.
+
+        The line is a `<span>` with a background and `aria-hidden`, not an `<hr>`: `hr` is
+        a thematic break in the accessibility tree, and there is no break here.
+      */}
       <div
         className="row"
         style={{
-          padding: "var(--sp-2) var(--sp-4)",
-          gap: "var(--sp-2)",
-          borderTop: "1px solid var(--tervin-hairline)",
+          padding: "var(--sp-5) var(--sp-4) var(--sp-2)",
+          gap: "var(--sp-3)",
+          alignItems: "center",
         }}
       >
-        <span className="label">{section.heading}</span>
-        <span className="meta grow" data-testid={`universal-search-count-${section.source}`}>
+        <span className="label" style={{ flex: "none" }}>
+          {section.heading}
+        </span>
+        <span
+          aria-hidden="true"
+          className="grow"
+          style={{ height: 1, background: "var(--tervin-hairline)" }}
+        />
+        <span
+          className="meta tabular"
+          style={{ flex: "none" }}
+          data-testid={`universal-search-count-${section.source}`}
+        >
           {countLabel(section)}
         </span>
       </div>
@@ -1180,19 +1345,32 @@ function Group({
       {section.unavailable !== null ? (
         // The source's own sentence, in place of the rows it has none of. A section
         // drawing "0 matches" here would be reporting an absence in a store nothing read.
+        //
+        // In the accent, which in this design means *this needs you* — and here what it
+        // needs is to be read rather than counted past. It is the one place in the box
+        // where colour is carrying something, and what it is carrying is that this group
+        // did not answer the question the others answered.
         <div
           className="empty"
           data-testid={`universal-search-unavailable-${section.source}`}
-          style={SECTION_NOTE}
+          style={{ ...SECTION_NOTE, color: "var(--tervin-accent)" }}
         >
           {section.unavailable}
+          {/* The clause the host does not write, on the one kind of source that needs
+              it. See `Section.permanent`. */}
+          {section.permanent && (
+            <>
+              {" "}
+              There is no table behind these, so this is not the same answer as “nothing
+              matched”.
+            </>
+          )}
         </div>
       ) : section.rows.length > 0 ? (
         section.rows.map((row) => (
           <button
             key={row.key}
             data-testid="universal-search-result"
-            className="row"
             ref={row.index === index ? selectedRef : undefined}
             onMouseEnter={() => onHover(row.index)}
             // The row that was clicked, not the row that was selected. A pointer normally
@@ -1201,23 +1379,32 @@ function Group({
             // motion before it — and a picker that then acted on a different row would be
             // filling a pane with a command nobody pointed at.
             onClick={() => onActivate(row)}
+            // `.palette-row`, the redesign's one picker row: the fill alone marks the
+            // selection, with no rule between rows and no 2px accent edge. The argument
+            // is at the rule in `base.css`, and it applies here even though the selection
+            // walks five groups — because within a group this is still a block of
+            // candidates read down with exactly one current.
+            className="palette-row"
+            // The fill is inline rather than through `.palette-row[aria-selected]`, and
+            // that is about ARIA rather than about CSS: these rows are not in a listbox —
+            // the selection walks five separate groups — and `aria-selected` on a plain
+            // button is not a combination ARIA defines, so it would be dropped and the
+            // rule would never match. `onMouseEnter` moves the index, so this one
+            // declaration is hover and selection both, which is what they are here.
             style={{
-              width: "100%",
-              padding: "var(--sp-2) var(--sp-4)",
-              gap: "var(--sp-2)",
-              background: row.index === index ? "var(--tervin-hover)" : "transparent",
-              borderLeft:
-                row.index === index
-                  ? "2px solid var(--tervin-accent)"
-                  : "2px solid transparent",
-              textAlign: "left",
+              alignItems: "baseline",
+              background: row.index === index ? "var(--tervin-panel)" : undefined,
             }}
           >
-            <span className={row.mono ? "truncate grow mono" : "truncate grow"}>
+            <span
+              className={row.mono ? "truncate grow mono" : "truncate grow"}
+              style={{ fontSize: "var(--text-control)" }}
+              title={row.label}
+            >
               {row.label}
             </span>
             {row.hint && (
-              <span className="meta truncate" style={{ maxWidth: 220 }}>
+              <span className="meta truncate" style={{ maxWidth: 220, flex: "none" }}>
                 {row.hint}
               </span>
             )}
@@ -1336,11 +1523,14 @@ function scrollbackBound(panes: number, findChord: string | null): string {
   const find = findChord
     ? `${findChord} searches the pane in front of you and all of it.`
     : "Find in terminal searches the pane in front of you and all of it.";
+  // Three bounds and no reasoning between them: why the per-pane cap exists is at
+  // `SCROLLBACK_ROWS_PER_PANE`, and a reader of this line needs the number rather than
+  // the argument for it.
   return (
     `${panes} pane${panes === 1 ? "" : "s"} searched: the most recent ` +
     `${SCROLLBACK_SEARCH_LINES.toLocaleString()} lines of each, and at most ` +
-    `${SCROLLBACK_ROWS_PER_PANE} matching lines listed per pane, so one busy pane cannot ` +
-    `crowd out a quiet one. A tab you have not opened has no terminal to search. ${find}`
+    `${SCROLLBACK_ROWS_PER_PANE} matching lines per pane. A tab you have not opened has ` +
+    `no terminal to search. ${find}`
   );
 }
 

@@ -343,15 +343,30 @@ describe("what a screen reader can reach in the workspace", () => {
     await mountApp();
     fillTheWorkspace();
 
-    // Headings are how VoiceOver's rotor moves through a long surface. The Deck's
-    // groups say what each run of rows is, and the Thread says which Thread the panel
-    // on the right is about — which is the question the surface exists to answer.
-    const headings = within(document.body)
-      .queryAllByRole("heading")
-      .map((h) => h.textContent);
-    expect(headings).toContain("Waiting on you · 1");
-    expect(headings).toContain("Background · 1");
-    expect(headings).toContain("rename the migration");
+    /** Every heading the rotor would list, right now. */
+    const headings = () =>
+      within(document.body)
+        .queryAllByRole("heading")
+        .map((h) => h.textContent);
+
+    // The Agents surface is one column since the redesign, so its two states are two
+    // readings rather than one: the list of agents, and one Thread's timeline drawn in
+    // the list's place. Both are checked, because the rotor is how a VoiceOver user finds
+    // where they are and a heading that exists in only one of the two states is a place
+    // that cannot be found from the other.
+    //
+    // The list first, which is what the surface opens on.
+    act(() => useWorkspace.setState({ activeThreadId: null }));
+    expect(headings()).toContain("Waiting on you · 1");
+    // Tervin's own work, in a section of its own below the agents rather than as a sixth
+    // group inside their list — it is not an agent, and the heading over the list says
+    // agent. Still a heading, because it is still a run of rows worth jumping to.
+    expect(headings()).toContain("Background · 1");
+
+    // Then the Thread, opened in the list's place. Its title says which Thread this is,
+    // which is the question the surface exists to answer once one is open.
+    act(() => useWorkspace.getState().setActiveThread("thr_waiting"));
+    expect(headings()).toContain("rename the migration");
 
     // And the timeline is reachable as a place rather than as a run of unnamed rows.
     expect(namedRegion("region", "Thread timeline")).toBeTruthy();
@@ -682,11 +697,19 @@ describe("the approval sheet under the keyboard", () => {
     const names = ring().map((el) => el.getAttribute("data-testid") ?? el.textContent);
     // The action first, because it is the thing being decided about and it is editable;
     // then the refusal; then the approvals, widest scope last. Asserted as an order
-    // rather than as a membership test: a sheet where Approve came before the command
-    // it approves would pass a "reaches every control" check and still read wrong.
+    // rather than as a membership test: a sheet where the approval came before the
+    // command it approves would pass a "reaches every control" check and still read
+    // wrong.
+    //
+    // Found by testid rather than by label, which is what the `??` above is for. The two
+    // decisions now say "Don't run it" and "Allow once" — the redesign's words, and they
+    // branch on `interceptable` a second way ("Record a refusal", "Acknowledge"), so a
+    // label is two strings per button and none of them is what this test is about. The
+    // claim is the order the keyboard walks the three controls in, and the testid is the
+    // one name each of them keeps in every state.
     const action = names.indexOf("approval-action");
-    const deny = names.indexOf("Deny");
-    const approve = names.indexOf("Approve once");
+    const deny = names.indexOf("approval-deny");
+    const approve = names.indexOf("approval-allow-once");
     expect(action).toBeGreaterThanOrEqual(0);
     expect(deny).toBeGreaterThan(action);
     expect(approve).toBeGreaterThan(deny);
@@ -885,7 +908,11 @@ describe("the focus ring", () => {
     act(() => useWorkspace.setState({ pendingApprovals: [pendingRequest()] }));
     await mountApp();
 
-    const deny = control("Deny");
+    // The sheet's refusal, which `pendingRequest()` makes `interceptable` and so is
+    // drawn as the redesign's "Don't run it" rather than the old "Deny". Still looked up
+    // by its accessible name, because that is the half of this test that would notice a
+    // control losing one.
+    const deny = control("Don't run it");
     expect(deny.closest(".terminal-surface")).toBeNull();
     tabTo(deny);
 
@@ -914,7 +941,7 @@ describe("the focus ring", () => {
     // And the rule is keyed on the attribute rather than on this sheet, so the controls
     // inside the same scrim are unaffected — which is what makes it a statement about
     // focus holders instead of a second exemption.
-    const deny = control("Deny");
+    const deny = control("Don't run it");
     tabTo(deny);
     expect(ring(deny).outline).toBe("2px solid var(--tervin-accent)");
   });
@@ -960,27 +987,37 @@ describe("the focus ring", () => {
       });
     }
 
-    // Two lines, both `PaneTree`'s, and this is the assertion the design pass needs in
-    // both directions.
+    // **None. This list used to hold two lines and now holds none**, which is the
+    // direction an exemption is supposed to travel.
     //
-    // Nothing else may write one: `CompletionMenu`'s panel and `TerminalPane`'s
-    // scrollback field each carried an `outline: "none"` of their own, and a component
-    // that answers this question locally is how an exemption survives a sweep of the
-    // stylesheet. The rule now lives in `base.css` for every focus holder at once.
+    // Nothing may write one: `CompletionMenu`'s panel and `TerminalPane`'s scrollback
+    // field each carried an `outline: "none"` of their own, and a component that answers
+    // this question locally is how an exemption survives a sweep of the stylesheet. The
+    // rule lives in `base.css` for every focus holder at once.
     //
-    // And `PaneTree`'s must *not* move to the ring's 2px at `+2`. It marks which pane
-    // has the keyboard, not which control a press acts on; `outline-offset: -1` puts it
-    // on the well's own border pixel, and `[data-pane]` is given `--radius-panel` in
-    // `base.css` precisely so it follows that corner. Two pixels outside the box would
-    // leave the well and land in the divider between panes.
+    // The two that remained were `PaneTree`'s focused-pane marker, and they were an
+    // exemption a test had to enumerate by file *and line number* to keep honest — the
+    // assertion moved every time something above it in the file did. The marker is now
+    // `[data-pane][data-focused]` in `base.css`, where the argument for it lives beside
+    // the rule: 1.5px at `outline-offset: -1`, not the focus ring's 2px at `+2`, because
+    // it says which pane has the keyboard rather than which control a press acts on, and
+    // `[data-pane]` takes `--radius-well` so the ring follows the well's corner instead of
+    // cutting across it.
     expect(
       written,
-      `A component is writing an outline. The focus ring is one rule in base.css; the ` +
-        `only outline a component may draw is the focused-pane marker.`,
-    ).toEqual([
-      'components/PaneTree.tsx:185 outline: active ? "1px solid var(--tervin-well-accent)" : "none"',
-      "components/PaneTree.tsx:186 outlineOffset: -1",
-    ]);
+      `A component is writing an outline. The focus ring and the focused-pane marker are ` +
+        `both rules in base.css, and a component may not answer either question for itself.`,
+    ).toEqual([]);
+
+    // And the marker did not simply vanish, which is what an empty list above would
+    // otherwise be indistinguishable from: the rule that replaced those two lines, and
+    // the component still saying which pane is focused.
+    const marker = /\[data-pane\]\[data-focused\]\s*\{([^}]*)\}/.exec(baseCss());
+    if (!marker) throw new Error("base.css no longer marks the focused pane");
+    expect(marker[1]).toContain("outline: 1.5px solid var(--tervin-well-accent)");
+    expect(marker[1]).toContain("outline-offset: -1px");
+    const paneTree = sources().find((s) => s.path === "components/PaneTree.tsx")!;
+    expect(paneTree.text).toContain("data-focused={active || undefined}");
   });
 });
 

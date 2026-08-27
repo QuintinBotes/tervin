@@ -155,18 +155,36 @@ describe("the file explorer's marks", () => {
     }
   });
 
-  it("keeps the markdown control in the row rather than in a column of its own", async () => {
-    // It is still drawn on every markdown row — `visibility` holds its space so a name
-    // does not reflow under the pointer — and `.tree-row-action` is what hides it until
-    // the row is hovered, focused into, or selected. The hiding is CSS, which jsdom does
-    // not apply; that half is `design/components.test.ts`.
+  it("keeps the open control in the row rather than in a column of its own", async () => {
+    // It is drawn on every file row — `visibility` holds its space so a name does not
+    // reflow under the pointer — and `.tree-row-action` is what hides it until the row
+    // is hovered, focused into, or selected. The hiding is CSS, which jsdom does not
+    // apply; that half is `design/components.test.ts`.
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    const open = row("README.md").querySelector('[data-testid="explorer-open-document"]');
-    expect(open).not.toBeNull();
-    expect(open!.classList.contains("tree-row-action")).toBe(true);
-    // And no such control on a file Tervin cannot render, which is most of them.
-    expect(row("main.rs").querySelector('[data-testid="explorer-open-document"]')).toBeNull();
+    for (const name of ["README.md", "main.rs"]) {
+      const open = row(name).querySelector('[data-testid="explorer-open-file"]');
+      expect(open, `${name} has no Open control`).not.toBeNull();
+      expect(open!.classList.contains("tree-row-action")).toBe(true);
+    }
+    // A directory has none: clicking it expands it, which is the row's own action and
+    // not a second one. An absent control is not a hidden control — there is nothing
+    // here for it to do.
+    expect(row("src").querySelector('[data-testid="explorer-open-file"]')).toBeNull();
+  });
+
+  it("says which of the two renderings a file will get before it is pressed", async () => {
+    // The control does one of two things and the tooltip is where a reader finds out
+    // which, because the label cannot be two words at once. A markdown file is
+    // *rendered*; everything else is shown as the characters it holds, and promising a
+    // rendering of a `.rs` file would be a claim Tervin then failed to keep.
+    render(<FileExplorer />);
+    await screen.findByText("README.md");
+
+    const title = (name: string) =>
+      row(name).querySelector('[data-testid="explorer-open-file"]')!.getAttribute("title")!;
+    expect(title("README.md")).toBe("Render README.md in a panel");
+    expect(title("main.rs")).toBe("Show main.rs in a panel, as its own text");
   });
 });

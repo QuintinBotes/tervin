@@ -36,6 +36,20 @@
 //!   two containments for one tree would be two answers to the same question. A
 //!   symlink resolving outside the project is refused with the destination named,
 //!   which is the case worth stating — `docs/notes.md` can point anywhere.
+//! - [`fs_write_text`] — the same panel, saving. The same helper again and for a
+//!   sharper version of the same reason: the explorer, the viewer and the writer
+//!   answering to three boundaries would mean a file could be listed, read, and then
+//!   written somewhere none of them was talking about. It is the only write route in
+//!   this module that a path from the webview reaches, and it replaces a file that
+//!   already exists — `confined_to_project` canonicalises, so a path naming nothing is
+//!   refused before the question of creating it arises.
+//! - [`fs_watch_open`] and [`fs_watch_close`] — the same panel again, saying which files
+//!   it has on screen. The same helper for a fourth and fifth time and for the reason
+//!   the three above give: a path that could be watched but not read, or read but not
+//!   watched, would be a fourth answer to a question that has one. Neither writes
+//!   anything; what `fs_watch_open` takes besides the path is the text the panel already
+//!   holds, and what it grants is a `stat` and a read of a file the same caller could
+//!   have read anyway.
 //! - [`git_status`] — its optional `path` chooses which directory git is asked
 //!   about, and git does not bound that the way it bounds a pathspec: pointed at
 //!   another repository it reports that repository in full. Only the requested
@@ -2105,8 +2119,12 @@ pub async fn git_unstage(state: State<'_, Arc<AppState>>, paths: Vec<String>) ->
 
 /// Apply or revert selected hunks.
 ///
-/// Reverting is a destructive edit to the working tree, so it goes through
-/// Tervin Rules like any other destructive action.
+/// Reverting is a destructive edit to the working tree. It is gated by a confirmation in
+/// Review and by `confined_to_project`, and deliberately **not** by Tervin Rules: the
+/// classifier's subject is a command line, and this is a patch this process derived from
+/// a diff it had just read. Nothing here produces a `RiskAssessment`, requests an
+/// approval, or writes an audit row — grep the body for `rules|risk|approv|classify` and
+/// this comment is the only match.
 #[tauri::command]
 pub async fn git_apply_hunks(
     state: State<'_, Arc<AppState>>,
@@ -4541,6 +4559,9 @@ pub async fn thread_start(
             session: Arc::from(launched.session),
             profile_id: profile.id.clone(),
             runtime_id: profile.runtime_id.clone(),
+            // The placed directory, not the requested one: for an isolated Thread these
+            // differ, and the one the agent is confined to is the one its edits land in.
+            cwd: PathBuf::from(&cwd),
         },
     );
 
@@ -6039,17 +6060,66 @@ pub struct TextFile {
     pub path: String,
     pub bytes: u64,
     pub text: String,
+    /// Why this file cannot be written, or `None` when a write handle opened on it.
+    ///
+    /// The honesty rule's shape rather than a permission bit: the answer comes from
+    /// [`observe_writability`], which opens the file for writing and closes it again,
+    /// so what `None` means is *a write was observed to be possible a moment ago* and
+    /// not *the mode bits look right*. `metadata().permissions().readonly()` reads the
+    /// three write bits and would have called a file on a read-only mount, a file
+    /// another user owns, and a file an ACL or the macOS `uchg` flag protects all
+    /// writable — and the panel would then have drawn an editor over each of them and
+    /// found out at Save.
+    ///
+    /// `Some` carries the operating system's own sentence, because the panel prints it
+    /// verbatim; a Tervin-authored "not writable" would lose the difference between a
+    /// permission, a read-only filesystem and a locked file.
+    ///
+    /// Nothing here is a promise about the save that follows. A file can become
+    /// unwritable between this read and that write, which is why [`fs_write_text`]
+    /// checks nothing on the strength of this field and simply reports what the write
+    /// did. What it buys is the offer: an editor is drawn only where writing was
+    /// observed to work, rather than after somebody has typed into one.
+    pub not_writable: Option<String>,
 }
 
-/// The largest file [`fs_read_text`] will read.
+/// The largest file [`fs_read_text`] will read and [`fs_write_text`] will write.
 ///
-/// The largest markdown document in this repository is `docs/MANUAL-TEST.md` at about
-/// 120 KB, so a mebibyte is eight times the biggest real case and still small enough
-/// that a file chosen by mistake — a core dump, a minified bundle, a recording — is
-/// refused by its size before any of it is read into memory. Over-cap is a refusal
-/// naming both numbers rather than a truncation: half a document rendered as a
-/// document is the kind of quietly incomplete answer this codebase does not give.
-const MAX_TEXT_FILE: u64 = 1024 * 1024;
+/// **A mebibyte was a viewer's number and this is an editor.** It was chosen when the
+/// panel rendered markdown — the largest document in this repository is
+/// `docs/MANUAL-TEST.md` at about 120 KB — and it survived into a coding environment
+/// where the largest file in the tree is `crates/tervin-app/src/commands.rs` at about
+/// 651 KB. That is within a factor of 1.6 of the old cap: one crate's ordinary growth
+/// would have taken the file this panel is most likely to be pointed at out of reach,
+/// and the failure would have arrived as a refusal to open a source file somebody was
+/// looking at in the explorer.
+///
+/// **What four mebibytes admits.** Every source file in this repository six times over,
+/// and the generated files that sit beside source and are legitimately opened: a
+/// `package-lock.json`, a `Cargo.lock`, a schema dump, a CSV fixture. Those are the
+/// files that cross a megabyte in normal work.
+///
+/// **What it still refuses, by size alone and before a byte is read into memory.** A
+/// core dump, a database, a heap snapshot, a recording, a compiled binary, a model
+/// checkpoint. Every one of those is orders of magnitude above this rather than just
+/// over it, which is what makes the line a line rather than a coin toss — nobody's
+/// source file is 4 MiB and nobody's core dump is 3.
+///
+/// **Why not higher.** The file exists three times per open — on disk, in the string
+/// this command returns across IPC, and in the buffer the editor types into — and a save
+/// re-reads the whole file to compare it byte for byte before writing. Those costs are
+/// linear and known. What is *not* measured, and is written down rather than implied, is
+/// how a file near this cap behaves in the panel's `<textarea>`, which is handed its
+/// whole value again on every keystroke. So this number is the point past which Tervin
+/// refuses; it is not a promise about how every file under it feels to edit.
+///
+/// **The principle does not move with the number.** Over the cap is a refusal naming
+/// both figures and what can still be done, never a truncation — truncating in an editor
+/// means saving part of a file over the whole of it, which is the one outcome this panel
+/// may not have. A file that is not UTF-8 is refused by name for the same reason: a
+/// lossy decode round-trips wrongly, and a wrong round trip through Save is data loss
+/// with a green tick on it.
+const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;
 
 /// Read one text file out of the open project, for the markdown viewer.
 ///
@@ -6087,13 +6157,17 @@ pub fn read_project_text(
         ));
     }
     if meta.len() > MAX_TEXT_FILE {
+        // What is still possible, not just what is refused. A refusal that names no way
+        // forward reads as a missing feature, and this one is a bound rather than an
+        // absence: the file is right there and a pane can open it.
         return Err(CommandError::new(
             "file_too_large",
             format!(
-                "{} is {} bytes; this reads at most {} and will not show part of a file as though it were the whole of it.",
+                "{} is {} bytes; this panel opens at most {} and will not show part of a file as though it were the whole of it. A pane can still open it — `less {}`, or your own editor.",
                 target.display(),
                 meta.len(),
-                MAX_TEXT_FILE
+                MAX_TEXT_FILE,
+                target.display()
             ),
         ));
     }
@@ -6105,9 +6179,10 @@ pub fn read_project_text(
         CommandError::new(
             "not_text",
             format!(
-                "{} is not UTF-8 text — the first byte that is not runs at offset {}.",
+                "{} is not UTF-8 text — the first byte that is not runs at offset {}. A pane can still read it as bytes — `od -c {}` — which is what it is.",
                 target.display(),
-                e.utf8_error().valid_up_to()
+                e.utf8_error().valid_up_to(),
+                target.display()
             ),
         )
     })?;
@@ -6117,8 +6192,277 @@ pub fn read_project_text(
         // being appended to between the two would make the second a claim about
         // bytes this answer does not contain.
         bytes: bytes_read,
+        not_writable: observe_writability(&target),
         path: target.display().to_string(),
         text,
+    })
+}
+
+/// Whether this process can write to a file, found out by trying it.
+///
+/// `None` is "a write handle opened", which is an observation. `Some` is the operating
+/// system's own sentence about why one did not.
+///
+/// The handle is opened without `truncate` and without `append` and dropped
+/// immediately, so nothing about the file changes — not its length, not its contents,
+/// and on the platforms that distinguish them not its modification time either. What is
+/// being asked is the question `open(2)` answers and `stat(2)` cannot: the mode bits are
+/// one of several things that can refuse a write, and the others — a read-only mount, an
+/// ACL, macOS's `uchg` flag, another user's file with a friendly-looking 644 — are
+/// invisible to a permissions check and are exactly the cases where an editor drawn on
+/// the strength of one wastes somebody's typing.
+///
+/// It costs one `open` and one `close` per read, which is the reason it is done here
+/// rather than at Save: knowing before the editor is drawn is the whole point.
+fn observe_writability(target: &Path) -> Option<String> {
+    match std::fs::OpenOptions::new().write(true).open(target) {
+        Ok(_) => None,
+        Err(e) => Some(format!("{} cannot be written: {e}", target.display())),
+    }
+}
+
+/// What a save did, in the terms the panel reports it in.
+#[derive(Debug, Serialize)]
+pub struct WrittenFile {
+    /// The file the bytes went into, after symlinks — the same resolution the read
+    /// reported, so the notice names the file that changed rather than the link
+    /// somebody clicked.
+    pub path: String,
+    pub bytes: u64,
+}
+
+/// Write one text file back into the open project, for the file panel's editor.
+///
+/// Confined by [`confined_to_project`] and by nothing else, which is deliberate and is
+/// the same argument [`fs_read_text`] makes: the explorer lists a tree, the panel reads
+/// a file out of it, and this writes one back into it. Three boundaries for one tree
+/// would eventually be three different trees, and the one that decides where a *write*
+/// lands is the one where a disagreement costs a file.
+///
+/// It replaces a file that already exists and creates nothing. That falls out of
+/// `confined_to_project` canonicalising — a path naming nothing cannot be resolved, so
+/// it is refused before "should this be created" is a question — and it is left that way
+/// on purpose: the panel is opened from a row in the explorer, so every file it can be
+/// looking at is one that is already there.
+///
+/// **`expected` is the whole file as it was read**, and the write is refused when the
+/// bytes on disk are not those. Comparing lengths would have been cheaper and would
+/// have waved through the case that costs most: an editor's save, a `sed -i`, or an
+/// agent's edit that happens to leave the file the same size. The panel already holds
+/// the text it read, so the exact comparison costs one string across IPC and one read
+/// here, against a file this module caps at a mebibyte.
+///
+/// Not gated through Tervin Rules, for the reason [`plan_save`] gives: what the rules
+/// engine exists to gate is an action an *agent* takes on a user's files. This is a
+/// person editing a file in front of them and pressing Save.
+#[tauri::command]
+pub async fn fs_write_text(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    expected: String,
+    text: String,
+) -> Result<WrittenFile> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    let files = state.inner().clone();
+    blocking(move || {
+        save_project_text(&files.open_files, path, &expected, &text, &root, &worktrees)
+    })
+    .await
+}
+
+/// All of [`fs_write_text`] but the state lookup: the write, and the watch baseline that
+/// has to move with it.
+///
+/// The pairing is the whole reason this exists beside [`write_project_text`] rather than
+/// inside the command. Tervin's own save changes the file the watcher is watching, so
+/// without the second half the next thing the panel is told is that the file changed on
+/// disk — about a change the person reading the notice made in that panel a moment
+/// earlier. A warning that fires on your own save is a warning people learn to ignore,
+/// which costs the ones that matter. Nothing happens in the second half if the file is
+/// not being watched.
+pub fn save_project_text(
+    files: &crate::open_files::OpenFiles,
+    requested: String,
+    expected: &str,
+    text: &str,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> Result<WrittenFile> {
+    let written = write_project_text(requested, expected, text, project_root, thread_worktrees)?;
+    files.note_written(Path::new(&written.path), text);
+    Ok(written)
+}
+
+/// Watch one open file, so a change to it is noticed while it is open rather than at Save.
+///
+/// **The narrowness is the decision.** `crate::open_files` opens with the argument in
+/// full: the explorer refuses to watch the *tree* and that refusal stands, because a
+/// watcher on a repository is a permanent cost for something you look at occasionally
+/// and because rows that move while you read them are worse than rows a few seconds old.
+/// This watches the file that is on screen with an editor over it, and the only thing it
+/// can make move is a line about that file.
+///
+/// Registration is explicit on both ends — this on open, [`fs_watch_close`] on close —
+/// so the set is exactly what the panel is showing and cannot grow behind anybody's
+/// back. It is bounded as well, and the bound is a refusal with a sentence rather than a
+/// silent eviction: a watch that has been dropped without saying so is the one thing
+/// worse than no watch at all.
+///
+/// `expected` is the file exactly as the panel read it — the same string it will hand
+/// [`fs_write_text`]. The baseline is the caller's copy and never a fresh read here,
+/// because a read taken now would hash whatever is on disk at this instant, so a change
+/// made between the panel's read and this call would quietly become the baseline and
+/// would never be reported.
+///
+/// **When it cannot watch, it says so.** A file that could not be stat-ed or read comes
+/// back with `watching: false` and the reason, and nothing is registered. The check at
+/// Save is unchanged and still refuses a write over somebody else's edit, so what a false
+/// costs is the early warning and nothing else. No path here reports a watch it does not
+/// have.
+#[tauri::command]
+pub async fn fs_watch_open(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    expected: String,
+) -> Result<crate::open_files::WatchedFile> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    let files = state.inner().clone();
+    blocking(move || watch_project_file(&files.open_files, path, &expected, &root, &worktrees))
+        .await
+}
+
+/// All of [`fs_watch_open`] but the state lookup, so a test drives what the command runs
+/// rather than a second copy of it.
+pub fn watch_project_file(
+    files: &crate::open_files::OpenFiles,
+    requested: String,
+    expected: &str,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> Result<crate::open_files::WatchedFile> {
+    let target = confined_to_project(Some(requested), project_root, thread_worktrees)?;
+    Ok(files.watch(target, expected))
+}
+
+/// Stop watching a file the panel has closed.
+///
+/// Answers whether anything was watching it, which is the honest half: closing a path
+/// nothing was watching is not an error — a file whose watch was refused is closed the
+/// same way as one whose watch was established — and a caller that believed otherwise
+/// should be able to find out rather than be told nothing.
+#[tauri::command]
+pub async fn fs_watch_close(state: State<'_, Arc<AppState>>, path: String) -> Result<bool> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    let files = state.inner().clone();
+    blocking(move || forget_project_file(&files.open_files, path, &root, &worktrees)).await
+}
+
+/// All of [`fs_watch_close`] but the state lookup, so a test drives what the command runs
+/// rather than a second copy of it.
+pub fn forget_project_file(
+    files: &crate::open_files::OpenFiles,
+    requested: String,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> Result<bool> {
+    let target = confined_to_project(Some(requested), project_root, thread_worktrees)?;
+    Ok(files.forget(&target))
+}
+
+/// All of [`fs_write_text`] but the state lookup, so a test drives what the command
+/// runs rather than a second copy of it.
+pub fn write_project_text(
+    requested: String,
+    expected: &str,
+    text: &str,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> Result<WrittenFile> {
+    let target = confined_to_project(Some(requested), project_root, thread_worktrees)?;
+
+    // Canonicalised already, so this is the file the link pointed at and not the link.
+    let meta = std::fs::metadata(&target)
+        .map_err(|e| CommandError::new("no_such_path", format!("{}: {e}", target.display())))?;
+    if !meta.is_file() {
+        return Err(CommandError::new(
+            "not_a_file",
+            format!("{} is not a file.", target.display()),
+        ));
+    }
+
+    // The reader's cap, applied to the writer, because the pair has to agree: a file
+    // written here that this panel could not open again would be a file the panel put
+    // out of its own reach.
+    if text.len() as u64 > MAX_TEXT_FILE {
+        return Err(CommandError::new(
+            "file_too_large",
+            format!(
+                "This edit is {} bytes; {} writes at most {}, which is what it can read back. Nothing was written and the edit is still here — shorten it, or copy it out of the panel.",
+                text.len(),
+                target.display(),
+                MAX_TEXT_FILE
+            ),
+        ));
+    }
+
+    let on_disk = std::fs::read(&target)
+        .map_err(|e| CommandError::new("read_failed", format!("{}: {e}", target.display())))?;
+    if on_disk != expected.as_bytes() {
+        // Both counts when they differ, because that is the sentence somebody can act
+        // on — and neither when they do not, because "1024 bytes now, 1024 then" reads
+        // as a contradiction of the claim it is attached to. The lengths matching is
+        // precisely the case a cheaper check would have missed.
+        let how = if on_disk.len() == expected.len() {
+            "the same number of bytes, holding something else".to_string()
+        } else {
+            format!(
+                "{} bytes now, {} when it was opened",
+                on_disk.len(),
+                expected.len()
+            )
+        };
+        return Err(CommandError::new(
+            "changed_on_disk",
+            format!(
+                "{} has changed on disk since it was opened here — {}. Nothing was written.",
+                target.display(),
+                how
+            ),
+        ));
+    }
+
+    // Beside it, so the rename cannot cross a filesystem and quietly become a copy —
+    // the same reason `plan_save` writes this way. A half-written source file is worse
+    // than an unchanged one: the compiler, the shell and the agent reading it next all
+    // see whatever the interrupted write left.
+    let temp = target.with_extension("tervin-tmp");
+    std::fs::write(&temp, text.as_bytes())
+        .map_err(|e| CommandError::new("write_failed", format!("{}: {e}", temp.display())))?;
+
+    // The mode goes with the contents. A rename replaces the file with the temporary
+    // one, and a temporary one is created at whatever the umask allows — so without
+    // this, saving a `755` hook or an `executable.sh` from the panel would silently
+    // drop its execute bit and the next run of it would fail as "permission denied"
+    // with nothing on screen having said an edit changed that.
+    if let Err(e) = std::fs::set_permissions(&temp, meta.permissions()) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(CommandError::new(
+            "write_failed",
+            format!("{}: {e}", temp.display()),
+        ));
+    }
+
+    std::fs::rename(&temp, &target).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        CommandError::new("write_failed", format!("{}: {e}", target.display()))
+    })?;
+
+    Ok(WrittenFile {
+        path: target.display().to_string(),
+        bytes: text.len() as u64,
     })
 }
 
@@ -12149,6 +12493,276 @@ mod tests {
             .expect_err("a directory was read as a file");
 
         assert_eq!(error.code, "not_a_file");
+    }
+
+    #[test]
+    fn an_edit_saved_from_the_panel_is_the_bytes_that_are_on_disk_afterwards() {
+        // The whole claim, end to end and against a real file: read it, change it,
+        // write it, and read the bytes back with something that was not involved in
+        // either. Anything weaker — asserting the command returned `Ok`, or reading it
+        // back through `read_project_text` — is asserting that the module agrees with
+        // itself.
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let notes = project.join("docs").join("NOTES.md");
+        std::fs::create_dir_all(notes.parent().unwrap()).unwrap();
+        std::fs::write(&notes, "# Notes\n\nOne line.\n").unwrap();
+
+        let read = read_project_text(notes.display().to_string(), &project, NO_WORKTREES).unwrap();
+        let edited = "# Notes\n\nOne line — and an em dash.\n";
+
+        let written = write_project_text(
+            notes.display().to_string(),
+            &read.text,
+            edited,
+            &project,
+            NO_WORKTREES,
+        )
+        .unwrap();
+
+        assert_eq!(std::fs::read_to_string(&notes).unwrap(), edited);
+        assert_eq!(written.path, notes.display().to_string());
+        // Bytes and not characters, the same distinction the reader draws: the em dash
+        // is three of them.
+        assert_eq!(written.bytes, edited.len() as u64);
+        assert_eq!(written.bytes, 38);
+        assert_eq!(edited.chars().count(), 36);
+    }
+
+    #[test]
+    fn a_file_that_changed_on_disk_is_not_overwritten_by_an_edit_of_the_old_one() {
+        // The data-loss case this check exists for: two writers, and the second one
+        // holding a copy of the file from before the first one ran.
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let file = project.join("main.rs");
+        std::fs::write(&file, "fn main() {}\n").unwrap();
+
+        let read = read_project_text(file.display().to_string(), &project, NO_WORKTREES).unwrap();
+        // Somebody else — an editor, a `sed -i`, an agent — writes it in the meantime.
+        std::fs::write(&file, "fn main() { println!(\"hello\"); }\n").unwrap();
+
+        let error = write_project_text(
+            file.display().to_string(),
+            &read.text,
+            "fn main() { todo!() }\n",
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("an edit of a stale copy was written over the newer file");
+
+        assert_eq!(error.code, "changed_on_disk");
+        assert!(
+            error.message.contains("Nothing was written"),
+            "the refusal does not say the file was left alone: {}",
+            error.message
+        );
+        // And it was not: the newer file is still what the other writer left.
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "fn main() { println!(\"hello\"); }\n"
+        );
+    }
+
+    #[test]
+    fn a_change_that_kept_the_file_the_same_size_is_still_caught() {
+        // The reason `expected` is the text rather than the byte count it would have
+        // been cheapest to send. A one-character substitution is the most likely edit
+        // there is, and a length check waves every one of them through.
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let file = project.join("config.toml");
+        std::fs::write(&file, "port = 8080\n").unwrap();
+
+        let read = read_project_text(file.display().to_string(), &project, NO_WORKTREES).unwrap();
+        std::fs::write(&file, "port = 9090\n").unwrap();
+        assert_eq!(std::fs::metadata(&file).unwrap().len(), read.bytes);
+
+        let error = write_project_text(
+            file.display().to_string(),
+            &read.text,
+            "port = 1234\n",
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("a same-size change on disk was overwritten");
+
+        assert_eq!(error.code, "changed_on_disk");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "port = 9090\n");
+    }
+
+    #[test]
+    fn writing_a_file_outside_the_project_is_refused_by_the_same_boundary_that_reads_one() {
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let config = outside.join("id_rsa");
+        std::fs::write(&config, "-----BEGIN OPENSSH PRIVATE KEY-----").unwrap();
+
+        let error = write_project_text(
+            config.display().to_string(),
+            "-----BEGIN OPENSSH PRIVATE KEY-----",
+            "overwritten",
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("a file outside the project was written");
+
+        assert_eq!(error.code, "outside_project");
+        assert_eq!(
+            std::fs::read_to_string(&config).unwrap(),
+            "-----BEGIN OPENSSH PRIVATE KEY-----"
+        );
+    }
+
+    #[test]
+    fn a_symlink_leaving_the_project_is_not_written_through_its_link_path() {
+        // The read has this test and the write needs its own: a boundary that refuses a
+        // link on the way in and follows it on the way out is worse than one that does
+        // neither, because the tree it lists is then not the tree it edits.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let target = outside.join("secrets.env");
+        std::fs::write(&target, "TOKEN=1\n").unwrap();
+        let link = project.join("notes.md");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let error = write_project_text(
+            link.display().to_string(),
+            "TOKEN=1\n",
+            "TOKEN=2\n",
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("a symlink out of the project was written through");
+
+        assert_eq!(error.code, "outside_project");
+        assert!(
+            error.message.contains(&target.display().to_string()),
+            "the refusal does not name the destination: {}",
+            error.message
+        );
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "TOKEN=1\n");
+    }
+
+    #[test]
+    fn an_edit_over_the_cap_is_refused_rather_than_written_and_then_unreadable() {
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let file = project.join("notes.md");
+        std::fs::write(&file, "small\n").unwrap();
+
+        let huge = "x".repeat((MAX_TEXT_FILE + 1) as usize);
+        let error = write_project_text(
+            file.display().to_string(),
+            "small\n",
+            &huge,
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("an edit over the reader's cap was written");
+
+        assert_eq!(error.code, "file_too_large");
+        // The file the panel would then be unable to open is still the small one.
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "small\n");
+    }
+
+    #[test]
+    fn saving_a_script_from_the_panel_leaves_it_executable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let hook = project.join("pre-commit");
+        std::fs::write(&hook, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        write_project_text(
+            hook.display().to_string(),
+            "#!/bin/sh\nexit 0\n",
+            "#!/bin/sh\nexit 1\n",
+            &project,
+            NO_WORKTREES,
+        )
+        .unwrap();
+
+        // The write is a temporary file and a rename, and a temporary file is created at
+        // whatever the umask allows — so this is the assertion that the mode was carried
+        // across rather than replaced with 0644 and the hook quietly stopped running.
+        let mode = std::fs::metadata(&hook).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755, "the execute bit did not survive the save");
+        assert_eq!(
+            std::fs::read_to_string(&hook).unwrap(),
+            "#!/bin/sh\nexit 1\n"
+        );
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_written_says_so_when_it_is_read_rather_than_at_save() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let locked = project.join("LICENSE");
+        std::fs::write(&locked, "All rights reserved.\n").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o444)).unwrap();
+
+        let writable = read_project_text(
+            project.join("LICENSE").display().to_string(),
+            &project,
+            NO_WORKTREES,
+        )
+        .unwrap();
+
+        // Running as root ignores the mode bits, so the observation this test is about
+        // cannot be made there. Skipped rather than failed: a suite that is red because
+        // of who ran it teaches nothing.
+        if std::fs::OpenOptions::new()
+            .write(true)
+            .open(&locked)
+            .is_ok()
+        {
+            return;
+        }
+
+        let reason = writable
+            .not_writable
+            .expect("a file with no write bit was reported writable");
+        assert!(
+            reason.contains(&locked.display().to_string()),
+            "the reason does not name the file: {reason}"
+        );
+        // The operating system's own words, not Tervin's summary of them. The panel
+        // prints this verbatim, so a refusal that said only "not writable" would lose
+        // the difference between a permission and a read-only filesystem.
+        assert!(
+            reason.to_lowercase().contains("permission denied"),
+            "the reason is not the one the OS gave: {reason}"
+        );
+        // And the text came back regardless: a file that cannot be edited is still one
+        // this panel shows.
+        assert_eq!(writable.text, "All rights reserved.\n");
+    }
+
+    #[test]
+    fn a_file_that_can_be_written_is_reported_so_without_being_touched() {
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let file = project.join("notes.md");
+        std::fs::write(&file, "# Notes\n").unwrap();
+        let before = std::fs::metadata(&file).unwrap().len();
+
+        let read = read_project_text(file.display().to_string(), &project, NO_WORKTREES).unwrap();
+
+        assert!(read.not_writable.is_none());
+        // The observation opens the file for writing. Without `truncate` that is a
+        // no-op, and this is the assertion that it stayed one — an eight-byte file
+        // answered as zero bytes would be the check destroying what it asked about.
+        assert_eq!(std::fs::metadata(&file).unwrap().len(), before);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "# Notes\n");
     }
 
     /// A real repository with one untracked file in it.

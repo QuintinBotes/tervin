@@ -1,17 +1,23 @@
 /**
  * @vitest-environment jsdom
  *
- * The well is the darkest surface on screen, measured against what the workspace
- * actually paints.
+ * The well against what the workspace actually paints behind it.
  *
- * Spec 20.5's one idea, and the reason it needs a mounted app rather than only the token
- * table `chrome.test.ts` measures: "darkest surface on screen" is a claim about a stack
- * of elements, not about a list of colours. A chrome could keep every token in the right
- * order and a component could still paint the box *behind* the well out of `--tervin-well`
- * itself, or out of a literal, and the ordering would be true of the palette and false of
- * the screen. So the well is found in the rendered tree and every ancestor that paints
- * anything is walked, resolved through the properties `applyChrome` wrote on the root,
- * and measured.
+ * Spec 20.5's idea, and the reason it needs a mounted app rather than only the token table
+ * `chrome.test.ts` measures: an ordering is a claim about a stack of elements, not about a
+ * list of colours. A chrome could keep every token in the right order and a component
+ * could still paint the box *behind* the well out of `--tervin-well` itself, or out of a
+ * literal, and the ordering would be true of the palette and false of the screen. So the
+ * well is found in the rendered tree and every ancestor that paints anything is walked,
+ * resolved through the properties `applyChrome` wrote on the root, and measured.
+ *
+ * **What is measured changed when the design gained a second well, and this is where the
+ * mounted half of that was decided.** The claim used to be *nothing behind the well is as
+ * dark as the well*. It cannot be: the redesign lifts Graphite's ordinary well to
+ * `#0F0E13` so that a program claiming the alternate screen has somewhere darker to go,
+ * which puts the page at `#08080A` below it on purpose. The two claims that replace it are
+ * the two things the old one was really protecting — that the floor is still a floor, and
+ * that the well is still a *distinct* surface rather than a patch of the page.
  *
  * The second claim is the one 20.4 made structurally and this one makes observably: a
  * palette cannot light the well, because the colour xterm.js is handed for its background
@@ -129,7 +135,7 @@ function viewportBackground(): string {
 
 describe("the well against the workspace behind it", () => {
   for (const chrome of CHROMES) {
-    it(`nothing_the_workspace_paints_behind_the_well_is_as_dark_as_it_${chrome.id}`, async () => {
+    it(`nothing_the_workspace_paints_behind_the_well_reaches_the_floor_${chrome.id}`, async () => {
       await mountApp();
       act(() => useWorkspace.getState().setAppearance({ chromeId: chrome.id }));
 
@@ -149,14 +155,33 @@ describe("the well against the workspace behind it", () => {
         chrome.tokens.bg,
       );
 
-      const wellLuminance = relativeLuminance(well!);
+      // The floor, at the level of the rendered stack. `chrome.test.ts` holds the same
+      // claim over the token table; this is the half a token table cannot make, because
+      // the surfaces behind the well are chosen by components and one of them painting a
+      // literal near-black would satisfy every ordering in `themes.ts`.
+      const floor = relativeLuminance(chrome.tokens.wellAlt);
       for (const surface of behind) {
         expect(
           relativeLuminance(surface.colour),
-          `${surface.what} paints ${surface.colour}, which is not lighter than the well ` +
-            `at ${well}. The well is the darkest surface on screen; a chrome surface as ` +
-            `dark as it makes the terminal a patch of the page rather than a recess in it.`,
-        ).toBeGreaterThan(wellLuminance);
+          `${surface.what} paints ${surface.colour}, which is not above the alt-screen ` +
+            `well at ${chrome.tokens.wellAlt}. A program taking the grid drops the pane ` +
+            `to that value, and it can only read as a drop while nothing behind the ` +
+            `pane is already down there.`,
+        ).toBeGreaterThan(floor);
+      }
+
+      // And the well is still a *bounded surface* rather than a patch of the page, which
+      // is what the ordering used to be a proxy for and is now said directly. Under
+      // Graphite it is lighter than both surfaces behind it and under Paper darker than
+      // both; what it may not be is equal to either, because a well the colour of what
+      // surrounds it has no edge at all except the hairline, and that hairline is one
+      // pixel of a token somebody could point elsewhere.
+      for (const surface of behind) {
+        expect(
+          surface.colour.toLowerCase(),
+          `${surface.what} paints the well's own colour, so the terminal has no boundary ` +
+            `with the workspace except its border.`,
+        ).not.toBe(well!.toLowerCase());
       }
     });
   }

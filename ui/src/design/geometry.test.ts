@@ -180,22 +180,24 @@ describe("the one scrim", () => {
     expect(alpha).toBeLessThan(0.6);
   });
 
-  it("lifts_the_graphite_well_by_less_than_the_display_can_resolve", () => {
-    // The one place the scrim does not darken, stated as a measurement instead of
-    // being excluded from the test above.
+  it("never_lightens_either_chromes_well_by_more_than_the_display_can_resolve", () => {
+    // The case the test above cannot reach, stated as a measurement rather than excluded.
     //
     // One fixed scrim under two chromes is what Paper Chrome asks for, and the ink it
-    // picks is Paper's well — the darkest colour *that* chrome paints. Graphite's well
-    // is `#0E0F0E`, one step below it, so a dialog opened over a full-bleed Graphite
-    // terminal composites to something very slightly lighter than the terminal was.
-    // The alternative is a scrim that changes with the chrome, which is the defect this
-    // slice removed, so the trade is taken and bounded here rather than argued about
-    // again later.
+    // picks — `rgb(4, 4, 6)` — has to sit below every well, or a dialog opened over a
+    // full-bleed terminal *lightens* the thing it exists to push back.
     //
-    // Three levels out of 255 per channel is the bound: it is what the shipped values
-    // produce today and it is below what any panel resolves. If a chrome's well moves
-    // far enough for this to become visible, the choice between one scrim and two comes
-    // back and this test is where it comes back.
+    // **This block used to record a small failure of that and now records none.** The ink
+    // was one step above Graphite's `#0E0F0E` well, so a scrim over a Graphite terminal
+    // composited very slightly lighter and the bound below was what made the trade
+    // explicit. Both wells are now above the ink — the ordinary one at `#0F0E13` and
+    // `#0A0A0C`, the alt-screen one at `#050506` — so the scrim darkens in every case and
+    // `Math.max(...lift)` comes back negative.
+    //
+    // The bound is kept at three levels out of 255 per channel rather than tightened to
+    // zero, because what it is really guarding is the direction: a chrome whose well went
+    // under the scrim's ink would start lightening the terminal, and this is where that
+    // choice — one scrim or two — comes back.
     const declared = /\.overlay-scrim\s*\{[^}]*background:\s*rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)/.exec(
       BASE_CSS,
     )!;
@@ -203,14 +205,17 @@ describe("the one scrim", () => {
     const alpha = Number(declared[4]);
 
     for (const chrome of CHROMES) {
-      const well = chrome.tokens.well;
-      const channels = [1, 3, 5].map((i) => parseInt(well.slice(i, i + 2), 16));
-      const lift = channels.map((c, i) => Math.round(c + alpha * (ink[i]! - c)) - c);
-      expect(
-        Math.max(...lift),
-        `The scrim shifts ${chrome.id}'s well (${well}) by ${Math.max(...lift)}/255. A ` +
-          `scrim that visibly lightens the terminal it covers is not a scrim.`,
-      ).toBeLessThanOrEqual(3);
+      // Both wells, because either can be under a dialog: an approval sheet can open over
+      // a pane that is running `vim`, and the well beneath it is the alt-screen one.
+      for (const well of [chrome.tokens.well, chrome.tokens.wellAlt]) {
+        const channels = [1, 3, 5].map((i) => parseInt(well.slice(i, i + 2), 16));
+        const lift = channels.map((c, i) => Math.round(c + alpha * (ink[i]! - c)) - c);
+        expect(
+          Math.max(...lift),
+          `The scrim shifts ${chrome.id}'s well (${well}) by ${Math.max(...lift)}/255. A ` +
+            `scrim that visibly lightens the terminal it covers is not a scrim.`,
+        ).toBeLessThanOrEqual(3);
+      }
     }
   });
 });

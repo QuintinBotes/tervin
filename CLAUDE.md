@@ -210,7 +210,7 @@ Breaking one of these looks harmless and is not.
   an `ArrayBuffer`.
 - **Panes are a tree, not a list.** Splitting one half of an existing split is the
   second thing anyone does in a terminal, and a list cannot express it.
-- **There are eight surfaces and exactly one list of them.** `SURFACES` is exported from
+- **There are seven surfaces and exactly one list of them.** `SURFACES` is exported from
   `App.tsx` and the command palette reads it rather than declaring its own. This is a
   defect that already happened: the palette built its Surface rows from a literal of its
   own, the copy fell a member behind, and History — bound to a chord, drawn in the nav,
@@ -291,14 +291,42 @@ Breaking one of these looks harmless and is not.
   explaining the number. Adding one without justification will be asked about.
 - **Match the surrounding code.** Comment density, naming, and idiom vary a little by
   crate. Follow the file you are in.
-- **One concern per pull request.** A refactor and a fix in the same diff cannot be
-  reviewed. Say what you verified and how — "tested manually" is not a verification.
+- **One concern per pull request, and one per commit where the vocabulary lets you.** A
+  refactor and a fix in the same diff cannot be reviewed. Say what you verified and how —
+  "tested manually" is not a verification.
+- **Some changes are atomic, and the consistency tests are why.** This rule used to stop
+  at the line above, and for any change touching the shared vocabulary it was not
+  achievable. `docs.cratemap.test.ts` requires each new module under `crates/*/src/` to
+  be named in ARCHITECTURE.md; `ipc.registered.test.ts` requires every command in
+  `generate_handler!` to have an `invoke()` caller; `exports.reachable.test.ts` requires
+  every export in `ui/src/lib` to be referenced outside its own module;
+  `empty.dom.test.tsx` asserts set equality between the components on disk and its own
+  table; `docs.claudemd.test.ts` and `docs.readme.test.ts` read the surface count back out
+  of this file and the README; `docs-consistency.test.ts` requires the six status notices
+  to name one version. Each pair they bind has to move in one commit or the tree is red
+  between them.
+
+  That web is the design working rather than failing — it is the same idea as
+  `tervin-core` depending on nothing, pointed at the documents. **The cost is real and is
+  now written down: a change touching the vocabulary and the documents together cannot be
+  split, and pretending otherwise produces a series of commits that do not build.** Split
+  what genuinely separates, keep the rest atomic, and say in the message which tests bound
+  it. A commit nobody can check out is worse than a large one they can.
 
 ## Interface rules
 
-The design system is **Paper Chrome**: the terminal well is always the darkest surface
-on screen, and chrome is furniture around it. Two chrome themes ship — Paper (light)
-and Graphite (dark) — and a component never branches on which is on; only tokens do.
+The design system is **Paper Chrome**: the terminal well is its own surface with its own
+ink, and chrome is furniture around it. Two chrome themes ship — Paper (light) and
+Graphite (dark) — and a component never branches on which is on; only tokens do.
+
+**There are two wells, and the second one is the floor.** `--tervin-well` is what a shell
+draws into; `--tervin-well-alt` replaces it on a pane the moment a program claims the
+alternate screen, and *that* is the darkest colour either chrome writes — strictly, with
+no exceptions, which `chrome.test.ts` holds. This sentence used to read "the well is
+always the darkest surface on screen" and it was overturned deliberately: the product was
+painting the alt-screen value all the time, so it had nowhere darker to go and `vim`
+arrived on the same rectangle the prompt had been on. Under Graphite the ordinary well
+now sits *above* `panel`. That is the trade, and DESIGN.md argues it where the table is.
 
 Full system in [docs/DESIGN.md](docs/DESIGN.md), which is the authority. Much of it is
 machine-checked: `ui/src/design/design-doc.test.ts` reads the scales, the rungs, the

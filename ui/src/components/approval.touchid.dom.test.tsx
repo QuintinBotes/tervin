@@ -74,7 +74,7 @@ afterEach(() => {
 
 function approveOnce(container: HTMLElement) {
   const found = [...container.querySelectorAll("button")].find(
-    (b) => b.textContent === "Approve once",
+    (b) => b.textContent === "Allow once",
   );
   if (!found) throw new Error("the sheet offers no Approve once button");
   fireEvent.click(found);

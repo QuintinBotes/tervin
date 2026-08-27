@@ -313,6 +313,42 @@ const SITES: Site[] = [
   },
 
   {
+    file: "components/ApprovalInbox.tsx",
+    says: "Nothing is waiting on you.",
+    kind: "list",
+    // The one route out of an empty queue, and it deliberately does not point at
+    // anything that would fill it: nothing a person presses puts a request here. An
+    // agent asking to run something does, which is not an action this sentence could
+    // offer. What it offers instead is where the answers already given are kept, because
+    // the question somebody brings to an empty queue is "did I miss one" — and the
+    // Ledger is the surface that answers it.
+    //
+    // The band the queue sits in is drawn either way now. It used to be absent when
+    // nothing was waiting, which is what `SURFACES` recorded, and the redesign draws the
+    // container on Agents whether or not it holds a row: a zone that appears and
+    // disappears under a reader who is looking for it is worse than one that says it is
+    // empty.
+    routes: [{ chord: "surface.ledger" }],
+  },
+
+  {
+    file: "components/BlocksPanel.tsx",
+    says: "No Blocks match this filter",
+    kind: "no-match",
+    // The other half of the same element's branch: `s.blocks` is a query result, so an
+    // empty one under a filter is not an empty archive, and the first-run sentence below
+    // would send a reader off to set up shell integration that is already working.
+    //
+    // No `control` route, and that is the honest answer rather than an omission. The way
+    // out is the search box and the three filter buttons in `HistorySurface`, and neither
+    // can be recorded: the box is an `<input>` with a placeholder, which is not a control
+    // `names_no_control_that_the_surface_does_not_draw` can find, and each filter is a
+    // `<button>{label}</button>` whose text arrives as a prop — the scan reads the label
+    // off the source and there is none there to read. Recording one anyway would be a
+    // route this file cannot check, which is the thing the `control` kind exists to be.
+  },
+
+  {
     file: "components/BlocksPanel.tsx",
     says: "No Blocks yet.",
     kind: "list",
@@ -498,9 +534,14 @@ const SITES: Site[] = [
   {
     file: "components/MarkdownView.tsx",
     says: "This file is empty.",
-    kind: "unavailable",
-    // Not a list. A markdown file with no blocks in it is a fact about a file on disk,
-    // and Tervin has no editor to offer: the viewer reads and never writes.
+    kind: "list",
+    // Was `unavailable` on the argument that a file with nothing in it is a fact about
+    // disk and there was no editor to offer. There is one now, so the sentence owes the
+    // route the rest of them owe — and the recorded route is the *editable* branch. The
+    // other branch is a file the host could not open for writing: it names no control on
+    // purpose, because the panel deliberately draws none, and an empty state pointing at
+    // a button that is not there is the failure this file exists to catch.
+    routes: [{ control: "Edit" }],
   },
 
   {
@@ -687,17 +728,35 @@ const SITES: Site[] = [
     // for it is in the header above the sentence.
     routes: [{ control: "Rebuild the file index" }],
   },
-  {
-    file: "components/TasksSurface.tsx",
-    says: "Choose a sequence to see the exact command lines it would submit.",
-    kind: "prompt",
-  },
+  // Gone with the column it lived in, and recorded here rather than silently dropped.
+  // The surface was a list on the left and a detail pane on the right, and the pane said
+  // "Choose a sequence to see the exact command lines it would submit. Nothing is
+  // submitted from this column until they have been read and Run is pressed." — a
+  // `prompt`, because nothing was missing and nothing had been chosen yet. The redesign
+  // opens every sequence at once, so there is no selection to prompt for; the half of
+  // that sentence which was a promise rather than an instruction is still on the
+  // surface, in the group's own line: Tervin reads `.tervin/` and runs none of it, and a
+  // sequence lists every line before it submits one.
 
   {
     file: "components/ThreadPanel.tsx",
     says: "Start a Thread by describing a task in the composer below",
     kind: "list",
     routes: [{ chord: "composer.send" }],
+  },
+  {
+    file: "components/ThreadPanel.tsx",
+    says: "Nothing has happened on this Thread yet",
+    // `pending` rather than `list`, and the kind carries no route because there is
+    // nothing to offer: a Thread exists, it has been asked for something, and the only
+    // honest thing to say is what will appear here when it answers. A chord under this
+    // would be advice about a problem the reader does not have. The scan could not see
+    // this site before, because the timeline drew no element at all for a Thread with no
+    // events — the region was simply blank.
+    // The sentence is copied word for word from `ContextInspector.tsx`, which answers
+    // the same case one column over and on the same screen. Two sentences for one fact
+    // is how they come apart.
+    kind: "pending",
   },
 
   {
@@ -807,13 +866,11 @@ const SITES: Site[] = [
 const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "App.tsx": { lists: true },
   "components/AgentDeck.tsx": { lists: true },
-  "components/ApprovalInbox.tsx": {
-    lists: false,
-    because:
-      "Drawn only when something is waiting, and absent entirely when nothing is. A " +
-      "heading over an empty queue would be a section people learn to stop reading, " +
-      "and this one has to be read the one time it is not empty.",
-  },
+  // Was `lists: false` on the argument that the queue is absent entirely when nothing is
+  // waiting, so there is no empty state to record. The redesign draws the band either
+  // way — the reasoning is at the top of its `return` — and the sentence it draws at zero
+  // is enumerated above like every other one.
+  "components/ApprovalInbox.tsx": { lists: true },
   "components/ApprovalSheet.tsx": {
     lists: false,
     because:
@@ -829,6 +886,14 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/DebugSurface.tsx": { lists: true },
   "components/DirectoryJump.tsx": { lists: true },
   "components/FileExplorer.tsx": { lists: true },
+  "components/FileView.tsx": {
+    lists: false,
+    because:
+      "The viewer's plain-text body. It draws one row per line of a file it is only " +
+      "ever handed after `fs_read_text` answered, and the two nothings a file can be " +
+      "— refused, or empty — are both answered by `MarkdownView` one level up, where " +
+      "one sentence covers them for a rendered document and a printed file alike.",
+  },
   "components/GitPanel.tsx": { lists: true },
   "components/HistorySurface.tsx": { lists: true },
   "components/LedgerSurface.tsx": { lists: true },
@@ -870,6 +935,21 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
       "the query matched. A sentence in a 62-pixel status column is not an empty state.",
   },
   "components/SettingsPanel.tsx": { lists: true },
+  "components/Surface.tsx": {
+    lists: false,
+    because:
+      "The redesign's shared vocabulary — the surface header, the filter chip, the data " +
+      "table, the run row and the notice strip — and every list it draws is the call " +
+      "site's, passed in as children. A `DataTable` with no rows under it draws its " +
+      "header and stops, because what is missing and what to do about it are facts " +
+      "about the surface rather than about a table. " +
+      "**The empty state is deliberately not here.** It is two class names in " +
+      "`base.css`, `.empty-lead` and `.empty-way`, and the sentences stay literal at " +
+      "their call sites: the scan above finds every empty state by reading " +
+      "`<div className=\"empty\">` out of the sources and matching the prose inside it, " +
+      "so a component taking the sentence as a prop would leave one enumerated site " +
+      "where there are sixty and nothing would fail to say so.",
+  },
   "components/Shortcut.tsx": {
     lists: false,
     because: "One key cap. It is what the empty states in this table are drawn with.",
@@ -1076,10 +1156,14 @@ describe("an empty state names one action and the route to it", () => {
         ).toBeGreaterThanOrEqual(2);
       } else {
         // The other four kinds owe something different and mostly unmeasurable — a
-        // reason, or what was searched — and one of them is honestly one statement:
-        // "This file is empty." is the whole truth about a markdown file with no blocks
-        // in it, and there is no editor here to offer. So this is a floor against a
-        // blank, not a claim about shape.
+        // reason, or what was searched — and some of them are honestly one statement: a
+        // read that has not answered owes the fact that it is running and nothing else.
+        // So this is a floor against a blank, not a claim about shape.
+        //
+        // "This file is empty." used to be the example here, on the grounds that it was
+        // the whole truth about a file with no blocks in it and there was no editor to
+        // offer. There is one now, and that site moved to `list` with the control that
+        // fills it — which is the rule working rather than an exception being retired.
         expect(text.length, `${site.file}:${line} — "${text}" says nothing`).toBeGreaterThan(15);
       }
     }

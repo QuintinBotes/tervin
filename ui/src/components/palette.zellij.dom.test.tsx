@@ -404,7 +404,7 @@ describe("the zellij rows", () => {
     );
     expect(api.zellijAction).not.toHaveBeenCalled();
 
-    fireEvent.click(within(sheet).getByText("Deny"));
+    fireEvent.click(within(sheet).getByText("Don't run it"));
 
     await waitFor(() => expect(api.rulesResolve).toHaveBeenCalled());
     await waitFor(() => expect(noticeText()).toContain("was denied"));
@@ -522,7 +522,7 @@ describe("the zellij rows", () => {
     press(view, "zellij: New tab");
 
     const sheet = await waitFor(() => view.getByTestId("approval-sheet"));
-    fireEvent.click(within(sheet).getByText("Approve once"));
+    fireEvent.click(within(sheet).getByText("Allow once"));
 
     await waitFor(() => expect(noticeText()).toContain("“unknown”"));
     expect(api.zellijAction).not.toHaveBeenCalled();

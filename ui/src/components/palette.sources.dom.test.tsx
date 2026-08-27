@@ -44,6 +44,7 @@ import { fromWorkspace } from "../lib/layouts";
 import { leaf } from "../lib/panes";
 import { ACTION_STATUS, DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { useWorkspace, type Pane } from "../lib/store";
+import { SINGLE_WINDOW } from "./CommandPalette";
 
 /** A pane record with nothing in it but the fields every pane has. */
 function paneRecord(id: string, over: Partial<Pane> = {}): Pane {
@@ -494,5 +495,69 @@ describe("the palette sources that read state the workspace already holds", () =
     expect(markedSurface()).toBe("Review");
     expect(useWorkspace.getState().pendingApprovals).toEqual([]);
     expect(useWorkspace.getState().deferredApprovalId).toBeNull();
+  });
+});
+
+describe("a route the product refuses", () => {
+  it("is_a_row_that_says_why_rather_than_a_search_that_comes_back_empty", async () => {
+    // Every other refused row in the palette is an action that exists with no
+    // dispatcher. This one is a request the product answers *no* to: three terminals
+    // people arrive from put a pane in a window of its own, so "detach" is typed here by
+    // somebody who expects it to be there. Before this row the query found Detach pane
+    // to new tab — a different thing, offered with no word about the difference.
+    const view = await mountApp();
+
+    search(view, "own window");
+    const row = rowLabelled(view, SINGLE_WINDOW.label);
+    expect(row.category).toBe(SINGLE_WINDOW.category);
+    // The right-hand column carries the refusal where a runnable row carries its chord,
+    // and it is the clause rather than a chord: a chord printed here would be an
+    // instruction to press a key that detaches nothing.
+    expect(row.hint).toBe(SINGLE_WINDOW.reason);
+
+    const at = paletteRows(view).findIndex((r) => r.label === SINGLE_WINDOW.label);
+    fireEvent.click(view.getAllByTestId("palette-result")[at]!);
+
+    // The whole answer, on screen, where the column stopped — including what to do
+    // instead, which is what separates a refusal from a dead end.
+    await waitFor(() =>
+      expect(
+        [...document.querySelectorAll('[data-testid="notice"]')].map((n) => n.textContent ?? ""),
+      ).toContainEqual(expect.stringContaining(SINGLE_WINDOW.sentence)),
+    );
+    // And nothing happened to the panes. The claim is not "the row is harmless" — it is
+    // that a row naming something Tervin will not do does not quietly do the nearest
+    // thing it can.
+    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1);
+    expect(useWorkspace.getState().tabs).toHaveLength(1);
+  });
+
+  it("marks_a_reason_as_a_reason_rather_than_drawing_it_like_a_chord", async () => {
+    // Colour is rationed to two in this design and the accent means *this needs you*.
+    // On a palette row it separates the rows that are here to be pressed from the rows
+    // that are here to be read, which is a distinction the eye has to make before the
+    // press rather than after it. The words carry it either way — this is reinforcement,
+    // and the test above is the one that proves the words are there.
+    const view = await mountApp();
+
+    search(view, "own window");
+    const refused = view.getAllByTestId("palette-result")[
+      paletteRows(view).findIndex((r) => r.label === SINGLE_WINDOW.label)
+    ]!;
+    const reason = [...refused.querySelectorAll("span")].at(-1)!;
+    expect(reason.textContent).toBe(SINGLE_WINDOW.reason);
+    expect(reason.style.color).toBe("var(--tervin-accent)");
+
+    // The control: a row that does dispatch draws its chord in the metadata role, with
+    // no colour of its own. Without this the assertion above would pass on a palette
+    // that had simply painted every third column in the accent.
+    search(view, "New pane");
+    const ordinary = view.getAllByTestId("palette-result")[
+      paletteRows(view).findIndex((r) => r.label === "New pane")
+    ]!;
+    const hint = [...ordinary.querySelectorAll("span")].at(-1)!;
+    expect(hint.textContent).toBe(formatChord("mod+t"));
+    expect(hint.className).toContain("meta");
+    expect(hint.style.color).toBe("");
   });
 });

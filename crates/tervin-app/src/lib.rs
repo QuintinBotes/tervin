@@ -33,6 +33,7 @@ pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
 pub mod onboarding;
+pub mod open_files;
 pub mod pane_agents;
 pub mod state;
 pub mod tasks;
@@ -903,6 +904,7 @@ pub fn run() -> anyhow::Result<()> {
     // `AppState::new` because it needs somewhere to send what it finds, and the handle
     // that can reach the window only exists once Tauri has one.
     let watch_state = Arc::clone(&state);
+    let open_files_state = Arc::clone(&state);
     let hotkey_state = Arc::clone(&state);
     let banner_state = Arc::clone(&state);
     let menu_bar_state = Arc::clone(&state);
@@ -1032,6 +1034,18 @@ pub fn run() -> anyhow::Result<()> {
                 )),
             }
 
+            // The files the panel has open, which is a different set from the three
+            // above and a much smaller one: it is empty until somebody opens a file and
+            // it holds exactly what is on screen. `crate::open_files` opens with why
+            // this is not the file watching the explorer refuses to do.
+            let open_files_handle = handle.clone();
+            open_files::spawn(open_files_state, open_files::POLL_INTERVAL, move |event| {
+                // Dropped rather than logged when the window is gone, for the config
+                // watcher's reason: the only failure this can have is that there is
+                // nothing left to tell.
+                let _ = open_files_handle.emit(open_files::CHANGED_EVENT, event);
+            });
+
             config_watch::spawn(
                 watch_state,
                 config_watch::WatchedConfigs::new(
@@ -1139,6 +1153,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::shell_complete,
             commands::fs_list_dir,
             commands::fs_read_text,
+            commands::fs_write_text,
+            commands::fs_watch_open,
+            commands::fs_watch_close,
             commands::path_index_status,
             commands::path_index_rebuild,
             commands::ui_log,

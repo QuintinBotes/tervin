@@ -384,16 +384,36 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         <div className="grow" />
         {editing &&
           (confirmingDelete ? (
-            <button
-              className="btn btn-danger"
-              data-testid="theme-delete-confirm"
-              onClick={() => {
-                s.deleteCustomPalette(draft.id);
-                onClose();
-              }}
-            >
-              Delete {base.name} · confirm
-            </button>
+            <>
+              <button
+                className="btn btn-danger"
+                data-testid="theme-delete-confirm"
+                onClick={() => {
+                  s.deleteCustomPalette(draft.id);
+                  onClose();
+                }}
+              >
+                Delete {base.name} · confirm
+              </button>
+              {/* The way back. Nothing else clears `confirmingDelete`, so without this
+                  the control stays armed for the life of the editor and the only escape
+                  is Cancel, which throws away every unsaved edit to the draft. An armed
+                  destructive control a reader cannot disarm without losing their work is
+                  the dead-end control DESIGN.md rejects; the product's other confirm
+                  arms — Settings' reset-all, ReviewPanel's revert, ThreadPanel's — all
+                  offer this. "Keep it" rather than the "Cancel" the other two say,
+                  because this editor already has a Cancel and it closes the whole
+                  editor: two buttons named Cancel one row apart, meaning different
+                  things, is worse than the dead end. Settings' reset-all says "Keep
+                  them" for the same reason. */}
+              <button
+                className="btn"
+                data-testid="theme-delete-cancel"
+                onClick={() => setConfirmingDelete(false)}
+              >
+                Keep it
+              </button>
+            </>
           ) : (
             <button
               className="btn"

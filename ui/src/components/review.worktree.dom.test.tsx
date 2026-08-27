@@ -9,10 +9,16 @@
  * promising that agent edits would appear there, on the one surface whose job is showing
  * what the agent changed, with nothing on screen saying the edits were somewhere else.
  *
- * Four claims. The tree can be chosen and every call follows it — including the hunk
+ * Four claims. The checkout can be chosen and every call follows it — including the hunk
  * that gets staged, because two checkouts of one repository hold the same relative paths
  * and a hunk applied to the wrong one is a change git will happily accept. What Review
- * cannot read it names rather than offers. And the empty state says which tree is empty.
+ * cannot read it names rather than offers. And the empty state says which one is empty.
+ *
+ * **"worktree" is git's word and it stays in the code.** The redesign's copy rules say
+ * the reader is told *its own copy of the repo* and never "worktree", so every assertion
+ * below that reads a string off the screen reads the new wording, and the ones that name
+ * `api.KeptWorktree` or `git worktree remove` are unchanged — the first is a type and the
+ * second is a command somebody types. The claims themselves did not move.
  *
  * The backend is exercised against real repositories in
  * `crates/tervin-app/tests/review_attribution.rs` and `tests/thread_worktrees.rs`; what
@@ -84,22 +90,27 @@ async function mounted(): Promise<RenderResult> {
   return view;
 }
 
-/** Choose a tree in the picker and let the reload settle. */
+/** Choose a checkout in the picker and let the reload settle. */
 async function chooseTree(view: RenderResult, value: string) {
   await act(async () => {
-    fireEvent.change(view.getByLabelText("Working tree"), { target: { value } });
+    fireEvent.change(view.getByLabelText("Which copy of the repo"), { target: { value } });
   });
 }
 
+/** The picker, or null where there is only one checkout and so nothing to choose. */
+function picker(view: RenderResult): HTMLElement | null {
+  return view.queryByLabelText("Which copy of the repo");
+}
+
 describe("choosing which tree Review is showing", () => {
-  it("reads the diff and the attribution from the Thread's own checkout", async () => {
+  it("reads the diff and the attribution from the agent's own copy of the repo", async () => {
     vi.spyOn(api, "threadWorktrees").mockResolvedValue([readable()]);
     const diff = vi.spyOn(api, "gitDiff").mockResolvedValue([]);
     const attribution = vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
 
     const view = await mounted();
-    // The project tree first, and named as such: the default is not a worktree.
-    await waitFor(() => expect(view.getByLabelText("Working tree")).toBeTruthy());
+    // The project directory first, and named as such: the default is not an agent's copy.
+    await waitFor(() => expect(picker(view)).toBeTruthy());
     expect(diff).toHaveBeenLastCalledWith("working_tree", undefined, undefined);
 
     diff.mockResolvedValue([fileDiff("src/lib.rs")]);
@@ -115,34 +126,35 @@ describe("choosing which tree Review is showing", () => {
     await waitFor(() => expect(view.queryByText(/@@/)).toBeTruthy());
   });
 
-  it("stages a hunk in the tree its diff came from", async () => {
+  it("stages a hunk in the checkout its diff came from", async () => {
     vi.spyOn(api, "threadWorktrees").mockResolvedValue([readable()]);
     vi.spyOn(api, "gitDiff").mockResolvedValue([fileDiff("src/lib.rs")]);
     const apply = vi.spyOn(api, "gitApplyHunks").mockResolvedValue(undefined);
 
     const view = await mounted();
-    await waitFor(() => expect(view.getByLabelText("Working tree")).toBeTruthy());
+    await waitFor(() => expect(picker(view)).toBeTruthy());
     await chooseTree(view, WORKTREE);
     await waitFor(() => expect(view.queryByText(/@@/)).toBeTruthy());
 
     fireEvent.click(view.getByTitle("Stage only this hunk"));
 
-    // The last argument is the whole claim. Without it this stages the project tree's
-    // copy of `src/lib.rs` — a file the agent never touched — and git accepts it.
+    // The last argument is the whole claim. Without it this stages the project
+    // directory's copy of `src/lib.rs` — a file the agent never touched — and git
+    // accepts it.
     await waitFor(() =>
       expect(apply).toHaveBeenCalledWith("src/lib.rs", "working_tree", [0], false, true, WORKTREE),
     );
   });
 
-  it("steps back to the project tree when the Thread it was showing ends", async () => {
-    // A Thread that ends clean takes its checkout with it, and the registry stops holding
+  it("steps back to the project directory when the agent it was showing ends", async () => {
+    // An agent that ends clean takes its checkout with it, and the registry stops holding
     // it — so every call about that directory would now be refused. Saying so beats
-    // leaving the picker pointing at a tree that answers with an error.
+    // leaving the picker pointing at a copy that answers with an error.
     const worktrees = vi.spyOn(api, "threadWorktrees").mockResolvedValue([readable()]);
     vi.spyOn(api, "gitDiff").mockResolvedValue([]);
 
     const view = await mounted();
-    await waitFor(() => expect(view.getByLabelText("Working tree")).toBeTruthy());
+    await waitFor(() => expect(picker(view)).toBeTruthy());
     await chooseTree(view, WORKTREE);
 
     worktrees.mockResolvedValue([]);
@@ -152,13 +164,13 @@ describe("choosing which tree Review is showing", () => {
 
     await waitFor(() =>
       expect(useWorkspace.getState().notices.join(" ")).toContain(
-        "That Thread's worktree is no longer open. Review is showing the project tree.",
+        "That agent's own copy of the repo is no longer open. Review is showing the project directory.",
       ),
     );
-    expect(view.queryByLabelText("Working tree")).toBeNull();
+    expect(picker(view)).toBeNull();
   });
 
-  it("names a worktree it cannot read instead of offering it", async () => {
+  it("names a copy of the repo it cannot read instead of offering it", async () => {
     // A checkout kept from an earlier session: on disk, listed by git, and in no
     // registry — so the git commands refuse it. Offering it in the picker would be a
     // control that errors on click.
@@ -177,12 +189,12 @@ describe("choosing which tree Review is showing", () => {
     // repository and Tervin never forces one.
     expect(said).toContain("git worktree remove");
     // And it is not a scope, because selecting it would be refused.
-    expect(view.queryByLabelText("Working tree")).toBeNull();
+    expect(picker(view)).toBeNull();
   });
 });
 
 describe("what an empty Review says", () => {
-  it("points at the worktrees holding the changes instead of promising they are here", async () => {
+  it("points at the copies holding the changes instead of promising they are here", async () => {
     vi.spyOn(api, "threadWorktrees").mockResolvedValue([readable({ uncommitted: 3 })]);
     vi.spyOn(api, "gitDiff").mockResolvedValue([]);
 
@@ -190,14 +202,18 @@ describe("what an empty Review says", () => {
     await waitFor(() => expect(view.queryByTestId("review-empty")).toBeTruthy());
 
     const said = view.getByTestId("review-empty").textContent ?? "";
-    expect(said).toContain("No uncommitted changes in the project tree.");
-    expect(said).toContain("1 Thread worktree has changes of its own");
+    expect(said).toContain("No uncommitted changes in your project directory.");
+    expect(said).toContain("1 agent has changes in its own copy of the repo");
     // The sentence this replaced. It said agent edits appear here, which stopped being
-    // true the day Threads were given worktrees of their own.
+    // true the day agents were given checkouts of their own.
     expect(said).not.toContain("When an agent edits files");
+    // And the word the reader never sees. It is git's name for the mechanism and it is
+    // in the code, in `api.KeptWorktree` and in the one command the leftovers line tells
+    // you to type — not in a sentence about what an agent did.
+    expect(said).not.toContain("worktree");
   });
 
-  it("says where an agent's edits go when no worktree has changes yet", async () => {
+  it("says where an agent's edits go when no copy of the repo has changes yet", async () => {
     vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
     vi.spyOn(api, "gitDiff").mockResolvedValue([]);
 
@@ -205,16 +221,17 @@ describe("what an empty Review says", () => {
     await waitFor(() => expect(view.queryByTestId("review-empty")).toBeTruthy());
 
     const said = view.getByTestId("review-empty").textContent ?? "";
-    expect(said).toContain("A Thread edits a worktree of its own");
+    expect(said).toContain("An agent edits its own copy of the repo");
     expect(said).toContain("Tervin never commits on your behalf.");
+    expect(said).not.toContain("worktree");
   });
 
-  it("names the branch when the empty tree is a Thread's", async () => {
+  it("names the branch when the empty checkout is an agent's own", async () => {
     vi.spyOn(api, "threadWorktrees").mockResolvedValue([readable({ uncommitted: 0 })]);
     vi.spyOn(api, "gitDiff").mockResolvedValue([]);
 
     const view = await mounted();
-    await waitFor(() => expect(view.getByLabelText("Working tree")).toBeTruthy());
+    await waitFor(() => expect(picker(view)).toBeTruthy());
     await chooseTree(view, WORKTREE);
 
     await waitFor(() =>

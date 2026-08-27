@@ -541,21 +541,25 @@ describe("the Thread timeline's fixed columns", () => {
 });
 
 describe("the Deck's columns", () => {
-  it("holds every agent name Tervin ships in the column reserved for the runtime", () => {
+  it("keeps the runtime's reserved width above every agent name Tervin ships", () => {
     const column = constant("components/AgentDeck.tsx", "RUNTIME_COLUMN");
     const longest = widest(SANS, AGENT_NAMES, META);
 
+    // The redesign stopped drawing this as a column — the runtime shares a line under the
+    // title now — and the number is still worth holding to the face for two reasons. It
+    // is a term in `TASK_TITLE_WIDTH`, so shrinking it here narrows the task title
+    // somewhere else in the file; and it is the width the runtime goes back to if it ever
+    // takes a column again, which should not be a width nobody measured.
     expect(
       longest.px,
       `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ${META}px and ` +
-        `the Deck's runtime column is ${column}px. It truncates, so this does not paint ` +
-        `across the state beside it — but an agent Tervin ships arriving with an ellipsis ` +
-        `in the Deck is a column that was never measured against the face that draws it. ` +
-        `Widen RUNTIME_COLUMN, and TASK_TITLE_WIDTH follows it.`,
+        `RUNTIME_COLUMN is ${column}px. Nothing clips against it today, so this is not a ` +
+        `truncation you would see — it is the reservation going under the measurement it ` +
+        `was set from. Widen RUNTIME_COLUMN, and TASK_TITLE_WIDTH follows it.`,
     ).toBeLessThanOrEqual(column);
   });
 
-  it("lines a task's state up with a Thread's by deriving the width rather than copying it", () => {
+  it("writes a task's title width as the sum it is derived from rather than as a literal", () => {
     // The one real defect this file was extended for. `TASK_TITLE_WIDTH` was the literal
     // 276 with a comment giving its derivation: the title column, plus the gap, plus the
     // runtime column, "the gap (`--sp-2`, 8)". Spec 20.7 moved the spacing scale and
@@ -563,6 +567,16 @@ describe("the Deck's columns", () => {
     // right of the Thread rows' — the same failure as the timeline's copied indent, and
     // invisible for the same reason: a number in a comment is not a number a compiler or
     // a diff can check. The sum is the assertion now, and the gap is read from the sheet.
+    //
+    // **This was "lines a task's state up with a Thread's", and the redesign took that
+    // half of the claim away rather than breaking it.** A Thread row's identity is one
+    // fluid column now and its three answers — state, stoppable, cost — are right-aligned
+    // at the row's trailing edge, so a task's state edge and a Thread's are no longer the
+    // same edge and no assertion here can pretend otherwise. What survives is the half
+    // that caught the defect: a width derived from other widths is written as the
+    // arithmetic, so it follows them. Renamed rather than deleted, because a test whose
+    // name states a layout the product no longer has is the same species of stale number
+    // as the comment that started this.
     const source = readFileSync(join(SRC, "components/AgentDeck.tsx"), "utf8");
 
     expect(
@@ -578,31 +592,68 @@ describe("the Deck's columns", () => {
     expect(source, "the Deck's rows no longer lay out with the gap the task title sums")
       .toContain('gap: "var(--sp-2)"');
 
-    // And the two columns it sums are the ones the rows above it actually draw.
-    for (const name of ["TITLE_COLUMN", "RUNTIME_COLUMN"]) {
-      expect(source, `the Deck's rows do not draw ${name}`).toContain(`width: ${name}, flex: "none"`);
-    }
+    // `TITLE_COLUMN` is still a width something draws: the rename field, which opens over
+    // a row and has to be held against a flex row that would otherwise shrink it to the
+    // name being typed.
+    expect(source, "the Deck no longer draws TITLE_COLUMN anywhere")
+      .toContain('width: TITLE_COLUMN, flex: "none"');
+
+    // `RUNTIME_COLUMN` draws nothing, and that absence is asserted rather than left to be
+    // noticed. The redesign moved the runtime onto a second line under the title, so the
+    // only job this number has left is being a term in the sum above. A row that applied
+    // it as a width again would be a fixed column that came back without the measurement
+    // above it moving with it — which is how the runtime got a width nobody had checked
+    // against the shipped face in the first place.
+    expect(
+      /(?:min)?[Ww]idth: RUNTIME_COLUMN/.test(source),
+      `RUNTIME_COLUMN is being drawn as a width again. It is a term in TASK_TITLE_WIDTH ` +
+        `and nothing else since the runtime moved under the title; a row that wants it ` +
+        `back as a column needs the measurement above re-argued for where it now sits.`,
+    ).toBe(false);
   });
 
-  it("truncates the two columns holding a name the user chose rather than sizing for it", () => {
+  it("truncates the two places a name the user chose is drawn rather than sizing for them", () => {
     // Neither string is Tervin's to bound: a profile is named by whoever created it and
     // a runtime id can be an ACP agent somebody registered under any id at all. So no
     // measurement makes these safe, and the answer is an ellipsis and the whole string
-    // in a `title`. The runtime column had neither until spec 20.10.3 — a fixed width
-    // with no `overflow` rule does not clip, it paints the tail of the name across the
-    // state column, which is the column the Deck is read down.
+    // in a `title`. The runtime had neither until spec 20.10.3 — a fixed width with no
+    // `overflow` rule does not clip, it paints the tail of the name across the state
+    // column, which is the column the Deck is read down.
+    //
+    // The redesign changed where both are drawn and changed neither of those facts. The
+    // runtime shares one line with the placement and the working directory instead of
+    // holding a column of its own, and the title is the fluid column above it instead of
+    // a fixed one beside it — so what is asserted is `truncate` plus a `title` on each,
+    // and not the widths, which are no longer what stops either from overrunning.
     const source = readFileSync(join(SRC, "components/AgentDeck.tsx"), "utf8");
 
-    const runtime = /className="meta truncate"\s*\n\s*style=\{\{ width: RUNTIME_COLUMN[^}]*\}\}\s*\n\s*title=\{profile\?\.name \?\? t\.runtimeId\}/.test(source);
+    // The runtime line. Its `title` is built from the runtime, the placement claim and
+    // the working directory, so it is matched as a list containing the runtime rather
+    // than as one expression — the whole line clips and the whole line is in the tooltip.
+    const runtime =
+      /className="meta dim truncate"\s*\n\s*data-testid="deck-thread-runtime"\s*\n\s*title=\{\[\s*\n\s*profile\?\.name \?\? t\.runtimeId,/.test(
+        source,
+      );
     expect(
       runtime,
-      `The Deck's runtime column no longer truncates, or no longer carries the whole ` +
-        `name in its title. A user-chosen name in a fixed column with neither paints ` +
-        `across the state beside it.`,
+      `The Deck's runtime line no longer truncates, or no longer carries the whole name ` +
+        `in its title. A user-chosen name on a line with neither paints across the ` +
+        `columns beside it.`,
     ).toBe(true);
 
-    expect(source, "the Deck's title column no longer truncates")
-      .toContain('className="col truncate" style={{ width: TITLE_COLUMN, flex: "none" }}');
+    // The title. `col grow` and not a width: a Thread's title is a sentence, and the two
+    // fixed columns it used to be squeezed into are what left every one of them reading
+    // "Preserve the scroll regi…" with a fifth of the row empty.
+    const title =
+      /<span className="col grow"[\s\S]{0,1200}?className="truncate"\s*\n\s*title=\{`\$\{t\.title\}/.test(
+        source,
+      );
+    expect(
+      title,
+      `The Deck's title no longer truncates, or no longer carries the whole title in its ` +
+        `title attribute. It is the fluid column now, which bounds it against its ` +
+        `neighbours and not against its contents.`,
+    ).toBe(true);
   });
 
   it("keeps the state column a floor, so a marker widens the row instead of overrunning it", () => {
@@ -985,10 +1036,14 @@ describe("the plan's step ordinal", () => {
     // *terminal's* face, and a column measured against a face the user picks in
     // Settings is a column no measurement settles. `.meta` sets a size and a colour and
     // names no family, so this measurement is of the face that actually draws it.
+    // Matched without pinning the indentation. What this asserts is the class list on
+    // the ordinal's own span; nesting the rows inside the `role="listbox"` wrapper that
+    // makes their `aria-selected` mean anything moved every line of the list two columns
+    // to the right and changed no face, and a column count is not the claim.
     expect(
       source,
       `The plan's step ordinal is drawn in the terminal's own face again.`,
-    ).toContain('<span\n                  className="meta dim tabular"');
+    ).toMatch(/<span\n\s+className="meta dim tabular"/);
     expect(source, "the step ordinal's column is a fixed width rather than a floor")
       .toContain('style={{ minWidth: STEP_COLUMN, flex: "none", textAlign: "right" }}');
 
@@ -1321,7 +1376,7 @@ function surfaceLabels(): string[] {
   const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
   if (!block) throw new Error("App.tsx declares no SURFACES list");
   const labels = [...block[0].matchAll(/label:\s*"([^"]+)"/g)].map(([, l]) => l!);
-  expect(labels.length, "the surface list is unreadable").toBe(8);
+  expect(labels.length, "the surface list is unreadable").toBe(7);
   return labels;
 }
 
@@ -1449,7 +1504,7 @@ describe("the top bar, at the narrowest window the config permits", () => {
     );
   });
 
-  it("fits the eight surface labels the bar could not, which is what the dock is for", () => {
+  it("fits the seven surface labels the bar could not, which is what the dock is for", () => {
     // **The measurement that moved the navigation.** In the bar, seven labels were
     // 344.10px against 246.20px for five, and 626px of usable bar could not hold the
     // difference — which is what put the `NARROW` collapse in, cost the badges at small

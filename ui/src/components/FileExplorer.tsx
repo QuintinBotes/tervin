@@ -8,15 +8,34 @@
  *
  * ## What clicking does
  *
- * A file **inserts its path into the focused pane** rather than opening an editor.
- * Tervin is a terminal: the useful thing to do with a path is put it in a command you
- * are writing. Opening it in an external editor is one keystroke away and is the
- * editor's job, not the terminal's.
+ * A file **inserts its path into the focused pane**. Tervin is a terminal: the useful
+ * thing to do with a path is put it in a command you are writing, and that is what a
+ * click has always done here.
  *
- * That is still true of every file, including the ones Tervin can render. A markdown
- * file gains a second control, labelled, beside the row — never instead of the click,
- * because a row that inserted a path yesterday and opens a panel today is a row that
- * types nothing into the command somebody was in the middle of writing.
+ * That is still true of every file, including the ones the panel can now open and edit.
+ * Every file gains a second control, labelled, beside the row — never instead of the
+ * click, because a row that inserted a path yesterday and opens a panel today is a row
+ * that types nothing into the command somebody was in the middle of writing. The panel
+ * gaining an editor is exactly why the two have to stay separate: a click that opened a
+ * writable box would be a click whose worst outcome had changed without the row saying
+ * anything.
+ *
+ * ## Why the second control is a control
+ *
+ * The obvious alternatives both take the click back, which is the one thing this row may
+ * not do. A double-click begins with a single click, so it would type the path on the
+ * way past — twice, since both presses of the pair fire — and the footer's promise would
+ * survive by accident rather than by design. Return on the row is the keyboard twin of
+ * the click and dispatches the same handler, so binding it here would break the same
+ * contract from the other side. What is left is a second affordance that is visibly a
+ * second affordance: labelled `Open`, beside the name, reached by pointer or by Tab, and
+ * with `.tree-row-action` holding its space so no name reflows under a moving cursor.
+ *
+ * It is never disabled and never withheld. Whether Tervin can show a file is the host's
+ * answer rather than this panel's — `fs_read_text` establishes the size and the encoding
+ * by reading — so greying a row out here would be a guess from an extension, and the
+ * guess is wrong for the `.log` that is plain text and the `.txt` that is a gigabyte.
+ * Pressing it always gets an answer, and a refusal naming its reason is one.
  *
  * ## What it deliberately does not do
  *
@@ -29,7 +48,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
-import { isMarkdownPath } from "./MarkdownView";
+import { isMarkdownPath } from "./FileView";
 import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
@@ -112,9 +131,11 @@ export function FileExplorer() {
     if (!entry.is_dir) {
       // Insert the path rather than opening it: this is a terminal, and the useful
       // thing to do with a path is put it in the command being written.
+      if (!typePathAtPrompt(entry.path)) return;
+      // Selected after the write, not before. The footer forty pixels below claims the
+      // path was typed; a row that marks itself over a write that never happened is the
+      // interface agreeing with a claim nothing carried out.
       setSelected(entry.path);
-      const tab = s.tabs.find((t) => t.id === s.activeTabId);
-      if (tab?.activePaneId) writeToPane(tab.activePaneId, quoteForShell(entry.path));
       return;
     }
     setExpanded((prev) => {
@@ -169,11 +190,27 @@ export function FileExplorer() {
         </button>
         <button
           className="btn btn-xs btn-ghost"
-          title="Re-read from disk"
+          title="Re-read this directory from disk"
           onClick={() => {
             setChildren({});
             setExpanded(new Set());
-            void load(null, ROOT);
+            // `root`, not `null`. `null` means "the project root" to `fs_list_dir`, and
+            // this panel has followed the *focused pane* since spec 36 — so a refresh in
+            // a pane that had `cd`-ed out of the project silently replaced the tree with
+            // the project's, under a header still naming where the pane is. The effect
+            // that first loads the tree already passes `root` and says why; this was the
+            // one call site left behind.
+            void load(root, ROOT);
+            // Said rather than left to be inferred from rows that did not visibly move.
+            // The second sentence is the one worth the space: the two things a reader
+            // expects a file tree to do are exactly the two this one refuses, and a
+            // refresh button is where somebody asks why they had to press it. What each
+            // refusal *costs* — a tree that moves under you while you read it — is the
+            // argument for them and not part of the notice; it is in this file's header,
+            // and a rail is not where somebody is persuaded of a design decision.
+            s.pushNotice(
+              "Refresh dropped the cache. There is no file watching and no auto-reveal.",
+            );
           }}
         >
           Refresh
@@ -187,25 +224,31 @@ export function FileExplorer() {
           </div>
         ) : rows.length === 0 ? (
           <div className="empty">
+            {/* Both halves of an empty state, in one clause each: what is not here, and
+                every way out that applies. The clauses are what shortened — "This
+                directory may hold only dot-files, and Dotfiles above lists them" was a
+                sentence about the directory in front of a sentence about the control,
+                and only the second was actionable. None of the routes went. */}
             Nothing here.{" "}
             {!showHidden && (
               <>
-                This directory may hold only dot-files, and <strong>Dotfiles</strong>{" "}
-                above lists them.{" "}
+                {/* "are hidden", flatly, and it is the one of the two that may be flat:
+                    the toggle beside it is off, so they are being withheld whether or
+                    not this directory has any. */}
+                Dot-files are hidden — <strong>Dotfiles</strong> above lists them.{" "}
               </>
             )}
             {!showIgnored && (
               <>
                 {/* "may be" rather than "are": outside a repository the host marks
-                    nothing ignored, and this sentence shows exactly where an empty
-                    non-repo directory would otherwise promise a reveal that cannot
-                    happen. The dotfiles sentence beside it hedges the same way. */}
-                Entries git ignores may be withheld, and <strong>Ignored</strong> above
-                lists them.{" "}
+                    nothing ignored, and this hedge is exactly where an empty non-repo
+                    directory would otherwise promise a reveal that cannot happen. */}
+                Ignored entries may be withheld — <strong>Ignored</strong> above lists
+                them.{" "}
               </>
             )}
             <Shortcut action="pane.new" otherwise="New pane in the command palette" />{" "}
-            opens a shell to put something in it.
+            opens a shell here.
           </div>
         ) : (
           rows.map(({ entry, depth }) => (
@@ -240,6 +283,12 @@ export function FileExplorer() {
                 // 13px a step, six levels of a real repository spend 78px of a 220px
                 // column on nothing. Ten is the smallest step at which the eye still
                 // reads two adjacent depths as different.
+                //
+                // The redesign asks for thirteen, and this deliberately does not follow
+                // it there. Thirteen is the right number for the fixed 214px panel the
+                // redesign draws; this column is dragged, floors at 180px, and the
+                // measurement above was taken against that. The two agree on the tree's
+                // own inset — `--sp-6` — and differ only in the step.
                 paddingLeft: `calc(var(--sp-6) - 2px + ${depth} * var(--sp-4))`,
                 cursor: "pointer",
               }}
@@ -272,13 +321,45 @@ export function FileExplorer() {
               >
                 {entry.name}
               </span>
-              {!entry.is_dir && isMarkdownPath(entry.path) && (
+              {entry.ignored && (
+                // The word beside the ink, not instead of it. The quieter colour was
+                // carrying "git forgets this" on its own, and a state told by colour
+                // alone is one `DESIGN.md` refuses — it reaches a screen reader as
+                // nothing, and it reads as "this row is disabled" to anyone who has not
+                // learnt the convention. `aria-hidden` is deliberately absent for the
+                // same reason: this is the half that has to be announced.
+                //
+                // A suffix rather than a prefix, so a column of names still starts on one
+                // left edge and the tree can be scanned by name.
+                <span
+                  className="mono"
+                  data-testid="tree-ignored"
+                  style={{
+                    flex: "none",
+                    fontSize: "var(--text-chip)",
+                    // One step below the name it follows, which is already one step below
+                    // a tracked file's. It is a footnote on a row that is on screen only
+                    // because it was asked for.
+                    color: "var(--tervin-dim)",
+                  }}
+                >
+                  ignored
+                </span>
+              )}
+              {!entry.is_dir && (
                 // Labelled, because "Open" and "clicking the row" now do two
-                // different things and neither should be guessed at.
+                // different things and neither should be guessed at. On every file
+                // rather than on the markdown ones: the reasoning is in this file's
+                // header, and the short form is that an extension is not evidence
+                // about whether a file can be read.
                 <button
                   className="btn btn-xs btn-ghost tree-row-action"
-                  data-testid="explorer-open-document"
-                  title={`Render ${entry.name} in a panel`}
+                  data-testid="explorer-open-file"
+                  title={
+                    isMarkdownPath(entry.path)
+                      ? `Render ${entry.name} in a panel`
+                      : `Show ${entry.name} in a panel, as its own text`
+                  }
                   onClick={(e) => {
                     // The row's own handler inserts the path; this control is
                     // instead of that, not as well as it.
@@ -312,9 +393,32 @@ export function FileExplorer() {
         }}
       >
         {/* Says what a click does, because "inserts the path" is not the guess most
-            people would make. */}
-        Clicking a file types its path into the focused pane. Open renders a markdown
-        file here instead.
+            people would make — and says the half that matters more: nothing runs. The
+            two clauses are the picker rule stated where the picking happens.
+
+            "shell-quoted" is not jargon dressing. A path with a space in it arrives
+            wrapped in single quotes, which is visible in the line at the prompt, and a
+            reader who was not told would reasonably take it for the explorer mangling
+            the name. `quoteForShell` is the code, and this is the sentence for it.
+
+            The second sentence names both renderings rather than only the one a reader
+            is most likely to press first. "Shows the file" would be true of a markdown
+            document and would set the wrong expectation about it; "renders" would be
+            wrong about the other thirty file types in a repository.
+
+            The third clause is hedged on purpose. Whether a file can be written is the
+            host's answer and this panel has not asked it — the same reason `Open` is
+            never greyed out here — so "where Tervin can write it" is the honest form.
+            Promising an editor from a row that has only seen a filename would be a
+            capability claimed on the strength of an extension.
+
+            Nothing here is cuttable and only the joins tightened, which is the answer to
+            the sweep this footer was read in: every clause is what one of the two
+            controls does to a shell or to a file, and a footer that stopped short of one
+            of them would leave a press whose worst outcome is not written down. */}
+        A click types the shell-quoted path into the focused pane and runs nothing. Open
+        shows it in a panel instead: markdown rendered, anything else as its own text,
+        editable where Tervin can write it.
       </div>
     </div>
   );
@@ -431,6 +535,37 @@ function displayRoot(root: string | null, home: string | null): string {
 function basename(path: string): string {
   const parts = path.split("/").filter(Boolean);
   return parts[parts.length - 1] ?? path;
+}
+
+/**
+ * Put one path at the focused pane's prompt, and say so when there is nowhere to put it.
+ *
+ * The explorer's row click is one caller and the viewer's refusal is the other, and they
+ * have to behave identically: the second exists precisely because the first is the route
+ * out of a file Tervin will not draw, so a difference between them would make the way out
+ * a different thing from the way in. Two copies of these two sentences was how they would
+ * have drifted.
+ *
+ * True when the path was typed. A caller that marks a row, or closes a panel, on the
+ * strength of this must not do it on a `false` — the interface would be agreeing with a
+ * claim nothing carried out.
+ *
+ * Nothing runs. No carriage return is appended here or anywhere on this path; the line
+ * sits at the prompt to be read, edited or abandoned.
+ */
+export function typePathAtPrompt(path: string): boolean {
+  const s = useWorkspace.getState();
+  const tab = s.tabs.find((t) => t.id === s.activeTabId);
+  const paneId = tab?.activePaneId ?? null;
+  if (!paneId || !writeToPane(paneId, quoteForShell(path))) {
+    s.pushNotice(
+      paneId === null
+        ? "No pane is focused, so there is nowhere to type the path."
+        : "The focused pane has no shell this window can reach, so nothing was typed.",
+    );
+    return false;
+  }
+  return true;
 }
 
 /**
