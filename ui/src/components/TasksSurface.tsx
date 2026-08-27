@@ -490,7 +490,7 @@ export function TasksSurface({
       <div style={{ flex: "none", padding: "var(--sp-6) var(--sp-6) var(--sp-5)" }}>
         <SurfaceHeader
           kicker="tasks"
-          title="Committed to this repo"
+          title={t("tasks.title")}
           line="Every line here is a command. Opening the project listed them and ran none."
         />
       </div>
