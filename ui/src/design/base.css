@@ -3133,20 +3133,40 @@ kbd {
  * ancestors and jsdom applies no stylesheet, so this fill is invisible there by
  * construction.
  *
- * **Nothing wears this class yet, and no test measures the fill.** The sentence here
- * used to say `design/terminal-surfaces.test.ts` read it back, and that file has never
- * mentioned the frame — the stylesheet landed ahead of the markup, which is fine, and a
- * comment promising a reader that does not exist is not. What does hold the rule today
- * is `design/accent.test.ts`, which enumerates the two accent edges below and would fail
- * on a third; the ground the gutter is painted in is checked by nobody until a component
- * renders it.
+ * **`TerminalSurface` wears it**, around the panes and the hint under them, which is what
+ * makes the column direction below load-bearing rather than a default worth writing out:
+ * the frame stacks the wells above the line that describes them. This paragraph used to
+ * say nothing wore the class at all — the stylesheet landed a phase ahead of its markup —
+ * and `app.zones.dom.test.tsx` now mounts the workspace and reads the frame back around
+ * the panes. The *fill* is still measured by nobody, and that is not laziness: jsdom
+ * applies no stylesheet, so a class-borne colour is invisible to every DOM test in this
+ * repository. What holds the edges is `design/accent.test.ts`, which enumerates the two
+ * below and would fail on a third.
  */
 .workspace-frame {
   display: flex;
+  /* The panes, and the hint under them. A row here would put the keyboard hint beside
+     the terminal instead of below it, which is the one thing the foot of a frame cannot
+     be. */
+  flex-direction: column;
   flex: 1;
   min-width: 0;
   min-height: 0;
   align-items: stretch;
+  /*
+   * Off the window's edges, and not evenly.
+   *
+   * A border is only a boundary if there is ground on both sides of it, and at the
+   * window edge there is none — the frame would read as the window having been given a
+   * violet outline rather than as the terminal having been put inside something. `--sp-3`
+   * on the three outer sides is the smallest rung at which the edge is legible as a gap.
+   *
+   * The top is `--sp-1` because what is above it is the tab strip rather than the window:
+   * the selected tab stands on the well's edge and opens its bottom border into it, so
+   * the two are meant to read as one surface with a seam. Eight pixels there would be a
+   * gap between a tab and the thing it names.
+   */
+  margin: var(--sp-1) var(--sp-3) var(--sp-3);
   /* The gutter the inner hairline is drawn in. A hairline's own width, so it is the
      halo and not a spacing decision — there is no rung at 1 and there should not be. */
   padding: 1px;

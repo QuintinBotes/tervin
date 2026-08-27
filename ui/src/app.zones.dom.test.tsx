@@ -949,3 +949,79 @@ describe("the terminal's keyboard hint", () => {
     expect(hint.className).toBe("frame-hint");
   });
 });
+
+describe("the frame the terminal lives inside", () => {
+  it("encloses_the_panes_and_the_hint_and_nothing_else_in_zone_3", async () => {
+    await mountApp();
+
+    const frame = document.querySelector<HTMLElement>('[data-testid="workspace-frame"]');
+    if (!frame) throw new Error("zone 3 drew no workspace frame");
+    // The two things inside it, in the order they are read. One frame per window and not
+    // one per pane: what it is a boundary around is *the terminal*, so a split puts four
+    // wells inside this one rectangle.
+    expect(frame.contains(document.querySelector('[data-pane]'))).toBe(true);
+    expect(frame.contains(document.querySelector('[data-testid="zone-hint"]'))).toBe(true);
+    // And the strip is outside it. The tabs name the frame; they are not in it.
+    expect(frame.querySelector('[role="tablist"]')).toBeNull();
+
+    // The corner is the frame's own rung and deliberately not the well's: the two are
+    // nested, and one token for both would round a four-way split's inner corners to the
+    // outer one. Read through the cascade, so this is what the shipped rule paints.
+    expect(declared(frame, "border-radius")).toBe(
+      getComputedStyle(document.documentElement).getPropertyValue("--radius-frame").trim(),
+    );
+  });
+
+  it("carries_no_filter_transform_or_partial_opacity_on_itself_or_any_ancestor", async () => {
+    // The one rule in this file that is about frame rate rather than about shape. xterm's
+    // canvas and WebGL renderers draw into their own layers, and any of the three forces
+    // the compositor to rasterise that layer a second time: on WebGL it drops the fast
+    // path outright, and on canvas it resamples the grid — a terminal rendered blurry.
+    //
+    // Asserted over the *ancestors* because that is where it would be added: nobody puts
+    // a fade on the terminal, they put one on a container that happens to hold it. The
+    // inactive-pane dim is the shape a fade has to take instead, and it is a sibling
+    // layer over the pane rather than an opacity on it — so it is a descendant here and
+    // correctly not caught.
+    await mountApp();
+    const frame = document.querySelector<HTMLElement>('[data-testid="workspace-frame"]')!;
+
+    const offenders: string[] = [];
+    for (let el: HTMLElement | null = frame; el; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      const where = `${el.tagName.toLowerCase()}.${el.className || "(no class)"}`;
+      for (const property of ["filter", "transform", "backdrop-filter"]) {
+        const value = style.getPropertyValue(property).trim();
+        if (value && value !== "none") offenders.push(`${where} — ${property}: ${value}`);
+      }
+      const opacity = style.getPropertyValue("opacity").trim();
+      if (opacity && opacity !== "" && Number(opacity) < 1) {
+        offenders.push(`${where} — opacity: ${opacity}`);
+      }
+    }
+
+    expect(
+      offenders,
+      "A filter, a transform or a partial opacity on the frame or one of its ancestors " +
+        "makes the compositor rasterise xterm's layer a second time. Put the effect on a " +
+        "sibling layer over the pane, the way the inactive-pane dim is drawn.",
+    ).toEqual([]);
+  });
+
+  it("keeps_the_three_forbidden_properties_out_of_the_rule_itself", async () => {
+    // The stylesheet half, which the DOM walk above cannot make: a rule could gain one of
+    // these behind a media query or a state selector that this mount never enters, and
+    // the walk would report a clean tree.
+    const rule = /\.workspace-frame\s*\{([^}]*)\}/.exec(
+      baseCss().replace(/\/\*[\s\S]*?\*\//g, ""),
+    );
+    if (!rule) throw new Error("base.css has no .workspace-frame rule to read");
+    for (const property of ["filter:", "transform:", "opacity:"]) {
+      expect(rule[1]!, `.workspace-frame declares ${property}`).not.toContain(property);
+    }
+    // `box-shadow` is allowed and is the ambient violet, but only `inset`: a shadow cast
+    // outward would be a second raised surface, and `docs/DESIGN.md` spends its one
+    // elevation on an overlay.
+    expect(rule[1]!).toContain("inset");
+  });
+});

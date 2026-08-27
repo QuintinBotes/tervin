@@ -258,10 +258,10 @@ describe("the accent, enumerated", () => {
     // below, which this rule does not appear in: its interior is `--tervin-well`, and the
     // accent never crosses from the edge into the field.
     //
-    // **Nothing wears the class yet.** The stylesheet half of the violet frame landed
-    // ahead of its markup, so this entry closes the list against a rule no component has
-    // rendered — which is the right order for a closed list to be written in, and is not
-    // evidence the frame ships.
+    // `TerminalSurface` wears it, around the panes and the keyboard hint under them.
+    // This entry closed the list against a rule no component rendered for one phase —
+    // the stylesheet landed ahead of its markup — and `app.zones.dom.test.tsx` now reads
+    // the frame back around the panes it encloses.
     ".workspace-frame": "1px control outline",
     // Teal as text: the anchor default, the utility, and the one component.
     a: "teal as text",

@@ -1307,15 +1307,20 @@ function TerminalSurface({ visible }: { visible: boolean }) {
     </div>
   );
 
-  // The panes and the line under them, which is one subject and moves as one. Written as
-  // a stack of its own so the four tab positions below have a single thing to arrange:
-  // the hint belongs to the terminal rather than to the strip, and with the strip at the
-  // bottom it still has to sit above it and under the panes.
+  // The panes and the line under them, inside the rectangle that says where the terminal
+  // stops and the workspace starts.
+  //
+  // One frame per window rather than one per pane: a split is four wells inside this, and
+  // what it is drawing a boundary around is *the terminal*. `base.css` carries the whole
+  // argument — the corner, the two accent hairlines, the gutter's ground, and the three
+  // properties this element and every ancestor of it may never grow, which is the reason
+  // no fade may ever be added here.
+  //
+  // It is also what makes the four tab positions one arrangement: the hint belongs to the
+  // terminal rather than to the strip, so with the strip at the bottom it still has to
+  // sit above it and under the panes.
   const well = (
-    <div
-      className="col grow"
-      style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
-    >
+    <div className="workspace-frame" data-testid="workspace-frame">
       {panes}
       <FrameHint keymap={keymap} />
     </div>
