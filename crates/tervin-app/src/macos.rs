@@ -1256,41 +1256,55 @@ pub mod menu_bar {
     /// Retina display and blurs, and a 72-pixel one is reduced, which AppKit does with
     /// filtering. The width follows the mark's own proportions.
     pub const MARK_HEIGHT: u32 = 72;
-    pub const MARK_WIDTH: u32 = 48;
+    /// 69, not 48, because the mark changed shape. The seam mark was tall and narrow —
+    /// 50 units by 84 — and the chevron with its caret is nearly square at 67 by 70, so a
+    /// bitmap sized for the old proportions would have squeezed the new one.
+    pub const MARK_WIDTH: u32 = 69;
 
     /// The Tervin mark, on the 128-unit grid the brand geometry is drawn on.
     ///
-    /// The same three shapes as `ui/src/components/Mark.tsx`, vertex for vertex: two
-    /// tapered halves facing a narrow seam. Copied rather than derived because there is
-    /// nothing to derive it from — the authoritative asset is an SVG path in a React
-    /// component, and this is a rasteriser in Rust.
+    /// The same two shapes as `ui/src/components/Mark.tsx`: a prompt chevron and the
+    /// block caret after it. **This is the second mark this constant has held, and the
+    /// first one outlived its replacement here by a release.** `Mark.tsx` stopped drawing
+    /// two tapered halves around a seam when the accent went violet; this rasteriser kept
+    /// drawing them, so the menu bar showed a mark the application no longer used
+    /// anywhere else. Copied rather than derived, which is what let them drift: the
+    /// authoritative asset is an SVG path in a React component and this is a rasteriser
+    /// in Rust, and nothing compares the two.
     ///
-    /// Flat black loses the colour that separates the three shapes, which is what a
-    /// template image is: at 18 points the two-unit gaps either side of the seam are
-    /// under a pixel, and the mark reads as one silhouette with a notch cut into each
-    /// side. That is the intended reading for a menu bar, where the icon is recognised
-    /// by outline and never by detail.
-    const LEFT_HALF: &[(f32, f32)] = &[
-        (39.0, 22.0),
-        (59.0, 22.0),
-        (59.0, 106.0),
-        (39.0, 106.0),
-        (50.0, 64.0),
+    /// `Mark.tsx` strokes its chevron; a rasteriser fills polygons, so the stroke is
+    /// written out as its outline. Thirteen units wide with square caps and a miter join,
+    /// which is what produces the long point at 75.6 — the miter is the shape, and
+    /// rounding the join here would make the menu bar's mark a different one from the
+    /// interface's.
+    ///
+    /// Flat black loses the accent that separates the caret from the chevron, which is
+    /// what a template image is: macOS reads the alpha and paints the shape in whatever
+    /// the menu bar's own colour is. At 18 points the two read as a chevron with a mark
+    /// beside it, which is the intended reading — an icon is recognised by outline and
+    /// never by detail.
+    const CHEVRON: &[(f32, f32)] = &[
+        (28.8, 38.3),
+        (56.4, 64.0),
+        (28.8, 89.7),
+        (37.7, 99.2),
+        (75.6, 64.0),
+        (37.7, 28.8),
     ];
-    const RIGHT_HALF: &[(f32, f32)] = &[
-        (89.0, 22.0),
-        (69.0, 22.0),
-        (69.0, 106.0),
-        (89.0, 106.0),
-        (78.0, 64.0),
-    ];
-    const SEAM: &[(f32, f32)] = &[(61.0, 22.0), (67.0, 22.0), (67.0, 106.0), (61.0, 106.0)];
+    const CARET: &[(f32, f32)] = &[(76.0, 76.0), (96.0, 76.0), (96.0, 90.0), (76.0, 90.0)];
+
+    /// The horizontal centre of the mark on the grid.
+    ///
+    /// Stated rather than assumed to be 64. The seam mark was symmetric about the grid's
+    /// middle and this one is not — the caret hangs off the chevron's right — so a window
+    /// centred on 64 would have clipped the chevron's left cap.
+    const MARK_CENTRE_X: f32 = 62.4;
 
     /// The vertical slice of the grid the bitmap shows: the mark, plus four units of
     /// clear space above and below it. Any less and the mark touches the menu bar's
     /// edges; any more and it shrinks inside a status item that is already small.
-    const VIEW_TOP: f32 = 18.0;
-    const VIEW_HEIGHT: f32 = 92.0;
+    const VIEW_TOP: f32 = 24.8;
+    const VIEW_HEIGHT: f32 = 78.4;
 
     /// Samples per pixel edge, so sixteen per pixel.
     ///
@@ -1308,7 +1322,7 @@ pub mod menu_bar {
         // The horizontal window follows from the vertical one, so the mark keeps its own
         // proportions rather than being stretched to fill the bitmap.
         let view_width = VIEW_HEIGHT * MARK_WIDTH as f32 / MARK_HEIGHT as f32;
-        let view_left = 64.0 - view_width / 2.0;
+        let view_left = MARK_CENTRE_X - view_width / 2.0;
 
         let mut rgba = Vec::with_capacity((MARK_WIDTH * MARK_HEIGHT * 4) as usize);
         for py in 0..MARK_HEIGHT {
@@ -1320,8 +1334,7 @@ pub mod menu_bar {
                             view_left + view_width * (px as f32 + subpixel(sx)) / MARK_WIDTH as f32;
                         let y = VIEW_TOP
                             + VIEW_HEIGHT * (py as f32 + subpixel(sy)) / MARK_HEIGHT as f32;
-                        if inside(LEFT_HALF, x, y) || inside(RIGHT_HALF, x, y) || inside(SEAM, x, y)
-                        {
+                        if inside(CHEVRON, x, y) || inside(CARET, x, y) {
                             covered += 1;
                         }
                     }

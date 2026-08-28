@@ -253,6 +253,16 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     [pathQuery, prompt, setPrompt],
   );
 
+  // **Every profile, including one whose runtime is not installed.** Hiding those was
+  // the first attempt at the bug this comment exists for and it was wrong: a profile for
+  // an agent you have not installed yet is a reasonable thing to have, and a configured
+  // row that silently vanishes is worse than one that says what is missing.
+  // `failure-modes.e2e.ts` holds that line — "Saying nothing about it would not be."
+  //
+  // What was actually wrong is that one got *selected* for you. See `activeProfileId` in
+  // the store: the default now prefers a runtime discovery has seen, so a machine with
+  // nothing installed selects nothing and this composer names nothing, while a profile
+  // you pick yourself still starts and still reports the binary it could not run.
   const profiles = s.agents?.profiles ?? [];
   const profile = profiles.find((p) => p.id === s.activeProfileId) ?? profiles[0];
 

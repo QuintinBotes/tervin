@@ -2371,6 +2371,16 @@ interface WorkspaceState {
    */
   agentsUnclassified: api.UnclassifiedRuntime[] | null;
   activeProfileId: string | null;
+  /**
+   * Whether [`activeProfileId`] was chosen by a person rather than defaulted to.
+   *
+   * The two are treated differently the moment discovery answers: a default naming a
+   * runtime that is not installed is dropped, and a deliberate choice is kept so it can
+   * fail with the binary named. Without this the store could not tell "Tervin picked the
+   * only profile in the file" from "the user picked this one on purpose", and would have
+   * to guess which of them to overrule.
+   */
+  profileChosenByUser: boolean;
   /** Empty string means "whatever the profile already selects", not an empty flag. */
   activeModel: string;
   activeEffort: string;
@@ -4928,6 +4938,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   activeMode: "",
   activeCwd: null,
   activeProfileId: null,
+  profileChosenByUser: false,
 
   tasks: [],
 
@@ -7417,7 +7428,30 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     if (!(await get().refreshAgentProfiles())) return;
 
     try {
-      set({ agentsDiscovery: await api.agentsDiscovery() });
+      const agentsDiscovery = await api.agentsDiscovery();
+      set((st) => {
+        // **Discovery is the first moment a default selection can be checked.** The
+        // profiles above are read from `agents.toml`, which is written at first run
+        // whatever the machine holds, so on a machine with no agent on it the default was
+        // a Claude Code profile and the whole window then said Claude Code — the top bar,
+        // the composer, the footer, a Start Thread button — while the status rail
+        // underneath said `claude` is not installed. Both halves from this store, in the
+        // same render, with the confident one on top.
+        //
+        // Only a default is dropped, and only one this store chose. A profile the user
+        // picked stays picked: registering an agent before installing it is reasonable,
+        // and starting a Thread on it reports the binary it could not run, which is a
+        // better answer than a row that vanishes. `failure-modes.e2e.ts` holds that line.
+        const chosen = st.activeProfileId
+          ? (st.agents?.profiles.find((p) => p.id === st.activeProfileId) ?? null)
+          : null;
+        const defaulted = chosen !== null && !st.profileChosenByUser;
+        const stillThere =
+          chosen !== null && runtimeIsInstalled(agentsDiscovery, chosen.runtime_id);
+        return defaulted && !stillThere
+          ? { agentsDiscovery, activeProfileId: null, activeModel: "", activeEffort: "", activeMode: "" }
+          : { agentsDiscovery };
+      });
     } catch (e) {
       // Said, not swallowed — but the profiles above stay exactly where they are.
       get().pushNotice(describeError(e));
@@ -7513,7 +7547,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   // may mean nothing to the new one. Cleared rather than carried, so a stale
   // selection cannot be sent to a runtime that would reject or misread it.
   setActiveProfile: (activeProfileId) =>
-    set({ activeProfileId, activeModel: "", activeEffort: "", activeMode: "" }),
+    // `profileChosenByUser`: this is the only caller a person reaches, so it is the only
+    // place that flag becomes true. It is what stops discovery from clearing a profile
+    // somebody picked knowing the binary was not there yet.
+    set({
+      activeProfileId,
+      profileChosenByUser: true,
+      activeModel: "",
+      activeEffort: "",
+      activeMode: "",
+    }),
   setActiveModel: (activeModel) => set({ activeModel }),
   setActiveEffort: (activeEffort) => set({ activeEffort }),
   setActiveMode: (activeMode) => set({ activeMode }),
@@ -8589,6 +8632,30 @@ export function runningTasks(state: WorkspaceState): api.Task[] {
  */
 export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
   return Object.values(state.threads).filter((t) => deckGroup(t.state) === "waiting");
+}
+
+/**
+ * Has discovery *observed* this runtime present?
+ *
+ * Three states, and the middle one is why this is not a flag on a profile:
+ *
+ * - **Discovery has not answered** — `agentsDiscovery` is null, and it stays null if the
+ *   probe never runs. Nothing is known, so this returns true: withholding here would
+ *   report a missing binary nobody has looked for.
+ * - **Discovery answered and named it available.** True.
+ * - **Discovery answered and did not name it.** False — an observation rather than an
+ *   absence of evidence, and the only case that changes anything.
+ *
+ * That is `tervin_core::binaries::Located`'s distinction between `Unproven` and
+ * `NotInstalled`, one layer up. The caller is `refreshAgents`, which drops a *defaulted*
+ * profile naming a runtime this returns false for.
+ */
+export function runtimeIsInstalled(
+  discovery: api.AgentsDiscovery | null,
+  runtimeId: string,
+): boolean {
+  if (!discovery) return true;
+  return discovery.discovered.some((d) => d.runtime_id === runtimeId && d.available);
 }
 
 /**

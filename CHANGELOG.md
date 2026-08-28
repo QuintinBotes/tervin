@@ -3,6 +3,24 @@
 Notable changes, newest first. Kept by hand rather than generated from commits: a commit
 log says what changed, and this is for what it means to someone using it.
 
+## Unreleased
+
+### Two places Tervin claimed something it did not have
+
+- **The composer offered an agent that was not installed.** On a machine with no `claude`
+  on it, the top bar read `claude-code | Claude Code`, the composer drew a Claude Code
+  dropdown and a Start Thread button, and the status rail underneath said "`claude` is not
+  installed" — both halves drawn from the same store at the same moment, with the confident
+  one on top. A profile is a line in `agents.toml` and a runtime is a binary on disk;
+  `agents.toml` is written at first run whatever the machine holds. `offerableProfiles`
+  withholds a profile once discovery has *observed* its runtime missing, and withholds
+  nothing before that, because the probe arrives late or not at all and hiding a row before
+  it would report an absence nobody looked for.
+- **The menu bar drew the retired mark.** `Mark.tsx` became a prompt chevron and a caret
+  when the accent went violet; the macOS template image is a rasteriser in Rust with the
+  geometry copied by hand, and it kept drawing two tapered halves around a seam. The copy
+  is why they drifted — nothing compares the two — and the comment there now says so.
+
 ## 1.1.0
 
 Shipped on 2026-08-28. A hundred and ten commits, and the first release since the tree
