@@ -143,7 +143,7 @@ use std::time::{Duration, Instant};
 
 use tervin_core::CapabilityLevel;
 
-use crate::help_parse::{fall_back_to_help, fall_back_to_help_within, HelpParsing, HELP_TIMEOUT};
+use crate::help_parse::{fall_back_to_help_within, HelpParsing, HELP_TIMEOUT};
 use crate::Shell;
 
 /// One thing the shell offered.
@@ -450,7 +450,7 @@ impl CompletionShell {
 /// **The `--help` fallback is consulted here and in [`no_driver_completions`], and
 /// nowhere else** — the two places where the shell's own answer is known, which is the
 /// only place the decision can be taken. A command the user's shell already completes
-/// must never cause an execution, so [`fall_back_to_help`] is handed the shell's answer
+/// must never cause an execution, so [`crate::help_parse::fall_back_to_help`] is handed the shell's answer
 /// and declines on the strength of it. Called any earlier — from the menu, from the
 /// cache — that condition would not be in scope, and the feature would run a program on
 /// every keystroke instead of on the few where the shell had nothing to say.
@@ -530,7 +530,7 @@ pub fn completions_from_within(
 ///
 /// Nothing was asked here, so there is nothing for the fallback to be a fallback *to* —
 /// which is the whole reason it applies: it is exactly the user this feature is for, if
-/// they have asked for it. [`fall_back_to_help`] leaves the reason in place when it
+/// they have asked for it. [`crate::help_parse::fall_back_to_help`] leaves the reason in place when it
 /// declines to run anything, so a nushell user who has not turned it on still reads why
 /// their shell was not asked rather than reading nothing.
 pub fn no_driver_completions(
@@ -540,12 +540,39 @@ pub fn no_driver_completions(
     search_path: &str,
     help: HelpParsing,
 ) -> ShellCompletions {
-    fall_back_to_help(
+    no_driver_completions_within(undrivable, line, cwd, search_path, help, HELP_TIMEOUT)
+}
+
+/// [`no_driver_completions`] with the help deadline as an argument.
+///
+/// **The other half of the seam [`completions_from_within`] describes, and the half that
+/// was left open.** That doc says the gap was "closed halfway, because the only way in
+/// from outside this crate still hard-coded the second deadline" — and it was closed for
+/// the shells with drivers while this path, the one the fallback exists *for*, kept
+/// reaching for the constant. The failure is the same one written up there and it
+/// arrived the same way: `an_undrivable_shell_reaches_the_help_fallback_the_user_turned_on`
+/// asks whether the fallback ran for a shell Tervin cannot drive, which is a claim about
+/// a code path and not about a clock, and on a Linux runner building the whole workspace
+/// the interactive second expired before `/bin/sh` was scheduled. It read an empty list
+/// and reported the machine's load as the defect the test was written for.
+///
+/// [`HELP_TIMEOUT`] stays a second, because a menu is opening and someone is waiting.
+/// Lengthening it to quiet a test would charge every real keystroke for the runner.
+pub fn no_driver_completions_within(
+    undrivable: &UndrivableShell,
+    line: &str,
+    cwd: &Path,
+    search_path: &str,
+    help: HelpParsing,
+    help_timeout: Duration,
+) -> ShellCompletions {
+    fall_back_to_help_within(
         ShellCompletions::undrivable(undrivable),
         line,
         cwd,
         search_path,
         help,
+        help_timeout,
     )
 }
 
