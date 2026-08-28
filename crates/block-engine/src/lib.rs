@@ -525,6 +525,122 @@ mod tests {
     }
 
     #[test]
+    fn a_decision_with_no_thread_is_reachable_by_the_id_of_the_row_it_was_written_to() {
+        // The key `gate_for` has no way to offer. A trigger's command and a
+        // `send-text --submit` are gated by the same arbiter and write the same pair with
+        // `thread_id` NULL, so every ledger Run for either said `ungated` — *no rule asked
+        // about this* — beside a decision sitting in this table. The id is what the
+        // dispatcher keeps and what reaches it.
+        let store = Store::open_in_memory().unwrap();
+        let allowed = store
+            .append_audit(
+                None,
+                "tervin",
+                "cargo fmt",
+                "decided",
+                Some("allowed"),
+                Some("tervin"),
+                None,
+                None,
+                Some("a rule allowed it"),
+            )
+            .unwrap();
+
+        assert_eq!(
+            store.gate_of_decision(&allowed).unwrap(),
+            Some(crate::run::Gate::EnforcedAllow)
+        );
+    }
+
+    #[test]
+    fn one_decision_about_a_command_does_not_answer_for_another_decision_about_it() {
+        // Why the key is the row and not the action text. Two decisions about one command
+        // line are ordinary — two panes, two directories, two rules — and the pair a
+        // looser key would confuse is an `allowed` and a `denied`. Either way round, the
+        // ledger would report a verdict nothing gave about the command it names.
+        let store = Store::open_in_memory().unwrap();
+        let mut written = Vec::new();
+        for verdict in ["allowed", "denied"] {
+            written.push(
+                store
+                    .append_audit(
+                        None,
+                        "tervin",
+                        "cargo fmt",
+                        "decided",
+                        Some(verdict),
+                        Some("tervin"),
+                        None,
+                        None,
+                        None,
+                    )
+                    .unwrap(),
+            );
+        }
+
+        assert_eq!(
+            store.gate_of_decision(&written[0]).unwrap(),
+            Some(crate::run::Gate::EnforcedAllow),
+            "the older decision answered with the newer one's verdict"
+        );
+        assert_eq!(
+            store.gate_of_decision(&written[1]).unwrap(),
+            Some(crate::run::Gate::EnforcedDeny)
+        );
+    }
+
+    #[test]
+    fn a_request_and_a_row_this_database_never_held_are_both_no_decision_at_all() {
+        // A `requested` row's decision column is empty, and reading that emptiness as
+        // anything would report a verdict nobody gave. An id from a database restored
+        // from a partial copy is the same answer for the same reason: `None` is "there is
+        // no record of a gate here", which the ledger writes down as `ungated`.
+        let store = Store::open_in_memory().unwrap();
+        let requested = store
+            .append_audit(
+                None,
+                "trigger “Rust error”",
+                "cargo fmt",
+                "requested",
+                None,
+                Some("tervin"),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+
+        assert_eq!(store.gate_of_decision(&requested).unwrap(), None);
+        assert_eq!(store.gate_of_decision("no-such-row").unwrap(), None);
+    }
+
+    #[test]
+    fn a_held_row_is_not_a_decision_whichever_key_finds_it() {
+        // `held` is written on the way *into* a wait and the wait's outcome is a later
+        // row. Asserted through both lookups because they share one reading of the word,
+        // and a build that gave them two would report a decision that had not been taken
+        // through whichever of them was wrong.
+        let store = Store::open_in_memory().unwrap();
+        let thread = tervin_core::ThreadId::new();
+        let held = store
+            .append_audit(
+                Some(&thread),
+                "tervin",
+                "rm -rf /",
+                "decided",
+                Some("held"),
+                Some("tervin"),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+
+        assert_eq!(store.gate_for(&thread, "rm -rf /").unwrap(), None);
+        assert_eq!(store.gate_of_decision(&held).unwrap(), None);
+    }
+
+    #[test]
     fn workspaces_round_trip() {
         let store = Store::open_in_memory().unwrap();
         store

@@ -1551,6 +1551,12 @@ impl Store {
 
     /// Append an audit record. Append-only by contract: nothing updates or
     /// deletes from this table.
+    ///
+    /// Returns the id of the row it wrote, which is what [`Store::gate_of_decision`]
+    /// reads a decision back by. Most callers discard it — a row nobody has to find
+    /// again is the ordinary case — and the two that keep it are the unattended
+    /// dispatchers, which have a command on its way to a pane and need the ledger to be
+    /// able to say later which decision let it through.
     #[allow(
         clippy::too_many_arguments,
         reason = "the arguments are the audit record's columns; a struct would only \
@@ -1567,13 +1573,14 @@ impl Store {
         scope: Option<&str>,
         risk_json: Option<&str>,
         detail: Option<&str>,
-    ) -> Result<()> {
+    ) -> Result<String> {
+        let id = uuid::Uuid::new_v4().to_string();
         let conn = self.conn.lock();
         conn.execute(
             r#"INSERT INTO audit (id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"#,
             params![
-                uuid::Uuid::new_v4().to_string(),
+                id,
                 rfc3339(&tervin_core::now()),
                 thread_id.map(|t| t.as_str()),
                 actor,
@@ -1586,7 +1593,7 @@ impl Store {
                 detail,
             ],
         )?;
-        Ok(())
+        Ok(id)
     }
 
     /// Append one run to the ledger, sealing it against the row before it.
@@ -1686,15 +1693,41 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?;
-        Ok(decision.and_then(|d| match d.as_str() {
-            "allowed" | "approved" => Some(crate::run::Gate::EnforcedAllow),
-            "denied" => Some(crate::run::Gate::EnforcedDeny),
-            "unanswered" => Some(crate::run::Gate::EnforcedUnanswered),
-            // `held` is not a decision — it is the row written on the way into a wait,
-            // and the wait's own outcome is a later row. Reading it as one would report a
-            // gate that had not finished deciding.
-            _ => None,
-        }))
+        Ok(decision.as_deref().and_then(gate_recorded_as))
+    }
+
+    /// What the gate decided in one named `decided` row.
+    ///
+    /// **The sibling [`Store::gate_for`] needs for an action with no Thread to be keyed
+    /// by.** A trigger's command and a `send-text --submit` arriving over the control
+    /// socket are both gated by the same arbiter, in the same words, and both write their
+    /// pair with `thread_id` NULL — so the key above could not reach either, and every
+    /// such Run said `Ungated`: *no rule asked about this*, beside a command an
+    /// enforceable rule had just allowed. The decision was in this table the whole time
+    /// and there was no way to ask for it.
+    ///
+    /// The key is the row's own id, kept by whoever wrote it, and it is deliberately the
+    /// narrowest key available rather than the loosest one that would usually work. The
+    /// alternative — the action text and a window around it — cannot tell two decisions
+    /// about one command line apart, and the pair it would confuse is an `allowed` and a
+    /// `denied`. Reporting `EnforcedDeny` beside a command that ran is wrong in a way a
+    /// reader cannot detect, and `EnforcedAllow` beside one nothing let through is the
+    /// mis-attribution this whole area exists to avoid. `Ungated` is the under-claim it
+    /// is documented to fail towards; a confident wrong verdict is not.
+    ///
+    /// `phase = 'decided'` is asserted rather than assumed, even though the id is a
+    /// primary key: a caller holding the id of the `requested` half of a pair is then
+    /// answered `None`, instead of that row's empty decision being read as anything.
+    pub fn gate_of_decision(&self, audit_id: &str) -> Result<Option<crate::run::Gate>> {
+        let conn = self.conn.lock();
+        let decision: Option<Option<String>> = conn
+            .query_row(
+                "SELECT decision FROM audit WHERE id = ?1 AND phase = 'decided'",
+                params![audit_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(decision.flatten().as_deref().and_then(gate_recorded_as))
     }
 
     /// The most recent runs, newest first.
@@ -2240,6 +2273,27 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
         seq: r.get(1)?,
         prev_hash: r.get(18)?,
         hash: r.get(19)?,
+    })
+}
+
+/// The gate a `decided` audit row's `decision` column records, or nothing.
+///
+/// One function because there are two ways to reach such a row — [`Store::gate_for`] by
+/// the Thread that owns it, [`Store::gate_of_decision`] by its own id — and a ledger
+/// whose answer depended on which key found the row would be a ledger disagreeing with
+/// itself about whether a gate was real.
+///
+/// `held` is not a decision: it is the row written on the way *into* a wait, and the
+/// wait's own outcome is a later row. Reading it as one would report a decision that had
+/// not been taken. Every other word is one this build does not know, and `None` is the
+/// only honest answer to it — `Ungated` understates an unknown gate and `Observed`
+/// overstates it, which is [`crate::run::Gate::parse`]'s argument one layer up.
+fn gate_recorded_as(decision: &str) -> Option<crate::run::Gate> {
+    Some(match decision {
+        "allowed" | "approved" => crate::run::Gate::EnforcedAllow,
+        "denied" => crate::run::Gate::EnforcedDeny,
+        "unanswered" => crate::run::Gate::EnforcedUnanswered,
+        _ => return None,
     })
 }
 
