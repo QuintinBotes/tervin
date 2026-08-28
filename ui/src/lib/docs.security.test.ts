@@ -696,7 +696,18 @@ describe("SECURITY.md against the code it describes", () => {
     // Both numbers, and both set here rather than inherited: the directory is remade by
     // the bind because the one `ensure_dirs` made can be swept away between launch and
     // toggle when the socket lives under the temp directory.
-    expect(CTL).toContain("from_mode(0o600)");
+    //
+    // Read as a named constant rather than as the literal `from_mode(0o600)` this used
+    // to match. The number gained a second reader — `ControlSocket::access_control`
+    // reports what restricts the socket, and a Windows implementation owes the same of
+    // its security descriptor — so it is declared once and used, and a literal at the
+    // call site would have been the reported number and the applied number typed twice.
+    // The pair is checked at both ends: this holds the declaration against the
+    // application, and `the_socket_reports_the_access_control_it_actually_applied` stats
+    // the file on disk and holds it against the report.
+    expect(CTL).toMatch(/const SOCKET_MODE: u32 = 0o600;/);
+    expect(CTL).toContain("from_mode(SOCKET_MODE)");
+    expect(CTL).toMatch(/const DIR_MODE: u32 = 0o700;/);
     expect(CTL).toContain("create_private_dir(dir)");
     expect(socket).toContain("`0600`");
     expect(socket).toContain("`0700`");
