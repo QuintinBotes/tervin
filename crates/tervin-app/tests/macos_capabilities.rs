@@ -820,4 +820,41 @@ mod macos_capabilities {
             cfg!(target_os = "macos")
         );
     }
+
+    #[test]
+    fn the_one_row_that_is_a_gate_is_named_off_the_mac_rather_than_dropped_with_the_rest() {
+        // The exception to the test above, and the reason it is an exception. Nineteen of
+        // those rows are conveniences — a Dock badge, a Services entry, a notification —
+        // and collapsing them into one sentence loses a reader nothing. Touch ID before a
+        // High or Critical approval is a *gate*: the switch is stored per machine, the
+        // section that would draw it is not drawn here, and a person who turned it on
+        // once and moved to another machine would otherwise find a control that has
+        // silently stopped existing with nothing said. Worse, the answer is not "it does
+        // nothing": with it on and nothing able to ask, every high-risk approval is
+        // refused rather than gated.
+        //
+        // So the sentence names it, says what is missing, and says what holds a high-risk
+        // action instead. Checked on both platforms that are not this one, because the
+        // reason differs — Linux has no equivalent Tervin uses, and Windows has Windows
+        // Hello and no code calling it — and the sentence has to be true of both.
+        for platform in [Platform::Linux, Platform::Windows] {
+            let sentence = status_on(platform, Some("dark"))
+                .not_applicable
+                .expect("a section with no rows must say why it has none");
+            assert!(
+                sentence.contains("Touch ID"),
+                "the biometric gate is dropped without a word on {}: {sentence}",
+                platform.name()
+            );
+            assert!(
+                sentence.contains("refuse every high-risk approval"),
+                "the sentence does not say what turning it on here would do: {sentence}"
+            );
+            assert!(
+                sentence.contains("sheet"),
+                "the sentence names no surface that still holds a high-risk action: \
+                 {sentence}"
+            );
+        }
+    }
 }

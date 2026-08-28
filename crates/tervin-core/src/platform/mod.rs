@@ -224,6 +224,37 @@ fn biometrics_level(platform: Platform) -> CapabilityLevel {
     }
 }
 
+/// What draws the window, and the one thing about it a platform has to be told.
+///
+/// Not a seam and deliberately not a trait: nothing in Tervin talks to the webview
+/// directly, which is Tauri's to own. It is a row because the Linux answer is a decision
+/// Tervin takes on the user's behalf at startup, and a decision taken silently about how
+/// the window is drawn is exactly the kind of thing the capability table exists to state
+/// out loud.
+fn webview_rendering_level(platform: Platform) -> CapabilityLevel {
+    match platform {
+        Platform::Macos => observed(
+            platform,
+            "The window is a WKWebView and Tervin configures nothing about how it draws.",
+        ),
+        Platform::Windows => CapabilityLevel::unsupported(
+            "The application does not start here — see the pseudo-terminal row — so \
+             nothing draws a window to have a renderer at all. WebView2 is what Tauri \
+             would use, and it has none of the question below.",
+        ),
+        // Linux and anything else that is neither: the webview is WebKitGTK, so the
+        // sentence is the same and `observed` is what appends the platform's own name.
+        other => observed(
+            other,
+            "The window is WebKitGTK. Its DMA-BUF renderer draws nothing at all — a blank \
+             window rather than a slow one — on a machine running NVIDIA's proprietary \
+             driver, so at startup Tervin looks for that driver's own files under /proc \
+             and /sys and sets WEBKIT_DISABLE_DMABUF_RENDERER=1 when it finds one. A value \
+             you set yourself is never overwritten, in either direction.",
+        ),
+    }
+}
+
 /// The three seams, at the level this platform can honestly claim for each.
 ///
 /// The value a port is written against. `support_on` is a table for a reader and grows a
@@ -357,6 +388,11 @@ pub fn support_on(platform: Platform) -> Support {
                      OSC 133 marks and Tervin's own command metadata.",
                 ),
             },
+        },
+        Row {
+            id: "webview_rendering",
+            label: "What draws the window",
+            level: webview_rendering_level(platform),
         },
     ];
 

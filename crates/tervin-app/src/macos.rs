@@ -176,7 +176,14 @@ pub fn status_on(platform: Platform, observed_appearance: Option<&str>) -> Macos
             not_applicable: Some(format!(
                 "This build is running on {os}. Everything in this section is macOS \
                  integration — Notification Center, the Dock, the menu bar, the Keychain — \
-                 and none of it exists here to report on."
+                 and none of it exists here to report on. One row is worth naming as it \
+                 goes, because it is a gate and not a convenience: Touch ID before a High \
+                 or Critical approval cannot be offered here. The gate itself is built and \
+                 is not macOS-specific; what is missing is something to ask, and nothing in \
+                 this build asks for a biometric confirmation on {os} — so turning it on \
+                 would refuse every high-risk approval rather than confirm one. Those \
+                 approvals are held by the sheet, which anyone at an unlocked keyboard can \
+                 answer."
             )),
             groups: Vec::new(),
         };

@@ -1404,6 +1404,34 @@ test double may answer, and this one is the platform seam with both — a Settin
 claiming a machine has a sensor because a double said so is the fake feature parity the
 whole section exists to avoid.
 
+### The one decision a Linux build takes for you, and where it says so
+
+`tervin-app/src/linux.rs`. macOS hands Tauri a `WKWebView` and there is nothing to
+configure; Linux hands it WebKitGTK, whose DMA-BUF renderer draws **a blank window**
+— not a slow one, nothing at all — on a machine running NVIDIA's proprietary driver.
+`WEBKIT_DISABLE_DMABUF_RENDERER=1` turns that renderer off, and a person looking at an
+empty window has no way to guess that an environment variable is the fix.
+
+So Tervin looks, at the top of `run` and before any thread exists to race the write: the
+markers are `/proc/driver/nvidia/version` and `/sys/module/nvidia/version`, files the
+proprietary module creates and `nouveau` does not. It is in Rust rather than in each
+package's launcher because four launchers are four copies of one decision, three of them
+exercised only by whoever installs that format and none of them covering `cargo run`.
+
+Two things about it are the honesty rule rather than the feature. **A value you set is
+never overwritten**, in either direction — `1` because your machine needs it for a reason
+Tervin cannot see, or `0` because you want the fast path — and *"the user already answered"*
+is the first branch rather than the last. And `Nvidia` has three arms, not two: a container
+with neither `/proc` nor `/sys` mounted answers "no marker" to every question ever put to
+it, and reporting that as *no NVIDIA here* would be stating a hardware fact nothing
+established. `Unreadable` changes nothing and names the variable in the log, which is the
+same distinction `binaries::Located` draws between `Unproven` and `NotInstalled`.
+
+The `webview_rendering` row in `platform.rs` is where that is said out loud. A decision
+taken on the user's behalf about how their window is drawn belongs in the table whether or
+not anybody would otherwise notice it, and the row is `Partial` on Linux for the reason
+every row there is: nobody has run it.
+
 ## Tervin as an MCP server, and the page it had to argue with
 
 `tervin-app/src/mcp_server.rs` hands an agent the ledger over stdio. It exists because an
