@@ -906,8 +906,12 @@ function countLine(shown: number, loaded: number): string {
  * claim about a file nothing has read — the exact shape of the failure this product's
  * first rule exists to prevent. An unchecked chain is not an intact one; it is an
  * unchecked one, and the button beside it is how it stops being.
+ *
+ * Exported because Settings' Ledger section presses the same `ledger_verify` and has to
+ * say the same thing about the answer. A second wording of a verification result is how
+ * `not checked` becomes `unbroken` in one of the two places that draw it.
  */
-function sealState(
+export function sealState(
   checked: LedgerVerification | null,
   checking: boolean,
 ): { state: string; detail: string; tone: string; why: string } {

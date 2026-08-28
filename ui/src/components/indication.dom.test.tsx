@@ -406,9 +406,16 @@ describe("a permission decision in flight", () => {
 });
 
 describe("Tervin Rules in Settings", () => {
-  /** Settings, open on the Tervin Rules section, with the mount fetches flushed. */
+  /**
+   * Settings, open on the Tervin Rules section, with the mount fetches flushed.
+   *
+   * Two presses since the rail became five pages: Tervin Rules is filed under Agents —
+   * what an agent is allowed to run, beside which agent runs — and opens from a row on
+   * that page rather than from a rail row of its own.
+   */
   async function rulesSection() {
     const view = render(<SettingsPanel />);
+    fireEvent.click(view.getByTestId("settings-nav-agents"));
     fireEvent.click(view.getByTestId("settings-nav-rules"));
     await act(async () => {});
     return view;
@@ -512,6 +519,9 @@ describe("controls that cannot act", () => {
     });
 
     const view = render(<SettingsPanel />);
+    // Two presses: Shell integration is filed under Appearance since the rail became
+    // five pages.
+    fireEvent.click(view.getByTestId("settings-nav-appearance"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
 
     const install = view.getByTestId("shell-install-zsh") as HTMLButtonElement;

@@ -321,7 +321,7 @@ const COMPUTED: Record<string, { from: RegExp; why: string }> = {
   },
   "components/SettingsPanel.tsx": {
     from: /const SECTION_LINES: Record<Section, string> = \{[\s\S]*?\n\};/,
-    why: "One line per section in one table. Settings is one surface however many sections it holds, so all eleven are surface lines and all eleven are measured.",
+    why: "One line per section in one table. Settings is one surface however many sections it holds, so all twelve are surface lines and all twelve are measured — the five a rail row opens on, and the seven that open inside a page and use the same line as the clause on the row that opens them.",
   },
   "components/PlanSurface.tsx": {
     from: /const provenance = \[[\s\S]*?\]\.join/,

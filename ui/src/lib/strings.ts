@@ -1547,7 +1547,9 @@ export const STRINGS = {
   "settings.label.promptEditing": "Prompt editing",
   "settings.label.remoteHosts": "Destinations you have answered about",
   "settings.label.reopenLastSession": "Reopen last session",
+  "settings.label.retentionWindow": "Retention window",
   "settings.label.runHelp": "Run the command with --help when the shell offers nothing",
+  "settings.label.sealCheck": "Seal check",
   "settings.label.serveTheLedgerOver": "Serve the Ledger over MCP",
   "settings.label.shellIntegration": "Shell integration",
   "settings.label.show": "Show",
@@ -1607,6 +1609,8 @@ export const STRINGS = {
     "The hook that turns what you type into Blocks, and which shells here carry it.",
   "settings.section.terminals":
     "A saved way to open a terminal: a shell, an SSH host, tmux, zellij, a serial port.",
+  "settings.section.ledger":
+    "What the startup prune reaches, what a seal check can tell you, and why nothing here writes the ledger out.",
   "settings.section.agents":
     "Found on this machine at launch rather than configured by hand, and anything speaking ACP can be added without a release.",
   "settings.section.bridge":
@@ -1620,6 +1624,37 @@ export const STRINGS = {
   "settings.section.macos": "What Tervin does natively on this machine, and what it does not.",
   "settings.section.about":
     "What this build is, where it keeps your data, and the four places it reaches the network.",
+  // The seven sections that are read inside a page rather than from the rail open from a
+  // row of their own, and the control on it is named for the section rather than for the
+  // state. "Show" seven times over is seven controls with one accessible name between
+  // them; the visible word stays "Show" because that is what the button does, and the
+  // name a screen reader announces carries the section after it. Visible text first, so
+  // the words a voice-control user says are the words they can see.
+  "settings.group.show": "Show {name}",
+  "settings.group.hide": "Hide {name}",
+  "settings.group.showLabel": "Show",
+  "settings.group.hideLabel": "Hide",
+
+  // The Ledger section. The exemption in the first clause is the reason the row is worth
+  // drawing at all: a retention control on a Ledger page implies the window shortens the
+  // record, and `retention_does_not_touch_the_ledger` in `block-engine/src/store.rs` is
+  // the test that says it does not.
+  "settings.retention.hint":
+    "Prunes agent transcripts and saved output at launch; zero switches the prune off. The ledger is exempt — the database refuses to delete a sealed run.",
+  "settings.retention.never": "Never prunes",
+  "settings.retention.days": "{n, plural, one {# day} other {# days}}",
+  "settings.retention.unread":
+    "Tervin could not read it. Whatever it is set to is still in force.",
+  "settings.retention.open": "Open History",
+  "settings.retention.route":
+    "Closes Settings and opens History, where the window is set beside the transcripts it prunes.",
+  "settings.seal.hint":
+    "Walks every row from the first and names the first that does not agree. Tamper-evident, not signed: anything that can write this database can also reseal every row in it.",
+  "settings.seal.unread": "The walk did not finish: {reason}. Nothing about the seal changed.",
+  "settings.export.hint":
+    "Nothing here writes the ledger out. The recent rows and a seal check are the whole of what the host offers, and proof is the one word a tamper-evident seal may not be described with.",
+  "settings.export.control": "Export",
+
   "settings.updateConsent.hint":
     "Off, nothing is sent; on, pressing Check now sends one request naming only Tervin and its version.",
   "settings.updates.hint":
@@ -2157,6 +2192,15 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.bypass.refused",
   "settings.signature.why",
   "settings.signature.refused",
+  // The Ledger section's three, and each carries a clause a shorter sentence takes first.
+  // The retention row's is the exemption — a window drawn on a Ledger page reads as a
+  // window over the ledger unless the sentence says the database refuses the deletion.
+  // The seal's is "tamper-evident, not signed", which is the one claim that surface says
+  // it may not make. The export row's is why the route is absent and why the word *proof*
+  // is not used for it.
+  "settings.retention.hint",
+  "settings.seal.hint",
+  "settings.export.hint",
   // The four consent surfaces, where every clause is a bound on what turning the switch
   // on exposes. A translation that summarised one would be narrowing what was promised
   // rather than tightening how it was said.

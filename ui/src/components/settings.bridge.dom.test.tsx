@@ -231,9 +231,24 @@ function openControl(row: Element): HTMLButtonElement {
   return button as HTMLButtonElement;
 }
 
-/** Settings, opened on one section, with the reads that section fires on mount flushed. */
+/**
+ * Which page each section this file reaches is filed under.
+ *
+ * Only the sections named here, because a full copy of the arrangement belongs in one
+ * place and that place is `settings.nav.dom.test.tsx`. What this needs is the route.
+ */
+const PAGE_OF: Record<string, string> = { shell: "appearance", hosts: "bridge" };
+
+/**
+ * Settings, opened on one section, with the reads that section fires on mount flushed.
+ *
+ * Two presses where the section is not one of the five the rail draws: the page it is
+ * filed under, then the row on that page that opens it.
+ */
 async function section(id: string) {
   const view = render(<SettingsPanel />);
+  const page = PAGE_OF[id];
+  if (page) fireEvent.click(view.getByTestId(`settings-nav-${page}`));
   fireEvent.click(view.getByTestId(`settings-nav-${id}`));
   await act(async () => {});
   return view;
@@ -245,25 +260,23 @@ describe("Settings' tabs", () => {
     const nav = view.getByTestId("settings-nav-appearance").parentElement!;
     const labels = [...nav.querySelectorAll(".nav-item")].map((b) => b.textContent);
 
-    // Eleven, in the order the rail draws them. Bridge is still under Agents, because it
-    // is the same subject from the other side; Hosts has moved up to sit with Terminal
-    // profiles, which is what banding the rail by the reader's question did to it — a
-    // host is a machine a terminal opens on, so it answers "where does this run" rather
-    // than anything about agents. What this claim is still worth is unchanged: eleven
-    // sections are drawn, and rearranging the rail took none of them off it.
-    expect(labels).toEqual([
-      "Appearance",
-      "Keyboard",
-      "Shell integration",
-      "Terminal profiles",
-      "Hosts",
-      "Agents",
-      "Bridge",
-      "Triggers",
-      "Tervin Rules",
-      "macOS",
-      "About",
-    ]);
+    // Five, in the order the rail draws them, since the rail became pages. Bridge is one
+    // of them and keeps its name.
+    expect(labels).toEqual(["Appearance", "Ledger", "Agents", "Bridge", "About"]);
+
+    // And what this claim was always worth is unchanged: no section came off the rail
+    // when it was rearranged, and Hosts is the one this file cares about. It is filed
+    // under Bridge now — both are Tervin reaching something that is not this window —
+    // and it opens from a row on that page under its own name.
+    fireEvent.click(view.getByTestId("settings-nav-bridge"));
+    const hosts = view.getByTestId("settings-group-hosts");
+    expect(hosts.textContent).toContain("Hosts");
+    fireEvent.click(view.getByTestId("settings-nav-hosts"));
+    await act(async () => {});
+    expect(
+      view.getByTestId("settings-dialog").querySelector("#settings-group-body-hosts"),
+      "Hosts is drawn nowhere",
+    ).not.toBeNull();
   });
 });
 
@@ -276,6 +289,9 @@ describe("a capability degradation, stated once", () => {
     // either section alone.
     const view = render(<SettingsPanel />);
 
+    // Two presses: Shell integration is filed under Appearance since the rail became
+    // five pages.
+    fireEvent.click(view.getByTestId("settings-nav-appearance"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
     await act(async () => {});
     const shellText = view.getByTestId("settings-dialog").textContent ?? "";

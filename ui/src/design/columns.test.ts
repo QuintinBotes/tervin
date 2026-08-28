@@ -1139,7 +1139,11 @@ describe("Settings' section rail", () => {
     const table = /const SECTIONS: \[Section, string\]\[\] = \[([\s\S]*?)\n\];/.exec(source);
     expect(table, "SettingsPanel no longer declares a SECTIONS table").not.toBeNull();
     const labels = [...table![1]!.matchAll(/"[a-z]+", "([^"]+)"/g)].map(([, l]) => l!);
-    expect(labels.length, "SettingsPanel's SECTIONS table was not readable").toBe(11);
+    // Twelve since the rail became five pages and gained a Ledger section. Five of these
+    // names are drawn in the rail and seven on the row that opens a section inside its
+    // page — a wider column — so measuring all twelve against the rail is a bound that
+    // holds for both, and the count is what says the table was read rather than missed.
+    expect(labels.length, "SettingsPanel's SECTIONS table was not readable").toBe(12);
 
     // The rail's own `--sp-2` on each side, the item's `--sp-2` on each side (`.nav-item`
     // sets `padding: 0 var(--sp-2)`), and the 2px selection edge `.nav-col > .nav-item`

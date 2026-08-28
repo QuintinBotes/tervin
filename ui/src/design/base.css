@@ -2530,6 +2530,35 @@ select:focus {
 }
 
 /*
+ * The exception to the exception: a row that has opened a section underneath it.
+ *
+ * Seven of Settings' twelve sections are read inside the page they are filed under, and
+ * the row that opens one is a `.setting-row` — a name, its one line, and a control on the
+ * trailing edge, which is exactly what that row is. The rule above is the baseline of the
+ * *statement* the row makes, and it is right on every other row for that reason. Here,
+ * with the section drawn open below it, the same line falls between the row and the thing
+ * the row just revealed and reads as the boundary it is not: the section under it looks
+ * like it belongs to whatever comes next.
+ *
+ * `:has()` and not a class, because the state is already stated where it belongs. The row
+ * knows nothing; the control inside it carries `aria-expanded`, which is what a screen
+ * reader is told and what the panel's own tests read. A second copy of that on the parent
+ * — a `.is-open` written by the same component that writes the attribute — is two
+ * spellings of one fact, and the one nobody reads is the one that goes wrong.
+ *
+ * `design/components.test.ts` bans a `borderBottom` at any call site in the four files the
+ * Settings dialog is built from, and this is why the rule is here rather than there: a
+ * border written per row cannot say "not the one that is open" any more than it can say
+ * "not the last".
+ *
+ * A renderer with no `:has()` draws the hairline and nothing else goes wrong — the indent
+ * under the row is what does the grouping, and the line is then merely redundant.
+ */
+.setting-row:has([aria-expanded="true"]) {
+  border-bottom: none;
+}
+
+/*
  * The control at the end of a settings row: 30px, not the shell's 26.
  *
  * §8 of the redesign pins it there, and the row is what pins it rather than the button —

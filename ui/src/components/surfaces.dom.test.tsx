@@ -2097,12 +2097,20 @@ describe("agent profiles in Settings", () => {
 });
 
 describe("clipboard permissions in Settings", () => {
-  /** Open Settings on the Tervin Rules section, the way a user reaches it. */
+  /**
+   * Open Settings on the Tervin Rules section, the way a user reaches it.
+   *
+   * Two presses since the rail became five pages: Agents is the rail row, and Tervin Rules
+   * opens from a row on that page. By its `data-testid` rather than by its accessible
+   * name, because the control that opens a section inside a page is named "Show <section>"
+   * — the section's name is on the row, not on the button.
+   */
   function rulesSection() {
     vi.spyOn(api, "rulesList").mockResolvedValue([]);
     vi.spyOn(api, "auditRecent").mockResolvedValue([]);
     const view = render(<SettingsPanel />);
-    fireEvent.click(view.getByRole("button", { name: "Tervin Rules" }));
+    fireEvent.click(view.getByRole("button", { name: "Agents" }));
+    fireEvent.click(view.getByTestId("settings-nav-rules"));
     return view;
   }
 

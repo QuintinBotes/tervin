@@ -6,7 +6,7 @@
  * by looking at your actual work rather than at a swatch.
  */
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import {
   MAX_INACTIVE_PANE_DIM,
@@ -19,6 +19,11 @@ import {
   type RemoteIntegrationAnswer,
 } from "../lib/store";
 import { ConnectionsPanel } from "./ConnectionsPanel";
+// The seal, worded once. The Ledger section below presses the same `ledger_verify` the
+// Ledger surface does, and two functions turning one verification into a phrase is two
+// places for `not checked` to become `unbroken` in only one of them — which is the exact
+// claim the surface's own header says the seal may not make.
+import { sealState } from "./LedgerSurface";
 import { ProjectInstructions } from "./ProjectInstructions";
 // The header every surface in the product opens with. Taken rather than rewritten: a
 // second copy of the kicker/title/line stack is how Settings ended up naming its
@@ -87,122 +92,138 @@ type Section =
   | "keys"
   | "shell"
   | "terminals"
+  | "ledger"
   | "agents"
-  | "bridge"
-  | "hosts"
   | "triggers"
   | "rules"
+  | "bridge"
+  | "hosts"
   | "macos"
   | "about";
 
 /**
- * The eleven sections and what each is called.
+ * The twelve sections and what each is called.
  *
- * The order here is no longer the order the rail draws: `NAV_GROUPS` below is, and this
- * is the vocabulary table it reads names out of. What each name has to be is unchanged —
- * "Terminal profiles" in full, never "Profiles", because the Agents section has profiles
- * of its own that mean something else entirely, and one word for both is how a user ends
- * up editing the wrong file.
+ * **One list.** The rail draws five of these and the other seven are drawn inside the
+ * page they belong to, and both readings take their name from here — the same rule
+ * `SURFACES` is under in `App.tsx`, for the same reason: two lists cannot disagree if
+ * there is one. `PAGE_OF` below says which page each section is read under, and it is a
+ * `Record<Section, …>`, so a thirteenth section added without a page does not compile.
+ *
+ * The order is the order a reader meets them: the four of the Appearance page, then
+ * Ledger, then the Agents page, then the Bridge page, then This build. Within a page the
+ * first entry is the page's own body — the section it is named after — and the rest are
+ * the groups under it.
+ *
+ * What each name has to be is unchanged. "Terminal profiles" in full, never "Profiles",
+ * because the Agents section has profiles of its own that mean something else entirely,
+ * and one word for both is how a user ends up editing the wrong file.
+ *
+ * Ledger is the twelfth and the only one that is new. It is here rather than beside the
+ * Ledger surface because what it holds are settings — the window that prunes what a run
+ * is read against, and the two things that can be asked of the file — and the surface is
+ * where the rows themselves are read.
  */
 const SECTIONS: [Section, string][] = [
   ["appearance", "Appearance"],
   ["keys", "Keyboard"],
   ["shell", "Shell integration"],
   ["terminals", "Terminal profiles"],
+  ["ledger", "Ledger"],
   ["agents", "Agents"],
-  ["bridge", "Bridge"],
-  ["hosts", "Hosts"],
   ["triggers", "Triggers"],
   ["rules", "Tervin Rules"],
-  ["macos", "macOS"],
+  ["bridge", "Bridge"],
+  ["hosts", "Hosts"],
   ["about", "About"],
+  ["macos", "macOS"],
 ];
 
 /**
- * The bands the rail is read in.
+ * The five rows of the rail.
  *
  * Eleven flat rows was a list of **subsystems**, which is the shape a settings panel
  * takes when each section is added by whoever built the thing it configures. Read down,
- * it asks the reader to already know that what an agent is allowed to run is under
- * "Tervin Rules", that what crosses to it is under "Bridge", and that a machine you ssh
- * to is a "Host" — three answers you can only look up if you have them. So the rail is
- * banded by the question that brought somebody here, and a band's members are the
- * sections that answer it: five phrases to choose between, then two or three nouns,
- * instead of eleven nouns and no order among them.
+ * it asked the reader to already know that what an agent is allowed to run is under
+ * "Tervin Rules", that a machine you ssh to is a "Host", and that the hook turning what
+ * you type into Blocks is "Shell integration" — answers you can only look up if you have
+ * them. Banding those eleven under five headings named after the question fixed the
+ * reading and not the length: the rail was still sixteen rows deep and five of them were
+ * furniture nothing could be reached through.
  *
- * The headings name the question and not the subsystem, which is why none of the five is
- * a section's own name — "Which agent runs" over Agents and Bridge rather than "Agents"
- * over them, since a band repeating the row under it teaches nothing and reads as a
- * duplicate. They are not controls: nothing here is pressable, and pressing a band is
- * not how a section is reached.
+ * So the bands became the rail. Five rows, each of them a real destination and each named
+ * after the section it opens on, and the sections that used to be rail rows of their own
+ * are groups inside the page they belong to. Nothing left the panel: every one of the
+ * twelve keeps its name, its `data-testid`, its header and its content, and the seven
+ * that are no longer in the rail open in place from a row that says what they are.
  *
- * Nothing moved out of the panel and nothing merged. Every section keeps its own name,
- * its own `data-testid` and its own header, and the two orders that were argued for when
- * the list was flat survive inside their bands: Bridge after Agents, because it is the
- * same subject from the other side, and Triggers above Tervin Rules, because the pair is
- * read in order — what starts without being typed, then what is allowed to start.
+ * A `Page` is a `Section`, deliberately — `Extract` rather than a second union of the
+ * same five strings, so the compiler holds the thing the arrangement rests on: a page is
+ * named by, and opens on, the section it shares an id with. A page id that stopped being
+ * a section would not compile rather than draw a rail row over nothing.
  */
-type NavGroup = "window" | "shells" | "agents" | "running" | "build";
+type Page = Extract<Section, "appearance" | "ledger" | "agents" | "bridge" | "about">;
 
 /**
- * Which band each section is read under.
+ * Which page each section is read under, and — for the seven that are not pages
+ * themselves — where a reader who knew the old rail should now look.
  *
- * A `Record<Section, NavGroup>` and not a list of members per band, for the reason
+ * A `Record<Section, Page>` and not a list of members per page, for the reason
  * `SECTION_LINES` below is a `Record<Section, string>`: exhaustiveness is the property
- * that matters, and this is the one shape the compiler checks it in. A twelfth section
- * added without a band does not compile, where a list of members would have let it be
+ * that matters, and this is the one shape the compiler checks it in. A thirteenth section
+ * added without a page does not compile, where a list of members would have let it be
  * declared, given a header, and drawn nowhere — a settings section reachable by nothing.
+ *
+ * The seven that moved, and why each went where it did:
+ *
+ * - **Keyboard → Appearance.** The two were already one band. A chord and a chrome are
+ *   both what the window does while you are using it, and both are changed mid-task.
+ * - **Shell integration → Appearance.** The hook decides whether what you type becomes a
+ *   Block at all, which is the shape of every other surface in the product; it is a fact
+ *   about this window's terminals rather than about a machine.
+ * - **Terminal profiles → Appearance.** Beside the hook that runs in them. This is the
+ *   move most likely to surprise, which is why the page draws the full name on its row:
+ *   somebody who came for "Terminal profiles" reads it on the Appearance page rather than
+ *   having to guess that a saved way to open a shell is filed under how the window looks.
+ * - **Triggers → Agents**, and **Tervin Rules → Agents**, in that order and for the
+ *   order's own sake: what starts without being typed, then what is allowed to start.
+ *   Both are questions about an agent's reach, and the flat rail's answer — a band called
+ *   "What may run" — was a heading nobody could press.
+ * - **Hosts → Bridge.** Both are Tervin reaching something that is not this window: the
+ *   bridge is what crosses to a runtime, a host is the machine a terminal opens on. The
+ *   band that used to hold Hosts was about shells, which is true of the profile beside it
+ *   and is the weaker half of what a host is.
+ * - **macOS → About.** What this build does natively on this machine sits under what this
+ *   build is. They were already one band, and About is the half a reader names.
  */
-const SECTION_GROUP: Record<Section, NavGroup> = {
-  appearance: "window",
-  keys: "window",
-  shell: "shells",
-  terminals: "shells",
-  // Under the shells rather than beside Agents, which is where the flat list left it. A
-  // host is a machine a *terminal* opens on: the question it answers is "where does this
-  // run", the same question the profile above it answers for this machine.
-  hosts: "shells",
+const PAGE_OF: Record<Section, Page> = {
+  appearance: "appearance",
+  keys: "appearance",
+  shell: "appearance",
+  terminals: "appearance",
+  ledger: "ledger",
   agents: "agents",
-  bridge: "agents",
-  triggers: "running",
-  rules: "running",
-  macos: "build",
-  about: "build",
+  triggers: "agents",
+  rules: "agents",
+  bridge: "bridge",
+  hosts: "bridge",
+  about: "about",
+  macos: "about",
 };
 
 /**
- * The bands in the order the rail draws them, and what each is called.
+ * The rail, in the order it is drawn.
  *
- * Ordered by how often a reader comes for it, which is also how far it is from the work:
- * appearance and keys are changed while using the product, what may run is decided once
- * and revisited after something is refused, and the last band is not a list of things to
- * change at all — it is what this build does on this machine, read the way About is.
+ * Ordered by how far each is from the work: Appearance is changed while using the
+ * product, the Ledger is opened after something ran, what may run is decided once and
+ * revisited after a refusal, and the last row is not a list of things to change at all —
+ * it is what this build is, read the way About has always been.
  *
- * The longest is "Where a shell runs" at eighteen characters. `.label` is drawn
- * uppercase and tracked at about 7.1px a character, so that is roughly 128px inside the
- * 170px `NAV_COLUMN` leaves a label — the same headroom `columns.test.ts` measures the
- * section names against one rung down. It is stated here rather than measured there
- * because that scan reads literal text out of an element and these arrive through a
- * `{heading}`, which it deliberately does not follow.
+ * Ids and no labels, because the label is `SECTIONS`' to give. A second table with the
+ * five names written out again is exactly the two-lists defect this file's own header
+ * warns about, and the rail is where it would show first.
  */
-const NAV_GROUPS: [NavGroup, string][] = [
-  ["window", "Look and input"],
-  ["shells", "Where a shell runs"],
-  ["agents", "Which agent runs"],
-  ["running", "What may run"],
-  ["build", "This build"],
-];
-
-/**
- * How deep the rail's band headings sit.
- *
- * Two, the same answer and the same argument as the Deck's group headings: level one
- * belongs to whatever names the window, and a rotor list that opened at level one on
- * "Look and input" would say the settings rail is the top of the document. A role and a
- * level on the span that is already there rather than an `<h2>`, which carries margins
- * and a size that would have to be reset to nothing.
- */
-const NAV_GROUP_HEADING_LEVEL = 2;
+const PAGES: Page[] = ["appearance", "ledger", "agents", "bridge", "about"];
 
 /**
  * The one line each section opens with, under the title `SECTIONS` already carries.
@@ -221,43 +242,81 @@ const NAV_GROUP_HEADING_LEVEL = 2;
  * They cannot come apart: `Record<Section, string>` is exhaustive, so a section added
  * without a line is a compile error rather than a header with a blank under it.
  *
- * The eleven sentences are in the catalogue and the table is now eleven keys. What it
+ * The twelve sentences are in the catalogue and the table is now twelve keys. What it
  * still holds is the exhaustiveness, which is the reason it is a table at all: a `Section`
  * added without a line does not compile, whether the value is a sentence or a key. The
- * `t(…)` calls are here rather than at `SectionHead` so the eleven stay enumerable in one
+ * `t(…)` calls are here rather than at `SectionHead` so the twelve stay enumerable in one
  * place — `prose.test.ts` reads this block, resolves each key, and measures the sentence.
+ *
+ * The line does double duty now. On a page it is the sentence under the title, as before;
+ * on one of the seven sections that open inside a page it is the clause on the row that
+ * opens them — which is what makes that row worth having rather than a name with a button
+ * beside it. Nothing was written for the second reading: a section's one line already had
+ * to say what the section is for.
  */
 const SECTION_LINES: Record<Section, string> = {
   appearance: t("settings.section.appearance"),
   keys: t("settings.section.keys"),
   shell: t("settings.section.shell"),
   terminals: t("settings.section.terminals"),
+  ledger: t("settings.section.ledger"),
   agents: t("settings.section.agents"),
-  bridge: t("settings.section.bridge"),
-  hosts: t("settings.section.hosts"),
   triggers: t("settings.section.triggers"),
   rules: t("settings.section.rules"),
+  bridge: t("settings.section.bridge"),
+  hosts: t("settings.section.hosts"),
   macos: t("settings.section.macos"),
   about: t("settings.section.about"),
 };
 
 /**
+ * The name a section is drawn under, wherever it is drawn.
+ *
+ * `!` because `SECTIONS` covers every member of `Section` and the rail would be missing a
+ * row if it did not — a fact the type system cannot state about a tuple array, and one
+ * `columns.test.ts` asserts by counting the labels it finds.
+ */
+function sectionName(id: Section): string {
+  return SECTIONS.find(([s]) => s === id)![1];
+}
+
+/**
+ * Whether the section being drawn is opened *inside* a page rather than being the page.
+ *
+ * A context and not a prop, because the call sites are the twelve section components
+ * themselves and each of them draws its own `<SectionHead>` — see the note there. Threading
+ * a boolean through twelve signatures to reach one element in each is the shape of change
+ * that gets half done, and the half that is missed draws a second surface header inside a
+ * page and looks like a rendering bug rather than a missing argument.
+ *
+ * It is read by `SectionHead` alone. Nothing else in this panel may branch on it: a
+ * section that drew *different content* depending on where it was opened would be two
+ * screens sharing a name, which is the thing the one-list rule above exists to prevent.
+ */
+const InsidePage = createContext(false);
+
+/**
  * The header a section opens with: the kicker, the section's name, and its one line.
  *
- * `settings` on all eleven. The kicker is the *surface's* name in the machine
+ * `settings` on all twelve. The kicker is the *surface's* name in the machine
  * vocabulary and Settings is one surface however many sections it holds, so the section
  * is the title underneath rather than a second kicker.
  *
  * Drawn by each section rather than once above them all, and Appearance is why: it
  * replaces itself with the palette editor in place, and a header stating what the section
  * is for, over an editor that is not it, describes the wrong screen.
+ *
+ * Nothing at all when the section was opened inside a page. `SectionGroup` has already
+ * drawn the name and the line on the row you pressed to get here, and a surface header
+ * repeating both — under a kicker saying SETTINGS for the second time on one screen —
+ * would read as a second surface rather than as a section of this one.
  */
 function SectionHead({ id }: { id: Section }) {
-  // `!` because `SECTIONS` covers every member of `Section` and the rail would be missing
-  // a row if it did not — a fact the type system cannot state about a tuple array, and
-  // one `columns.test.ts` asserts by counting the labels it finds.
-  const title = SECTIONS.find(([s]) => s === id)![1];
-  return <SurfaceHeader kicker="settings" title={title} line={SECTION_LINES[id]} />;
+  const insidePage = useContext(InsidePage);
+  if (insidePage) return null;
+  return (
+    <SurfaceHeader kicker="settings" title={sectionName(id)} line={SECTION_LINES[id]} />
+  );
 }
 
 /* ------------------------------------------------------------------ columns
@@ -424,7 +483,7 @@ function Choice({
 
 export function SettingsPanel() {
   const s = useWorkspace();
-  const [section, setSection] = useState<Section>("appearance");
+  const [page, setPage] = useState<Page>("appearance");
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   // Take the keyboard on open. Without this, focus stays in the terminal pane
@@ -471,65 +530,33 @@ export function SettingsPanel() {
             width: NAV_COLUMN,
             padding: "var(--sp-2)",
             flex: "none",
-            // The bands cost the rail about a hundred pixels of height, which is inside
-            // the 660 the card is at its tallest and outside it on a window short enough
-            // to put the card at 88vh. A flex column that overflows a fixed height clips,
-            // and what it clips first is the last thing in it — Close — so the rail
-            // scrolls rather than losing the control that shuts the dialog.
+            // Five rows and a Close no longer overflow the card at any window height, and
+            // the scroll stays anyway: a rail that clips loses the last thing in it, which
+            // is the control that shuts the dialog. Costing nothing while it is not needed
+            // is the whole argument for leaving it.
             overflow: "auto",
             minHeight: 0,
           }}
         >
-          {NAV_GROUPS.map(([group, heading], band) => (
-            <Fragment key={group}>
-              {/* The band, in the label rung the product's other group headings are drawn
-                  in. A `role="heading"` on the span rather than a fieldset or a nested
-                  list, because the buttons under it have to stay direct children of
-                  `.nav-col` — that selector is what draws the selected section's accent
-                  edge and its fill, and a wrapper around the members would take both off
-                  the row the reader is standing on.
-
-                  The first band opens the rail, so it carries no leading space; the other
-                  four take `--sp-4` above them, which is the gap that does the grouping
-                  when the eye is moving fast enough not to read the heading at all. */}
-              <span
-                className="label"
-                data-testid={`settings-group-${group}`}
-                role="heading"
-                aria-level={NAV_GROUP_HEADING_LEVEL}
-                style={{
-                  flex: "none",
-                  padding:
-                    band === 0
-                      ? "0 var(--sp-2) var(--sp-2)"
-                      : "var(--sp-4) var(--sp-2) var(--sp-2)",
-                }}
-              >
-                {heading}
-              </span>
-              {SECTIONS.filter(([id]) => SECTION_GROUP[id] === group).map(([id, label]) => (
-                <button
-                  key={id}
-                  className="nav-item"
-                  // Both, and neither is redundant — the same pair the top bar's
-                  // navigation carries. `aria-selected` is what the accent edge is drawn
-                  // from and what this panel's own tests read, but it is not supported on
-                  // a button's role and assistive technology drops it. Only that half was
-                  // written here, so the rail still announced eleven identical buttons and
-                  // the current section was a background colour and nothing else — the
-                  // exact defect the comment claimed was fixed. `aria-current="page"` is
-                  // the half that is announced, and "page" is the right token because
-                  // these sit inside a nav landmark. App.tsx carries the same pair for the
-                  // same reason.
-                  aria-selected={section === id}
-                  aria-current={section === id ? "page" : undefined}
-                  data-testid={`settings-nav-${id}`}
-                  onClick={() => setSection(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </Fragment>
+          {PAGES.map((id) => (
+            <button
+              key={id}
+              className="nav-item"
+              // Both, and neither is redundant — the same pair the top bar's navigation
+              // carries. `aria-selected` is what the accent fill is drawn from and what
+              // this panel's own tests read, but it is not supported on a button's role
+              // and assistive technology drops it. Only that half was written here once,
+              // so the rail announced identical buttons and the current page was a
+              // background colour and nothing else. `aria-current="page"` is the half that
+              // is announced, and "page" is the right token twice over now: these sit
+              // inside a nav landmark, and what they select really is a page.
+              aria-selected={page === id}
+              aria-current={page === id ? "page" : undefined}
+              data-testid={`settings-nav-${id}`}
+              onClick={() => setPage(id)}
+            >
+              {sectionName(id)}
+            </button>
           ))}
           <div className="grow" />
           <button
@@ -544,54 +571,208 @@ export function SettingsPanel() {
         {/* No leading inset: the 16px gap on the card is the whole of the space between
             the rail and the section, which is the reference's arrangement, and a padding
             here as well would put the section title 26px off a rail whose own items start
-            at 6. The trailing `--sp-4` is the scrollbar's lane. */}
+            at 6. The trailing `--sp-4` is the scrollbar's lane.
+
+            Keyed on the page so switching rails unmounts what was open. Every section here
+            reads on mount, and a page that kept a closed group's state would answer a
+            second visit with the first visit's data — the thing this panel is least
+            allowed to do, since half of what it reports is what a machine said. */}
         <div
           className="grow"
+          key={page}
           style={{
             overflow: "auto",
             padding: "var(--sp-2) var(--sp-4) var(--sp-4) 0",
             minHeight: 0,
           }}
         >
-          {section === "appearance" && <AppearanceSection />}
-          {section === "keys" && <KeysSection />}
-          {section === "shell" && <ShellSection />}
-          {section === "terminals" && <TerminalProfilesSection />}
-          {section === "agents" && <AgentsSection />}
-          {section === "bridge" && <BridgeSection />}
-          {/* Hosts. **The overlay is the switcher and the tab is the editor** — the same
-              sentence `ConnectionsPanel.tsx` opens with, because that is the whole of the
-              division and two wordings of it would be two designs. The same component
-              draws both, with `editing` on here: a second panel over one list is how one
-              of them ends up stale, and there is nothing in a host list a second
-              rendering would say differently. */}
-          {section === "hosts" && (
-            // The header is drawn here rather than inside `ConnectionsPanel`, and the same
-            // for `Triggers` below: both components are drawn on their own surfaces
-            // elsewhere in the product, where a header naming a *settings section* would
-            // be wrong. Which section a component is standing in is this panel's fact.
-            <>
-              <SectionHead id="hosts" />
-              <ConnectionsPanel editing />
-            </>
-          )}
-          {section === "triggers" && (
-            <>
-              <SectionHead id="triggers" />
-              <Triggers />
-            </>
-          )}
-          {section === "rules" && <RulesSection />}
-          {/* The one row this section reports as built is configured in Appearance, and
-              it must not gain a second control here — two switches for one setting is
-              two places to disagree about which one is in force. So the row navigates
-              instead, which is why the section needs the panel's own section state. */}
-          {section === "macos" && <MacosSection onOpenAppearance={() => setSection("appearance")} />}
-          {section === "about" && <AboutSection />}
+          <PageContent page={page} onOpenPage={setPage} />
         </div>
       </div>
     </div>
   );
+}
+
+/**
+ * One page: the section it is named after, and the sections filed under it.
+ *
+ * The body is drawn open and the groups are drawn shut, which is the arrangement the
+ * whole rearrangement turns on. A page that stacked four sections' worth of controls would
+ * have moved the reading problem rather than fixed it — Appearance is the busiest section
+ * in the panel and Keyboard is a table of every action Tervin has — and a page that hid
+ * all four behind rows would answer the commonest visit with a list of things to press
+ * before anything is on screen.
+ *
+ * A group's content is not rendered until it is opened, and that is a claim about cost
+ * rather than about tidiness: each of these sections reads from the host on mount, and a
+ * page that mounted its four members would make opening Appearance ask the machine about
+ * shells, profiles and keybindings nobody asked to see. What a page costs to open is what
+ * its body costs, which is what the eleven-row rail cost.
+ *
+ * Only one group opens at a time. Two open groups put two headers and two scroll depths on
+ * one page, and the second one you press is then somewhere below the first one's table.
+ */
+function PageContent({ page, onOpenPage }: { page: Page; onOpenPage: (page: Page) => void }) {
+  /** The group standing open, or none. Reset with the page, which is keyed above. */
+  const [open, setOpen] = useState<Section | null>(null);
+
+  const grouped = SECTIONS.map(([id]) => id).filter(
+    (id) => PAGE_OF[id] === page && id !== page,
+  );
+
+  return (
+    <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <SectionContent id={page} onOpenPage={onOpenPage} />
+      {grouped.length > 0 && (
+        <div className="col">
+          {grouped.map((id) => (
+            <SectionGroup
+              key={id}
+              id={id}
+              open={open === id}
+              onToggle={() => setOpen((was) => (was === id ? null : id))}
+              onOpenPage={onOpenPage}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A section filed under a page: the row that names it, and its content once it is opened.
+ *
+ * The row is the panel's own `SettingRow` and not a shape of its own — a bold name, one
+ * muted clause under it, one quiet control on the trailing edge — because that is exactly
+ * what this is. The clause is the section's own line from `SECTION_LINES`, so a reader
+ * deciding whether to open "Terminal profiles" reads the same sentence they would have
+ * read under its title on the old rail, before rather than after the press.
+ *
+ * **The control is named for the section and not for the state.** "Show" on seven rows is
+ * seven controls with one accessible name between them, which is what a rotor reads out;
+ * the visible word stays "Show" because that is what the button does, and the accessible
+ * name carries the row's own name after it. Visible text first, so what somebody says to a
+ * voice-control system is the word they can see.
+ */
+function SectionGroup({
+  id,
+  open,
+  onToggle,
+  onOpenPage,
+}: {
+  id: Section;
+  open: boolean;
+  onToggle: () => void;
+  onOpenPage: (page: Page) => void;
+}) {
+  const name = sectionName(id);
+  // The panel is one dialog, so a section id is unique in the document and needs no
+  // generated suffix. `useId` would give one, and would give a *different* one to the same
+  // section drawn twice — which `components.dom.test.tsx` reads as a component branching
+  // on the theme. `Toggle` below derives its hint id from a label for the same reason.
+  const bodyId = `settings-group-body-${id}`;
+  return (
+    <>
+      <SettingRow label={name} why={SECTION_LINES[id]} testId={`settings-group-${id}`}>
+        <button
+          className="btn"
+          data-testid={`settings-nav-${id}`}
+          aria-expanded={open}
+          aria-controls={bodyId}
+          aria-label={t(open ? "settings.group.hide" : "settings.group.show", { name })}
+          onClick={onToggle}
+        >
+          {open ? t("settings.group.hideLabel") : t("settings.group.showLabel")}
+        </button>
+      </SettingRow>
+      {open && (
+        <div
+          id={bodyId}
+          className="col"
+          // The section's own content, inset from the row that opened it so the page reads
+          // as a section inside a page rather than as two sections stacked. `--sp-5` is the
+          // gap every section in this panel already puts between its fields, and the
+          // leading `--sp-4` is the one indent: enough to sit under the row's label, small
+          // enough that a table inside it is not squeezed against the scrollbar.
+          style={{
+            gap: "var(--sp-5)",
+            padding: "var(--sp-5) 0 var(--sp-6) var(--sp-4)",
+          }}
+        >
+          <InsidePage.Provider value={true}>
+            <SectionContent id={id} onOpenPage={onOpenPage} />
+          </InsidePage.Provider>
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * What a section draws. One place, whether the section is a page or a group inside one.
+ *
+ * A `switch` over an exhaustive union rather than a table of components, because three of
+ * the twelve are not a bare component: two draw a header over something the product also
+ * renders elsewhere, and one needs the panel's own page state.
+ */
+function SectionContent({
+  id,
+  onOpenPage,
+}: {
+  id: Section;
+  onOpenPage: (page: Page) => void;
+}) {
+  switch (id) {
+    case "appearance":
+      return <AppearanceSection />;
+    case "keys":
+      return <KeysSection />;
+    case "shell":
+      return <ShellSection />;
+    case "terminals":
+      return <TerminalProfilesSection />;
+    case "ledger":
+      return <LedgerSection />;
+    case "agents":
+      return <AgentsSection />;
+    case "triggers":
+      // The header is drawn here rather than inside `Triggers`, and the same for
+      // `ConnectionsPanel` below: both components are drawn on their own surfaces
+      // elsewhere in the product, where a header naming a *settings section* would be
+      // wrong. Which section a component is standing in is this panel's fact.
+      return (
+        <>
+          <SectionHead id="triggers" />
+          <Triggers />
+        </>
+      );
+    case "rules":
+      return <RulesSection />;
+    case "bridge":
+      return <BridgeSection />;
+    case "hosts":
+      // **The overlay is the switcher and the tab is the editor** — the same sentence
+      // `ConnectionsPanel.tsx` opens with, because that is the whole of the division and
+      // two wordings of it would be two designs. The same component draws both, with
+      // `editing` on here: a second panel over one list is how one of them ends up stale,
+      // and there is nothing in a host list a second rendering would say differently.
+      return (
+        <>
+          <SectionHead id="hosts" />
+          <ConnectionsPanel editing />
+        </>
+      );
+    case "macos":
+      // The one row this section reports as built is configured in Appearance, and it must
+      // not gain a second control here — two switches for one setting is two places to
+      // disagree about which one is in force. So the row navigates instead, which is why
+      // the section needs the panel's own page state. It reaches Appearance's *page*, and
+      // the row it wants is that page's body, so nothing has to be expanded on arrival.
+      return <MacosSection onOpenAppearance={() => onOpenPage("appearance")} />;
+    case "about":
+      return <AboutSection />;
+  }
 }
 
 /**
@@ -4989,6 +5170,179 @@ const MACOS_LEVELS: Record<string, { word: string; chip: string }> = {
  * identically while staying distinguishable in the database.
  */
 export const TOUCH_ID_KEY = "security.touch_id_high_risk";
+
+/**
+ * The Ledger section: three rows, and not one of them is a setting invented to fill a rail.
+ *
+ * The rail asked for a Ledger page and the honest content of one is small, because the
+ * ledger is deliberately a file with almost nothing to configure. What exists is:
+ *
+ * 1. **The retention window**, which is the interesting row precisely because of what it
+ *    does *not* reach. `history.retention_days` prunes agent transcripts and saved
+ *    scrollback at launch and zero switches the prune off — and the ledger is exempt, not
+ *    by omission but by refusal: `store.rs` puts triggers on the `runs` table that make
+ *    `DELETE` and `UPDATE` fail, and `retention_does_not_touch_the_ledger` is the test
+ *    that says so. A Ledger page that showed a retention control without saying that
+ *    would imply the window shortens the record, which is the opposite of true.
+ * 2. **The seal check**, which is `ledger_verify` — a real walk of the whole file.
+ * 3. **Export**, which does not exist and is drawn as the refusal it is.
+ *
+ * **The window is reported here and set on History, and that division is deliberate.**
+ * The control belongs beside the transcripts it deletes, which is where `PromptHistory`
+ * already draws it; a second set of day buttons here would be two readings of one key,
+ * and the one that is not being pressed goes stale on screen the moment the other is. So
+ * this row reads the value, says what it reaches, and offers the route — the same answer
+ * the macOS section gives about the setting it reports and does not own.
+ *
+ * The seal check is not the same case and is not a duplicate of the Ledger surface's. It
+ * is an *action* over a file, not a stored answer: it re-walks every row each time it is
+ * pressed, so two places to press it cannot disagree about what is in force. What they
+ * can disagree about is the wording of the result, which is why `sealState` is imported
+ * from the surface rather than written again here.
+ */
+function LedgerSection() {
+  const s = useWorkspace();
+  /** The window, as the host reports it. Null until it answers. */
+  const [retention, setRetention] = useState<api.RetentionInfo | null>(null);
+  /**
+   * Why the window is not on screen, when the reason is that it could not be read.
+   *
+   * `PromptHistory`'s answer one surface over, and for its reason: a row that vanishes is
+   * a silent disabled control minus the clue that it exists. A window that could not be
+   * read is still in force, and saying nothing would read as "nothing is pruned".
+   */
+  const [unread, setUnread] = useState<string | null>(null);
+  /** What the last walk found in this window, or null if nothing has walked it. */
+  const [checked, setChecked] = useState<api.LedgerVerification | null>(null);
+  /** Why the walk did not finish, which is not the same as a broken seal. */
+  const [checkError, setCheckError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  useEffect(() => {
+    void api.historyRetention().then(setRetention, (e) => setUnread(describeError(e)));
+  }, []);
+
+  function check() {
+    setChecking(true);
+    setCheckError(null);
+    void api
+      .ledgerVerify()
+      .then(setChecked, (e) => setCheckError(describeError(e)))
+      .finally(() => setChecking(false));
+  }
+
+  const seal = sealState(checked, checking);
+
+  return (
+    <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <SectionHead id="ledger" />
+
+      <SettingRow
+        testId="ledger-retention"
+        label={t("settings.label.retentionWindow")}
+        why={t("settings.retention.hint")}
+      >
+        <div className="col" style={{ gap: "var(--sp-1)", alignItems: "flex-end", minWidth: 0 }}>
+          {/* Nothing at all until the host answers, and a sentence rather than a blank if
+              it never does. A window drawn at a guess would be this panel reporting a
+              setting nobody read, and a row that quietly lost its value would read as a
+              ledger nothing prunes — which happens to be true of the ledger and is not
+              what an unread setting is evidence for. */}
+          {(unread || retention !== null) && (
+            <span
+              className="meta"
+              data-testid="ledger-retention-window"
+              style={{ textAlign: "right", textWrap: "pretty" }}
+            >
+              {unread
+                ? t("settings.retention.unread")
+                : retention!.days === 0
+                  ? t("settings.retention.never")
+                  : t("settings.retention.days", { n: retention!.days })}
+            </span>
+          )}
+          <button
+            className="btn"
+            data-testid="ledger-open-history"
+            title={t("settings.retention.route")}
+            onClick={() => {
+              s.setSettings(false);
+              s.setSurface("history");
+            }}
+          >
+            {t("settings.retention.open")}
+          </button>
+        </div>
+      </SettingRow>
+
+      <SettingRow
+        testId="ledger-seal"
+        label={t("settings.label.sealCheck")}
+        why={t("settings.seal.hint")}
+      >
+        <div className="col" style={{ gap: "var(--sp-1)", alignItems: "flex-end", minWidth: 0 }}>
+          {/* The reading first and the control under it, which is the order the Ledger
+              surface uses. The state and its detail are one line here rather than two,
+              because the column is 200px beside a two-line clause rather than the surface's
+              own band — and the detail is what makes the state checkable, so it is on
+              screen rather than in the `title` the tone-carrying state already has. */}
+          <span
+            className={seal.tone ? `meta ${seal.tone}` : "meta"}
+            data-testid="ledger-seal-state"
+            title={seal.why}
+            style={{ textAlign: "right", textWrap: "pretty" }}
+          >
+            {seal.state} · {seal.detail}
+          </span>
+          {/* A walk that did not finish is not a broken seal and must never be drawn as
+              one: the state above still says `not checked`, which is what is true, and
+              this says why nothing changed. */}
+          {checkError && (
+            <span className="meta" data-testid="ledger-seal-unread" style={{ textAlign: "right", textWrap: "pretty" }}>
+              {t("settings.seal.unread", { reason: checkError })}
+            </span>
+          )}
+          <button
+            className="btn"
+            data-testid="ledger-check"
+            disabled={checking}
+            onClick={check}
+          >
+            {checking ? t("ledger.seal.checking") : t("ledger.seal.check")}
+          </button>
+        </div>
+      </SettingRow>
+
+      <SettingRow
+        testId="ledger-export"
+        label={t("ledger.seal.export")}
+        why={t("settings.export.hint")}
+      >
+        {/* Dim rather than absent, and dim rather than a refusal sentence. The three
+            `refused` rows in this panel are decisions — Tervin will not — and this is not
+            one: there is simply no host route that writes the ledger out, which is a gap
+            somebody may close, and a sentence where the control belongs would say the
+            product had ruled it out. The Ledger surface draws the same control the same
+            way, with the same sentence on it, because it is the same missing route.
+
+            Written as an expression rather than as the bare attribute, which is
+            `DebugSurface`'s reasoning and is recorded in `docs/INDICATION.md` §5: that
+            document's inventory of dim controls is built by grepping the sources for the
+            expression form, and a control written as a bare attribute is one the inventory
+            cannot see. Said in words here rather than quoted, because a comment quoting the
+            pattern is a line the same grep counts as a control. */}
+        <button
+          className="btn"
+          data-testid="ledger-export-refused"
+          disabled={true}
+          title={t("ledger.seal.exportRefused")}
+        >
+          {t("settings.export.control")}
+        </button>
+      </SettingRow>
+    </div>
+  );
+}
 
 function MacosSection({ onOpenAppearance }: { onOpenAppearance: () => void }) {
   const s = useWorkspace();

@@ -40,25 +40,38 @@ function baseCss(): string {
 }
 
 /**
- * Every section, by the id its nav button is found under.
+ * Every page the rail draws, by the id its nav button is found under.
  *
- * Written out rather than derived from the component, so adding a section is a
- * deliberate edit here: the two-chrome comparison below is "these eleven and nothing
- * else", and a list that grew itself would absorb a surface nobody had looked at.
+ * Written out rather than derived from the component, so adding a page is a deliberate
+ * edit here: the two-chrome comparison below is "these five and nothing else", and a list
+ * that grew itself would absorb a surface nobody had looked at.
+ *
+ * The other seven sections are not missing from this list — they are reached *through* it.
+ * Each page's groups are walked from the page, which is how the comparison still covers
+ * all twelve without a second copy of which section is filed where.
  */
-const SECTIONS = [
-  "appearance",
-  "keys",
-  "shell",
-  "terminals",
-  "agents",
-  "bridge",
-  "hosts",
-  "triggers",
-  "rules",
-  "macos",
-  "about",
-] as const;
+const PAGES = ["appearance", "ledger", "agents", "bridge", "about"] as const;
+
+/**
+ * The rail's own buttons, and not the ones a page draws.
+ *
+ * `settings-nav-<id>` means "the control that opens section `<id>`" wherever it is: on the
+ * rail for a page, on the row that discloses a section inside one. That is deliberate —
+ * one id for one destination — and it means a query over the whole dialog answers with
+ * both. Anything asking about the *rail* has to say so.
+ */
+function railButtons(dialog: HTMLElement): HTMLElement[] {
+  return [
+    ...dialog.querySelector("nav")!.querySelectorAll<HTMLElement>("[data-testid^='settings-nav-']"),
+  ];
+}
+
+/** The sections a page files under it, read off the page rather than written out here. */
+function groupsOn(dialog: HTMLElement): string[] {
+  return [...dialog.querySelectorAll<HTMLElement>("[data-testid^='settings-group-']")].map(
+    (el) => el.getAttribute("data-testid")!.slice("settings-group-".length),
+  );
+}
 
 const MACOS_STATUS: api.MacosStatus = {
   on_macos: true,
@@ -172,10 +185,8 @@ describe("the section rail", () => {
     expect(nav("about").getAttribute("aria-selected")).toBe("true");
     expect(nav("appearance").getAttribute("aria-selected")).toBe("false");
 
-    // Exactly one at a time, across all eleven.
-    const selected = SECTIONS.filter(
-      (id) => nav(id).getAttribute("aria-selected") === "true",
-    );
+    // Exactly one at a time, across all five.
+    const selected = PAGES.filter((id) => nav(id).getAttribute("aria-selected") === "true");
     expect(selected).toEqual(["about"]);
   });
 
@@ -355,23 +366,61 @@ describe("the whole panel under both chromes", () => {
     // at a time, which is a list that grows until it covers the thing it was written to
     // catch. What cannot legitimately differ is which elements exist, in which order,
     // wearing which classes — that is what a `chromeId ===` in a render changes.
+    // All twelve sections, reached the way a reader reaches them: five pages, and each
+    // page's groups opened one at a time. The names are collected as the walk goes rather
+    // than listed, so a section filed under a different page is still covered.
     const drawn: Record<string, string[][]> = {};
+    const walked: string[] = [];
     for (const chrome of CHROMES) {
       drawn[chrome.id] = [];
       const view = open(chrome.id);
-      for (const id of SECTIONS) {
-        fireEvent.click(view.getByTestId(`settings-nav-${id}`));
+      const dialog = view.getByTestId("settings-dialog");
+
+      /**
+       * Let a section's own reads land, by rendering until the shape stops changing.
+       *
+       * The older form waited for the word "Reading" to leave the dialog, and that stopped
+       * being a pending state when a page began keeping its body mounted under an open
+       * group: `ProjectInstructions` draws a *label* reading "Reading as", which never goes
+       * away. Settling on the thing actually being compared has no such coupling.
+       *
+       * Twenty rounds is a ceiling rather than a count. One round flushes a generation of
+       * microtasks, and the deepest chain in this panel is a read whose result sets state
+       * that starts a second — so it settles in three or four, and twenty is cheap
+       * headroom that still fails rather than hangs if something never stops re-rendering.
+       */
+      const settle = async () => {
+        let previous = "";
+        for (let round = 0; round < 20; round += 1) {
+          await act(async () => {});
+          const now = shape(dialog).join("\n");
+          if (now === previous) return;
+          previous = now;
+        }
+      };
+
+      for (const page of PAGES) {
+        fireEvent.click(view.getByTestId(`settings-nav-${page}`));
         // Settle the reads each section fires on mount, so the comparison is of two
         // finished renderings rather than of two races.
-        await waitFor(() =>
-          expect(view.getByTestId("settings-dialog").textContent).not.toContain("Reading"),
-        );
-        drawn[chrome.id]!.push(shape(view.getByTestId("settings-dialog")));
+        await settle();
+        drawn[chrome.id]!.push(shape(dialog));
+        if (chrome.id === "paper") walked.push(page);
+
+        for (const group of groupsOn(dialog)) {
+          fireEvent.click(view.getByTestId(`settings-nav-${group}`));
+          await settle();
+          drawn[chrome.id]!.push(shape(dialog));
+          if (chrome.id === "paper") walked.push(group);
+          // Shut it again, so the next group is compared against the same page rather
+          // than against a page that has grown whatever the last one drew.
+          fireEvent.click(view.getByTestId(`settings-nav-${group}`));
+        }
       }
       cleanup();
     }
 
-    for (const [i, id] of SECTIONS.entries()) {
+    for (const [i, id] of walked.entries()) {
       expect(
         drawn["paper"]![i],
         `the ${id} section draws different elements under Paper than under Graphite`,
@@ -381,6 +430,10 @@ describe("the whole panel under both chromes", () => {
         `the ${id} section rendered nothing, so the comparison proved nothing`,
       ).toBeGreaterThan(3);
     }
+
+    // And the walk really reached every section, rather than proving twelve things about
+    // five pages: a page whose groups stopped being drawn would shorten this silently.
+    expect(walked.length, "the walk did not reach every section").toBe(12);
   });
 
   it("names_no_chrome_anywhere_in_the_sources_this_dialog_is_built_from", () => {
@@ -415,9 +468,9 @@ describe("the whole panel under both chromes", () => {
 describe("a section's own heading", () => {
   it("is_not_drawn_smaller_than_the_groups_underneath_it", async () => {
     const view = open();
-    fireEvent.click(view.getByTestId("settings-nav-macos"));
+    fireEvent.click(view.getByTestId("settings-nav-about"));
     const dialog = view.getByTestId("settings-dialog");
-    // The section asks the host what this build does before it draws anything.
+    // The page asks the host what this build is before it draws anything.
     await waitFor(() => expect(dialog.querySelector(".surface-title")).not.toBeNull());
 
     // The inversion spec 20.10.1 found and handed here: "macOS" and "Tervin" were 14px
@@ -425,9 +478,13 @@ describe("a section's own heading", () => {
     // claim has not moved and the rung under it has twice — which is the argument for
     // asserting the *relationship* rather than two numbers: what must never be true is a
     // section named smaller than the groups inside it, and neither half is pinned here.
+    //
+    // Read on About rather than on macOS since the rail became five pages: macOS opens
+    // inside About now and takes its name from the row that opens it, so About is where
+    // the surface title and a `.title` group are on screen together.
     const heading = dialog.querySelector(".surface-title");
-    expect(heading, "the macOS section lost its heading").not.toBeNull();
-    expect(heading!.textContent).toBe("macOS");
+    expect(heading, "the About page lost its heading").not.toBeNull();
+    expect(heading!.textContent).toBe("About");
 
     const css = baseCss().replace(/\/\*[\s\S]*?\*\//g, "");
     const rung = (name: string) =>
@@ -443,25 +500,33 @@ describe("a section's own heading", () => {
     // about two things that are actually on screen together.
     expect(dialog.querySelectorAll(".title").length).toBeGreaterThan(0);
 
-    // And it is the section's only heading. This section drew two — `.section-title`
-    // reading "macOS" over a paragraph, with the rail saying "macOS" a third time — and
-    // one of them had to go because they were the same word rather than two levels.
-    // About keeps its `.section-title`, where the block under the header is called
-    // "Tervin" and the pair is a hierarchy: 23 over 18 over `Field`'s 16.
+    // And macOS is still named exactly once. It drew two — a `.section-title` reading
+    // "macOS" over a paragraph, with the rail saying "macOS" a third time — and one had
+    // to go because they were the same word rather than two levels. The row that opens
+    // it is that one name now; nothing inside it repeats the word. (About keeps its own
+    // `.section-title`, where the block under the header is called "Tervin" and the pair
+    // is a hierarchy: 23 over 18 over `Field`'s 16 — which is why this is scoped to the
+    // opened section rather than to the dialog.)
+    fireEvent.click(view.getByTestId("settings-nav-macos"));
+    await waitFor(() =>
+      expect(dialog.querySelector("#settings-group-body-macos")).not.toBeNull(),
+    );
+    const section = dialog.querySelector("#settings-group-body-macos")!;
     expect(
-      dialog.querySelectorAll(".section-title").length,
+      section.querySelectorAll(".section-title, .surface-title").length,
       "the macOS section names itself twice again",
     ).toBe(0);
+    expect(view.getByTestId("settings-group-macos").textContent).toContain("macOS");
   });
 
   it("opens_every_section_with_the_same_kicker_title_and_one_line", () => {
     const view = open();
     const dialog = view.getByTestId("settings-dialog");
 
-    // Every section the rail offers, by the id its button carries. The rail is the list
-    // — a second copy here would fall behind it, which is the defect the panel's own
+    // Every page the rail offers, by the id its button carries. The rail is the list —
+    // a second copy here would fall behind it, which is the defect the panel's own
     // `SECTION_LINES` is a `Record<Section, string>` to prevent one level down.
-    const rail = [...dialog.querySelectorAll<HTMLElement>("[data-testid^='settings-nav-']")];
+    const rail = railButtons(dialog);
     expect(rail.length, "the section rail is empty").toBeGreaterThan(0);
 
     for (const button of rail) {
@@ -484,6 +549,20 @@ describe("a section's own heading", () => {
         [...line.matchAll(/[.?!](?=$|\s+[A-Z])/g)].length,
         `${button.textContent} explains itself in more than one sentence: "${line}"`,
       ).toBe(1);
+
+      // The same rule one rung down, for the sections this page files under it. A group's
+      // row *is* its header — the name and the same one line, read before the press
+      // rather than after — so the budget that applies to a surface line applies here or
+      // it applies to seven fewer sections than it did.
+      for (const group of groupsOn(dialog)) {
+        const row = view.getByTestId(`settings-group-${group}`);
+        const clause = row.querySelector(".meta")!.textContent!;
+        expect(clause.length, `the ${group} row opens with no line`).toBeGreaterThan(0);
+        expect(
+          [...clause.matchAll(/[.?!](?=$|\s+[A-Z])/g)].length,
+          `the ${group} row explains itself in more than one sentence: "${clause}"`,
+        ).toBe(1);
+      }
     }
   });
 });
