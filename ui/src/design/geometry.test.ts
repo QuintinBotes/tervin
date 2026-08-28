@@ -90,6 +90,13 @@ describe("the one scrim", () => {
     // file, it should have to wear the class.
     const offenders: string[] = [];
     for (const { name, text } of SOURCES) {
+      // JSX only, which is `.tsx`. A `.ts` file cannot draw a dialog, so a match in one
+      // is the attribute being *talked about* rather than written: `lib/focustrap.ts`
+      // holds the selector that finds every modal dialog on screen, and `openingTag`
+      // read the nearest earlier `<` in its prose and called the result a tag with no
+      // scrim on it. Narrowing by extension rather than by blanking comments, because
+      // the second match was in a CSS selector in real code, not in a comment.
+      if (!name.endsWith(".tsx")) continue;
       for (const found of text.matchAll(/aria-modal="true"/g)) {
         const tag = openingTag(text, found.index!);
         if (!/className=(["'])[^"']*\boverlay-scrim\b[^"']*\1/.test(tag)) {

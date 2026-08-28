@@ -99,46 +99,6 @@ export function ApprovalSheet() {
 
   if (!request) return null;
 
-  /**
-   * Keep Tab inside the sheet.
-   *
-   * The same argument as taking focus on open, one keystroke later: `aria-modal` tells
-   * a screen reader the rest of the window is inert, and nothing makes that true for
-   * the keyboard. Without this, Tab off the last button lands in the terminal
-   * underneath — the sheet still covers the window, so from then on the keyboard is
-   * somewhere the user cannot see, answering to a shell rather than to the question on
-   * screen. It wraps in both directions, so the sheet's controls are a ring: the
-   * textarea, then the decisions in the order they read.
-   *
-   * `preventDefault` only for a keystroke this actually redirects, which is the same
-   * rule `runAction` follows for the terminal: a Tab from the middle of the ring is the
-   * browser's to move.
-   */
-  function containTab(e: React.KeyboardEvent) {
-    if (e.key !== "Tab") return;
-    const sheet = dialogRef.current;
-    if (!sheet) return;
-    // Disabled controls are out of the tab order, which matters here: every decision
-    // goes disabled together while one is being recorded, and a ring that still
-    // contained them would park the keyboard on a control that cannot be pressed.
-    const focusable = Array.from(
-      sheet.querySelectorAll<HTMLElement>("button, textarea, input, select, [tabindex]"),
-    ).filter((el) => !el.hasAttribute("disabled") && el.tabIndex >= 0);
-    if (focusable.length === 0) return;
-    const first = focusable[0]!;
-    const last = focusable[focusable.length - 1]!;
-    const active = document.activeElement;
-    // The sheet itself holds focus until the first Tab, because that is what the effect
-    // above put it on. From there Tab enters the ring at whichever end it is walking to.
-    if (e.shiftKey && (active === first || active === sheet)) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && (active === last || active === sheet)) {
-      e.preventDefault();
-      first.focus();
-    }
-  }
-
   const risk = request.risk;
   /**
    * Where the command is pointed, when the host had anything to say about it.
@@ -214,8 +174,14 @@ export function ApprovalSheet() {
       data-testid="approval-sheet"
       // Focusable so the sheet itself can hold the keyboard; never in the tab
       // order, so Tab still walks the real controls.
+      //
+      // No `onKeyDown` of its own any more. Containing Tab used to be a handler here,
+      // and it was the only one in the product: nineteen other dialogs wrote
+      // `aria-modal` and let the keyboard walk out from under it. `lib/focustrap.ts` is
+      // that handler, moved to `App`'s window listener where it covers every dialog at
+      // once — including this one, which is now contained by the rule rather than by an
+      // exception it happened to have.
       tabIndex={-1}
-      onKeyDown={containTab}
       style={{ display: "grid", placeItems: "center", padding: "var(--sp-6)", zIndex: 100 }}
     >
       <div

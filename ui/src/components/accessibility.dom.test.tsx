@@ -473,6 +473,84 @@ describe("what a screen reader can reach in the workspace", () => {
 });
 
 /**
+ * Every dialog `App` opens, by the component that draws it and the state that opens it.
+ *
+ * The component name is here rather than only a prose one because the census below is
+ * derived from `App.tsx`: a nineteenth dialog rendered there turns this list red until
+ * somebody adds the row, which is the only way a sweep called "every overlay" can mean
+ * every overlay rather than the ones somebody remembered.
+ *
+ * At module scope rather than inside one `describe`, because two sweeps read it: what a
+ * screen reader can reach in each of them, and whether the keyboard can leave each of
+ * them. Those are the two halves of `aria-modal`, and a list that covered one and not
+ * the other would be the same defect this file exists to catch, one attribute along.
+ */
+const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
+  ["CommandPalette", "the command palette", () => useWorkspace.setState({ paletteOpen: true })],
+  ["UniversalSearch", "universal search", () => useWorkspace.setState({ universalSearchOpen: true })],
+  ["SettingsPanel", "settings", () => useWorkspace.setState({ settingsOpen: true })],
+  ["ConnectionsOverlay", "connections", () => useWorkspace.setState({ connectionsOpen: true })],
+  ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
+  ["WorkspaceDirectory", "the workspace directory", () => useWorkspace.setState({ workspaceDirOpen: true })],
+  ["Onboarding", "onboarding", () => useWorkspace.setState({ onboardingOpen: true })],
+  ["Workflows", "workflows", () => useWorkspace.setState({ workflowsOpen: true })],
+  ["Notebook", "notebooks", () => useWorkspace.setState({ notebooksOpen: true })],
+  ["CommandHistory", "command history", () => useWorkspace.setState({ commandHistoryOpen: true })],
+  ["PasteHistory", "paste history", () => useWorkspace.setState({ pasteHistoryOpen: true })],
+  ["UnicodePicker", "the character picker", () => useWorkspace.setState({ unicodePickerOpen: true })],
+  ["DirectoryJump", "directory jump", () => useWorkspace.setState({ directoryJumpOpen: true })],
+  ["KeyReference", "the keyboard reference", () => useWorkspace.setState({ referenceOpen: true })],
+  ["SearchOverlay", "find in pane", () => useWorkspace.setState({ searchOpen: true })],
+  [
+    "TabCloseDialog",
+    "the close-a-tab question",
+    () =>
+      useWorkspace.setState({
+        pendingTabClose: {
+          tabId: useWorkspace.getState().tabs[0]?.id ?? "tab_1",
+          title: "build",
+          running: ["cargo test --workspace"],
+          unobserved: ["This pane is running vim, so Tervin cannot see what it is doing."],
+        },
+      }),
+  ],
+  [
+    "ApprovalSheet",
+    "the approval sheet",
+    () => useWorkspace.setState({ pendingApprovals: [pendingRequest()] }),
+  ],
+  [
+    "MarkdownView",
+    "a rendered document",
+    () => useWorkspace.setState({ markdownFile: "README.md" }),
+  ],
+  [
+    "TabMenu",
+    "the tab menu",
+    // The one row here opened by a gesture rather than by a flag, because that is what
+    // it is: a right-click on a tab, which is the visible route to a rename that used
+    // to have only an unnamed double-click. Dispatched as a real bubbling event so it
+    // reaches React's own listener at the root, rather than by reaching into the
+    // strip's local state, which nothing outside it can do.
+    () => {
+      const tab = document.querySelector<HTMLElement>('[role="tab"]');
+      if (!tab) throw new Error("the workspace drew no tab to open a menu on");
+      tab.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 40 }),
+      );
+    },
+  ],
+  [
+    "CompletionMenu",
+    "the completion menu",
+    () =>
+      useWorkspace.setState({
+        completionMenu: { paneId: "pane_1", line: "git checkout ", cwd: "/tmp/project" },
+      }),
+  ],
+];
+
+/**
  * Every overlay the workspace opens, swept for controls with no name.
  *
  * The sweep above walks four zones — the bar, the notice rail, the surface and the
@@ -494,80 +572,6 @@ describe("what a screen reader can reach in the workspace", () => {
  * dialogs that read the workspace draw rows too.
  */
 describe("what a screen reader can reach in an overlay", () => {
-  /**
-   * Every dialog `App` opens, by the component that draws it and the state that opens
-   * it.
-   *
-   * The component name is here rather than only a prose one because the census below is
-   * derived from `App.tsx`: a nineteenth dialog rendered there turns this list red until
-   * somebody adds the row, which is the only way a sweep called "every overlay" can mean
-   * every overlay rather than the ones somebody remembered.
-   */
-  const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
-    ["CommandPalette", "the command palette", () => useWorkspace.setState({ paletteOpen: true })],
-    ["UniversalSearch", "universal search", () => useWorkspace.setState({ universalSearchOpen: true })],
-    ["SettingsPanel", "settings", () => useWorkspace.setState({ settingsOpen: true })],
-    ["ConnectionsOverlay", "connections", () => useWorkspace.setState({ connectionsOpen: true })],
-    ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
-    ["WorkspaceDirectory", "the workspace directory", () => useWorkspace.setState({ workspaceDirOpen: true })],
-    ["Onboarding", "onboarding", () => useWorkspace.setState({ onboardingOpen: true })],
-    ["Workflows", "workflows", () => useWorkspace.setState({ workflowsOpen: true })],
-    ["Notebook", "notebooks", () => useWorkspace.setState({ notebooksOpen: true })],
-    ["CommandHistory", "command history", () => useWorkspace.setState({ commandHistoryOpen: true })],
-    ["PasteHistory", "paste history", () => useWorkspace.setState({ pasteHistoryOpen: true })],
-    ["UnicodePicker", "the character picker", () => useWorkspace.setState({ unicodePickerOpen: true })],
-    ["DirectoryJump", "directory jump", () => useWorkspace.setState({ directoryJumpOpen: true })],
-    ["KeyReference", "the keyboard reference", () => useWorkspace.setState({ referenceOpen: true })],
-    ["SearchOverlay", "find in pane", () => useWorkspace.setState({ searchOpen: true })],
-    [
-      "TabCloseDialog",
-      "the close-a-tab question",
-      () =>
-        useWorkspace.setState({
-          pendingTabClose: {
-            tabId: useWorkspace.getState().tabs[0]?.id ?? "tab_1",
-            title: "build",
-            running: ["cargo test --workspace"],
-            unobserved: ["This pane is running vim, so Tervin cannot see what it is doing."],
-          },
-        }),
-    ],
-    [
-      "ApprovalSheet",
-      "the approval sheet",
-      () => useWorkspace.setState({ pendingApprovals: [pendingRequest()] }),
-    ],
-    [
-      "MarkdownView",
-      "a rendered document",
-      () => useWorkspace.setState({ markdownFile: "README.md" }),
-    ],
-    [
-      "TabMenu",
-      "the tab menu",
-      // The one row here opened by a gesture rather than by a flag, because that is what
-      // it is: a right-click on a tab, which is the visible route to a rename that used
-      // to have only an unnamed double-click. Dispatched as a real bubbling event so it
-      // reaches React's own listener at the root, rather than by reaching into the
-      // strip's local state, which nothing outside it can do.
-      () => {
-        const tab = document.querySelector<HTMLElement>('[role="tab"]');
-        if (!tab) throw new Error("the workspace drew no tab to open a menu on");
-        tab.dispatchEvent(
-          new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 40 }),
-        );
-      },
-    ],
-    [
-      "CompletionMenu",
-      "the completion menu",
-      () =>
-        useWorkspace.setState({
-          completionMenu: { paneId: "pane_1", line: "git checkout ", cwd: "/tmp/project" },
-        }),
-    ],
-  ];
-
   for (const [, name, open] of OVERLAYS) {
     it(`every_control_in_${name.replace(/[^a-z]+/gi, "_")}_answers_to_a_name`, async () => {
       await mountApp();
@@ -640,6 +644,169 @@ describe("what a screen reader can reach in an overlay", () => {
     // row that has stopped meaning anything, and says so rather than passing.
     expect([...covered].filter((c) => !dialogs.has(c)).sort()).toEqual([]);
   });
+});
+
+/**
+ * Whether the keyboard can leave an overlay that says the rest of the window is inert.
+ *
+ * `aria-modal="true"` is a capability claim in an attribute. A screen reader believes it
+ * and stops offering the workspace behind the dialog; nothing in a browser makes it true
+ * for the keyboard, which walks out of the card, past the scrim and into the terminal
+ * underneath. From there the dialog still covers the window, so the keyboard is somewhere
+ * the user cannot see, answering to a shell rather than to the question on screen.
+ *
+ * **Seventeen dialogs wrote the attribute and one kept the promise.** `ApprovalSheet`
+ * contained Tab with a handler of its own and the tab-order test above measured only
+ * that one; the other sixteen were never asked. `lib/focustrap.ts` is that handler with
+ * the sheet's name taken off it, answered on `App`'s window listener, so a dialog added
+ * later inherits the containment rather than having to remember it — and this sweep is
+ * what says every dialog now has it, rather than the one somebody wrote it for.
+ *
+ * The keystroke is dispatched on whatever holds focus, bubbling, because that is how a
+ * real one arrives: `App` listens on `window` in capture, which is the earliest listener
+ * in the app. jsdom moves focus for no key on its own, so a Tab this sweep does *not*
+ * claim leaves `document.activeElement` where it was — which is why every assertion
+ * below is about where a *claimed* Tab put it, and never about a browser default that
+ * this environment does not have.
+ */
+describe("the keyboard inside an overlay", () => {
+  /**
+   * The three rows in `OVERLAYS` that are deliberately not modal dialogs, and why.
+   *
+   * Each draws the shared `.overlay-surface` card, which is what puts it in the census
+   * above, and none of them is a dialog: two are popups anchored to something on screen
+   * and one is a toolbar over the pane it acts on. Written down rather than filtered out
+   * silently, because "it has no `role=dialog`" is exactly the shape a dialog that lost
+   * its role would also take, and a sweep that skipped those would go quiet about it.
+   */
+  const NOT_A_DIALOG: Record<string, string> = {
+    SearchOverlay:
+      "role=search — a find bar docked over the pane it searches, not a card over the window",
+    CompletionMenu: "role=listbox — a popup anchored to the line at the prompt",
+    TabMenu: "role=menu — a context menu at the pointer",
+  };
+
+  /** Every modal dialog currently drawn, in document order. */
+  function modals(): HTMLElement[] {
+    return Array.from(
+      document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'),
+    );
+  }
+
+  /**
+   * Everything inside `dialog` the keyboard can land on, in the order Tab walks them.
+   *
+   * Written out here rather than imported from `lib/focustrap.ts`: a test that asked the
+   * implementation what its own ring was would agree with itself by construction. What
+   * this measures is the ring a browser would build.
+   */
+  function ring(dialog: HTMLElement): HTMLElement[] {
+    return Array.from(
+      dialog.querySelectorAll<HTMLElement>("button, textarea, input, select, a[href], [tabindex]"),
+    ).filter(
+      (el) =>
+        !el.hasAttribute("disabled") &&
+        !el.hasAttribute("hidden") &&
+        el.tabIndex >= 0 &&
+        el.closest('[aria-hidden="true"]') === null,
+    );
+  }
+
+  /** Press Tab where the keyboard actually is, so `App`'s capture listener sees it. */
+  function tab(shift = false): void {
+    const from = (document.activeElement as HTMLElement | null) ?? document.body;
+    act(() => {
+      from.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Tab",
+          shiftKey: shift,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  }
+
+  /** The workspace with nothing already asking a question over it. */
+  async function openOnly(open: () => void): Promise<void> {
+    await mountApp();
+    fillTheWorkspace();
+    // `fillTheWorkspace` seeds a pending approval, and the sheet it draws is a modal
+    // dialog over everything else — so without this every row below would measure the
+    // approval sheet under another dialog's name. The sheet's own row opens it again.
+    act(() => useWorkspace.setState({ pendingApprovals: [] }));
+    act(() => useWorkspace.getState().setSurface("terminal"));
+    act(open);
+  }
+
+  for (const [component, name, open] of OVERLAYS) {
+    if (NOT_A_DIALOG[component]) continue;
+    it(`tab_does_not_walk_out_of_${name.replace(/[^a-z]+/gi, "_")}`, async () => {
+      await openOnly(open);
+
+      const open_ = modals();
+      // Exactly one, which is the claim that makes the rest of this test mean anything:
+      // with two on screen the sweep would measure whichever came last under this row's
+      // name, and a dialog that had quietly stopped drawing would pass.
+      expect(open_.map((el) => el.getAttribute("aria-label") ?? el.getAttribute("data-testid")))
+        .toHaveLength(1);
+      const dialog = open_[0]!;
+      const controls = ring(dialog);
+      expect(controls.length, `${name} has nothing the keyboard can land on`).toBeGreaterThan(0);
+
+      // From the last control forwards, back to the first — never into the chrome behind.
+      act(() => controls[controls.length - 1]!.focus());
+      tab();
+      expect(document.activeElement, `${name} let Tab out of its last control`).toBe(controls[0]);
+
+      // And the same in reverse.
+      act(() => controls[0]!.focus());
+      tab(true);
+      expect(document.activeElement, `${name} let Shift+Tab out of its first control`).toBe(
+        controls[controls.length - 1],
+      );
+
+      // The case that is not a wrap: several of these open without taking the keyboard at
+      // all, and the first Tab pressed then comes from `document.body`. Without this the
+      // press lands on whatever the chrome behind happens to have first — a control the
+      // user cannot see, under a card that says the window behind it is inert.
+      act(() => (document.activeElement as HTMLElement | null)?.blur());
+      tab();
+      expect(
+        dialog.contains(document.activeElement),
+        `${name} sent a Tab pressed from outside it into the chrome behind`,
+      ).toBe(true);
+    });
+  }
+
+  // The other direction of the exemption. A row is exempt because it carries a
+  // different role, so what is asserted is that it carries one — an overlay that lost
+  // its role entirely would otherwise sit in the table above looking deliberate. One
+  // `it` per row rather than a loop inside one, so `beforeEach` closes the previous
+  // overlay: three of these in a row inside a single test left the find bar open under
+  // the completion menu, and the sweep read the wrong card's role.
+  const EXPECTED_ROLE: Record<string, string> = {
+    SearchOverlay: "search",
+    CompletionMenu: "group",
+    TabMenu: "menu",
+  };
+  for (const [component, name, open] of OVERLAYS) {
+    if (!NOT_A_DIALOG[component]) continue;
+    it(`${name.replace(/[^a-z]+/gi, "_")}_says_which_kind_of_overlay_it_is_instead`, async () => {
+      await openOnly(open);
+      expect(modals(), `${name} is in the not-a-dialog table and drew a modal dialog`).toEqual([]);
+      const card = document.querySelector<HTMLElement>(".overlay-surface");
+      expect(card, `${name} drew no overlay surface`).not.toBeNull();
+      // The card's own role, or the first one inside it. The completion menu is the
+      // case that argues for reading the card first: it is a `group` holding a
+      // `listbox`, and the listbox is drawn only once candidates have arrived — so a
+      // check that looked inside would have measured nothing at all while the shell was
+      // still being asked, which is the state this lane draws.
+      const role =
+        card!.getAttribute("role") ?? card!.querySelector("[role]")?.getAttribute("role") ?? null;
+      expect({ component, role }).toEqual({ component, role: EXPECTED_ROLE[component] });
+    });
+  }
 });
 
 describe("the inspector's thread card", () => {

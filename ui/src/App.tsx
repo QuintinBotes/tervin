@@ -52,6 +52,7 @@ import {
 } from "./lib/store";
 import { applyChrome, findChrome } from "./design/themes";
 import { disclosureRailLabel, disclosureRailTitle } from "./lib/disclosure";
+import { containTab } from "./lib/focustrap";
 import { t } from "./lib/strings";
 import { threadStatus, tierLabel, tierRung } from "./lib/threadstate";
 import { lineFromEvent } from "./lib/logfeed";
@@ -807,6 +808,25 @@ export default function App() {
       // Deliberately no `preventDefault` here: this handler is declining the key, and
       // consuming it as well would stop the recorder from ever seeing it.
       if (store.recordingBinding !== null) return;
+
+      // Tab stays inside the dialog that claims to be modal.
+      //
+      // Here rather than in each dialog, and here rather than in the keymap. `aria-modal`
+      // is written on twenty elements in this product and one of them — the approval
+      // sheet — used to be the only one that kept the promise; the other nineteen told a
+      // screen reader the workspace behind was inert while Tab walked into it. One
+      // handler on `window` in capture is the same shape `overlayOpen` already has for
+      // the terminal: a single guard, so a dialog added later inherits the behaviour
+      // instead of having to remember it. Not the keymap because Tab is not a binding —
+      // it is the browser's own movement, and what this does is bound where it may go.
+      //
+      // Above the vi-mode branch, because a dialog is over the pane that mode belongs to:
+      // a scrollback search open behind Settings must not take a Tab pressed at Settings.
+      if (containTab(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
 
       // A pane in vi-mode scrollback answers its own keys, and answers them first.
       //

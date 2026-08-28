@@ -192,6 +192,14 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
         onMouseDown={(e) => e.stopPropagation()}
         className="overlay-surface col"
         data-testid="completion-menu"
+        // A name on a `div` with no role is dropped: the accessible-name algorithm has
+        // nothing to attach it to, so the panel announced as nothing while carrying a
+        // label that said what it was. `group` is what it is — a panel holding the line
+        // at the prompt, the shell's answer about it, and the list of candidates — and
+        // it deliberately is not `dialog`: this is anchored to the prompt rather than
+        // laid over the window, and it does not hold the keyboard away from everything
+        // else the way `aria-modal` claims.
+        role="group"
         aria-label="Shell completions"
         style={{
           position: "absolute",
