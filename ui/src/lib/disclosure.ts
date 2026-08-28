@@ -2,8 +2,9 @@
  * How much Tervin explains, as spec 19.4 defines it.
  *
  * Three levels and no fourth. Guided adds *exactly one* plain-English sentence under a
- * command — `DESIGN.md:318` states that constraint, and it is the whole design: a
- * Guided mode that becomes chatty defeats it. Standard is what the product does today.
+ * command — `DESIGN.md`'s Copy section states it as "no jargon, no second sentence", and
+ * it is the whole design: a Guided mode that becomes chatty defeats it. Standard is what
+ * the product does today.
  * Expert removes explanatory text and confirmations that are not safety-bearing, and
  * **removes no safety confirmation at all** — a level that quietly disabled a check
  * would be `bypassPermissions` under another name, which this product refuses. That

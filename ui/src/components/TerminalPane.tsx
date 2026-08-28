@@ -1950,8 +1950,9 @@ export function scrollbackCursor(paneId: string): ScrollbackCursor | null {
 /**
  * Answer a keystroke while the mode is on, and say whether it was answered.
  *
- * False for every key this does not claim, which is the `ARCHITECTURE.md:225-228`
- * contract in the one place a new mode is most likely to break it: the caller consumes
+ * False for every key this does not claim, which is `ARCHITECTURE.md`'s "Unhandled keys
+ * reach the terminal" contract in the one place a new mode is most likely to break it:
+ * the caller consumes
  * the event only when this returns true, so a modified chord still resolves through the
  * keymap and everything reaches the terminal the moment the mode is off.
  *
@@ -5169,8 +5170,9 @@ function ScrollbackStrip({
  * finished one, and no way back except dragging. The strip answers both.
  *
  * Absolutely positioned inside the pane surface, like the sticky header above it and the
- * connection strip below — `DESIGN.md:209` refuses a fixed-position element over terminal
- * output, and over the last row is where a jump-to-bottom has to be to mean anything.
+ * connection strip below — `DESIGN.md`'s Layout section refuses a fixed-position element
+ * over terminal output, and over the last row is where a jump-to-bottom has to be to
+ * mean anything.
  * It covers a row rather than taking one: the terminal's row count is what the shell was
  * told, and reflowing a running program to make space for a hint is not a trade to make.
  *

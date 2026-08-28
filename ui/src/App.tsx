@@ -3609,9 +3609,9 @@ function useKeyContext(): KeyContext {
  * `keymap.ts` has the argument, and a row here would be the same fake parity in the
  * place a user is most likely to trust it.
  *
- * A row inside the bottom chrome rather than anything floating: `docs/DESIGN.md:158`
- * allows nothing fixed-position over terminal output, and this is a thin bar the
- * terminal is laid out above, not a thing laid over it.
+ * A row inside the bottom chrome rather than anything floating: `docs/DESIGN.md`'s
+ * Layout section says "Nothing is fixed-position over terminal output", and this is a
+ * thin bar the terminal is laid out above, not a thing laid over it.
  */
 function KeyHintBar({ keymap }: { keymap: Keymap }) {
   const context = useKeyContext();
