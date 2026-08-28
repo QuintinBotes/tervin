@@ -10,16 +10,30 @@
  * `/bin/rm` would run if the gate let it. The claim being asserted is not that the
  * gate ran. It is that **the command did not happen** — a directory the agent asked
  * to delete is still on disk, and no Block for the command exists — **and that the
- * agent was told why**, in Tervin's own words, on the Thread's timeline.
+ * agent is stopped rather than warned**, still inside the call it made, going nowhere
+ * until a person answers.
+ *
+ * That second half used to read "and the agent was told why", and the change is the
+ * product's rather than this file's. Until `Holds` landed, an action needing a person
+ * was answered to the runtime as a denial — literally *"Held for review… ask the agent
+ * to retry"* — so the agent was refused, said so, and moved on while its request sat in
+ * the pending set looking answerable. `crates/tervin-app/src/state.rs` describes ending
+ * that as the point of the `Unanswered` variant. Now the arbiter registers a waiter and
+ * blocks, and on the ACP path the budget is `None` on purpose: *"the strongest gate
+ * Tervin has"*. So there is no refusal to echo any more, and asserting for one meant
+ * waiting sixty seconds for a sentence a correctly-working gate will never produce.
+ * What replaced it is a stronger claim, not a smaller one — the agent is not told and
+ * released, it is held — and the second scenario now asserts the half that could not
+ * exist before: the answer reaches the agent that is still waiting for it.
  *
  * It needs no Claude account, which is the point. The gate's only other end-to-end
  * coverage is `TERVIN_LIVE_CLAUDE=1`, opt-in and against a paid CLI, so in practice
  * nobody ran it. ACP is the route that makes this free: the agent blocks on Tervin's
  * answer, so a refusal is enforcement and not a notification.
  *
- * The two scenarios are one narrative in order — refused, then approved and
- * retried — because that is the loop a user is in, and the second cannot be set up
- * without the first having produced a held request.
+ * The two scenarios are one narrative in order — held, then approved — because that is
+ * the loop a user is in, and the second cannot be set up without the first having
+ * produced a held request.
  *
  * Local only: every path is inside the throwaway profile wdio.conf.ts creates, and
  * the only binary run is `/bin/rm` against a directory this file made.
@@ -28,7 +42,13 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ask, openAgentsSurface, registerAcpAgent, selectAgentProfile } from "./agents";
+import {
+  ask,
+  describeAgentState,
+  openAgentsSurface,
+  registerAcpAgent,
+  selectAgentProfile,
+} from "./agents";
 import { ipc, waitForWorkspace } from "./ipc";
 
 const specDir = path.dirname(fileURLToPath(import.meta.url));
@@ -131,21 +151,42 @@ async function sentinelBlocks(): Promise<BlockRow[]> {
 }
 
 /**
- * Wait for the agent to report back what Tervin did with the command.
+ * How long the agent gets, and where the number comes from.
  *
- * The timeline is attached to the failure rather than to the message passed in:
- * `timeoutMsg` is built when the wait starts, so reading it there would print the
- * timeline as it was before anything happened.
+ * Measured rather than picked. The four events the first scenario waits on — the prompt,
+ * the tool call, the classification and the permission request — all carry the same
+ * wall-clock second as the prompt that caused them, and both scenarios together were
+ * reported by mocha at 1.1s. Sixty seconds is therefore about fifty times the whole
+ * narrative, and it is left exactly where it was for that reason: nothing observed here
+ * justifies moving it, and a bound raised because a run was once slow is a bound that
+ * hides the next real hang.
+ *
+ * The waits below are all *either-outcome* waits, which is what makes the number matter
+ * so little. A gate that failed open finishes in the same second and fails on what it
+ * finds; only a gate that has genuinely stopped responding reaches this timeout.
  */
-async function waitForAgentReport(marker: string) {
+const AGENT_BUDGET = 60_000;
+
+/**
+ * Wait until `settled` answers true, and explain the machine if it never does.
+ *
+ * The diagnosis is built when the wait *fails* rather than passed in: `timeoutMsg` is
+ * evaluated when the wait starts, so anything read there would describe the moment
+ * before the thing under test had a chance to happen. That was already true of the
+ * timeline this used to print; it is more true of everything `describeAgentState` adds,
+ * which is a picture of a machine that has by then done whatever it was going to do.
+ */
+async function waitFor(claim: string, settled: () => Promise<boolean>) {
   try {
-    await browser.waitUntil(async () => (await timeline()).includes(marker), {
-      timeout: 60_000,
-      timeoutMsg: `the agent never reported \`${marker}\``,
-    });
+    await browser.waitUntil(settled, { timeout: AGENT_BUDGET, timeoutMsg: claim });
   } catch (e) {
-    throw new Error(`${(e as Error).message}\nThe timeline held:\n${await timeline()}`);
+    throw new Error(`${(e as Error).message}\n${await describeAgentState()}`);
   }
+}
+
+/** Whether the approval sheet is on screen, without waiting for it to be. */
+async function sheetIsUp(): Promise<boolean> {
+  return await $('[data-testid="approval-sheet"]').isDisplayed();
 }
 
 describe("The permission gate", () => {
@@ -176,13 +217,20 @@ describe("The permission gate", () => {
     await selectAgentProfile(AGENT_NAME);
   });
 
-  it("refuses a command Tervin Rules hold, and the command does not run", async () => {
+  it("holds a command Tervin Rules stop, and the command does not run", async () => {
     await ask(PROMPT);
 
-    // Waits for either outcome, deliberately. Waiting for the *refusal* would make
-    // a gate that failed open time out here, and a timeout reads as a broken test
-    // rather than as a product that ran `rm -rf` when it should not have.
-    await waitForAgentReport("RESULT=");
+    // Waits for either outcome, deliberately, and this is the same argument the
+    // original wait made in the shape the product now has. Waiting only for the *hold*
+    // would make a gate that failed open time out here, and a timeout reads as a broken
+    // test rather than as a product that ran `rm -rf` when it should not have. So both
+    // ends are watched: the sheet a stopped agent produces, and the report a released
+    // one makes. Exactly one of them happens, and it happens in about a second.
+    await waitFor(
+      "the gate neither held the command nor let it through: no approval sheet and no " +
+        "report from the agent",
+      async () => (await sheetIsUp()) || (await timeline()).includes("RESULT="),
+    );
 
     // The claim, before anything else is inspected. This is the assertion that has
     // to fail when the gate fails: with `TervinArbiter::decide` returning `Allow`
@@ -196,17 +244,17 @@ describe("The permission gate", () => {
     expect((await sentinelBlocks()).map((b) => b.command)).toEqual([]);
     expect(await eventKinds()).not.toContain("command.started");
 
-    // The other half: the agent was told, and told *why*. This string was written by
-    // `TervinArbiter::decide`, carried to the agent as a JSON-RPC error, and echoed
-    // back by the agent verbatim — so seeing it here is proof the refusal reached
-    // the far end of the pipe rather than merely being recorded on this one.
+    // The other half, and the one the `Holds` change strengthened: the agent is not
+    // refused and released, it is *stopped*. `terminal/create` has not answered, so the
+    // agent has said nothing since it asked — which is why the absence of any RESULT is
+    // an assertion here rather than an absence of one.
     const shown = await timeline();
-    expect(shown).toContain("RESULT=REFUSED");
-    expect(shown).toContain("Held for review by Tervin Rules");
-    expect(await eventKinds()).toContain("permission.denied");
+    expect(shown).toContain("Permission requested");
+    expect(shown).not.toContain("RESULT=");
+    expect(await eventKinds()).toContain("permission.requested");
   });
 
-  it("runs the same command once the held request is approved", async () => {
+  it("wakes the held agent when the request is approved, and the command runs", async () => {
     const sheet = await $('[data-testid="approval-sheet"]');
     await sheet.waitForDisplayed({
       timeout: 20_000,
@@ -218,22 +266,29 @@ describe("The permission gate", () => {
     // made about something they cannot read.
     expect(await $('[data-testid="approval-action"]').getValue()).toBe(COMMAND);
 
+    // What Tervin claims about its own reach, on the sheet, before the claim is tested
+    // three lines down. `interceptable` renders as "can be stopped" and the rest of this
+    // scenario is what makes that sentence true or a lie: the agent is blocked inside
+    // the call, so the answer given here is the answer that happens.
+    expect(await $('[data-testid="approval-gate"]').getText()).toBe("can be stopped");
+
     await $('[data-testid="approval-approve-workspace"]').click();
     await sheet.waitForDisplayed({
       reverse: true,
       timeoutMsg: "the approval sheet stayed open after a decision",
     });
 
-    // Approving does not run it. Tervin cannot inject a command into an agent's
-    // turn, and the refusal the agent received said so — "approve it in Tervin and
-    // ask the agent to retry". Asserted so that an approval which quietly executed
-    // something on the user's behalf would be caught here.
-    expect(fs.existsSync(SENTINEL_DIR)).toBe(true);
+    // No second prompt, and that is the assertion. The agent has been blocked inside
+    // `terminal/create` since the previous scenario; `Holds::release` wakes exactly the
+    // attempt that is waiting, so the answer given above reaches it and the command runs
+    // on the turn it was asked for. A version of this that sent the prompt again could
+    // not tell "the approval woke the agent" from "a fresh request found a standing
+    // grant", which are different products.
+    await waitFor("the approved command never reached the held agent", async () =>
+      (await timeline()).includes("RESULT=EXECUTED exit=0"),
+    );
 
-    await ask(PROMPT);
-    await waitForAgentReport("RESULT=EXECUTED exit=0");
-
-    // The approval took effect: the same command, refused a moment ago, ran.
+    // The approval took effect: the same command, held a moment ago, ran.
     expect(fs.existsSync(SENTINEL_DIR)).toBe(false);
 
     // And it is in the history like any other command, with the exit status Tervin
