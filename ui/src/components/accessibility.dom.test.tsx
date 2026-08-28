@@ -452,6 +452,77 @@ describe("what a screen reader can reach in the workspace", () => {
     expect(buffer).not.toBeNull();
   });
 
+  it("what_the_terminal_publishes_with_that_switch_on_is_written_down_here", async () => {
+    // The one part of this product a screen reader cannot reach by the ordinary route.
+    // The grid is a canvas — under WebGL it is not even that, it is a texture — so there
+    // is nothing in the tree to read, and what stands in for it is xterm's own synthetic
+    // one. This test is the record of what that tree actually is, taken off the running
+    // terminal rather than off the library's documentation, because the shape of it is
+    // what decides how much of the terminal a blind user gets and it is not obvious.
+    //
+    // **Nothing here was heard.** No screen reader has been run against Tervin. What is
+    // asserted is the markup xterm emits; what a screen reader makes of it is unverified
+    // and `docs/ACCESSIBILITY.md` says so in as many words.
+    await mountApp();
+    act(() => useWorkspace.getState().setAppearance({ screenReaderMode: true }));
+
+    const container = document.querySelector<HTMLElement>(".xterm-accessibility");
+    expect(container, "xterm published no accessibility tree").not.toBeNull();
+
+    // A list of rows, and it is the *viewport's* rows: `_rowElements` is created with one
+    // node per `terminal.rows` and resized with the terminal, never per line of
+    // scrollback. `aria-posinset` counts against the whole buffer and `aria-setsize` is
+    // its length, so a screen reader is told "line 4,181 of 12,000" while only the
+    // twenty-odd on screen exist as nodes. Reaching the rest means focusing the first or
+    // last row, which scrolls the grid under the tree — xterm's `_handleBoundaryFocus`.
+    // That is worth knowing before promising anybody scrollback navigation.
+    const rows = container!.querySelector('[role="list"]');
+    expect(rows, "xterm's row tree is no longer a list").not.toBeNull();
+    expect(rows!.querySelectorAll('[role="listitem"]').length).toBeGreaterThan(0);
+
+    // **The list has no name of its own, and xterm offers no way to give it one.** In a
+    // split that is two identical unnamed lists. What the pane box's `role="group"` and
+    // its `aria-labelledby` do is put each of them inside something that is named — the
+    // claim below — which is the whole of the mitigation available from outside the
+    // library.
+    expect(rows!.getAttribute("aria-label")).toBeNull();
+
+    // And the live region, which is `assertive` — xterm's choice, not a setting. Output
+    // interrupts whatever is being read. It caps at twenty lines and then appends its own
+    // sentence saying there was more; a `cargo build` scrolling past is therefore not
+    // read out in full, by design.
+    const live = container!.querySelector(".live-region");
+    expect(live, "xterm published no live region").not.toBeNull();
+    expect(live!.getAttribute("aria-live")).toBe("assertive");
+  });
+
+  it("a_pane_is_a_named_place_so_two_of_them_can_be_told_apart", async () => {
+    await mountApp();
+
+    // Every pane the window is drawing, by the name a screen reader would announce on
+    // entering it. `getByRole` runs the accessible-name algorithm, so this is the name
+    // resolved through `aria-labelledby` rather than the attribute read back.
+    const named = within(document.body).queryAllByRole("group", { name: /^pane( \d+)?$/ });
+    expect(named.length, "no pane announces a name").toBeGreaterThan(0);
+
+    // The name is the one drawn at the top of the pane, not a second string composed for
+    // the screen reader. Asserted through the element rather than the text, because that
+    // is the property: one string, referenced twice.
+    const pane = named[0]!;
+    const head = pane.querySelector<HTMLElement>('[data-testid="pane-head-name"]');
+    expect(head, "the pane drew no name in its head").not.toBeNull();
+    expect(pane.getAttribute("aria-labelledby")).toBe(head!.id);
+
+    // And the field that replaces it while the pane is being renamed carries the same id,
+    // so the group does not go nameless mid-rename — the moment a listener most needs to
+    // be told which pane they are in.
+    const paneId = pane.getAttribute("data-pane")!;
+    act(() => useWorkspace.getState().setRenamingPane(paneId));
+    const field = pane.querySelector<HTMLElement>('[data-testid="pane-head-rename"]');
+    expect(field, "the rename field did not open").not.toBeNull();
+    expect(field!.id).toBe(head!.id);
+  });
+
   it("the_surface_badges_say_what_they_count_rather_than_only_how_many", async () => {
     await mountApp();
     fillTheWorkspace();

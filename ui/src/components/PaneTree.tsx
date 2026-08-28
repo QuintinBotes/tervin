@@ -27,6 +27,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import {
   listPanes,
+  paneNameId,
   type PaneNode,
   type SplitDirection,
 } from "../lib/panes";
@@ -164,6 +165,18 @@ function PaneLeaf({
         position: "relative",
       }}
       data-pane={paneId}
+      // A pane is a place, and until this it was not one a screen reader could find.
+      //
+      // What xterm publishes when screen-reader mode is on is a `role="list"` of the
+      // rows *currently on the grid*, with no name on it — so a window split four ways
+      // announced four identical unnamed lists and nothing that said which shell each
+      // belonged to. `group` is the containing answer: entering one is announced with
+      // its name, and the name is the pane's own head, so the two cannot disagree. Not
+      // `region`, which is a landmark: four panes would be four entries in the landmark
+      // rotor beside the four the whole workspace has, and the shape of the window would
+      // be lost in the list of its panes.
+      role="group"
+      aria-labelledby={paneNameId(paneId)}
       // The focused pane is marked by a hairline, not a glow or a shadow — and what that
       // hairline is lives in `base.css`'s `[data-pane][data-focused]` rule, which carries
       // the argument for its weight, its offset and its colour. This is the state only.
