@@ -1,0 +1,99 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * What the first pane is allowed to wait for at startup.
+ *
+ * The startup effect in `App.tsx` awaits a `Promise.all` and then restores the session,
+ * so anything inside that array is something every pane in the window queues behind —
+ * and `Promise.all` waits for the slowest member. That has now been the same defect
+ * twice. The first time it was agent discovery, which spawns a subprocess per configured
+ * agent and cost 3351 ms of a 4006 ms cold start; the second was `refreshGit`, which runs
+ * `git status` porcelain v2 over the working tree and cost 76 ms of the 76 ms the whole
+ * array took on this checkout. Both are now started rather than awaited.
+ *
+ * The rule that came out of it, and the one this file pins: the awaited part of startup
+ * may only contain work whose cost the window controls. A read of Tervin's own settings
+ * is bounded; a `git status` over somebody's monorepo is not, and neither is a
+ * subprocess. What makes a call safe to move is that nothing which opens a pane reads
+ * what it writes — `gitStatus` starts `null`, every reader already draws that state, and
+ * the window has painted a frame in it before this effect runs at all.
+ *
+ * A promise that never settles is the instrument, because it is the only one that tells
+ * the two arrangements apart. A rejected call settles, and the store catches it, so a
+ * backend that is merely absent — which is what the rest of this lane runs against —
+ * produces a pane either way.
+ *
+ * The timings are in `docs/PERFORMANCE.md`. This asserts the shape rather than any
+ * number: a threshold in milliseconds inside jsdom would be a claim about the machine
+ * running the suite.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup } from "@testing-library/react";
+import * as api from "./lib/api";
+import { installBrowserGaps, mountApp, resetWorkspace } from "./app.harness";
+import { useWorkspace } from "./lib/store";
+
+/** Whether the window asked for the project's Git status at all. */
+let gitAsked = 0;
+
+/**
+ * The host, with one call that never answers.
+ *
+ * Only `gitStatus` is given a pending promise. Everything else is left to reject on its
+ * own the way the rest of this lane does, so the arrangement under test is the only
+ * thing that differs from an ordinary mount.
+ */
+function backendWhereGitNeverAnswers(): void {
+  gitAsked = 0;
+  vi.spyOn(api, "on").mockImplementation(() => Promise.resolve(() => {}));
+  vi.spyOn(api, "gitStatus").mockImplementation(() => {
+    gitAsked += 1;
+    // Never settles: a repository being walked, or one on a filesystem that has gone
+    // away. `refreshGit` has no timeout of its own and is not owed one — what it must
+    // not do is hold a terminal shut.
+    return new Promise<never>(() => {});
+  });
+  vi.spyOn(api, "ptySpawn").mockResolvedValue({
+    pane_id: "backend-1",
+    shell: "zsh",
+    integration_installed: true,
+    integration_note: null,
+  });
+  vi.spyOn(api, "ptyClose").mockResolvedValue(undefined);
+}
+
+beforeAll(installBrowserGaps);
+
+beforeEach(() => {
+  resetWorkspace();
+  backendWhereGitNeverAnswers();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("what startup waits for", () => {
+  it("opens a terminal even though the project's Git status never comes back", async () => {
+    await mountApp();
+
+    const s = useWorkspace.getState();
+    expect(s.tabs).toHaveLength(1);
+    expect(Object.keys(s.panes)).toHaveLength(1);
+    // The state every reader of `gitStatus` already draws, and the state the window was
+    // in when it painted its first frame. Unchanged is the correct outcome here: the
+    // call has not answered, so there is nothing honest to show.
+    expect(s.gitStatus).toBeNull();
+  });
+
+  it("still asks for the project's Git status, rather than having stopped reading it", async () => {
+    await mountApp();
+
+    // The half that makes the test above mean something. Without this, deleting the
+    // call entirely would pass it, and the window would have quietly lost the branch
+    // name, the ahead/behind counts and the changed-file list.
+    expect(gitAsked).toBeGreaterThan(0);
+  });
+});

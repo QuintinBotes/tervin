@@ -444,7 +444,6 @@ export default function App() {
         // sentence points at: this call cannot start anything, and the routes that can
         // refuse until consent is on record for the directory as it is now.
         s.refreshWorkspaceDir(),
-        s.refreshGit(),
         s.refreshBlocks(),
         // Both task producers run inside `AppState::new`, before there is a window to
         // announce to, so the startup index walk and the retention prune are already
@@ -476,6 +475,26 @@ export default function App() {
       // draws the state where the probe has not answered. `refreshTerminalProfiles`
       // above is the one that genuinely must land first, and it still does.
       void s.refreshAgents();
+      // The project's Git status, which is not waited on for the same reason and on the
+      // same kind of evidence. It was the one call left in the `Promise.all` whose cost
+      // this window does not control: `git_status` runs porcelain v2 over the working
+      // tree, so what every pane queued behind was the size of somebody's repository.
+      // Measured on this checkout — 790 tracked files, a working tree with a few edits —
+      // it was 76 ms of the 76 ms the whole array took, while the other five settled in
+      // 3-5 ms each. That is why they stay where they are and this one does not: a
+      // `Promise.all` is only ever as quick as its slowest member.
+      //
+      // Medians of five launches of the e2e build restoring five panes, throwaway HOME,
+      // this repository as the project: the first `ptySpawn` was asked for 889 ms after
+      // the process started, and 825 ms after this line moved. Method and the rest of the
+      // launch in docs/PERFORMANCE.md.
+      //
+      // Safe to not wait on by the same argument as `refreshAgents`, and it needs one
+      // step fewer: `gitStatus` starts `null`, every reader already draws that state, and
+      // the window has painted a frame in it before this effect runs at all — so what
+      // moved is when the panes are made, not anything a user can see on screen.
+      // `app.bootorder.dom.test.tsx` holds it there.
+      void s.refreshGit();
       // Last session first, falling back to one fresh pane. Both are idempotent in
       // the store, so a remount or a double-invoked effect cannot open a second pane.
       const restored = await s.restoreSession((saved) => ({

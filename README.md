@@ -373,6 +373,7 @@ it and no step that would produce one. `pnpm app:build` builds the frontend firs
 - **[EXTENSIBILITY.md](docs/EXTENSIBILITY.md)** — the plugin question, answered.
 - **[UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md)** — why one composer addresses two destinations and detects neither.
 - **[ACCESSIBILITY.md](docs/ACCESSIBILITY.md)** — what a screen reader and a keyboard can reach, and the parts nobody has listened to.
+- **[PERFORMANCE.md](docs/PERFORMANCE.md)** — where a launch with several panes open actually goes, and which of it is not Tervin's.
 
 ## Status
 
