@@ -30,12 +30,14 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, within } from "@testing-library/react";
+import { act, cleanup, render, within } from "@testing-library/react";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import type * as api from "../lib/api";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
+import { containTab } from "../lib/focustrap";
+import { CodeEditor } from "./CodeEditor";
 
 /** Every surface the bar switches between, which is every place a control can be. */
 const SURFACES: Surface[] = [
@@ -838,14 +840,18 @@ describe("the keyboard inside an overlay", () => {
    */
   function ring(dialog: HTMLElement): HTMLElement[] {
     return Array.from(
-      dialog.querySelectorAll<HTMLElement>("button, textarea, input, select, a[href], [tabindex]"),
-    ).filter(
-      (el) =>
-        !el.hasAttribute("disabled") &&
-        !el.hasAttribute("hidden") &&
-        el.tabIndex >= 0 &&
-        el.closest('[aria-hidden="true"]') === null,
-    );
+      dialog.querySelectorAll<HTMLElement>(
+        "button, textarea, input, select, a[href], [tabindex]," +
+          ' [contenteditable]:not([contenteditable="false"])',
+      ),
+    ).filter((el) => {
+      if (el.hasAttribute("disabled") || el.hasAttribute("hidden")) return false;
+      if (el.closest('[aria-hidden="true"]') !== null) return false;
+      // An editing host with no `tabindex` is tabbable and jsdom's `tabIndex` says
+      // otherwise; see the same note in `lib/focustrap.ts`.
+      if (!el.hasAttribute("tabindex") && el.hasAttribute("contenteditable")) return true;
+      return el.tabIndex >= 0;
+    });
   }
 
   /** Press Tab where the keyboard actually is, so `App`'s capture listener sees it. */
@@ -914,6 +920,54 @@ describe("the keyboard inside an overlay", () => {
       ).toBe(true);
     });
   }
+
+  it("the_file_editor_is_a_stop_in_the_ring_rather_than_a_hole_in_it", () => {
+    // The sweep above builds its ring the same way `lib/focustrap.ts` does, which makes
+    // the two agree by construction — so a control neither of them knows how to find is
+    // exactly the failure that sweep cannot see. The file editor is that control.
+    // CodeMirror's `contentDOM` is a `contenteditable="true"` carrying `role="textbox"`
+    // and *no* `tabindex`: in the browser's tab order, and matched by none of the element
+    // selectors a focus ring is normally written from. Left out of the ring, the one
+    // control in the document viewer that holds a whole file was where the keyboard left
+    // the dialog from.
+    //
+    // The real editor in a dialog of its own rather than the viewer opened through the
+    // store: the viewer draws an editor only once a read has come back writable, and this
+    // claim is about what `containTab` does with the element CodeMirror actually creates.
+    // The buttons on either side are what make it a *middle* of a ring — an editor alone
+    // in a dialog would wrap to itself and prove nothing.
+    const { container } = render(
+      <div role="dialog" aria-modal="true">
+        <button data-testid="before">Before</button>
+        <CodeEditor path="/tmp/x.ts" text="const a = 1;" label="x.ts" onChange={() => {}} />
+        <button data-testid="after">After</button>
+      </div>,
+    );
+
+    const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!;
+    const editor = dialog.querySelector<HTMLElement>('[contenteditable="true"]');
+    if (!editor) throw new Error("CodeMirror created no editable element");
+    expect(editor.getAttribute("role")).toBe("textbox");
+    expect(editor.hasAttribute("tabindex")).toBe(false);
+
+    // Between the two buttons, in document order, which is the order Tab walks.
+    expect(ring(dialog).map((el) => el.getAttribute("data-testid") ?? "editor")).toEqual([
+      "before",
+      "editor",
+      "after",
+    ]);
+
+    // And the wrap is measured on the real thing: from the last control forwards, back to
+    // the first — through a ring the editor is part of.
+    act(() => dialog.querySelector<HTMLElement>('[data-testid="after"]')!.focus());
+    expect(containTab({ key: "Tab", shiftKey: false }, container)).toBe(true);
+    expect(document.activeElement).toBe(dialog.querySelector('[data-testid="before"]'));
+    // Backwards off the first lands on the last, and a Tab from the editor in the middle
+    // is declined — the browser's to move, which is the contract `runAction` follows for
+    // the terminal.
+    act(() => editor.focus());
+    expect(containTab({ key: "Tab", shiftKey: false }, container)).toBe(false);
+  });
 
   // The other direction of the exemption. A row is exempt because it carries a
   // different role, so what is asserted is that it carries one — an overlay that lost

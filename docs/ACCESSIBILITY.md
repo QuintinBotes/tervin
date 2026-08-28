@@ -158,6 +158,13 @@ progress count. The last of those has a rule of its own — see `docs/INDICATION
   than into the chrome behind. One implementation, `ui/src/lib/focustrap.ts`, answered on
   `App`'s window listener, so a dialog added later inherits it. The sweep runs over the
   same census §2 uses.
+- **The file editor is a stop in that ring and not a hole in it.** CodeMirror's editable
+  element is a `contenteditable="true"` with `role="textbox"` and no `tabindex` — in the
+  browser's tab order, and matched by none of the element selectors a focus ring is
+  normally written from. That is the one control a sweep sharing its ring definition with
+  the implementation could never have caught, because both would have agreed it was not
+  there; `the_file_editor_is_a_stop_in_the_ring_rather_than_a_hole_in_it` measures the
+  real editor's own element instead.
 - **The approval sheet's order is the order it reads**: the action, then the refusal, then
   the approvals with the widest scope last —
   `the_tab_order_reaches_the_action_then_deny_then_approve` — and

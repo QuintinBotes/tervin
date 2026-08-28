@@ -32,6 +32,14 @@
  * element carrying `tabindex="-1"` is a focus *holder* rather than a stop, and the
  * `tabIndex >= 0` filter is what tells the two apart.
  *
+ * **`contenteditable` is in the list because the file editor is one.** CodeMirror's
+ * `contentDOM` is a `contenteditable="true"` with `role="textbox"` and *no* `tabindex`,
+ * so it is in the browser's tab order and matches none of the element selectors above it.
+ * Left out, the one control in the document viewer that holds a whole file was not in the
+ * ring — and the keyboard leaving it went to the browser's default, which is out of the
+ * dialog. `:not([contenteditable="false"])` because that spelling is how CodeMirror says
+ * read-only, and a read-only editor is still a place the keyboard goes.
+ *
  * `hidden` and an `aria-hidden` ancestor are excluded because a browser excludes them:
  * a control in a collapsed disclosure is not somewhere Tab goes, and a ring that
  * included it would send the keyboard somewhere with nothing on screen. `display: none`
@@ -40,14 +48,21 @@
  */
 function focusableWithin(dialog: HTMLElement): HTMLElement[] {
   return Array.from(
-    dialog.querySelectorAll<HTMLElement>("button, textarea, input, select, a[href], [tabindex]"),
-  ).filter(
-    (el) =>
-      !el.hasAttribute("disabled") &&
-      !el.hasAttribute("hidden") &&
-      el.tabIndex >= 0 &&
-      el.closest('[aria-hidden="true"]') === null,
-  );
+    dialog.querySelectorAll<HTMLElement>(
+      "button, textarea, input, select, a[href], [tabindex]," +
+        ' [contenteditable]:not([contenteditable="false"])',
+    ),
+  ).filter((el) => {
+    if (el.hasAttribute("disabled") || el.hasAttribute("hidden")) return false;
+    if (el.closest('[aria-hidden="true"]') !== null) return false;
+    // An editing host with no `tabindex` is tabbable, and the `tabIndex` property cannot
+    // say so here: jsdom's default-focusable list is the classic elements and does not
+    // include one, so a `contenteditable` with no attribute answers `-1` in this lane and
+    // `0` in a browser. The attribute is the thing that decides it — and it is read
+    // rather than `isContentEditable`, which jsdom does not implement.
+    if (!el.hasAttribute("tabindex") && el.hasAttribute("contenteditable")) return true;
+    return el.tabIndex >= 0;
+  });
 }
 
 /**
