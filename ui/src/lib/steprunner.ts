@@ -286,6 +286,18 @@ export interface StepRunRequest {
    * asking — the whole of what makes an unattended request answerable, since a trigger
    * fires from a line of output with nobody at the keyboard. Absent, or null, is the
    * user, which is both `.tervin/` callers. Only `lib/triggers.ts` sets it.
+   *
+   * **This field settles three things at once, so a new caller has to choose it rather
+   * than leave it out.** Which rules a step is put to Tervin Rules under, what the
+   * approval sheet says under "Who requested this", and what the ledger's *Who* column
+   * says about every Block the run produces. Leaving it absent is the claim that a person
+   * asked for this sequence — which is true of the three surfaces, because each is a Run
+   * button under a listing of every line, and is why a `.tervin/` step is `human` in the
+   * ledger by decision rather than by default. A caller with nobody at the keyboard that
+   * does not set this puts a person's name on work they were not present for, which is the
+   * one direction `crates/tervin-app/src/origin.rs` says no row may fail in.
+   * `every_sequence_a_person_did_not_start_names_who_did` in this module's tests is set
+   * equality against the callers on disk, so a fifth one lands there first.
    */
   trigger?: string | null;
 }

@@ -1650,11 +1650,73 @@ whose writes land in the opposite order to their gates, which swaps their two na
 rows still say a trigger ran it, and neither names a person or an agent. Nothing on this
 path may be described as attribution that cannot be wrong.
 
-Two routes are attributed and a third is not. A `.tervin/` workflow or notebook step
-identifies itself to Tervin Rules as the **user** — `lib/steprunner.ts` sets `trigger` only
-for triggers — so no audit row and no dispatch names it as anything else, and inventing one
-here would mean changing the actor the gate is asked under. That is a separate argument
-with a separate blast radius, and until it is had, those steps stay `human`.
+### The third unattended route is a person, and that is the answer
+
+A `.tervin/` workflow or notebook step asks Tervin Rules as `ActionContext::user`, so its
+Run is `human`. That was filed here as an open question with a deferred answer — *a
+separate argument with a separate blast radius* — and it is a decision now: the behaviour
+is right, and what follows is why, because the reasoning is worth more than the line of
+code it does not become.
+
+**A step is the one thing in `ui/src` allowed to press Return, and the reason it is
+allowed is the reason it is the user.** CLAUDE.md's invariant — *"`steprunner` appends the
+carriage return; nothing else in `ui/src` does"* — is not a licence handed to that module.
+It is the conclusion of an argument about consent: a picker's safeguard is reading the line
+at your own prompt, a sequence's second step is meaningless until the first has run, so the
+consent moves earlier and is given over every line at once, in a surface that lists them.
+An actor is the answer to *who is asking*. The person who read that list and pressed Run is
+who is asking for step three.
+
+**Every route in is that press, and it was checked rather than assumed.** Four call sites
+reach `startStepRun`: `Workflows.tsx`, `Notebook.tsx` and `TasksSurface.tsx`, each a button
+under a listed sequence, and `lib/triggers.ts`, which is the one caller with nobody at the
+keyboard and the one that sets `trigger`. Nothing else starts one. A trigger's own
+vocabulary cannot reach a committed sequence — `TriggerAction` is `Highlight`, `Notify`,
+`Capture`, `Run { command }` and `StartThread`, and `Run` carries a command line rather
+than a workflow's name. The palette's workflow and notebook rows open the surface. And the
+verb that looks most like the exception is the strongest case for the rule: AppleScript's
+`run workflow` resolves a name and *opens that workflow's consent surface*, submitting
+nothing, because — as `macos.rs` puts it — a verb that ran around the surface would be the
+one dishonest form of the feature.
+
+**The person is present while it runs, which is this codebase's own test for the
+question.** `evaluate_action` writes its audit pair only for an actor that is not the user,
+and the reason it gives for the asymmetry is that *a person putting a command to the gate
+is present and can see the answer on screen*. A step passes that test. A request raised at
+step three opens the approval sheet and `waitForAnswer` is deliberately untimed because
+there is somebody on the other end; a denial halts the sequence and says so in the rail;
+every transition is reported into the store. A trigger fails it, which is why a trigger has
+rows and a step does not.
+
+**What was considered and declined.** A fifth `Actor` arm — `Workflow { name }` — is the
+shape this looks like it wants, and it is the thing this repository declines. `Actor` is
+documented as *the same four actors `rules_engine::ActionContext` already distinguishes*,
+because a ledger that grouped them differently from the gate that classified them would
+answer "who did this" in a vocabulary the decision was never taken in; so an arm here means
+an arm there, and there is no fifth *kind* of asker to add — there is a person using a
+tool. `External { tool: "workflow release.yaml" }` is worse rather than cheaper: that arm
+means a process outside Tervin, and its `tool` is documented as a self-report from
+something a socket cannot identify, where this is Tervin's own renderer acting on a click
+it watched. Recording *which* sequence beside a `human` actor is the honest version of the
+impulse and it has nowhere to go: a `Run` has `intent`, `cwd` and a `thread_id`, and a new
+field changes the sealed canonical form of every row ever written.
+
+**What the answer costs, and it is a sentence about the gate rather than about the name.**
+Because a step asks as the user, `evaluate_action` writes no audit row for it, so its Run
+carries `Gate::Ungated` — *no rule asked about this* — beside a command Tervin held and
+enforceably allowed. That is the same under-claim `Store::gate_of_decision` was built to
+end for the other two routes, and it stands here on purpose: closing it means writing audit
+rows on the user path, which is a change to what the audit trail is for rather than to what
+a step is, and it is a different commit with a different argument. It under-claims, which
+is the direction this whole section fails in, and it is written down so that nobody has to
+find it twice.
+
+**What holds the argument up.** All of it rests on one fact that nothing enforced: a caller
+of `startStepRun` that does not set `trigger` is a caller a person pressed. A fifth call
+site added by something running unattended would be filed as the user, silently, with
+nothing red. `every_sequence_a_person_did_not_start_names_who_did` is that check — set
+equality between the callers on disk and a table naming how each one's consent was given,
+which is the shape `empty.dom.test.tsx` uses for components.
 
 ## One query, several stores, and no order between them
 
@@ -1971,6 +2033,32 @@ output.
 **Terminal bytes never become JSON.** Output crosses IPC as raw binary and arrives as
 an `ArrayBuffer`. Encoding a build log as a JSON string array costs several times the
 bytes and a parse per frame.
+
+**A Thread's first events are held, not dropped.** `thread_start` spawns the task that
+emits `thread://event` immediately after `runtime.launch()` returns, which is before its
+own response has been serialised — so a Thread's opening events cross to the webview while
+the call that will register that Thread is still returning. The window is one round trip
+behind its own agent, structurally and on every launch. `appendThreadEvent` used to answer
+an event for a Thread it had not heard of with `{}`, and `upsertThread` then wrote
+`events: []` over anything that had landed anyway: two ways to lose the same rows, and the
+second is why repairing only the first would have looked like a fix and not been one. They
+wait in `heldThreadEvents` instead, keyed by Thread id, and the registration that follows
+delivers them whole — in front of what arrives after, because in front is where they
+happened.
+
+Both of that buffer's bounds are stated and neither is silent, which is what makes this an
+honest fix rather than a bigger buffer. `MAX_HELD_EVENTS_PER_THREAD` keeps the **first**
+256 and counts the rest: the events worth holding are a Thread's opening ones, so making
+room by dropping the oldest would discard exactly what the race takes, and the count is
+said on the rail against that Thread's own title the moment there is a Thread to say it
+about. `MAX_HELD_THREADS` bounds the map at eight and discards the oldest bucket, which is
+`trigger_capture.rs`'s rule one level up — that loss has no Thread to be reported against,
+so it is said as it happens, in a sentence that names the bound and no count so the rail's
+de-duplication collapses a run of them into the one row true of all of them.
+`thread://state` travels the same route for a reason of its own: the state that loses this
+race is frequently the *last* one, and a window that dropped it registered `starting` a
+moment later and then never heard another word, so the Deck showed a session that had
+ended as working for as long as it stayed open.
 
 **Panes are a tree, not a list.** The moment someone splits one half of an existing
 split, the second thing anyone does in a terminal, a list cannot express it.

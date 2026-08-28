@@ -118,7 +118,12 @@
 //!     A paste whose text is the command with a trailing newline, or a `.tervin/` workflow
 //!     step that happens to be the same line in the same directory — that route asks the
 //!     gate as the user and leaves no origin of its own, so it would take the trigger's
-//!     and leave the trigger's Block filed as the user's.
+//!     and leave the trigger's Block filed as the user's. A step asking as the user is a
+//!     settled decision and not a route waiting to be given a name here: the consent for a
+//!     sequence is given over every line of it before any is sent, so the person who
+//!     pressed Run is who is asking. docs/ARCHITECTURE.md carries that argument, and
+//!     `every_sequence_a_person_did_not_start_names_who_did` is what stops a caller with
+//!     nobody behind it from quietly joining the same route.
 //!  3. **Two triggers proposing one line in one directory, whose writes arrive in the
 //!     opposite order to their gates.** Each takes the other's pane, and the two rows name
 //!     each other's trigger. Both still say a trigger ran it, which is the half the *Who*

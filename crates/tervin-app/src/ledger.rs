@@ -98,7 +98,16 @@ fn outcome_of(status: BlockStatus) -> Outcome {
 /// is that module's header.
 ///
 /// **Everything else is [`Actor::Human`]**, which is what a command typed at a prompt in
-/// this window actually is.
+/// this window actually is — and what a `.tervin/` workflow or notebook step is too,
+/// which is a decision rather than the place the other two answers ran out. A step is the
+/// one thing in `ui/src` that presses Return, and it may do that because the person
+/// pressing Run had every line of the sequence in front of them: the consent was given
+/// earlier and over all of it, so the person who gave it is who is asking for step three.
+/// Every route into `lib/steprunner.ts` is that press except `lib/triggers.ts`, which is
+/// the one that names its trigger, and
+/// `every_sequence_a_person_did_not_start_names_who_did` is what keeps a fifth from
+/// arriving unnoticed. docs/ARCHITECTURE.md carries the argument, including the fifth
+/// `Actor` arm that was considered and declined.
 ///
 /// `dispatched_by` is the claim [`record_block`] has already taken, rather than one taken
 /// here: a claim is spent when it is made and it settles the gate as well as the name, so
@@ -125,6 +134,15 @@ fn actor_of(store: &Store, block: &Block, dispatched_by: Option<Actor>) -> Actor
 /// kept the id of the row its own gate wrote, and that row is the answer — or it was
 /// typed, in which case nothing gated it and `Ungated` is the truth rather than a
 /// fallback.
+///
+/// **A `.tervin/` workflow or notebook step is the third case, and for it `Ungated` is an
+/// under-claim rather than the truth.** Tervin does hold that command — `rules_evaluate`
+/// is the route where a denial means the bytes are not written — but a step asks as the
+/// user, [`crate::commands::evaluate_action`] writes its audit pair only for an actor that
+/// is not the user, so there is no row for either key to reach. Closing that means writing
+/// audit rows on the user path, which is a change to what the audit trail is for and not
+/// to what a step is; it is left standing, in the direction this module is documented to
+/// fail in, and named here rather than left to be rediscovered.
 ///
 /// Every way of failing to find a decision lands on [`Gate::Ungated`], and that is the
 /// whole design rather than a convenience. An agent's command whose text reached the pane
