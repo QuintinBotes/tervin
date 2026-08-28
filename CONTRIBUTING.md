@@ -149,15 +149,10 @@ works and delivers something months old is worse than the honest absence there i
 because an absence does not pretend.
 
 1. **Cut the release that carries the work.** `packaging/release.sh` builds, tests and
-   prints every checksum. Bumping the version on `main` is what cuts the tag, and then
-   `.github/workflows/release.yml` has to be run on it — `gh workflow run release.yml
-   --ref vX.Y.Z` — which uploads the assets and `SHA256SUMS.txt` beside them. **The tag
-   does not start it.** A tag pushed by `tag-on-version-change.yml` is pushed with
-   `GITHUB_TOKEN`, and a push authenticated that way does not create a workflow run; both
-   releases cut that way needed the dispatch by hand, and that workflow's header carries
-   the history and the reason it is left that way. The npm job in that workflow is
-   `needs: build` — a package pointing at assets that do not exist yet is a broken `npx`
-   for however long the gap lasts.
+   prints every checksum; tagging is what makes `.github/workflows/release.yml` upload
+   the assets and `SHA256SUMS.txt` beside them. The npm job in that workflow is
+   `needs: build` for this reason — a package pointing at assets that do not exist yet
+   is a broken `npx` for however long the gap lasts.
 2. **Point `packaging/npm/` at that release.** Both files, and seven readings between
    them: `package.json`'s `version`, and in `manifest.json` the `version`, the tag inside
    `baseUrl`, each architecture's `file`, and each architecture's `sha256`. The digest is

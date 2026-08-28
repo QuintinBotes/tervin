@@ -1,36 +1,7 @@
 name: Tag on version change
 
-# Cuts the release tag, and only when the version has actually moved. It is deliberately
-# not "tag every green build on main".
-#
-# ## It does not start `release.yml`, and the release history is the evidence
-#
-# `release.yml` has `on: push: tags`, and a tag pushed from here does not fire it. A push
-# authenticated with the automatic `GITHUB_TOKEN` — which is what `actions/checkout`
-# leaves configured and what the `git push` below therefore uses — does not create a
-# workflow run. That is GitHub's rule against a repository triggering itself in a loop,
-# and it applies whatever the event is.
-#
-# This is observed rather than reasoned from the documentation. `gh run list --workflow=
-# release.yml` shows six runs: v0.1.0 and v1.0.0, both tagged by hand by a person, ran on
-# `push`; v1.0.1 and v1.0.2, both tagged by `github-actions[bot]` from this job, have no
-# `push` run at all and reached the registry only because somebody dispatched `release.yml`
-# on the tag afterwards. Two tags cut here, two releases that needed a hand.
-#
-# So the chain is: this job cuts the tag, and a person runs `release.yml` on it —
-# `gh workflow run release.yml --ref vX.Y.Z`, which is a tag ref, so the `github.ref_type
-# == 'tag'` gates on the publishing steps are satisfied.
-#
-# ## Closing it, when somebody decides to
-#
-# `workflow_dispatch` and `repository_dispatch` are the two events GitHub excepts from the
-# rule above, so this job could dispatch `release.yml` itself: add `actions: write` to the
-# permissions below and `gh workflow run release.yml --ref "$TAG"` after the push. It is
-# left undone on purpose and the reason is not technical. The manual dispatch is currently
-# the last place a person looks at a release before it happens, and what is on the other
-# side of it is an npm version number, which is permanent — `npm unpublish` frees the name
-# and never the number. Automating the tag was a decision about when to cut one; automating
-# the dispatch is a decision to remove the last human checkpoint, and it is a separate one.
+# Cuts the tag that `release.yml` reacts to, and only when the version has actually
+# moved. It is deliberately not "tag every green build on main".
 #
 # One tag produces a GitHub release, an npm publish and a Homebrew tap update. An npm
 # publish is effectively permanent — a version number, once taken, is never reusable even
@@ -125,12 +96,7 @@ jobs:
             -m "${TAG}
 
           Tagged automatically because the workspace version changed and CI was green on
-          ${HEAD_SHA}. Nothing is built or published until release.yml is run on this tag."
+          ${HEAD_SHA}. Cutting this tag is what starts release.yml."
 
           git push origin "refs/tags/${TAG}"
-
-          # Said here rather than left to be discovered, because the failure is silent:
-          # a tag appears, no run appears, and there is nothing to read that explains it.
-          # See this file's header for why the push cannot start release.yml itself.
-          echo "Pushed ${TAG} at ${HEAD_SHA}."
-          echo "::notice::${TAG} is tagged and nothing has been built or published. A tag pushed with GITHUB_TOKEN does not start a workflow, so release.yml has to be run on it: gh workflow run release.yml --ref ${TAG}"
+          echo "Pushed ${TAG} at ${HEAD_SHA}. release.yml takes it from here."
