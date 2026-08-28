@@ -231,6 +231,48 @@ impl RuntimeRegistry {
             .cloned()
     }
 
+    /// The tier Tervin can offer for a runtime id, or `None` when it cannot say.
+    ///
+    /// A method on the registry rather than a free function over the id's spelling,
+    /// and that is the whole of the fix. The free version carried its own table —
+    /// `claude-code`, the known ACP specs, anything ending `-acp`, anything shaped like
+    /// a model endpoint, else Tier 3 — which is a second answer to a question every
+    /// adapter already answers in `capabilities()`. The two disagreed: `CodexRuntime`
+    /// declares [`Tier::Structured`] and the table, which never learned about it, said
+    /// Tier 3. Nothing called the table, so nothing broke; the first caller would have
+    /// been someone with no reason to suspect it. It is the same stale belief as the
+    /// [`GENERIC_AGENTS`] entry Codex also sat in, in a second place.
+    ///
+    /// Both halves of [`discover_snapshot`] are covered, because both produce rows a
+    /// reader sees a tier on: an adapter answers with its own declaration, and a
+    /// [`GENERIC_AGENTS`] entry answers with the same [`Capabilities::generic_terminal`]
+    /// that `discover_generic` stamps on its row. Neither is a table kept beside the
+    /// thing it describes.
+    ///
+    /// `None` is an answer, not a gap. An id no adapter answers to and no generic entry
+    /// names is a runtime Tervin has not got — a typo in `agents.toml`, or a profile
+    /// left behind by an agent that was removed — and the honest reply is that Tervin
+    /// does not know what it is. `ui/src/App.tsx` already draws that case as no badge at
+    /// all rather than a guess, which is where the return type comes from.
+    ///
+    /// **This deliberately answers `None` for two ids the free function guessed at**: an
+    /// unregistered `<name>-acp`, and an unregistered `<slug>-model`. Both spellings are
+    /// minted by Tervin — `agents_add_acp` and `agents_add_local_model` — and both
+    /// register the adapter in the same call that mints the id, so the registry has the
+    /// real answer by the time anything can ask. Answering from the suffix alone would
+    /// be a claim about a runtime nothing has ever built an adapter for.
+    pub fn tier_for(&self, runtime_id: &str) -> Option<Tier> {
+        if let Some(runtime) = self.get(runtime_id) {
+            return Some(runtime.capabilities().tier);
+        }
+        if GENERIC_AGENTS.iter().any(|a| a.runtime_id == runtime_id) {
+            // Read off the constructor rather than written as `Tier::GenericTerminal`,
+            // so a generic row and this answer cannot come apart either.
+            return Some(Capabilities::generic_terminal().tier);
+        }
+        None
+    }
+
     pub fn adapters(&self) -> &[Arc<dyn AgentRuntime>] {
         &self.runtimes
     }
@@ -329,31 +371,6 @@ pub async fn discover_generic(agent: GenericAgent) -> Discovery {
         notes,
         capabilities: Capabilities::generic_terminal(),
     }
-}
-
-/// The tier Tervin can offer for a runtime id.
-pub fn tier_for(runtime_id: &str) -> Tier {
-    if runtime_id == "claude-code"
-        || known_acp_agents()
-            .iter()
-            .any(|a| a.runtime_id == runtime_id)
-    {
-        return Tier::Structured;
-    }
-    // Shape, not a written-out list of built-ins: an endpoint a user added is the same kind
-    // of thing as one Tervin ships, and matching only the built-ins gave it
-    // `GenericTerminal` — a claim that it runs as a command in a pane, which no
-    // address does. `is_model_endpoint_id` excludes `-acp` itself, so the arm below
-    // still wins for an ACP agent whose name happens to start with "local".
-    if crate::local::is_model_endpoint_id(runtime_id) {
-        return Tier::Conversational;
-    }
-    // Anything registered as an ACP agent is structured by construction, so the
-    // suffix is honoured for user-configured agents too.
-    if runtime_id.ends_with("-acp") {
-        return Tier::Structured;
-    }
-    Tier::GenericTerminal
 }
 
 #[cfg(test)]
@@ -655,35 +672,126 @@ mod tests {
         );
     }
 
+    /// The defect this method exists to make impossible, driven over every adapter the
+    /// registry holds rather than over a list written here.
+    ///
+    /// `tier_for` used to be a free function with its own table of ids, and the table
+    /// never learned that Codex had gained an adapter: `CodexRuntime` declared
+    /// [`Tier::Structured`], the table answered `GenericTerminal`, and both were in the
+    /// tree at once. No caller had reached it yet, which is the only reason it was not a
+    /// visible bug — a first caller would have had no reason to suspect it.
+    ///
+    /// One read cannot disagree with itself, so this passes by construction today. It is
+    /// here for the shape of the next change: a table reintroduced beside `capabilities()`
+    /// — for speed, for a `const fn`, for an id the registry does not hold — fails here
+    /// on the first adapter whose declaration it does not match.
     #[test]
-    fn structured_tier_covers_claude_code_and_every_acp_agent() {
-        assert_eq!(tier_for("claude-code"), Tier::Structured);
-        assert_eq!(tier_for("gemini-acp"), Tier::Structured);
-        // A user-configured ACP agent is structured too: the protocol is what
-        // makes it so, not a hard-coded list.
-        assert_eq!(tier_for("some-new-agent-acp"), Tier::Structured);
-        assert_eq!(tier_for("aider"), Tier::GenericTerminal);
-        assert_eq!(tier_for("something-new"), Tier::GenericTerminal);
+    fn every_adapter_answers_with_the_tier_its_own_capabilities_declare() {
+        let registry = RuntimeRegistry::new(None);
+        for adapter in registry.adapters() {
+            let declared = adapter.capabilities().tier;
+            assert_eq!(
+                registry.tier_for(adapter.runtime_id()),
+                Some(declared),
+                "{} declares {declared:?} and the registry answers something else. A \
+                 tier read off an id's spelling is a second answer to a question the \
+                 adapter has already answered, and this is the pair that disagreed: \
+                 Codex shipped a structured adapter while a table here still called it \
+                 Tier 3",
+                adapter.runtime_id()
+            );
+        }
+
+        // Named individually as well, because a loop over the registry passes just as
+        // happily when the registry is empty, and because these three are the ids the
+        // deleted table wrote out by hand.
+        assert_eq!(registry.tier_for("claude-code"), Some(Tier::Structured));
+        assert_eq!(registry.tier_for("gemini-acp"), Some(Tier::Structured));
+        assert_eq!(registry.tier_for("codex"), Some(Tier::Structured));
     }
 
     #[test]
     fn a_model_endpoint_is_conversational_however_it_was_registered() {
-        // Built-in and user-added are the same kind of thing, and the tier is what
-        // the interface reads to decide which controls exist. A user's own endpoint
-        // answered `GenericTerminal` while this matched only the shipped four —
-        // Tier 3 is "a command in a pane", which is a claim no address can meet.
+        // Built-in and user-added are the same kind of thing, and the tier is what the
+        // interface reads to decide which controls exist. Tier 3 is "a command in a
+        // pane", which is a claim no address can meet — and an id's spelling is not what
+        // rules it out here any more: `LocalModelRuntime` says what it is.
+        let mut registry = RuntimeRegistry::new(None);
         for endpoint in known_local_endpoints() {
             assert_eq!(
-                tier_for(&endpoint.runtime_id),
-                Tier::Conversational,
+                registry.tier_for(&endpoint.runtime_id),
+                Some(Tier::Conversational),
                 "{}",
                 endpoint.runtime_id
             );
         }
-        assert_eq!(tier_for("my-server-model"), Tier::Conversational);
-        // And the collision the shape rule has to survive: an ACP agent called
-        // "Local helper" is a structured agent, not an endpoint.
-        assert_eq!(tier_for("local-helper-acp"), Tier::Structured);
+
+        registry.add_saved_endpoint(
+            &SavedEndpoint {
+                id: "my-server-model".into(),
+                name: "My server".into(),
+                base_url: "http://127.0.0.1:1234/v1".into(),
+                api_key_env: None,
+            },
+            None,
+        );
+        assert_eq!(
+            registry.tier_for("my-server-model"),
+            Some(Tier::Conversational)
+        );
+
+        // And the collision that used to need an arm of its own: an ACP agent whose
+        // owner called it "Local helper" is a structured agent, not an endpoint. The
+        // adapter settles it, so no rule about `local-` and `-acp` has to.
+        registry.add_acp_agent(
+            crate::acp::AcpAgentSpec {
+                runtime_id: "local-helper-acp".into(),
+                display_name: "Local helper".into(),
+                binary: "tervin-no-such-agent".into(),
+                args: vec!["--acp".into()],
+                note: "n".into(),
+                install_hint: String::new(),
+            },
+            None,
+        );
+        assert_eq!(
+            registry.tier_for("local-helper-acp"),
+            Some(Tier::Structured)
+        );
+    }
+
+    #[test]
+    fn a_generic_agent_answers_the_tier_its_discovery_row_carries() {
+        // The other half of `discover_snapshot`. A `GENERIC_AGENTS` entry has no adapter
+        // by construction — `a_generic_entry_never_names_an_agent_that_has_an_adapter`
+        // holds that — so the answer comes from the same `Capabilities::generic_terminal`
+        // that `discover_generic` puts on the row, and cannot drift from it.
+        let registry = RuntimeRegistry::new(None);
+        for agent in GENERIC_AGENTS {
+            assert_eq!(
+                registry.tier_for(agent.runtime_id),
+                Some(Tier::GenericTerminal),
+                "{}",
+                agent.runtime_id
+            );
+        }
+    }
+
+    #[test]
+    fn a_runtime_nothing_in_the_registry_answers_to_gets_no_tier_rather_than_a_guess() {
+        let registry = RuntimeRegistry::new(None);
+
+        // A profile in `agents.toml` can name anything its author typed. Tier 3 is a
+        // claim — "an arbitrary managed command, full terminal fidelity, no adapter" —
+        // and Tervin has observed nothing that supports it for a name it has never seen.
+        assert_eq!(registry.tier_for("something-new"), None);
+        assert_eq!(registry.tier_for(""), None);
+
+        // The two spellings the deleted table read as promises. Both are minted by
+        // Tervin, and both are registered in the same call that mints them, so an
+        // unregistered one is a name and not a runtime: `agents_add_acp` has not run.
+        assert_eq!(registry.tier_for("some-new-agent-acp"), None);
+        assert_eq!(registry.tier_for("studio-model"), None);
     }
 
     #[test]

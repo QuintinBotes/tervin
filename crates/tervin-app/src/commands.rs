@@ -3384,8 +3384,10 @@ pub async fn agents_add_acp(
         ));
     }
 
-    // Suffixed so `tier_for` treats it as structured, and so it cannot collide with
-    // a generic entry for the same tool.
+    // Suffixed so `is_model_endpoint_id` cannot take an agent someone called "Local
+    // helper" for a model endpoint, and so the id cannot collide with a generic entry
+    // for the same tool. Deciding the tier is no longer among its jobs:
+    // `RuntimeRegistry::tier_for` reads the adapter this call goes on to register.
     let runtime_id = format!("{}-acp", slug(&display_name));
     let spec = agent_runtime::AcpAgentSpec {
         runtime_id: runtime_id.clone(),
