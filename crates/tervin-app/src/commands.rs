@@ -1692,11 +1692,25 @@ fn integration_payload_with(
 /// [`AppState::pane_write`], the single door that asks the tmux control-mode host
 /// before the PTY registry — which is why a control-mode pane needed no write path
 /// of its own in the UI.
+///
+/// Being that single door is also why the ledger's one observation of a renderer-side
+/// dispatch is here. `lib/steprunner.ts` submits a trigger's step through `writeToPane`,
+/// which is this command, and until those bytes are seen the gate's answer is only an
+/// answer — see [`crate::origin`] for why an allow is not a dispatch. It is after the
+/// write and only on success: a write that failed sent nothing, and a dispatch filed for
+/// it would be waiting to name whatever the user ran next.
+///
+/// The cost on a keystroke is one comparison. `PendingOrigins::written_to_a_pane` returns
+/// before it takes its lock for anything that is not a whole command line with its own
+/// carriage return, which every keypress including Return itself is.
 #[tauri::command]
 pub fn pty_write(state: State<'_, Arc<AppState>>, pane_id: String, data: Vec<u8>) -> Result<()> {
+    let pane = PaneId::from_external(pane_id);
     state
-        .pane_write(&PaneId::from_external(pane_id), &data)
-        .map_err(|e| CommandError::new("pty_write", e))
+        .pane_write(&pane, &data)
+        .map_err(|e| CommandError::new("pty_write", e))?;
+    state.origins.written_to_a_pane(pane.as_str(), &data);
+    Ok(())
 }
 
 #[tauri::command]
@@ -2455,8 +2469,18 @@ pub fn evaluate_action(
             None,
         );
         // The other half of the record, and the half the ledger reads. The audit row says
-        // a trigger asked; this says which command it is about to send, so the Run written
-        // when that command ends is filed under the trigger rather than under the user.
+        // a trigger asked; this says which command it *may* be about to send, so that when
+        // the bytes go out the Run written at the end of them is filed under the trigger
+        // rather than under the user.
+        //
+        // Gated and not dispatched, which is the distinction the whole of `origin.rs` is
+        // built on: this function is the gate, and between it and the pty is a renderer
+        // that can still refuse — `lib/steprunner.ts` re-checks the line, the pane and the
+        // cancellation flag after the allow, and any of those can end the run with nothing
+        // written. An origin recorded as a dispatch here would sit with a trigger's name on
+        // it waiting for the command the user then runs themselves, which is a person's
+        // command under something else's name. `pty_write` promotes it when the write
+        // actually happens.
         //
         // Only on `Allow`, which is the only answer that leads to a submit without a
         // person: a denial sends nothing, and an approval is answered later by
@@ -2468,7 +2492,7 @@ pub fn evaluate_action(
         // were written and `preexec` reports those. Matching on the expansion would find
         // nothing for every aliased command.
         if matches!(decision, Decision::Allow { .. }) {
-            origins.dispatched_by_trigger(name, command, cwd, tervin_core::now());
+            origins.gated_for_trigger(name, command, cwd, tervin_core::now());
         }
         let decided = match &decision {
             Decision::Allow { reason, .. } => Some(("allowed", reason.clone())),
@@ -11611,6 +11635,19 @@ mod tests {
             block
         }
 
+        /// The write `lib/steprunner.ts` makes after the gate has allowed a step, byte for
+        /// byte: the line it was given and the one carriage return in the product. This is
+        /// the half `evaluate_action` cannot do and must not assume — see
+        /// [`crate::origin`], and `a_trigger_the_rules_allowed_and_nobody_submitted_names_nothing`
+        /// below for what happens when it does not arrive.
+        fn submitted(
+            origins: &crate::origin::PendingOrigins,
+            pane: &tervin_core::PaneId,
+            command: &str,
+        ) {
+            origins.written_to_a_pane(pane.as_str(), format!("{command}\r").as_bytes());
+        }
+
         #[test]
         fn a_command_a_trigger_was_allowed_to_run_is_the_triggers_in_the_ledger() {
             // The whole route, through the real engine and the real database: a trigger
@@ -11636,6 +11673,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
+            submitted(&origins, &pane, "cargo fmt");
             crate::ledger::record_block(
                 &store,
                 &origins,
@@ -11651,6 +11689,97 @@ mod tests {
                 block_engine::run::Actor::Trigger {
                     name: "Rust error".to_string()
                 }
+            );
+        }
+
+        #[test]
+        fn a_trigger_the_rules_allowed_and_nobody_submitted_names_nothing() {
+            // **The claim this route has to get right and did not.** Tervin Rules allowing
+            // a trigger's command is a decision, and it is a whole renderer away from
+            // anything being sent: `lib/steprunner.ts` re-checks that the line is still one
+            // command, that the pane is still observed and that the run has not been
+            // cancelled, all *after* the gate has answered, and every one of those ends the
+            // run with nothing written.
+            //
+            // The user then runs the command themselves, which is the ordinary thing to do
+            // after watching a trigger propose one — and filing their row under the
+            // trigger's name is not the wrong default this feature replaced. It is Tervin
+            // saying a person did not do a thing they did, in the one table it asks to be
+            // believed about. What stops it is that a gated origin is not claimable at all.
+            let (rules, store, origins) = gate();
+            evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Some("Rust error"),
+                rules_engine::Ground::default(),
+            );
+
+            // No `submitted`: the run ended between the answer and the write.
+            let pane = tervin_core::PaneId::new();
+            crate::ledger::record_block(
+                &store,
+                &origins,
+                &ran(&pane, "cargo fmt", "/Users/dev/proj"),
+            )
+            .expect("the ledger refused the row")
+            .expect("a finished block wrote no row");
+
+            assert_eq!(
+                store.recent_runs(1).expect("could not read the ledger")[0]
+                    .run
+                    .actor,
+                block_engine::run::Actor::Human,
+                "a command nothing was written for was filed under a trigger's name"
+            );
+        }
+
+        #[test]
+        fn a_trigger_does_not_name_the_same_command_run_at_another_prompt() {
+            // Two panes open on one project, which is how anybody works: the trigger's
+            // line goes to one of them and the person is typing in the other. Every clause
+            // but the pane matches, and the person's command finishes first — so before the
+            // dispatch knew its pane, their row said `trigger “Rust error”` and the
+            // trigger's own row, arriving second, said `human`. Two rows wrong, and the
+            // one that mattered was the person's.
+            let (rules, store, origins) = gate();
+            evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Some("Rust error"),
+                rules_engine::Ground::default(),
+            );
+
+            let (theirs, mine) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
+            submitted(&origins, &theirs, "cargo fmt");
+            for pane in [&mine, &theirs] {
+                crate::ledger::record_block(
+                    &store,
+                    &origins,
+                    &ran(pane, "cargo fmt", "/Users/dev/proj"),
+                )
+                .expect("the ledger refused the row");
+            }
+
+            let rows = store.recent_runs(2).expect("could not read the ledger");
+            assert_eq!(
+                rows[0].run.actor,
+                block_engine::run::Actor::Trigger {
+                    name: "Rust error".to_string()
+                },
+                "the dispatch's own block was left as the user's"
+            );
+            assert_eq!(
+                rows[1].run.actor,
+                block_engine::run::Actor::Human,
+                "a command at another prompt was filed under the trigger's name"
             );
         }
 
@@ -11673,6 +11802,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
+            submitted(&origins, &pane, "cargo fmt");
             for _ in 0..2 {
                 crate::ledger::record_block(
                     &store,
@@ -11723,7 +11853,11 @@ mod tests {
                 rules_engine::Ground::default(),
             );
 
+            // The write is made anyway, which is the stronger form of the claim: a denial
+            // leaves nothing behind for one to promote, so even the bytes going out — a
+            // person running the refused command by hand — names nobody.
             let pane = tervin_core::PaneId::new();
+            submitted(&origins, &pane, "deploy.sh prod");
             crate::ledger::record_block(
                 &store,
                 &origins,

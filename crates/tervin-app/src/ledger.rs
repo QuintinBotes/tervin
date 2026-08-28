@@ -37,9 +37,9 @@
 //! says something else entirely — *a person at a prompt in this window* — about work
 //! nobody was present for. There is no under-claiming direction available for a name. So
 //! the actor is read from the two things that are evidence: the Thread a Block carries,
-//! and a dispatch the unattended routes left behind, consumed once and expiring. Where
-//! neither answers, the row is still [`Actor::Human`], which is what it was for all of
-//! them before.
+//! and a dispatch an unattended route left behind *after its bytes were seen going to a
+//! pane*, matched in that pane, consumed once and expiring. Where neither answers, the row
+//! is still [`Actor::Human`], which is what it was for all of them before.
 
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use block_engine::{Block, BlockStatus, Store};
@@ -79,9 +79,11 @@ fn outcome_of(status: BlockStatus) -> Outcome {
 /// **A Block with no Thread may still be nobody's.** A trigger fires from a line of
 /// output and a control-socket verb arrives from another process, and both dispatch a
 /// command line into a pane with the user elsewhere. Neither leaves anything on the
-/// Block, so the dispatch is matched to it by [`PendingOrigins::claim`] — narrowly, once,
-/// and inside a window. What that match will and will not rule out is that module's
-/// header, and the answer when it declines is the third one.
+/// Block, so the dispatch is matched to it by [`PendingOrigins::claim`] — in the pane its
+/// bytes were seen going to, narrowly, once, and inside a window. A command the rules
+/// merely *allowed* is not one of them: the third answer below is what an unsent dispatch
+/// gets, because that Block is somebody typing. What the match will and will not rule out
+/// is that module's header.
 ///
 /// **Everything else is [`Actor::Human`]**, which is what a command typed at a prompt in
 /// this window actually is.
@@ -253,6 +255,21 @@ mod tests {
     /// Who the ledger says ran the most recent thing it recorded.
     fn newest_actor(store: &Store) -> Actor {
         store.recent_runs(1).unwrap()[0].run.actor.clone()
+    }
+
+    /// A trigger's whole dispatch, both halves of it: Tervin Rules allowed the command,
+    /// and then `lib/steprunner.ts` wrote the line and its return to a pane. Spelled out
+    /// in the tests rather than wrapped in one call because the second half is the half
+    /// that makes any of it claimable — see [`crate::origin`].
+    fn dispatched_by_trigger(
+        origins: &PendingOrigins,
+        name: &str,
+        command: &str,
+        pane: &tervin_core::PaneId,
+        at: tervin_core::Timestamp,
+    ) {
+        origins.gated_for_trigger(name, command, "/tmp/project", at);
+        origins.written_to_a_pane(pane.as_str(), format!("{command}\r").as_bytes());
     }
 
     #[test]
@@ -458,10 +475,11 @@ mod tests {
         let (store, _dir) = store();
         let origins = PendingOrigins::default();
         let pane = tervin_core::PaneId::new();
-        origins.dispatched_by_trigger(
+        dispatched_by_trigger(
+            &origins,
             "Rust error",
             "cargo fmt",
-            "/tmp/project",
+            &pane,
             tervin_core::now(),
         );
 
@@ -514,10 +532,11 @@ mod tests {
         let (store, _dir) = store();
         let origins = PendingOrigins::default();
         let pane = tervin_core::PaneId::new();
-        origins.dispatched_by_trigger(
+        dispatched_by_trigger(
+            &origins,
             "Rust error",
             "pnpm build",
-            "/tmp/project",
+            &pane,
             tervin_core::now(),
         );
 
@@ -539,16 +558,17 @@ mod tests {
 
     #[test]
     fn a_dispatch_nobody_claimed_does_not_put_its_name_on_a_later_command() {
-        // A trigger whose command never reached a prompt leaves a dispatch behind. It has
-        // to stop being claimable, or it sits there waiting to attribute whatever the user
-        // types next that happens to read the same.
+        // A trigger whose command reached the pty and never reached a prompt leaves a
+        // dispatch behind. It has to stop being claimable, or it sits there waiting to
+        // attribute whatever the user types next that happens to read the same.
         let (store, _dir) = store();
         let origins = PendingOrigins::default();
         let pane = tervin_core::PaneId::new();
-        origins.dispatched_by_trigger(
+        dispatched_by_trigger(
+            &origins,
             "Rust error",
             "cargo fmt",
-            "/tmp/project",
+            &pane,
             tervin_core::now() - chrono::Duration::minutes(5),
         );
 
@@ -558,16 +578,79 @@ mod tests {
     }
 
     #[test]
+    fn a_command_the_rules_allowed_a_trigger_to_run_and_nobody_sent_is_the_users() {
+        // The one this route has to get right and could not before. A trigger's step was
+        // allowed and then not submitted — `lib/steprunner.ts` re-checks the line, the
+        // pane and the cancellation flag after the gate answers, and any of those ends the
+        // run with nothing written. The user runs the command themselves a moment later,
+        // which is the ordinary thing to do after watching a trigger propose one. Filing
+        // *their* row under the trigger's name is worse than the wrong default this
+        // module replaces: the first is a bad guess about an unattended command, this is
+        // Tervin saying a person did not do something they did.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        origins.gated_for_trigger(
+            "Rust error",
+            "cargo fmt",
+            "/tmp/project",
+            tervin_core::now(),
+        );
+
+        record_block(&store, &origins, &finished_in(&pane, "cargo fmt"))
+            .unwrap()
+            .expect("a row");
+
+        assert_eq!(
+            newest_actor(&store),
+            Actor::Human,
+            "a command nothing was written for was filed under a trigger's name"
+        );
+    }
+
+    #[test]
+    fn a_dispatch_does_not_name_a_command_that_ran_at_another_prompt() {
+        // The same command line, in the same directory, in a pane the dispatch never
+        // touched — two windows open on one project is the ordinary way to have that.
+        // Before the pane was known this took the trigger's name, and the trigger's own
+        // Block, finishing second, was then filed as the user's: two rows wrong, and the
+        // one that mattered was the person's.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let (theirs, mine) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
+        dispatched_by_trigger(
+            &origins,
+            "Rust error",
+            "cargo fmt",
+            &theirs,
+            tervin_core::now(),
+        );
+
+        record_block(&store, &origins, &finished_in(&mine, "cargo fmt")).unwrap();
+        assert_eq!(newest_actor(&store), Actor::Human);
+
+        record_block(&store, &origins, &finished_in(&theirs, "cargo fmt")).unwrap();
+        assert_eq!(
+            newest_actor(&store),
+            Actor::Trigger {
+                name: "Rust error".to_string()
+            },
+            "the dispatch's own block was left as the user's"
+        );
+    }
+
+    #[test]
     fn a_command_no_dispatch_accounts_for_is_recorded_exactly_as_it_was_before() {
         // The behaviour this change must not move. A queue with something in it that does
         // not describe this Block leaves the row where it was: the user's.
         let (store, _dir) = store();
         let origins = PendingOrigins::default();
         let pane = tervin_core::PaneId::new();
-        origins.dispatched_by_trigger(
+        dispatched_by_trigger(
+            &origins,
             "Rust error",
             "cargo fmt",
-            "/tmp/project",
+            &pane,
             tervin_core::now(),
         );
 
@@ -622,7 +705,7 @@ mod tests {
         // as the ledger reporting itself tampered with.
         let trigger_pane = tervin_core::PaneId::new();
         let tool_pane = tervin_core::PaneId::new();
-        origins.dispatched_by_trigger("Rust error", "cargo fmt", "/tmp/project", now);
+        dispatched_by_trigger(&origins, "Rust error", "cargo fmt", &trigger_pane, now);
         origins.dispatched_by_external(
             "deploy.sh",
             "make release",

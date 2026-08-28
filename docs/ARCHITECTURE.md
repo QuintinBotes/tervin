@@ -1578,22 +1578,44 @@ structured `Actor` could only be *parsed* back out of, which is guessing at a fo
 typing `pnpm build` a moment later are the same string, and filing the second under the
 first's name would be a worse defect than the wrong default it replaces. So a claim
 requires all of: no Thread on the Block, the same command line, the same directory, the
-same pane where the dispatching route knows one, a start inside five seconds of the
-dispatch, and nothing having claimed it already. Any one of them failing leaves the row
-`human`, which is what it was for all of them before.
+pane the bytes were written to, a start inside five seconds of the dispatch, and nothing
+having claimed it already. Any one of them failing leaves the row `human`, which is what it
+was for all of them before.
 `a_person_running_the_same_command_after_a_trigger_did_is_still_the_person` is the claim
 that matters most, and
 `a_command_the_socket_submitted_is_recorded_in_the_ledger_as_the_tool_and_not_as_the_user`
 drives the other half over a real socket into a real shell.
 
-**What that leaves, which is written here rather than left to be found.** `rules_evaluate`
-is not told a pane, so a trigger's dispatch cannot name one, and the pane clause is the
-narrowing it does not get: any Block with the same command line in the same directory that
-starts inside the window and *finishes first* takes it — a person's command in another
-pane, or a second trigger's — leaving the dispatch's own Block filed as the user's. Two
-rows wrong rather than one. Bounded by the window and by consumption; not eliminated. A
-pane id on that boundary is what would eliminate it, and it is a change to what the
-renderer sends rather than to this module.
+**An allow is not a dispatch, and that distinction is the whole safeguard.** `evaluate_action`
+is the gate, and between it and a pty is a whole renderer: `lib/steprunner.ts` re-checks
+that the line is still one command, that the pane is still observed and that the run has
+not been cancelled — all *after* the answer — and any of those ends the run with nothing
+written. An origin filed on the strength of the allow then sits there with a trigger's name
+on it waiting for the command the user runs themselves, which is the ordinary thing to do
+after watching a trigger propose one. That is a person's command under something else's
+name: the failure this whole section exists to prevent, arriving through the fix for it.
+
+So an origin is born **gated** — not claimable by anything, at any age — and only a write to
+a pane promotes it to **dispatched**. `ctl::send_text` is born dispatched because it writes
+the pane itself and files only when the write returns `Ok`; a trigger is promoted by
+`pty_write`, the single door every renderer-side write goes through. What tells that write
+apart from somebody typing is an invariant CLAUDE.md already states — *"`steprunner` appends
+the carriage return; nothing else in `ui/src` does"* — so a person's Return is one byte with
+no command attached and a submitted step is the whole line and its return in one write. The
+promotion also supplies the pane, which is the narrowing a trigger's dispatch could not
+otherwise have: `rules_evaluate` is not told one.
+
+**What that leaves, which is written here rather than left to be found.** Three things, each
+bounded by the window, by the pane and by consumption, and none of them zero. A person
+typing the byte-identical line *at that same prompt* inside the window — into the gap
+between the write and the shell announcing it, where type-ahead lands behind the dispatch
+rather than in front of it. Another single write of exactly that line arriving before the
+dispatch's own: a paste of the command with a trailing newline, or a `.tervin/` workflow
+step that is the same line in the same directory, which asks the gate as the user and so
+leaves no origin of its own to take. And two triggers proposing one line in one directory
+whose writes land in the opposite order to their gates, which swaps their two names — both
+rows still say a trigger ran it, and neither names a person or an agent. Nothing on this
+path may be described as attribution that cannot be wrong.
 
 Two routes are attributed and a third is not. A `.tervin/` workflow or notebook step
 identifies itself to Tervin Rules as the **user** — `lib/steprunner.ts` sets `trigger` only
