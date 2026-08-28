@@ -1921,3 +1921,62 @@ fn a_command_the_socket_submitted_is_recorded_in_the_ledger_as_the_tool_and_not_
         "a command the user typed took a name the socket had already spent"
     );
 }
+
+#[test]
+fn a_command_the_socket_submitted_reports_the_gate_that_let_it_through() {
+    // The other half of the row, over the same real socket into the same real shell.
+    // Tervin Rules held this command, allowed it, and wrote both halves of the pair — and
+    // the Run said `ungated`, *no rule asked about this*, beside a command a rule had just
+    // answered. `Store::gate_for` keys on a Thread and this route has none, so the
+    // decision was in the database and unreachable.
+    //
+    // And the same command typed at that prompt afterwards is ungated for real: nobody
+    // asked about theirs. That pair is the whole claim — the fix must reach one row and
+    // not the one beside it.
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let mut client = ws.serve();
+
+    let command = "printf 'gated %s\\n' external";
+    let response = client.call(json!({
+        "verb": "send-text",
+        "pane_id": pane_id.as_str(),
+        "text": command,
+        "submit": true,
+        "tool": "deploy.sh",
+    }));
+    assert_eq!(response["ok"], json!(true), "{response}");
+    wait_for_output(&output, "gated external");
+
+    let cwd = std::env::temp_dir().display().to_string();
+    tervin_app::ledger::record_block(
+        &ws.state.store,
+        &ws.state.origins,
+        &block_for(&pane_id, &cwd, command, &ws.state.spill_dir),
+    )
+    .expect("the ledger refused the row")
+    .expect("a finished block wrote no row");
+
+    let submitted = &ws.state.store.recent_runs(1).expect("could not read")[0].run;
+    assert_eq!(
+        submitted.gate,
+        block_engine::run::Gate::EnforcedAllow,
+        "a command Tervin Rules held and allowed was recorded as one nothing asked about"
+    );
+    assert!(submitted.gate.was_enforceable());
+
+    tervin_app::ledger::record_block(
+        &ws.state.store,
+        &ws.state.origins,
+        &block_for(&pane_id, &cwd, command, &ws.state.spill_dir),
+    )
+    .expect("the ledger refused the row");
+    assert_eq!(
+        ws.state.store.recent_runs(1).expect("could not read")[0]
+            .run
+            .gate,
+        block_engine::run::Gate::Ungated,
+        "a command the user typed inherited the gate the socket's submit had passed"
+    );
+}

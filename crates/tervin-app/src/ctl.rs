@@ -795,6 +795,26 @@ fn read_block(deps: &CtlDeps, block_id: &str) -> Value {
 /// are external tools by the same definition, and rows written by a second function
 /// would drift from these words the first time either changed.
 pub(crate) fn audit(deps: &CtlDeps, actor: &str, action: &str, verdict: &str, reason: &str) {
+    // Discarded here and kept by the one caller that has a command on its way to a pane:
+    // a row nobody has to find again is the ordinary case, and every refusal below is
+    // one, because nothing was dispatched for the ledger to say a gate ran for.
+    let _ = audit_pair(deps, actor, action, verdict, reason);
+}
+
+/// The same two rows, handing back the id of the `decided` one.
+///
+/// That id is what [`crate::origin`] carries and what `Store::gate_of_decision` reads the
+/// verdict back out of, so the Run written when the command ends reports the gate that
+/// actually ran for it rather than `Ungated`. `None` where the row could not be written —
+/// the error is discarded here for the reason it is discarded everywhere on this path, a
+/// command already at a pane is not stopped by a log — and the ledger then under-claims.
+fn audit_pair(
+    deps: &CtlDeps,
+    actor: &str,
+    action: &str,
+    verdict: &str,
+    reason: &str,
+) -> Option<String> {
     let _ = deps.store.append_audit(
         None,
         actor,
@@ -806,17 +826,19 @@ pub(crate) fn audit(deps: &CtlDeps, actor: &str, action: &str, verdict: &str, re
         None,
         None,
     );
-    let _ = deps.store.append_audit(
-        None,
-        "tervin",
-        action,
-        "decided",
-        Some(verdict),
-        Some("tervin"),
-        None,
-        None,
-        Some(reason),
-    );
+    deps.store
+        .append_audit(
+            None,
+            "tervin",
+            action,
+            "decided",
+            Some(verdict),
+            Some("tervin"),
+            None,
+            None,
+            Some(reason),
+        )
+        .ok()
 }
 
 fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
@@ -913,11 +935,22 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             let at = tervin_core::now();
             match (deps.pane_write)(pane_id, &bytes) {
                 Ok(()) => {
+                    // Audited before the dispatch is filed, so the origin can carry the id
+                    // of the row the gate wrote and the ledger can read this command's own
+                    // decision back at the end of it. The reordering costs nothing: both
+                    // writes happen after the bytes have gone, and neither is what makes
+                    // the dispatch claimable — the pane and the window do that.
+                    let recorded = audit_pair(deps, &ctx.actor, effective, "allowed", &reason);
                     // `text` rather than `effective`: the pane was sent the words as
                     // written, and the shell reports the line it is running unexpanded.
-                    deps.origins
-                        .dispatched_by_external(tool, text, &pane.cwd, pane_id, at);
-                    audit(deps, &ctx.actor, effective, "allowed", &reason);
+                    deps.origins.dispatched_by_external(
+                        tool,
+                        text,
+                        &pane.cwd,
+                        pane_id,
+                        recorded.as_deref(),
+                        at,
+                    );
                     json!({ "ok": true, "submitted": true })
                 }
                 // Allowed and then not delivered is two facts; the reply carries the

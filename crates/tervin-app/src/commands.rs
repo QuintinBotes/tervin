@@ -2468,10 +2468,40 @@ pub fn evaluate_action(
             None,
             None,
         );
-        // The other half of the record, and the half the ledger reads. The audit row says
-        // a trigger asked; this says which command it *may* be about to send, so that when
-        // the bytes go out the Run written at the end of them is filed under the trigger
-        // rather than under the user.
+        // The answer, in the words the arbiter uses for an agent's. `recorded` is where it
+        // landed, and the ledger reads the gate for this command back out of that row —
+        // so a Run for a trigger's command says which decision let it through instead of
+        // `Ungated`, which is what it said while the row was unreachable.
+        let decided = match &decision {
+            Decision::Allow { reason, .. } => Some(("allowed", reason.clone())),
+            Decision::Deny { reason, .. } => Some(("denied", reason.clone())),
+            Decision::RequireApproval { .. } => None,
+        };
+        let recorded = decided.and_then(|(verdict, reason)| {
+            store
+                .append_audit(
+                    None,
+                    "tervin",
+                    effective,
+                    "decided",
+                    Some(verdict),
+                    Some("tervin"),
+                    None,
+                    None,
+                    Some(&reason),
+                )
+                .ok()
+        });
+
+        // The other half of the record, and the half the ledger reads. The audit rows say
+        // a trigger asked and what it was told; this says which command it *may* be about
+        // to send, so that when the bytes go out the Run written at the end of them is
+        // filed under the trigger rather than under the user.
+        //
+        // After the decision rather than before it, which is a change of order and not of
+        // behaviour: nothing depended on the old one, and writing the row first is what
+        // lets the origin carry its id. The stamp only has to precede the line reaching a
+        // pane, which is a whole renderer away.
         //
         // Gated and not dispatched, which is the distinction the whole of `origin.rs` is
         // built on: this function is the gate, and between it and the pty is a renderer
@@ -2492,25 +2522,7 @@ pub fn evaluate_action(
         // were written and `preexec` reports those. Matching on the expansion would find
         // nothing for every aliased command.
         if matches!(decision, Decision::Allow { .. }) {
-            origins.gated_for_trigger(name, command, cwd, tervin_core::now());
-        }
-        let decided = match &decision {
-            Decision::Allow { reason, .. } => Some(("allowed", reason.clone())),
-            Decision::Deny { reason, .. } => Some(("denied", reason.clone())),
-            Decision::RequireApproval { .. } => None,
-        };
-        if let Some((verdict, reason)) = decided {
-            let _ = store.append_audit(
-                None,
-                "tervin",
-                effective,
-                "decided",
-                Some(verdict),
-                Some("tervin"),
-                None,
-                None,
-                Some(&reason),
-            );
+            origins.gated_for_trigger(name, command, cwd, recorded.as_deref(), tervin_core::now());
         }
     }
 
@@ -11693,6 +11705,59 @@ mod tests {
         }
 
         #[test]
+        fn a_gate_a_trigger_passed_is_the_gate_the_ledger_reports() {
+            // The second lie in the same row, through the real engine and the shipped rule
+            // set. Tervin held this command, an enforceable rule allowed it, and both
+            // halves went into the audit table — and the Run said `ungated`, which reads
+            // as *no rule asked about this* beside a command a rule had just answered. The
+            // decision was three columns away the whole time: `gate_for` keys on a Thread
+            // and a trigger has none, so nothing could ask for it.
+            let (rules, store, origins) = gate();
+            let result = evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Some("Rust error"),
+                rules_engine::Ground::default(),
+            );
+            assert!(
+                matches!(result.decision, Decision::Allow { .. }),
+                "{:?}",
+                result.decision
+            );
+
+            let pane = tervin_core::PaneId::new();
+            submitted(&origins, &pane, "cargo fmt");
+            crate::ledger::record_block(
+                &store,
+                &origins,
+                &ran(&pane, "cargo fmt", "/Users/dev/proj"),
+            )
+            .expect("the ledger refused the row")
+            .expect("a finished block wrote no row");
+
+            let row = &store.recent_runs(1).expect("could not read the ledger")[0].run;
+            assert_eq!(row.gate, block_engine::run::Gate::EnforcedAllow);
+            assert!(
+                row.gate.was_enforceable(),
+                "a command an enforceable rule allowed still reads as ungated"
+            );
+            // The ledger and the audit trail have to be one story about the same command,
+            // which is why the gate is read back out of that table rather than remembered
+            // in a second place that could disagree with it.
+            let decided = store
+                .recent_audit(10)
+                .expect("reading the audit")
+                .into_iter()
+                .find(|r| r.phase == "decided")
+                .expect("the allow was not recorded");
+            assert_eq!(decided.decision.as_deref(), Some("allowed"));
+        }
+
+        #[test]
         fn a_trigger_the_rules_allowed_and_nobody_submitted_names_nothing() {
             // **The claim this route has to get right and did not.** Tervin Rules allowing
             // a trigger's command is a decision, and it is a whole renderer away from
@@ -11824,6 +11889,16 @@ mod tests {
                     name: "Rust error".to_string()
                 }
             );
+            // And neither does their row take the gate the trigger's passed. The allow is
+            // still in the audit table under this exact command line, which is what a
+            // lookup keyed on the text would find; what keeps it off this row is that the
+            // dispatch carrying the id was spent on the row above.
+            assert_eq!(
+                rows[0].run.gate,
+                block_engine::run::Gate::Ungated,
+                "a person's command inherited the gate the trigger's had passed"
+            );
+            assert_eq!(rows[1].run.gate, block_engine::run::Gate::EnforcedAllow);
         }
 
         #[test]

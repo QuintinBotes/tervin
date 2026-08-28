@@ -30,6 +30,31 @@
 //! everything under a name nobody wrote. The dispatcher hands over the name it already
 //! has instead.
 //!
+//! ## The gate comes back by pointer, and never by name
+//!
+//! The paragraph above is about the **actor** and does not extend to the **gate**, which
+//! was in the audit table all along and unreachable for a different reason: `gate_for`
+//! keys on a Thread, both unattended routes write their pair with `thread_id` NULL, and so
+//! every one of their rows said `Gate::Ungated` — *no rule asked about this* — beside a
+//! command an enforceable rule had just allowed. That is not the under-claim it looks
+//! like. It is a sentence about Tervin's own involvement, and it was false.
+//!
+//! So an origin also carries [`Origin::decision`]: the **id** of the `decided` row this
+//! dispatch's gate wrote, handed over by the dispatcher that wrote it. Two things about
+//! that are the whole of why it does not reopen the case above.
+//!
+//! It is an id and never a verdict. The gate the ledger reports is still read out of the
+//! audit table by [`block_engine::Store::gate_of_decision`] at the moment the row is
+//! written, so this queue cannot become a second opinion about what was allowed — it says
+//! only *which* row to believe. And it is the row's own primary key rather than the
+//! action text and a window, because two decisions about one command line are ordinary
+//! and the pair a looser key would confuse is an `allowed` and a `denied`.
+//!
+//! What bounds it is what bounds everything else here: a claim is narrow, spent once and
+//! inside [`CLAIMABLE_FOR_MS`], so a pointer that is never claimed is never read. Where
+//! the audit write failed, this is `None` and the row says `Ungated`, which is the
+//! direction the whole module fails in.
+//!
 //! ## An allow is not a dispatch
 //!
 //! **Nothing here is claimable until a write to a pane has been observed**, and that one
@@ -169,7 +194,27 @@ struct Origin {
     /// header — this field being an `Option` is the whole safeguard, so nothing may read
     /// `None` as "any pane" and no constructor may default it to one.
     pane_id: Option<String>,
+    /// The `decided` audit row this dispatch's gate wrote, by its id.
+    ///
+    /// A pointer and never a verdict, for the reason in the header: the ledger reads the
+    /// decision out of that row rather than out of this queue, so nothing here can come
+    /// to disagree with the audit trail about what was allowed. `None` where the audit
+    /// write failed, and the row it becomes then says `Ungated`.
+    decision: Option<String>,
     at: Timestamp,
+}
+
+/// A dispatch, once a Block has been recognised as it.
+///
+/// Two answers rather than one, because a claim settles two of the row's columns at once
+/// and settling them from two separate lookups would let a Block be one dispatch's for
+/// the *Who* column and another's for the gate.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Claimed {
+    /// Who asked, in the ledger's own vocabulary.
+    pub actor: Actor,
+    /// Where the gate that let this command through wrote itself down, if it did.
+    pub decision: Option<String>,
 }
 
 /// Unattended dispatches waiting to be recognised as ledger rows.
@@ -192,7 +237,20 @@ impl PendingOrigins {
     /// `at` is the caller's, and has to be a stamp taken *before* the line can reach a
     /// pane: a Block that started before its dispatch is not that dispatch's Block, and
     /// the claim below refuses one.
-    pub fn gated_for_trigger(&self, name: &str, command: &str, cwd: &str, at: Timestamp) {
+    ///
+    /// `decision` is the id of the `decided` audit row the gate has just written, so the
+    /// caller writes that row first and stamps `at` after it. `None` is a decision that
+    /// could not be recorded, which leaves the ledger saying `Ungated` about a command it
+    /// did gate — under-claiming, and the only direction available when the record of the
+    /// decision is missing.
+    pub fn gated_for_trigger(
+        &self,
+        name: &str,
+        command: &str,
+        cwd: &str,
+        decision: Option<&str>,
+        at: Timestamp,
+    ) {
         self.record(
             Actor::Trigger {
                 name: named(name, "an unnamed trigger"),
@@ -200,6 +258,7 @@ impl PendingOrigins {
             command,
             cwd,
             None,
+            decision,
             at,
         );
     }
@@ -217,6 +276,7 @@ impl PendingOrigins {
         command: &str,
         cwd: &str,
         pane_id: &str,
+        decision: Option<&str>,
         at: Timestamp,
     ) {
         self.record(
@@ -226,6 +286,7 @@ impl PendingOrigins {
             command,
             cwd,
             Some(pane_id.to_string()),
+            decision,
             at,
         );
     }
@@ -236,6 +297,7 @@ impl PendingOrigins {
         command: &str,
         cwd: &str,
         pane_id: Option<String>,
+        decision: Option<&str>,
         at: Timestamp,
     ) {
         let mut origins = self.origins.lock();
@@ -254,6 +316,7 @@ impl PendingOrigins {
             command: command.trim().to_string(),
             cwd: cwd.to_string(),
             pane_id,
+            decision: decision.map(str::to_string),
             at,
         });
     }
@@ -285,12 +348,17 @@ impl PendingOrigins {
         origins[at].pane_id = Some(pane_id.to_string());
     }
 
-    /// Who dispatched this Block, if an unattended route did and nothing has claimed it.
+    /// What dispatched this Block, if an unattended route did and nothing has claimed it.
     ///
     /// Consuming, and that is the safeguard rather than an optimisation: one dispatch
     /// attributes one Block, so the second command with the same text is the user's
     /// however soon it arrives. `None` is the answer for everything else, and the caller
-    /// reads it as [`Actor::Human`] — which is what this used to say about all of them.
+    /// reads it as [`Actor::Human`] and `Gate::Ungated` — which is what this used to say
+    /// about all of them.
+    ///
+    /// One call answers both columns, and it is one call for the reason [`Claimed`] is one
+    /// struct: asking twice would let a Block take one dispatch's name and another
+    /// dispatch's gate, which is a row that never happened.
     ///
     /// Oldest first. Every entry that fits was written to *this pane* before this Block
     /// started, and a prompt runs one command at a time, so the earliest unclaimed
@@ -298,7 +366,7 @@ impl PendingOrigins {
     /// hands the second of two dispatches its name to the first one's Block and then the
     /// first's to the second's — two rows, each naming the other's trigger, and neither of
     /// them `human` enough to look wrong.
-    pub fn claim(&self, block: &Block) -> Option<Actor> {
+    pub fn claim(&self, block: &Block) -> Option<Claimed> {
         // An agent's Block is attributed from its Thread and is never up for claiming. It
         // is checked here as well as at the call site because this is the function that
         // hands out a name, and a second reader would have to remember.
@@ -307,7 +375,10 @@ impl PendingOrigins {
         }
         let mut origins = self.origins.lock();
         let at = origins.iter().position(|origin| origin.fits(block))?;
-        origins.remove(at).map(|origin| origin.actor)
+        origins.remove(at).map(|origin| Claimed {
+            actor: origin.actor,
+            decision: origin.decision,
+        })
     }
 
     /// How many dispatches are waiting, gated and dispatched alike.
@@ -429,6 +500,12 @@ mod tests {
     }
 
     /// A trigger's whole dispatch: the gate allowed it and then the bytes went to a pane.
+    ///
+    /// The decision is left unrecorded here, and every case below that names an actor is
+    /// about the join rather than about the gate. What a claim does with a decision the
+    /// gate *did* write down is
+    /// [`a_dispatch_hands_over_the_row_its_gate_wrote_and_not_a_verdict`], and what the
+    /// ledger then makes of that row belongs with a real `Store`, in `ledger.rs`.
     fn dispatched_by_trigger(
         origins: &PendingOrigins,
         name: &str,
@@ -437,8 +514,13 @@ mod tests {
         pane: &tervin_core::PaneId,
         at: Timestamp,
     ) {
-        origins.gated_for_trigger(name, command, cwd, at);
+        origins.gated_for_trigger(name, command, cwd, None, at);
         origins.written_to_a_pane(pane.as_str(), &submitted(command));
+    }
+
+    /// The name a claim carries, for the cases whose question is who ran the command.
+    fn actor_claimed(origins: &PendingOrigins, block: &Block) -> Option<Actor> {
+        origins.claim(block).map(|claimed| claimed.actor)
     }
 
     #[test]
@@ -455,13 +537,89 @@ mod tests {
             at,
         );
 
-        let claimed = origins.claim(&block(&pane, "cargo fmt", "/tmp/project", at, 40));
+        let claimed = actor_claimed(&origins, &block(&pane, "cargo fmt", "/tmp/project", at, 40));
 
         assert_eq!(
             claimed,
             Some(Actor::Trigger {
                 name: "Rust error".to_string()
             })
+        );
+    }
+
+    #[test]
+    fn a_dispatch_hands_over_the_row_its_gate_wrote_and_not_a_verdict() {
+        // The half that closes `Gate::Ungated` on a command Tervin did gate. What the
+        // queue carries is the id of the `decided` audit row — so the ledger reads the
+        // verdict from the arbiter's own row and this cannot become a second opinion
+        // about what was allowed. Both routes hand one over; both are checked, because a
+        // route that quietly stopped would put `Ungated` back with nothing red.
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let (trigger_pane, tool_pane) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
+        origins.gated_for_trigger(
+            "Rust error",
+            "cargo fmt",
+            "/tmp/project",
+            Some("audit-1"),
+            at,
+        );
+        origins.written_to_a_pane(trigger_pane.as_str(), &submitted("cargo fmt"));
+        origins.dispatched_by_external(
+            "deploy.sh",
+            "make release",
+            "/tmp/project",
+            tool_pane.as_str(),
+            Some("audit-2"),
+            at,
+        );
+
+        assert_eq!(
+            origins
+                .claim(&block(&trigger_pane, "cargo fmt", "/tmp/project", at, 40))
+                .and_then(|claimed| claimed.decision)
+                .as_deref(),
+            Some("audit-1")
+        );
+        assert_eq!(
+            origins
+                .claim(&block(&tool_pane, "make release", "/tmp/project", at, 40))
+                .and_then(|claimed| claimed.decision)
+                .as_deref(),
+            Some("audit-2")
+        );
+    }
+
+    #[test]
+    fn a_dispatch_whose_decision_was_not_recorded_points_at_nothing() {
+        // The audit write can fail — both dispatchers discard its error, because a
+        // command already on its way to a pane is not stopped by a log — and a claim then
+        // names the actor and no gate at all. The ledger reads that as `Ungated`, which
+        // is what it said about every one of these rows before, and is the direction this
+        // module fails in. Inventing a verdict from the fact that a dispatch happened
+        // would be the ledger claiming a decision that is written down nowhere.
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        dispatched_by_trigger(
+            &origins,
+            "Rust error",
+            "cargo fmt",
+            "/tmp/project",
+            &pane,
+            at,
+        );
+
+        let claimed = origins
+            .claim(&block(&pane, "cargo fmt", "/tmp/project", at, 40))
+            .expect("the dispatch was not claimed at all");
+        assert_eq!(claimed.decision, None);
+        assert_eq!(
+            claimed.actor,
+            Actor::Trigger {
+                name: "Rust error".to_string()
+            },
+            "an unrecorded decision cost the row its actor as well"
         );
     }
 
@@ -474,7 +632,7 @@ mod tests {
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
         let command = "cd build\nmake";
-        origins.gated_for_trigger("Rust error", command, "/tmp/project", at);
+        origins.gated_for_trigger("Rust error", command, "/tmp/project", None, at);
         origins.written_to_a_pane(
             pane.as_str(),
             format!("\x1b[200~{command}\x1b[201~\r").as_bytes(),
@@ -497,7 +655,7 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
-        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", at);
+        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", None, at);
 
         assert_eq!(
             origins.claim(&block(&pane, "cargo fmt", "/tmp/project", at, 1_500)),
@@ -519,7 +677,7 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
-        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", at);
+        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", None, at);
 
         for after_ms in [0, 1, 40, 900, CLAIMABLE_FOR_MS] {
             assert_eq!(
@@ -539,7 +697,7 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
-        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", at);
+        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", None, at);
 
         // Every byte the pane sees as somebody types the same command and runs it,
         // including ⇧Enter, which is the one keystroke that sends a return with something
@@ -690,7 +848,7 @@ mod tests {
             "a command at another prompt took a dispatch written to this one"
         );
         assert_eq!(
-            origins.claim(&block(&mine, "cargo fmt", "/tmp/project", at, 40)),
+            actor_claimed(&origins, &block(&mine, "cargo fmt", "/tmp/project", at, 40)),
             Some(Actor::Trigger {
                 name: "Rust error".to_string()
             })
@@ -709,6 +867,7 @@ mod tests {
             "make release",
             "/tmp/project",
             mine.as_str(),
+            None,
             at,
         );
 
@@ -717,7 +876,10 @@ mod tests {
             None
         );
         assert_eq!(
-            origins.claim(&block(&mine, "make release", "/tmp/project", at, 40)),
+            actor_claimed(
+                &origins,
+                &block(&mine, "make release", "/tmp/project", at, 40)
+            ),
             Some(Actor::External {
                 tool: "deploy.sh".to_string()
             })
@@ -754,13 +916,19 @@ mod tests {
         // Out of order on purpose: the second pane's command is the one that finishes
         // first, which is the interleaving that crossed them.
         assert_eq!(
-            origins.claim(&block(&second, "cargo fmt", "/tmp/project", at, 40)),
+            actor_claimed(
+                &origins,
+                &block(&second, "cargo fmt", "/tmp/project", at, 40)
+            ),
             Some(Actor::Trigger {
                 name: "Build failed".to_string()
             })
         );
         assert_eq!(
-            origins.claim(&block(&first, "cargo fmt", "/tmp/project", at, 60)),
+            actor_claimed(
+                &origins,
+                &block(&first, "cargo fmt", "/tmp/project", at, 60)
+            ),
             Some(Actor::Trigger {
                 name: "Rust error".to_string()
             })
@@ -793,13 +961,16 @@ mod tests {
         );
 
         assert_eq!(
-            origins.claim(&block(&pane, "cargo fmt", "/tmp/project", at, 20)),
+            actor_claimed(&origins, &block(&pane, "cargo fmt", "/tmp/project", at, 20)),
             Some(Actor::Trigger {
                 name: "Rust error".to_string()
             })
         );
         assert_eq!(
-            origins.claim(&block(&pane, "cargo fmt", "/tmp/project", at, 1_000)),
+            actor_claimed(
+                &origins,
+                &block(&pane, "cargo fmt", "/tmp/project", at, 1_000)
+            ),
             Some(Actor::Trigger {
                 name: "Build failed".to_string()
             })
@@ -814,8 +985,22 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let (one, two) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
-        origins.dispatched_by_external("deploy.sh", "make release", "/tmp/p", one.as_str(), at);
-        origins.dispatched_by_external("deploy.sh", "make release", "/tmp/p", two.as_str(), at);
+        origins.dispatched_by_external(
+            "deploy.sh",
+            "make release",
+            "/tmp/p",
+            one.as_str(),
+            None,
+            at,
+        );
+        origins.dispatched_by_external(
+            "deploy.sh",
+            "make release",
+            "/tmp/p",
+            two.as_str(),
+            None,
+            at,
+        );
 
         assert!(origins
             .claim(&block(&two, "make release", "/tmp/p", at, 40))
@@ -836,8 +1021,8 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
-        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", at);
-        origins.gated_for_trigger("Build failed", "cargo fmt", "/tmp/project", at);
+        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", None, at);
+        origins.gated_for_trigger("Build failed", "cargo fmt", "/tmp/project", None, at);
         origins.written_to_a_pane(pane.as_str(), &submitted("cargo fmt"));
 
         assert!(origins
@@ -858,7 +1043,7 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
-        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", at);
+        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", None, at);
         origins.written_to_a_pane(pane.as_str(), &submitted("cargo clippy"));
 
         assert_eq!(
@@ -921,7 +1106,7 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
-        origins.gated_for_trigger("Rust error", " cargo fmt ", "/tmp/project", at);
+        origins.gated_for_trigger("Rust error", " cargo fmt ", "/tmp/project", None, at);
         origins.written_to_a_pane(pane.as_str(), b" cargo fmt \r");
 
         assert!(origins
@@ -986,7 +1171,7 @@ mod tests {
         for n in 1..=MAX_PENDING_ORIGINS {
             let command = format!("echo {n}");
             assert_eq!(
-                origins.claim(&block(&pane, &command, "/tmp/project", at, 40)),
+                actor_claimed(&origins, &block(&pane, &command, "/tmp/project", at, 40)),
                 Some(Actor::Trigger {
                     name: format!("t{n}")
                 }),
@@ -1003,10 +1188,20 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
-        origins.dispatched_by_external("   ", "make release", "/tmp/project", pane.as_str(), at);
+        origins.dispatched_by_external(
+            "   ",
+            "make release",
+            "/tmp/project",
+            pane.as_str(),
+            None,
+            at,
+        );
 
         assert_eq!(
-            origins.claim(&block(&pane, "make release", "/tmp/project", at, 40)),
+            actor_claimed(
+                &origins,
+                &block(&pane, "make release", "/tmp/project", at, 40)
+            ),
             Some(Actor::External {
                 tool: "an unnamed tool".to_string()
             })

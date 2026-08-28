@@ -31,6 +31,18 @@
 //! believed about. A ledger that occasionally understates its own involvement is
 //! recoverable; one that overstates it is the whole product broken.
 //!
+//! **An under-claim is still a false sentence, and two routes were making it for every
+//! row.** `Store::gate_for` keys on a Thread; a trigger's command and a
+//! `send-text --submit` have none, and both write their audit pair with `thread_id` NULL.
+//! So an enforceable rule would allow a trigger's command, record that it had, and the
+//! Run said `Ungated` — *nothing asked about this* — with the decision sitting in the
+//! database three columns away. [`Store::gate_of_decision`] is the second key that
+//! reaches it, and what carries the key is the dispatch itself: an origin holds the id of
+//! the row its own gate wrote, so the gate a Run reports is the gate that ran for *that*
+//! command and not for a command that reads the same. Where the origin carries no id, or
+//! the row it names is not a decision, the Run is `Ungated` again — the direction above,
+//! unchanged.
+//!
 //! **That safeguard is about the gate and has never covered the actor**, and the
 //! difference is the reason [`crate::origin`] exists. `Gate::Ungated` on something Tervin
 //! did gate says less than the truth; [`Actor::Human`] on a command a trigger dispatched
@@ -87,9 +99,14 @@ fn outcome_of(status: BlockStatus) -> Outcome {
 ///
 /// **Everything else is [`Actor::Human`]**, which is what a command typed at a prompt in
 /// this window actually is.
-fn actor_of(store: &Store, origins: &PendingOrigins, block: &Block) -> Actor {
+///
+/// `dispatched_by` is the claim [`record_block`] has already taken, rather than one taken
+/// here: a claim is spent when it is made and it settles the gate as well as the name, so
+/// taking it in the function that answers only half of it would leave the other half with
+/// nothing to read.
+fn actor_of(store: &Store, block: &Block, dispatched_by: Option<Actor>) -> Actor {
     let Some(thread_id) = block.thread_id.as_ref() else {
-        return origins.claim(block).unwrap_or(Actor::Human);
+        return dispatched_by.unwrap_or(Actor::Human);
     };
     let runtime_id = store
         .get_thread(thread_id)
@@ -98,6 +115,38 @@ fn actor_of(store: &Store, origins: &PendingOrigins, block: &Block) -> Actor {
         .map(|thread| thread.agent.runtime_id)
         .unwrap_or_else(|| thread_id.as_str().to_string());
     Actor::Agent { runtime_id }
+}
+
+/// Which gate ran for a Block, as the audit table recorded it.
+///
+/// **Two keys, and the Block decides which one it has.** An agent's command is keyed by
+/// its Thread and its command line, which is where `TervinArbiter` wrote the decision. A
+/// command with no Thread was either dispatched unattended — in which case the dispatch
+/// kept the id of the row its own gate wrote, and that row is the answer — or it was
+/// typed, in which case nothing gated it and `Ungated` is the truth rather than a
+/// fallback.
+///
+/// Every way of failing to find a decision lands on [`Gate::Ungated`], and that is the
+/// whole design rather than a convenience. An agent's command whose text reached the pane
+/// changed no longer matches the audit row; a dispatch whose audit write failed carries no
+/// id; a row written by a build that spelled the verdict differently parses as nothing.
+/// None of those is a licence to say a gate ran. `EnforcedAllow` beside a command that did
+/// not pass that gate is the mis-attribution this module is arranged to avoid, and it is
+/// worse than saying too little.
+fn gate_of(store: &Store, block: &Block, decision: Option<&str>) -> Gate {
+    // Looked up by the command line, which is what the arbiter classified and what it
+    // wrote into the audit row. An agent's command reaching a pane unchanged is the
+    // ordinary case; where it does not match, no gate is found and the row under-claims.
+    if let Some(thread_id) = block.thread_id.as_ref() {
+        return store
+            .gate_for(thread_id, &block.command)
+            .ok()
+            .flatten()
+            .unwrap_or(Gate::Ungated);
+    }
+    decision
+        .and_then(|id| store.gate_of_decision(id).ok().flatten())
+        .unwrap_or(Gate::Ungated)
 }
 
 /// Record a Block that has finished.
@@ -128,15 +177,16 @@ pub fn record_block(
         return Ok(None);
     };
 
-    // Looked up by the command line, which is what the arbiter classified and what it
-    // wrote into the audit row. An agent's command reaching a pane unchanged is the
-    // ordinary case; where it does not match, no gate is found and the row under-claims,
-    // which is the direction this module is documented to fail in.
-    let gate = block
-        .thread_id
-        .as_ref()
-        .and_then(|thread_id| store.gate_for(thread_id, &block.command).ok().flatten())
-        .unwrap_or(Gate::Ungated);
+    // One claim, answering two columns. A dispatch is spent when it is claimed, so asking
+    // twice would let this row take one dispatch's name and a different dispatch's gate —
+    // a pair of facts that never happened together.
+    let claimed = origins.claim(block);
+    let gate = gate_of(
+        store,
+        block,
+        claimed.as_ref().and_then(|c| c.decision.as_deref()),
+    );
+    let actor = actor_of(store, block, claimed.map(|c| c.actor));
 
     let run = Run {
         id: RunId::new(),
@@ -146,7 +196,7 @@ pub fn record_block(
         // the nearest available id would make the ledger claim a parent relationship it
         // does not have.
         parent_id: None,
-        actor: actor_of(store, origins, block),
+        actor,
         intent: block.command.clone(),
         cwd: block.cwd.clone(),
         repo_root: block.git.repo_root.clone(),
@@ -257,18 +307,65 @@ mod tests {
         store.recent_runs(1).unwrap()[0].run.actor.clone()
     }
 
+    /// What the ledger says was stopping the most recent thing it recorded.
+    fn newest_gate(store: &Store) -> Gate {
+        store.recent_runs(1).unwrap()[0].run.gate
+    }
+
+    /// The audit pair an unattended gate writes, and the id of its `decided` half.
+    ///
+    /// Written here in the same words `commands::evaluate_action` and `ctl::audit` write
+    /// them in, because the claim these cases make is about `record_block` reading a row
+    /// back rather than about either dispatcher producing one. Both of those are driven
+    /// end to end elsewhere, through the shipped rule set:
+    /// `commands::tests::trigger_audit::a_gate_a_trigger_passed_is_the_gate_the_ledger_reports`
+    /// and, over a real socket into a real shell,
+    /// `external_control::a_command_the_socket_submitted_reports_the_gate_that_let_it_through`.
+    fn gate_decided(store: &Store, actor: &str, action: &str, verdict: &str) -> String {
+        store
+            .append_audit(
+                None,
+                actor,
+                action,
+                "requested",
+                None,
+                Some("tervin"),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        store
+            .append_audit(
+                None,
+                "tervin",
+                action,
+                "decided",
+                Some(verdict),
+                Some("tervin"),
+                None,
+                None,
+                Some("a rule answered"),
+            )
+            .unwrap()
+    }
+
     /// A trigger's whole dispatch, both halves of it: Tervin Rules allowed the command,
     /// and then `lib/steprunner.ts` wrote the line and its return to a pane. Spelled out
     /// in the tests rather than wrapped in one call because the second half is the half
     /// that makes any of it claimable — see [`crate::origin`].
+    ///
+    /// `decision` is the row that gate wrote, or `None` for the cases about the name
+    /// alone, which is every one that predates the gate being reachable at all.
     fn dispatched_by_trigger(
         origins: &PendingOrigins,
         name: &str,
         command: &str,
         pane: &tervin_core::PaneId,
+        decision: Option<&str>,
         at: tervin_core::Timestamp,
     ) {
-        origins.gated_for_trigger(name, command, "/tmp/project", at);
+        origins.gated_for_trigger(name, command, "/tmp/project", decision, at);
         origins.written_to_a_pane(pane.as_str(), format!("{command}\r").as_bytes());
     }
 
@@ -480,6 +577,7 @@ mod tests {
             "Rust error",
             "cargo fmt",
             &pane,
+            None,
             tervin_core::now(),
         );
 
@@ -508,6 +606,7 @@ mod tests {
             "make release",
             "/tmp/project",
             pane.as_str(),
+            None,
             tervin_core::now(),
         );
 
@@ -519,6 +618,158 @@ mod tests {
                 tool: "deploy.sh".to_string()
             }
         );
+    }
+
+    #[test]
+    fn an_unattended_dispatch_reports_the_gate_that_ran_rather_than_no_gate_at_all() {
+        // The lie this closes, and it was in every row either unattended route wrote. The
+        // arbiter held a trigger's command, an enforceable rule allowed it, and the
+        // decision went into the audit table — where `gate_for`'s key, a Thread these
+        // routes do not have, could not reach it. So the Run said `Ungated`: *no rule asked
+        // about this*, beside a command a rule had just answered.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let decision = gate_decided(&store, "trigger “Rust error”", "cargo fmt", "allowed");
+        dispatched_by_trigger(
+            &origins,
+            "Rust error",
+            "cargo fmt",
+            &pane,
+            Some(&decision),
+            tervin_core::now(),
+        );
+
+        record_block(&store, &origins, &finished_in(&pane, "cargo fmt"))
+            .unwrap()
+            .expect("a row");
+
+        assert_eq!(newest_gate(&store), Gate::EnforcedAllow);
+        assert!(
+            newest_gate(&store).was_enforceable(),
+            "a command an enforceable rule allowed still reads as ungated"
+        );
+    }
+
+    #[test]
+    fn a_dispatch_whose_gate_left_no_row_is_ungated_rather_than_allowed() {
+        // The audit write can fail, and both dispatchers discard the error because a
+        // command already on its way to a pane is not stopped by a log. What is left is a
+        // dispatch that names its actor and no decision, and the only honest thing to say
+        // about a gate whose record is missing is that there is no record of one. Deriving
+        // `EnforcedAllow` from the fact that a dispatch happened at all would be the
+        // ledger claiming a decision written down nowhere.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        dispatched_by_trigger(
+            &origins,
+            "Rust error",
+            "cargo fmt",
+            &pane,
+            None,
+            tervin_core::now(),
+        );
+
+        record_block(&store, &origins, &finished_in(&pane, "cargo fmt"))
+            .unwrap()
+            .expect("a row");
+
+        assert_eq!(
+            newest_gate(&store),
+            Gate::Ungated,
+            "a dispatch nothing recorded a decision for claimed a gate"
+        );
+        assert_eq!(
+            newest_actor(&store),
+            Actor::Trigger {
+                name: "Rust error".to_string()
+            },
+            "an unrecorded decision cost the row its actor as well"
+        );
+    }
+
+    #[test]
+    fn a_dispatch_naming_a_row_that_is_not_a_decision_reports_no_gate() {
+        // Both dispatchers write a `requested` row before the `decided` one, and a build
+        // that handed over the wrong half of that pair must not have its empty decision
+        // column read as something. The same arm answers a row this build cannot find at
+        // all — a database restored from a partial copy — and an id from a build that
+        // spelled the verdict differently.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let requested = store
+            .append_audit(
+                None,
+                "trigger “Rust error”",
+                "cargo fmt",
+                "requested",
+                None,
+                Some("tervin"),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        for decision in [requested.as_str(), "a row this database has never held"] {
+            let origins = &origins;
+            dispatched_by_trigger(
+                origins,
+                "Rust error",
+                "cargo fmt",
+                &pane,
+                Some(decision),
+                tervin_core::now(),
+            );
+            record_block(&store, origins, &finished_in(&pane, "cargo fmt"))
+                .unwrap()
+                .expect("a row");
+            assert_eq!(
+                newest_gate(&store),
+                Gate::Ungated,
+                "`{decision}` was read as a decision"
+            );
+        }
+    }
+
+    #[test]
+    fn two_decisions_about_one_command_line_do_not_cross_onto_each_others_rows() {
+        // **Why the key is the row's own id and not the command text and a window.** Two
+        // dispatches of the same line, answered differently, are ordinary — two panes in
+        // two directories under two rules — and a lookup that took the newest decision
+        // about `cargo fmt` would hand one of these rows the other's verdict. The pair it
+        // would confuse is an `allowed` and a `denied`, so the wrong answer is either
+        // "Tervin stopped this" beside a command that ran, or "Tervin allowed this" beside
+        // one nothing let through.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let (allowed_pane, denied_pane) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
+        let allowed = gate_decided(&store, "external tool “a”", "cargo fmt", "allowed");
+        let denied = gate_decided(&store, "external tool “b”", "cargo fmt", "denied");
+        origins.dispatched_by_external(
+            "a",
+            "cargo fmt",
+            "/tmp/project",
+            allowed_pane.as_str(),
+            Some(&allowed),
+            tervin_core::now(),
+        );
+        origins.dispatched_by_external(
+            "b",
+            "cargo fmt",
+            "/tmp/project",
+            denied_pane.as_str(),
+            Some(&denied),
+            tervin_core::now(),
+        );
+
+        // The allowed one finishes second, so the newest decision in the table is not the
+        // one its row must report.
+        record_block(&store, &origins, &finished_in(&denied_pane, "cargo fmt")).unwrap();
+        assert_eq!(newest_gate(&store), Gate::EnforcedDeny);
+        record_block(&store, &origins, &finished_in(&allowed_pane, "cargo fmt")).unwrap();
+        assert_eq!(newest_gate(&store), Gate::EnforcedAllow);
     }
 
     #[test]
@@ -537,6 +788,7 @@ mod tests {
             "Rust error",
             "pnpm build",
             &pane,
+            None,
             tervin_core::now(),
         );
 
@@ -557,6 +809,41 @@ mod tests {
     }
 
     #[test]
+    fn a_person_at_that_prompt_afterwards_inherits_the_triggers_gate_no_more_than_its_name() {
+        // The same claim as the one above, made about the other column the claim settles.
+        // A person retyping what they watched a trigger run is the ordinary thing to do,
+        // and their row must not say Tervin held that command and let it through: nothing
+        // asked about *theirs*. The decision is still in the audit table under the
+        // trigger's command line, byte for byte, which is exactly what a lookup keyed on
+        // the text would find — and what makes the spent claim, rather than the key alone,
+        // the thing doing the work here.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let decision = gate_decided(&store, "trigger “Rust error”", "pnpm build", "allowed");
+        dispatched_by_trigger(
+            &origins,
+            "Rust error",
+            "pnpm build",
+            &pane,
+            Some(&decision),
+            tervin_core::now(),
+        );
+
+        record_block(&store, &origins, &finished_in(&pane, "pnpm build")).unwrap();
+        assert_eq!(newest_gate(&store), Gate::EnforcedAllow);
+
+        record_block(&store, &origins, &finished_in(&pane, "pnpm build")).unwrap();
+        let theirs = &store.recent_runs(1).unwrap()[0].run;
+        assert_eq!(theirs.actor, Actor::Human);
+        assert_eq!(
+            theirs.gate,
+            Gate::Ungated,
+            "a person's command inherited the gate the trigger's had passed"
+        );
+    }
+
+    #[test]
     fn a_dispatch_nobody_claimed_does_not_put_its_name_on_a_later_command() {
         // A trigger whose command reached the pty and never reached a prompt leaves a
         // dispatch behind. It has to stop being claimable, or it sits there waiting to
@@ -569,6 +856,7 @@ mod tests {
             "Rust error",
             "cargo fmt",
             &pane,
+            None,
             tervin_core::now() - chrono::Duration::minutes(5),
         );
 
@@ -594,6 +882,7 @@ mod tests {
             "Rust error",
             "cargo fmt",
             "/tmp/project",
+            None,
             tervin_core::now(),
         );
 
@@ -623,6 +912,7 @@ mod tests {
             "Rust error",
             "cargo fmt",
             &theirs,
+            None,
             tervin_core::now(),
         );
 
@@ -651,6 +941,7 @@ mod tests {
             "Rust error",
             "cargo fmt",
             &pane,
+            None,
             tervin_core::now(),
         );
 
@@ -702,15 +993,33 @@ mod tests {
         // this test rather than only in their own: an actor is stored as two columns and
         // rebuilt from them by `Actor::from_columns`, so a name that did not survive the
         // round trip would change the hash the verification recomputes and would surface
-        // as the ledger reporting itself tampered with.
+        // as the ledger reporting itself tampered with. The gate is the same shape of
+        // hazard in one column — `Gate::as_str` seals it and `Gate::parse` reads it back —
+        // and these two rows are the first that ever carried an enforceable one without a
+        // Thread beside it.
         let trigger_pane = tervin_core::PaneId::new();
         let tool_pane = tervin_core::PaneId::new();
-        dispatched_by_trigger(&origins, "Rust error", "cargo fmt", &trigger_pane, now);
+        let allowed = gate_decided(&store, "trigger “Rust error”", "cargo fmt", "allowed");
+        let released = gate_decided(
+            &store,
+            "external tool “deploy.sh”",
+            "make release",
+            "allowed",
+        );
+        dispatched_by_trigger(
+            &origins,
+            "Rust error",
+            "cargo fmt",
+            &trigger_pane,
+            Some(&allowed),
+            now,
+        );
         origins.dispatched_by_external(
             "deploy.sh",
             "make release",
             "/tmp/project",
             tool_pane.as_str(),
+            Some(&released),
             now,
         );
         record_block(&store, &origins, &finished_in(&trigger_pane, "cargo fmt")).unwrap();
@@ -723,12 +1032,14 @@ mod tests {
                 tool: "deploy.sh".to_string()
             }
         );
+        assert_eq!(rows[0].run.gate, Gate::EnforcedAllow);
         assert_eq!(
             rows[1].run.actor,
             Actor::Trigger {
                 name: "Rust error".to_string()
             }
         );
+        assert_eq!(rows[1].run.gate, Gate::EnforcedAllow);
         assert_eq!(
             store.verify_ledger().unwrap(),
             Verification::Intact { checked: 5 }

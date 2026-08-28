@@ -1552,6 +1552,39 @@ command a person typed and is the weakest thing that can be said about anything 
 direction is deliberate: a ledger that occasionally understates its own involvement is
 recoverable, and one that overstates it is the whole product broken.
 
+### An under-claim is still a false sentence, and there were two keys' worth of them
+
+`Store::gate_for` keys on a **Thread**, which is what an agent's command has. A trigger's
+command and a `send-text --submit` arriving over the control socket have none: both are
+gated by the same arbiter, both write the same `requested`/`decided` pair, and both write
+it with `thread_id` NULL. So an enforceable rule would hold a trigger's `cargo fmt`, allow
+it, record that it had — and the Run said `Ungated`, *no rule asked about this*, with the
+decision sitting three columns away in the same table. Nothing could ask for it.
+
+`Store::gate_of_decision` is the second key, and it is the **row's own id**, kept by
+whichever dispatcher wrote it and carried on the origin until the ledger claims it. The
+narrowness is the argument. Two decisions about one command line are ordinary — two panes,
+two directories, two rules — so a key made of the action text and a window cannot tell them
+apart, and the pair it confuses is an `allowed` and a `denied`. Reporting `EnforcedDeny`
+beside a command that ran, or `EnforcedAllow` beside one nothing let through, is a
+confident wrong verdict in the one table the product asks to be believed about;
+`two_decisions_about_one_command_line_do_not_cross_onto_each_others_rows` is that case.
+
+**The origin carries a pointer and never a verdict.** The gate a Run reports is still read
+out of the arbiter's own row at the moment the row is written, so the queue cannot become a
+second opinion about what was allowed — it says only which row to believe. What bounds it
+is what bounds every other claim there: a dispatch is matched in the pane its bytes went
+to, spent once, and inside five seconds, so a person retyping the command a trigger just
+ran gets `human` *and* `Ungated`, with the trigger's allow still in the audit table under
+that byte-identical line.
+
+Every way of failing to find a decision lands back on `Ungated`: a dispatch whose audit
+write failed carries no id, an id naming the `requested` half of a pair has no verdict in
+it, and a row from a build that spelled the decision differently parses as nothing. None of
+those is a licence to say a gate ran, and `Gate::Observed` still has no producer anywhere —
+it is what the enum reserves for an action Tervin watched and could not have stopped, and
+inventing one to fill the arm would be the claim this whole section exists to prevent.
+
 ### There is no under-claiming direction for a name
 
 That safeguard is about the **gate**, and it never covered the **actor**. `Ungated` on
