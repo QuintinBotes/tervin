@@ -340,7 +340,20 @@ const SURFACES: { id: Surface; label: string; present: string; collapses: string
     // the list and the detail are the same rows rather than two columns of them.
     collapses: null,
   },
-  { id: "history", label: "History", present: "About these results", collapses: "History" },
+  {
+    id: "history",
+    label: "History",
+    // The disclosure at the foot of the surface, which is where the supporting column's
+    // contents went. It is drawn closed at every width, and its button carries the label
+    // — so the string is on screen at 720 whether or not anybody has opened it.
+    present: "About these results",
+    // Nothing to collapse any more, and History is the fourth surface to reach that
+    // answer since the redesign. It was a `TwoColumn` whose supporting column summarised
+    // the list beside it; the summary is a band under the list now, behind a disclosure,
+    // because a summary of a list is not a second reading of it. So there is no second
+    // column at any width and no control that could bring one back.
+    collapses: null,
+  },
 ];
 
 describe.each(SURFACES)("$label, across the three sizes and both chromes", (surface) => {

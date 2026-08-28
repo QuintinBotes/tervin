@@ -1143,8 +1143,11 @@ describe("two things this pass found and did not build, recorded so they are not
     ).toEqual([
       "App.tsx",
       "components/CommandHistory.tsx",
-      "components/HistorySurface.tsx",
-      "components/HistorySurface.tsx",
+      // History's two went the other way, which is the direction this list wants to be
+      // read in: its filter buttons and its tag chips are `FilterChip` now, and that
+      // component carries `aria-pressed` with the fill in the stylesheet rather than a
+      // border colour written at the call site. A name leaving here is a surface that
+      // stopped copying the pattern; a name arriving is one that started.
       // The file panel's Edit | Preview pair. Two labels that never change — the mode is
       // "which of these two am I looking at" and neither word can carry that on its own
       // — so the pressed one is said by the accent pair, exactly as `ThreadPanel`'s

@@ -351,15 +351,22 @@ describe("the section label, at the eleven call sites this slice owns", () => {
     // always the row's own text. "plan" is the surface kicker `SurfaceHeader` draws, and
     // it is a `.label` rather than a rule of its own precisely so that this census sees
     // it: the kicker is the section-label role in a new position, not a new role.
+    //
+    // History made the same trade Plan did, one surface later: "Commands" was a
+    // `.panel-header` label over the list, and the surface it titled now opens with
+    // `SurfaceHeader`, whose kicker is "history". The word did not move — the panel
+    // header under a surface title was the title said twice, and which of the two
+    // histories is on screen is the view switch's job, where the word is a tab and not
+    // a section label.
     expect(seen.sort(), "the section labels on these three surfaces have moved").toEqual(
       [
         "About these results",
-        "Commands",
         "Could be adopted",
         "Instructions in force",
         "MCP servers",
         "Running",
         "Slowest here",
+        "history",
         "plan",
       ].sort(),
     );

@@ -10,7 +10,15 @@
  * quarter-megabyte per row across the IPC boundary.
  */
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import * as api from "../lib/api";
 import {
   describeError,
@@ -234,6 +242,31 @@ interface Props {
    * teaching sentence, not a claim about a filter it never applied.
    */
   filtered?: boolean;
+  /**
+   * The rows to draw, when the caller has narrowed the store's list further.
+   *
+   * `s.blocks` by default, which is every caller that does its narrowing in SQL. History
+   * has three chips that do not — Failed, Slow and Noted filter the rows already in hand,
+   * precisely so the count each chip carries is the count of what pressing it leaves —
+   * and a panel reading the store directly would draw the rows those chips excluded under
+   * a number that excluded them.
+   */
+  blocks?: readonly api.BlockSummary[];
+  /**
+   * Something to draw above a row, when the caller groups the list.
+   *
+   * Called for every row with the row, its index and the whole list, and drawn when it
+   * answers with something — so which rows begin a group is the caller's question and
+   * this panel does not have an opinion about it. The list is passed because the answer
+   * usually depends on the row before this one and on how many rows the group holds, and
+   * a caller computing that against its own copy would be grouping a list this panel
+   * might have filtered.
+   */
+  groupHeader?: (
+    block: api.BlockSummary,
+    index: number,
+    blocks: readonly api.BlockSummary[],
+  ) => ReactNode;
 }
 
 /**
@@ -248,6 +281,8 @@ export function BlocksPanel({
   failuresOnly = false,
   hostColumn = false,
   filtered = false,
+  blocks: given,
+  groupHeader,
 }: Props) {
   const s = useWorkspace();
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -263,9 +298,10 @@ export function BlocksPanel({
    */
   const [outputError, setOutputError] = useState<Record<string, string>>({});
 
+  const listed = given ?? s.blocks;
   const blocks = useMemo(
-    () => (failuresOnly ? s.blocks.filter((b) => b.status === "failed" || b.error_count > 0) : s.blocks),
-    [s.blocks, failuresOnly],
+    () => (failuresOnly ? listed.filter((b) => b.status === "failed" || b.error_count > 0) : listed),
+    [listed, failuresOnly],
   );
 
   /**
@@ -337,17 +373,17 @@ export function BlocksPanel({
             // to set up shell integration that is already working. The way out is the box
             // above, not the setup below. PromptHistory already splits these two.
             //
-            // Six inputs can raise `filtered` and only three of them are named toggles, so
-            // the sentence points at the row rather than listing its members: a reader who
-            // narrowed by a tag chip was otherwise told to switch off three buttons that
-            // were all already off, which is a route that does nothing. The chips are
-            // named conditionally because they are drawn conditionally — `tags` and
-            // `hosts` can both be empty, and naming a control that is not there is the
-            // defect this sentence exists to avoid, one surface over.
+            // The row rather than its members, and the members are why. Eight inputs can
+            // raise `filtered` now, four of them are drawn only when they have a
+            // vocabulary to offer, and the sentence used to list three of the eight by
+            // name — so a reader who had narrowed by a tag chip was told to switch off
+            // three buttons that were all already off, which is a route that does
+            // nothing. Naming a control that is not on the screen is the defect this
+            // sentence exists to avoid, and a list that has to be kept in step with a
+            // row of chips in another file is the way it comes back.
             <div className="empty">
               No Blocks match this filter. Clear the search box above, or turn off the
-              filters under it — Failed, Bookmarked, This project, and any tag or host
-              chip that is on.
+              chips beside it — any one of them can be the one holding this list empty.
             </div>
           ) : (
             <div className="empty">
@@ -359,16 +395,18 @@ export function BlocksPanel({
             </div>
           ))
         ) : (
-          blocks.map((block) => (
-            <BlockRow
-              key={block.id}
-              block={block}
-              expanded={expanded === block.id}
-              output={fullOutput[block.id]}
-              outputError={outputError[block.id]}
-              hostColumn={hostColumn}
-              onToggle={() => void expand(block)}
-            />
+          blocks.map((block, index) => (
+            <Fragment key={block.id}>
+              {groupHeader?.(block, index, blocks)}
+              <BlockRow
+                block={block}
+                expanded={expanded === block.id}
+                output={fullOutput[block.id]}
+                outputError={outputError[block.id]}
+                hostColumn={hostColumn}
+                onToggle={() => void expand(block)}
+              />
+            </Fragment>
           ))
         )}
       </div>

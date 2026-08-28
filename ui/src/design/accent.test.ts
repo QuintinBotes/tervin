@@ -237,6 +237,12 @@ describe("the accent, enumerated", () => {
     // it leaves — because a chip that is chosen and a button that is the one action are
     // the same claim about a control in a row of them.
     '.filter-chip[aria-pressed="true"]': "fill on a control at or below 30px",
+    // History's Commands | Prompts switch: 26px, the same recipe one rung down. It is a
+    // separate entry rather than a wider selector because it is a different claim — a
+    // chip says which narrowing is on, and this says which of two complete lists is on
+    // screen — and because it must not be read as permission for a *region* to take the
+    // fill. The bound is the control, and this is a control.
+    '.segmented-item[aria-selected="true"]': "fill on a control at or below 30px",
     // The seam beside a run that is running: 2px wide, which is the discipline's own last
     // entry rather than a fill that happens to be narrow. It does not animate — see
     // `.run-seam` in base.css for the argument, and `design/surface-vocabulary.test.ts`
@@ -344,6 +350,14 @@ describe("the accent as a fill", () => {
     // 28px, and the box is its own rule for `.dock-badge`'s reason: `--h-28` has one
     // reader and the reader is the thing being measured.
     { selector: '.filter-chip[aria-pressed="true"]', box: ".filter-chip", axis: "height" },
+    // 26px, the shell rung, and the box is `.segmented-item` for the reason above it:
+    // the modifier declares the fill and the base rule declares the geometry the fill
+    // has to fit inside.
+    {
+      selector: '.segmented-item[aria-selected="true"]',
+      box: ".segmented-item",
+      axis: "height",
+    },
     // 30px, and the box is `.nav-col > .nav-item` rather than `.nav-item`, which is the
     // whole reason the stacked rule declares a height of its own instead of inheriting
     // the shell rung. A modifier declares no geometry, so a fill's bound has to be read
@@ -390,13 +404,15 @@ describe("the accent as a fill", () => {
           `product may not do.`,
       ).toEqual({ selector, over30: false });
     }
-    // Non-vacuity: a table of nine sites that all resolved to zero would pass the loop
+    // Non-vacuity: a table of ten sites that all resolved to zero would pass the loop
     // above, and every one of these is a real declaration in the sheet. The 28 is the
     // filter chip and the 2 is the seam beside a running run, both of which arrived with
     // the redesign — and the 2 is the narrowest fill in the product, which is the shape a
-    // seam is supposed to have. Three of the nine now sit exactly on 30, which is the
-    // number doing its job: a bound nothing reaches is a bound nobody has tested.
-    expect(measured.map((m) => m.across)).toEqual([30, 30, 16, 28, 30, 2, 7, 17, 5]);
+    // seam is supposed to have. Three of the ten sit exactly on 30, which is the number
+    // doing its job: a bound nothing reaches is a bound nobody has tested. The 26 is
+    // History's Commands | Prompts switch, and it is the shell rung rather than the
+    // chip's 28 because `--h-28` is allowed exactly one reader.
+    expect(measured.map((m) => m.across)).toEqual([30, 30, 16, 28, 26, 30, 2, 7, 17, 5]);
   });
 
   it("writes_no_accent_fill_at_a_call_site", () => {

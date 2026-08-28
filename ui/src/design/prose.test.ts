@@ -334,6 +334,7 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
   const files = [
     "components/AgentDeck.tsx",
     "components/DebugSurface.tsx",
+    "components/HistorySurface.tsx",
     "components/LedgerSurface.tsx",
     "components/PlanSurface.tsx",
     "components/ReviewPanel.tsx",
@@ -426,6 +427,7 @@ describe("what a surface may say under its title", () => {
     ).toEqual([
       "components/AgentDeck.tsx",
       "components/DebugSurface.tsx",
+      "components/HistorySurface.tsx",
       "components/LedgerSurface.tsx",
       "components/PlanSurface.tsx",
       "components/ReviewPanel.tsx",

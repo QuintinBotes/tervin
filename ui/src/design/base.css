@@ -1404,6 +1404,76 @@ select:focus {
 }
 
 /*
+ * The segmented switch: two readings of one surface, drawn as one control.
+ *
+ * History holds two lists — the commands you ran and the prompts you sent — and choosing
+ * between them is neither of the two things this sheet already draws. It is not a
+ * `.filter-chip`, because it narrows nothing: both readings are complete and the switch
+ * says which one is on screen. It is not the dock, because the dock is where you are in
+ * the product.
+ *
+ * It borrowed the dock's classes before this rule existed, and that is the defect this
+ * rule was written to remove rather than a style preference. `.dock-item[aria-selected]`
+ * is the mark for the current surface, the footer is not the only place that selector
+ * can match, and a second marked one on a surface made *exactly one surface is marked* a
+ * claim the tree could no longer make — a global invariant broken by a local
+ * convenience, which is the shape of the bug the sheet keeps finding.
+ *
+ * The group carries the frame and the items carry none, which is the dock's arrangement
+ * and the reason a pair reads as one instrument rather than two adjacent buttons. What is
+ * different is the mark: the chosen half is the accent as a fill with the label as the
+ * hole it leaves, which is `.filter-chip`'s recipe and `.btn-primary`'s before it. The
+ * dock's panel lift is not enough here — the dock is a row of nine where the lift is read
+ * against eight neighbours, and this is a row of two beside a 23px title, where a lift one
+ * step off the page is a difference nobody looks for.
+ *
+ * The accent as a *fill* and never as text: `design/components.test.ts` sanctions two
+ * components to paint text in it and this is not one of them, and `design/accent.test.ts`
+ * carries this rule under the discipline's own entry for a fill on a control at or below
+ * 30px.
+ *
+ * `--h-26`, the shell rung, and deliberately not the chip's 28: this is furniture in the
+ * header band rather than an instrument in the row of chips, and `--h-28`'s own note
+ * refuses a second reader on exactly that ground.
+ */
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-0);
+  padding: var(--sp-1);
+  border: 1px solid var(--tervin-hairline);
+  border-radius: var(--radius-panel);
+  flex: 0 0 auto;
+}
+
+.segmented-item {
+  display: inline-flex;
+  align-items: center;
+  height: var(--h-26);
+  padding: 0 var(--sp-5);
+  border: none;
+  /* The panel corner less the frame's own pixel, so the selected half's fill follows the
+     curve of the group around it instead of cutting a flat corner inside it. */
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--tervin-muted);
+  font-size: var(--text-control);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.segmented-item:hover:not([aria-selected="true"]) {
+  color: var(--tervin-ink);
+}
+
+.segmented-item[aria-selected="true"] {
+  background: var(--tervin-accent);
+  /* The hole in the fill, in the colour each chrome puts behind it. `.btn-primary`'s
+     note has the argument for why this is not `--tervin-bg`. */
+  color: var(--tervin-accent-ink);
+}
+
+/*
  * The chord beside a dock label.
  *
  * Dimmed by opacity rather than by `--tervin-dim`, so it keeps the item's own colour and

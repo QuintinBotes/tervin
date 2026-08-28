@@ -435,16 +435,47 @@ export const STRINGS = {
 
   "history.list.commands": "History",
   "history.list.prompts": "Prompts",
+  "history.title": "Everything you've run",
+  // One sentence, which is what `SurfaceHeader` takes and what `prose.test.ts` counts.
+  // The clause after the dash is the claim: a shell's history is the text you typed, and
+  // this is the text plus what came back out of it.
+  "history.line":
+    "Grouped by the session it happened in — a shell keeps what you typed, this keeps what came back.",
+  "history.controls.label": "Search and narrow history",
   // "No matches" before "Nothing captured yet": `blocks` is the answer to the last query
   // rather than the archive, and a filter matching nothing once made a machine holding a
   // year of history report that it had never captured a command.
   "history.count.noMatches": "No matches",
   "history.count.nothingCaptured": "Nothing captured yet",
   "history.count.blocks": "{n, plural, one {# block} other {# blocks}}",
+  "history.count.shownOf": "{shown} of {matched} blocks",
   "history.count.running": "{n} running",
+  // Said beside the count because it is the one thing about this list a shell cannot do,
+  // and because it is what the box above actually asks for.
+  "history.count.searches": "searches command text, output and notes",
+  // Drawn only when the query came back full. The list is then a page rather than an
+  // answer, and every count on the row is a count of that page — which is a different
+  // claim from a count of the archive, and the row has to say which one it is making.
+  //
+  // "may be" and not "are": a query that returns its limit has stopped counting rather
+  // than run out, and whether anything is behind it is the one thing this page cannot
+  // see. Promising older matches that do not exist would be the same defect pointed the
+  // other way.
+  "history.count.capped":
+    "the newest {n} matches — the query stops there, so there may be older ones it does not hold",
 
+  // The four narrowings that carry counts. Each one filters the rows already in hand
+  // rather than re-running the query, which is what makes its number exactly the number
+  // of rows pressing it would leave.
+  "history.filter.all": "All",
+  "history.filter.all.hint": "Every command this query returned, with no chip narrowing it",
   "history.filter.failed": "Failed",
   "history.filter.failed.hint": "Only commands that exited non-zero or produced errors",
+  "history.filter.slow": "Slow",
+  "history.filter.slow.hint":
+    "Only commands that took a second or more, which is where the duration on the row stops being milliseconds",
+  "history.filter.noted": "Noted",
+  "history.filter.noted.hint": "Only commands you wrote a note on",
   "history.filter.bookmarked": "Bookmarked",
   "history.filter.bookmarked.hint": "The commands you kept on purpose",
   "history.filter.thisProject": "This project",
@@ -467,6 +498,17 @@ export const STRINGS = {
     "Output exceeded the inline limit and spilled to disk. Expanding a row fetches the whole thing.",
   "history.notes":
     "Notes are searched too. Open a Block and write one, and the words you chose find it later even when nothing in the output contains them.",
+  "history.about.show": "Show what these results add up to",
+  "history.about.hide": "Hide what these results add up to",
+
+  // A session header names what the rows under it have in common, and the tooltip says
+  // what that is — because "session" is a word the interface would otherwise be using
+  // for something the reader has to guess at.
+  "history.group.today": "Today",
+  "history.group.yesterday": "Yesterday",
+  "history.group.noProject": "no project recorded",
+  "history.group.why":
+    "One pane, on one branch, on one day. A command run somewhere else, or after midnight, starts the next group.",
 
   "history.view.commands": "Commands",
   "history.view.commands.hint": "Every command you ran, searchable by its output",
