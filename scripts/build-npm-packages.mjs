@@ -63,7 +63,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.join(HERE, "..");
@@ -337,10 +337,49 @@ function pack(dir, destination) {
     // missing from `files`.
     stdio: ["ignore", "pipe", "inherit"],
   });
-  const start = raw.indexOf("[");
-  if (start < 0) die(`npm pack printed no JSON for ${dir}`, `  ${raw.trim()}`);
-  const [result] = JSON.parse(raw.slice(start));
+  const result = packResult(raw);
+  if (!result) die(`npm pack printed no JSON for ${dir}`, `  ${raw.trim()}`);
   return path.join(destination, result.filename);
+}
+
+/**
+ * The one result out of `npm pack --json`, whichever shape npm chose to print it in.
+ *
+ * **npm prints two shapes and this has to read both.** Packing one package, some versions
+ * emit an array of one result and others emit the bare object; the runner that cut v1.1.0
+ * printed the object where this machine prints the array. The first version of this reached
+ * for `raw.indexOf("[")` and destructured an array, so against the object it found the
+ * bracket of the inner `files` list, parsed that array happily, and died on the comma after
+ * it — `Unexpected non-whitespace character after JSON`, pointing at a line of npm's output
+ * rather than at the assumption that was wrong.
+ *
+ * Parsing the whole trimmed output first is what makes the common case exact rather than
+ * heuristic. The bracket scan is the fallback for a version that prints a notice alongside
+ * the JSON, and it tries each candidate opening rather than trusting the first, because the
+ * first is exactly what went wrong before.
+ */
+export function packResult(raw) {
+  const text = raw.trim();
+  const shape = (parsed) => (Array.isArray(parsed) ? parsed[0] : parsed);
+  const usable = (value) => value && typeof value === "object" && typeof value.filename === "string";
+
+  try {
+    const one = shape(JSON.parse(text));
+    if (usable(one)) return one;
+  } catch {
+    // Not a clean document: npm printed something beside it. The scan below is for that.
+  }
+
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] !== "[" && text[i] !== "{") continue;
+    try {
+      const one = shape(JSON.parse(text.slice(i)));
+      if (usable(one)) return one;
+    } catch {
+      // This opening did not begin the document. Keep looking.
+    }
+  }
+  return null;
 }
 
 /**
@@ -517,4 +556,8 @@ function main() {
   say("one published first would resolve to nothing for as long as the gap lasts.");
 }
 
-main();
+// Only when run as a program. `packResult` above is imported by
+// `ui/src/lib/npm-pack-json.test.ts`, and importing a module runs its top level.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main();
+}
