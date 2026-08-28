@@ -80,9 +80,12 @@ Everything in §1 above is the mechanism; none of it is a report.
 
 - **Four landmarks**: the command bar (`banner`), the notice rail (`log`), the surface
   (`main`) and the status rail (`contentinfo`). Every operable control inside each of
-  them answers to a name, on every one of the eight surfaces, and a name made only of a
-  glyph does not count — `every_control_in_the_workspace_chrome_answers_to_a_name` walks
-  the surfaces one at a time because only one is in the DOM's flow at a time.
+  them answers to a name, on every surface the dock lists plus Tasks, which is built and
+  out of the dock, and a name made only of a glyph does not count —
+  `every_control_in_the_workspace_chrome_answers_to_a_name` walks the surfaces one at a
+  time because only one is in the DOM's flow at a time. The set is read from `SURFACES`
+  in `App.tsx` rather than written down here or in the test, so this sentence cannot
+  again be a count taken from a copy: it said "eight" while the dock listed seven.
 - **Every dialog is swept the same way.** The census of dialogs is derived from `App.tsx`
   rather than kept by hand, so an overlay added later fails
   `the_list_above_covers_every_dialog_the_workspace_can_open` until it is covered.

@@ -34,22 +34,30 @@ import { act, cleanup, render, within } from "@testing-library/react";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
+import { SURFACES as DOCK_SURFACES } from "../App";
 import type * as api from "../lib/api";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
 import { containTab } from "../lib/focustrap";
 import { CodeEditor } from "./CodeEditor";
 
-/** Every surface the bar switches between, which is every place a control can be. */
-const SURFACES: Surface[] = [
-  "terminal",
-  "plan",
-  "agents",
-  "review",
-  "debug",
-  "tasks",
-  "ledger",
-  "history",
-];
+/**
+ * Every surface a control can be on, read from the dock's own list rather than copied.
+ *
+ * This was a literal of eight members, and the literal is the exact shape of the defect
+ * `CLAUDE.md` names: two lists, one of them a copy, and nothing failing when they come
+ * apart. They had. The dock dropped Tasks and gained Ledger while this file went on
+ * naming eight, and `docs/ACCESSIBILITY.md` — written from the walk this constant drives
+ * — still says the sweep covers "every one of the eight surfaces". A superset is a
+ * forgiving direction to be wrong in, which is why nothing here went red; a surface
+ * *added* to the dock and missing from a copy is the unforgiving one, and that is what
+ * this removes the possibility of.
+ *
+ * `tasks` is appended by name because it is genuinely not in the dock and is genuinely
+ * still built: `App.tsx` renders `TasksSurface` whenever something sets the surface, and
+ * a walk that stopped covering it would lose coverage the moment the list became one.
+ * When it comes back to the dock this line goes and nothing else changes.
+ */
+const SURFACES: Surface[] = [...DOCK_SURFACES.map((s) => s.id), "tasks"];
 
 /**
  * The shipped stylesheet, found from the working directory.
