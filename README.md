@@ -13,43 +13,6 @@ you about what they are doing.
 
 ---
 
-<a id="status"></a>
-
-> ## ⚠️ In development
->
-> **v1.1.0 is released and carries what this page describes.** The gap this notice tracked
-> for three releases — a tree a hundred commits past anything downloadable — is closed.
->
-> **Local data formats are not stable.** Blocks, Threads, prompt history and saved sessions
-> live in a SQLite database that gains columns as features land. Migrations are written and
-> tested; the schema still moves. Do not treat it as an archive of anything you cannot lose.
->
-> **macOS only, in practice.** The code is written for Unix generally and the PTY layer has
-> no macOS-specific assumptions, but macOS is the only platform anything has been run on.
-> "Should work on Linux" is not a claim, it is a guess. Linux is deferred rather than merely
-> unexercised: it was removed from the road to 1.0 on 2026-08-16 by decision. What landed
-> since is only what can be done honestly without a machine — the tree compiles, its suite
-> now runs there in CI rather than merely building, the three seams a port has to fill are
-> traits, and `packaging/linux/` builds a `.deb`, an `.rpm` and an AppImage. **None of that
-> is a claim that Tervin runs on Linux.** Nobody has opened a window, installed one of those
-> packages or driven a pane there, nothing is published, and `Platform::exercised` is still
-> false.
->
-> **Every build is unsigned and unnotarised**, so a checksum is the only thing vouching for
-> a binary. Install routes differ in what has actually been observed of them, and the table
-> below says so per route rather than averaging it.
->
-> **`npx tervin` fetches v1.0.0**, two releases behind. It went up by hand on 2026-08-24,
-> is the only version on the registry, carries no provenance attestation, and nobody has run
-> it end to end — that is a reading of the published package, not an installation.
->
-> **Nothing here has been used in anger.** The suite is substantial and the awkward paths
-> are covered deliberately, but a test suite is not a user. Where Tervin cannot do something
-> — gate Codex, guarantee a permission stop, produce an exit code no runtime reported — it
-> says so rather than rounding up.
-
----
-
 ## What it is
 
 A desktop terminal for the way people work now: a shell in one pane, an agent in another,
@@ -376,11 +339,34 @@ it and no step that would produce one. `pnpm app:build` builds the frontend firs
 - **[ACCESSIBILITY.md](docs/ACCESSIBILITY.md)** — what a screen reader and a keyboard can reach, and the parts nobody has listened to.
 - **[PERFORMANCE.md](docs/PERFORMANCE.md)** — where a launch with several panes open actually goes, and which of it is not Tervin's.
 
+<a id="status"></a>
+
 ## Status
 
-**In development. v1.1.0 is released and carries what this page describes, and the data
-format is not stable.** The notice at the top is not boilerplate: it lists the specific
-things that are not finished.
+> **v1.1.0 is released and carries what this page describes.** The gap this section tracked
+> for three releases — a tree a hundred commits past anything downloadable — is closed. What
+> is below is what is not finished.
+>
+> **Local data formats are not stable.** Blocks, Threads, prompt history and saved sessions
+> live in a SQLite database that gains columns as features land. Migrations are written and
+> tested; the schema still moves. Do not treat it as an archive of anything you cannot lose.
+>
+> **macOS only, in practice.** The code is written for Unix generally and the PTY layer has
+> no macOS-specific assumptions, but macOS is the only platform anything has been run on.
+> "Should work on Linux" is not a claim, it is a guess. Linux is deferred rather than merely
+> unexercised: it was removed from the road to 1.0 on 2026-08-16 by decision. What landed
+> since is only what can be done honestly without a machine — the tree compiles, its suite
+> now runs there in CI rather than merely building, the three seams a port has to fill are
+> traits, and `packaging/linux/` builds a `.deb`, an `.rpm` and an AppImage. **None of that
+> is a claim that Tervin runs on Linux.** Nobody has opened a window, installed one of those
+> packages or driven a pane there, nothing is published, and `Platform::exercised` is still
+> false.
+>
+> **Every build is unsigned and unnotarised**, so a checksum is the only thing vouching for
+> a binary. `npx tervin` fetches v1.0.0, three releases behind — the route table says why.
+>
+> **Nothing here has been used in anger.** The suite is substantial and the awkward paths
+> are covered deliberately, but a test suite is not a user.
 
 Done and tested: the terminal core, the Block engine, the agent adapters (Claude Code, ACP,
 Codex, local models), session restore, prompt history, the optional `tervin daemon`, the
