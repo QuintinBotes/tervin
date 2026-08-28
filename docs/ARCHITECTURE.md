@@ -9,6 +9,51 @@ were load-bearing and what the alternatives cost.
 > past the tag — including the parts that are deliberately incomplete.
 > See the [status notice](../README.md#status) in the README.
 
+## What is in here
+
+Twenty-seven decisions, in the order the code is built up rather than by importance. This
+list exists because the document is long on purpose — it is the record of what was hard to
+get right — and a reader arriving with one question should not have to scroll for it.
+
+**The vocabulary everything else is built on**
+[The shape](#the-shape) ·
+[The event vocabulary is the product](#the-event-vocabulary-is-the-product) ·
+[Capability honesty is mechanical, not aspirational](#capability-honesty-is-mechanical-not-aspirational) ·
+[Tier is not a ranking](#tier-is-not-a-ranking) ·
+[A binary Tervin cannot see is not a binary that is not there](#a-binary-tervin-cannot-see-is-not-a-binary-that-is-not-there)
+
+**The terminal**
+[Terminal correctness](#terminal-correctness) ·
+[The pane supervisor](#the-pane-supervisor) ·
+[Blocks](#blocks) ·
+[Shell integration is injected, not requested](#shell-integration-is-injected-not-requested) ·
+[Sessions that are not Tervin's: tmux, zellij, and a saved connection](#sessions-that-are-not-tervins-tmux-zellij-and-a-saved-connection)
+
+**Agents, and what may be claimed about them**
+[Rules](#rules) ·
+[Agent adapters](#agent-adapters) ·
+[Threads run in parallel, and a worktree is what keeps them apart](#threads-run-in-parallel-and-a-worktree-is-what-keeps-them-apart) ·
+[Tervin as an MCP server, and the page it had to argue with](#tervin-as-an-mcp-server-and-the-page-it-had-to-argue-with) ·
+[The ledger is a table nothing may change](#the-ledger-is-a-table-nothing-may-change)
+
+**Text somebody else wrote**
+[Configuration a person edits by hand is watched, and keeps the last good value](#configuration-a-person-edits-by-hand-is-watched-and-keeps-the-last-good-value) ·
+[The files the panel has open are watched; the tree is not](#the-files-the-panel-has-open-are-watched-the-tree-is-not) ·
+[The project's `.tervin/` is somebody else's text](#the-projects-tervin-is-somebody-elses-text)
+
+**The host, and the platforms**
+[Compiling is not running, and one enum says which](#compiling-is-not-running-and-one-enum-says-which) ·
+[macOS integration is a table of levels, not a panel of switches](#macos-integration-is-a-table-of-levels-not-a-panel-of-switches) ·
+[What Tervin can see of the machine it was opened on](#what-tervin-can-see-of-the-machine-it-was-opened-on) ·
+[The update check is consented, Rust-side, and never a download](#the-update-check-is-consented-rust-side-and-never-a-download) ·
+[The CLI surface is one table, and the binary documents itself](#the-cli-surface-is-one-table-and-the-binary-documents-itself)
+
+**The window**
+[One query, several stores, and no order between them](#one-query-several-stores-and-no-order-between-them) ·
+[Tasks have a count, and no denominator](#tasks-have-a-count-and-no-denominator) ·
+[The UI](#the-ui) ·
+[Testing standard](#testing-standard)
+
 ## The shape
 
 Ten Rust crates and one React app. The dependency direction is strictly one-way: no
@@ -51,13 +96,12 @@ The vocabulary is append-only. Nothing rewrites history: a superseded plan is a 
 `plan.proposed`, never an edit of the old one. A timeline you cannot trust to be a
 record is not worth having.
 
-The vocabulary has grown past the list the product spec named, and this document does
-not say by how much: that list is not held in this repository, so a count of it is a
-number nothing here can check, which is how "27" sat in this paragraph through two
-documentation passes. Two of the names it gained are not an agent's actions at all.
-`thread.state` so the UI can render state without re-deriving it from every event, and
-`runtime.unclassified` so an unmodelled message is *kept and labelled* rather than
-dropped or guessed at.
+The vocabulary has grown past the list the product spec named, and this document
+deliberately does not say by how much: that list is not held in this repository, so a
+count of it is a number nothing here can check. Two of the names it gained are not an
+agent's actions at all — `thread.state`, so the UI can render state without re-deriving
+it from every event, and `runtime.unclassified`, so an unmodelled message is *kept and
+labelled* rather than dropped or guessed at.
 
 `reasoning.progress` is another of the added names, and it is a meter rather than a
 message: an estimated token total and the delta that arrived with this report, and no
@@ -465,29 +509,6 @@ stop it. It was a filesystem read the whole time.
 `filter_entry` now refuses incidental descent, while a root that is *inside* one of
 those folders still indexes normally: a user who opened `~/Documents/project` asked for
 it. `default_project_root` also prefers `~/Projects` and its siblings over `~`.
-
-### The window does not take the operating system's drag handler
-
-`dragDropEnabled` is **false** in `tauri.conf.json`, and it is the one window option
-whose default this product overrides.
-
-With it on — the default — wry installs the platform's own drag-and-drop handler on the
-webview, and that handler sees a drag before the page does. The consequence is not a
-degraded drag: it is no drag at all. `dragstart` fires, `dragover` never does, and every
-HTML5 drag inside the window silently does nothing.
-
-Two of them had been doing nothing for as long as they have existed: **reordering tabs**
-and **reordering the steps of a plan**. Both were written correctly, both are `draggable`
-with a `dataTransfer` payload — the tab strip's comment even records that Gecko refuses a
-drag whose payload is empty — and neither has ever worked in a Tervin window. It was
-reported as "reordering steps is not doing anything, order remains the same", which is
-exactly what it does.
-
-What turning it off costs is the thing nothing here uses: a file dragged from Finder onto
-the window no longer raises a `tauri://drag-drop` event. **No code in this repository
-listens for one.** If attachments ever grow a drop target, this is the line that has to be
-weighed again — and the weighing is between a feature that does not exist yet and two that
-do.
 
 ### The project root follows the focused pane
 
@@ -1088,6 +1109,13 @@ file that is not UTF-8 is refused by name for the same reason — a lossy decode
 round-trips wrongly, and a wrong round trip through Save is data loss with a green tick
 on it.
 
+## Sessions that are not Tervin's: tmux, zellij, and a saved connection
+
+Three ways into a session this process did not create, and they end in three different
+places: a protocol Tervin speaks, a CLI Tervin calls, and a record Tervin stores. What
+they share is that the far side is somebody else's program and Tervin may not claim to
+know more about it than the far side actually said.
+
 ### tmux control mode is spoken, not reimplemented
 
 `session-manager/src/tmux_control.rs` is the one deliberate exception to that crate's
@@ -1654,10 +1682,8 @@ path may be described as attribution that cannot be wrong.
 ### The third unattended route is a person, and that is the answer
 
 A `.tervin/` workflow or notebook step asks Tervin Rules as `ActionContext::user`, so its
-Run is `human`. That was filed here as an open question with a deferred answer — *a
-separate argument with a separate blast radius* — and it is a decision now: the behaviour
-is right, and what follows is why, because the reasoning is worth more than the line of
-code it does not become.
+Run is `human`. That is a decision rather than a default, and the argument for it is worth
+more than the line of code it does not become.
 
 **A step is the one thing in `ui/src` allowed to press Return, and the reason it is
 allowed is the reason it is the user.** CLAUDE.md's invariant — *"`steprunner` appends the
@@ -1704,21 +1730,17 @@ it watched. Recording *which* sequence beside a `human` actor is the honest vers
 impulse and it has nowhere to go: a `Run` has `intent`, `cwd` and a `thread_id`, and a new
 field changes the sealed canonical form of every row ever written.
 
-**What the answer cost, and the commit that paid it.** Because a step asks as the user,
-`evaluate_action` wrote no audit row for it, so its Run carried `Gate::Ungated` — *no rule
-asked about this* — beside a command Tervin held and enforceably allowed. That was left
-standing here on purpose, as the under-claiming direction, with a note saying closing it
-meant writing audit rows on the user path and that this was a different commit with a
-different argument. Here is that argument.
-
-An under-claim is still a false sentence in the one table this product asks to be believed
-about, and two commits on this branch had already established that for the other routes.
-So the pair is written for a step now, and the origin it leaves carries the id to the Run —
-`PendingOrigins::gated_for_a_step`, the third caller of machinery `Store::gate_of_decision`
-already had. **The actor did not move with it, and that is the whole shape of the change:**
-that origin names `Actor::Human`, which is the value `ledger::actor_of` reaches for a Block
-nothing claimed at all, so a step's claim can only agree with the answer this section
-argued for. Actor and Gate are two columns and this changed one.
+**What the answer cost.** Because a step asks as the user, `evaluate_action` wrote no
+audit row for it, so its Run carried `Gate::Ungated` — *no rule asked about this* — beside
+a command Tervin held and enforceably allowed. An under-claim is still a false sentence in
+the one table this product asks to be believed about, so the pair is written for a step
+now, and the origin it leaves carries the id to the Run:
+`PendingOrigins::gated_for_a_step`, the third caller of machinery
+`Store::gate_of_decision` already had. **The actor did not move with it, and that is the
+whole shape of the change:** that origin names `Actor::Human`, which is the value
+`ledger::actor_of` reaches for a Block nothing claimed at all, so a step's claim can only
+agree with the answer this section argued for. Actor and Gate are two columns and this
+changed one.
 
 **What it is not is "the user path now writes audit rows".** The distinction
 `commands::Asker` draws is not who is asking — two of its three arms ask as `user` — but
@@ -1971,8 +1993,8 @@ OUTBOUND enumeration in `tests/nothing_leaves_this_machine.rs` names it, and
 prove the off state opens none.
 
 **The route is observed or admitted unknown, never guessed.** A canonical executable
-path through `Cellar/tervin` is evidence of a formula install — spec 30.2 ran that
-route and recorded the layout — so that copy is told `brew upgrade tervin`. Every
+path through `Cellar/tervin` is evidence of a formula install — that route was run end
+to end and its layout recorded — so that copy is told `brew upgrade tervin`. Every
 other location proves nothing: the `curl` installer and a dragged `.dmg` both leave a
 bundle in `/Applications`, so the sentence says the route cannot be told and lists
 all three. Two arms, not three, is the honesty rule applied to a path.
@@ -2100,8 +2122,8 @@ which is why adding Debug and Tasks to this one was the whole of adding them to 
 palette as well. They went in before History rather than after it, which is what moved
 History's chord — and the chord moving is the visible part of there being one list.
 
-**Chrome and palette are two types, and the well belongs to the chrome.** Spec 20.4
-split what used to be one `Theme`. A `ChromeTheme` is the workspace furniture and there
+**Chrome and palette are two types, and the well belongs to the chrome.** They were one
+`Theme` and are now two. A `ChromeTheme` is the workspace furniture and there
 are exactly two, Paper and Graphite; a `TerminalPalette` is the sixteen ANSI colours,
 the foreground and the cursor, and fifteen ship. A palette carries **no background at
 all** — the terminal well is `ChromeTheme.tokens.well`, which is what stops a palette
@@ -2189,6 +2211,29 @@ is refused with nothing submitted rather than degraded into a line at a time. Th
 shells then *name* that one command differently — zsh's `preexec` receives the whole
 buffer, bash's DEBUG trap the first line of it — which is measured in
 `crates/shell-integration/tests/real_shells.rs` and is why the run recognises both.
+
+### The window does not take the operating system's drag handler
+
+`dragDropEnabled` is **false** in `tauri.conf.json`, and it is the one window option
+whose default this product overrides.
+
+With it on — the default — wry installs the platform's own drag-and-drop handler on the
+webview, and that handler sees a drag before the page does. The consequence is not a
+degraded drag: it is no drag at all. `dragstart` fires, `dragover` never does, and every
+HTML5 drag inside the window silently does nothing.
+
+Two of them had been doing nothing for as long as they have existed: **reordering tabs**
+and **reordering the steps of a plan**. Both were written correctly, both are `draggable`
+with a `dataTransfer` payload — the tab strip's comment even records that Gecko refuses a
+drag whose payload is empty — and neither has ever worked in a Tervin window. It was
+reported as "reordering steps is not doing anything, order remains the same", which is
+exactly what it does.
+
+What turning it off costs is the thing nothing here uses: a file dragged from Finder onto
+the window no longer raises a `tauri://drag-drop` event. **No code in this repository
+listens for one.** If attachments ever grow a drop target, this is the line that has to be
+weighed again — and the weighing is between a feature that does not exist yet and two that
+do.
 
 ## Testing standard
 
