@@ -74,6 +74,11 @@ import {
 // The direction is one-way and stays that way: `threadstate` imports `api` and nothing
 // else, so the store may read it and it may never read the store.
 import { deckGroup } from "./threadstate";
+// The only sentences this file says that a reader is meant to read. Every other notice
+// here is a literal at its call site, which is where the tree still keeps its copy —
+// these two are in the catalogue because they are the reports the honesty rule requires
+// about events the window could not keep, and `UNSHORTENABLE` is where that is recorded.
+import { t } from "./strings";
 // `logfeed` follows the same rule, and the bound is its constant rather than one of this
 // file's: the ring and the reason it is bounded belong together.
 import { appendLogLine, type LogLine } from "./logfeed";
@@ -2396,6 +2401,20 @@ interface WorkspaceState {
 
   // threads
   threads: Record<string, ThreadView>;
+  /**
+   * Events for Threads this window has not been told about yet, keyed by Thread id.
+   *
+   * The window learns a Thread exists one IPC round trip after the host starts emitting
+   * its events, so the first of them arrive with nowhere to go. They wait here and are
+   * delivered by the registration that follows, which is what makes the timeline's
+   * first rows the Thread's first rows rather than whichever ones lost a race.
+   *
+   * Bounded on both axes — {@link MAX_HELD_EVENTS_PER_THREAD} and
+   * {@link MAX_HELD_THREADS} — because what fills it is a process this window does not
+   * control, and what does not fit is reported rather than absorbed. An id in here is
+   * not a Thread the workspace has: nothing else reads this map.
+   */
+  heldThreadEvents: Record<string, HeldThreadEvents>;
   activeThreadId: string | null;
   /**
    * Prompts Tervin is holding, per Thread, because the runtime would refuse them.
@@ -2635,6 +2654,76 @@ interface WorkspaceState {
    * which is small and does not grow with use.
    */
   dismissedNotices: string[];
+}
+
+/**
+ * How many events the window holds for a Thread it has not been told about yet.
+ *
+ * There is a race in front of every Thread this window starts, and it is structural
+ * rather than occasional. `thread_start` spawns the task that emits `thread://event`
+ * immediately after `runtime.launch()` returns, and that is *before* its own response
+ * has been serialised — so a Thread's opening events are already crossing to the webview
+ * while the call that will register the Thread is still returning. Everything that wins
+ * that race arrives for a Thread this window cannot name yet, and used to be discarded
+ * where it landed.
+ *
+ * 256 is two orders of magnitude past what the window is behind by. The gap is one IPC
+ * round trip, and an agent's opening burst inside it is single figures — eight events was
+ * the whole of a permission-gate turn, request and hold included. So reaching this bound
+ * does not mean a fast agent: it means a Thread that is never going to be registered
+ * here, and the count is then the useful fact rather than the events.
+ *
+ * What does not fit is the **newest**, which is the opposite of the usual choice and is
+ * the entire point. The events this exists to save are the first ones — `thread.started`,
+ * `user.prompted`, a command proposed before anyone could see it — so evicting the oldest
+ * to make room would discard exactly what the race takes. Past the bound the loss is
+ * counted and said out loud when the Thread arrives; see {@link HeldThreadEvents.overCap}.
+ */
+export const MAX_HELD_EVENTS_PER_THREAD = 256;
+
+/**
+ * How many unregistered Threads may be held at once.
+ *
+ * One entry appears per Thread whose events beat its registration and leaves the moment
+ * that registration lands, which for both producers in this build is the next round trip
+ * — the observed-pane path emits `thread://observed` before its events and so never
+ * makes an entry at all. Eight is well past the number of Threads that can be starting
+ * simultaneously in one window, and the bound exists for the entry that never leaves:
+ * `app.emit` reaches every window, so a Thread started in one and registered in none of
+ * the others would otherwise accumulate a bucket for the life of the session.
+ *
+ * The oldest goes, for `trigger_capture.rs`'s reason one level up — it is the entry least
+ * likely to have a destination left. Unlike the per-Thread cap this loss cannot be
+ * reported against a Thread, because there is no Thread here to report it against, so it
+ * is said on the rail as it happens. The sentence names the bound and not a count, so the
+ * rail's own de-duplication collapses a run of them into the one row that is true.
+ */
+export const MAX_HELD_THREADS = 8;
+
+/**
+ * What arrived for a Thread before this window knew the Thread existed.
+ *
+ * Delivered whole by the next `upsertThread` or `observeThread` for that id, which is the
+ * moment the window has somewhere to put it. Nothing in here is drawn, counted or
+ * announced while it waits: an event held is not an event the window has, and a Deck
+ * built partly out of this map would be listing sessions from a record nothing has
+ * claimed.
+ */
+export interface HeldThreadEvents {
+  /** In arrival order, capped at {@link MAX_HELD_EVENTS_PER_THREAD}. */
+  events: api.TervinEvent[];
+  /** Events past that cap, counted rather than dropped in silence. */
+  overCap: number;
+  /**
+   * The last state announced for this Thread before it was registered, if there was one.
+   *
+   * `thread://state` is dropped for an unknown Thread by the same guard the events hit,
+   * and its loss is the one that does not merely leave a gap. A Thread that starts and
+   * fails inside the race window is registered as `starting` by the response that
+   * created it and then never hears another state — so the Deck shows it working, in a
+   * directory nothing is running in, for the rest of the session.
+   */
+  state: api.ThreadState | null;
 }
 
 /** A Thread as the UI holds it: identity, live state, and its timeline. */
@@ -3773,9 +3862,11 @@ interface WorkspaceActions {
   /**
    * Register a Thread for an agent running in a pane.
    *
-   * Its events arrive on the same channel as any other Thread's, and
-   * `appendThreadEvent` drops events for a Thread it has never heard of — so this has
-   * to land first, which the backend guarantees by emitting it before the events.
+   * Its events arrive on the same channel as any other Thread's, and the backend emits
+   * this before them so that it lands first. That ordering is still the contract and
+   * still the thing to preserve; what changed is the cost of breaking it. An event for a
+   * Thread the window has not heard of is now held rather than discarded, so a producer
+   * that got the order wrong would draw a late timeline instead of a short one.
    *
    * `windowPaneId` is passed rather than read off `thread.pane_id` because the two are
    * different ids — see {@link ThreadView.windowPaneId}. The translation needs the
@@ -4642,6 +4733,107 @@ function storedDeckState(stored: api.ThreadState): api.ThreadState {
   return group === "done" || group === "failed" ? stored : "idle";
 }
 
+/** The held map without one id, for a bucket that has just been delivered. */
+function withoutHeld(
+  map: Record<string, HeldThreadEvents>,
+  threadId: string,
+): Record<string, HeldThreadEvents> {
+  const rest = { ...map };
+  delete rest[threadId];
+  return rest;
+}
+
+/**
+ * Put a Thread's bucket back, evicting the oldest if that takes the map past its bound.
+ *
+ * The eviction is the one loss here that cannot be reported against a Thread — the
+ * window never learned a title, a runtime or a directory for it — so it is said on the
+ * rail at the moment it happens, in a sentence that names {@link MAX_HELD_THREADS} and
+ * no count. That is deliberate: `notices` de-duplicates on exact text, so a run of
+ * evictions collapses into the one row that is true of all of them, where a sentence
+ * carrying a number would stack a row per eviction on top of whatever the reader was
+ * already being told.
+ */
+function putHeld(
+  s: WorkspaceState,
+  threadId: string,
+  next: HeldThreadEvents,
+): Partial<WorkspaceState> {
+  const heldThreadEvents = { ...s.heldThreadEvents, [threadId]: next };
+  const ids = Object.keys(heldThreadEvents);
+  if (ids.length <= MAX_HELD_THREADS) return { heldThreadEvents };
+  // Insertion order, which for a key that is not an array index — a Thread id is `thr_`
+  // and a hex string — is the order it was first written. `ids[0]` is never the id being
+  // written now: either it was already in the map, in which case the spread kept its
+  // place and the map did not grow past the bound at all, or it is new and therefore
+  // last.
+  const oldest = ids[0]!;
+  delete heldThreadEvents[oldest];
+  const said = t("thread.held.evicted", { max: MAX_HELD_THREADS });
+  return {
+    heldThreadEvents,
+    notices: s.notices.includes(said) ? s.notices : [...s.notices, said],
+  };
+}
+
+/** Hold an event for a Thread the window has not been told about yet. */
+function holdThreadEvent(
+  s: WorkspaceState,
+  threadId: string,
+  event: api.TervinEvent,
+): Partial<WorkspaceState> {
+  const held = s.heldThreadEvents[threadId] ?? { events: [], overCap: 0, state: null };
+  // The newest is what does not fit. See {@link MAX_HELD_EVENTS_PER_THREAD}: the events
+  // worth holding are the first ones, so making room by dropping them would discard
+  // exactly what the race takes.
+  return putHeld(
+    s,
+    threadId,
+    held.events.length >= MAX_HELD_EVENTS_PER_THREAD
+      ? { ...held, overCap: held.overCap + 1 }
+      : { ...held, events: [...held.events, event] },
+  );
+}
+
+/** Hold the state announced for a Thread the window has not been told about yet. */
+function holdThreadState(
+  s: WorkspaceState,
+  threadId: string,
+  state: api.ThreadState,
+): Partial<WorkspaceState> {
+  const held = s.heldThreadEvents[threadId] ?? { events: [], overCap: 0, state: null };
+  // Only the last one is kept. A state is a value and not a record of what happened —
+  // the events carry that — so an intermediate state that nothing ever drew is not
+  // something the window is missing.
+  return putHeld(s, threadId, { ...held, state });
+}
+
+/**
+ * Finish delivering a bucket: say what did not fit, and apply the state that was
+ * announced while the window had nowhere to put it.
+ *
+ * Called by both registration paths after the events themselves have been written, and
+ * deliberately outside the `set` that writes them: `setThreadState` is the one path that
+ * withdraws a stale root move and releases a queued prompt, and a state applied by hand
+ * here would be the second writer of a value with two side effects behind it.
+ *
+ * The held state is always the newer of the two. `upsertThread`'s caller writes
+ * `starting`, which is what the response that created the Thread said; `observeThread`'s
+ * comes from an observation the host emits *before* the events. Either way what was held
+ * was announced by a running agent after that, which is why it wins.
+ */
+function reportHeld(
+  store: WorkspaceState & WorkspaceActions,
+  held: HeldThreadEvents,
+  threadId: string,
+  title: string,
+): void {
+  if (held.overCap > 0) {
+    store.pushNotice(t("thread.held.overCap", { count: held.overCap, title }));
+  }
+  if (held.state) store.setThreadState(threadId, held.state);
+}
+
 export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get) => ({
   surface: "terminal",
   listColumnWidth: 320,
@@ -4739,6 +4931,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   tasks: [],
 
   threads: {},
+  heldThreadEvents: {},
   activeThreadId: null,
   queuedPrompts: {},
   composerDrafts: {},
@@ -7332,13 +7525,42 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   // ---------------------------------------------------------------- threads
 
-  upsertThread: (thread) =>
+  upsertThread: (thread) => {
+    // Read before the write and removed by it. `set` is synchronous and this is the only
+    // pair of statements in the store that touches one bucket, so the bucket read here
+    // is the bucket the write below takes out — and reading it after would be reading a
+    // map it is no longer in.
+    const held = get().heldThreadEvents[thread.id] ?? null;
     set((s) => ({
-      threads: { ...s.threads, [thread.id]: { ...s.threads[thread.id], ...thread } },
+      threads: {
+        ...s.threads,
+        [thread.id]: {
+          ...s.threads[thread.id],
+          ...thread,
+          // Held first, because held is the *earliest* — these are the events that
+          // arrived while the call registering the Thread was still returning. And
+          // spelled out rather than left to the spread, which is what made this the
+          // second half of the defect: every caller passes `events: []`, so the merge
+          // wrote an empty array over anything that had already landed.
+          events: [
+            ...(held?.events ?? []),
+            ...(s.threads[thread.id]?.events ?? []),
+            ...thread.events,
+          ],
+        },
+      },
+      heldThreadEvents: withoutHeld(s.heldThreadEvents, thread.id),
       activeThreadId: s.activeThreadId ?? thread.id,
-    })),
+    }));
+    if (held) reportHeld(get(), held, thread.id, thread.title);
+  },
 
-  observeThread: (thread, windowPaneId = null) =>
+  observeThread: (thread, windowPaneId = null) => {
+    // The same read-then-write as `upsertThread`, and here it is belt and braces rather
+    // than the fix: the host emits `thread://observed` before this Thread's events, so a
+    // bucket should not exist. Should-not is not the same claim as cannot, and this path
+    // costs one lookup to stop being the one that quietly loses them if it ever is.
+    const held = get().heldThreadEvents[thread.id] ?? null;
     set((s) => {
       const existing = s.threads[thread.id];
       // The link the other way, which was declared on `Pane` from the beginning and
@@ -7371,7 +7593,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
             // space is the same absence wearing a different value.
             title: thread.task_title.trim() || existing?.title || "Thread",
             state: thread.state,
-            events: existing?.events ?? [],
+            // Held first, for `upsertThread`'s reason: the bucket holds this Thread's
+            // earliest events, so they belong in front of whatever the record already had.
+            events: [...(held?.events ?? []), ...(existing?.events ?? [])],
             // Null on purpose: there is no session to ask, and inventing them would
             // put controls on screen that cannot work.
             capabilities: null,
@@ -7385,17 +7609,25 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
             windowPaneId: windowPaneId ?? existing?.windowPaneId ?? null,
           },
         },
+        heldThreadEvents: withoutHeld(s.heldThreadEvents, thread.id),
         // Not selected automatically. An agent starting in a pane must not yank the
         // surface out from under someone mid-task.
         activeThreadId: s.activeThreadId,
       };
-    }),
+    });
+    if (held) reportHeld(get(), held, thread.id, thread.task_title.trim() || "Thread");
+  },
 
   appendThreadEvent: (event) =>
     set((s) => {
       if (!event.thread_id) return {};
       const existing = s.threads[event.thread_id];
-      if (!existing) return {};
+      // Held rather than dropped. This return used to be `{}`, and what it discarded was
+      // a Thread's opening events — the ones that arrive between `thread_start` spawning
+      // its drain task and its response reaching the window. See
+      // {@link WorkspaceState.heldThreadEvents}: what does not fit is reported, and what
+      // fits is delivered by the registration that follows.
+      if (!existing) return holdThreadEvent(s, event.thread_id, event);
 
       // A proposed plan stops the agent and waits on a person, so it is said out
       // loud rather than left to be noticed. Deliberately a notice and a badge
@@ -7419,6 +7651,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     }),
 
   setThreadState: (threadId, state) => {
+    // Held rather than dropped, for the events' reason and one of its own. `thread://state`
+    // crosses on the same task and in the same race, and the state that loses it is
+    // frequently the *last* one — an agent that fails in its first second announces it
+    // there. A window that dropped it registered the Thread as `starting` a moment later
+    // and then never heard another word, so the Deck went on showing a session that had
+    // already ended as working, for as long as the window stayed open.
+    //
+    // Nothing below runs for a held state: there is no Thread yet to withdraw a root move
+    // for and none to have a prompt queued against it. `reportHeld` calls back into here
+    // once there is.
+    if (!get().threads[threadId]) {
+      set((s) => holdThreadState(s, threadId, state));
+      return;
+    }
     set((s) => {
       const existing = s.threads[threadId];
       if (!existing) return {};

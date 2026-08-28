@@ -546,9 +546,10 @@ export default function App() {
     const subs = [
       api.on<api.TervinEvent>("thread://event", (event) => {
         store().appendThreadEvent(event);
-        // Not subject to the check inside `appendThreadEvent`, which drops an event for
-        // a Thread this window never registered. That event is exactly the kind of
-        // thing the log feed exists to show, so the feed keeps every one it is handed.
+        // Not subject to the check inside `appendThreadEvent`, which holds an event for
+        // a Thread this window has not registered yet rather than putting it on a
+        // timeline. That event is exactly the kind of thing the log feed exists to show,
+        // so the feed keeps every one it is handed, at the moment it is handed it.
         store().noteLogLine(lineFromEvent(event));
         if (event.payload.type === "permission.requested") {
           void store().refreshApprovals();
@@ -638,8 +639,8 @@ export default function App() {
       api.on<{ name: string; path: string }>(api.SCRIPTING_RUN_WORKFLOW_EVENT, (p) => {
         store().setWorkflowsOpen(true, p.path);
       }),
-      // An agent someone started in a pane. Arrives before that Thread's events,
-      // which are dropped for a Thread the UI has not been told about.
+      // An agent someone started in a pane. Arrives before that Thread's events, which
+      // the store holds rather than draws until it has been told the Thread exists.
       //
       // Translated here because this is the one place that knows both ids. `pane_id` on
       // the wire is the session `pty_spawn` named; the store's panes are keyed by the

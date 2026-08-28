@@ -776,6 +776,18 @@ export const STRINGS = {
   "thread.turnLimit.held":
     "{reason} Tervin holds your next prompt and sends it when this turn ends.",
 
+  // The two sentences the window says about events it could not keep. A Thread's first
+  // events cross to the webview before the call that registers the Thread has returned,
+  // so the window holds them until it has somewhere to put them — and these are the two
+  // bounds on that holding, each said out loud when it is reached. Both are the second
+  // half of a claim rather than a decoration on it, which is why both are UNSHORTENABLE:
+  // a translation that drops the last clause turns an incomplete timeline into one that
+  // merely looks complete, which is the failure the whole mechanism exists to prevent.
+  "thread.held.overCap":
+    "Tervin could not hold {count, plural, one {# event} other {# events}} that arrived for “{title}” before this window had registered the Thread. Its timeline here is missing them.",
+  "thread.held.evicted":
+    "Events arrived for more than {max} Threads this window had not registered yet, and the oldest was discarded to make room. That Thread's timeline here is missing them.",
+
   // The Agents end of a crossing the status rail draws the other end of. Its own key
   // rather than the rail's, because a translator meets the two in two surfaces — and the
   // sentence they share is short enough that a single key would be the only thing holding
@@ -2020,6 +2032,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "app.notice.noPaneToSelect",
   "app.notice.noPaneForBlocks",
   "app.notice.noBlockBoundaries",
+  // The two losses the window reports about itself. Each names what is missing from a
+  // timeline, and the clause naming it is the whole sentence's reason for existing.
+  "thread.held.overCap",
+  "thread.held.evicted",
   // What a control writes, and what a claim does not cover.
   "app.tabClose.ends",
   "app.tabRename.help",
