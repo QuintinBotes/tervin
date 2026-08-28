@@ -63,7 +63,7 @@ import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { FileExplorer } from "./FileExplorer";
 import { MarkdownView } from "./MarkdownView";
-import { editorMode, editorText, typeInEditor } from "./editor.testing";
+import { editorMode, editorMounted, editorText, typeInEditor } from "./editor.testing";
 
 /** The repository root, walked up from wherever vitest was started. */
 function repoRoot(): string {
@@ -267,7 +267,34 @@ beforeEach(() => {
   });
 });
 
-/** Mount the panel on a real file, read and written through the two above. */
+/**
+ * Mount the panel on a real file, read and written through the two above.
+ *
+ * The wait is in two halves because the panel settles in two steps, and only the first
+ * of them puts an element on screen. The disjunction below is the panel *answering* —
+ * an editor, a read-only rendering, a refusal, or a rendered document — and it is
+ * satisfied by the commit that follows `fsReadText`. The editor is not running at that
+ * point: `CodeEditor` renders a `<div>` for CodeMirror to mount *into*, and the
+ * `EditorView` is created in an effect React flushes after that commit. So the first
+ * wait returns with `file-editor` in the DOM and nothing inside it, and every case here
+ * that types, saves, or reads the buffer acts on an editor that does not exist yet.
+ *
+ * That window is not hypothetical and is not new. `editor.testing.ts` was written with
+ * `editorMounted` in it and says at that export that it "is the wait that means ready,
+ * and every case that types should use it" — and no case here called it. Measured on
+ * this tree by recording, at each of this helper's 220 returns across ten solo runs on
+ * an idle machine, whether `EditorView.findFromDOM` answered: 219 times it did, and
+ * once it did not. The one was the file's first `openReal`, which is the call that pays
+ * for compiling the editor's module graph inside the wait — and in a full run every one
+ * of the ten workers is cold and competing for the same ten cores, which is when that
+ * call is slowest and the window widest.
+ *
+ * So the second half waits for the state the next line depends on, rather than for the
+ * first thing that appears. `editorMounted` is that wait and it is reused rather than
+ * reimplemented: it also asserts the editor on screen holds *this* path, which is the
+ * other half of the same defect — a case that has just opened a second file otherwise
+ * gets the first file's editor, still in the DOM, and asserts about the wrong buffer.
+ */
 async function openReal(path: string) {
   vi.spyOn(api, "fsReadText").mockImplementation(async (asked) => hostRead(asked));
   vi.spyOn(api, "fsWriteText").mockImplementation(async (asked, expected, text) =>
@@ -282,6 +309,10 @@ async function openReal(path: string) {
       ),
     ).not.toBeNull(),
   );
+  // Conditional because three of the four answers draw no editor at all — a file the
+  // host cannot write, a refusal, and a rendered document — and waiting for one there
+  // would fail every case this panel refuses, which is half of them.
+  if (screen.queryByTestId("file-editor") !== null) await editorMounted(path);
   return view;
 }
 

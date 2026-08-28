@@ -20,24 +20,41 @@
  * owns it. `getComputedStyle` here reports the declaration a rule won with, which is
  * what makes "the width comes from the token" checkable and "the width is 236" not.
  *
- * **This file was carried as flaky and the flake was not found.** It was reported as
- * failing under parallel load and passing alone, attributed to font-measurement timing.
- * Chased on 2026-08-27 against this tree and not reproduced once: green alone; green in
- * both full 261-file runs, which is the real parallel load and spends 465s of test time
- * across 3684 tests; green in six concurrent processes of its own. Two mechanisms were
- * tested rather than argued about, and both are ruled out. It is not the test budget —
- * the slowest assertion here measures 66ms against `vite.config.ts`'s 30s `testTimeout`,
- * three orders of magnitude of headroom. It is not an async settling window either,
- * which is the one that budget does *not* cover: `@testing-library`'s `waitFor` keeps a
- * separate 1000ms default, and forcing `asyncUtilTimeout: 1` still passes all seventeen,
- * because `render`'s own `act` drains the mocked calls before the first poll.
+ * **This file was carried as flaky, and the last sentence of the paragraph that carried
+ * it was wrong.** It was reported as failing under parallel load and passing alone,
+ * attributed to font-measurement timing. Chased on 2026-08-27 against this tree and not
+ * reproduced once: green alone; green in both full 261-file runs, which is the real
+ * parallel load and spends 465s of test time across 3684 tests; green in six concurrent
+ * processes of its own. Two mechanisms were tested rather than argued about, and both
+ * are ruled out. It is not the test budget — the slowest assertion here measures 66ms
+ * against `vite.config.ts`'s 30s `testTimeout`, three orders of magnitude of headroom.
+ * It is not an async settling window in the sense that budget does *not* cover either:
+ * `@testing-library`'s `waitFor` keeps a separate 1000ms default, and forcing
+ * `asyncUtilTimeout: 1` still passes, because `render`'s own `act` drains the mocked
+ * calls before the first poll. Measured again on 2026-08-28, that second finding holds
+ * on the wire as well as in argument: every `waitFor` in this file was timed across a
+ * full 278-file run and the slowest took 43ms of the 1000 it is allowed.
+ *
+ * **What that reasoning missed is that `act` draining the mocked calls before the first
+ * poll is the whole of the safety margin, and it is worth nothing under load.** `load()`
+ * in `ReviewPanel.tsx` is three awaited calls, not one — `gitDiff`, then
+ * `reviewAttribution`, then `threadWorktrees` — and `review()` below waits for
+ * `review-files`, which the first of them draws. Every mock here resolves
+ * already-resolved, so all three land in one act and the surface is fully loaded when
+ * that wait returns. A worker that loses the CPU between two of those awaits breaks
+ * that, and the assertion which then reads a surface that has only half arrived is
+ * `says_the_agents_own_copy_only_when_that_is_what_is_being_read`: the scope picker it
+ * reaches for is behind `readable.length > 0`, which is stage three. Delaying
+ * `threadWorktrees` by a single `setTimeout(…, 0)` fails it every time. That is fixed at
+ * the assertion, in the shape the permission-gate helpers were fixed in — wait for the
+ * state the next step depends on, rather than for the first thing that appears.
  *
  * So nothing is skipped and nothing retries here, because a skip would be a claim about
- * load that the runs above contradict and a retry is how a check starts lying. What was
- * fixed is the one real order-dependence in the file, at the `--font-mono` loop below.
- * The report predates the redesign, which rewrote this file wholesale (+220/−16); the
- * most likely reading is that the flake left with the code it was in. If it returns,
- * this paragraph is the list of what has already been eliminated.
+ * load that the runs above contradict and a retry is how a check starts lying. Two real
+ * order-dependences have now been fixed: the `--font-mono` loop below, and the stage-three
+ * assertion above. If it returns, this paragraph is the list of what has been eliminated
+ * — and the first thing to check is whether some new assertion reads something `review()`
+ * does not wait for.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -117,7 +134,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Review, mounted in one of its two placements, with the diff loaded. */
+/**
+ * Review, mounted in one of its two placements, with the diff loaded.
+ *
+ * **This waits for the diff and for nothing after it, and that is deliberate.**
+ * `review-files` is drawn when `gitDiff` answers, which is the first of `load()`'s three
+ * calls; `reviewAttribution` and `threadWorktrees` are still in flight. Waiting here for
+ * all three would need a signal the surface does not have — `worktrees` answering `[]`
+ * renders identically to its not having answered — so the honest place to wait for a
+ * later stage is the assertion that needs it, with a `findBy*`, and there is exactly one
+ * of those. Every other case in this file reads the tree, the rows, the chips or the
+ * header, all of which stage one draws.
+ */
 async function review(narrow: boolean): Promise<RenderResult> {
   const view = render(<ReviewPanel narrow={narrow} />);
   await waitFor(() => expect(view.queryByTestId("review-files")).toBeTruthy());
@@ -276,8 +304,21 @@ describe("the header this surface opens with", () => {
     ]);
     const view = await review(false);
 
+    // Found rather than fetched, and this is the one assertion in the file that needs the
+    // difference. `review()` waits for `review-files`, which `load()` draws when the
+    // *first* of its three calls answers; the scope picker is behind `readable.length >
+    // 0`, which is the *third*. `getByLabelText` throws the instant it does not find one,
+    // so between those two moments this line is a failure rather than a wait — and the
+    // only thing closing that gap today is that all three mocks resolve already-resolved,
+    // so React drains them in one act before the first poll. Making `threadWorktrees`
+    // answer one macrotask later — `setTimeout(…, 0)`, which is what a worker descheduled
+    // between two awaits does — puts "Unable to find a label with the text of: Which copy
+    // of the repo" here on every run. `findByLabelText` is `getByLabelText` inside a
+    // `waitFor`: it waits for the state the change event depends on.
+    const picker = await view.findByLabelText("Which copy of the repo");
+
     await act(async () => {
-      fireEvent.change(view.getByLabelText("Which copy of the repo"), {
+      fireEvent.change(picker, {
         target: { value: "/tmp/wt/thr_live" },
       });
     });
