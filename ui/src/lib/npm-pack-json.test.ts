@@ -34,8 +34,27 @@ describe("reading npm pack --json", () => {
     expect(packResult(JSON.stringify([RESULT]))?.filename).toBe(RESULT.filename);
   });
 
-  it("a_bare_object_is_read_which_is_what_the_runner_that_cut_v1_1_0_printed", () => {
+  it("a_bare_object_is_read", () => {
     expect(packResult(JSON.stringify(RESULT))?.filename).toBe(RESULT.filename);
+  });
+
+  it("a_map_keyed_by_package_name_is_read_which_is_what_the_release_runner_prints", () => {
+    // **The shape that failed two releases**, copied from the v1.1.1 job's own output:
+    //
+    //     { "tervin-darwin-arm64": { "id": …, "filename": …, "files": [ … ] } }
+    //
+    // The outer object carries no `filename`, so a reader that checks the document itself
+    // and gives up finds nothing; and slicing from the inner `{` leaves a trailing brace
+    // that will not parse. Both earlier versions failed on one of those two.
+    const keyed = { [RESULT.name]: RESULT };
+    expect(packResult(JSON.stringify(keyed))?.filename).toBe(RESULT.filename);
+    expect(packResult(JSON.stringify(keyed, null, 2))?.filename).toBe(RESULT.filename);
+  });
+
+  it("a_map_carrying_no_result_is_not_mistaken_for_one", () => {
+    // A keyed object whose value is not a pack result. Reading `Object.values` and taking
+    // the first would answer with whatever was there.
+    expect(packResult(JSON.stringify({ warning: { code: "ENOENT" } }))).toBeNull();
   });
 
   it("the_inner_files_array_is_never_mistaken_for_the_document", () => {

@@ -321,10 +321,31 @@ mod completion {
 
         let candidates = &answer.completions.candidates;
         let values: Vec<&str> = candidates.iter().map(|c| c.value.as_str()).collect();
+        // **The message carries the answer's own account of itself, and it has to.**
+        // `fall_back_to_help_within` returns the shell's untouched answer for every reason
+        // it declines to run — the word is not a flag, the command was not found on the
+        // search path, the deadline expired — and every one of those arrives here as an
+        // empty list. Asserting on the list alone reports five different causes as one
+        // sentence, which is what happened: this failed on Linux, was diagnosed as the
+        // interactive help deadline being charged to a test, fixed by threading the
+        // caller's budget through `no_driver_completions_within`, and failed again the
+        // same way. The budget was not the cause, and nothing in the output said so.
+        //
+        // `support` holds the reason and `help_program` holds what ran, so a failure now
+        // distinguishes "never started" from "ran and found nothing" without a rebuild.
         assert_eq!(
             values,
             ["--dry-run", "--drop-all"],
-            "the fallback did not run for the shell it was written for"
+            "the fallback did not run for the shell it was written for.\n               support: {:?}\n  help_program: {:?}\n  probe dir: {}\n  probe is executable: {}",
+            answer.completions.support,
+            answer.completions.help_program,
+            path,
+            std::fs::metadata(std::path::Path::new(&path).join("tervin-help-probe"))
+                .map(|m| {
+                    use std::os::unix::fs::PermissionsExt;
+                    format!("mode {:o}", m.permissions().mode())
+                })
+                .unwrap_or_else(|e| format!("cannot stat: {e}")),
         );
         // Which program was started is the part the menu must be able to say, because
         // "your shell knows these flags" and "Tervin ran this and read them" are

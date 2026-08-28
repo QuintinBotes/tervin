@@ -345,36 +345,57 @@ function pack(dir, destination) {
 /**
  * The one result out of `npm pack --json`, whichever shape npm chose to print it in.
  *
- * **npm prints two shapes and this has to read both.** Packing one package, some versions
- * emit an array of one result and others emit the bare object; the runner that cut v1.1.0
- * printed the object where this machine prints the array. The first version of this reached
- * for `raw.indexOf("[")` and destructured an array, so against the object it found the
- * bracket of the inner `files` list, parsed that array happily, and died on the comma after
- * it — `Unexpected non-whitespace character after JSON`, pointing at a line of npm's output
- * rather than at the assumption that was wrong.
+ * **npm prints at least three shapes and this has to read all of them.** Packing a single
+ * package it emits, depending on version: an array holding one result, the bare result
+ * object, or a map from package name to result. This machine prints the array; the runner
+ * that cut v1.1.0 and v1.1.1 printed the map:
  *
- * Parsing the whole trimmed output first is what makes the common case exact rather than
- * heuristic. The bracket scan is the fallback for a version that prints a notice alongside
- * the JSON, and it tries each candidate opening rather than trusting the first, because the
- * first is exactly what went wrong before.
+ *     { "tervin-darwin-arm64": { "id": …, "filename": …, "files": [ … ] } }
+ *
+ * The first version of this reached for `raw.indexOf("[")` and destructured an array, so
+ * against that map it found the bracket of the inner `files` list, parsed that array
+ * happily, and died on the comma after it. The second version handled the array and the
+ * bare object and still could not read the map, because the outer object has no
+ * `filename` and slicing from the inner `{` leaves a trailing brace that will not parse.
+ *
+ * **The second version was written from the error's byte offset rather than from the
+ * document, and the deduction was wrong.** The log never printed what npm said — this
+ * script pipes stdout — so "a complete array, then a comma" was read as the bare-object
+ * shape when it was the map. Both look the same from a position. This one is written
+ * against the document, which the v1.1.1 failure finally showed.
+ *
+ * So: parse, then look for the result in each of the three places it can be, rather than
+ * inferring the shape from punctuation.
  */
 export function packResult(raw) {
   const text = raw.trim();
-  const shape = (parsed) => (Array.isArray(parsed) ? parsed[0] : parsed);
-  const usable = (value) => value && typeof value === "object" && typeof value.filename === "string";
+  const usable = (v) => v && typeof v === "object" && typeof v.filename === "string";
+
+  /** The result inside a parsed document, whichever of the three shapes it is. */
+  const found = (parsed) => {
+    if (Array.isArray(parsed)) return parsed.find(usable) ?? null;
+    if (usable(parsed)) return parsed;
+    // A map keyed by package name. `Object.values` rather than a known key, because the
+    // key is the package's name and this function is not told which package it packed.
+    if (parsed && typeof parsed === "object") {
+      return Object.values(parsed).find(usable) ?? null;
+    }
+    return null;
+  };
 
   try {
-    const one = shape(JSON.parse(text));
-    if (usable(one)) return one;
+    const one = found(JSON.parse(text));
+    if (one) return one;
   } catch {
     // Not a clean document: npm printed something beside it. The scan below is for that.
   }
 
+  // Each opening in turn, not the first: trusting the first is what broke twice.
   for (let i = 0; i < text.length; i += 1) {
     if (text[i] !== "[" && text[i] !== "{") continue;
     try {
-      const one = shape(JSON.parse(text.slice(i)));
-      if (usable(one)) return one;
+      const one = found(JSON.parse(text.slice(i)));
+      if (one) return one;
     } catch {
       // This opening did not begin the document. Keep looking.
     }

@@ -3,7 +3,7 @@
 Thanks for looking. This document is short on ceremony and specific about the two
 things that are genuinely unusual here: the honesty rule and the testing standard.
 
-> **In development.** Tervin v1.1.0 is released, and the local data formats it ships are
+> **In development.** Tervin v1.1.1 is released, and the local data formats it ships are
 > explicitly not stable, so there is still no compatibility to preserve. That makes this
 > the best time to change something badly designed: a pull request that replaces a
 > decision is more welcome now than it will ever be again.
@@ -318,6 +318,9 @@ came back into this table in the same edit that puts the digest in the manifest.
 
 | Artefact, as the file is named where it is downloaded | sha256 | Recorded | Pinned in |
 | --- | --- | --- | --- |
+| `v1.1.1.tar.gz` | `e0d41c219fd451138323cb54f9955d8dca732c4ee3d95346762f4c2ce829c55e` | 2026-08-29 | `Formula/tervin.rb` |
+| `Tervin_1.1.1_universal.dmg` | `d1c7696157aaed42e75c3c7d7149f665a3dc518db32741238f620616c0965706` | 2026-08-29 | `Casks/tervin.rb` |
+| `Tervin-1.1.1-macos-universal.tar.gz` | `0aaf2f11ea4a60d884d5eebf5aeda64e589c6c813b45d57ae3c0d278bb868960` | 2026-08-29 | `packaging/install.sh`, `packaging/npm/manifest.json` |
 | `v1.1.0.tar.gz` | `258eb96a9cff8e2528cf8a01cd274e8151698a90dfd69d552585df3c1e08379e` | 2026-08-28 | `Formula/tervin.rb` |
 | `Tervin_1.1.0_universal.dmg` | `a95901f925874591b1c21c57df5a47b3f3e6eaa76ef7abbabb7b4c188d293efc` | 2026-08-28 | `Casks/tervin.rb` |
 | `Tervin-1.1.0-macos-universal.tar.gz` | `ff5a4c6c8642353ac5674610be1ffd10d5bab8c6158ef3c7ea00fe017a818e0c` | 2026-08-28 | `packaging/install.sh`, `packaging/npm/manifest.json` |
@@ -333,6 +336,13 @@ came back into this table in the same edit that puts the digest in the manifest.
 | `v0.1.0.tar.gz` | `837efbe8137138fb8f9f5807a13965cf676c94e7803cca3ad3867afbf923c650` | 2026-08-18 | superseded |
 | `Tervin_0.1.0_universal.dmg` | `11e296e265fd14ad24591f99d32685cc39686182c439ef55bb9b63dad64c5ca8` | 2026-08-18 | superseded |
 | `Tervin-0.1.0-macos-universal.tar.gz` | `21a287103f9b1e0e836f2fe709321adf17392f67028a1b1687117f9749ffc107` | 2026-08-18 | superseded |
+
+The 1.1.1 rows were taken on 2026-08-29, after the release had published. The source
+tarball was downloaded and hashed with `shasum -a 256` and its answer compared against
+what `Formula/tervin.rb` pins; the dmg's and the universal tarball's were read from the
+release's own `SHA256SUMS.txt` and the dmg's compared against `Casks/tervin.rb`. Both
+Homebrew files are written by the release workflow from the build's own checksums, so
+those are two readings that did not come from me. They agree.
 
 The 1.1.0 rows were taken on 2026-08-28, after the release had published, and each rests
 on two readings rather than one. The source tarball and the universal tarball were

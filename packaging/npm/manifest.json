@@ -5,23 +5,23 @@
   "//3": "the same host as the download would verify nothing.",
   "//4": "Committed filled in rather than as a placeholder, because the first publish is by",
   "//5": "hand (CONTRIBUTING.md § Releasing) and takes what is written here.",
-  "//6": "The digest is the released v1.1.0 tarball's. Downloaded and recomputed with",
-  "//7": "shasum -a 256 on 2026-08-28, then compared against that release's own",
+  "//6": "The digest is the released v1.1.1 tarball's. Downloaded and recomputed with",
+  "//7": "shasum -a 256 on 2026-08-29, then compared against that release's own",
   "//8": "SHA256SUMS.txt: two readings, one of them not from the file itself, and they",
   "//9": "agree. The digest the GitHub API reports was looked for as a third and is not",
   "//10": "exposed on this release, so this row rests on two readings where the 1.0.2 row",
   "//11": "rested on three. check-manifest.js refuses a publish that would ship anything a",
   "//12": "caller cannot verify against.",
-  "version": "1.1.0",
-  "baseUrl": "https://github.com/QuintinBotes/tervin/releases/download/v1.1.0/",
+  "version": "1.1.1",
+  "baseUrl": "https://github.com/QuintinBotes/tervin/releases/download/v1.1.1/",
   "artifacts": {
     "darwin-arm64": {
-      "file": "Tervin-1.1.0-macos-universal.tar.gz",
-      "sha256": "ff5a4c6c8642353ac5674610be1ffd10d5bab8c6158ef3c7ea00fe017a818e0c"
+      "file": "Tervin-1.1.1-macos-universal.tar.gz",
+      "sha256": "0aaf2f11ea4a60d884d5eebf5aeda64e589c6c813b45d57ae3c0d278bb868960"
     },
     "darwin-x64": {
-      "file": "Tervin-1.1.0-macos-universal.tar.gz",
-      "sha256": "ff5a4c6c8642353ac5674610be1ffd10d5bab8c6158ef3c7ea00fe017a818e0c"
+      "file": "Tervin-1.1.1-macos-universal.tar.gz",
+      "sha256": "0aaf2f11ea4a60d884d5eebf5aeda64e589c6c813b45d57ae3c0d278bb868960"
     }
   }
 }
