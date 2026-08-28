@@ -406,6 +406,71 @@ describe("what a screen reader can reach in the workspace", () => {
     expect(queryByTestId("waiting-announcement")!.textContent).toBe("");
   });
 
+  it("a_command_that_ended_out_of_sight_is_announced_and_not_only_marked", async () => {
+    // The second thing in this product that happens where nobody is looking. A sighted
+    // user is told by the tab strip's marker, and a marker is a thing you have to be
+    // looking at; the terminal's own live region cannot cover it either, because xterm
+    // clears that on blur — the pane that just finished a build is precisely the pane
+    // not narrating it.
+    const { queryByTestId } = await mountApp();
+
+    const region = queryByTestId("finished-announcement");
+    expect(region).not.toBeNull();
+    expect(region!.getAttribute("role")).toBe("status");
+    expect(region!.getAttribute("aria-live")).toBe("polite");
+    // Present and empty before there is anything to say, for the reason the waiting
+    // region is: a region that arrives with its first sentence is a new node, and nothing
+    // was watching it.
+    expect(region!.textContent).toBe("");
+
+    // What the store already holds, in the shape `noteBlockFinished` writes. Written
+    // through `setState` rather than by running a command, because the claim here is
+    // about the region and not about the Block engine — and `noteBlockFinished` records
+    // *nothing* for a pane on screen, which is the line this region inherits rather than
+    // draws a second time.
+    act(() =>
+      useWorkspace.setState({
+        finishedBlocks: {
+          pane_bg: {
+            blockId: "blk_1",
+            paneId: "pane_bg",
+            command: "cargo test --workspace",
+            status: "failed",
+          },
+        },
+      }),
+    );
+    expect(queryByTestId("finished-announcement")!.textContent).toBe(
+      "cargo test --workspace finished (failed) in a pane you are not looking at",
+    );
+
+    // A second finish while the first is still unread: the newest is named and the rest
+    // are a count. A live region reads its whole content, so a list would be four
+    // sentences cutting across whatever else is being read — and what a listener needs is
+    // that something ended, which one, and whether there is more to go and look at.
+    act(() =>
+      useWorkspace.setState((s) => ({
+        finishedBlocks: {
+          ...s.finishedBlocks,
+          pane_other: {
+            blockId: "blk_2",
+            paneId: "pane_other",
+            command: "pnpm build",
+            status: "succeeded",
+          },
+        },
+      })),
+    );
+    expect(queryByTestId("finished-announcement")!.textContent).toBe(
+      "pnpm build finished (succeeded) in a pane you are not looking at, and 1 more",
+    );
+
+    // And it empties when the marks are cleared, which is what going to look at the pane
+    // does. A region that kept its last sentence would re-announce it on the next change.
+    act(() => useWorkspace.setState({ finishedBlocks: {} }));
+    expect(queryByTestId("finished-announcement")!.textContent).toBe("");
+  });
+
   it("the_notice_rail_is_a_live_region_that_was_already_being_watched", async () => {
     const { queryByTestId } = await mountApp();
 

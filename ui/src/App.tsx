@@ -45,6 +45,7 @@ import {
   useWorkspace,
   type Appearance,
   type ClipboardRequest,
+  type FinishedBlock,
   type Pane,
   type Surface,
   type TabClose,
@@ -1860,6 +1861,33 @@ function waitingPhrase(count: number): string {
 }
 
 /**
+ * What to announce about commands that ended in panes the user is not looking at.
+ *
+ * The newest one, named, plus a count of the others — not a list. A live region reads its
+ * whole content, and four commands ending during one build is four sentences interrupting
+ * whatever else was being read; what a listener needs is that something ended, which one,
+ * and whether there is more to go and look at.
+ *
+ * "Newest" is the last key `finishedBlocks` gained, which is insertion order and is
+ * guaranteed for an object whose keys are all pane ids — every one of them a non-numeric
+ * string. Stated because it is load-bearing and looks incidental: a store keyed by
+ * anything integer-like would silently reorder and this would announce an older finish.
+ *
+ * The empty string while nothing has finished out of sight, which is what makes the
+ * arrival of a sentence an announcement rather than a node nothing was watching.
+ */
+function finishedElsewhere(finished: Record<string, FinishedBlock>): string {
+  const all = Object.values(finished);
+  const newest = all[all.length - 1];
+  if (!newest) return "";
+  const others = all.length - 1;
+  return (
+    `${newest.command} finished (${newest.status}) in a pane you are not looking at` +
+    (others > 0 ? `, and ${others} more` : "")
+  );
+}
+
+/**
  * The count drawn beside a surface label, and what that count is.
  *
  * Five surfaces carry one, and only while it is above zero — a badge that is always
@@ -2199,6 +2227,28 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
         style={OFF_SCREEN}
       >
         {waitingCount > 0 ? waitingPhrase(waitingCount) : ""}
+      </span>
+
+      {/* A command that ended somewhere the user is not looking.
+
+          The second thing in this product that happens out of sight and matters, and the
+          one live region a screen reader user gets that no sighted user needs: the tab
+          strip's marker is how this is told to an eye, and a marker is a thing you have
+          to be looking at. The terminal's own live region cannot cover it — xterm clears
+          that region on blur, so the pane that just finished a build is precisely the
+          pane not narrating it.
+
+          Scoped to exactly what `finishedBlocks` already holds, which is deliberately not
+          every command that ends: `noteBlockFinished` records nothing when the pane is on
+          screen, because the shell has just printed the result where the user is already
+          reading. That is the "worth interrupting for" line, drawn once in the store and
+          read here rather than drawn a second time.
+
+          Polite, for the reason the region above it is: a build that ended is news and
+          not an alarm, and an assertive region would cut across whatever is being read —
+          including the output of the build itself. */}
+      <span data-testid="finished-announcement" role="status" aria-live="polite" style={OFF_SCREEN}>
+        {finishedElsewhere(s.finishedBlocks)}
       </span>
 
       {/* Rendered only while something is actually waiting: a chip that is present
