@@ -17,48 +17,36 @@ you about what they are doing.
 
 > ## ⚠️ In development
 >
-> **v1.0.2 is released, and every route that installs rather than builds hands you v1.0.2.**
-> It carries the one defect `CHANGELOG.md`'s 1.0.2 section lists — a profile's `$HOME`
-> reaching the agent unexpanded — and **this document describes a tree that is ahead of it**.
-> As of 2026-08-28 the branch is a hundred commits past the tag, filed in `CHANGELOG.md`
-> above its `## 1.0.2` heading: the violet chrome, Settings' five pages, the file panel a
-> click opens, the control socket's five reading verbs and the Linux packaging are all
-> described below and **none of them is in v1.0.2**. Take **Building it yourself** for what
-> this document describes; take an install route for something with a checksum on it.
->
-> **One route has been run end to end against this release** — the Homebrew formula, on
-> 2026-08-27, which inherited a `brew trust` granted three days earlier rather than
-> re-observing Homebrew's refusal. The `curl` route was last run end to end against v0.1.0's
-> artefacts; the cask has never been run as a route at all. The table below says per route
-> what was observed and when.
->
-> **`npx tervin` resolves, and what it fetches is v1.0.0 — two releases behind every other
-> route.** It went up on 2026-08-24 from somebody's terminal, is the only version on the
-> registry, and carries no provenance attestation. What is up there is the *older* npm
-> channel, so it hands over the window and not just the command line, and **nobody has run it
-> end to end** — that is a reading of the published package, not an installation.
->
-> **Nothing here has been used in anger.** The test suite is substantial and the awkward
-> paths are covered deliberately, but a test suite is not a user.
+> **v1.1.0 is released and carries what this page describes.** The gap this notice tracked
+> for three releases — a tree a hundred commits past anything downloadable — is closed.
 >
 > **Local data formats are not stable.** Blocks, Threads, prompt history and saved sessions
 > live in a SQLite database that gains columns as features land. Migrations are written and
-> tested; the schema is still a moving target. Do not treat it as an archive of anything you
-> cannot lose.
+> tested; the schema still moves. Do not treat it as an archive of anything you cannot lose.
 >
 > **macOS only, in practice.** The code is written for Unix generally and the PTY layer has
 > no macOS-specific assumptions, but macOS is the only platform anything has been run on.
 > "Should work on Linux" is not a claim, it is a guess. Linux is deferred rather than merely
 > unexercised: it was removed from the road to 1.0 on 2026-08-16 by decision. What landed
-> since is only what can be done honestly without a machine — the tree compiles and its
-> platform-independent suite passes there in CI, the three seams a port has to fill are
+> since is only what can be done honestly without a machine — the tree compiles, its suite
+> now runs there in CI rather than merely building, the three seams a port has to fill are
 > traits, and `packaging/linux/` builds a `.deb`, an `.rpm` and an AppImage. **None of that
 > is a claim that Tervin runs on Linux.** Nobody has opened a window, installed one of those
 > packages or driven a pane there, nothing is published, and `Platform::exercised` is still
 > false.
 >
-> What *is* true is the documentation. Where Tervin cannot do something — gate Codex,
-> guarantee a permission stop, produce an exit code no runtime reported — it says so.
+> **Every build is unsigned and unnotarised**, so a checksum is the only thing vouching for
+> a binary. Install routes differ in what has actually been observed of them, and the table
+> below says so per route rather than averaging it.
+>
+> **`npx tervin` fetches v1.0.0**, two releases behind. It went up by hand on 2026-08-24,
+> is the only version on the registry, carries no provenance attestation, and nobody has run
+> it end to end — that is a reading of the published package, not an installation.
+>
+> **Nothing here has been used in anger.** The suite is substantial and the awkward paths
+> are covered deliberately, but a test suite is not a user. Where Tervin cannot do something
+> — gate Codex, guarantee a permission stop, produce an exit code no runtime reported — it
+> says so rather than rounding up.
 
 ---
 
@@ -122,33 +110,46 @@ runtime's own checks. [AGENTS.md](docs/AGENTS.md) is the rest, including first r
 
 ## Seven surfaces, on ⌘1 to ⌘8
 
-Terminal, Agents, Ledger, Review, Plan, Debug and History. Tasks is out of the dock for now
-and its chord is unbound rather than renumbered. The top bar, the command palette and the
-three layout modes read one list, so a surface cannot be in the navigation and missing from a
-search. Agents comes first because it is where an agent is waiting on you, and its badge
-counts *decisions* rather than running agents. **Ledger** is every command and every refusal
-in the order it happened, each row sealed against the row before it and never rewritten; it
-is *tamper-evident, not signed*, because anything that can write the database can recompute
-the chain. **Tasks** shows the project's runnable sequences, and where a project's `.tervin/`
-has not been enabled Run is *absent* rather than greyed out. Around them are five zones and
-no sixth — command bar, surface, terminal canvas, context inspector, status rail. There is no
-activity rail, because a rail plus a terminal plus an inspector is three columns and on a
-laptop the one that loses is the terminal.
+Terminal, Agents, Ledger, Review, Plan, Debug and History. Tasks is out of the dock for now,
+with its chord unbound rather than renumbered.
+
+- **Agents** comes first, because it is where something is waiting on you. Its badge counts
+  *decisions*, not running agents.
+- **Ledger** is every command and every refusal in the order it happened, each row sealed
+  against the one before it. *Tamper-evident, not signed* — anything that can write the
+  database can recompute the chain.
+- **Tasks** lists a project's runnable sequences. Where `.tervin/` has not been enabled, Run
+  is *absent* rather than greyed out.
+
+The top bar, the command palette and the three layout modes read one list, so a surface
+cannot be in the navigation and missing from a search.
+
+Around them are five zones and no sixth: command bar, surface, terminal canvas, context
+inspector, status rail. There is no activity rail — a rail plus a terminal plus an inspector
+is three columns, and on a laptop the terminal is what loses.
 
 ## The terminal
 
-⌥⌘T moves the focused pane into a tab of its own with its process intact, ⇧⌘T duplicates a
-pane, ⇧⌘Space puts a vi cursor over the scrollback, ⌥⌘B fans typing out to every pane in the
-tab, ⇧⌘F searches Blocks, prompt history, files, commits and the live panes at once, ⌘E asks
-*your own shell* what completes, and ⌘/ prints the bindings — every one of which is editable.
-Four of those carry a statement rather than a control: broadcast says that **nothing gates
-those keystrokes**; ⌘/ prints the reason where nothing answers a keystroke, instead of
-dropping the row; a search source that cannot answer says so by name rather than returning
-zero rows that read as "nothing matched"; and a completion is `Supported` only where one
-actually ran. Detaching a pane to a separate window is refused, with the reason in the
-capability file rather than in a control that does nothing, and a program that states its own
-progress has that number shown as a number and never as a filled track, because a bar would
-be Tervin's claim at Tervin's geometry ([INDICATION.md](docs/INDICATION.md)).
+| | |
+| --- | --- |
+| ⌥⌘T | Move the focused pane into its own tab, process intact |
+| ⇧⌘T | Duplicate a pane |
+| ⇧⌘Space | A vi cursor over the scrollback |
+| ⌥⌘B | Fan typing out to every pane in the tab |
+| ⇧⌘F | Search Blocks, prompt history, files, commits and live panes at once |
+| ⌘E | Ask *your own shell* what completes |
+| ⌘/ | Print the bindings |
+
+Every binding is editable. Four of them state something rather than offer a control:
+broadcast says **nothing gates those keystrokes**; ⌘/ prints the reason where nothing answers
+a key instead of dropping the row; a search source that cannot answer says so by name, rather
+than returning zero rows that read as "nothing matched"; and a completion is `Supported` only
+where one actually ran.
+
+Detaching a pane to a separate window is refused, with the reason in the capability file
+rather than in a control that does nothing. A program that reports its own progress has that
+number shown as a number, never as a filled track — a bar would be Tervin's claim at Tervin's
+geometry ([INDICATION.md](docs/INDICATION.md)).
 
 Blocks survive `ssh` and nested shells, and a pane says when it has stopped forming them and
 why — decided on the command line the shell reported rather than on an absence of bytes. The
@@ -264,12 +265,12 @@ Ordered best to worst:
 
 | Route | Delivers | Gatekeeper prompt? | `tervin` on `PATH`? | Notes |
 | --- | --- | --- | --- | --- |
-| `curl … install.sh \| sh` | **v1.0.2** | **No** | No — the installer prints the in-bundle path it used | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. Takes `--version`, `--prefix` and `--uninstall`, and never uses `sudo`. Run end to end against v0.1.0's artefacts on 2026-08-18; not re-run against this release. |
-| `npx tervin` | **v1.0.0** — the bundle, downloaded on first run | No | No — `npx` leaves nothing behind | **Two releases behind v1.0.2**, and the only route whose version is pointed by hand rather than rewritten by the release workflow. `tervin@1.0.0` was published on 2026-08-24, is the only version on the registry, and carries no provenance attestation. Needs Node 20+. Its checksum travels *inside* the package rather than beside the download, which is the point of the route: npm is the channel being trusted, and a digest fetched from the same host as the artefact verifies nothing. Nobody has run this route end to end. The thin-binary packages this tree builds are a different channel and are not on the registry; when they are, `npx tervin` becomes the command line and not the window — no `Info.plist`, no `tervin://`, no Touch ID, and the shim refuses to open a window rather than opening one that cannot do those things. |
-| `brew install --formula tervin` | **v1.0.2**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally, so nothing is quarantined. **Run end to end against v1.0.2 on 2026-08-27**, against Homebrew 6.0.20: `pnpm install --frozen-lockfile` then `pnpm exec tauri build`, 4 minutes 15 seconds by Homebrew's own summary and 4:41 counting the toolchain, which poured as bottles. `/opt/homebrew/bin/tervin` landed; `tervin daemon status`, `tervin man` and `tervin completions zsh` all answered through it. No `com.apple.quarantine`, nothing added to `/Applications`, `brew test tervin` passes. That run inherited a `brew trust` from 2026-08-24, so it re-observed nothing about whether Homebrew 6 still refuses an untrusted tap. |
+| `curl … install.sh \| sh` | **v1.1.0** | **No** | No — the installer prints the in-bundle path it used | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. Takes `--version`, `--prefix` and `--uninstall`, and never uses `sudo`. Run end to end against v0.1.0's artefacts on 2026-08-18; not re-run against this release. |
+| `npx tervin` | **v1.0.0** — the bundle, downloaded on first run | No | No — `npx` leaves nothing behind | **Three releases behind**, and the only route whose version is pointed by hand rather than rewritten by the release workflow. v1.1.0 was meant to end that: `release.yml` builds three thin-binary packages and publishes them over OIDC, and on 2026-08-28 that step **failed** — `npm pack --json` printed a shape the builder could not read — so the tag shipped every other route and left this one where it was. `tervin@1.0.0` remains the only version on the registry, published by hand on 2026-08-24 with no provenance attestation, and `tervin-darwin-arm64` and `tervin-darwin-x64` are still 404. Needs Node 20+. Nobody has run this route end to end. When the thin packages do land, `npx tervin` becomes the command line and not the window — no `Info.plist`, no `tervin://`, no Touch ID — and the shim refuses to open a window rather than opening one that cannot do those things. |
+| `brew install --formula tervin` | **v1.1.0**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally, so nothing is quarantined. **Run end to end against v1.0.2 on 2026-08-27**, against Homebrew 6.0.20: `pnpm install --frozen-lockfile` then `pnpm exec tauri build`, 4 minutes 15 seconds by Homebrew's own summary and 4:41 counting the toolchain, which poured as bottles. `/opt/homebrew/bin/tervin` landed; `tervin daemon status`, `tervin man` and `tervin completions zsh` all answered through it. No `com.apple.quarantine`, nothing added to `/Applications`, `brew test tervin` passes. That run inherited a `brew trust` from 2026-08-24, so it re-observed nothing about whether Homebrew 6 still refuses an untrusted tap. |
 | Build from source | Your checkout | **No** | No — `target/release/tervin`, beside the bundle | Same reason: nothing downloads it. |
-| `brew install --cask tervin` | **v1.0.2** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads and **`--no-quarantine` is gone**, removed in Homebrew 6 — `invalid option` against 6.0.20 on 2026-08-27. This page recommended that flag until then. The dialog's highlighted button is *Move to Bin*, and on macOS 26.6.2 the plain install was watched putting the bundle in the Trash while `brew list --cask` still called it installed. Approve in System Settings, or take the formula. |
-| `.dmg` from a browser | **v1.0.2** | Yes, once | No — you drag the bundle across | The worst route, and only there because people expect it. A browser sets quarantine, so macOS shows the unidentified-developer wall. |
+| `brew install --cask tervin` | **v1.1.0** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads and **`--no-quarantine` is gone**, removed in Homebrew 6 — `invalid option` against 6.0.20 on 2026-08-27. This page recommended that flag until then. The dialog's highlighted button is *Move to Bin*, and on macOS 26.6.2 the plain install was watched putting the bundle in the Trash while `brew list --cask` still called it installed. Approve in System Settings, or take the formula. |
+| `.dmg` from a browser | **v1.1.0** | Yes, once | No — you drag the bundle across | The worst route, and only there because people expect it. A browser sets quarantine, so macOS shows the unidentified-developer wall. |
 
 **Tervin is not signed with an Apple Developer ID, and every download above is the unsigned
 build.** Four of the six routes have no dialog at all, and that is not luck: macOS applies
@@ -304,8 +305,8 @@ shim your shell can find, with a `tervin(1)` man page and zsh/bash/fish completi
 by the binary itself, so neither can name a word the binary does not answer. The shim runs
 the in-bundle binary for `tervin daemon …`, `tervin man` and `tervin completions …` and opens
 the app for everything else, because `open` returns as soon as macOS has started the process
-and would swallow a subcommand's output and its exit status. Both words answer on v1.0.2 and
-neither answers on v0.1.0.
+and would swallow a subcommand's output and its exit status. Both words answer on v1.0.2
+and later; neither answers on v0.1.0.
 
 Everywhere else the command is that same binary, named in full. Nothing Tervin ships writes
 to `/usr/local/bin` or edits a shell rc file, on any route, so the short form is a symlink you
@@ -377,9 +378,9 @@ it and no step that would produce one. `pnpm app:build` builds the frontend firs
 
 ## Status
 
-**In development. v1.0.2 is released, `npx tervin` hands over v1.0.0, this tree is ahead of
-both, and the data format is not stable.** The notice at the top is not boilerplate: it lists
-the specific things that are not finished.
+**In development. v1.1.0 is released and carries what this page describes, and the data
+format is not stable.** The notice at the top is not boilerplate: it lists the specific
+things that are not finished.
 
 Done and tested: the terminal core, the Block engine, the agent adapters (Claude Code, ACP,
 Codex, local models), session restore, prompt history, the optional `tervin daemon`, the
@@ -387,28 +388,26 @@ first-run flow and its disclosure levels, and the permission model including the
 Tervin admits it cannot enforce anything. Deliberately incomplete, and tracked rather than
 hidden:
 
-- **Attaching to one pane from two windows.** The supervisor takes more than one client, but
-  Tervin builds a single window and nothing has driven two of them against one pane. None of
-  this leaves the machine either: the socket is a local file whose permissions are its
-  authentication, and there is no route to a daemon over a network.
+- **Attaching to one pane from two windows.** The supervisor takes more than one client;
+  Tervin builds a single window, and nothing has driven two against one pane. The socket is
+  a local file whose permissions are its authentication — there is no route to it over a
+  network.
 - **A Thread does not survive the window.** Only the pseudo-terminals moved into the daemon,
-  so an agent Tervin launched ends with the window and the reattach path carries no Thread,
-  on purpose. What a reattached pane does about an agent already running in it is checked by
-  hand and by nothing else.
+  so an agent Tervin launched ends with the window and the reattach path carries no Thread.
+  What a reattached pane does about an agent already running in it is checked by hand and by
+  nothing else.
 - **What first run does not read.** Not iTerm2's or Terminal.app's keybindings, and not VS
-  Code's default keymap — only your own `keybindings.json`, which it lists with its path and
-  maps onto nothing, because a command id from another application does not name anything
-  Tervin can do. Terminal.app's palette is reported as a refusal with its reason rather than
-  decoded: its colours are archived `NSColor` objects.
-- **CLI flag completions for a command your shell knows nothing about.** ⌘E asks your own
-  shell rather than carrying spec data, and a shell Tervin cannot drive is named once in
-  Settings › Bridge instead of once per keystroke. What is absent is the curated corpus Warp
-  ships, so a command with no completion registered anywhere has no answer unless you turn on
-  `--help` parsing, which is off by default.
-- **An SSH latency number.** SSH exposes no round-trip time, so a number here would be a
-  measurement of something else wearing a latency label. What Tervin reports is what it
-  observes: a pane whose `ssh` exits says **Disconnected** with the status it was given, and
-  Reconnect starts a new shell on the host and says so.
+  Code's default keymap — only your own `keybindings.json`, listed with its path and mapped
+  onto nothing, because a command id from another application does not name anything Tervin
+  can do. Terminal.app's palette is reported as a refusal with its reason: its colours are
+  archived `NSColor` objects.
+- **Flag completions for a command your shell does not know.** ⌘E asks your shell rather
+  than carrying spec data. There is no curated corpus, so a command with no completion
+  registered anywhere has no answer unless you turn on `--help` parsing, which is off by
+  default.
+- **An SSH latency number.** SSH exposes no round-trip time, so a number here would measure
+  something else wearing a latency label. A pane whose `ssh` exits says **Disconnected** with
+  the status it was given, and Reconnect starts a new shell and says so.
 - **Linux and Windows.** Not claimed, and not for the same reason. The notice above says
   where Linux stands and what the scaffolding is. Windows is out of scope for v1.0, by
   decision, and has the trait boundaries and nothing else: ConPTY, named pipes, a Job Object

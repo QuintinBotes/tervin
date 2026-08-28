@@ -98,14 +98,26 @@ describe("the repository's own README parses into the document it is", () => {
 
   it("reads the runtime table as a table, with the pipe inside a command left alone", () => {
     const tables = blocksOfKind(blocks, "table");
-    expect(tables.length).toBe(2);
-    const runtimes = tables[0]!;
+    // Found by their headers, not by their position. The count was pinned at 2 and the
+    // index was the lookup, so a third table anywhere in the file — the keybindings one
+    // now above this section — failed here while the parser was doing exactly the right
+    // thing. That is the same mistake the comment below already records about pinning a
+    // column count, made one level up, and it deserves the same answer: this is a test
+    // about a parser, so what it holds still should be what the parser produces from a
+    // given table, not how many tables somebody has written since.
+    const byHeader = (first: string) =>
+      tables.find((t) => t.header.length > 0 && inlineText(t.header[0]!) === first);
+    expect(tables.length).toBeGreaterThanOrEqual(2);
+
+    const runtimes = byHeader("Runtime")!;
+    expect(runtimes, "no table headed Runtime").toBeDefined();
     expect(runtimes.header.map(inlineText)).toEqual(["Runtime", "How", "Real permission gate?"]);
     expect(runtimes.rows.length).toBe(4);
 
     // `curl … install.sh \| sh` — an escaped pipe inside a cell. Split naively, this
     // row gains a column and every cell after it moves one to the left.
-    const routes = tables[1]!;
+    const routes = byHeader("Route")!;
+    expect(routes, "no table headed Route").toBeDefined();
     // The claim is that no row gained a column, not how many columns the table has. It has
     // grown one since this was written — `tervin` on PATH? — and a pinned 3 failed here while
     // the parser was doing exactly the right thing, which is the wrong way round for a test

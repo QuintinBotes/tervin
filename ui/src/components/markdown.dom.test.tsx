@@ -102,10 +102,20 @@ describe("the repository's own README renders", () => {
     expect(code.length).toBeGreaterThan(3);
     expect([...code].some((el) => el.textContent!.includes("cargo test --workspace"))).toBe(true);
 
-    const tables = container.querySelectorAll('[data-testid="markdown-table"]');
-    expect(tables.length).toBe(2);
-    expect(tables[0]!.querySelectorAll("th").length).toBe(3);
-    expect(tables[0]!.querySelectorAll("tbody tr").length).toBe(4);
+    // Found by its header rather than by its position, for the reason `markdown.test.ts`
+    // gives beside the same lookup: a count pinned at 2 made a third table anywhere in the
+    // README fail a test about rendering, while the renderer was drawing all three
+    // correctly. What is worth holding is that a table the README contains arrives as a
+    // table with its own columns and rows — not how many tables somebody has written.
+    const tables = [...container.querySelectorAll('[data-testid="markdown-table"]')];
+    expect(tables.length).toBeGreaterThanOrEqual(2);
+
+    const runtimes = tables.find(
+      (t) => t.querySelector("th")?.textContent?.trim() === "Runtime",
+    );
+    expect(runtimes, "no rendered table headed Runtime").toBeTruthy();
+    expect(runtimes!.querySelectorAll("th").length).toBe(3);
+    expect(runtimes!.querySelectorAll("tbody tr").length).toBe(4);
 
     // A quote is drawn as one, which is what the whole "in development" notice at the
     // top of that file is.
