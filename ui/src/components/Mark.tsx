@@ -2,7 +2,8 @@
  * The Tervin mark: a prompt chevron and the block caret after it.
  *
  * Inline SVG rather than an image file so it inherits the current colour and
- * stays crisp at any size.
+ * stays crisp at any size. The geometry is the authoritative asset from the brand
+ * system: a prompt chevron and the block caret after it.
  *
  * **This replaced the two tapered halves around a seam, and the reason is worth
  * keeping.** That mark was drawn for the retired Paper Chrome palette and its

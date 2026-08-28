@@ -316,12 +316,12 @@ describe("the accent, enumerated", () => {
     // caret after it, and a caret is a rectangle rather than a hairline — so the old
     // regex matches nothing and the old 5% would fail a mark that is drawn correctly.
     //
-    // What is being defended is not the shape. It is that the accent in the mark is one
-    // small deliberate element and never a field, so the last entry on the discipline's
-    // list above cannot be read as permission to fill something with indigo. The caret is
-    // 20 units of 128, and the bound is 20% — chosen as the smallest round figure that
-    // admits the drawn caret, so a mark that grew its accent by half would still fail.
-    // The area matters more than the width for a rectangle, so both are held.
+    // What is defended is not the shape. It is that the accent in the mark is one small
+    // deliberate element and never a field, so the last entry on the discipline's list
+    // above cannot be read as permission to fill something with the accent. The caret is
+    // 20 units of 128, and the bound is 20% — the smallest round figure that admits the
+    // drawn caret, so a mark that grew its accent by half still fails. Area matters more
+    // than width for a rectangle, so both are held.
     const mark = SOURCES.find((s) => s.name === "components/Mark.tsx")!.text;
     expect(mark).toMatch(/viewBox="0 0 128 128"/);
     const caret =

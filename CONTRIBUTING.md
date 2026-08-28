@@ -332,9 +332,13 @@ The 1.0.2 rows were each downloaded and hashed on 2026-08-26, after the release 
 published: `shasum -a 256` over the fetched file, then compared against the release's own
 `SHA256SUMS.txt`, against the digest the GitHub API reports for the asset, and against
 what `Formula/tervin.rb` and `Casks/tervin.rb` already pinned. Four readings, three of
-them from a source other than the file itself, and all four agreed. The 1.0.1 rows were
-taken the same way the 1.0.0 rows above them were, and the distinction between the three
-is the point of recording them separately. The npm
+them from a source other than the file itself, and all four agreed. They were recomputed
+independently on 2026-08-28 — the same three digests, from a fresh download — which is
+recorded here because two checks two days apart is stronger evidence than one, and
+because a digest that changed between them would have meant a re-uploaded asset.
+
+The 1.0.1 rows were taken the same way the 1.0.0 rows above them were, and the
+distinction between the three is the point of recording them separately. The npm
 tarball's was **recomputed over the downloaded file** — `curl` the asset, `shasum -a 256`
 it, compare — because that digest is the one a caller verifies against and reading it
 from the same page as the download would prove nothing; the archive was also listed to
