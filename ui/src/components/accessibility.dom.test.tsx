@@ -143,6 +143,11 @@ function unnamedControls(scope: HTMLElement): string[] {
   const nameless: string[] = [];
   for (const role of OPERABLE_ROLES) {
     const all = within(scope).queryAllByRole(role);
+    // Nothing to name, so nothing to ask the name algorithm about. The set below is only
+    // ever read as a filter over `all`, so the difference against an empty `all` is empty
+    // whatever the second query would have returned — and seven of these nine roles are
+    // absent from most zones, each costing a full pass over the subtree to say so.
+    if (all.length === 0) continue;
     // A letter or a digit, not merely a non-blank string: the tab strip's close control
     // is a `✕`, the profile menu's disclosure is a `▾`, and a name made only of those
     // is announced as the symbol's own dictionary entry — "multiplication x" — which
@@ -322,17 +327,26 @@ afterEach(() => {
 });
 
 describe("what a screen reader can reach in the workspace", () => {
-  it("every_control_in_the_workspace_chrome_answers_to_a_name", async () => {
-    await mountApp();
-    fillTheWorkspace();
-
-    // Zone by zone rather than over the document, so a failure names the region that
-    // grew the nameless control rather than only the control. The surface area is
-    // walked once per surface: only one is in the DOM's flow at a time — the others are
-    // `display: none` or unmounted — so a single pass would measure whichever surface
-    // happened to be on screen and report the rest as clean.
-    for (const surface of SURFACES) {
+  // One test per surface, and the loop is over `SURFACES` — so the parts are the whole
+  // by construction rather than by anyone keeping them in step, and a surface added to
+  // the dock arrives here as a test of its own.
+  //
+  // It was one walk over all of them, which is a shape worth naming: the claim was
+  // right and the packaging was wrong. The surface area of the workspace is what it is,
+  // so a single `it` carried every zone of every surface against one 30-second ceiling
+  // — and a ceiling is only a hang detector while the work under it is a fraction of
+  // it. Split, each part carries an eighth and a failure says in its own name which
+  // surface grew the nameless control.
+  for (const surface of SURFACES) {
+    it(`every_control_in_the_${surface}_chrome_answers_to_a_name`, async () => {
+      await mountApp();
+      fillTheWorkspace();
+      // Only one surface is in the DOM's flow at a time — the others are `display: none`
+      // or unmounted — so the surface under test has to be the one on screen.
       act(() => useWorkspace.getState().setSurface(surface));
+
+      // Zone by zone rather than over the document, so a failure names the region that
+      // grew the nameless control rather than only the control.
       const zones: [string, HTMLElement][] = [
         ["the command bar", namedRegion("banner", "Command bar")],
         ["the notice rail", namedRegion("log", "Notices")],
@@ -346,8 +360,8 @@ describe("what a screen reader can reach in the workspace", () => {
           nameless: [],
         });
       }
-    }
-  });
+    });
+  }
 
   it("the_rotor_finds_the_deck_and_the_thread_by_name", async () => {
     await mountApp();
