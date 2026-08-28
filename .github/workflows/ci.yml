@@ -566,3 +566,118 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Bundle the app
         run: pnpm exec tauri build --bundles app
+
+  linux-bundle:
+    # The three Linux formats, built. **A different question again from the `linux` job
+    # above**, which asks whether the tree compiles and the platform-independent suite
+    # passes; this one asks whether `tauri build` can produce a `.deb`, an `.rpm` and an
+    # AppImage from it. Neither job claims Tervin runs on Linux. `Platform::exercised` is
+    # still false and every row in the capability table still says so — a package that
+    # builds is a package that builds.
+    #
+    # **THIS JOB HAS NEVER BEEN RUN, and it may well be red the first time.** Nobody has
+    # read a run of it, and three things in it are the likely first failures, written down
+    # so that red is readable rather than mysterious:
+    #
+    #   - The AppImage step downloads `linuxdeploy`, which is itself an AppImage, and
+    #     running one needs FUSE. `libfuse2` is installed below and
+    #     `APPIMAGE_EXTRACT_AND_RUN` is set, which are the two independent ways past that;
+    #     if it still fails there, the message names the mount.
+    #   - `ubuntu-22.04` as a runner label. It is chosen deliberately (see below) and it
+    #     is also the label most likely to be retired out from under this file. If the run
+    #     fails to schedule at all, that is what happened, and the answer is the oldest
+    #     label GitHub still offers plus a corrected glibc floor in the step at the end —
+    #     not `ubuntu-latest`, which quietly narrows who can run the AppImage.
+    #   - `pnpm exec tauri build` on Linux links WebKitGTK for real for the first time in
+    #     this workflow. The `linux` job compiles the same crates but never bundles them.
+    #
+    # **`ubuntu-22.04` and not `ubuntu-latest`, and this is the whole reason the job is
+    # separate.** An AppImage carries its libraries and cannot carry glibc, whose symbol
+    # versioning is backward-compatible and not forward-compatible: a binary linked
+    # against 2.39 will not start on a machine with 2.35. Building on the newest runner
+    # available produces an AppImage that reaches only the newest distributions, which is
+    # the opposite of what an AppImage is for, and nothing fails when it happens. 22.04 is
+    # glibc 2.35 — Ubuntu 22.04, Debian 12, Fedora 36 and later.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # See the `rust` job for why this is the action's `v1` with the toolchain named
+      # rather than the tip of its `stable` branch.
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
+        with:
+          toolchain: stable
+
+      # Its own cache key. This is a third target directory — a different runner image and
+      # a release profile — and sharing either of the other two would make the restore a
+      # coin toss between incompatible trees.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: linux-bundle
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: The GTK stack, plus what packaging needs
+        # The first five are the `linux` job's list and are what `wry` links against.
+        # `patchelf` is the AppImage bundler's, and `libfuse2` is what lets it run the
+        # `linuxdeploy` AppImage it downloads — 22.04 still ships it, which later releases
+        # do not, and is one more reason this job is pinned here rather than floating.
+        #
+        # Nothing is installed for the `.rpm`: tauri-bundler builds one in Rust and needs
+        # no `rpmbuild`, which is why an RPM can be produced on a Debian runner at all.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libfuse2 \
+            binutils
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the three formats
+        # The same script a developer runs, not a second copy of its body: the tests are
+        # the one difference and they are one documented switch, because the `linux` job
+        # has already run every one of them on this commit. `APPIMAGE_EXTRACT_AND_RUN` is
+        # the belt to `libfuse2`'s braces — it makes `linuxdeploy` unpack itself instead of
+        # mounting, which works on a runner with no `/dev/fuse` at all.
+        env:
+          TERVIN_ALREADY_TESTED: "1"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: packaging/linux/build.sh
+
+      - name: The packages, for whoever wants to try one
+        # Uploaded rather than published. A release asset is a thing people install, and
+        # nothing here has been installed by anybody — these are for the first person
+        # willing to run an unexercised build and say what happened. Seven days, because
+        # they are superseded by the next commit.
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: linux-packages
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/rpm/*.rpm
+            target/release/bundle/appimage/*.AppImage
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: What this run did and did not observe
+        # The `linux` job's closing step, for this job's own claim. A green tick on a job
+        # named "linux-bundle" reads as "Linux is packaged", and this is the one place
+        # that can say what it actually means before somebody believes the tick.
+        run: |
+          echo "This job observed: tauri build produced a .deb, an .rpm and an AppImage"
+          echo "on $(uname -s) $(uname -m) against glibc $(ldd --version | head -1)."
+          echo
+          echo "It did NOT observe any of them being installed, or Tervin starting from"
+          echo "one. No window was opened. Platform::exercised is still false for Linux,"
+          echo "the capability table still says so, and packaging/linux/README.md says"
+          echo "nothing here is published. Do not upgrade that claim from this log."

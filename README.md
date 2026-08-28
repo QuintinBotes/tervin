@@ -59,9 +59,13 @@ you about what they are doing.
 > **macOS only, in practice.** The code is written for Unix generally and the PTY layer has
 > no macOS-specific assumptions, but macOS is the only platform anything has been run on.
 > "Should work on Linux" is not a claim, it is a guess.
-> Linux is now deferred rather than merely unexercised: it was removed from the road to 1.0
-> on 2026-08-16 by decision, and the work stopped during its survey, so nothing there is
-> half-built and nothing there is scheduled.
+> Linux is deferred rather than merely unexercised: it was removed from the road to 1.0
+> on 2026-08-16 by decision. What has landed since is only the part that can be done
+> honestly without a machine — the tree compiles and its platform-independent suite passes
+> there in CI, the three seams a port has to fill are traits, and `packaging/linux/` builds
+> a `.deb`, an `.rpm` and an AppImage. **None of that is a claim that Tervin runs on
+> Linux.** Nobody has opened a window, installed one of those packages or driven a pane
+> there, nothing is published, and `Platform::exercised` is still false.
 >
 > What *is* true is the documentation. Where Tervin cannot do something (gate Codex,
 > guarantee a permission stop, produce an exit code no runtime reported) it says so, and
@@ -1090,11 +1094,18 @@ What is deliberately incomplete, and tracked rather than hidden:
   Reconnect runs the command again — which starts a new shell on the host and says so,
   because the previous one and everything in it have ended.
 - **Linux and Windows.** Not claimed, and not for the same reason. Linux was removed from
-  the road to 1.0 on 2026-08-16 by decision, during the survey and before any edit, so it
-  is deferred rather than in progress; its specification is kept whole because deferring
-  work does not change what it describes. Windows is out of scope for v1.0, also by
-  decision. Neither has been exercised, and a green CI run on one of them would not be
-  enough to change these lines.
+  the road to 1.0 on 2026-08-16 by decision, during the survey and before any edit; its
+  specification is kept whole because deferring work does not change what it describes.
+  What exists now is scaffolding rather than support: CI compiles the tree and runs the
+  platform-independent suite there, `Pty`, `ControlSocket` and `Biometrics` are traits so a
+  port is a file somebody fills in rather than a `#[cfg]` fork, and `packaging/linux/`
+  builds three formats and publishes none of them. Windows is out of scope for v1.0, also
+  by decision, and has the trait boundaries and nothing else: ConPTY, named pipes, a Job
+  Object and Windows Hello are four separate pieces of work, none of them has been
+  started, and `platform.rs` still says the application does not start there. Neither
+  platform has been exercised, and a green CI
+  run on one of them would not be enough to change these lines — which is exactly what the
+  Linux jobs' closing steps say in their own logs.
 
 The commit history is the honest record: several commits exist because a test caught the
 implementation, and a few because a test was itself wrong. Both are labelled as such.

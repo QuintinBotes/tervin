@@ -186,6 +186,23 @@ describe("what the README says about the product", () => {
     expect(FLAT).toMatch(/deferred rather than merely unexercised/);
     expect(FLAT).toMatch(/removed from the road to 1\.0 on 2026-08-16/);
 
+    // The half this rule did not have, and now needs. The notice used to close with
+    // "nothing there is half-built", which stopped being true the night the platform
+    // traits and `packaging/linux/` landed — and a sentence that has quietly become
+    // false is worth less than no sentence, because it is still being believed. What
+    // replaced it names what was built, so the reader is not told the opposite of the
+    // repository they are looking at, and that is exactly the shape of paragraph that
+    // drifts into sounding like support. So the disclaimer beside it is pinned too:
+    // scaffolding may be described, and it may not be described without the sentence
+    // saying nobody has run any of it.
+    expect(
+      FLAT,
+      `The platform notice describes Linux work without saying nobody has run it. ` +
+        `Naming what was built is fine and is why this rule exists; naming it alone is ` +
+        `how a build lane becomes a support claim.`,
+    ).toMatch(/Nobody has opened a window/);
+    expect(FLAT).toMatch(/Platform::exercised` is still false/);
+
     const status = section("## Status").replace(/\n[ \t]*/g, " ");
     expect(status).toMatch(/\*\*Linux and Windows\.\*\*/);
     expect(status).toMatch(/out of scope for v1\.0/);
