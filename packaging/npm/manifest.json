@@ -4,22 +4,24 @@
   "//2": "integrity guarantees — is what vouches for the binary. Fetching a checksum from",
   "//3": "the same host as the download would verify nothing.",
   "//4": "Committed filled in rather than as a placeholder, because the first publish is by",
-  "//5": "hand (CONTRIBUTING.md § Releasing) and takes what is written here. The digest is",
-  "//6": "the released v1.0.2 tarball's: read from that release's own SHA256SUMS.txt and",
-  "//7": "recomputed over the downloaded file on 2026-08-26 and again on 2026-08-28,",
-  "//8": "both agreeing, and cross-checked against the digest the GitHub API reports for",
-  "//9": "that asset. check-manifest.js refuses a publish that would ship anything a",
-  "//10": "caller cannot verify against.",
-  "version": "1.0.2",
-  "baseUrl": "https://github.com/QuintinBotes/tervin/releases/download/v1.0.2/",
+  "//5": "hand (CONTRIBUTING.md § Releasing) and takes what is written here.",
+  "//6": "The digest is the released v1.1.0 tarball's. Downloaded and recomputed with",
+  "//7": "shasum -a 256 on 2026-08-28, then compared against that release's own",
+  "//8": "SHA256SUMS.txt: two readings, one of them not from the file itself, and they",
+  "//9": "agree. The digest the GitHub API reports was looked for as a third and is not",
+  "//10": "exposed on this release, so this row rests on two readings where the 1.0.2 row",
+  "//11": "rested on three. check-manifest.js refuses a publish that would ship anything a",
+  "//12": "caller cannot verify against.",
+  "version": "1.1.0",
+  "baseUrl": "https://github.com/QuintinBotes/tervin/releases/download/v1.1.0/",
   "artifacts": {
     "darwin-arm64": {
-      "file": "Tervin-1.0.2-macos-universal.tar.gz",
-      "sha256": "71cd5775b30e9cc24e25a5ab695706df69bf9dd013bc802402bc4a0831df96b1"
+      "file": "Tervin-1.1.0-macos-universal.tar.gz",
+      "sha256": "ff5a4c6c8642353ac5674610be1ffd10d5bab8c6158ef3c7ea00fe017a818e0c"
     },
     "darwin-x64": {
-      "file": "Tervin-1.0.2-macos-universal.tar.gz",
-      "sha256": "71cd5775b30e9cc24e25a5ab695706df69bf9dd013bc802402bc4a0831df96b1"
+      "file": "Tervin-1.1.0-macos-universal.tar.gz",
+      "sha256": "ff5a4c6c8642353ac5674610be1ffd10d5bab8c6158ef3c7ea00fe017a818e0c"
     }
   }
 }

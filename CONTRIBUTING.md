@@ -3,7 +3,7 @@
 Thanks for looking. This document is short on ceremony and specific about the two
 things that are genuinely unusual here: the honesty rule and the testing standard.
 
-> **In development.** Tervin v1.0.2 is released, and the local data formats it ships are
+> **In development.** Tervin v1.1.0 is released, and the local data formats it ships are
 > explicitly not stable, so there is still no compatibility to preserve. That makes this
 > the best time to change something badly designed: a pull request that replaces a
 > decision is more welcome now than it will ever be again.
@@ -154,9 +154,12 @@ release artefact rather than carrying one, so publishing and then not republishi
 `npx tervin` work mechanically while handing the caller an older build. A route that works
 and delivers something old is worse than an absence, because an absence does not pretend.
 
-**That is not hypothetical any more.** `tervin@1.0.0` was published by hand on 2026-08-24
-and step 2 has not been run since, so `npx tervin` fetches the 1.0.0 bundle while every
-other route hands over 1.0.2. The step that stops a *repeat* is mechanical rather than
+**That is not hypothetical any more, and v1.1.0 made it worse rather than better.**
+`tervin@1.0.0` was published by hand on 2026-08-24, and v1.1.0 was meant to end the drift:
+`release.yml` builds the three thin-binary packages and publishes them over OIDC. On
+2026-08-28 that step failed — `npm pack --json` printed a shape the builder could not read
+— so the tag shipped every other route and left this one alone. `npx tervin` now fetches
+the 1.0.0 bundle while every other route hands over 1.1.0, three releases apart. The step that stops a *repeat* is mechanical rather than
 remembered: `packaging/npm/check-manifest.js` reads `CHANGELOG.md` and refuses the publish
 while entries sit above the newest version heading, because those entries are this
 project's own statement that the release the package points at is one the tree has moved
@@ -315,6 +318,9 @@ came back into this table in the same edit that puts the digest in the manifest.
 
 | Artefact, as the file is named where it is downloaded | sha256 | Recorded | Pinned in |
 | --- | --- | --- | --- |
+| `v1.1.0.tar.gz` | `258eb96a9cff8e2528cf8a01cd274e8151698a90dfd69d552585df3c1e08379e` | 2026-08-28 | `Formula/tervin.rb` |
+| `Tervin_1.1.0_universal.dmg` | `a95901f925874591b1c21c57df5a47b3f3e6eaa76ef7abbabb7b4c188d293efc` | 2026-08-28 | `Casks/tervin.rb` |
+| `Tervin-1.1.0-macos-universal.tar.gz` | `ff5a4c6c8642353ac5674610be1ffd10d5bab8c6158ef3c7ea00fe017a818e0c` | 2026-08-28 | `packaging/install.sh`, `packaging/npm/manifest.json` |
 | `v1.0.2.tar.gz` | `87be5368aff8e69c814fc47aa2a7a1f4a627a6a860f8d6eb931bcd4ccb72b226` | 2026-08-26 | `Formula/tervin.rb` |
 | `Tervin_1.0.2_universal.dmg` | `6f8e48f78d02d885194191de2b10f55e9d9ddc3edf7ef80ae975888fab2884e0` | 2026-08-26 | `Casks/tervin.rb` |
 | `Tervin-1.0.2-macos-universal.tar.gz` | `71cd5775b30e9cc24e25a5ab695706df69bf9dd013bc802402bc4a0831df96b1` | 2026-08-26 | `packaging/install.sh`, `packaging/npm/manifest.json` |
@@ -327,6 +333,15 @@ came back into this table in the same edit that puts the digest in the manifest.
 | `v0.1.0.tar.gz` | `837efbe8137138fb8f9f5807a13965cf676c94e7803cca3ad3867afbf923c650` | 2026-08-18 | superseded |
 | `Tervin_0.1.0_universal.dmg` | `11e296e265fd14ad24591f99d32685cc39686182c439ef55bb9b63dad64c5ca8` | 2026-08-18 | superseded |
 | `Tervin-0.1.0-macos-universal.tar.gz` | `21a287103f9b1e0e836f2fe709321adf17392f67028a1b1687117f9749ffc107` | 2026-08-18 | superseded |
+
+The 1.1.0 rows were taken on 2026-08-28, after the release had published, and each rests
+on two readings rather than one. The source tarball and the universal tarball were
+downloaded and hashed with `shasum -a 256`; the source's digest was then compared against
+what `Formula/tervin.rb` already pinned and the dmg's against `Casks/tervin.rb`, both
+written by the release workflow from the build's own checksums, and all of it against the
+release's own `SHA256SUMS.txt`. They agree. The digest the GitHub API reports was looked
+for as a third reading and is not exposed on this release, which is the one way these rows
+are weaker than the 1.0.2 rows below them.
 
 The 1.0.2 rows were each downloaded and hashed on 2026-08-26, after the release had
 published: `shasum -a 256` over the fetched file, then compared against the release's own
