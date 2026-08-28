@@ -110,7 +110,7 @@ import { diffLines } from "../lib/linediff";
 import { FileView, isMarkdownPath } from "./FileView";
 import { CodeEditor, modeFor, openFind } from "./CodeEditor";
 import { FileCompare } from "./FileCompare";
-import { typePathAtPrompt } from "./FileExplorer";
+import { copyPath } from "./FileExplorer";
 
 /**
  * The measure, in characters.
@@ -1164,12 +1164,12 @@ export function MarkdownView() {
                 <button
                   className="btn btn-xs"
                   data-testid="viewer-type-path"
-                  title={t("viewer.refused.typePath.why", { path })}
+                  title={t("viewer.refused.copyPath.why", { path })}
                   onClick={() => {
-                    if (typePathAtPrompt(path)) close();
+                    copyPath(path);
                   }}
                 >
-                  {t("viewer.refused.typePath")}
+                  {t("viewer.refused.copyPath")}
                 </button>
               </div>
             </div>

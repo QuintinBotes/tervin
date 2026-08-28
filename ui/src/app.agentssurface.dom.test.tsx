@@ -284,14 +284,15 @@ describe("the file tree on the Agents surface", () => {
     expect(useWorkspace.getState().surface).toBe("agents");
   });
 
-  it("refuses_in_words_and_stays_put_when_there_is_no_shell_to_type_at", async () => {
-    // The pane in this lane has no reachable shell, which makes it the right place to
-    // hold the refusal: `Type path` says so rather than failing quietly, and the surface
-    // switch it would otherwise make does **not** happen — the switch is after the write
-    // and only on success, so the sentence is read where the reader already is rather
-    // than on a surface they were moved to for nothing.
+  it("copies_without_needing_a_shell_and_stays_on_the_surface", async () => {
+    // This asserted a refusal that can no longer happen. The second control wrote the
+    // shell-quoted path at a prompt, so a pane with no reachable shell was a real failure
+    // it had to name, and the surface switch had to be withheld so the sentence was read
+    // where the reader already was. The control copies now: there is no pane in the path,
+    // so there is nothing to refuse and nothing to switch away from.
     //
-    // `fileview.dom.test.tsx` holds the other side, where the write succeeds.
+    // What survives is the half that still matters — pressing it does not move the reader
+    // and does not open anything, so one press still does one thing.
     vi.spyOn(api, "fsListDir").mockResolvedValue(LISTING as api.DirEntry[]);
     // Named rather than left to `resetWorkspace`, which does not clear it: a file opened
     // by the test above would still be open here, and "nothing opened" would then be a
@@ -301,15 +302,19 @@ describe("the file tree on the Agents surface", () => {
       useWorkspace.getState().setAppearance({ explorerVisible: true });
     });
 
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(globalThis.navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
     const column = document.querySelector('[data-testid="explorer-column-agents"]')!;
     await waitFor(() => expect(column.textContent).toContain("main.rs"));
     await act(async () => {
       fireEvent.click(column.querySelector('[data-testid="explorer-type-path"]')!);
     });
 
-    expect(useWorkspace.getState().notices).toContainEqual(
-      "The focused pane has no shell this window can reach, so nothing was typed.",
-    );
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(useWorkspace.getState().surface).toBe("agents");
     expect(useWorkspace.getState().markdownFile).toBeNull();
   });

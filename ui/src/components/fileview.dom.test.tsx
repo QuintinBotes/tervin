@@ -239,7 +239,13 @@ const writeToPane = vi.hoisted(() =>
 );
 vi.mock("./TerminalPane", () => ({ writeToPane }));
 
+// jsdom ships no clipboard, so the copy control would reject rather than be observed.
+// Hoisted beside `writeToPane` because the tests below install it on `navigator` and then
+// assert against it, and a per-test closure would be a different spy from the one installed.
+const writeText = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+
 beforeEach(() => {
+  writeText.mockClear();
   cleanup();
   vi.restoreAllMocks();
   writeToPane.mockReset();
@@ -588,34 +594,49 @@ describe("the host's refusals, driven against real files", () => {
     expect(screen.queryByTestId("file-view")).toBeNull();
   });
 
-  it("is not a dead end: the refusal offers the path at the prompt, and runs nothing", async () => {
+  it("is not a dead end: the refusal offers the path, and reaches no shell", async () => {
     const path = join(scratch, "a name with spaces.bin");
     writeFileSync(path, Buffer.from([0xff, 0xfe, 0x00]));
 
     await openReal(path);
     expect(screen.getByTestId("markdown-refusal")).toBeTruthy();
 
+    Object.defineProperty(globalThis.navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
     fireEvent.click(screen.getByTestId("viewer-type-path"));
-    // Quoted, because the name has spaces in it, and with no carriage return anywhere:
-    // the line sits at the prompt to be read.
-    expect(writeToPane).toHaveBeenCalledWith("pane_1", `'${path}'`);
-    expect(writeToPane.mock.calls[0]![1]).not.toContain("\r");
-    // And the panel is out of the way, because the reader is now looking at a prompt.
-    expect(useWorkspace.getState().markdownFile).toBeNull();
+
+    // The raw path, unquoted. The control used to write it at a prompt, where a name with
+    // spaces had to be quoted or it became two arguments; it copies now, and a clipboard
+    // that hands back quotes surprises anybody pasting somewhere that is not a shell.
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(path));
+    // The claim that carried over: a file Tervin will not render is still reachable, and
+    // no part of that route touches a shell.
+    expect(writeToPane).not.toHaveBeenCalled();
   });
 
-  it("keeps the panel open when there was nowhere to type, and says so", async () => {
+  it("keeps the panel open when the clipboard refuses, and says so", async () => {
     const path = join(scratch, "unreadable.bin");
     writeFileSync(path, Buffer.from([0xc3, 0x28]));
-    writeToPane.mockReturnValue(false);
+
+    // The failure this test is about moved. There is no longer a pane to be missing, so
+    // "nowhere to type" cannot happen; what can is a clipboard that refuses the write —
+    // no permission, no secure context, none present at all.
+    Object.defineProperty(globalThis.navigator, "clipboard", {
+      value: { writeText: vi.fn(() => Promise.reject(new Error("denied"))) },
+      configurable: true,
+    });
 
     await openReal(path);
     fireEvent.click(screen.getByTestId("viewer-type-path"));
 
-    // A panel that closed over a write that never happened would be the interface
-    // agreeing with a claim nothing carried out.
+    // A panel that closed over a copy that never happened would be the interface agreeing
+    // with a claim nothing carried out.
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.at(-1) ?? "").toContain("clipboard refused"),
+    );
     expect(useWorkspace.getState().markdownFile).toBe(path);
-    expect(useWorkspace.getState().notices.at(-1)).toContain("no shell this window can reach");
   });
 });
 
@@ -645,39 +666,47 @@ describe("the explorer's one-click contract, after the second route arrived", ()
     expect(writeToPane).not.toHaveBeenCalled();
   });
 
-  it("types the path from its own control, and opens nothing", async () => {
+  it("copies the path from its own control, and opens nothing", async () => {
     render(<FileExplorer />);
     await screen.findByText("main.rs");
 
+    Object.defineProperty(globalThis.navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
     const control = screen
       .getAllByTestId("explorer-type-path")
       .find((c) => c.getAttribute("title")!.includes("main.rs"))!;
     fireEvent.click(control);
 
-    expect(writeToPane).toHaveBeenCalledWith("pane_1", "/repo/main.rs");
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/main.rs"));
+    expect(writeToPane).not.toHaveBeenCalled();
     expect(useWorkspace.getState().markdownFile).toBeNull();
   });
 
-  it("brings the reader to the pane it wrote the path into", async () => {
-    // The tree is drawn on Agents as well as on the terminal, and the viewer's own
-    // refusal offers the same control from an overlay over any surface — so both callers
-    // can be pressed from somewhere the panes are not on screen. A line at a prompt
-    // nobody is looking at is the silent write this whole change removed from the click.
-    //
-    // Only on success, which `app.agentssurface.dom.test.tsx` holds the other half of:
-    // where no shell can be reached, the refusal is read on the surface it happened on.
+  it("leaves the reader where they are, because copying moves nothing", async () => {
+    // The inverse of what this asserted. The control wrote at a prompt, both callers could
+    // be pressed from somewhere the panes were not on screen, and a line typed where nobody
+    // is looking is a silent write — so it switched surface on success. Copying puts nothing
+    // anywhere a reader has to be taken to see, so the switch is gone and its absence is
+    // the claim: a control that moved you for a clipboard write would be moving you for
+    // nothing.
     useWorkspace.getState().setSurface("agents");
     render(<FileExplorer where="agents" />);
     await screen.findByText("main.rs");
 
+    Object.defineProperty(globalThis.navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
     fireEvent.click(
       screen
         .getAllByTestId("explorer-type-path")
         .find((c) => c.getAttribute("title")!.includes("main.rs"))!,
     );
 
-    expect(writeToPane).toHaveBeenCalledWith("pane_1", "/repo/main.rs");
-    expect(useWorkspace.getState().surface).toBe("terminal");
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/main.rs"));
+    expect(useWorkspace.getState().surface).toBe("agents");
   });
 
   it("tells the reader both things its footer now has to say", async () => {

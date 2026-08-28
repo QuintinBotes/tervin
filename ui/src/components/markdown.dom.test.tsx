@@ -55,6 +55,8 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (url: string) => openUrl(
  * the two routes the explorer takes, not what either does at the far end.
  */
 const writeToPane = vi.hoisted(() => vi.fn());
+// jsdom ships no clipboard, so without this the control rejects rather than being observed.
+const writeText = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock("./TerminalPane", () => ({ writeToPane }));
 
 beforeAll(() => {
@@ -516,6 +518,12 @@ describe("the file explorer's route into the viewer", () => {
   beforeEach(() => {
     vi.spyOn(api, "fsListDir").mockResolvedValue(ENTRIES);
     writeToPane.mockReset();
+    writeText.mockReset();
+    writeText.mockResolvedValue(undefined);
+    Object.defineProperty(globalThis.navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
     useWorkspace.setState({
       markdownFile: null,
       // A pane to type at, so "the path was not typed" is a claim about what the
@@ -543,17 +551,21 @@ describe("the file explorer's route into the viewer", () => {
 
     const controls = screen.getAllByTestId("explorer-type-path");
     expect(controls.map((c) => c.getAttribute("title"))).toEqual([
-      "Type the path to README.md at the focused pane's prompt. Nothing runs.",
-      "Type the path to Cargo.toml at the focused pane's prompt. Nothing runs.",
+      "Copy the path to README.md.",
+      "Copy the path to Cargo.toml.",
     ]);
   });
 
-  it("types the path when the path control is pressed, and opens nothing", async () => {
+  it("copies the path when the path control is pressed, and opens nothing", async () => {
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
     fireEvent.click(screen.getAllByTestId("explorer-type-path")[0]!);
-    expect(writeToPane).toHaveBeenCalledWith("pane_1", "/repo/README.md");
+    // The clipboard, not a pane. The control used to write the shell-quoted path at a
+    // prompt; "Type path" named the mechanism rather than the thing anybody wanted from a
+    // file row, so it copies now and reaches no shell at all.
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/README.md"));
+    expect(writeToPane).not.toHaveBeenCalled();
     // Instead of the row's own action, not as well as it. The two swapped roles and the
     // separation is what did not change: one press does one thing.
     expect(useWorkspace.getState().markdownFile).toBeNull();

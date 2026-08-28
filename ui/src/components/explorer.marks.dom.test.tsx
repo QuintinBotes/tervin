@@ -190,18 +190,19 @@ describe("the file explorer's marks", () => {
     const title = (name: string) =>
       row(name).querySelector('[data-testid="explorer-type-path"]')!.getAttribute("title")!;
     expect(title("README.md")).toBe(
-      "Type the path to README.md at the focused pane's prompt. Nothing runs.",
+      "Copy the path to README.md.",
     );
     expect(title("main.rs")).toBe(
-      "Type the path to main.rs at the focused pane's prompt. Nothing runs.",
+      "Copy the path to main.rs.",
     );
   });
 
-  it("says on Agents that the path control will take the reader to the pane", async () => {
-    // The one thing `where` decides about a row. The tree is drawn on both surfaces from
-    // this component, and on Agents the pane being typed into is not on screen — a
-    // control that wrote a line somewhere the reader cannot see would be the silent
-    // write this whole slice removed from the click.
+  it("reads the same on Agents, because copying does not depend on where a pane is", async () => {
+    // This used to assert that `where="agents"` changed the sentence — the control wrote
+    // at a prompt, the pane was not on screen there, and the title had to say it would
+    // take you to it. The control copies now, so there is no pane in the story and no
+    // reason for the two surfaces to differ. The claim is inverted rather than deleted:
+    // `where` must NOT change this string, or one of the two is lying about the same act.
     render(<FileExplorer where="agents" />);
     await screen.findByText("README.md");
 
@@ -210,8 +211,7 @@ describe("the file explorer's marks", () => {
         .querySelector('[data-testid="explorer-type-path"]')!
         .getAttribute("title")!,
     ).toBe(
-      "Go to the terminal and type the path to README.md at the focused pane's prompt. " +
-        "Nothing runs.",
+      "Copy the path to README.md.",
     );
   });
 });

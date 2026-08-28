@@ -1121,20 +1121,11 @@ export const STRINGS = {
   "explorer.reading": "Reading…",
   "explorer.symlink": "{path} (symlink)",
 
-  "explorer.typePath": "Type path",
-  "explorer.typePath.why": "Type the path to {name} at the focused pane's prompt. Nothing runs.",
-  "explorer.typePath.why.agents":
-    "Go to the terminal and type the path to {name} at the focused pane's prompt. Nothing runs.",
-  "explorer.typePath.noPane": "No pane is focused, so there is nowhere to type the path.",
-  "explorer.typePath.noShell":
-    "The focused pane has no shell this window can reach, so nothing was typed.",
-
-  // The footer is two sentences with the control's own name drawn in `<strong>` between
-  // them, so it is two entries and the label is a third. Splitting a sentence is the thing
-  // a flat catalogue is worst at and it is done here on purpose: the alternative is a
-  // `{control}` placeholder that arrives as plain text, and the name of the control a
-  // reader is being sent to find is the one word in the sentence that has to look like
-  // the button.
+  "explorer.copyPath": "Copy path",
+  "explorer.copyPath.why": "Copy the path to {name}.",
+  "explorer.copyPath.done": "Copied {path}.",
+  "explorer.copyPath.refused":
+    "The clipboard refused the write, so nothing was copied. The path is in this row's tooltip.",
   "explorer.footer.click":
     "A click opens the file in a panel: markdown rendered, anything else as its own text, editable where Tervin can write it.",
   "explorer.footer.writes":
@@ -1193,8 +1184,8 @@ export const STRINGS = {
   "viewer.save.why": "Write this back to {path}, replacing what is there",
   "viewer.save.nothing": "Nothing has been changed yet",
   "viewer.editable.label": "{name}, editable",
-  "viewer.refused.typePath": "Type the path at the prompt",
-  "viewer.refused.typePath.why": "Types {path} at the focused pane's prompt and runs nothing",
+  "viewer.refused.copyPath": "Copy path",
+  "viewer.refused.copyPath.why": "Copies {path} so you can open it elsewhere",
 
   "viewer.find": "Find",
   "viewer.find.why": "Find and replace in this file",
@@ -2047,13 +2038,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "keys.unbound",
   "keys.unreadable",
   "keys.footer",
-  // The file panel: what Refresh does not do, what Type path writes, and the two panes
+  // The file panel: what Refresh does not do, what Copy path copies, and the two panes
   // it can fail to reach.
   "explorer.refresh.notice",
-  "explorer.typePath.why",
-  "explorer.typePath.why.agents",
-  "explorer.typePath.noPane",
-  "explorer.typePath.noShell",
   "explorer.footer.click",
   "explorer.footer.writes",
   "explorer.footer.writes.agents",
@@ -2062,7 +2049,6 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // attached — a translation that kept only the first half would read as "not yet".
   "viewer.discard.ask",
   "viewer.save.why",
-  "viewer.refused.typePath.why",
   "viewer.footer.editor",
   "viewer.footer.rendered",
   "viewer.footer.plain",

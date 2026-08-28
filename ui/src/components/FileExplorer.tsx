@@ -23,7 +23,7 @@
  *
  * ## The path is still reachable, and it has to be
  *
- * Every file keeps a second control, labelled `Type path`, which does what the click used
+ * Every file keeps a second control, labelled `Copy path`, which does what the click used
  * to. It is not a convenience: it is the only route to a file the panel **refuses** —
  * over the size cap, or not UTF-8 — so a click that opened files with no way left to
  * insert a path would leave exactly those files unreachable from here. It writes without
@@ -57,7 +57,7 @@
  * The terminal keeps its explorer and Agents gains one, from this component rather than
  * from a second written to match. `where` is the whole difference and it decides two
  * things: which `data-testid` the column carries — both surfaces are in the DOM at once,
- * because unmounting the terminal would close its shells — and whether `Type path` has to
+ * because unmounting the terminal would close its shells — and whether `Copy path` has to
  * say that it will take you to the pane it types into. From Agents that pane is off
  * screen, and a control that wrote a line somewhere the reader cannot see would be
  * exactly the silent write this panel just stopped making.
@@ -75,7 +75,7 @@ import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
-import { writeToPane } from "./TerminalPane";
+
 
 interface Node {
   entry: api.DirEntry;
@@ -157,7 +157,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
 
   function toggle(entry: api.DirEntry) {
     if (!entry.is_dir) {
-      // Open it. Nothing is written to any pane on this path — that is `Type path`,
+      // Open it. Nothing is written to any pane on this path — that is `Copy path`,
       // beside the name, and the swap between the two is what this file's header is
       // about. Marked unconditionally, unlike the write this replaced: opening always
       // gets an answer, and where the panel refuses the file it says why inside itself
@@ -383,7 +383,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                   className="btn btn-xs btn-ghost tree-row-action"
                   data-testid="explorer-type-path"
                   title={t(
-                    where === "agents" ? "explorer.typePath.why.agents" : "explorer.typePath.why",
+                    "explorer.copyPath.why",
                     { name: entry.name },
                   )}
                   onClick={(e) => {
@@ -394,14 +394,15 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                     // and the footer claim a path was typed, and a row that marks itself
                     // over a write that never happened is the interface agreeing with a
                     // claim nothing carried out.
-                    if (typePathAtPrompt(entry.path)) setSelected(entry.path);
+                    copyPath(entry.path);
+                    setSelected(entry.path);
                   }}
                   // And the same for the keyboard, which is the half that is easy to
                   // miss: Return on this button also fires a keydown that bubbles to
                   // the row, so without this it would type the path *and* open the file.
                   onKeyDown={(e) => e.stopPropagation()}
                 >
-                  {t("explorer.typePath")}
+                  {t("explorer.copyPath")}
                 </button>
               )}
               {loading.has(entry.path) && <span className="meta">…</span>}
@@ -453,7 +454,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
             Drawn from `where` on the Agents surface, where the pane is not on screen. A
             control that wrote a line somewhere the reader cannot see would be the silent
             write this panel exists to have stopped making. */}
-        {t("explorer.footer.click")} <strong>{t("explorer.typePath")}</strong>{" "}
+        {t("explorer.footer.click")} <strong>{t("explorer.copyPath")}</strong>{" "}
         {t(where === "agents" ? "explorer.footer.writes.agents" : "explorer.footer.writes")}
       </div>
     </div>
@@ -597,20 +598,19 @@ function basename(path: string): string {
  * implementation, so the way out of a refused file cannot behave differently from the way
  * a path is inserted.
  */
-export function typePathAtPrompt(path: string): boolean {
+export function copyPath(path: string): void {
   const s = useWorkspace.getState();
-  const tab = s.tabs.find((each) => each.id === s.activeTabId);
-  const paneId = tab?.activePaneId ?? null;
-  if (!paneId || !writeToPane(paneId, quoteForShell(path))) {
-    s.pushNotice(
-      t(paneId === null ? "explorer.typePath.noPane" : "explorer.typePath.noShell"),
-    );
-    return false;
-  }
-  // After the write and only on success, so a surface switch never stands in for one
-  // that did not happen: the notices above are read on the surface the reader is on.
-  if (s.surface !== "terminal") s.setSurface("terminal");
-  return true;
+  // The raw path, not `quoteForShell`'s. The label says "Copy path", and a clipboard that
+  // hands back `'my notes.txt'` with quotes around it surprises everybody who pastes it
+  // somewhere that is not a shell. `quoteForShell` stays exported for the callers that
+  // really are writing at a prompt.
+  void navigator.clipboard.writeText(path).then(
+    () => s.pushNotice(t("explorer.copyPath.done", { path })),
+    // A clipboard write can be refused — no permission, no secure context, no clipboard at
+    // all in a headless webview. Saying so is the difference between a control that failed
+    // and a control that did nothing, which is the reject this file already argues against.
+    () => s.pushNotice(t("explorer.copyPath.refused")),
+  );
 }
 
 /**

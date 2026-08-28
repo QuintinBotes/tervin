@@ -17,7 +17,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { FileExplorer } from "./FileExplorer";
@@ -28,6 +28,9 @@ import { FileExplorer } from "./FileExplorer";
  * under test is what the explorer sends, not what xterm does with it.
  */
 const writeToPane = vi.hoisted(() => vi.fn());
+// jsdom has no clipboard, so the control would throw rather than be observed. Stubbed on
+// the navigator the component actually reads.
+const writeText = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock("./TerminalPane", () => ({ writeToPane }));
 
 const entry = (name: string, over: Partial<api.DirEntry> = {}): api.DirEntry => ({
@@ -57,6 +60,12 @@ beforeEach(() => {
   cleanup();
   vi.restoreAllMocks();
   writeToPane.mockReset();
+  writeText.mockReset();
+  writeText.mockResolvedValue(undefined);
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  });
   vi.spyOn(api, "fsListDir").mockResolvedValue(ENTRIES);
   useWorkspace.setState({
     // The toggle under test writes appearance, so each test starts from the shipped
@@ -108,15 +117,16 @@ describe("what the explorer does with entries git ignores", () => {
     expect(screen.queryByText("secret.env")).toBeNull();
   });
 
-  it("typing_a_path_quotes_it_and_does_not_run", async () => {
-    // Renamed rather than kept: this read `selecting_a_file_fills_the_pane_and_does_not_run`
-    // and a click no longer writes to a pane at all, so the old name asserted the reverse
-    // of the behaviour. Every claim it was protecting is here — the quoting, the absence
-    // of a carriage return, the count — moved onto the control that does the writing.
+  it("copying_a_path_puts_the_real_path_on_the_clipboard", async () => {
+    // Renamed twice now, and the second rename came with a behaviour change. This control
+    // used to write the shell-quoted path at a pane's prompt; it copies the path instead,
+    // because "Type path" named a mechanism and the thing people actually want from a file
+    // row is the path itself. The claim that survives is the one that matters: pressing it
+    // reaches the shell not at all.
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    const typePath = (name: string) =>
+    const copyPath = (name: string) =>
       fireEvent.click(
         screen
           .getByText(name)
@@ -124,22 +134,17 @@ describe("what the explorer does with entries git ignores", () => {
           .querySelector('[data-testid="explorer-type-path"]')!,
       );
 
-    // A path that needs no quoting arrives bare.
-    typePath("README.md");
-    expect(writeToPane).toHaveBeenCalledWith("pane_1", "/repo/README.md");
+    // The raw path, not `quoteForShell`'s. A clipboard that hands back `'my notes.txt'`
+    // with quotes on it surprises anybody pasting somewhere that is not a shell.
+    copyPath("README.md");
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/README.md"));
 
-    // One with a space arrives quoted, as one argument — pasted raw it becomes two,
-    // and the command fails looking like the file is missing.
-    typePath("my notes.txt");
-    expect(writeToPane).toHaveBeenCalledWith("pane_1", "'/repo/my notes.txt'");
+    copyPath("my notes.txt");
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/my notes.txt"));
 
-    // The picker rule on the wire itself: nothing the explorer writes ends a line, so
-    // nothing it writes can run. steprunner is the one consented exception, and it is
-    // not on this path.
-    expect(writeToPane).toHaveBeenCalledTimes(2);
-    for (const [, written] of writeToPane.mock.calls) {
-      expect(written).not.toMatch(/[\r\n]/);
-    }
+    // The half of the old claim that still holds, and the reason this test exists at all:
+    // nothing on this path reaches a pane, so nothing on it can run.
+    expect(writeToPane).not.toHaveBeenCalled();
   });
 
   it("writes_to_no_pane_when_a_row_is_clicked", async () => {

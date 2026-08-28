@@ -1466,7 +1466,7 @@ function AppearanceSection() {
               behaviour instead of being left standing over a press that stopped keeping
               it. One wording per guarantee is the rule; this is the same guarantee as
               `FileExplorer.tsx`'s footer, said about the same control. */}
-          Clicking a file opens it in a panel. <strong>Type path</strong> beside the name
+          Clicking a file opens it in a panel. <strong>Copy path</strong> beside the name
           types the shell-quoted path into the focused pane and runs nothing.
         </div>
       </Field>
