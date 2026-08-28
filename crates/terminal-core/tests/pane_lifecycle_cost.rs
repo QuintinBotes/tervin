@@ -389,27 +389,34 @@ fn a_pane_costs_three_threads_and_three_descriptors_while_it_is_open() {
     // named in the assertion because a change here is a change in what a pane costs and
     // should have to be written down again.
     //
-    // **Linux costs a fourth, and this records that rather than explaining it.** The
-    // first run of this suite on Linux measured `+4 threads, +3 descriptors`: the
-    // descriptors agree exactly, so the extra is a thread with no descriptor of its own.
-    // It is not one of ours — `pty.rs` spawns three and no arm of it is
-    // platform-conditional — and it is not `portable-pty`, whose only `thread::spawn` is
-    // in `src/win/mod.rs`. Beyond that it is unidentified, so the number is an observation
-    // and the comment says so instead of inventing a reason. `thread_names()` above prints
-    // every name on Linux, which is what the next person needs to name it; our own three
-    // are `tervin-pty-read-*`, `tervin-pty-pump-*` and `tervin-pty-termios-*`.
-    let expected_threads = if cfg!(target_os = "linux") { 4 } else { 3 };
-    assert_eq!(
-        threads_open,
-        expected_threads,
-        "reader, pump and termios watcher{}; threads now: {}",
-        if cfg!(target_os = "linux") {
-            ", plus one Linux adds that is none of ours"
-        } else {
-            ""
-        },
-        names.join(", ")
-    );
+    // **Counted by name where the platform will say them, and as a difference only where
+    // it will not.** A difference is what this used to be on both, and on Linux it is not
+    // a measurement of this pane: the harness runs several tests in one process, so
+    // `/proc/self/task` gains and loses their threads between the two readings. The first
+    // Linux run of this suite measured +4 and the second +2, with the names showing three
+    // of ours beside `a_pane_costs_th`, `pane_lifecycle_` and `repeated_open_a` — other
+    // tests in this binary, caught mid-flight. Neither number was about a pane, and
+    // pinning either would have pinned the scheduler.
+    //
+    // Names make it exact rather than approximate, which is why this is not simply a
+    // looser bound: three threads whose names begin `tervin-pty-` is the claim the test
+    // title makes, and nothing another test does can move it.
+    if names.is_empty() {
+        // macOS: `ps -M` prints one line a thread and no names, and the suite is quiet
+        // enough here that the difference has always been exact.
+        assert_eq!(threads_open, 3, "reader, pump and termios watcher");
+    } else {
+        let ours: Vec<&String> = names
+            .iter()
+            .filter(|n| n.starts_with("tervin-pty-"))
+            .collect();
+        assert_eq!(
+            ours.len(),
+            3,
+            "reader, pump and termios watcher; ours: {ours:?}; all: {}",
+            names.join(", ")
+        );
+    }
     // Master, the reader's clone of it, and the writer's. Three because the reader
     // thread and the writer both need one they own; the slave is closed after the
     // fork.
