@@ -2485,12 +2485,18 @@ describe("the project's committed .tervin/ directory", () => {
     // The notebook keeps its own sentence — this one has no cells — and the two new ones
     // say where they stop.
     expect(notes.some((n) => n?.includes("no command cells in it"))).toBe(true);
+    // The clause asserted is the refusal, not the phrasing of it. The prose sweep
+    // rewrote both sentences around one verb — "Enabling does not add …" — where they
+    // had each named the destination a second time, and this test failed on the old
+    // wording while the claim it is about had not moved. What must survive a rewrite is
+    // that each note says enabling stops short of adoption; which words carry that is
+    // the copy's business.
     const commands = notes.find((n) => n?.includes("Saved commands"));
     expect(commands).toContain("not adopted");
-    expect(commands).toContain("does not put them in the picker");
+    expect(commands).toContain("Enabling does not add these to it");
     const layout = notes.find((n) => n?.includes("Launch configurations"));
     expect(layout).toContain("not adopted");
-    expect(layout).toContain("does not add a way to launch it");
+    expect(layout).toContain("Enabling does not add this one to it");
   });
 
   it("shows the parser's own message for a file it could not read", async () => {
