@@ -227,6 +227,34 @@ struct ForwardChild {
     /// pipe would stall ssh silently, and ssh's own words are the difference
     /// between reporting "exit status: 255" and reporting why.
     stderr: Arc<Mutex<Vec<u8>>>,
+    /// The drain's own handle, so a reader can wait for it to finish.
+    ///
+    /// Without this the second reason above is a race rather than a guarantee.
+    /// `try_wait` can see the child gone while the drain thread has not yet been
+    /// scheduled to read what it wrote, and `exited_detail` then composes the exit
+    /// code with no words beside it — the exact half-report the comment above says
+    /// this field exists to prevent. macOS happens to win that race and Linux does
+    /// not: the first Linux run of this suite failed on
+    /// `an_exit_is_observed_with_the_childs_own_words_never_assumed`, with a fake
+    /// ssh that wrote "Permission denied (publickey)." and exited 255, and got back
+    /// "exited (exit status: 255)".
+    drain: Option<std::thread::JoinHandle<()>>,
+}
+
+impl ForwardChild {
+    /// Wait for the stderr drain to reach EOF, once the child is known to be gone.
+    ///
+    /// Only safe to call after the child has exited, which is what closes the write
+    /// end of the pipe and lets the drain's `read` return 0. Called before every
+    /// reading of `stderr` that accompanies an exit status, and idempotent because
+    /// the handle is taken.
+    fn settle_stderr(&mut self) {
+        if let Some(handle) = self.drain.take() {
+            // A drain that panicked has still released the buffer, and its words are
+            // whatever reached it. Reporting the exit is worth more than the panic.
+            let _ = handle.join();
+        }
+    }
 }
 
 /// Every forward connection this process has started, by alias.
@@ -320,12 +348,20 @@ fn forward_start_with(program: &Path, alias: &str) -> Result<ForwardRun, String>
         .map_err(|e| format!("Could not start {}: {e}", program.display()))?;
 
     let stderr = Arc::new(Mutex::new(Vec::new()));
-    if let Some(pipe) = child.stderr.take() {
-        drain_stderr(pipe, Arc::clone(&stderr));
-    }
+    let drain = child
+        .stderr
+        .take()
+        .map(|pipe| drain_stderr(pipe, Arc::clone(&stderr)));
 
     let pid = child.id();
-    held.insert(alias.to_string(), ForwardChild { child, stderr });
+    held.insert(
+        alias.to_string(),
+        ForwardChild {
+            child,
+            stderr,
+            drain,
+        },
+    );
 
     Ok(ForwardRun {
         alias: alias.to_string(),
@@ -354,11 +390,17 @@ pub fn forward_stop(alias: &str) -> Result<ForwardRun, String> {
         Ok(None) => {
             let _ = entry.child.kill();
             match entry.child.wait() {
-                Ok(status) => exited_detail("stopped", status, &entry.stderr),
+                Ok(status) => {
+                    entry.settle_stderr();
+                    exited_detail("stopped", status, &entry.stderr)
+                }
                 Err(e) => format!("stopped, but the exit could not be read: {e}"),
             }
         }
-        Ok(Some(status)) => exited_detail("had already exited", status, &entry.stderr),
+        Ok(Some(status)) => {
+            entry.settle_stderr();
+            exited_detail("had already exited", status, &entry.stderr)
+        }
         Err(e) => format!("its state could not be read: {e}"),
     };
 
@@ -412,9 +454,15 @@ pub fn forwards_status() -> Vec<ForwardRun> {
                 Ok(None) => ForwardState::Running {
                     pid: entry.child.id(),
                 },
-                Ok(Some(status)) => ForwardState::Exited {
-                    detail: exited_detail("exited", status, &entry.stderr),
-                },
+                Ok(Some(status)) => {
+                    // The child is gone, so its end of the pipe is closed and the drain
+                    // is about to see EOF. Waiting for it here is what makes "with ssh's
+                    // own words" above a guarantee rather than a race.
+                    entry.settle_stderr();
+                    ForwardState::Exited {
+                        detail: exited_detail("exited", status, &entry.stderr),
+                    }
+                }
                 Err(e) => ForwardState::Exited {
                     detail: format!("its state could not be read: {e}"),
                 },
@@ -428,7 +476,10 @@ pub fn forwards_status() -> Vec<ForwardRun> {
 }
 
 /// Read the child's stderr to EOF on a thread of its own, keeping the tail.
-fn drain_stderr(mut pipe: std::process::ChildStderr, kept: Arc<Mutex<Vec<u8>>>) {
+fn drain_stderr(
+    mut pipe: std::process::ChildStderr,
+    kept: Arc<Mutex<Vec<u8>>>,
+) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut buf = [0u8; 256];
         while let Ok(n) = pipe.read(&mut buf) {
@@ -442,7 +493,7 @@ fn drain_stderr(mut pipe: std::process::ChildStderr, kept: Arc<Mutex<Vec<u8>>>) 
                 held.drain(..excess);
             }
         }
-    });
+    })
 }
 
 /// "`verb` (`status`): ssh's last words", or just the first half when it said none.
