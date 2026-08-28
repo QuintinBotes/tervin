@@ -2,8 +2,9 @@
  * How much Tervin explains, as spec 19.4 defines it.
  *
  * Three levels and no fourth. Guided adds *exactly one* plain-English sentence under a
- * command — `DESIGN.md:318` states that constraint, and it is the whole design: a
- * Guided mode that becomes chatty defeats it. Standard is what the product does today.
+ * command — `DESIGN.md`'s Copy section states it as "no jargon, no second sentence", and
+ * it is the whole design: a Guided mode that becomes chatty defeats it. Standard is what
+ * the product does today.
  * Expert removes explanatory text and confirmations that are not safety-bearing, and
  * **removes no safety confirmation at all** — a level that quietly disabled a check
  * would be `bypassPermissions` under another name, which this product refuses. That
@@ -16,6 +17,8 @@
  * by Settings; keeping the words here means the rail and the panel cannot come to
  * disagree about what a level is called.
  */
+
+import { t } from "./strings";
 
 /** The three levels, in the order they are offered — least explanation last. */
 export type DisclosureLevel = "guided" | "standard" | "expert";
@@ -61,10 +64,9 @@ export const DISCLOSURE_NAMES: Record<DisclosureLevel, string> = {
  * what goes away.
  */
 export const DISCLOSURE_NOTES: Record<DisclosureLevel, string> = {
-  guided: "One plain-English sentence under a command, and no second one.",
-  standard: "The default. Explanations where a surface has one to give.",
-  expert:
-    "No explanatory text, and no confirmation that is not safety-bearing. Safety confirmations stay: no level in Tervin removes one.",
+  guided: t("disclosure.note.guided"),
+  standard: t("disclosure.note.standard"),
+  expert: t("disclosure.note.expert"),
 };
 
 /**
@@ -83,9 +85,12 @@ export const DISCLOSURE_NOTES: Record<DisclosureLevel, string> = {
  *
  * Narrow it in the change that widens what reads the level, and not before: the tests
  * that assert it is on screen exist to make that edit deliberate.
+ *
+ * The words moved to `strings.ts` and the argument stayed here, which is the split the
+ * catalogue is for: the sentence has one home, and the reason it is that long sits beside
+ * the constant that names it. It is flagged `UNSHORTENABLE` there for the reason above.
  */
-export const DISCLOSURE_READS_TODAY =
-  "One surface reads the level: in Guided, a Block carries one sentence under the command where Tervin's own classifier has one to give, and none where it does not. Nothing else changes yet — Expert removes no text, and no level removes a safety confirmation.";
+export const DISCLOSURE_READS_TODAY = t("disclosure.readsToday");
 
 /** The status rail's slot for a level: `Guided mode`. */
 export function disclosureRailLabel(level: DisclosureLevel): string {

@@ -48,15 +48,16 @@
 import { useEffect } from "react";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { formatBytes } from "./BlocksPanel";
 
 /** What each kind of file is called in a listing. */
 const MEMBER_LABEL: Record<api.WorkspaceMember, string> = {
-  workflow: "Workflow",
-  notebook: "Notebook",
-  saved_commands: "Saved commands",
-  layout: "Launch configuration",
-  triggers: "Triggers",
+  workflow: t("workspace.member.workflow"),
+  notebook: t("workspace.member.notebook"),
+  saved_commands: t("workspace.member.savedCommands"),
+  layout: t("workspace.member.layout"),
+  triggers: t("workspace.member.triggers"),
 };
 
 export function WorkspaceDirectory() {
@@ -78,7 +79,7 @@ export function WorkspaceDirectory() {
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Project directory"
+      aria-label={t("workspace.label")}
       onClick={close}
       style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
     >
@@ -88,12 +89,14 @@ export function WorkspaceDirectory() {
         style={{ width: "min(760px, 94vw)", maxHeight: "72vh" }}
       >
         <div className="panel-header">
-          <span className="label">Project directory</span>
+          <span className="label">{t("workspace.label")}</span>
           <span className="meta truncate grow" title={dir?.project_root}>
-            {dir ? `.tervin/ in ${dir.project_root}` : "Reading .tervin/…"}
+            {dir
+              ? t("workspace.header.at", { root: dir.project_root })
+              : t("workspace.header.reading")}
           </span>
           <button className="btn btn-xs btn-ghost" onClick={close}>
-            Close
+            {t("workspace.close")}
           </button>
         </div>
 
@@ -146,9 +149,9 @@ export function WorkspaceDirectory() {
                     </span>
                     <span
                       className="tag tone-amber"
-                      title="This trigger is not running, so it matches nothing."
+                      title={t("workspace.tag.notRunning.why")}
                     >
-                      not running
+                      {t("workspace.tag.notRunning")}
                     </span>
                   </div>
                   <div className="meta selectable" style={{ textWrap: "pretty" }}>
@@ -158,8 +161,7 @@ export function WorkspaceDirectory() {
               ))}
               {dir.truncated && (
                 <div className="meta" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
-                  Discovery stopped at its cap, so this is part of what is in there rather
-                  than all of it.
+                  {t("workspace.truncated")}
                 </div>
               )}
             </>
@@ -189,7 +191,7 @@ function Entry({ entry, enabled }: { entry: api.WorkspaceEntry; enabled: boolean
         </span>
         <span className="meta truncate grow" style={{ minWidth: 0 }}>
           {MEMBER_LABEL[entry.member]} · {entry.path} · {formatBytes(entry.bytes)}
-          {entry.panes !== null && ` · ${entry.panes} panes`}
+          {entry.panes !== null && t("workspace.entry.panes", { n: entry.panes })}
         </span>
         <StatusTag enabled={enabled} member={entry.member} />
       </div>
@@ -262,9 +264,9 @@ function TriggerRow({
         {!trigger.enabled && (
           <span
             className="tag tone-muted"
-            title="The committed file switched this trigger off. It matches nothing."
+            title={t("workspace.tag.offInFile.why")}
           >
-            off in the file
+            {t("workspace.tag.offInFile")}
           </span>
         )}
       </div>
@@ -305,7 +307,7 @@ function ActionRow({
   return (
     <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
       <span className="meta" style={{ minWidth: "8rem", maxWidth: "8rem" }}>
-        {action.action === "run" ? "Runs" : "Starts a Thread"}
+        {action.action === "run" ? t("workspace.action.runs") : t("workspace.action.startsThread")}
       </span>
       <span
         className="mono selectable grow"
@@ -317,28 +319,25 @@ function ActionRow({
         (action.attach_output ? (
           <span
             className="tag tone-amber"
-            title="This trigger asks for the output of the command it matched in to be sent with that prompt."
+            title={t("workspace.tag.outputAttached.why")}
           >
-            output attached
+            {t("workspace.tag.outputAttached")}
           </span>
         ) : (
           <span
             className="tag tone-muted"
-            title="It did not ask to attach the matched command's output, and that action does nothing without it."
+            title={t("workspace.tag.noOutputAttached.why")}
           >
-            no output attached
+            {t("workspace.tag.noOutputAttached")}
           </span>
         ))}
       {enabled ? (
-        <span className="tag tone-green" title="Covered by the answer recorded below.">
-          enabled
+        <span className="tag tone-green" title={t("workspace.tag.enabled.why")}>
+          {t("workspace.tag.enabled")}
         </span>
       ) : (
-        <span
-          className="tag tone-muted"
-          title="Tervin found this and has not been told it may be used. The trigger still matches; this action does not happen."
-        >
-          not enabled
+        <span className="tag tone-muted" title={t("workspace.tag.notEnabled.why")}>
+          {t("workspace.tag.notEnabled")}
         </span>
       )}
     </div>
@@ -348,9 +347,9 @@ function ActionRow({
 /** What each of the three ungated actions is called in a row. */
 const REPORTS = {
   // What the file asked for, which is not the same as what happens — see `ActionRow`.
-  highlight: "Marks the line",
-  notify: "Says so",
-  capture: "Notes it on the Block",
+  highlight: t("workspace.action.highlight"),
+  notify: t("workspace.action.notify"),
+  capture: t("workspace.action.capture"),
 } as const;
 
 /**
@@ -364,11 +363,9 @@ const REPORTS = {
  * silence, which is what makes this row a disclosure rather than a decoration.
  */
 const ALREADY_ACTIVE = {
-  highlight:
-    "Not performed: nothing in this build marks a line inside a pane. The mark a match leaves is the note on its Block.",
-  notify:
-    "Already active: one line in your notice rail, carrying this trigger's name from this file and the line of your output that matched. It runs nothing and sends nothing.",
-  capture: "Already active: this runs nothing and sends nothing.",
+  highlight: t("workspace.active.highlight"),
+  notify: t("workspace.active.notify"),
+  capture: t("workspace.active.capture"),
 } as const;
 
 /**
@@ -394,32 +391,29 @@ function reach(entry: api.WorkspaceEntry): string | null {
     case "notebook":
       // The lines above are the cells inside the document's prose, and they run one at a
       // time rather than as a sequence — a workflow halts at its first failing step, and
-      // a notebook has no order its author promised.
+      // a notebook has no order its author promised. The sentence used to add that the
+      // prose around the cells is in the document, which is where a reader of a notebook
+      // already is; the reason it does not is here rather than on screen.
       return entry.commands.length === 0
-        ? "Prose only: this notebook has no command cells in it."
-        : "Command cells, run one at a time from the Notebooks panel. The prose around them is in the document.";
+        ? t("workspace.reach.notebook.prose")
+        : t("workspace.reach.notebook.cells");
     case "saved_commands":
-      return (
-        "Listed here, and not adopted: Saved commands offers the ones you saved on this " +
-        "machine, and does not offer these. Enabling covers the lines above; it does not " +
-        "put them in the picker."
-      );
+      return t("workspace.reach.savedCommands");
     case "layout":
-      return (
-        "Listed here, and not adopted: Connections → Launch configurations offers the " +
-        "ones stored on this machine, and does not offer this one. Enabling covers what " +
-        "is above; it does not add a way to launch it."
-      );
+      return t("workspace.reach.layout");
     case "triggers":
       // The one member that is not waiting to be chosen, and the sentence that keeps
       // the green "enabled" on the row above from over-claiming.
-      return (
-        "These are matching this project's output now. Enabling covers only the two " +
-        "actions that leave the pane — running a command, and starting a Thread with " +
-        "the matched command's output attached. Marking, saying so and noting a match " +
-        "on a Block run nothing and happen either way. A command a trigger runs still " +
-        "goes to Tervin Rules, exactly as one you typed does."
-      );
+      //
+      // It no longer lists the three ungated actions a second time. `ALREADY_ACTIVE`
+      // states each of them on its own row a few pixels below, in the same panel and
+      // usually in the same eyeful — "Marking, saying so and noting a match on a Block
+      // run nothing and happen either way" was the summary of three rows that are each
+      // already there, and a summary of what is visible underneath it is the sentence a
+      // reader skips. What stayed is the half no row below repeats: that Enabling covers
+      // the two actions that leave the pane, and that a command a trigger runs still
+      // goes to Tervin Rules.
+      return t("workspace.reach.triggers");
   }
 }
 
@@ -440,9 +434,9 @@ function Problem({ problem }: { problem: api.WorkspaceProblem }) {
         </span>
         <span
           className="tag tone-amber"
-          title="Tervin could not read this file, so there is nothing here to enable."
+          title={t("workspace.tag.unreadable.why")}
         >
-          could not be read
+          {t("workspace.tag.unreadable")}
         </span>
       </div>
       <div className="meta selectable" style={{ textWrap: "pretty" }}>
@@ -468,22 +462,19 @@ function StatusTag({ enabled, member }: { enabled: boolean; member: api.Workspac
     return (
       <span
         className="tag tone-muted"
-        title="Compiled at project open and matching this project's output. What the answer below decides is per action."
+        title={t("workspace.tag.matchingNow.why")}
       >
-        matching now
+        {t("workspace.tag.matchingNow")}
       </span>
     );
   }
   return enabled ? (
-    <span className="tag tone-green" title="Covered by the answer recorded below.">
-      enabled
+    <span className="tag tone-green" title={t("workspace.tag.enabled.why")}>
+      {t("workspace.tag.enabled")}
     </span>
   ) : (
-    <span
-      className="tag tone-muted"
-      title="Tervin found this file and has not been told it may be used."
-    >
-      found · not enabled
+    <span className="tag tone-muted" title={t("workspace.tag.found.why")}>
+      {t("workspace.tag.found")}
     </span>
   );
 }
@@ -533,8 +524,8 @@ function Decision({
   const unattended = runs + threads;
   const lines =
     dir.command_count > 0
-      ? `these ${dir.command_count} command lines`
-      : "what is above";
+      ? t("workspace.decision.lines", { n: dir.command_count })
+      : t("workspace.decision.above");
   // Said in the stale banner too, because a `triggers.toml` under a stale answer is not
   // dormant — it is matching, which is a different thing from being enabled.
   const patterns = dir.entries.reduce((n, entry) => n + entry.triggers.length, 0);
@@ -550,65 +541,49 @@ function Decision({
     >
       {consent.state === "stale" && (
         <div className="meta" data-testid="workspace-dir-stale">
-          These files have changed since you enabled them on {formatWhen(consent.at)}, so
-          that answer no longer covers what is above. Nothing from here runs or starts
-          until it has been read again.
-          {patterns > 0 &&
-            ` Its ${patterns} ${patterns === 1 ? "trigger is" : "triggers are"} still matching this project's output, which runs nothing.`}
+          {t("workspace.stale", { when: formatWhen(consent.at) })}
+          {patterns > 0 && t("workspace.stale.matching", { n: patterns })}
         </div>
       )}
       {consent.state !== "given" && unattended > 0 && (
         <div className="meta tone-amber" data-testid="workspace-dir-unattended">
-          What enabling starts without you: {runs > 0 && `${count(runs, "command")} a trigger here runs`}
-          {runs > 0 && threads > 0 && ", and "}
-          {threads > 0 && `${count(threads, "Thread")} a trigger here starts`}. A trigger
-          fires when a pattern matches this project's output, with nobody present. A
-          command it runs is put to Tervin Rules like any other — which stops what a rule
-          names and what the classifier calls risky, and allows the rest without asking.
-          {threads > 0 &&
-            " A Thread that also asks to attach the matched command's output sends that output to whichever agent runs it; that is the one thing in this directory that leaves this machine."}
+          {t("workspace.unattended.lead")}
+          {runs > 0 && t("workspace.unattended.runs", { n: runs })}
+          {runs > 0 && threads > 0 && t("workspace.unattended.and")}
+          {threads > 0 && t("workspace.unattended.threads", { n: threads })}
+          {t("workspace.unattended.rules")}
+          {threads > 0 && t("workspace.unattended.output")}
         </div>
       )}
       <div className="row" style={{ gap: "var(--sp-3)", alignItems: "center" }}>
         {consent.state === "given" ? (
           <>
             <span className="meta grow">
-              Enabled on {formatWhen(consent.at)}, for exactly {lines}. Any change to any
-              of them asks again.
+              {t("workspace.decision.given", { when: formatWhen(consent.at), lines })}
             </span>
             <button
               className="btn"
               data-testid="workspace-dir-withdraw"
               onClick={() => onAnswer(false)}
             >
-              Withdraw
+              {t("workspace.decision.withdraw")}
             </button>
           </>
         ) : (
           <>
-            <span className="meta grow">
-              Enabling records that you have read {lines}. A workflow, a notebook cell and
-              a launch configuration are still started by hand, and every step of one goes
-              to Tervin Rules; a change to any of these files asks again rather than
-              inheriting this answer.
-            </span>
+            <span className="meta grow">{t("workspace.decision.pending", { lines })}</span>
             <button
               className="btn btn-primary"
               data-testid="workspace-dir-enable"
               onClick={() => onAnswer(true)}
             >
-              Enable for this project
+              {t("workspace.decision.enable")}
             </button>
           </>
         )}
       </div>
     </div>
   );
-}
-
-/** `1 command` / `3 commands`, for a sentence that has to carry a number. */
-function count(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
 /** An RFC 3339 timestamp as a date somebody can read, or as itself if it will not parse. */

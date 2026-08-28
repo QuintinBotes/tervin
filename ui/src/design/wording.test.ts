@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { STRINGS } from "../lib/strings";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -33,6 +34,27 @@ const SOURCES = walk(SRC).map((path) => ({
   name: path.slice(SRC.length + 1),
   text: readFileSync(path, "utf8"),
 }));
+
+/**
+ * A file's text with every catalogue sentence it names appended.
+ *
+ * The promises below are found by searching the file that draws them, which is right — a
+ * promise moved to another surface is a promise that has to be argued about again. A
+ * promise moved into the *catalogue* has not moved surface, and `t("menu.update.…")` at
+ * the call site is a twenty-character key where a sentence should have been: the search
+ * would find nothing and the entry would report a control that has stopped making its
+ * promise as one that never had to. `prose.test.ts`'s `spokenSource` is the same
+ * resolution for the same reason, one budget along. A pattern that matched a wrapped
+ * literal still matches, because the catalogue's value is one line and the `\s+` in those
+ * patterns matches a single space.
+ */
+function spoken(text: string): string {
+  const said = [...text.matchAll(/\bt\("([^"]+)"/g)]
+    .map((m) => m[1]!)
+    .filter((key): key is keyof typeof STRINGS => key in STRINGS)
+    .map((key) => STRINGS[key]);
+  return said.length === 0 ? text : `${text}\n${said.join("\n")}`;
+}
 
 /**
  * A file's text with comments blanked, offsets preserved.
@@ -84,13 +106,20 @@ describe("what a control is allowed to call itself", () => {
       ["components/PasteHistory.tsx", /it does not run/],
       ["components/SavedCommands.tsx", /it does not run it/],
       ["components/CommandPalette.tsx", /does not run it/],
+      // The application menu's upgrade command, whose sentence is in the catalogue and
+      // reaches this list through `spoken` above. It is the one control in the product
+      // that types a line somebody might otherwise expect to be *run for them*: Warp's
+      // row in the same position says "Update and relaunch", so the promise here is
+      // carrying more than the picker rule — it is the difference between what this
+      // press does and what the reference's press does.
+      ["components/AppMenu.tsx", /it does not run it/],
     ] as const;
 
     for (const [file, promise] of promises) {
       const source = SOURCES.find((s) => s.name === file);
       expect(source, `${file} is gone; this list is stale rather than satisfied`).toBeTruthy();
       expect(
-        promise.test(source!.text),
+        promise.test(spoken(source!.text)),
         `${file} writes into a pane and no longer says that nothing runs. That sentence ` +
           `is the whole of what makes a picker safe to press, and rewording a label is ` +
           `not a reason to lose it.`,

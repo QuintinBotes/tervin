@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t d">
+  <title id="t">Tervin Run mark, light</title>
+  <desc id="d">A seam bar beside a command and its output</desc>
+  <rect width="128" height="128" rx="28" fill="#FFFFFF"/>
+<rect x="30" y="30" width="8" height="68" rx="4" fill="#4442D0"/>
+  <rect x="50" y="34" width="48" height="9" rx="2" fill="#12121A"/>
+  <rect x="50" y="55" width="32" height="9" rx="2" fill="#3B3B48"/>
+  <rect x="50" y="76" width="40" height="9" rx="2" fill="#3B3B48" opacity=".6"/>
+</svg>

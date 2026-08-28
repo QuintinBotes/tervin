@@ -36,6 +36,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
+import { STRINGS } from "../lib/strings";
 
 const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
@@ -225,8 +226,8 @@ function bundledFaces(): Map<string, Set<number>> {
 }
 
 const FACES = bundledFaces();
-const PLEX_MONO = FACES.get("IBM Plex Mono")!;
-const PLEX_SANS = FACES.get("IBM Plex Sans")!;
+const GEIST_MONO = FACES.get("Geist Mono")!;
+const GEIST_SANS = FACES.get("Geist")!;
 
 /* ----------------------------------------------------------------- the UI */
 
@@ -490,12 +491,12 @@ describe("the characters the interface can draw", () => {
     const wrong = Object.entries(INVENTORY)
       .filter(([character, entry]) => {
         const code = character.codePointAt(0)!;
-        return entry.bundled !== (PLEX_MONO.has(code) && PLEX_SANS.has(code));
+        return entry.bundled !== (GEIST_MONO.has(code) && GEIST_SANS.has(code));
       })
       .map(([character, entry]) => {
         const code = character.codePointAt(0)!;
         return `${character} claims bundled: ${entry.bundled}, measured mono: ` +
-          `${PLEX_MONO.has(code)}, sans: ${PLEX_SANS.has(code)}`;
+          `${GEIST_MONO.has(code)}, sans: ${GEIST_SANS.has(code)}`;
       })
       .sort();
 
@@ -517,7 +518,7 @@ describe("the key caps", () => {
     // modifier symbols this test would otherwise keep enforcing a rule whose reason
     // had gone, and the fix then is to move key caps back onto the bundled face.
     const absent = [...caps].filter(
-      (character) => !PLEX_MONO.has(character.codePointAt(0)!),
+      (character) => !GEIST_MONO.has(character.codePointAt(0)!),
     );
     expect(
       absent.length,
@@ -582,6 +583,25 @@ describe("the key caps", () => {
   });
 });
 
+/**
+ * `{t("workspace.tag.enabled")}` → `enabled`, and anything else through unchanged.
+ *
+ * The whole key, with nothing beside it and no second argument: a call taking variables
+ * interpolates something this file cannot see, and a fragment that is part of a larger
+ * expression is not a fixed string either. Both are left as they were found, so the
+ * caller's `includes("{")` check reports them.
+ *
+ * A key with no entry behind it is also left alone rather than resolved to `undefined`
+ * — the catalogue is typed, so that is a compile error at the call site rather than a
+ * missing glyph, and swallowing it here would hide it in whichever direction it broke.
+ */
+function resolveCatalogueKey(body: string): string {
+  const key = /^\{t\("([\w.]+)"\)\}$/.exec(body)?.[1];
+  if (!key) return body;
+  const value = (STRINGS as Record<string, string>)[key];
+  return value ?? body;
+}
+
 describe("the event tags", () => {
   it("renders nothing the bundled meta face lacks, so a tag is one face throughout", () => {
     // `.tag` is the other reader of --font-meta, and unlike a key cap its content is
@@ -599,11 +619,20 @@ describe("the event tags", () => {
     // its pattern are drawn beside them and never inside one, which is what keeps
     // this checkable. Another is the word a Block's annotation wears when a trigger
     // wrote it, for the same reason.
+    //
+    // **Six of them now arrive as `{t("workspace.tag.…")}` and are still fixed strings.**
+    // The i18n catalogue moved the `.tervin/` listing's status words into `lib/strings.ts`
+    // and this scan stopped being able to read them — which is the hole the catalogue's own
+    // header predicts for `.label` one file over, arriving here first. A key is not a
+    // runtime value: `STRINGS` is a literal object in this repository, so the characters a
+    // key stands for are as measurable as the ones it replaced, and resolving it keeps the
+    // claim exactly as strong. What is *not* resolved is anything else — a key built from
+    // a variable, a ternary, a value off the wire — and the filter below still fails on it.
     const tags: string[] = [];
     for (const file of walk(SRC)) {
       const text = readFileSync(file, "utf8");
       for (const [, body] of text.matchAll(/className="tag[^"]*"[^>]*>([^<]*)</g)) {
-        tags.push(body!.trim());
+        tags.push(resolveCatalogueKey(body!.trim()));
       }
     }
 
@@ -612,7 +641,8 @@ describe("the event tags", () => {
       tags.filter((text) => text.includes("{") || text === ""),
       `A .tag element no longer has literal text. Its characters cannot be measured ` +
         `against the bundled face from here, so whoever made it dynamic has to say ` +
-        `what the runtime can put in it.`,
+        `what the runtime can put in it. A bare \`t("some.key")\` is resolved through ` +
+        `the catalogue and is not what this is reporting.`,
     ).toEqual([]);
 
     const { stack } = resolveStack(ruleProperty("\\.tag", "font-family"));

@@ -947,6 +947,14 @@ impl Conn {
                         tool_name: tool,
                         input,
                         cwd: &self.shared.cwd,
+                        // No budget, and this is the strongest gate Tervin has rather
+                        // than an oversight. The agent is blocked inside
+                        // `session/request_permission`, which ACP gives no timeout on
+                        // purpose, so a person may go and read the diff before deciding
+                        // and the answer they give is still the one that takes effect.
+                        // Putting a deadline here would invent a refusal the protocol
+                        // never asked for.
+                        wait: None,
                     })
                     .await
             }
@@ -1462,6 +1470,13 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
     let (allow, reason) = match &decision {
         ArbiterDecision::Allow => (true, "Allowed by Tervin Rules".to_string()),
         ArbiterDecision::Deny { reason } => (false, reason.clone()),
+        // Cannot arrive while `wait` is `None` above, and written out anyway. A panicking
+        // macro is refused in this crate — `tests/production_panics.rs` is what refuses
+        // it — and a silent `_ =>` would be worse than either: a later change to that
+        // budget would turn "nobody answered" into "the user said no" with nothing
+        // failing. Refusing is the safe direction, and the reason says which of the two
+        // actually happened.
+        ArbiterDecision::Unanswered { reason } => (false, reason.clone()),
     };
 
     // Never `allow_always` or `reject_always`: a standing grant is the user's to

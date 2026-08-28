@@ -45,12 +45,30 @@ pub const VERB_SEND_TEXT: &str = "send-text";
 pub const VERB_READ_BLOCK: &str = "read-block";
 pub const VERB_OPEN_TAB: &str = "open-tab";
 
+/// The five read verbs, which answer and never act.
+///
+/// Separated from the four above by what they cost rather than by what they return:
+/// nothing here reaches a pane, a window or a shell, so none of them is put to Tervin
+/// Rules and none of them can be denied. What bounds them instead is
+/// `crate::disclosure`, which decides what a reader outside is shown at all —
+/// [`VERB_DISCLOSURE`] is that table, answered so a script is told what it is not being
+/// shown rather than reading a short answer as a complete one.
+pub const VERB_LIST_THREADS: &str = "list-threads";
+pub const VERB_READ_THREAD: &str = "read-thread";
+pub const VERB_READ_PLAN: &str = "read-plan";
+pub const VERB_LIST_RUNS: &str = "list-runs";
+pub const VERB_DISCLOSURE: &str = "disclosure";
+
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
 /// The switch that turns a fill into one command put to Tervin Rules.
 pub const SUBMIT_FLAG: &str = "--submit";
+/// The Thread `ctl list-runs` narrows to. Optional: without it, every actor's runs.
+pub const THREAD_FLAG: &str = "--thread";
 
 /// The word that prints the manual page, answered by [`run_subcommand`].
+pub const WORD_MCP: &str = "mcp";
+
 pub const WORD_MAN: &str = "man";
 /// The word that prints a completion script, answered by [`run_subcommand`].
 pub const WORD_COMPLETIONS: &str = "completions";
@@ -242,6 +260,55 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "ask the open window for a new tab; the directory must be inside \
                        the project or your home, and without one the window chooses",
         },
+        VerbSpec {
+            verb: VERB_LIST_THREADS,
+            flags: &[],
+            operands: &[],
+            sentence: "list the agent Threads this workspace knows as JSON, newest \
+                       first: which runtime, what state each reached, where it is \
+                       working, and whether it proposed a plan",
+        },
+        VerbSpec {
+            verb: VERB_READ_THREAD,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<thread-id>",
+                required: true,
+            }],
+            sentence: "print one Thread and its timeline as JSON — what it did, what it \
+                       reached, and what was refused; prompts and agent replies are \
+                       reported as withheld unless the disclosure settings say otherwise",
+        },
+        VerbSpec {
+            verb: VERB_READ_PLAN,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<thread-id>",
+                required: true,
+            }],
+            sentence: "print the newest plan one Thread proposed, as JSON: its steps, \
+                       the files each expects to touch, and whether it was approved",
+        },
+        VerbSpec {
+            verb: VERB_LIST_RUNS,
+            flags: &[FlagSpec {
+                flag: THREAD_FLAG,
+                value: "<thread-id>",
+                required: false,
+                sentence: "only the runs one Thread produced",
+                grammar: "an id exactly as list-threads prints one",
+            }],
+            operands: &[],
+            sentence: "print the ledger as JSON, newest first: what ran, who asked, how \
+                       it ended, and whether anything was really stopping it",
+        },
+        VerbSpec {
+            verb: VERB_DISCLOSURE,
+            flags: &[],
+            operands: &[],
+            sentence: "print what this surface serves and what it withholds, so a script \
+                       can tell an absent answer from an answer it is not shown",
+        },
     ],
 };
 
@@ -282,8 +349,21 @@ pub static COMPLETIONS: WordSpec = WordSpec {
     ],
 };
 
+/// `tervin mcp`, whose dispatch lives in `mcp_server.rs`.
+///
+/// No verbs and no flags, because there is exactly one thing to do with it: an MCP client
+/// starts it, speaks JSON-RPC over stdin and stdout, and stops it by closing the pipe. A
+/// person never types this — it goes in an agent's own `mcpServers` configuration — which
+/// is why the sentence says what to do with it rather than what it does.
+pub static MCP: WordSpec = WordSpec {
+    word: WORD_MCP,
+    sentence: "serve the Tervin ledger to an agent over MCP on stdin and stdout; \
+               read-only, and off unless switched on in Settings",
+    verbs: &[],
+};
+
 /// Every word the binary answers before the app starts. The one list.
-pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MAN, &COMPLETIONS];
+pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MCP, &MAN, &COMPLETIONS];
 
 // -------------------------------------------------------------------- the dispatch
 
@@ -404,10 +484,7 @@ fn verb_suffix(verb: &VerbSpec) -> String {
 
 /// The usage text for one word, rendered from its table entry.
 pub fn word_usage(spec: &WordSpec) -> String {
-    let mut text = format!("usage: tervin {}", spec.word);
-    if !spec.verbs.is_empty() {
-        text.push_str(&format!(" <{}>", join_verbs(spec, "|", "|")));
-    }
+    let mut text = usage_line(spec);
     if spec.verbs.is_empty() {
         return text;
     }
@@ -480,6 +557,40 @@ fn wrap(text: &str, width: usize, taken: usize, hang: usize) -> String {
         }
     }
     out
+}
+
+/// The `usage:` line, wrapped at the alternation bars when the verbs outgrow one line.
+///
+/// [`wrap`] breaks on spaces and an alternation has none, so the one line the page opens
+/// with was also the one line nothing wrapped: nine `ctl` verbs are 108 columns, which
+/// runs off the eighty this module assumes and off most terminals. The break goes
+/// *after* a bar, so no continuation begins with a separator, and the continuation is
+/// indented to sit under the first verb, so the alternation still reads as one group
+/// rather than as a second sentence.
+fn usage_line(spec: &WordSpec) -> String {
+    let mut line = format!("usage: tervin {}", spec.word);
+    let Some((last, rest)) = spec.verbs.split_last() else {
+        return line;
+    };
+    // The column the first verb starts in: past the word, the space, and the `<`.
+    let indent = line.len() + 2;
+    line.push_str(" <");
+    let mut column = indent;
+    for (verb, closing) in rest
+        .iter()
+        .map(|verb| (verb, "|"))
+        .chain(std::iter::once((last, ">")))
+    {
+        let piece = format!("{}{closing}", verb.verb);
+        if column > indent && column + piece.len() > USAGE_WIDTH {
+            line.push('\n');
+            line.push_str(&" ".repeat(indent));
+            column = indent;
+        }
+        column += piece.len();
+        line.push_str(&piece);
+    }
+    line
 }
 
 fn join_verbs(spec: &WordSpec, separator: &str, last: &str) -> String {
@@ -977,7 +1088,7 @@ mod tests {
         let words: Vec<&str> = SURFACE.iter().map(|w| w.word).collect();
         assert_eq!(
             words,
-            vec![WORD_DAEMON, WORD_CTL, WORD_MAN, WORD_COMPLETIONS]
+            vec![WORD_DAEMON, WORD_CTL, WORD_MCP, WORD_MAN, WORD_COMPLETIONS]
         );
         let daemon_verbs: Vec<&str> = DAEMON.verbs.iter().map(|v| v.verb).collect();
         assert_eq!(daemon_verbs, vec![VERB_START, VERB_STATUS, VERB_STOP]);
@@ -988,7 +1099,12 @@ mod tests {
                 VERB_LIST_PANES,
                 VERB_SEND_TEXT,
                 VERB_READ_BLOCK,
-                VERB_OPEN_TAB
+                VERB_OPEN_TAB,
+                VERB_LIST_THREADS,
+                VERB_READ_THREAD,
+                VERB_READ_PLAN,
+                VERB_LIST_RUNS,
+                VERB_DISCLOSURE
             ]
         );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();
@@ -998,10 +1114,25 @@ mod tests {
     #[test]
     fn the_ctl_usage_brackets_only_what_the_parser_tolerates_being_absent() {
         let usage = ctl_usage();
-        assert!(
-            usage.starts_with("usage: tervin ctl <list-panes|send-text|read-block|open-tab>"),
-            "{usage}"
-        );
+        // Every verb the table declares, in the order it declares them, so a verb added
+        // to the table without a line in the usage — or the other way round — is a
+        // failure that names it rather than a page that quietly falls a word behind.
+        // Whitespace-stripped because the alternation wraps once there are enough verbs
+        // to need it, and where it wraps is a fact about the terminal's width rather
+        // than about the surface.
+        let header: String = usage
+            .split("\n\n")
+            .next()
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect();
+        let verbs = CTL
+            .verbs
+            .iter()
+            .map(|v| v.verb)
+            .collect::<Vec<_>>()
+            .join("|");
+        assert_eq!(header, format!("usage:tervinctl<{verbs}>"), "{usage}");
         // The line is the grammar: required parts bare, optional parts bracketed, and
         // a valueless flag written alone — a placeholder after `--submit` would be the
         // page documenting a value the parser refuses.

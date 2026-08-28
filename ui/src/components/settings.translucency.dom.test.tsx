@@ -66,6 +66,15 @@ describe("window opacity and background blur", () => {
       "would show Tervin's own background rather than the desktop",
     );
 
+    // And the verdict in the column every control in the panel lines up in, which is
+    // what turns three paragraphs of evidence into an answer. "Refused, not missing" is
+    // the distinction the three assertions above are the evidence for: a reader who
+    // stops at the first line has still been told which of the two this is.
+    const column = row.lastElementChild as HTMLElement;
+    expect(column.style.width).toBe("200px");
+    expect(column.textContent).toContain("Refused, not missing");
+    expect(column.textContent).toContain("compile-time switch this build does not carry");
+
     // Under the dimming control rather than above it or elsewhere in the section.
     // The claim is about where someone looks, so position is part of it.
     const dim = view.getByTestId("inactive-pane-dim");

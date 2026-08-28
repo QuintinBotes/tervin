@@ -45,7 +45,13 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 pub const HOTKEY_KEY: &str = "hotkey.summon";
 
 /// The window the hotkey summons: `app.windows[0].label` in `tauri.conf.json`.
-const MAIN_WINDOW: &str = "main";
+///
+/// Re-exported from `window.rs` rather than spelled again here. The two used to be
+/// separate literals, which was harmless while looking a window up by name was all
+/// anybody did with it — and stopped being harmless when a close request started
+/// deciding what to do about that same window. Two spellings of "main" would be a
+/// handler that hides one window and a summon that goes looking for another.
+use crate::window::MAIN_WINDOW;
 
 /// What Settings shows about the hotkey.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]

@@ -96,7 +96,9 @@ unchanged one. An editor or an agent killed mid-write has done this here. The sw
 which uses only the `grep` macOS ships:
 
 ```sh
+text=$'\n'$(git ls-files -z '*.rs' '*.ts' '*.tsx' | xargs -0 env LC_ALL=C grep -Il '' 2>/dev/null)$'\n'
 git ls-files -z '*.rs' '*.ts' '*.tsx' | while IFS= read -r -d '' f; do
+  case $text in *$'\n'"$f"$'\n'*) continue ;; esac
   LC_ALL=C grep -qI '' "$f"
   case $? in
     1) echo "not text: $f" ;;
@@ -105,11 +107,28 @@ git ls-files -z '*.rs' '*.ts' '*.tsx' | while IFS= read -r -d '' f; do
 done
 ```
 
-**Run it with `bash`.** `read -d` is a bash extension and not POSIX, so under `dash` —
-which is `/bin/sh` on Debian and Ubuntu — the loop dies on *"Illegal option -d"* and the
-sweep prints nothing, which is indistinguishable from a clean tree. That is the failure
-this whole snippet exists to prevent, one level up, and it went unnoticed until the check
-that runs it was executed on Linux.
+**Run it with `bash`.** `read -d` and `$'\n'` are both bash extensions and not POSIX, so
+under `dash` — which is `/bin/sh` on Debian and Ubuntu — the loop dies on *"Illegal option
+-d"* and the sweep prints nothing, which is indistinguishable from a clean tree. That is
+the failure this whole snippet exists to prevent, one level up, and it went unnoticed
+until the check that runs it was executed on Linux.
+
+**The first line is one `grep` for the whole tree; the loop is what it did not settle.**
+A process per file is five hundred and sixty of them to read a handful of bytes each, and
+it was the spawning that cost — 1.8s idle and past a 30s ceiling under the rest of the
+suite. `-l` names, in one pass, every file `grep` read as text, and the sweep is a quarter
+of a second. What `-l` does not name is the short list that is actually interesting, and
+each of those is still worth a process, because what separates damage from absence is the
+exit status and a batched `grep` has only one for the whole run. So the per-file line
+below is unchanged and is still the authority; the batch only decides who never reaches
+it. `xargs` splits the arguments if they exceed the limit and the chunks concatenate, so
+there is no length to get right here; membership is a `case`, which is a builtin and forks
+nothing; and the batch's stderr is dropped because a path it cannot read is one the loop
+is about to report properly.
+
+Not `grep -L`, which is the obvious spelling and is wrong here: the BSD `grep` macOS ships
+omits a binary file from `-L` output while still exiting 1 for it, so the one file the
+sweep exists to find is the one `-L` will not print.
 
 `-I` is grep's own "this is not text", so the check is the symptom rather than a proxy
 for it — but only if the two failing exits are told apart. `1` is "no line matched",
@@ -291,14 +310,42 @@ Breaking one of these looks harmless and is not.
   explaining the number. Adding one without justification will be asked about.
 - **Match the surrounding code.** Comment density, naming, and idiom vary a little by
   crate. Follow the file you are in.
-- **One concern per pull request.** A refactor and a fix in the same diff cannot be
-  reviewed. Say what you verified and how — "tested manually" is not a verification.
+- **One concern per pull request, and one per commit where the vocabulary lets you.** A
+  refactor and a fix in the same diff cannot be reviewed. Say what you verified and how —
+  "tested manually" is not a verification.
+- **Some changes are atomic, and the consistency tests are why.** This rule used to stop
+  at the line above, and for any change touching the shared vocabulary it was not
+  achievable. `docs.cratemap.test.ts` requires each new module under `crates/*/src/` to
+  be named in ARCHITECTURE.md; `ipc.registered.test.ts` requires every command in
+  `generate_handler!` to have an `invoke()` caller; `exports.reachable.test.ts` requires
+  every export in `ui/src/lib` to be referenced outside its own module;
+  `empty.dom.test.tsx` asserts set equality between the components on disk and its own
+  table; `docs.claudemd.test.ts` and `docs.readme.test.ts` read the surface count back out
+  of this file and the README; `docs-consistency.test.ts` requires the six status notices
+  to name one version. Each pair they bind has to move in one commit or the tree is red
+  between them.
+
+  That web is the design working rather than failing — it is the same idea as
+  `tervin-core` depending on nothing, pointed at the documents. **The cost is real and is
+  now written down: a change touching the vocabulary and the documents together cannot be
+  split, and pretending otherwise produces a series of commits that do not build.** Split
+  what genuinely separates, keep the rest atomic, and say in the message which tests bound
+  it. A commit nobody can check out is worse than a large one they can.
 
 ## Interface rules
 
-The design system is **Paper Chrome**: the terminal well is always the darkest surface
-on screen, and chrome is furniture around it. Two chrome themes ship — Paper (light)
-and Graphite (dark) — and a component never branches on which is on; only tokens do.
+The design system is **Paper Chrome**: the terminal well is its own surface with its own
+ink, and chrome is furniture around it. Two chrome themes ship — Paper (light) and
+Graphite (dark) — and a component never branches on which is on; only tokens do.
+
+**There are two wells, and the second one is the floor.** `--tervin-well` is what a shell
+draws into; `--tervin-well-alt` replaces it on a pane the moment a program claims the
+alternate screen, and *that* is the darkest colour either chrome writes — strictly, with
+no exceptions, which `chrome.test.ts` holds. This sentence used to read "the well is
+always the darkest surface on screen" and it was overturned deliberately: the product was
+painting the alt-screen value all the time, so it had nowhere darker to go and `vim`
+arrived on the same rectangle the prompt had been on. Under Graphite the ordinary well
+now sits *above* `panel`. That is the trade, and DESIGN.md argues it where the table is.
 
 Full system in [docs/DESIGN.md](docs/DESIGN.md), which is the authority. Much of it is
 machine-checked: `ui/src/design/design-doc.test.ts` reads the scales, the rungs, the
@@ -324,11 +371,15 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v1.0.2 is released — the `curl` installer and Homebrew work, `npx tervin` is not
-published. The number is not a stability promise: local data formats are still not stable
-and the SQLite schema gains columns as features land. macOS is the only exercised platform
-— Linux and Windows are not claimed. There is no compatibility to preserve yet, which
-makes this the best time to replace a decision that is wrong.
+v1.0.2 is released — the `curl` installer and Homebrew work. `npx tervin` resolves and
+hands over v1.0.0: the package went up by hand on 2026-08-24 and no release has moved it
+since, so it is two releases behind everything else. **The tree is a hundred commits past
+the tag, and `CHANGELOG.md`'s open section is the list** — anything you read here about
+the chrome, Settings, the file panel or the control socket's reading verbs is in the
+checkout and in no download. The number is not a stability promise: local data formats are
+still not stable and the SQLite schema gains columns as features land. macOS is the only
+exercised platform — Linux and Windows are not claimed. There is no compatibility to
+preserve yet, which makes this the best time to replace a decision that is wrong.
 
 ## Further reading
 
@@ -336,6 +387,8 @@ makes this the best time to replace a decision that is wrong.
 - [docs/DESIGN.md](docs/DESIGN.md) — Paper Chrome: the two chromes' tokens, the scales, the geometry, and what the interface may not do
 - [docs/COMPONENTS.md](docs/COMPONENTS.md) — every component and its pinned geometry, including the ones the design brief never names
 - [docs/INDICATION.md](docs/INDICATION.md) — what the interface may say about work in progress, and why the progress rule above has no bar behind it
+- [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) — what a screen reader and a keyboard can reach, what the terminal's canvas publishes instead, and the honest list of what nobody has listened to
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — where a launch with several panes open goes, measured against the real app, and which of it is the user's login shell rather than Tervin
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
 - [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) — why there is no plugin API, what the tree already offers instead, and the bar a revisit has to clear
 - [docs/UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) — why one box never guesses between a command and a prompt, and the form that ships

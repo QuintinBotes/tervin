@@ -13,11 +13,17 @@
  * severities it can produce beside `error` are `warning` and `info` — never `hint`, which
  * `severity_from` has no arm for.
  *
+ * One row below is *not* out of that run and says so where it is used: a diagnostic with
+ * no path at all. `ParsedDiagnostic.path` is nullable and the dock has a third word for
+ * it, and the output that produced `PARSED` happens to contain no such line. Constructing
+ * it is the honest way to test the third arm; pretending it came off the parser would not
+ * be.
+ *
  * What is stubbed is the transport and nothing above it: `blocksQuery` answers with
  * summaries and `blockGet` with whole Blocks, which is the boundary `app.harness.tsx`
  * describes. Above it everything is real — `refreshBlocks`, `readBlockDiagnostics` and its
- * cache, the grouping, the routes, and the store field zone 4 reads. The desktop lane
- * under `tests/e2e` is where the Blocks come from a real SQLite file.
+ * cache, the grouping, the routes, and the store field the inspector reads. The desktop
+ * lane under `tests/e2e` is where the Blocks come from a real SQLite file.
  *
  * What this lane cannot say: that the dock is 172px on screen. jsdom performs no layout
  * and does not resolve `var()`, so what is asserted here is that the band wears
@@ -132,7 +138,7 @@ function whole(from: api.BlockSummary, parsed: api.Block["parsed"] = PARSED): ap
   };
 }
 
-/** A Thread the window is holding, so a diagnostic has a subject to move zone 4 to. */
+/** A Thread the window is holding, so a diagnostic has a subject to move the inspector to. */
 function thread(over: Partial<ThreadView> = {}): ThreadView {
   return {
     id: "thr_1",
@@ -151,7 +157,7 @@ function thread(over: Partial<ThreadView> = {}): ThreadView {
 
 beforeAll(() => {
   installBrowserGaps();
-  // Wide enough that zone 4 is allowed to be drawn; width is somebody else's claim.
+  // Wide enough that the inspector is allowed to be drawn; width is somebody else's claim.
   setWindowWidth(1400);
 });
 
@@ -202,6 +208,13 @@ function group(label: string): HTMLButtonElement | null {
 function rows(): string[] {
   return [...document.querySelectorAll('[data-testid="diagnostic-row"]')].map(
     (row) => row.textContent ?? "",
+  );
+}
+
+/** The word each drawn row carries for what its path resolves to. */
+function routeWords(): string[] {
+  return [...document.querySelectorAll('[data-testid="diagnostic-route"]')].map(
+    (word) => word.textContent ?? "",
   );
 }
 
@@ -279,23 +292,83 @@ describe("the diagnostics dock", () => {
     }).toEqual({ surface: "review", file: "src/lib/api.ts" });
   });
 
-  it("draws_a_path_it_has_not_seen_on_disk_without_a_route_rather_than_a_control_that_fails", async () => {
+  it("draws_a_path_it_has_not_seen_on_disk_as_a_press_the_browser_refuses_rather_than_one_that_fails", async () => {
     await openTheDock();
     await waitFor(() => expect(group("2 errors")).not.toBeNull());
 
     // The path is still on screen — dropping it would lose the only thing that says
-    // where the error is — and it is not a control.
-    const plain = document.querySelector('[data-testid="diagnostic-path-plain"]');
-    expect(plain?.textContent).toContain("src/lib/gone.ts");
-    expect(plain!.tagName).toBe("SPAN");
-    expect(plain!.querySelector("button")).toBeNull();
+    // where the error is — and it cannot be pressed. `disabled` is the browser's own
+    // statement that the press will not happen, which is a stronger answer than a
+    // look-alike that swallows a click: what the rule against dead controls is against
+    // is a control that looks live and does nothing.
+    const plain = document.querySelector<HTMLButtonElement>(
+      '[data-testid="diagnostic-path-plain"]',
+    )!;
+    expect(plain.textContent).toContain("src/lib/gone.ts");
+    expect(plain.disabled, "a route that does not resolve could be pressed").toBe(true);
+    expect(plain.style.opacity, "the half strength the design asks for is not drawn").toBe("0.5");
 
-    // And it says why it is not, in terms that are true for all three ways `exists`
-    // comes back false: checked and absent, past the parser's 200-check bound, and
-    // never checked at all.
-    expect(plain!.getAttribute("title")).toBe(
+    // It says why in terms that are true for all three ways `exists` comes back false:
+    // checked and absent, past the parser's 200-check bound, and never checked at all.
+    expect(plain.getAttribute("title")).toBe(
       "src/lib/gone.ts:3:1 — Tervin has not seen this path on disk, so there is nowhere to send you.",
     );
+
+    // And the reason is a word on the row rather than only a tooltip, because a tooltip
+    // may never open in the shipped webview. Half strength alone is a state told by
+    // rendering; `no route` is the state told as text.
+    const row = [...document.querySelectorAll('[data-testid="diagnostic-row"]')].find((r) =>
+      r.textContent?.includes("TS2304"),
+    )!;
+    expect(row.querySelector('[data-testid="diagnostic-route"]')!.textContent).toBe("no route");
+
+    // Pressing it changes nothing, which is what `disabled` is for.
+    await act(async () => {
+      fireEvent.click(plain);
+    });
+    expect(useWorkspace.getState().surface).toBe("debug");
+    expect(useWorkspace.getState().reviewFile).toBeNull();
+  });
+
+  it("keeps_a_resolving_route_a_dead_one_and_a_missing_path_three_separate_facts", async () => {
+    // The third arm is not in `PARSED` — the output it came from has no diagnostic
+    // without a file — so this row is written here, and it is written from
+    // `ParsedDiagnostic`'s own nullable `path` rather than invented. A macro expansion is
+    // the case: nowhere to send you *and* nowhere it is, which is not the same fact as a
+    // path the parser looked for and did not find.
+    const withoutAPath: api.Block["parsed"] = {
+      ...PARSED,
+      diagnostics: [
+        PARSED.diagnostics[0]!,
+        PARSED.diagnostics[1]!,
+        {
+          severity: "error",
+          message: "macro expansion, no file on disk",
+          path: null,
+          line: null,
+          column: null,
+          source: "rustc",
+        },
+      ],
+      error_count: 3,
+      warning_count: 0,
+    };
+    vi.mocked(api.blockGet).mockImplementation(async (id: string) =>
+      whole(summary({ id, error_count: 3, warning_count: 0 }), withoutAPath),
+    );
+    vi.mocked(api.blocksQuery).mockResolvedValue([summary({ error_count: 3, warning_count: 0 })]);
+
+    await openTheDock();
+    await waitFor(() => expect(group("3 errors")).not.toBeNull());
+
+    // Three rows, three different answers, all of them words. Collapsing the third into
+    // the second would have the row claim a location the parser never reported.
+    expect(routeWords()).toEqual(["opens in Review", "no route", "no path reported"]);
+
+    // And the row with no path draws no path control at all — there is nothing to draw —
+    // while the row with an unresolvable one still shows where the error is.
+    expect(rows()[2]).toContain("macro expansion, no file on disk");
+    expect(rows()[2]).not.toContain("src/lib/");
   });
 
   it("moves_the_inspectors_subject_to_the_thread_whose_block_produced_the_diagnostic", async () => {
@@ -316,12 +389,13 @@ describe("the diagnostics dock", () => {
       fireEvent.click(message!);
     });
 
-    // Through the field zone 4 already reads, rather than a second subject beside it.
+    // Through the field the inspector already reads, rather than a second subject beside
+    // it.
     expect(useWorkspace.getState().activeThreadId).toBe("thr_1");
     expect(message!.getAttribute("aria-current")).toBe("true");
   });
 
-  it("leaves_the_subject_alone_when_zone_4_is_not_drawn_to_show_the_change", async () => {
+  it("leaves_the_subject_alone_when_the_inspector_is_not_drawn_to_show_the_change", async () => {
     await openTheDock();
     act(() =>
       useWorkspace.setState({
@@ -400,7 +474,7 @@ describe("the diagnostics dock", () => {
 
     // The cut is on screen. A dock that quietly showed twelve commands' worth of a
     // seventeen-command listing would be the same failure as a filter that drops lines
-    // without saying so — which is the rule the log one zone up already follows.
+    // without saying so — which is the rule the feed one zone up already follows.
     await waitFor(() =>
       expect(document.querySelector('[data-testid="diagnostics-scope"]')?.textContent).toBe(
         `read from ${MAX_DIAGNOSTIC_BLOCKS} of ${many.length} commands that reported one`,
@@ -436,6 +510,9 @@ describe("the diagnostics dock", () => {
     );
     expect(dock()).toContain("could not read it back");
     expect(dock()).not.toContain("No command in this list reported");
+    // And the way out is the second line of the empty state rather than a dead end: the
+    // redesign splits an empty state into what is absent and what to do about it.
+    expect(dock()).toContain("Leaving this surface and returning asks again.");
   });
 
   it("is_the_band_review_docks_at_rather_than_a_geometry_of_its_own", async () => {
@@ -446,6 +523,46 @@ describe("the diagnostics dock", () => {
     // Review's own placement. What can fail here is the band ceasing to be that band.
     const band = document.querySelector('[data-testid="diagnostics-dock"]')!;
     expect(band.className).toBe("diagnostics-dock");
-    expect(band.getAttribute("style")).toBeNull();
+
+    // One inline declaration, and it is a treatment rather than a geometry. The dock is
+    // inside the feed's frame now — one bordered region with a rule across it, which is
+    // what the redesign draws — and `.diagnostics-dock` declares no border because
+    // Review's copy of this band sits between two unbordered regions and needs none. So
+    // the edge is this call site's and the size is still the class's, which is the split
+    // this test exists to hold: a `height`, a `flex` or a `padding` here would be the
+    // second dock geometry the shared rule was written to prevent.
+    const style = band.getAttribute("style") ?? "";
+    expect(style).toContain("border-top: 1px solid var(--tervin-hairline)");
+    for (const property of ["height", "flex", "padding", "overflow"]) {
+      expect(style, `the dock declares its own ${property} at the call site`).not.toContain(
+        `${property}:`,
+      );
+    }
+  });
+
+  it("sits_inside_the_feeds_frame_rather_than_in_a_second_bordered_panel", async () => {
+    await openTheDock();
+
+    // The redesign draws Debug as one framed region with a rule across it: the feed
+    // above, the dock below. It was two — the frame, then the surface's own gap, then a
+    // band floating on the page ground with no edge above it at all — which read as a
+    // detached strip rather than as the bottom of the thing it is about.
+    const frame = document.querySelector('[data-testid="debug-log"]')!;
+    expect(
+      frame.querySelector('[data-testid="diagnostics-dock"]'),
+      "the dock is outside the feed's frame again",
+    ).not.toBeNull();
+
+    // And the strip that offers the way back to the live end is still positioned against
+    // the *feed* rather than against the frame. `bottom: 0` of the frame is the bottom of
+    // the dock now, so a strip left on the outer box would cover a diagnostic instead of
+    // the last line it is counting.
+    const lines = document.querySelector('[data-testid="debug-lines"]')!;
+    const positioned = lines.parentElement!;
+    expect(positioned.getAttribute("style")).toContain("position: relative");
+    expect(
+      positioned.querySelector('[data-testid="diagnostics-dock"]'),
+      "the dock is inside the box the jump-to-bottom strip is positioned against",
+    ).toBeNull();
   });
 });

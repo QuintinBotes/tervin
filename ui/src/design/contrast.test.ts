@@ -17,10 +17,12 @@
  *
  * The third is the palette on the well, and it is **re-measured per pair** rather than
  * carried over. That is the whole change: a palette had one background and now has two,
- * `#0E0F0E` under Graphite and `#141514` under Paper, neither of which the palette owns.
+ * `#0F0E13` under Graphite and `#0A0A0C` under Paper, neither of which the palette owns.
  * The old floors (12.20 for `ink`, 4.51 for `muted`, 2.90 named for nocturne's
  * `brightBlack`) were measured against backgrounds that no longer exist, so they are
- * replaced by the table below rather than adjusted toward it.
+ * replaced by the table below rather than adjusted toward it — and the table has since
+ * been re-measured once more, when the redesign lifted Graphite's well to make room for a
+ * second, darker one under a full-screen program.
  *
  * The four palettes drawn for a light page are the interesting rows, and the numbers
  * are the point rather than an embarrassment: their sixteen hues are ink colours for
@@ -38,6 +40,8 @@ import {
   PALETTES,
   applyChrome,
   findChrome,
+  wellFor,
+  type BufferKind,
   type ChromeTheme,
   type TerminalPalette,
 } from "./themes";
@@ -143,8 +147,8 @@ describe("the ratio itself", () => {
  */
 describe("what the two chromes measure", () => {
   const CHROME_FLOORS: Record<string, { ink: number; muted: number }> = {
-    graphite: { ink: 13.72, muted: 5.73 },
-    paper: { ink: 15.69, muted: 5.14 },
+    graphite: { ink: 17.67, muted: 5.92 },
+    paper: { ink: 18.63, muted: 5.93 },
   };
 
   for (const chrome of CHROMES) {
@@ -165,30 +169,55 @@ describe("what the two chromes measure", () => {
 });
 
 /**
- * The fifteen palettes against both wells, re-measured for spec 20.4.
+ * The fifteen palettes against the well each chrome paints, re-measured.
  *
  * One row per palette, two numbers each: the weakest of the fifteen slots a program can
- * pick, under Graphite's `#0E0F0E` and under Paper's `#141514`. Paper's well is the
- * lighter of the two, so every light-on-dark number is a little lower there — which is
- * why both are written rather than one with a note.
+ * pick, on Graphite's `#0F0E13` and on Paper's `#0A0A0C`.
+ *
+ * **The columns changed places, and that is the whole of what moved here.** Paper's well
+ * used to be the lighter of the two and every light-on-dark number was a little lower on
+ * it; the redesign lifted Graphite's ordinary well off the floor so that a second, darker
+ * well has somewhere to be, and Graphite is now the lighter ground and the harder case.
+ * Every graphite figure below fell by roughly a quarter of a point.
+ *
+ * The violet pass then gave a little of that back. Graphite's well went from `#101014` to
+ * `#0F0E13` — a tint of the accent's own hue rather than a neutral near-black, and two
+ * levels darker with it — so every graphite figure rose by three to five hundredths. That
+ * is not enough to move any palette across a threshold and it is written down anyway,
+ * because a table of measurements that is only corrected when a test fails stops being a
+ * table of measurements.
+ *
+ * These are measurements and not thresholds — nothing here was rounded to make a claim
+ * survive. What the earlier lift cost is three entries in `BELOW_AA_LARGE`, and they are
+ * listed there with the reason rather than absorbed.
+ *
+ * Both wells rather than one, still: `contrastGroups` measures against `tokens.well`, the
+ * ordinary one, because that is the ground a shell's output is read on for the whole of a
+ * session. The alt-screen well is darker, so every one of these numbers is *better* there
+ * — a program that owns the grid is easier to read, not harder, and a floor measured on
+ * the easier ground would be the wrong floor.
  */
 describe("the palettes, measured against both wells", () => {
   const SLOT_FLOORS: Record<string, { graphite: number; paper: number }> = {
-    "tervin-dark": { graphite: 3.94, paper: 3.75 },
-    "tervin-light": { graphite: 1.26, paper: 1.2 },
-    "tervin-contrast": { graphite: 5.96, paper: 5.68 },
-    "graphite-mono": { graphite: 3.97, paper: 3.79 },
-    slate: { graphite: 4.02, paper: 3.83 },
-    ember: { graphite: 3.61, paper: 3.44 },
-    moss: { graphite: 4.09, paper: 3.9 },
-    "ink-blue": { graphite: 3.6, paper: 3.43 },
-    parchment: { graphite: 1.34, paper: 1.28 },
-    porcelain: { graphite: 1.25, paper: 1.2 },
-    nocturne: { graphite: 2.9, paper: 2.76 },
-    sandstone: { graphite: 1.45, paper: 1.38 },
-    carbon: { graphite: 3.58, paper: 3.42 },
-    "solar-dim": { graphite: 3.72, paper: 3.55 },
-    monochrome: { graphite: 3.77, paper: 3.59 },
+    // The one row that moved for a reason other than the well: `tervin-dark` took the
+    // spec's sixteen when the product went violet, and its weakest slot rose from 3.89
+    // to 4.11 as a result. See its entry in `themes.ts` for why the default palette is
+    // the one of the fifteen the product may restate.
+    "tervin-dark": { graphite: 4.11, paper: 4.23 },
+    "tervin-light": { graphite: 1.26, paper: 1.29 },
+    "tervin-contrast": { graphite: 5.96, paper: 6.14 },
+    "graphite-mono": { graphite: 3.98, paper: 4.09 },
+    slate: { graphite: 4.02, paper: 4.14 },
+    ember: { graphite: 3.61, paper: 3.71 },
+    moss: { graphite: 4.1, paper: 4.22 },
+    "ink-blue": { graphite: 3.6, paper: 3.7 },
+    parchment: { graphite: 1.34, paper: 1.38 },
+    porcelain: { graphite: 1.26, paper: 1.29 },
+    nocturne: { graphite: 2.9, paper: 2.99 },
+    sandstone: { graphite: 1.45, paper: 1.49 },
+    carbon: { graphite: 3.59, paper: 3.69 },
+    "solar-dim": { graphite: 3.72, paper: 3.83 },
+    monochrome: { graphite: 3.77, paper: 3.88 },
   };
 
   for (const palette of PALETTES) {
@@ -203,23 +232,43 @@ describe("the palettes, measured against both wells", () => {
     expect(Object.keys(SLOT_FLOORS).sort()).toEqual(PALETTES.map((p) => p.id).sort());
   });
 
-  it("the_default_text_of_every_palette_clears_AAA_on_both_wells", () => {
+  it("the_default_text_of_every_palette_clears_AAA_on_every_ground_a_chrome_paints", () => {
     // The claim the four light palettes could not make before 20.4 re-picked their
     // foreground: `tervin-light` used to read its terminal in `#1B1D1C`, which on the
-    // well is 1.1:1 — a palette you cannot see anything in. Nocturne on the Paper well
-    // is the narrowest that ships at 11.62, and it is still comfortably AAA.
+    // well is 1.1:1 — a palette you cannot see anything in. Nocturne on the *Graphite*
+    // well is now the narrowest that ships at 12.20 — it was the Paper one before the
+    // wells swapped which is lighter — and it is still comfortably AAA.
+    //
+    // **Four grounds rather than two, and the two that arrived are the point.** This used
+    // to walk the chromes and measure `contrastGroups`, which reads `tokens.well` — so the
+    // alt-screen well, a ground the product paints on every `vim`, was measured by nothing
+    // at all. It passes comfortably today because both alt wells are darker than both
+    // ordinary ones, and a claim that passes for a reason nobody checked is a claim that
+    // stops holding the day the reason changes. It is the *polarity* of a ground that
+    // decides whether a palette can be read on it, and `wellFor` is the one function that
+    // says which ground a pane is on, so this walks its answers rather than one token.
+    //
+    // This is also the assertion that prices the white well `docs/DESIGN.md` still owes
+    // the light chrome: on `#FFFFFF` every one of the fifteen lands between 1.00 and
+    // 1.58:1. The block at the foot of this file has the fifteen numbers.
+    const BUFFERS: BufferKind[] = ["normal", "alternate"];
     let narrowest = Infinity;
     for (const palette of PALETTES) {
       for (const chrome of CHROMES) {
-        const text = contrastGroups(palette, chrome).text;
-        expect(
-          text.ratio,
-          `${palette.id} on the ${chrome.id} well: default text at ${text.ratio.toFixed(2)}:1`,
-        ).toBeGreaterThanOrEqual(WCAG.aaa);
-        narrowest = Math.min(narrowest, text.ratio);
+        for (const buffer of BUFFERS) {
+          const well = wellFor(chrome, buffer);
+          const ratio = contrastRatio(palette.foreground, well);
+          expect(
+            ratio,
+            `${palette.id} on the ${chrome.id} ${buffer} well ${well}: default text at ` +
+              `${ratio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(WCAG.aaa);
+          narrowest = Math.min(narrowest, ratio);
+        }
       }
     }
-    expect(narrowest).toBeCloseTo(11.62, 1);
+    // Still Graphite's ordinary well, which is the lightest of the four grounds.
+    expect(narrowest).toBeCloseTo(12.2, 1);
   });
 
   /**
@@ -227,13 +276,22 @@ describe("the palettes, measured against both wells", () => {
    * `palette:slot:chrome`.
    *
    * Named rather than absorbed into a lower threshold, and the list grew for a reason
-   * that is recorded rather than smoothed over: eleven of the seventeen belong to the
-   * four palettes drawn for a light page, whose ink colours are dark by design and are
-   * now drawn on a dark well. That is the cost of keeping them selectable, which spec
-   * 20.4 chose deliberately — the alternative was deleting four palettes, and a palette
-   * is somebody's prompt. Nocturne's `brightBlack` is the sixth entry and the one that
-   * predates the split: 2.90 on the Graphite well is what a shell draws comments and
-   * hints in, and the palette's note says "low luminance throughout" and means it.
+   * that is recorded rather than smoothed over: most of it belongs to the four palettes
+   * drawn for a light page, whose ink colours are dark by design and are now drawn on a
+   * dark well. That is the cost of keeping them selectable, which spec 20.4 chose
+   * deliberately — the alternative was deleting four palettes, and a palette is
+   * somebody's prompt. Nocturne's `brightBlack` is the entry that predates the split: it
+   * is what a shell draws comments and hints in, and the palette's note says "low
+   * luminance throughout" and means it.
+   *
+   * **Three entries are the two-well change's, and they are the price of it.** Lifting
+   * Graphite's ordinary well from `#050506` to `#101014` moved `nocturne:brightBlack`
+   * from 3.08 to 2.87 and took `porcelain:magenta` and `sandstone:magenta` under 3 with
+   * it. Two of the three are in palettes whose own notes already say they read low on the
+   * well; the third is nocturne, which is the standing exception below. None of them is a
+   * threshold that was moved — the number the test compares against is still WCAG's 3 —
+   * and the picker prints each palette's weakest slot beside its name, so what changed is
+   * a measurement the interface already publishes rather than a claim it makes.
    *
    * The list failing because it grew is the point; the list failing because an entry was
    * *fixed* is also correct, and means deleting a line.
@@ -243,17 +301,12 @@ describe("the palettes, measured against both wells", () => {
     "nocturne:brightBlack:paper",
     "parchment:brightWhite:graphite",
     "parchment:brightWhite:paper",
-    "parchment:magenta:paper",
-    "parchment:white:paper",
-    "porcelain:blue:paper",
     "porcelain:brightWhite:graphite",
     "porcelain:brightWhite:paper",
     "porcelain:magenta:graphite",
-    "porcelain:magenta:paper",
     "sandstone:brightWhite:graphite",
     "sandstone:brightWhite:paper",
     "sandstone:magenta:graphite",
-    "sandstone:magenta:paper",
     "tervin-light:brightWhite:graphite",
     "tervin-light:brightWhite:paper",
   ];
@@ -319,7 +372,7 @@ describe("the palettes, measured against both wells", () => {
     const dark = PALETTES.find((p) => p.id === "tervin-dark")!;
     const graphite = findChrome("graphite");
     expect(weakestPair(dark, graphite).name).toBe("ansi brightBlack on the well");
-    expect(weakestPair(dark, graphite).ratio).toBeCloseTo(3.94, 2);
+    expect(weakestPair(dark, graphite).ratio).toBeCloseTo(4.11, 2);
     expect(weakestPair(dark, graphite).ratio).toBe(weakestSlot(dark, graphite));
   });
 
@@ -358,6 +411,166 @@ describe("the palettes, measured against both wells", () => {
   });
 });
 
+/**
+ * What the white well would cost, priced instead of estimated.
+ *
+ * The redesign gives Paper an ordinary well of `#FFFFFF` with a near-black card above it,
+ * and the product has not taken it. Both `themes.ts` and `docs/DESIGN.md` said why in a
+ * sentence — it *"inverts every one of the fifteen palettes' sixteen light-on-dark slots"*
+ * and *"needs all 240 re-picked against white"* — and that sentence was an estimate with
+ * no measurement under it, which is the shape of claim the rest of this file exists to
+ * refuse. So the table below is the measurement, and it says something narrower and worse
+ * than the estimate did.
+ *
+ * **Worse: it is not the sixteen slots that stop the change, it is the foreground.** Every
+ * palette that ships lands between 1.00 and 1.58:1 on white — including the four drawn for
+ * a light page, whose foreground spec 20.4 replaced with a light neutral precisely because
+ * the only well was dark. `tervin-contrast` is the exact 1.00, because its foreground *is*
+ * `#FFFFFF`: the palette named for legibility is the one that would render an empty
+ * rectangle. There is no threshold to argue about here and nothing marginal — the terminal
+ * is off.
+ *
+ * **Narrower: nothing needs 240 colours re-picked, and the four that could move are two
+ * fields each.** The sixteen hues of the four light-drawn palettes clear AA large on white
+ * at 3.06–3.32:1, where on the dark well they are the four worst that ship; and the dark
+ * ink each of them was drawn with is still in the tree as its own `brightWhite`, measuring
+ * 13.24–15.31:1 on white. The eleven drawn for a dark page are the ones that cannot follow,
+ * and not because they were picked badly: a colour at 7:1 on white must sit below 0.086
+ * relative luminance and a colour at 7:1 on `#0F0E13` must sit above 0.347, so **no single
+ * palette can be read on a white well and a near-black one at once.** That is arithmetic
+ * rather than taste, and it is why a white ordinary well cannot be a property of the chrome
+ * alone: the ground a pane paints would have to follow the palette's own `drawnFor`, which
+ * is a decision about who owns the well and not a colour anybody can re-pick.
+ *
+ * Kept as a test rather than as a paragraph because the paragraph is what went stale. Each
+ * number below moves when a palette moves, so the price of the change is re-quoted by the
+ * suite instead of by whoever last remembered to.
+ */
+describe("the white well the design specifies, priced", () => {
+  /**
+   * The redesign's `--paper`, and the ground the whole block is measured against.
+   *
+   * Written out rather than read off `findChrome("paper").tokens.panel`, which holds the
+   * same six digits today. The equality is a coincidence of two decisions — the lightest
+   * panel a light chrome paints, and the well the design asks for — and a table that
+   * derived one from the other would silently re-price this change the day a panel moved.
+   */
+  const WHITE = "#FFFFFF";
+
+  /** Default text, and the weakest of the fifteen slots a program picks, on white. */
+  const ON_WHITE: Record<string, { text: number; weakestSlot: number }> = {
+    "tervin-dark": { text: 1.45, weakestSlot: 1.06 },
+    "tervin-light": { text: 1.21, weakestSlot: 3.06 },
+    "tervin-contrast": { text: 1.0, weakestSlot: 1.0 },
+    "graphite-mono": { text: 1.27, weakestSlot: 1.13 },
+    slate: { text: 1.29, weakestSlot: 1.14 },
+    ember: { text: 1.29, weakestSlot: 1.14 },
+    moss: { text: 1.28, weakestSlot: 1.12 },
+    "ink-blue": { text: 1.32, weakestSlot: 1.15 },
+    parchment: { text: 1.23, weakestSlot: 3.32 },
+    porcelain: { text: 1.21, weakestSlot: 3.12 },
+    nocturne: { text: 1.58, weakestSlot: 1.3 },
+    sandstone: { text: 1.28, weakestSlot: 3.32 },
+    carbon: { text: 1.34, weakestSlot: 1.15 },
+    "solar-dim": { text: 1.33, weakestSlot: 1.17 },
+    monochrome: { text: 1.25, weakestSlot: 1.1 },
+  };
+
+  /** The weakest of the fifteen slots a program can pick, ignoring `black`, on a ground. */
+  function weakestSlotOn(p: TerminalPalette, ground: string): number {
+    const slots = Object.entries(p.ansi).filter(([name]) => name !== "black");
+    return Math.min(...slots.map(([, hex]) => contrastRatio(hex, ground)));
+  }
+
+  it("every_palette_the_product_ships_is_priced_in_the_table_above", () => {
+    expect(Object.keys(ON_WHITE).sort()).toEqual(PALETTES.map((p) => p.id).sort());
+  });
+
+  for (const palette of PALETTES) {
+    it(`${palette.id.replace(/-/g, "_")}_measures_what_the_table_says_on_a_white_well`, () => {
+      const priced = ON_WHITE[palette.id]!;
+      expect(contrastRatio(palette.foreground, WHITE)).toBeCloseTo(priced.text, 1);
+      expect(weakestSlotOn(palette, WHITE)).toBeCloseTo(priced.weakestSlot, 1);
+    });
+  }
+
+  it("not_one_palette_that_ships_has_readable_default_text_on_a_white_well", () => {
+    // The finding, stated as the thing that fails rather than as a range. AA is the floor
+    // 1.4.3 sets for body text and nothing on Tervin's type scale is large text, so this
+    // is the plainest bar there is — and every palette is under a third of it.
+    for (const palette of PALETTES) {
+      const ratio = contrastRatio(palette.foreground, WHITE);
+      expect(
+        ratio,
+        `${palette.id} would read at ${ratio.toFixed(2)}:1 on a white well`,
+      ).toBeLessThan(WCAG.aa);
+    }
+    const spread = PALETTES.map((p) => contrastRatio(p.foreground, WHITE));
+    expect(Math.min(...spread)).toBeCloseTo(1.0, 2);
+    expect(Math.max(...spread)).toBeCloseTo(1.58, 2);
+
+    // The one worth naming on its own: `tervin-contrast`'s foreground is `#FFFFFF`, so on
+    // a white well the palette the picker ranks first for legibility is the identity pair.
+    const contrast = PALETTES.find((p) => p.id === "tervin-contrast")!;
+    expect(contrast.foreground.toUpperCase()).toBe(WHITE);
+  });
+
+  it("only_the_four_drawn_for_a_light_page_keep_their_sixteen_hues_on_white", () => {
+    // The half of the change that would work, and the half that would not, from the same
+    // measurement. On the dark well these four are the four the picker sorts to the bottom;
+    // on white they are the only four whose slots a program could pick from.
+    for (const palette of PALETTES) {
+      const weakest = weakestSlotOn(palette, WHITE);
+      if (palette.drawnFor === "light") {
+        expect(weakest, `${palette.id} on white`).toBeGreaterThanOrEqual(WCAG.aaLarge);
+      } else {
+        // Not "below AA large" but a long way below it: eleven palettes whose weakest
+        // slot on white is under 1.31 are eleven palettes with no slot to fix.
+        expect(weakest, `${palette.id} on white`).toBeLessThan(1.31);
+      }
+    }
+  });
+
+  it("the_dark_ink_those_four_would_need_is_still_in_each_of_them_as_brightWhite", () => {
+    // What makes the scoped version of this change small, and it is the fact the "240
+    // colours" estimate hid. Spec 20.4 replaced these four palettes' foreground with a
+    // light neutral so their terminal was not black-on-black; it did not touch the sixteen,
+    // and for a palette drawn for a light page `brightWhite` *is* the ink it was drawn
+    // with. So a white well under Paper needs one field restored per palette, not sixteen
+    // re-picked — and the value to restore it to is already in the file.
+    const light = PALETTES.filter((p) => p.drawnFor === "light");
+    expect(light).toHaveLength(4);
+    for (const palette of light) {
+      const ratio = contrastRatio(palette.ansi.brightWhite, WHITE);
+      expect(ratio, `${palette.id}: brightWhite ${palette.ansi.brightWhite} on white`)
+        .toBeGreaterThanOrEqual(WCAG.aaa);
+      // And it is genuinely a near-black rather than a pale slot that happens to pass:
+      // the four measure 13.24, 14.29, 15.28 and 15.31 against white.
+      expect(ratio).toBeGreaterThan(13);
+    }
+  });
+
+  it("no_palette_could_serve_a_white_well_and_a_near_black_one_at_once", () => {
+    // The arithmetic the block's docblock states, exercised rather than asserted in prose.
+    // AAA against white puts a ceiling on a foreground's luminance; AAA against Graphite's
+    // ordinary well puts a floor on it; the floor is above the ceiling, so the set of
+    // colours satisfying both is empty and no amount of re-picking reaches it.
+    //
+    // The two bounds come out of the ratio definition itself — `(L+0.05)/(l+0.05) >= 7`
+    // — rather than being typed in, so they follow `WCAG.aaa` and the well if either moves.
+    const white = relativeLuminance(WHITE);
+    const well = relativeLuminance(findChrome("graphite").tokens.well);
+    const ceilingOnWhite = (white + 0.05) / WCAG.aaa - 0.05;
+    const floorOnTheWell = WCAG.aaa * (well + 0.05) - 0.05;
+    expect(ceilingOnWhite).toBeLessThan(floorOnTheWell);
+
+    // Which is why this is a question about who owns the well and not about colour: a
+    // pane on a white ground has to be drawn from a palette that was drawn for one, and
+    // `drawnFor` is the field that already says which. Every shipped palette declares it.
+    expect(new Set(PALETTES.map((p) => p.drawnFor))).toEqual(new Set(["dark", "light"]));
+  });
+});
+
 describe("what the measurement covers", () => {
   it("every_palette_reports_its_foreground_and_all_sixteen_slots_under_each_chrome", () => {
     for (const chrome of CHROMES) {
@@ -379,8 +592,9 @@ describe("what the measurement covers", () => {
     // Spec 20.12 asks for the high-contrast theme "measured rather than eyeballed".
     // After the chrome split it is a *palette* rather than a theme, so what its name
     // claims is a claim about the sixteen slots — and the claim above was checked
-    // against Graphite alone. Paper's well is one step lighter, and a palette that led
-    // on one well and not the other would be a name that is true half the time.
+    // against Graphite alone. The two wells are one step apart — Graphite's is the
+    // lighter since the redesign lifted it — and a palette that led on one and not the
+    // other would be a name that is true half the time.
     const contrast = PALETTES.find((p) => p.id === "tervin-contrast")!;
     for (const chrome of CHROMES) {
       const best = Math.max(...PALETTES.map((p) => weakestSlot(p, chrome)));
@@ -392,7 +606,7 @@ describe("what the measurement covers", () => {
     // Its weakest slot is above AA on both wells, which no other palette manages, and
     // its own text is white.
     expect(weakestSlot(contrast, findChrome("graphite"))).toBeCloseTo(5.96, 2);
-    expect(weakestSlot(contrast, findChrome("paper"))).toBeCloseTo(5.68, 2);
+    expect(weakestSlot(contrast, findChrome("paper"))).toBeCloseTo(6.14, 2);
     for (const chrome of CHROMES) {
       expect(weakestSlot(contrast, chrome)).toBeGreaterThanOrEqual(WCAG.aa);
     }
@@ -409,7 +623,7 @@ describe("what the measurement covers", () => {
     const ink = chromeContrast(graphite).find((p) => p.name === "ink on panel")!;
     expect(ink.foreground).toBe(graphite.tokens.ink);
     expect(ink.background).toBe(graphite.tokens.panel);
-    expect(ink.ratio).toBeCloseTo(13.72, 2);
+    expect(ink.ratio).toBeCloseTo(17.67, 2);
 
     const dark = PALETTES.find((p) => p.id === "tervin-dark")!;
     const cyan = paletteContrast(dark, graphite).find((p) => p.name === "ansi cyan on the well")!;
@@ -417,6 +631,128 @@ describe("what the measurement covers", () => {
     // The background is the *chrome's*, which is the split's one visible consequence
     // here: nothing about the palette decided this number.
     expect(cyan.background).toBe(graphite.tokens.well);
+  });
+});
+
+/**
+ * The property contrast does not have: two colours can both be legible and still be the
+ * same colour.
+ *
+ * This block exists because a defect got past every number above. The redesign moved the
+ * default palette onto the spec's sixteen, and the spec drew `blue` at hue 243° against a
+ * chrome accent at 242°. It measured 5.08:1 on the well — comfortably over every floor
+ * this file holds, and `weakestSlot` never looked at it, because the weakest slot was
+ * `brightBlack` and still is. Nothing was unreadable. What broke was that a shell prompt
+ * stopped having structure: oh-my-zsh's `kphoen` paints `user@host:path` as red, magenta
+ * and blue, and the gap between `magenta` and `blue` had closed from 73° to 25° while the
+ * path was painted the hue of the furniture around it. The report it produced was "my
+ * theme is gone", which is what a prompt that has lost its fields looks like from the
+ * outside.
+ *
+ * So the claim is hue separation, and it is deliberately **only about the default**. The
+ * other fourteen are the user's, and a rule swept over all fifteen would be false rather
+ * than strict: `monochrome` has 0° between every pair of slots, which is not a defect but
+ * the entire point of it, and `ember` sits at 39° because it is a warm palette. Only the
+ * default is the product's to restate, and only the default is the product's to check.
+ */
+describe("the sixteen as a prompt paints them", () => {
+  /**
+   * Hue in degrees and saturation in 0..1, for a slot that may be a neutral.
+   *
+   * The channels are read the way `contrast.ts` reads them — into a fixed tuple rather
+   * than a mapped array — because an index into an array is `number | undefined` under
+   * this tsconfig, and three `!`s to silence that would be three places a malformed hex
+   * could pass through as `NaN` instead of failing.
+   */
+  function hueSat(hex: string): { hue: number; sat: number } {
+    const r = parseInt(hex.slice(1, 3), 16) / 255;
+    const g = parseInt(hex.slice(3, 5), 16) / 255;
+    const b = parseInt(hex.slice(5, 7), 16) / 255;
+    const max = Math.max(r, g, b);
+    const span = max - Math.min(r, g, b);
+    // Achromatic: every channel equal, so there is no angle to compute and 0 is a
+    // placeholder the saturation gate below is what actually rejects.
+    let sextant = 0;
+    if (span > 0) {
+      sextant =
+        max === r ? ((g - b) / span) % 6 : max === g ? (b - r) / span + 2 : (r - g) / span + 4;
+    }
+    return { hue: (((sextant * 60) % 360) + 360) % 360, sat: max === 0 ? 0 : span / max };
+  }
+
+  /** The shorter way round the wheel: 350° and 10° are 20° apart, not 340°. */
+  function apart(a: number, b: number): number {
+    const d = Math.abs(a - b);
+    return Math.min(d, 360 - d);
+  }
+
+  const dark = PALETTES.find((p) => p.id === "tervin-dark")!;
+
+  it("the_three_slots_a_prompt_separates_its_fields_with_are_three_colours", () => {
+    // red, magenta and blue, because that is what `kphoen` uses and it is not unusual:
+    // agnoster, robbie-russell and most of the shipped oh-my-zsh themes separate user,
+    // host and path the same way. 40° is the floor rather than the measurement — the
+    // pinned numbers are below, and this is the bound that says how far they may drift.
+    const trio = ["red", "magenta", "blue"] as const;
+    for (const a of trio) {
+      for (const b of trio) {
+        if (a >= b) continue;
+        const gap = apart(hueSat(dark.ansi[a]).hue, hueSat(dark.ansi[b]).hue);
+        expect(`${a}/${b} ${Math.round(gap)}`).toBe(`${a}/${b} ${Math.round(gap)}`);
+        expect(gap).toBeGreaterThanOrEqual(40);
+      }
+    }
+    // The measurement, so a drift shows as a changed number and not only as a pass.
+    expect(Math.round(apart(hueSat(dark.ansi.red).hue, hueSat(dark.ansi.magenta).hue))).toBe(66);
+    expect(Math.round(apart(hueSat(dark.ansi.magenta).hue, hueSat(dark.ansi.blue).hue))).toBe(79);
+    expect(Math.round(apart(hueSat(dark.ansi.red).hue, hueSat(dark.ansi.blue).hue))).toBe(145);
+  });
+
+  it("no_slot_a_program_can_pick_is_painted_the_hue_of_the_chrome_around_it", () => {
+    // `black` is excluded for the reason `weakestSlot` excludes it: it is the ground
+    // rather than a colour a program picks, it measures 1.06:1 on the well, and it sits
+    // 13° from the accent *because* it is a violet-black drawn to match it.
+    //
+    // `wellAcc` rather than `acc`, though they currently hold the same hex: the accent
+    // that matters here is the one drawn *inside* the well — a focused pane's hairline,
+    // the vi cursor — because that is the one sharing a surface with the prompt.
+    //
+    // Neutrals are excluded too, and by saturation rather than by name: `white`,
+    // `brightWhite` and `brightBlack` all carry a violet cast under 0.10 saturation, and
+    // a hue angle on a colour that has no hue is a number about rounding error.
+    const accent = hueSat(findChrome("graphite").tokens.wellAcc).hue;
+    const picked = Object.entries(dark.ansi).filter(
+      ([slot, hex]) => slot !== "black" && hueSat(hex).sat >= 0.25,
+    );
+    // Twelve of sixteen: the sixteen less `black` and less the three neutrals. Pinned
+    // because the filter is a saturation threshold — a slot desaturated past 0.25 would
+    // otherwise drop out of the check silently rather than fail it.
+    expect(picked).toHaveLength(12);
+    for (const [slot, hex] of picked) {
+      const gap = apart(hueSat(hex).hue, accent);
+      expect([slot, gap >= 25]).toStrictEqual([slot, true]);
+    }
+    // `blue` and `brightBlue` are the nearest, and the pinned pair is what a future move
+    // back toward the accent would have to change on purpose.
+    expect(Math.round(apart(hueSat(dark.ansi.blue).hue, accent))).toBe(31);
+    expect(Math.round(apart(hueSat(dark.ansi.brightBlue).hue, accent))).toBe(30);
+  });
+
+  it("the_hue_check_is_not_a_contrast_check_wearing_a_different_name", () => {
+    // The guard on this whole block: the colour it was written for passed every ratio in
+    // this file. If a future edit ever makes hue separation and contrast the same
+    // measurement, this fails and says so.
+    const graphite = findChrome("graphite");
+    const failed = { ...dark.ansi, blue: "#7770FF" };
+    const before = paletteContrast({ ...dark, ansi: failed }, graphite).find(
+      (p) => p.name === "ansi blue on the well",
+    )!;
+    // Legible, and over the AA floor for the large text a terminal draws.
+    expect(before.ratio).toBeGreaterThan(WCAG.aaLarge);
+    expect(before.ratio).toBeCloseTo(5.08, 2);
+    // And indistinguishable from the chrome, which is the thing the ratio cannot say.
+    const accent = hueSat(graphite.tokens.wellAcc).hue;
+    expect(Math.round(apart(hueSat(failed.blue).hue, accent))).toBe(1);
   });
 });
 
@@ -549,6 +885,11 @@ describe("the chrome's text at the size it is drawn", () => {
    * for a colour to be too small to read at.
    */
   const SCALE: Record<string, number> = {
+    // The redesign's surface title, and the tenth name on this scale. It is the largest
+    // rung the product draws and it changes nothing below — 23px at 500 is still under
+    // WCAG's large-text allowance in both of its forms, which the test after next
+    // derives rather than assumes, so every colour here is still held to 4.5:1.
+    "--text-surface": 23,
     "--text-section": 18,
     "--text-title": 16,
     "--text-subsection": 14,
@@ -583,15 +924,33 @@ describe("the chrome's text at the size it is drawn", () => {
   it("no_rung_on_this_scale_reaches_wcags_large_text_allowance_so_one_threshold_covers_all_of_them", () => {
     // The reason the table below carries one threshold rather than one per rung, and it
     // is derived rather than assumed. WCAG relaxes 4.5:1 to 3:1 at 24px, or at 18.67px
-    // when the weight is bold. The top of Tervin's scale is the 18px section title at
-    // 600 — under both bars, and 600 is not bold. So every text colour in the chrome is
-    // held to 4.5:1 at every size the product draws it.
+    // when the weight is bold. Every rung is under 24, so at the weights this product
+    // draws them every text colour in the chrome is held to 4.5:1.
     for (const [name, px] of Object.entries(SCALE)) {
       expect(requiredRatio(px), `${name} at ${px}px`).toBe(WCAG.aa);
-      // Even if somebody set the whole scale in bold, which is the closest thing to a
-      // route out of AA that exists here.
-      expect(requiredRatio(px, 700), `${name} at ${px}px bold`).toBe(WCAG.aa);
     }
+
+    // **One rung is over the bold bar and it is not drawn bold, so the exemption is tied
+    // to the declaration rather than to a sentence.** This used to assert that the whole
+    // scale stayed under 4.5:1 even if somebody set all of it in bold, which was true
+    // while the top rung was the 18px section. The redesign's 23px surface title is over
+    // 18.67, so bold *would* reach the large-text allowance — and it is set at 500, which
+    // is not bold, in one rule. Asserting the weight is a stronger claim than the
+    // hypothetical it replaces: it fails if somebody moves `.surface-title` to 700, which
+    // is the change that would actually let a colour under 4.5:1 onto this rung.
+    const BOLD_BAR = 18.67;
+    for (const [name, px] of Object.entries(SCALE)) {
+      if (px < BOLD_BAR) {
+        expect(requiredRatio(px, 700), `${name} at ${px}px bold`).toBe(WCAG.aa);
+      }
+    }
+
+    const overTheBar = Object.entries(SCALE).filter(([, px]) => px >= BOLD_BAR);
+    expect(overTheBar.map(([name]) => name)).toEqual(["--text-surface"]);
+    const weight = /\n\.surface-title\s*\{[^}]*font-weight:\s*(\d+)/.exec(CSS);
+    expect(weight, "base.css declares no font-weight on .surface-title").not.toBeNull();
+    expect(Number(weight![1]), ".surface-title is drawn bold, which reaches WCAG's large-text allowance")
+      .toBeLessThan(700);
 
     // The rule itself exercised at both of its edges, so a green run above is a fact
     // about the scale rather than about a function that always answers 4.5.
@@ -651,6 +1010,20 @@ describe("the chrome's text at the size it is drawn", () => {
       surfaces: ["--tervin-accent", "--tervin-accent-hi"],
     },
     {
+      name: "the amber block",
+      why:
+        "Paper Chrome pins an amber block — a fill, an outline and an ink — and the " +
+        "pending pill is the first thing in the product to draw one. Its own family " +
+        "rather than a surface added to the chrome's, because `--tervin-amber-ink` is " +
+        "drawn on this fill and nowhere else, and `--tervin-amber` is drawn on the " +
+        "page and never on this. Measuring the chrome's inks here reported three " +
+        "failures for pairs that do not occur, and measuring this ink on a panel " +
+        "would report the token's own definition as a fault — the same argument the " +
+        "accent family one entry up is built on.",
+      inks: ["--tervin-amber-ink"],
+      surfaces: ["--tervin-amber-bg"],
+    },
+    {
       name: "the well",
       why:
         "The well's interior is the same graphite under both chromes, which is spec " +
@@ -658,7 +1031,7 @@ describe("the chrome's text at the size it is drawn", () => {
         "two. `design/well.test.ts` refuses a chrome colour inside a `.well-strip`, so " +
         "these three inks and those two surfaces genuinely never meet the set above.",
       inks: ["--tervin-well-ink", "--tervin-well-ink-2", "--tervin-well-accent"],
-      surfaces: ["--tervin-well", "--tervin-well-raised"],
+      surfaces: ["--tervin-well", "--tervin-well-alt", "--tervin-well-raised"],
     },
   ];
 
@@ -726,6 +1099,10 @@ describe("the chrome's text at the size it is drawn", () => {
       "--tervin-red": "a `.dot`, as above",
       "--tervin-well-ink-2": "a `.dot` inside a well strip",
       "--tervin-well-amber": "a `.dot` inside a well strip",
+      "--tervin-hairline":
+        "a rule rather than a surface: the divider inside the repo and model chips, " +
+        "the one between the dock's surfaces and Settings, and the 2px seam beside a " +
+        "run that is not running",
     };
 
     const painted = new Set<string>();
@@ -763,19 +1140,39 @@ describe("the chrome's text at the size it is drawn", () => {
    * built to do, and it is why nothing here derives one chrome's floor from the other's.
    */
   const WORST: Record<string, { graphite: number; paper: number }> = {
-    "--tervin-ink": { graphite: 13.72, paper: 13.99 },
-    "--tervin-ink-2": { graphite: 8.11, paper: 10.15 },
-    "--tervin-muted": { graphite: 5.73, paper: 4.58 },
-    "--tervin-dim": { graphite: 2.76, paper: 2.63 },
-    "--tervin-accent": { graphite: 6.61, paper: 4.83 },
-    "--tervin-accent-hi": { graphite: 9.07, paper: 7.07 },
-    "--tervin-green": { graphite: 7.66, paper: 4.27 },
-    "--tervin-red": { graphite: 5.73, paper: 4.53 },
-    "--tervin-amber": { graphite: 7.95, paper: 2.56 },
-    "--tervin-accent-ink": { graphite: 7.14, paper: 5.09 },
-    "--tervin-well-ink": { graphite: 13.72, paper: 13.72 },
-    "--tervin-well-ink-2": { graphite: 8.11, paper: 8.11 },
-    "--tervin-well-accent": { graphite: 6.61, paper: 6.61 },
+    "--tervin-ink": { graphite: 16.73, paper: 16.97 },
+    "--tervin-ink-2": { graphite: 10.82, paper: 10.04 },
+    "--tervin-muted": { graphite: 5.6, paper: 5.4 },
+    "--tervin-dim": { graphite: 2.87, paper: 2.77 },
+    // The violet's cost, and the only entry in this table that went *down* far enough to
+    // change which side of a threshold it is on. `#6E7BFF` measured 5.20 under Graphite;
+    // `#625CFF` measures 3.93, because the hue is reached by taking the green channel
+    // from 123 to 92 and green carries 0.7152 of relative luminance. Paper's went the
+    // other way — 5.29 to 6.52 — because a light chrome takes the accent toward black and
+    // the violet starts darker.
+    "--tervin-accent": { graphite: 3.93, paper: 6.52 },
+    "--tervin-accent-hi": { graphite: 5.99, paper: 8.31 },
+    "--tervin-green": { graphite: 10.54, paper: 4.92 },
+    "--tervin-red": { graphite: 6.21, paper: 4.99 },
+    "--tervin-amber": { graphite: 8.62, paper: 2.83 },
+    // The block's own ink, on the block's own fill and nowhere else. It joined the
+    // census when `.chip-waiting` became the first thing to draw the block; before that
+    // it was written by `applyChrome`, read by nothing, and measured by the test two
+    // blocks down that existed to stop it arriving unreadable.
+    "--tervin-amber-ink": { graphite: 9.76, paper: 6.69 },
+    // A primary button's label, drawn as the hole in the accent's fill. It moves with the
+    // accent under both chromes and in opposite directions: 5.66 to 4.28 under Graphite,
+    // 5.57 to 6.86 under Paper.
+    "--tervin-accent-ink": { graphite: 4.28, paper: 6.86 },
+    // The three that are the same under both chromes by construction: the well's
+    // interior is one pinned set, and the surface that produces the worst of them is
+    // `--tervin-well-raised`, which is that set's own. Whichever well is under it, the bar
+    // is the harder ground.
+    "--tervin-well-ink": { graphite: 16.73, paper: 16.73 },
+    "--tervin-well-ink-2": { graphite: 10.82, paper: 10.82 },
+    // `WELL_INTERIOR.wellAcc` is `BRAND.accent`, so this is the same 5.20-to-3.93 fall
+    // one row up, arriving twice because the well's interior is shared by both chromes.
+    "--tervin-well-accent": { graphite: 3.93, paper: 3.93 },
   };
 
   /** Every (ink, surface) pair one family puts together, measured under one chrome. */
@@ -834,24 +1231,48 @@ describe("the chrome's text at the size it is drawn", () => {
       ratio: contrastRatio(colourOf(c, ink), colourOf(c, "--tervin-raised")),
     }));
     expect(measured.map((m) => `${m.chrome} ${m.ratio.toFixed(2)}`)).toEqual([
-      "graphite 5.98",
-      "paper 4.58",
+      "graphite 6.03",
+      "paper 5.40",
     ]);
 
-    // AA at 10.5px, because nothing on this scale is large text. Paper clears it by
-    // 0.08 — about two 8-bit steps of lightness on `#5F6B66` — which is the fact this
-    // whole block exists to have written down somewhere a person will find it.
+    // AA at 10.5px, because nothing on this scale is large text.
+    //
+    // **This block used to record a near miss and now records the opposite.** Paper
+    // Chrome's `muted` was `#5F6B66`, and the narrowest pair on the whole scale cleared
+    // AA by 0.08 — about two 8-bit steps of lightness — which was worth writing down
+    // precisely because one careless nudge would have taken it under. The redesign's
+    // `#63636E` clears by 0.90, and the graphite side by 1.53. The margin is no longer
+    // the interesting fact; what is worth keeping is the pair itself, because the
+    // narrowest pair on the scale is the one that goes under first and this is still it.
     for (const m of measured) {
       expect(m.ratio, `${m.chrome}`).toBeGreaterThanOrEqual(requiredRatio(10.5));
     }
-    expect(Math.min(...measured.map((m) => m.ratio))).toBeCloseTo(WCAG.aa + 0.08, 2);
+    expect(Math.min(...measured.map((m) => m.ratio))).toBeCloseTo(5.40, 2);
   });
 
   /**
    * Every chrome text pair below the ratio its size requires, as
    * `ink on surface under chrome`, with the measurement.
    *
-   * Sixteen, in three groups, and the groups are the finding rather than the list.
+   * Twenty-seven, in four groups, and the groups are the finding rather than the list.
+   *
+   * **`accent`, twelve entries, Graphite only, and they are the newest.** Moving the brand
+   * from `#6E7BFF` to `#625CFF` cost 1.27 of ratio, because violet is reached from indigo
+   * by dropping the green channel and green carries 0.7152 of relative luminance. Five
+   * entries are the accent drawn as text on the five chrome surfaces, 3.93–4.28:1 — a
+   * link, `.tone-teal`, a focus ring's own colour. Six are `--tervin-well-accent`, which
+   * *is* the accent: `WELL_INTERIOR` shares one set between the chromes, so each of the
+   * three well surfaces produces the same miss twice. The twelfth is the one that matters
+   * most and is asserted separately below: `--tervin-accent-ink` on `--tervin-accent` at
+   * 4.28:1, which is the label of a filled primary button.
+   *
+   * All twelve are between 3.93 and 4.36 — under AA and above AA large, so this is the
+   * marginal band rather than the plain one that `dim` and `amber` sit in. Under Paper the
+   * same move went the other way and took the accent from 5.29 to 6.52, so no Paper entry
+   * arrived. Recording rather than reverting is the decision here: the accent is the
+   * brand, it was chosen deliberately with this cost known, and `docs/DESIGN.md` says
+   * contrast is measured and reported rather than enforced. What would *not* be honest is
+   * raising `requiredRatio` or quietly rounding these to 4.5.
    *
    * **`dim`, ten entries, both chromes, every surface.** `--tervin-dim` is what the
    * product draws every timestamp, key cap, placeholder and directory prefix in, and it
@@ -876,22 +1297,33 @@ describe("the chrome's text at the size it is drawn", () => {
    * line. An entry arriving is a colour somebody moved.
    */
   const BELOW_AA = [
-    "--tervin-amber on --tervin-bg under paper = 2.71",
-    "--tervin-amber on --tervin-block-hover under paper = 2.76",
-    "--tervin-amber on --tervin-overlay under paper = 2.78",
-    "--tervin-amber on --tervin-panel under paper = 2.88",
-    "--tervin-amber on --tervin-raised under paper = 2.56",
-    "--tervin-dim on --tervin-bg under graphite = 2.98",
-    "--tervin-dim on --tervin-bg under paper = 2.78",
-    "--tervin-dim on --tervin-block-hover under graphite = 2.84",
-    "--tervin-dim on --tervin-block-hover under paper = 2.83",
+    "--tervin-accent on --tervin-bg under graphite = 4.28",
+    "--tervin-accent on --tervin-block-hover under graphite = 4.06",
+    "--tervin-accent on --tervin-overlay under graphite = 3.93",
+    "--tervin-accent on --tervin-panel under graphite = 4.15",
+    "--tervin-accent on --tervin-raised under graphite = 4.23",
+    "--tervin-accent-ink on --tervin-accent under graphite = 4.28",
+    "--tervin-well-accent on --tervin-well under graphite = 4.11",
+    "--tervin-well-accent on --tervin-well under paper = 4.23",
+    "--tervin-well-accent on --tervin-well-alt under graphite = 4.36",
+    "--tervin-well-accent on --tervin-well-alt under paper = 4.36",
+    "--tervin-well-accent on --tervin-well-raised under graphite = 3.93",
+    "--tervin-well-accent on --tervin-well-raised under paper = 3.93",
+    "--tervin-amber on --tervin-bg under paper = 2.98",
+    "--tervin-amber on --tervin-block-hover under paper = 2.83",
+    "--tervin-amber on --tervin-overlay under paper = 2.91",
+    "--tervin-amber on --tervin-panel under paper = 3.11",
+    "--tervin-amber on --tervin-raised under paper = 2.83",
+    "--tervin-dim on --tervin-bg under graphite = 3.13",
+    "--tervin-dim on --tervin-bg under paper = 2.91",
+    "--tervin-dim on --tervin-block-hover under graphite = 2.97",
+    "--tervin-dim on --tervin-block-hover under paper = 2.77",
     "--tervin-dim on --tervin-overlay under graphite = 2.87",
-    "--tervin-dim on --tervin-overlay under paper = 2.86",
-    "--tervin-dim on --tervin-panel under graphite = 2.76",
-    "--tervin-dim on --tervin-panel under paper = 2.95",
-    "--tervin-dim on --tervin-raised under graphite = 2.87",
-    "--tervin-dim on --tervin-raised under paper = 2.63",
-    "--tervin-green on --tervin-raised under paper = 4.27",
+    "--tervin-dim on --tervin-overlay under paper = 2.84",
+    "--tervin-dim on --tervin-panel under graphite = 3.04",
+    "--tervin-dim on --tervin-panel under paper = 3.04",
+    "--tervin-dim on --tervin-raised under graphite = 3.09",
+    "--tervin-dim on --tervin-raised under paper = 2.77",
   ];
 
   it("only_the_chrome_text_pairs_named_here_fall_below_the_ratio_their_size_requires", () => {
@@ -909,11 +1341,29 @@ describe("the chrome's text at the size it is drawn", () => {
 
   it("the_one_state_colour_that_is_unreadable_under_a_chrome_is_amber_under_paper", () => {
     // The headline of the list above, asserted on its own so it cannot be lost inside a
-    // sorted array of sixteen strings. `.chip-waiting` is drawn in `--tervin-amber` at
-    // `--text-secondary`, and it is the control the product uses to say an agent has
-    // stopped and wants an answer.
+    // sorted array of sixteen strings.
+    //
+    // **The control this named has been fixed, and the finding has not.** It used to be
+    // `.chip-waiting`, drawn in `--tervin-amber` at `--text-secondary` — the control the
+    // product uses to say an agent has stopped and wants an answer, at 2.83 under Paper.
+    // The redesign draws that pill as Paper Chrome's amber *block* instead, so its ink
+    // is `--tervin-amber-ink` at 6.69 and the worst case has left the worst control.
+    //
+    // What remains is `.tone-amber`, the utility, which is every other amber sentence in
+    // the product and is the same 2.83 wherever it lands on `--tervin-raised`. So the
+    // token is still the one state colour that is unreadable under a chrome, and the
+    // measurement below is unchanged; the difference is that no single control now
+    // carries it as its whole message. Whoever fixes the token: this test is the record
+    // of the finding, and `.tone-amber` is the reader to check afterwards.
+    const utility = RULES.find((r) => r.selector === ".tone-amber")!;
+    expect(token(/(?:^|[;\s])color:\s*([^;]+)/.exec(utility.body)![1]!)).toBe("--tervin-amber");
+    // And the pill it used to name is out of it, asserted rather than left to the prose:
+    // a revert that put `--tervin-amber` back on the block's fill would otherwise leave
+    // this file green while re-creating the 2.70 the census caught.
     const waiting = RULES.find((r) => r.selector === ".chip-waiting")!;
-    expect(token(/(?:^|[;\s])color:\s*([^;]+)/.exec(waiting.body)![1]!)).toBe("--tervin-amber");
+    expect(token(/(?:^|[;\s])color:\s*([^;]+)/.exec(waiting.body)![1]!)).toBe(
+      "--tervin-amber-ink",
+    );
     expect(resolvePx(/font-size:\s*([^;]+)/.exec(waiting.body)![1]!)).toBe(12);
 
     const paper = findChrome("paper");
@@ -921,7 +1371,7 @@ describe("the chrome's text at the size it is drawn", () => {
       colourOf(paper, "--tervin-amber"),
       colourOf(paper, "--tervin-raised"),
     );
-    expect(onRail).toBeCloseTo(2.56, 2);
+    expect(onRail).toBeCloseTo(2.83, 2);
     expect(wcagLevel(onRail)).toBe("below AA large");
     // Under Graphite the identical rule measures three times as well, which is what
     // makes this a chrome finding and not a token that was always wrong.
@@ -930,16 +1380,25 @@ describe("the chrome's text at the size it is drawn", () => {
         colourOf(findChrome("graphite"), "--tervin-amber"),
         colourOf(findChrome("graphite"), "--tervin-raised"),
       ),
-    ).toBeCloseTo(8.29, 2);
+    ).toBeCloseTo(9.28, 2);
   });
 
-  it("the_amber_block_is_measured_before_anything_draws_it_rather_than_after", () => {
-    // `--tervin-amber-bg`, `--tervin-amber-line` and `--tervin-amber-ink` are written by
-    // `applyChrome` and read by nothing; `tokens.test.ts` records all three as pending
-    // the surface that draws a waiting approval as a block. They are outside the census
-    // above for exactly that reason — no rule in the stylesheet draws text in them — and
-    // measuring the pair now is what stops the block arriving already unreadable under
-    // one chrome, which is how `--tervin-amber` got where it is below.
+  it("the_amber_block_arrived_readable_because_it_was_measured_before_it_was_drawn", () => {
+    // **This test did its job and the name now says so.** It was written while
+    // `--tervin-amber-bg`, `--tervin-amber-line` and `--tervin-amber-ink` were written
+    // by `applyChrome` and read by nothing — measuring the pair years before a surface
+    // needed it, so the block could not arrive already unreadable under one chrome the
+    // way `--tervin-amber` did.
+    //
+    // The redesign's pending pill is that surface, and the measurement was waiting for
+    // it. The first attempt drew the pill as `--tervin-amber` on `--tervin-amber-bg`,
+    // which is 2.70 under Paper, and the family census caught it in the same run; these
+    // two numbers are what said which ink the block's fill actually takes.
+    //
+    // Kept as its own assertion now that the pair is inside `familyPairs` too. That is
+    // the headline number of a control the product uses to say an agent has stopped and
+    // wants an answer, and it should not be readable only as one row of a sorted array
+    // of fifty-four.
     for (const [chrome, expected] of [
       [findChrome("graphite"), 9.76],
       [findChrome("paper"), 6.69],
@@ -959,10 +1418,15 @@ describe("the chrome's text at the size it is drawn", () => {
     // measuring nothing at all.
     expect(RULES.length).toBeGreaterThan(120);
     expect(DECLARED.size).toBeGreaterThan(50);
-    expect(TEXT_COLOURS.size).toBe(13);
+    expect(TEXT_COLOURS.size).toBe(14);
     for (const chrome of CHROMES) {
-      expect(PROPERTIES.get(chrome.id)!.size).toBe(29);
-      expect(familyPairs(chrome)).toHaveLength(53);
+      // 30, not 29, since `applyChrome` began writing the alt-screen well — and 57
+      // pairs, not 54, because that well is a third surface the well's three inks are
+      // drawn on. Both counts move together when a token arrives, which is what makes
+      // them worth pinning: a property added and left out of a family would show here
+      // as one number moving and the other not.
+      expect(PROPERTIES.get(chrome.id)!.size).toBe(30);
+      expect(familyPairs(chrome)).toHaveLength(57);
     }
   });
 });

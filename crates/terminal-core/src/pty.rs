@@ -21,8 +21,88 @@ use std::time::{Duration, Instant};
 use tervin_core::PaneId;
 
 /// Flush the coalescing buffer at least this often. Chosen to sit under one
-/// frame at 60Hz so interactive echo still feels immediate.
+/// frame at 60Hz so a batch that is genuinely accumulating still lands inside a
+/// frame.
+///
+/// This is the ceiling rather than the only interval; see [`ECHO_INTERVAL`] for
+/// the case it was measurably wrong for.
 const FLUSH_INTERVAL: Duration = Duration::from_millis(6);
+
+/// The flush deadline while a batch is still small enough to be a keystroke.
+///
+/// **This exists because the rendering plan was built on a guess and the
+/// measurement contradicted it.** `tests/input_latency.rs` was written to find the
+/// gap a GPU renderer was supposed to close, and it found the gap here: a single
+/// echoed byte was held for the full [`FLUSH_INTERVAL`] before anything downstream
+/// saw it, so 6 of the 8.3ms median was this timer rather than any drawing. No
+/// renderer can recover a delay that happens before it is called.
+///
+/// One millisecond rather than zero. Zero would flush per byte, and a terminal
+/// echoing a paste one byte at a time is the pathology coalescing exists to
+/// prevent — a `recv_timeout(0)` also degenerates into a spin. One is below the
+/// threshold at which a person can distinguish the delay from none at all, and it
+/// is long enough that the bytes of a fast burst still arrive together.
+const ECHO_INTERVAL: Duration = Duration::from_millis(1);
+
+/// The batch size above which [`FLUSH_INTERVAL`] takes over from [`ECHO_INTERVAL`].
+///
+/// A keystroke is one byte; its echo is one byte, or a handful once a line editor
+/// redraws. 512 is comfortably above anything typing produces and far below the
+/// [`FLUSH_BYTES`] threshold a build log crosses in microseconds, so the short
+/// deadline applies to interaction and the long one to throughput without either
+/// having to know which is happening.
+///
+/// The switch is on the batch rather than on a mode, because there is no mode to
+/// read: a pane running `vim` is interactive and a pane running `cargo build` is
+/// not, and the only thing that tells them apart at this layer is how much came
+/// back.
+const ECHO_BYTES: usize = 512;
+
+/// The two invariants between the constants above, checked when the crate is built.
+///
+/// `const _: () = assert!(…)` rather than a `#[test]`, and clippy asked the question that
+/// makes it the right shape: an assertion over two constants has a value the compiler
+/// already knows, so a test asserting it runs at the wrong time. A build that cannot
+/// produce the guarantee should not produce a binary.
+///
+/// What each one is guarding is a plausible future edit rather than a typo. Equalising
+/// the two intervals silently restores the 6.8ms this removed; taking `ECHO_INTERVAL` to
+/// zero turns `recv_timeout` into a spin and flushes per byte, which is the pathology the
+/// coalescing pump exists to prevent.
+const _: () = assert!(
+    ECHO_INTERVAL.as_micros() < FLUSH_INTERVAL.as_micros(),
+    "a keystroke is waiting as long as a build log again"
+);
+const _: () = assert!(
+    ECHO_INTERVAL.as_micros() > 0,
+    "a zero flush deadline flushes per byte and spins"
+);
+
+/// The threshold sits strictly between a keystroke and a build, checked at build time.
+///
+/// Non-vacuity for `ECHO_BYTES` itself. At zero every batch takes the long deadline and
+/// at `FLUSH_BYTES` every batch takes the short one; either satisfies `flush_deadline`'s
+/// own test while deleting the distinction the constant exists to draw.
+const _: () = assert!(
+    ECHO_BYTES > 1,
+    "a line editor's redraw is more than one byte"
+);
+const _: () = assert!(
+    ECHO_BYTES < FLUSH_BYTES,
+    "the short deadline must reach every batch that does not flush on size alone"
+);
+
+/// How long to wait before flushing a batch of `len` bytes.
+///
+/// Named rather than inlined so `the_flush_deadline_follows_the_batch_rather_than_a_mode`
+/// can assert the rule itself instead of the behaviour it produces.
+fn flush_deadline(len: usize) -> Duration {
+    if len <= ECHO_BYTES {
+        ECHO_INTERVAL
+    } else {
+        FLUSH_INTERVAL
+    }
+}
 
 /// Flush early once a batch reaches this size, to bound per-message cost during
 /// heavy output such as a build log or `cat` of a large file.
@@ -659,8 +739,17 @@ impl PtySession {
                     }
 
                     loop {
+                        // The deadline follows the batch: a keystroke's echo is
+                        // flushed within a millisecond, a build's output coalesces
+                        // for the full frame. `saturating_sub` matters more here
+                        // than it did — a batch that crosses `ECHO_BYTES` while
+                        // waiting has already outlived the short deadline, and the
+                        // subtraction is what turns that into "flush now" rather
+                        // than a negative duration.
                         let timeout = match first_byte_at {
-                            Some(start) => FLUSH_INTERVAL.saturating_sub(start.elapsed()),
+                            Some(start) => {
+                                flush_deadline(batch.len()).saturating_sub(start.elapsed())
+                            }
                             None => FLUSH_INTERVAL,
                         };
 
@@ -901,6 +990,51 @@ impl PtySession {
     }
 }
 
+/// The platform seam, filled in by the one implementation there is.
+///
+/// It adds no behaviour and is not a wrapper: every method forwards to the inherent one
+/// above, which is what the registry, the daemon and every IPC command still call. What
+/// it buys is a shape a second implementation has to match — ConPTY behind the same six
+/// methods — and a compile error the day one of them changes without the other arm
+/// changing too.
+///
+/// Writing it did prove one thing about the shape, which is the only reason to write a
+/// trait against existing code at all: the six methods fit `PtySession` unchanged. A
+/// seam that had needed the session to grow a method would have been a seam drawn in the
+/// wrong place.
+impl tervin_core::platform::Pty for PtySession {
+    type Error = PtyError;
+
+    // Called as `PtySession::…(self)` rather than `self.…()`. Four of these share a name
+    // with the trait method they implement, and while inherent methods do win resolution,
+    // a reader should not have to know that rule to be sure this is a forward and not a
+    // recursion — and an edit that removed an inherent method would turn the subtle
+    // version into a stack overflow instead of a compile error.
+    fn pane(&self) -> &PaneId {
+        PtySession::pane_id(self)
+    }
+
+    fn size(&self) -> (u16, u16) {
+        PtySession::size(self)
+    }
+
+    fn is_alive(&self) -> bool {
+        PtySession::is_alive(self)
+    }
+
+    fn write(&self, bytes: &[u8]) -> Result<(), PtyError> {
+        PtySession::write(self, bytes)
+    }
+
+    fn resize(&self, cols: u16, rows: u16) -> Result<(), PtyError> {
+        PtySession::resize(self, cols, rows)
+    }
+
+    fn kill(&self) -> Result<(), PtyError> {
+        PtySession::kill(self)
+    }
+}
+
 impl Drop for PtySession {
     fn drop(&mut self) {
         // A dropped session must not leave an orphaned process holding the PTY.
@@ -911,6 +1045,27 @@ impl Drop for PtySession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_flush_deadline_follows_the_batch_rather_than_a_mode() {
+        // The rule, asserted directly. There is no interactive mode to read at this
+        // layer — `vim` and `cargo build` are the same pipe — so the only thing that
+        // tells typing apart from throughput is how much came back, and a batch small
+        // enough to be a keystroke gets the short deadline.
+        assert_eq!(flush_deadline(0), ECHO_INTERVAL);
+        assert_eq!(
+            flush_deadline(1),
+            ECHO_INTERVAL,
+            "one echoed byte is a keystroke"
+        );
+        assert_eq!(flush_deadline(ECHO_BYTES), ECHO_INTERVAL);
+        assert_eq!(
+            flush_deadline(ECHO_BYTES + 1),
+            FLUSH_INTERVAL,
+            "past the threshold the batch is accumulating and coalescing pays"
+        );
+        assert_eq!(flush_deadline(FLUSH_BYTES), FLUSH_INTERVAL);
+    }
 
     /// Fold `reads` into one chunk, exactly as the pump does when they arrive
     /// inside one flush interval.

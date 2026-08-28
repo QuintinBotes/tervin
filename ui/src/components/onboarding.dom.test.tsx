@@ -1051,9 +1051,21 @@ describe("what first run does not claim", () => {
     }
     // And the claims themselves, which is the half that had to survive: each names the
     // thing it is accountable for.
-    expect(IMPORT_SCOPE).toContain("Nothing here is changed until you have been through");
+    //
+    // Two of the three now read the claim off a different sentence than they did, and
+    // both moved because a sweep cut a *restatement* rather than a claim. `IMPORT_SCOPE`
+    // said "Nothing here is changed until you have been through that list" and
+    // `NOTHING_CHANGED_YET` said the same thing with the control that ends it named, one
+    // line below on the same screen; the consent claim is asserted where it is made, and
+    // the assertion here is what `IMPORT_SCOPE` is left accountable for. `NOT_CARRIED_ACROSS`
+    // opened "Some of what Tervin found stays where it is", which was a heading for the
+    // sentence behind it — so what is checked is the sentence's own claim, which names
+    // the three things and says why none of them is copied.
+    expect(IMPORT_SCOPE).toContain("a box beside each thing it can bring across");
     expect(NOTHING_CHANGED_YET).toContain("Nothing has been changed yet");
-    expect(NOT_CARRIED_ACROSS).toContain("stays where it is");
+    expect(NOTHING_CHANGED_YET).toContain("nothing is written until you press Apply");
+    expect(NOT_CARRIED_ACROSS).toContain("read from their own files");
+    expect(NOT_CARRIED_ACROSS).toContain("there is nothing to copy");
   });
 
   it("the_privacy_line_is_the_claim_the_rust_enumeration_actually_proves", async () => {

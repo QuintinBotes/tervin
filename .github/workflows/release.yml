@@ -28,7 +28,12 @@ jobs:
       # Tauri decides this name, so it is read rather than composed. The Homebrew cask
       # needs the exact published asset name, and an earlier version guessed it wrongly.
       dmg_name: ${{ steps.checksums.outputs.dmg_name }}
+      # Three facts, not one. A build can be signed and unseen by Apple, and a notarised
+      # bundle can sit inside a disk image that never got the ticket stapled to it — each of
+      # those is a different thing to tell somebody, so none of them is folded into another.
       signed: ${{ steps.signing.outputs.signed }}
+      notarised: ${{ steps.signing.outputs.notarised }}
+      stapled: ${{ steps.signing.outputs.stapled }}
 
     steps:
       # Every `uses:` in this file names a commit, not a tag — and this is the file where
@@ -132,7 +137,7 @@ jobs:
           fi
           echo "no WebDriver plugin in the default dependency graph"
 
-      - name: Decide whether to sign
+      - name: Decide whether to sign and notarise
         # `certcheck`, not `sign`, because the step below is `signing` and two ids that
         # differ by one letter is how the wrong one gets referenced later.
         id: certcheck
@@ -149,18 +154,150 @@ jobs:
         #
         # So the variables are exported only when there is really a certificate. With no
         # secrets, nothing is set and Tauri does not attempt to codesign at all.
+        #
+        # The notarisation half has the same trap with a sharper edge, and the pinned CLI's
+        # own strings are where that was read rather than guessed. `tauri-macos-sign` tries
+        # `APPLE_ID` + `APPLE_PASSWORD` + `APPLE_TEAM_ID` **first** and only falls through to
+        # `APPLE_API_KEY` + `APPLE_API_ISSUER` + `APPLE_API_KEY_PATH`; its error when neither
+        # set is complete reads "no APPLE_ID & APPLE_PASSWORD & APPLE_TEAM_ID or APPLE_API_KEY
+        # & APPLE_API_ISSUER & APPLE_API_KEY_PATH environment variables found". It tests for
+        # presence, not for content, so three empty strings are a complete set: an
+        # `APPLE_ID: ${{ ... }}` that resolves to "" does not fall through to the API key, it
+        # submits with an empty Apple ID and fails the build. A step's `env:` cannot omit a
+        # key, so the three the API route needs go through `$GITHUB_ENV`, which sets nothing
+        # when there is nothing to set.
+        #
+        # An App Store Connect key rather than an app-specific password, and not only because
+        # the password route needs the whole Apple ID: a key is revocable on its own, carries
+        # only the role it was issued with, and can be replaced without touching the account
+        # that owns the developer program.
         env:
-          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
-          if [ -n "${CERT:-}" ]; then
-            echo "signing=1" >> "$GITHUB_OUTPUT"
-            echo "A signing certificate is present; the bundle will be signed."
-          else
-            echo "signing=0" >> "$GITHUB_OUTPUT"
-            echo "No signing certificate. Building unsigned, which is the intended default:"
-            echo "  macOS applies quarantine in the downloading application, so the curl"
-            echo "  installer and npx open with no Gatekeeper dialog regardless."
+          set -euo pipefail
+
+          # Indirect expansion, so a secret's value is never re-parsed as shell, and `-n` on
+          # the value itself is the whole test: present-but-empty has to read as absent.
+          set_of() {
+            local count=0
+            for name in "$@"; do
+              local value="${!name-}"
+              [ -n "$value" ] && count=$((count + 1))
+            done
+            echo "$count"
+          }
+          absent_of() {
+            local names=""
+            for name in "$@"; do
+              local value="${!name-}"
+              [ -z "$value" ] && names="${names} ${name}"
+            done
+            echo "${names# }"
+          }
+
+          CERT_VARS="APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY"
+          KEY_VARS="APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8"
+
+          # Half a set is a misconfiguration and not a decision, so it stops the run rather
+          # than falling back. A mistyped secret name would otherwise produce a release that
+          # is indistinguishable from one nobody meant to sign — which is the failure this
+          # whole area exists to prevent, one level up from the artefact.
+          case "$(set_of $CERT_VARS)" in
+            3)
+              SIGNING=1
+              echo "signing=1" >> "$GITHUB_OUTPUT"
+              echo "A Developer ID certificate is present; the bundle will be signed."
+              ;;
+            0)
+              SIGNING=0
+              echo "signing=0" >> "$GITHUB_OUTPUT"
+              echo "No signing certificate. Building unsigned, which is what every release so"
+              echo "far has been:"
+              echo "  macOS applies quarantine in the downloading application, so the curl"
+              echo "  installer and npx open with no Gatekeeper dialog regardless."
+              ;;
+            *)
+              echo "::error::the Developer ID secrets are half set — missing $(absent_of $CERT_VARS). All three are needed to sign, and a partial set is not treated as a decision to ship unsigned: fix the names or remove the rest."
+              exit 1
+              ;;
+          esac
+
+          case "$(set_of $KEY_VARS)" in
+            3) NOTARISING=1 ;;
+            0) NOTARISING=0 ;;
+            *)
+              echo "::error::the App Store Connect secrets are half set — missing $(absent_of $KEY_VARS). APPLE_API_KEY is the ten-character key id, APPLE_API_ISSUER the issuer UUID, and APPLE_API_KEY_P8 the AuthKey_<id>.p8 file itself."
+              exit 1
+              ;;
+          esac
+
+          if [ "$NOTARISING" = "1" ] && [ "$SIGNING" != "1" ]; then
+            echo "::error::App Store Connect credentials are set and no Developer ID certificate is. Apple does not notarise an ad-hoc signed bundle, so this pair cannot be half-configured: add the certificate, or remove the three API key secrets."
+            exit 1
           fi
+
+          if [ "$NOTARISING" != "1" ]; then
+            echo "notarising=0" >> "$GITHUB_OUTPUT"
+            echo "No App Store Connect API key. Nothing is submitted to Apple, and nothing in"
+            echo "this run may describe the result as notarised."
+            exit 0
+          fi
+
+          # A newline in either of these would inject arbitrary variables into the file
+          # $GITHUB_ENV is parsed from. Both are short opaque identifiers, so anything
+          # unprintable in one is a paste accident rather than a value.
+          case "${APPLE_API_KEY}${APPLE_API_ISSUER}" in
+            *[![:print:]]*)
+              echo "::error::APPLE_API_KEY or APPLE_API_ISSUER contains a newline or a control character. Set each to the identifier alone."
+              exit 1
+              ;;
+          esac
+
+          # $RUNNER_TEMP, and removed by the last step of this job, which runs `if: always()`
+          # so a failed build does not leave a private key behind. `umask` before the file
+          # exists rather than `chmod` after it: it must never be readable by anything else,
+          # not even for the width of one syscall.
+          KEY_FILE="${RUNNER_TEMP}/AuthKey_${APPLE_API_KEY}.p8"
+          (umask 077; : > "$KEY_FILE")
+
+          # `gh secret set APPLE_API_KEY_P8 < AuthKey_XXXXXXXXXX.p8` stores the file as it is,
+          # and a base64 of it is what anyone who set APPLE_CERTIFICATE first will reach for.
+          # Both are accepted and told apart by the PEM armour, because guessing wrong here
+          # costs a release rather than a retry.
+          case "$APPLE_API_KEY_P8" in
+            -----BEGIN*)
+              printf '%s\n' "$APPLE_API_KEY_P8" >> "$KEY_FILE"
+              ;;
+            *)
+              if ! printf '%s' "$APPLE_API_KEY_P8" | base64 -d >> "$KEY_FILE" 2>/dev/null; then
+                echo "::error::APPLE_API_KEY_P8 begins with neither PEM armour nor valid base64, so there is nothing to decode. Set it to the AuthKey_<id>.p8 App Store Connect hands you once, or to a base64 of that file."
+                exit 1
+              fi
+              ;;
+          esac
+
+          # Read back as a key rather than checked for a shape. An unreadable .p8 otherwise
+          # surfaces as a notarisation failure much later, phrased as a problem with the
+          # submission rather than with the credential. `-noout` so nothing is printed.
+          if ! openssl pkey -in "$KEY_FILE" -noout 2>/dev/null; then
+            echo "::error::APPLE_API_KEY_P8 did not decode to a private key. Set it to the contents of the AuthKey_<id>.p8 App Store Connect hands you once, or to a base64 of that file."
+            exit 1
+          fi
+
+          {
+            echo "APPLE_API_KEY=${APPLE_API_KEY}"
+            echo "APPLE_API_ISSUER=${APPLE_API_ISSUER}"
+            echo "APPLE_API_KEY_PATH=${KEY_FILE}"
+          } >> "$GITHUB_ENV"
+          echo "notarising=1" >> "$GITHUB_OUTPUT"
+          echo "An App Store Connect key is present; the bundle will be submitted to Apple."
+          echo "The first notarisation of a new app can take hours on Apple's side; later ones"
+          echo "are usually minutes. This job inherits GitHub's six-hour ceiling either way."
 
       - name: Build (unsigned)
         if: steps.certcheck.outputs.signing != '1'
@@ -169,26 +306,171 @@ jobs:
 
       - name: Build (signed)
         if: steps.certcheck.outputs.signing == '1'
+        # `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` were here and are deliberately
+        # gone. Unset secrets resolve to "", `tauri-macos-sign` reads that trio before the
+        # API key one and tests it for presence rather than for content, so three empty
+        # strings read as a complete set of app-specific-password credentials: it would have
+        # submitted with an empty Apple ID and failed the build instead of falling through to
+        # the key. Nothing was lost by removing them — no release ever set them.
+        #
+        # The three the API key route needs are not here either. They are in the environment
+        # already, put there by the step above through `$GITHUB_ENV` and only when all three
+        # secrets really exist, for the same reason.
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: pnpm exec tauri build --target universal-apple-darwin --bundles app,dmg
+
+      - name: Ad-hoc sign the bundle
+        if: steps.certcheck.outputs.signing != '1'
+        # Not a substitute for a Developer ID, and it does nothing for Gatekeeper: a
+        # browser download of the .dmg still hits the unidentified-developer wall. What it
+        # fixes is a different problem, and one that was costing something real.
+        #
+        # `tauri build` leaves the arm64 binary carrying the *linker's* automatic ad-hoc
+        # signature, which is what lets an arm64 Mach-O execute at all. That is a signed
+        # binary and not a signed bundle, and `codesign -dv` on the v1.0.2 build says so:
+        #
+        #   Identifier=tervin-6ad3da24e4eb771b     <- a linker hash, not dev.tervin.app
+        #   Info.plist=not bound
+        #   Sealed Resources=none
+        #   flags=0x20002(adhoc,linker-signed)
+        #
+        # TCC keys the permissions it remembers on the code's identity. With an unbound
+        # Info.plist and a linker-generated identifier, the notification authorisation
+        # Tervin asks for on its first post is remembered against something that changes
+        # when the binary does — so it is re-asked, or silently not honoured, and Settings
+        # reports a refusal the user never gave. Signing the bundle ad-hoc binds the
+        # Info.plist, seals the resources, and gives it `dev.tervin.app` as its identifier:
+        #
+        #   Identifier=dev.tervin.app
+        #   Info.plist entries=19
+        #   Sealed Resources version=2 rules=13 files=2
+        #
+        # Verified on 2026-08-26 against the v1.0.2 bundle: `codesign --verify --strict`
+        # reports "valid on disk" and "satisfies its Designated Requirement".
+        #
+        # No `--deep`: it is deprecated by Apple, and this bundle has exactly one
+        # executable and no frameworks or dylibs to reach.
+        #
+        # **The .dmg is not covered by this and that is not an oversight.** `tauri build`
+        # produces the .app and the .dmg in one invocation, so by the time this runs the
+        # disk image already contains the linker-signed bundle. What this step does cover
+        # is the tarball below, which is what the `curl` installer and `npx` deliver — the
+        # two routes the README recommends. The cask and the browser .dmg are the routes
+        # that hit Gatekeeper anyway, and the README says to use the others.
+        run: |
+          APP="target/universal-apple-darwin/release/bundle/macos/Tervin.app"
+          codesign --force --sign - --identifier dev.tervin.app "$APP"
+          codesign --verify --strict --verbose=2 "$APP"
+          codesign -dv --verbose=2 "$APP" 2>&1 | sed -n '1,8p'
+
+      - name: Notarise and staple the disk image
+        if: steps.certcheck.outputs.notarising == '1'
+        # `tauri build` notarises and staples the **.app**, then builds the .dmg around it.
+        # It does not submit the disk image, so without this step the bundle inside carries a
+        # ticket and the thing a browser downloads does not — and Gatekeeper reads the .dmg
+        # first. `xcrun stapler validate` on the image is the check that would have caught
+        # that, and it is the check the release notes below quote.
+        #
+        # Apple's own tools rather than the bundler's, because this runs after the build:
+        # `tauri build` creates a temporary keychain for the certificate and deletes it on
+        # the way out, so there is no identity left to sign anything with here. The image
+        # does not need one — notarisation is about the signatures on the executables inside
+        # it, which are already Developer ID.
+        #
+        # Not observed end to end. No certificate exists for this project yet, so what is
+        # written here comes from the pinned CLI's own strings and from Apple's documented
+        # flags; the first real tag is what turns it into an observation.
+        run: |
+          set -euo pipefail
+          cd target/universal-apple-darwin/release/bundle/dmg
+          # The glob rather than `ls | head -1`. Under `pipefail` a pipeline whose reader
+          # exits first reports the writer's SIGPIPE as a failure, and this step runs at the
+          # end of a release build — an intermittent red there costs a whole rebuild.
+          set -- *.dmg
+          DMG="$1"
+          # Exported, because the `node -p` below reads it out of the environment rather than
+          # taking a path this file interpolates into its source.
+          export OUT="${RUNNER_TEMP}/notarize.json"
+
+          # 45 minutes. Apple's first review of a new app can take hours, but by the time
+          # this runs the bundle inside has already been through that during `tauri build`,
+          # and a disk image wrapping an accepted bundle is the minutes-long path. Long
+          # enough that a slow day is not a red release, short enough to fail with this
+          # message rather than by hitting GitHub's six-hour ceiling with no explanation.
+          #
+          # stdout only, so `--output-format json` stays parseable and notarytool's own
+          # progress goes to the log where it is readable.
+          set +e
+          xcrun notarytool submit "$DMG" \
+            --key "$APPLE_API_KEY_PATH" \
+            --key-id "$APPLE_API_KEY" \
+            --issuer "$APPLE_API_ISSUER" \
+            --wait --timeout 45m --output-format json > "$OUT"
+          submitted=$?
+          set -e
+          cat "$OUT" || true
+
+          if [ "$submitted" -ne 0 ]; then
+            echo "::error::xcrun notarytool submit exited ${submitted}. The credentials or the connection failed before Apple reached a verdict, so nothing about this build is notarised."
+            exit 1
+          fi
+
+          STATUS="$(node -p 'require(process.env.OUT).status ?? "unknown"')"
+          ID="$(node -p 'require(process.env.OUT).id ?? ""')"
+          if [ "$STATUS" != "Accepted" ]; then
+            # The verdict alone says nothing actionable; the log names the executable and the
+            # reason. Fetched rather than left to be looked up by hand, because the id is in
+            # this output and nowhere else.
+            if [ -n "$ID" ]; then
+              xcrun notarytool log "$ID" \
+                --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
+            fi
+            echo "::error::Apple returned ${STATUS} for ${DMG}. The log above names what was rejected."
+            exit 1
+          fi
+
+          xcrun stapler staple "$DMG"
+          xcrun stapler validate "$DMG"
 
       - name: Signing status
         id: signing
+        # Every value this step writes is read back off the artefact rather than inferred
+        # from which secrets were set. That is the whole point of the step: a run that
+        # believed it had notarised something would put that in the release notes, and a page
+        # claiming a ticket that is not there is worse than one admitting there is none.
         run: |
+          set -euo pipefail
           APP="target/universal-apple-darwin/release/bundle/macos/Tervin.app"
+          set -- target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          DMG="$1"
+
           if codesign -dv --verbose=2 "$APP" 2>&1 | grep -q "Authority=Developer ID"; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
-            spctl -a -vvv -t install "$APP" 2>&1 || \
-              echo "::warning::signed but not notarised, so a browser download will still be warned about"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::unsigned, which is intended. A browser download of the .dmg and a Homebrew cask install hit Gatekeeper; the curl installer, npx, and the source formula do not, because macOS applies quarantine in the downloading application."
+            echo "::warning::no Developer ID. The .app in the tarball is ad-hoc signed — enough to bind its Info.plist and give it a stable identity for TCC, and nothing at all for Gatekeeper. A browser download of the .dmg and a Homebrew cask install still hit Gatekeeper; the curl installer, npx, and the source formula do not, because macOS applies quarantine in the downloading application."
+          fi
+
+          # `-t install` on an app bundle is what Apple's own notarisation guide uses, and
+          # "source=Notarized Developer ID" is Gatekeeper's answer rather than a description
+          # of one. Anything else — including a signed build Apple never saw — is not it.
+          ASSESSED="$(spctl -a -vvv -t install "$APP" 2>&1 || true)"
+          echo "$ASSESSED"
+          if grep -q "source=Notarized Developer ID" <<<"$ASSESSED"; then
+            echo "notarised=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "notarised=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # The ticket on the disk image is a separate fact from the ticket on the bundle
+          # inside it, and a browser reads this one. Reported separately for that reason.
+          if xcrun stapler validate "$DMG" 2>&1; then
+            echo "stapled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "stapled=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Tarball for the npm and curl routes
@@ -200,28 +482,75 @@ jobs:
           BUNDLE="target/universal-apple-darwin/release/bundle"
           tar -czf "${BUNDLE}/dmg/Tervin-${V}-macos-universal.tar.gz" -C "${BUNDLE}/macos" Tervin.app
 
+      - name: The CLI binaries the npm packages carry
+        # Thin and per architecture, because the npm packages declare `os` and `cpu` and npm
+        # installs exactly one of them. A universal binary in both would double every
+        # download and make the two packages byte-identical while telling the registry they
+        # are different things.
+        #
+        # Built without `custom-protocol` — the feature that embeds the frontend — and that
+        # is the honest shape for this route rather than an economy. There is no .app bundle
+        # on npm, so there is no Info.plist for macOS to remember a permission against, no
+        # `tervin://` scheme and no Touch ID; `npm/tervin/bin/tervin.js` refuses to open a
+        # window for exactly that reason, so a binary carrying a window it must never open
+        # would only be larger.
+        #
+        # Written into the same directory as the disk image, which puts them in
+        # `SHA256SUMS.txt` and in this release's assets: the binary inside a published npm
+        # package then has a digest on this page to be checked against.
+        # `scripts/build-npm-packages.mjs` asserts that what it packed is the file it was
+        # given; this is what lets somebody who was not there make the same comparison.
+        run: |
+          set -euo pipefail
+          V="${{ steps.version.outputs.version }}"
+          DEST="target/universal-apple-darwin/release/bundle/dmg"
+          for pair in "aarch64-apple-darwin darwin-arm64" "x86_64-apple-darwin darwin-x64"; do
+            set -- $pair
+            cargo build --release --bin tervin -p tervin-app --target "$1"
+            tar -czf "${DEST}/tervin-cli-${V}-$2.tar.gz" -C "target/$1/release" tervin
+          done
+          ls -l "${DEST}"
+
       - name: Checksums
         id: checksums
         run: |
+          set -euo pipefail
           V="${{ steps.version.outputs.version }}"
           cd target/universal-apple-darwin/release/bundle/dmg
-          shasum -a 256 *.dmg *.tar.gz > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-          TARBALL="Tervin-${V}-macos-universal.tar.gz"
-          DMG="$(ls *.dmg | head -1)"
-          echo "tarball_name=${TARBALL}" >> "$GITHUB_OUTPUT"
-          echo "tarball_sha=$(shasum -a 256 "$TARBALL" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "dmg_sha=$(shasum -a 256 "$DMG" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "dmg_name=${DMG}" >> "$GITHUB_OUTPUT"
 
           # The build is universal, so exactly one DMG is expected. Two would mean the
-          # bundler changed and the `head -1` above silently picked one of them.
+          # bundler changed and a `head -1` somewhere silently picked one of them. Checked
+          # before the copies below rather than after, because those deliberately make a
+          # second .dmg and would make this unanswerable.
           COUNT="$(ls *.dmg | wc -l | tr -d ' ')"
           if [ "$COUNT" != "1" ]; then
             echo "::error::expected one universal .dmg, found ${COUNT}. The cask assumes one."
             exit 1
           fi
+
+          TARBALL="Tervin-${V}-macos-universal.tar.gz"
+          set -- *.dmg
+          DMG="$1"
+
+          # A second name for each artefact, carrying no version, so that
+          # releases/latest/download/<name> resolves — GitHub composes that URL from the
+          # asset's name, so a name with the version in it can only ever be linked to per
+          # release. A copy rather than a rename: the cask, the npm manifest and the
+          # installer all name the versioned asset, and `SHA256SUMS.txt` has to keep
+          # describing the file each of them asks for.
+          cp "$DMG" "Tervin-macos-universal.dmg"
+          cp "$TARBALL" "Tervin-macos-universal.tar.gz"
+
+          # After the copies, so every asset published is in the manifest under the name it
+          # is published as. `install.sh` greps this file for the name it downloaded, so a
+          # download by either name verifies against a line that describes that name.
+          shasum -a 256 *.dmg *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+          echo "tarball_name=${TARBALL}" >> "$GITHUB_OUTPUT"
+          echo "tarball_sha=$(shasum -a 256 "$TARBALL" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "dmg_sha=$(shasum -a 256 "$DMG" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "dmg_name=${DMG}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -229,258 +558,407 @@ jobs:
           path: target/universal-apple-darwin/release/bundle/dmg/*
           retention-days: 7
 
+      - name: Release notes
+        if: github.ref_type == 'tag'
+        id: notes
+        # Composed here rather than written inline under `body:`, because the paragraph about
+        # signing has to be the one the artefact earned. Inline, it was a fixed sentence
+        # saying Tervin is unsigned and always will be, printed whatever the run produced —
+        # so the first signed release would have shipped a page denying its own signature,
+        # and a run whose notarisation quietly did not happen would have shipped one claiming
+        # it did. The three values below are read off the .app and the .dmg by the step above.
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          NOTARISED: ${{ steps.signing.outputs.notarised }}
+          STAPLED: ${{ steps.signing.outputs.stapled }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          NOTES="${RUNNER_TEMP}/release-notes.md"
+
+          cat > "$NOTES" <<EOF
+          ## Install
+
+          \`\`\`sh
+          curl -fsSL https://raw.githubusercontent.com/${REPO}/main/packaging/install.sh | sh
+          \`\`\`
+
+          The npm route is not offered here. The packages this run assembled carry the
+          command line and not the window: there is no application bundle on that route, so
+          no notification permission macOS remembers, no \`tervin://\` and no Touch ID.
+          Whether the registry accepted them is this run's \`npm\` job to report rather than
+          this page's to claim. The project README says which routes work as of today.
+
+          Building from source is unquarantined too. The \`trust\` line is Homebrew 6's own
+          gate on third-party taps — older Homebrew does not have the subcommand and never
+          gated the install:
+
+          \`\`\`sh
+          brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
+          brew trust quintinbotes/tervin
+          brew install --formula tervin
+          \`\`\`
+
+          Every asset is published twice: once under its version, and once under a name with
+          no version in it, so a page can link to the current build without being edited on
+          each release.
+
+          \`\`\`
+          https://github.com/${REPO}/releases/latest/download/Tervin-macos-universal.dmg
+          https://github.com/${REPO}/releases/latest/download/Tervin-macos-universal.tar.gz
+          \`\`\`
+
+          ## What this build is signed with
+          EOF
+
+          # Three states rather than two. "Signed" and "notarised" are different claims, and a
+          # signed build Apple has not seen still shows the unidentified-developer wall — so
+          # the middle case has to exist and has to say which half is missing.
+          if [ "$SIGNED" = "true" ] && [ "$NOTARISED" = "true" ]; then
+            cat >> "$NOTES" <<EOF
+
+          **Signed with a Developer ID and notarised by Apple.** Gatekeeper's own answer for
+          the bundle in this release is \`source=Notarized Developer ID\`. Neither command
+          below takes this page's word for that:
+
+          \`\`\`sh
+          spctl -a -vvv -t install /Applications/Tervin.app
+          xcrun stapler validate Tervin-macos-universal.dmg
+          \`\`\`
+          EOF
+            if [ "$STAPLED" != "true" ]; then
+              cat >> "$NOTES" <<EOF
+
+          The second one will fail, and it is this release that is wrong rather than your
+          machine. The bundle is notarised; the disk image around it was not stapled in this
+          run, so Gatekeeper has to ask Apple about it and a machine that is offline sees the
+          wall anyway.
+          EOF
+            fi
+          elif [ "$SIGNED" = "true" ]; then
+            cat >> "$NOTES" <<EOF
+
+          **Signed with a Developer ID, and not notarised.** Apple never saw this build, so a
+          browser download still shows the unidentified-developer wall. That is a gap in this
+          release rather than a property of the route: use the \`curl\` installer or the
+          formula, and verify the checksum below.
+          EOF
+          else
+            cat >> "$NOTES" <<EOF
+
+          **Not signed with an Apple Developer ID.** The bundle carries an ad-hoc signature,
+          which binds its \`Info.plist\` and gives it a stable identity for the permissions
+          macOS remembers, and does nothing at all for Gatekeeper. So the checksum is the only
+          thing vouching for this binary, which makes verifying it the actual check rather
+          than a formality.
+          EOF
+          fi
+
+          cat >> "$NOTES" <<EOF
+
+          **No Gatekeeper prompt on the recommended routes**, signed or not. macOS applies
+          quarantine in the *downloading application*, and \`curl\` does not set it. The
+          \`.dmg\` **is** quarantined if you download it in a browser.
+
+          \`\`\`sh
+          shasum -a 256 -c SHA256SUMS.txt
+          \`\`\`
+
+          The installer script fetches \`SHA256SUMS.txt\` from this release and refuses to
+          install without it. The npm package does not: its checksums travel inside the
+          published tarball, because fetching them from the same host as the artefact would
+          verify nothing, and npm is the channel being trusted there instead.
+
+          Do **not** run \`xattr -d com.apple.quarantine\`. If a route you chose warns, use
+          right-click then Open once, or use one of the routes above that never warns.
+          EOF
+
+          echo "path=${NOTES}" >> "$GITHUB_OUTPUT"
+          cat "$NOTES"
+
       - name: GitHub release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
           generate_release_notes: true
-          body: |
-            ## Install
-
-            ```sh
-            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/packaging/install.sh | sh
-            ```
-
-            The npm route is not offered here. `packaging/npm/` is written and reviewable,
-            and the package is published after this release rather than with it — a page
-            offering `npx tervin` before that lands sends a reader to a 404 that looks
-            like a route. The project README says which routes work as of today.
-
-            **No Gatekeeper prompt.** macOS applies quarantine in the *downloading
-            application*, and `curl` does not set it. The `.dmg` below **is** quarantined
-            if you download it in a browser, and needs approving in System Settings, which
-            is why it is the least recommended option.
-
-            Tervin is not signed with an Apple Developer ID and will not be, so the
-            checksum is the only thing vouching for a binary. The installer script fetches
-            `SHA256SUMS.txt` from this release and refuses to install without it. The npm
-            package does not: its checksums travel inside the published tarball, because
-            fetching them from the same host as the artefact would verify nothing, and npm
-            is the channel being trusted there instead.
-
-            Building from source is also unquarantined. The `trust` line is Homebrew 6's
-            own gate on third-party taps — older Homebrew does not have the subcommand
-            and never gated the install:
-
-            ```sh
-            brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
-            brew trust quintinbotes/tervin
-            brew install --formula tervin
-            ```
-
-            **Signed with a Developer ID:** `${{ steps.signing.outputs.signed }}`, and for
-            Tervin that is expected to say `false`. Signing is deliberately not done
-            ([why](https://github.com/QuintinBotes/tervin/blob/main/SECURITY.md#why-unsigned-is-a-decision-not-a-gap)),
-            so verifying the checksum is the actual check, not a formality:
-
-            ```sh
-            shasum -a 256 -c SHA256SUMS.txt
-            ```
-
-            Do **not** run `xattr -d com.apple.quarantine`. If a route you chose warns,
-            use right-click then Open once, or use one of the routes above that never warns.
+          body_path: ${{ steps.notes.outputs.path }}
           files: |
             target/universal-apple-darwin/release/bundle/dmg/*.dmg
             target/universal-apple-darwin/release/bundle/dmg/*.tar.gz
             target/universal-apple-darwin/release/bundle/dmg/SHA256SUMS.txt
             packaging/install.sh
 
+      - name: Remove the App Store Connect key
+        # `always()`, and last, so the key is gone whether the build succeeded, failed or was
+        # cancelled — a step that only runs on the happy path leaves the private key on disk
+        # in exactly the runs somebody will want to re-examine.
+        #
+        # A hosted runner is destroyed after the job, so this is not the only thing standing
+        # between the key and someone else; it is the part that does not depend on believing
+        # that. The glob rather than $APPLE_API_KEY_PATH, because a run that failed inside the
+        # step that writes the file never got as far as exporting the path.
+        #
+        # `rm` and not an overwrite: APFS copy-on-write makes "write zeroes over it" a claim
+        # about a block that may no longer be the file's, which is the kind of reassurance
+        # this project does not print.
+        if: always()
+        run: rm -f "${RUNNER_TEMP}"/AuthKey_*.p8
+
   npm:
-    # After the release, because the installer downloads from it. Publishing a package
-    # that points at assets which do not exist yet gives everyone a broken `npx` for
-    # however long the gap lasts.
+    # Assembled on every run and published only from a tag, so a `workflow_dispatch` build
+    # rehearses the whole channel — staging, packing, the executable bit, the second pack
+    # that proves the first was reproducible — and stops one step short of the registry.
+    # That matters more here than anywhere else in this file: an npm version number, once
+    # published, is never reusable, and this is the only way to find out what would go out
+    # without finding out by publishing it.
     needs: build
-    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
-      # For npm trusted publishing over OIDC, which lets this job publish without a
-      # long-lived token in a secret. Requested at the job level rather than the
-      # workflow level so nothing else in this file can mint an identity token.
+      # npm trusted publishing. npm exchanges this job's OIDC identity token for a
+      # short-lived credential, so nothing here holds a registry token at all — there is no
+      # secret to leak, to rotate, or to have revoked underneath it, which is what happened
+      # to every classic token in December 2025 and what happens to a granular one every
+      # ninety days. Requested at the job level rather than the workflow level so nothing
+      # else in this file can mint an identity.
+      #
+      # GitHub-hosted runners only. Trusted publishing does not support self-hosted ones,
+      # because what npm checks are the claims GitHub's own OIDC provider asserts about the
+      # repository and the workflow file.
       id-token: write
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          # 22 rather than 20 because OIDC publishing needs Node 22.14 or newer.
           node-version: 22
+          # The registry is the default one; naming it is what makes this job's `.npmrc`
+          # the one npm's own trusted-publishing documentation shows, rather than whatever
+          # a runner image happens to ship.
           registry-url: https://registry.npmjs.org
 
       - name: An npm new enough to publish over OIDC
-        # The npm bundled with Node 22 predates trusted publishing. Without this the
-        # job silently falls back to token auth and the OIDC path is never exercised.
+        # The npm bundled with a Node release always lags, and trusted publishing arrived in
+        # 11.5.1. An older npm does not refuse: it looks for a token, does not find one, and
+        # fails with an authentication error that says nothing about OIDC — so the upgrade is
+        # a step of its own and the floor is asserted rather than assumed.
         run: |
+          set -euo pipefail
           npm install -g npm@latest
           echo "npm $(npm --version), node $(node --version)"
+          node -e '
+            var need = [11, 5, 1];
+            var got = String(process.argv[1]).split(".").map(Number);
+            var ok = false;
+            for (var i = 0; i < need.length; i += 1) {
+              if (got[i] > need[i]) { ok = true; break; }
+              if (got[i] < need[i]) { break; }
+              if (i === need.length - 1) { ok = true; }
+            }
+            if (!ok) {
+              console.error("::error::npm " + process.argv[1] + " cannot publish over OIDC; 11.5.1 is the first that can. `npm install -g npm@latest` ran and did not reach it, so the registry or a proxy is serving an older release.");
+              process.exit(1);
+            }
+          ' "$(npm --version)"
 
-      - name: Fill in the manifest
-        # Injected rather than committed: the checksum cannot be known before the build,
-        # and a placeholder in a published package makes every install warn that the
-        # download was not verified.
+      - name: No registry token in this job
+        # `${VAR+set}` is non-empty when the variable is *defined*, empty or not — the
+        # distinction this file keeps having to make about Apple's secrets, pointed at npm's.
+        # An unset GitHub secret interpolates to "", npm reads NODE_AUTH_TOKEN through the
+        # `.npmrc` `actions/setup-node` writes, and an empty token is one it will send: a 401
+        # with no attempt at OIDC at all. So the rule is that it is not defined anywhere in
+        # this job, and this step is that rule enforced rather than described.
+        #
+        # The GitHub Packages mirror is a separate job for the same reason. A token scoped to
+        # one step of this one would still be one edit away from this one.
+        run: |
+          if [ -n "${NODE_AUTH_TOKEN+set}" ]; then
+            echo "::error::NODE_AUTH_TOKEN is defined in the npm job. Trusted publishing needs it absent — npm uses a token whenever it finds one and never reaches OIDC. Remove it here; the mirror job is where a registry token belongs."
+            exit 1
+          fi
+          echo "no registry token in this environment; publishing over OIDC"
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: macos-bundles
+          path: ${{ runner.temp }}/bundles
+
+      - name: Unpack the CLI binaries the build produced
+        # Into the paths `cargo build --target` would have written them to, so the assembly
+        # step below takes its defaults and the same command works in a checkout.
         env:
           V: ${{ needs.build.outputs.version }}
-          SHA: ${{ needs.build.outputs.tarball_sha }}
-          FILE: ${{ needs.build.outputs.tarball_name }}
         run: |
-          cd packaging/npm
-          node -e '
-            const fs = require("fs");
-            const { V, SHA, FILE } = process.env;
-            const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
-            manifest.version = V;
-            manifest.baseUrl = `https://github.com/QuintinBotes/tervin/releases/download/v${V}/`;
-            // Both architectures take the same universal build.
-            for (const key of ["darwin-arm64", "darwin-x64"]) {
-              manifest.artifacts[key] = { file: FILE, sha256: SHA };
-            }
-            fs.writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+          set -euo pipefail
+          for pair in "aarch64-apple-darwin darwin-arm64" "x86_64-apple-darwin darwin-x64"; do
+            set -- $pair
+            mkdir -p "target/$1/release"
+            tar -xzf "${RUNNER_TEMP}/bundles/tervin-cli-${V}-$2.tar.gz" -C "target/$1/release"
+          done
+          ls -l target/*/release/tervin
 
-            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            pkg.version = V;
-            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
-          '
-          cat manifest.json
-
-      - name: Verify the installer against the real release
-        # The check that matters: fetch the published asset, confirm the checksum, and
-        # confirm the archive holds a bundle. Publishing without this ships an installer
-        # nobody has run.
-        run: |
-          cd packaging/npm
-          node -e '
-            const { execFileSync } = require("child_process");
-            const crypto = require("crypto");
-            const fs = require("fs");
-            const m = require("./manifest.json");
-            const a = m.artifacts["darwin-arm64"];
-            execFileSync("curl", ["-fsSL", "-o", "/tmp/t.tar.gz", m.baseUrl + a.file], {
-              stdio: "inherit",
-            });
-            const got = crypto
-              .createHash("sha256")
-              .update(fs.readFileSync("/tmp/t.tar.gz"))
-              .digest("hex");
-            if (got !== a.sha256) throw new Error(`checksum mismatch: ${got} vs ${a.sha256}`);
-            const list = execFileSync("tar", ["-tzf", "/tmp/t.tar.gz"], { encoding: "utf8" });
-            if (!list.includes("Tervin.app/")) throw new Error("no Tervin.app in the archive");
-            console.log("release asset verified");
-          '
-
-      - name: Which credential is available
-        # Two ways to authenticate, and this reports which one will be used before the
-        # attempt rather than leaving a 403 to be decoded afterwards.
-        #
-        # A secret cannot be read back, so an empty `NPM_TOKEN` is indistinguishable
-        # from an unset one until it is used. Same class of problem as the Apple
-        # signing variables above: empty is not absent.
-        id: cred
+      - name: Assemble the npm packages
+        # Nothing is downloaded at install time and nothing runs at install time, so there is
+        # no installer here to exercise the way the old shape needed. What replaces that check
+        # is inside the script: the Mach-O header says which architecture each binary is for,
+        # the tarball is unpacked again to prove the executable bit survived packing, and each
+        # package is packed twice to prove the bytes are reproducible.
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          V: ${{ needs.build.outputs.version }}
+        run: node scripts/build-npm-packages.mjs --version "$V"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          # The first publish of each package has to be by hand — npm will not accept a
+          # trusted publisher for a package that does not exist yet — and this is what makes
+          # that publish the same bytes as every one after it, rather than a local build
+          # nobody else can reproduce. `npm/README.md` is the order.
+          name: npm-packages
+          path: target/npm
+          retention-days: 7
+
+      - name: Publish to npmjs.com
+        if: github.ref_type == 'tag'
+        env:
+          V: ${{ needs.build.outputs.version }}
         run: |
-          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
-            if WHO="$(npm whoami 2>&1)"; then
-              echo "token present and accepted, as ${WHO}"
-              echo "token=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "::warning::NPM_TOKEN was rejected by the registry: ${WHO}"
-              echo "token=false" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          # Platform packages before the parent. The parent pins them exactly, so a parent
+          # published first names two dependencies the registry does not have, and every
+          # install in that window resolves no binary and reports success.
+          for package in darwin-arm64 darwin-x64 tervin; do
+            dir="target/npm/${package}"
+            name="$(node -p "require('./${dir}/package.json').name")"
+
+            # Redirect and then print, rather than piping into `tee`. A pipeline's exit
+            # status is the *last* command's, so `npm publish | tee` reports tee's success
+            # and a 403 reads as a clean publish. That is worse than the bug it was added to
+            # diagnose, and a simulated 403 caught it here.
+            set +e
+            npm publish "$dir" --access public > /tmp/publish.log 2>&1
+            status=$?
+            set -e
+            cat /tmp/publish.log
+
+            if [ "$status" -eq 0 ]; then
+              echo "published ${name}@${V}"
+              continue
             fi
-          else
-            echo "no NPM_TOKEN; relying on trusted publishing over OIDC"
-            echo "token=false" >> "$GITHUB_OUTPUT"
-          fi
 
-      - name: Publish
+            # A version that is already there is the state a re-run of the same tag finds,
+            # and it is not a failure: npm never lets a version be republished, so the only
+            # thing to do about it is say so and carry on to the packages that are not up
+            # yet. Anything else stops the run.
+            if grep -qi "EPUBLISHCONFLICT\|cannot publish over\|previously published version" /tmp/publish.log; then
+              echo "::warning::${name}@${V} is already on the registry, so this run left it alone. A published version is never replaced; cut a new one."
+              continue
+            fi
+
+            cat <<EOF
+          ::error::npm refused to publish ${name}@${V}.
+
+          If the log above says the package is not configured for trusted publishing, or
+          asks for authentication, then the one-time setup on npmjs.com has not been done
+          for this package. It cannot be done from here, and the order is forced:
+
+          1. Publish ${name} by hand, once. A trusted publisher can only be added to a
+             package that already exists. Download this run's \`npm-packages\` artifact and
+             publish the directory, so the first version is the same bytes as every one
+             after it.
+          2. On npmjs.com open ${name} → Settings → Trusted publisher, choose GitHub
+             Actions, and enter repository QuintinBotes/tervin with workflow file
+             release.yml. Leave the environment blank; this job declares none.
+          3. Delete any NPM_TOKEN secret from this repository. Nothing reads it any more,
+             and a token that exists is a token that can be used.
+
+          npm/README.md carries the same list with the reasoning.
+          EOF
+            exit 1
+          done
+
+  npm-mirror:
+    # A mirror, and never an install path this project documents. Reading a *public* package
+    # from GitHub Packages still needs a classic personal access token with `read:packages`,
+    # so a route that opens with "first create a token" is not a route to offer anybody. What
+    # it is for is having the same bytes in a second place, and it runs after the real
+    # publish so that a failure here cannot delay one.
+    needs: [build, npm]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      # No `id-token` here. This job authenticates with a token, and it must not also be
+      # able to mint an npmjs.com identity — which is the whole reason it is a separate job
+      # rather than two more steps above.
+      packages: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          # Lowercased by hand rather than taken from `github.repository_owner`, which is
+          # `QuintinBotes`. GitHub Packages accepts only a scope matching the owner, and npm
+          # accepts only a lowercase package name, so the two rules together leave exactly
+          # one string and an expression that produced the other one would fail at publish.
+          scope: "@quintinbotes"
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: macos-bundles
+          path: ${{ runner.temp }}/bundles
+
+      - name: Unpack the CLI binaries the build produced
         env:
-          # **Passed only when the step above watched the registry accept it, and this
-          # is the whole of why v1.0.1 and v1.0.2 never reached npm.**
-          #
-          # The comment here used to say npm attempts OIDC first and falls back to this,
-          # so having both was safe. That is not what npm does. When `NODE_AUTH_TOKEN`
-          # is set, npm authenticates with it and never attempts OIDC — so a token that
-          # the registry rejects produces `401 Unauthorized` on `/-/whoami` and the
-          # trusted-publishing path this job requests `id-token: write` for is never
-          # reached. Both releases failed that way, with the credential check one step
-          # above them already reporting `token=false`.
-          #
-          # An empty secret is not an absent one: `${{ secrets.NPM_TOKEN }}` expands to
-          # an empty string when the secret is unset, and an empty string is still a
-          # value npm will try. So this is gated on the check's own answer rather than
-          # on the secret's presence, and the two cases it leaves are both correct: a
-          # token that works is used, and anything else falls through to OIDC.
-          NODE_AUTH_TOKEN: ${{ steps.cred.outputs.token == 'true' && secrets.NPM_TOKEN || '' }}
+          V: ${{ needs.build.outputs.version }}
         run: |
-          cd packaging/npm
-          # Redirect and then print, rather than piping into `tee`. A pipeline's exit
-          # status is the *last* command's, so `npm publish | tee` reports tee's
-          # success and a 403 reads as a clean publish. That is worse than the bug it
-          # was added to diagnose, and a simulated 403 caught it here.
-          set +e
-          npm publish --access public > /tmp/publish.log 2>&1
-          status=$?
-          set -e
-          cat /tmp/publish.log
-          if [ "$status" -eq 0 ]; then
-            echo "published"
-            exit 0
-          fi
-          # A 403 here has exactly two causes and they need different fixes, so the
-          # log says which rather than leaving the npm error to be interpreted. This
-          # is the failure that broke the first v0.1.0 attempt.
-          if grep -q "bypass 2fa" /tmp/publish.log; then
-            cat <<'EOF'
-          ::error::npm refused the publish because the account requires 2FA for writes.
+          set -euo pipefail
+          for pair in "aarch64-apple-darwin darwin-arm64" "x86_64-apple-darwin darwin-x64"; do
+            set -- $pair
+            mkdir -p "target/$1/release"
+            tar -xzf "${RUNNER_TEMP}/bundles/tervin-cli-${V}-$2.tar.gz" -C "target/$1/release"
+          done
 
-          Two ways to fix it, in order of preference:
+      - name: Assemble the packages under this repository's scope
+        # The rename is the script's, not a `sed` here: it rewrites the names, the
+        # `optionalDependencies` that pin them and the table the shim resolves them through,
+        # all from one list. A mirror whose parent still pointed at the unscoped names would
+        # install and then find no binary.
+        env:
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          node scripts/build-npm-packages.mjs \
+            --version "$V" --scope @quintinbotes --out target/npm-mirror
 
-          1. Trusted publishing, which removes the secret entirely. On npmjs.com open
-             the tervin package settings, add a GitHub Actions trusted publisher with
-             repository QuintinBotes/tervin and workflow file release.yml, then delete
-             the NPM_TOKEN secret. This job already requests `id-token: write`.
-             Note: the package must exist before it can be configured, so the very
-             first publish has to happen another way.
-
-          2. A granular access token with "Bypass 2FA" enabled, which is off by
-             default at creation and cannot be added afterwards, so a new token is
-             needed. Give it Read and write on the tervin package, then
-             `gh secret set NPM_TOKEN --repo QuintinBotes/tervin`.
-          EOF
+      - name: Publish the mirror
+        # The one place in this workflow a registry token belongs, and it is scoped to this
+        # step rather than to the job. `GITHUB_TOKEN` is this run's own, expires with it, and
+        # reaches nothing outside this repository.
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          for package in darwin-arm64 darwin-x64 tervin; do
+            dir="target/npm-mirror/${package}"
+            name="$(node -p "require('./${dir}/package.json').name")"
+            set +e
+            npm publish "$dir" > /tmp/mirror.log 2>&1
+            status=$?
+            set -e
+            cat /tmp/mirror.log
+            if [ "$status" -eq 0 ]; then
+              echo "mirrored ${name}@${V}"
+              continue
+            fi
+            if grep -qi "EPUBLISHCONFLICT\|cannot publish over\|previously published version" /tmp/mirror.log; then
+              echo "::warning::${name}@${V} is already in GitHub Packages, so this run left it alone."
+              continue
+            fi
+            echo "::error::the GitHub Packages mirror of ${name}@${V} failed. npmjs.com is the route this project documents and it published above, so this is a mirror that is behind rather than a release that did not happen."
             exit 1
-          fi
-          # A 401 is a different fact from a 403 and needs a different fix, so it gets
-          # its own arm rather than being left to the generic line below. 403 is "the
-          # registry knows who you are and said no"; 401 is "the registry does not know
-          # who you are at all", which means no usable credential was presented — and
-          # after the change above, that means OIDC was attempted and refused rather
-          # than a stale token being preferred over it.
-          if grep -qE "401 Unauthorized|ENEEDAUTH" /tmp/publish.log; then
-            cat <<'EOF'
-          ::error::The registry accepted no credential, so nothing was published.
-
-          This is not the 2FA case above. A 401 means npm presented nothing the registry
-          recognised. In order of likelihood:
-
-          1. Trusted publishing is not configured for this package yet. The job requests
-             `id-token: write` and npm is new enough, but npmjs.com still has to be told
-             which repository and workflow may publish. On npmjs.com open the tervin
-             package settings, add a GitHub Actions trusted publisher naming repository
-             QuintinBotes/tervin and workflow file release.yml, and select the allowed
-             action explicitly. The package already exists, so nothing blocks this.
-
-          2. NPM_TOKEN is present but rejected. The step above reports that as a warning
-             and this job now declines to send it, so a rejected token no longer
-             pre-empts OIDC — but the secret is still there and should be deleted once
-             trusted publishing works. Classic tokens were revoked in December 2025 and
-             granular ones expire after 90 days, so a token that worked once stops.
-
-          3. `repository.url` in packaging/npm/package.json must match the GitHub URL
-             exactly, including case, or provenance is refused with a 422 rather than a
-             401 — mentioned because it is the next wall after this one.
-          EOF
-            exit 1
-          fi
-          echo "::error::npm publish failed; see the log above"
-          exit 1
+          done
 
   homebrew:
     needs: build

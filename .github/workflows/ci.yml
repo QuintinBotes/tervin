@@ -171,6 +171,212 @@ jobs:
         # that would catch a dependency quietly repointed at a git URL.
         run: cargo deny check
 
+  linux:
+    # **A different question from the `rust` job above, not a second opinion on it.**
+    #
+    # That job's comment is right and is not weakened by this one: the PTY tests drive
+    # the real `vim` and `less` that ship with macOS, and running them on Linux would be
+    # testing a different terminal. So this job does not claim to exercise Tervin on
+    # Linux, and nothing in the product may read it as though it did.
+    #
+    # What it does answer is the question `tervin_core::platform` was built to ask and
+    # could not: **does this tree still compile away from macOS, and do the tests that
+    # are not about macOS pass there?** Until now nothing checked it. `objc2` and its
+    # five siblings sit under `[target.'cfg(target_os = "macos")'.dependencies]` and the
+    # four `cfg(target_os = "macos")` sites outside `macos.rs` are hand-written, which
+    # means the whole Linux arm of this codebase was maintained by eye. A `cfg` that
+    # stops compiling is a silent break on every platform nobody builds.
+    #
+    # That is a real observation and a weaker one than "supported". `Platform::exercised`
+    # stays false for Linux and `support_on` keeps saying so; a green run here moves the
+    # claim from "not built" to "builds, and the platform-independent suite passes", and
+    # not one word further. Whoever wants to say more than that needs a machine.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
+        with:
+          toolchain: stable
+          components: clippy
+
+      # A cache key of its own. Sharing the macOS job's would mean two targets writing
+      # one cache, and the restore would be a coin toss between two incompatible
+      # `target/` directories.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: linux
+
+      - name: The GTK stack Tauri needs on Linux
+        # macOS gets WebKit from the system and needs nothing installed. Linux does not:
+        # `tauri` pulls `webkit2gtk` through `wry`, and without the `-dev` packages the
+        # build fails in `pkg-config` long before any Rust is compiled — which reads as
+        # a broken workflow rather than as a missing dependency.
+        #
+        # `webkit2gtk-4.1` and not `4.0`: Tauri v2 moved to the 4.1 ABI, and Ubuntu 24.04
+        # ships only 4.1. These are the same libraries `cargo audit` already reports
+        # sixteen unmaintained warnings against, named in SECURITY.md — this job is the
+        # first thing in CI that actually links them.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: The programs the terminal tests actually drive
+        # Without these the PTY tests return early and this job reports a smaller suite
+        # that looks identical to a passing one — the exact failure `--no-fail-fast` and
+        # the count check exist against, arriving through a different door. The macOS job
+        # gets all three from the system; a container has none of them.
+        #
+        # `zsh` is what the input-gate tests drive, because the bug they are about is a
+        # real line editor calling `tcsetattr` with `TCSAFLUSH` and a stub shell does not
+        # reproduce it. `vim` and `less` are the alternate-screen tests' subjects for the
+        # same reason.
+        run: sudo apt-get install --no-install-recommends -y zsh vim less
+
+      - name: A home directory zsh will open a prompt in
+        # **A runner is not a user account, and zsh can tell.** With no `.zshrc`,
+        # `.zshenv`, `.zprofile` or `.zlogin` anywhere it looks, an interactive zsh runs
+        # `zsh-newuser-install` — a full-screen wizard that waits for a keypress that is
+        # never coming. Every terminal test then sits there until its own timeout and
+        # reports the truthful but useless "zsh never reported a prompt; nothing was
+        # typed". That is what four of the six targets failed with on the first Linux run
+        # in this project's history, and `zsh-newuser-install.` is in the log.
+        #
+        # An empty file is enough and is the right size of fix: the wizard is skipped when
+        # *any* startup file exists, and the tests want a shell with the user's own
+        # configuration rather than a sanitised one — `blocks_end_to_end.rs` says so where
+        # it explains why most of its cases leave `$HOME` alone, because injection
+        # surviving a machine that has oh-my-zsh on it is half of what they claim. Writing
+        # a configuration here would be testing this file instead.
+        #
+        # `compinit` is the second thing zsh complains about on a fresh container — it
+        # audits the completion directories, finds them group-writable, and stops to ask.
+        # `ZSH_DISABLE_COMPFIX` is zsh's own switch for the case where the machine is
+        # disposable, which a runner is.
+        run: |
+          set -euo pipefail
+          touch "$HOME/.zshrc"
+
+          # The second question zsh asks a fresh container, and the one that survived the
+          # first attempt at this step. Debian's `/etc/zsh/zshrc` runs `compinit` for every
+          # interactive shell, `compinit` audits the completion directories, finds them
+          # group-writable on a runner, and stops on:
+          #
+          #     Ignore insecure directories and continue [y] or abort compinit [n]?
+          #
+          # `skip_global_compinit` is Debian's own switch for it, read by that same file.
+          # `ZSH_DISABLE_COMPFIX` was the first thing tried here and does nothing: it is an
+          # oh-my-zsh variable, not a zsh one, and there is no oh-my-zsh on a runner.
+          echo 'skip_global_compinit=1' > "$HOME/.zshenv"
+          # Belt and braces, because the line above depends on a distribution's packaging
+          # of a file this repository does not own. `|| true` because a runner image that
+          # has no such directory is not a failure.
+          sudo chmod -R go-w /usr/share/zsh /usr/local/share/zsh 2>/dev/null || true
+
+          # Proof rather than assumption, and it has to be proved **under a pty**. The
+          # first version of this check ran `zsh -l -i -c` with pipes, where compinit's
+          # read hits EOF and continues — so it passed while every terminal test, which
+          # drives a real pty, sat at that prompt until it timed out. `script` is the
+          # portable way to give a command a terminal, and its `-c` form is the Linux one.
+          out=$(timeout 20 script -qec "zsh -l -i -c 'echo zsh-reaches-a-prompt'" /dev/null || true)
+          printf '%s\n' "$out"
+          case $out in
+            *zsh-reaches-a-prompt*) ;;
+            *) echo "::error::zsh could not reach a prompt under a pty; the terminal tests cannot pass"; exit 1 ;;
+          esac
+          case $out in
+            *"insecure directories"*|*"abort compinit"*)
+              echo "::error::zsh still stops to ask about compinit; the terminal tests will hang on it"
+              exit 1 ;;
+          esac
+
+      - name: Somewhere for the context macro to point
+        # Same shim and the same reason as the macOS job: `tauri::generate_context!()`
+        # embeds `frontendDist`, which is gitignored, and the macro panics on a fresh
+        # checkout. This job does not look at the frontend either.
+        run: |
+          mkdir -p ui-dist
+          printf '<!doctype html><title>not the frontend</title>' > ui-dist/index.html
+
+      - name: Clippy
+        # Warnings are failures here for the same reason they are on macOS. This is also
+        # the step that catches the failure this job exists for: a `cfg(target_os)` arm
+        # that has gone stale does not fail to run, it fails to compile, and it does it
+        # only on the platform nobody builds.
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        # `--no-fail-fast` for the reason SECURITY.md records: without it `cargo test`
+        # stops at the first failing binary and reports a smaller suite rather than an
+        # interrupted one, which is indistinguishable from a suite that legitimately ran
+        # fewer tests. That distinction is the whole subject of the step below.
+        #
+        # **Six test targets were once seen failing here and only two were ever
+        # explained.** A Linux VM reported six red targets, the VM went away before
+        # anybody read the rest, and the number is all that survives. Two are since
+        # accounted for, and both are recorded in the tree rather than remembered:
+        #
+        #   - `tervin-app:notification_policy` did not compile. An import was reachable
+        #     only from the macOS arm of a `cfg`, and a target that fails to build is
+        #     reported as a failing target rather than as a build error.
+        #   - `terminal-core:pane_lifecycle_cost` counted threads with `ps -M`, which is
+        #     BSD's "print threads" on macOS and the *SELinux security context* on Linux.
+        #     The same command returned one line per process, the helper reported zero
+        #     extra threads for a pane that had started three, and the assertion failed on
+        #     a true statement about the wrong number. Its doc comment carries that.
+        #
+        # A third fix landed with them — a `c_char` signedness cast in
+        # `terminal-core/src/signals.rs`, where `c_char` is `u8` on aarch64 Linux — but
+        # that one is in `src`, so it took the whole workspace down and cannot have been
+        # one of six test targets.
+        #
+        # **The other four are not diagnosed, and nothing here should pretend otherwise.**
+        # A cross-compile from a Mac cannot find them: `cargo check --target
+        # aarch64-unknown-linux-gnu` needs a Linux C toolchain for a `cc-rs` build script,
+        # and even with one it answers a compile question, while what is left is runtime.
+        # Whoever next reads a red run here should write down what actually failed rather
+        # than reaching for this list — it is where to look first and not a diagnosis.
+        shell: bash
+        run: cargo test --workspace --no-fail-fast
+
+      # **No test-count floor on this job, and that is deliberate rather than an
+      # omission.** `docs/test-counts.json` records a floor measured on a machine with
+      # bash, fish, nu and zsh installed; shell-integration tests return early when the
+      # shell they need is absent, and the PTY tests return early without `vim`. A
+      # runner with a different set legitimately reports a smaller total, so checking the
+      # macOS floor here would fail for a reason that is not a defect — and relaxing the
+      # floor to whatever the weakest machine can run would delete the check on macOS
+      # too. If a Linux floor is ever wanted it needs recording from a run of this job,
+      # as its own number.
+
+      - name: Confirm the terminal tests actually ran
+        # The same guard the macOS job carries, and it matters more here: every one of
+        # these skips when its binary is missing, so an image that stopped shipping one
+        # would quietly shrink the suite rather than fail.
+        run: |
+          for tool in zsh vim less; do
+            command -v "$tool" >/dev/null || { echo "::error::$tool is missing, so its tests were skipped"; exit 1; }
+          done
+
+      - name: What this run did and did not observe
+        # The honesty rule, as a step. A green tick on a job named "linux" is read as
+        # "Linux works", and this is the one place that can say what it actually means
+        # before somebody believes the tick. It runs last so the sentence sits at the
+        # bottom of a passing log rather than in the middle of a failing one.
+        run: |
+          echo "This job observed: the workspace compiles on $(uname -s) $(uname -m),"
+          echo "clippy is clean, and the workspace suite passes."
+          echo
+          echo "It did NOT observe Tervin running on Linux. No window was opened, no PTY"
+          echo "was driven against a Linux vim, and no shell integration was installed."
+          echo "Platform::exercised is still false for Linux and the capability surface"
+          echo "still says so. Do not upgrade that claim from this log."
+
   ui:
     runs-on: ubuntu-latest
     steps:
@@ -443,3 +649,118 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Bundle the app
         run: pnpm exec tauri build --bundles app
+
+  linux-bundle:
+    # The three Linux formats, built. **A different question again from the `linux` job
+    # above**, which asks whether the tree compiles and the platform-independent suite
+    # passes; this one asks whether `tauri build` can produce a `.deb`, an `.rpm` and an
+    # AppImage from it. Neither job claims Tervin runs on Linux. `Platform::exercised` is
+    # still false and every row in the capability table still says so — a package that
+    # builds is a package that builds.
+    #
+    # **THIS JOB HAS NEVER BEEN RUN, and it may well be red the first time.** Nobody has
+    # read a run of it, and three things in it are the likely first failures, written down
+    # so that red is readable rather than mysterious:
+    #
+    #   - The AppImage step downloads `linuxdeploy`, which is itself an AppImage, and
+    #     running one needs FUSE. `libfuse2` is installed below and
+    #     `APPIMAGE_EXTRACT_AND_RUN` is set, which are the two independent ways past that;
+    #     if it still fails there, the message names the mount.
+    #   - `ubuntu-22.04` as a runner label. It is chosen deliberately (see below) and it
+    #     is also the label most likely to be retired out from under this file. If the run
+    #     fails to schedule at all, that is what happened, and the answer is the oldest
+    #     label GitHub still offers plus a corrected glibc floor in the step at the end —
+    #     not `ubuntu-latest`, which quietly narrows who can run the AppImage.
+    #   - `pnpm exec tauri build` on Linux links WebKitGTK for real for the first time in
+    #     this workflow. The `linux` job compiles the same crates but never bundles them.
+    #
+    # **`ubuntu-22.04` and not `ubuntu-latest`, and this is the whole reason the job is
+    # separate.** An AppImage carries its libraries and cannot carry glibc, whose symbol
+    # versioning is backward-compatible and not forward-compatible: a binary linked
+    # against 2.39 will not start on a machine with 2.35. Building on the newest runner
+    # available produces an AppImage that reaches only the newest distributions, which is
+    # the opposite of what an AppImage is for, and nothing fails when it happens. 22.04 is
+    # glibc 2.35 — Ubuntu 22.04, Debian 12, Fedora 36 and later.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # See the `rust` job for why this is the action's `v1` with the toolchain named
+      # rather than the tip of its `stable` branch.
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
+        with:
+          toolchain: stable
+
+      # Its own cache key. This is a third target directory — a different runner image and
+      # a release profile — and sharing either of the other two would make the restore a
+      # coin toss between incompatible trees.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: linux-bundle
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: The GTK stack, plus what packaging needs
+        # The first five are the `linux` job's list and are what `wry` links against.
+        # `patchelf` is the AppImage bundler's, and `libfuse2` is what lets it run the
+        # `linuxdeploy` AppImage it downloads — 22.04 still ships it, which later releases
+        # do not, and is one more reason this job is pinned here rather than floating.
+        #
+        # Nothing is installed for the `.rpm`: tauri-bundler builds one in Rust and needs
+        # no `rpmbuild`, which is why an RPM can be produced on a Debian runner at all.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libfuse2 \
+            binutils
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the three formats
+        # The same script a developer runs, not a second copy of its body: the tests are
+        # the one difference and they are one documented switch, because the `linux` job
+        # has already run every one of them on this commit. `APPIMAGE_EXTRACT_AND_RUN` is
+        # the belt to `libfuse2`'s braces — it makes `linuxdeploy` unpack itself instead of
+        # mounting, which works on a runner with no `/dev/fuse` at all.
+        env:
+          TERVIN_ALREADY_TESTED: "1"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: packaging/linux/build.sh
+
+      - name: The packages, for whoever wants to try one
+        # Uploaded rather than published. A release asset is a thing people install, and
+        # nothing here has been installed by anybody — these are for the first person
+        # willing to run an unexercised build and say what happened. Seven days, because
+        # they are superseded by the next commit.
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: linux-packages
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/rpm/*.rpm
+            target/release/bundle/appimage/*.AppImage
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: What this run did and did not observe
+        # The `linux` job's closing step, for this job's own claim. A green tick on a job
+        # named "linux-bundle" reads as "Linux is packaged", and this is the one place
+        # that can say what it actually means before somebody believes the tick.
+        run: |
+          echo "This job observed: tauri build produced a .deb, an .rpm and an AppImage"
+          echo "on $(uname -s) $(uname -m) against glibc $(ldd --version | head -1)."
+          echo
+          echo "It did NOT observe any of them being installed, or Tervin starting from"
+          echo "one. No window was opened. Platform::exercised is still false for Linux,"
+          echo "the capability table still says so, and packaging/linux/README.md says"
+          echo "nothing here is published. Do not upgrade that claim from this log."

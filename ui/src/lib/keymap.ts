@@ -35,6 +35,8 @@
  * and a `CustomBinding` becomes an ordinary `KeyBinding` in `mergeBindings`.
  */
 
+import { t } from "./strings";
+
 export type KeyContext =
   | "global"
   /** A terminal pane has focus. */
@@ -169,8 +171,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "search.open", label: "Find in terminal", keys: "mod+f", when: "global" },
   // ⇧⌘F, which is how every editor with two kinds of search spells the wider one: ⌘F
   // above searches the buffer in front of you and this searches everything that was
-  // stored. Unclaimed by the other bindings — ⌘K is the palette, ⌘1-7 are the surfaces —
-  // and by macOS, which puts nothing on the shifted pair.
+  // stored. Unclaimed by the other bindings — ⌘K is the palette, and the surfaces take
+  // the unshifted digits below — and by macOS, which puts nothing on the shifted pair.
   {
     id: "search.everywhere",
     label: "Search everywhere",
@@ -235,28 +237,35 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // `mod+N` rather than `mod+shift+N` because these are the most frequent moves in the
   // app.
   //
-  // Debug and Tasks went in at 5 and 6 rather than at the end, because the number is
-  // the position in the nav and a nav whose numbers ran 1-2-3-4-7-5-6 would be worse
-  // than a moved default. History moved from `mod+5` to `mod+7` and **a user who had
-  // already rebound it keeps their chord**: overrides are stored against the action id
-  // (`surface.history`), never against the chord, so the default moving underneath one
-  // is exactly the case `mergeBindings` exists for. `keybindings.store.test.ts` asserts
-  // it rather than leaving it as an argument.
+  // **The number is the position in the dock, and the run has one hole in it.** `mod+6`
+  // is bound to nothing: Tasks held it, Tasks is out of the dock while the redesign is
+  // looked at, and `SURFACES` in `App.tsx` carries the argument for leaving the digit
+  // empty rather than pulling Debug and History down a rung. A temporary removal that
+  // renumbered two chords would move them twice — once now and once on the way back —
+  // and a default that moves is a default people have to relearn even when they never
+  // asked for it.
   //
-  // `mod+6` and `mod+7` were unclaimed by the other bindings in this table and by
-  // macOS, which puts nothing on the unshifted digits.
+  // **A user who had already rebound one keeps their chord** through every one of those
+  // moves. Overrides are stored against the action id — `surface.history`, never `mod+8`
+  // — so a default sliding underneath one is exactly the case `mergeBindings` exists for,
+  // and `keybindings.store.test.ts` asserts it rather than leaving it as an argument.
+  // History has been on `mod+5`, then `mod+7`, and is on `mod+8`; nobody who bound it
+  // themselves has felt any of that.
+  //
+  // Every digit here was unclaimed by the other bindings in this table and by macOS,
+  // which puts nothing on the unshifted digits.
   { id: "surface.terminal", label: "Terminal surface", keys: "mod+1", when: "global" },
-  { id: "surface.plan", label: "Plan surface", keys: "mod+2", when: "global" },
-  { id: "surface.agents", label: "Agents surface", keys: "mod+3", when: "global" },
+  { id: "surface.agents", label: "Agents surface", keys: "mod+2", when: "global" },
+  { id: "surface.ledger", label: "Ledger surface", keys: "mod+3", when: "global" },
   { id: "surface.review", label: "Review surface", keys: "mod+4", when: "global" },
-  { id: "surface.debug", label: "Debug surface", keys: "mod+5", when: "global" },
-  { id: "surface.tasks", label: "Tasks surface", keys: "mod+6", when: "global" },
-  { id: "surface.history", label: "History surface", keys: "mod+7", when: "global" },
+  { id: "surface.plan", label: "Plan surface", keys: "mod+5", when: "global" },
+  { id: "surface.debug", label: "Debug surface", keys: "mod+7", when: "global" },
+  { id: "surface.history", label: "History surface", keys: "mod+8", when: "global" },
   { id: "connections.open", label: "Connections", keys: "mod+shift+o", when: "global" },
 
   // Agents.
   // `mod+shift+n` is New tab. `mod+shift+i` is free and sits next to the Agents
-  // surface on `mod+3` in muscle memory rather than fighting tab creation.
+  // surface on `mod+2` in muscle memory rather than fighting tab creation.
   { id: "thread.new", label: "New Thread", keys: "mod+shift+i", when: "global" },
   { id: "agent.profile", label: "Switch agent profile", keys: "mod+shift+p", when: "global" },
   { id: "agent.approve", label: "Approve pending request", keys: "mod+shift+a", when: "global" },
@@ -350,22 +359,22 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
  * where it applies would be describing half a binding.
  */
 export const KEY_CONTEXTS: [KeyContext, string, string][] = [
-  [
-    "global",
-    "Everywhere",
-    "In force wherever the keyboard is, including inside a pane — a global chord is resolved there too when no terminal binding matches it. So a chord in this scope is a chord the terminal never receives.",
-  ],
-  [
-    "terminal",
-    "In a terminal pane",
-    "Matched before the global bindings while a pane has focus, so a binding here shadows a global one of the same shape rather than colliding with it.",
-  ],
-  [
-    "overlay",
-    "While an overlay is open",
-    "The palette, search, Settings and the rest. These hold the keyboard already, which is why Escape is a binding here and would be refused in the two scopes above. A letter on its own still is not: each of them is a filter box with a list under it, and a bare key would answer the action instead of reaching the box.",
-  ],
-  ["composer", "In an agent composer", "The prompt box on the Agents surface."],
+  // Global's hint keeps the consequence and drops the mechanism it used to explain
+  // first. *Why* a global chord wins inside a pane — `resolve` falls back to the global
+  // table when no terminal binding matches — is a fact about this file and is written
+  // where it belongs, at `resolve` and in `reservedByTerminal`'s own prose. What a person
+  // editing a binding needs is the outcome: the terminal never sees the key.
+  ["global", t("keymap.scope.global"), t("keymap.scope.global.hint")],
+  ["terminal", t("keymap.scope.terminal"), t("keymap.scope.terminal.hint")],
+  // Overlay's hint is the two rules a person editing a binding runs into — Escape is
+  // allowed here, a bare letter is not — and no longer the argument for either. The
+  // argument is that every overlay in this product is a filter box with a list under it,
+  // and `keyContextFor` answers `overlay` for a keystroke aimed at the box exactly as it
+  // does for one aimed at the list, so a bare `q` bound to `overlay.close` shuts the
+  // palette instead of typing a letter into its filter. That reasoning is `reservedByTerminal`'s,
+  // where the refusal is actually produced and where a reader who trips over it will be.
+  ["overlay", t("keymap.scope.overlay"), t("keymap.scope.overlay.hint")],
+  ["composer", t("keymap.scope.composer"), t("keymap.scope.composer.hint")],
 ];
 
 /**
@@ -438,19 +447,12 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "commands.history": { where: "window" },
   "paste.history": { where: "window" },
   "unicode.picker": { where: "window" },
-  "search.next": {
-    where: "none",
-    reason:
-      "Nothing dispatches it. Stepping through matches exists only inside the search " +
-      "overlay, on Enter and ⇧Enter, and this chord does nothing whether that overlay " +
-      "is open or not.",
-  },
-  "search.prev": {
-    where: "none",
-    reason:
-      "Nothing dispatches it. ⇧Enter steps backwards inside the search overlay; this " +
-      "chord does nothing, there or anywhere else.",
-  },
+  // Both reasons dropped a trailing restatement of their own first sentence — "and this
+  // chord does nothing whether that overlay is open or not" says again what "Nothing
+  // dispatches it" already said, and the row is read in a list where every other entry
+  // says it once.
+  "search.next": { where: "none", reason: t("keymap.none.searchNext") },
+  "search.prev": { where: "none", reason: t("keymap.none.searchPrev") },
   "keybindings.reference": { where: "window" },
   "overlay.close": { where: "window" },
   "inspector.toggle": { where: "window" },
@@ -463,7 +465,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "surface.agents": { where: "window" },
   "surface.review": { where: "window" },
   "surface.debug": { where: "window" },
-  "surface.tasks": { where: "window" },
+  "surface.ledger": { where: "window" },
   "surface.history": { where: "window" },
   "connections.open": { where: "window" },
   "thread.new": { where: "window" },
@@ -475,39 +477,22 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   //
   // The reason had to be rewritten when the request stopped always being under a sheet.
   // It said the sheet is "in front of you and holding the keyboard whenever there is
-  // one", which is exactly what `Answer in the inspector` makes untrue: the sheet steps
-  // aside, the terminal keeps the keyboard, and the request is pending in a 330px card.
-  // Read in Settings → Keyboard, that sentence would have described a dialog that is not
-  // on screen — a disclosure about the gate that is wrong about where the gate is.
-  "agent.approve": {
-    where: "none",
-    reason:
-      "Nothing dispatches it, and the chord does nothing. A pending request is " +
-      "answered where it is shown — the approval sheet, or the inspector's thread " +
-      "card once you have moved it there — and answering it is several decisions, " +
-      "not one: deny, run an edited command, or approve once, for this workspace, or " +
-      "for this task. A chord would have to pick one of them without saying which.",
-  },
+  // one", which is exactly what the sheet's hand-off makes untrue: the sheet steps
+  // aside, the terminal keeps the keyboard, and the request is pending in a 330px card
+  // or in the queue above the Deck. Read in Settings → Keyboard, that sentence would
+  // have described a dialog that is not on screen — a disclosure about the gate that is
+  // wrong about where the gate is. It names both destinations for the same reason:
+  // `deferralTarget` decides which one, and a sentence that knew about one of them
+  // would be wrong on whichever surface it did not name.
+  "agent.approve": { where: "none", reason: t("keymap.none.agentApprove") },
   "agent.stop": { where: "window" },
-  "agent.mode": {
-    where: "none",
-    reason:
-      "Nothing dispatches it, and there is no agent mode to cycle: a Thread runs " +
-      "under an agent profile, which ⇧⌘P opens. The chord does nothing.",
-  },
-  "composer.send": {
-    where: "component",
-    note:
-      "Handled by the Thread composer itself, which reads the keystroke directly; " +
-      "rebinding here does not move it. ⌘⏎ and ⌃⏎ both send.",
-  },
-  "composer.route": {
-    where: "component",
-    note:
-      "Handled by the Thread composer itself, which reads the keystroke directly; " +
-      "rebinding here does not move it. ⌘I and ⌃I both flip the route, and the " +
-      "Agent | Terminal control on the composer is the same switch as a click.",
-  },
+  "agent.mode": { where: "none", reason: t("keymap.none.agentMode") },
+  // Both notes used to say the composer "reads the keystroke directly", which is how it
+  // is not rebindable rather than that it is not — mechanism, and it belongs here. The
+  // composer's own `onKeyDown` compares the event before `runAction` is ever reached, so
+  // an override stored against either id is merged, listed and never consulted.
+  "composer.send": { where: "component", note: t("keymap.component.composerSend") },
+  "composer.route": { where: "component", note: t("keymap.component.composerRoute") },
   "terminal.selectAll": { where: "window" },
   "terminal.clear": { where: "window" },
   "terminal.zoomIn": { where: "window" },
@@ -579,7 +564,7 @@ export type SendTextReading = { text: string } | { refusal: string };
  */
 export function parseSendText(arg: string): SendTextReading {
   if (arg === "") {
-    return { refusal: "There is nothing to send. Write the text, escapes included." };
+    return { refusal: t("keymap.sendText.empty") };
   }
   if (arg !== arg.trim()) {
     return {
@@ -593,11 +578,7 @@ export function parseSendText(arg: string): SendTextReading {
     const ch = arg[i]!;
     const code = ch.charCodeAt(0);
     if (code < 0x20 || code === 0x7f) {
-      return {
-        refusal:
-          "The text holds a literal control character, which the binding's label " +
-          "cannot show. Write it as \\r, \\n, \\t or \\xHH instead.",
-      };
+      return { refusal: t("keymap.sendText.controlChar") };
     }
     if (ch !== "\\") {
       text += ch;
@@ -678,14 +659,14 @@ export const PARAMETERIZED_ACTIONS: ParameterizedAction[] = [
     id: "tab.goto",
     name: "Go to a tab by its position",
     label: (arg) => `Go to tab ${arg}`,
-    argHint: "The tab's position on the strip, counted from 1.",
+    argHint: t("keymap.tabGoto.hint"),
     refuseArg: (arg) => {
       // A position rather than a title, because titles move — a rename or a restart
       // would leave the binding matching nothing, a chord that quietly died. No upper
       // bound: how many tabs exist changes by the minute, and the dispatch says when
       // the position is empty.
       if (!/^[0-9]+$/.test(arg.trim()) || Number(arg.trim()) < 1) {
-        return "The argument is a tab position: a whole number, counted from 1.";
+        return t("keymap.tabGoto.refusal");
       }
       return null;
     },
@@ -1185,24 +1166,26 @@ export function chordFromAccelerator(accelerator: string): string | null {
  */
 export function refusedAsGlobalHotkey(chord: string): string | null {
   const parsed = parseChord(chord);
-  if (!parsed) return "That is a modifier on its own, which is the start of a chord and not one.";
+  if (!parsed) return t("keymap.hotkey.modifierOnly");
 
   if (!parsed.mod && !parsed.ctrl && !parsed.alt) {
-    const advice = isApple() ? "Add Command, Control, or Option." : "Add Control or Alt.";
-    return (
-      `A global hotkey with no modifier is held by the operating system for every ` +
-      `application, so the key would stop reaching whatever you are typing in. ${advice}`
-    );
+    return t("keymap.hotkey.noModifier", { advice: modifierAdvice() });
   }
 
-  if (toAccelerator(chord) === null) {
-    return (
-      `Tervin cannot name that key to the operating system. Use a letter, a digit, a ` +
-      `function key, an arrow, or a punctuation key.`
-    );
-  }
+  if (toAccelerator(chord) === null) return t("keymap.hotkey.unnameable");
 
   return null;
+}
+
+/**
+ * Which modifiers to reach for, named for the keyboard in front of the person.
+ *
+ * One function rather than the same ternary at each of the three refusals that end with
+ * it. A machine reading `isApple()` two ways is not a risk; a fourth refusal written with
+ * only two of the three modifiers in it is, and that is the drift a single answer stops.
+ */
+function modifierAdvice(): string {
+  return isApple() ? t("keymap.advice.apple") : t("keymap.advice.other");
 }
 
 /**
@@ -1210,10 +1193,10 @@ export function refusedAsGlobalHotkey(chord: string): string | null {
  * rather than only that the chord is too bare to take.
  */
 const BARE_TERMINAL_KEYS: Record<string, string> = {
-  tab: "Tab completes a word in zsh and fish.",
-  escape: "Escape is a keystroke vim and readline depend on.",
-  enter: "Enter runs the command.",
-  backspace: "Backspace edits the command line.",
+  tab: t("keymap.terminal.tab"),
+  escape: t("keymap.terminal.escape"),
+  enter: t("keymap.terminal.enter"),
+  backspace: t("keymap.terminal.backspace"),
 };
 
 /**
@@ -1271,7 +1254,7 @@ export function reservedByTerminal(
 ): { refused: string } | { warning: string } | null {
   // Shift is not a modifier for this purpose in any scope: ⇧Y is a capital Y.
   const bare = !chord.mod && !chord.ctrl && !chord.alt;
-  const advice = isApple() ? "Add Command, Control, or Option." : "Add Control or Alt.";
+  const advice = modifierAdvice();
 
   if (when === "overlay" || when === "composer") {
     // A one-character key is a character: a letter, a digit, punctuation, or the space

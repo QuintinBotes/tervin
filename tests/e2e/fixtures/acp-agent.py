@@ -23,6 +23,16 @@ Rust against an agent embedded in that file as a string. This is the standalone
 sibling: it lives on disk so the *application* can be pointed at it through
 Settings, which a string constant inside a test binary cannot be.
 
+**Nothing is printed to stderr on a path that works, and that is a contract rather
+than an omission.** The ACP adapter reads this process's stderr line by line and files
+every line as a `Severity::Warning` diagnostic on the session — see the stderr task in
+`crates/agent-runtime/src/acp/mod.rs`. Two things follow. A traceback from this file
+lands somewhere a failing scenario can read it, which is why `describeAgentState` in
+`tests/e2e/agents.ts` prints those diagnostics: it is the only view the harness has of
+why this process died. And a trace line added here for a debugging session would be
+shown to a *user* as a warning about their agent, in a product whose whole argument is
+that it does not say things it cannot stand behind. Debug with a file, not with a print.
+
 Usage:
 
     python3 tests/e2e/fixtures/acp-agent.py

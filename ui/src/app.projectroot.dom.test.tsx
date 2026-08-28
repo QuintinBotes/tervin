@@ -245,13 +245,22 @@ describe("a cd that leaves the project", () => {
     // 1. The tag in zone 1, which is the one the owner read as "which project is open".
     // Its face is shortened and its tooltip is not, so both are asserted: a face that
     // moved while the tooltip stayed is the same disagreement one control deep.
-    // The title, because the face no longer names the project at all: the tag was
-    // reduced to the mark after being reported twice — once as "maybe make this only
-    // the logo??" and again for holding a project the pane had left. What is asserted
-    // here is therefore that the *tooltip* moved, and that the face names no project,
-    // which is the claim that fails if a name is ever put back and left to go stale.
+    //
+    // The identity's own face is the *product's* name, which does not move with the
+    // project and is asserted to be exactly that rather than merely to lack the old
+    // one — the tag was reduced to the mark after being reported twice, once as "maybe
+    // make this only the logo??" and again for holding a project the pane had left, and
+    // the redesign's lockup put a wordmark beside the mark. A wordmark naming Tervin is
+    // the one label in this bar that cannot go stale.
+    //
+    // Where the project's name *is* drawn is the repo chip, under `paneInProject` — and
+    // it is not asserted here, because this fixture opens no repository and the chip is
+    // absent for that reason rather than for this one. `topbar.dom.test.tsx` is where
+    // its name is a claim.
     expect(el("identity").title.split("\n")[0]).toBe(TESTBED);
-    expect(el("identity").textContent).not.toContain("tervin");
+    expect(el("identity").textContent, "the lockup names a project rather than Tervin").toBe(
+      "tervin",
+    );
 
     // 2. The background work, which is the list this move used to forget. The index is
     // rebuilt on the Rust side and that walk is a task, so a move produces a new row —

@@ -147,11 +147,21 @@ function unifiedRows(view: RenderResult) {
   }));
 }
 
-/** One side-by-side cell: its line number, and the content beside it. */
+/**
+ * One side-by-side cell: its line number, its sign, and the content beside them.
+ *
+ * The sign is read here because the side-by-side view now draws one, and it draws one
+ * because without it a removed line and a context line differed by a 14% tint and by
+ * nothing else — a colour-only distinction, and nothing at all to a screen reader. This
+ * helper knew about two of the three columns while the sign lived only in the unified
+ * view, and sliced off the number alone; asserted rather than merely skipped, so the
+ * column cannot quietly go away again.
+ */
 function cell(el: Element | undefined) {
   const lineNo = el?.firstElementChild?.textContent ?? "";
+  const sign = el?.children[1]?.textContent ?? "";
   const whole = el?.textContent ?? "";
-  return { lineNo, content: whole.slice(lineNo.length) };
+  return { lineNo, sign, content: whole.slice(lineNo.length + sign.length) };
 }
 
 /**
@@ -290,19 +300,26 @@ describe("the two renderings of one hunk", () => {
     // Same lines, same numbers, arranged differently: three context rows, then the
     // removal opposite the *first* addition rather than opposite a blank, then the two
     // additions that have nothing to replace, then the trailing context.
+    // The signs travel with the lines, which is the half of "same lines" that used to
+    // be true of the unified view only: the removal reads `−` on the left and its
+    // replacement `+` on the right, and the half of a pair that has nothing opposite it
+    // draws the blank the unified view draws for a context line.
     expect(paired).toHaveLength(9);
     expect(paired[3]!.left).toEqual({
       lineNo: "3342",
+      sign: "−",
       content: '        s.setInspectorTab("thread");',
     });
     expect(paired[3]!.right).toEqual({
       lineNo: "3342",
+      sign: "+",
       content:
         "        // The composer is on the Agents surface, so staging without switching would",
     });
-    expect(paired[5]!.left).toEqual({ lineNo: "", content: "" });
+    expect(paired[5]!.left).toEqual({ lineNo: "", sign: " ", content: "" });
     expect(paired[5]!.right).toEqual({
       lineNo: "3344",
+      sign: "+",
       content: '        s.setSurface("agents");',
     });
 
@@ -313,5 +330,120 @@ describe("the two renderings of one hunk", () => {
       paired.flatMap((row) => [row.left.content, row.right.content]).filter((c) => c !== ""),
     );
     for (const row of unified) expect(fromPairs.has(row.content)).toBe(true);
+  });
+
+  it("tints_a_changed_line_out_of_the_two_colours_the_palette_rations", async () => {
+    // Green for added and the accent for removed, which is the redesign's pair. Red is
+    // what removed used to be and losing it is the point: this product has two colours
+    // that mean something, and a red on every removed line of every diff is a red that
+    // has stopped meaning "failed" by the time it reaches a test result.
+    //
+    // The tint is never the only copy of the fact. Every row draws its sign in a fixed
+    // column beside the numbers, which is what a reader who cannot see the tint has —
+    // and it is asserted a describe up, in both renderings.
+    const view = await reviewPanel();
+    const rows = [...view.getByTestId("diff-unified").children] as HTMLElement[];
+
+    // Row 3 is the removal, row 6 an addition, rows 0–2 the leading context.
+    expect(rows[3]!.style.background).toContain("var(--tervin-accent)");
+    expect(rows[6]!.style.background).toContain("var(--tervin-green)");
+    expect(rows[0]!.style.background).toBe("transparent");
+    for (const row of rows) expect(row.style.background).not.toContain("--tervin-red");
+  });
+
+  it("wraps_a_long_line_rather_than_asking_the_reader_to_scroll_sideways", async () => {
+    // The unified view is `white-space: pre-wrap`, which is the redesign's answer to a
+    // defect this surface has now had three shapes of: a scroller per line drew a macOS
+    // scrollbar inside every overflowing row on a machine set to *Show scroll bars:
+    // Always* — reported as "diffs and reviews are fucked up in the display" — and one
+    // scroller around the hunk replaced it with a horizontal axis nobody wanted. A
+    // wrapped line has no overflow to scroll.
+    //
+    // `overflow-wrap: anywhere` is the other half and is not decoration: a minified
+    // bundle or a base64 blob has no space to break at, and `pre-wrap` alone leaves one
+    // of those painting out of a panel that no longer scrolls sideways.
+    const view = await reviewPanel();
+    const content = view.getByTestId("diff-unified").children[0]!.children[3] as HTMLElement;
+
+    expect(content.style.whiteSpace).toBe("pre-wrap");
+    expect(content.style.overflowWrap).toBe("anywhere");
+    expect((view.getByTestId("diff-unified") as HTMLElement).style.overflowX).toBe("");
+  });
+});
+
+describe("reverting a hunk", () => {
+  it("asks_first_and_says_that_nothing_brings_the_lines_back", async () => {
+    // Two claims in one flow, and the second is the one that was missing. Reverting
+    // discards working-tree lines that were never staged: they are in no git object, so
+    // nothing in git and nothing in Tervin restores them. A confirmation that asks the
+    // question without saying that is asking about a reversible edit, and DESIGN.md's
+    // Copy table gives the wording for exactly this case.
+    const apply = vi.spyOn(api, "gitApplyHunks").mockResolvedValue(undefined);
+    const view = await reviewPanel();
+
+    fireEvent.click(view.getByTitle(/Reverting edits the working tree/));
+    expect(
+      view.getByText(/Discard these lines from the working tree\?/).textContent,
+    ).toContain("Tervin cannot bring them back.");
+    // Nothing has happened yet: the first press arms, and only the second acts.
+    expect(apply).not.toHaveBeenCalled();
+
+    // And Cancel is a way out that leaves the tree alone — the arm is not a trap.
+    fireEvent.click(view.getByText("Cancel"));
+    expect(view.queryByText(/Discard these lines/)).toBeNull();
+    expect(apply).not.toHaveBeenCalled();
+
+    fireEvent.click(view.getByTitle(/Reverting edits the working tree/));
+    await act(async () => {
+      fireEvent.click(view.getByText("Revert"));
+    });
+    // `reverse` true, `cached` false: the working tree, which is the tree the sentence
+    // above is about.
+    expect(apply).toHaveBeenCalledWith(
+      "ui/src/components/TerminalPane.tsx",
+      "working_tree",
+      [0],
+      true,
+      false,
+      undefined,
+    );
+  });
+});
+
+describe("where one hunk ends and the next begins", () => {
+  it("draws_the_boundary_once_where_it_is_and_not_as_a_band_over_every_hunk", async () => {
+    // The reference build's diff body is one uninterrupted listing: the panel header,
+    // then code, with no `@@` row and nothing between one hunk and the next. Tervin's
+    // has a row there because that row is where a hunk is staged and reverted, and a
+    // control that is not drawn is a capability that is not there — so what is asserted
+    // is the next-best thing, which is that the row costs as little as a boundary can.
+    //
+    // It used to cost more than that in two ways at once. The `@@` row carried a
+    // recessed `--tervin-bg` fill, so a horizontal band crossed the panel every few
+    // lines; and the rule sat under every hunk *including the last*, which drew a
+    // closing edge across a panel that had not closed.
+    vi.spyOn(api, "gitDiff").mockResolvedValue([
+      { ...fileDiff(), hunks: [hunk(), { ...hunk(), old_start: 4001, new_start: 4003 }] },
+    ]);
+    // Mounted here rather than through `reviewPanel`, whose wait is `queryByText(/@@/)`
+    // — a single-element query, which throws the moment there are two ranges on screen,
+    // and two is the whole point of this fixture. `diff-unified` is per hunk for the
+    // same reason, so the wait counts them.
+    const view = render(<ReviewPanel />);
+    await waitFor(() => expect(view.queryAllByTestId("diff-unified")).toHaveLength(2));
+
+    const bands = [...view.container.querySelectorAll(".row.meta")].filter((el) =>
+      (el.textContent ?? "").startsWith("@@"),
+    ) as HTMLElement[];
+    expect(bands.length, "the two hunks did not both draw their range").toBe(2);
+
+    // No fill on either: the tinted diff rows are the only colour in this panel, and a
+    // band behind the range competes with them for the same reading.
+    for (const band of bands) expect(band.style.background).toBe("");
+
+    // And the rule is above the second hunk and not above the first, which is where the
+    // boundary is. Nothing draws one below the last.
+    expect(bands[0]!.style.borderTop).toBe("");
+    expect(bands[1]!.style.borderTop).toContain("var(--tervin-hairline)");
   });
 });

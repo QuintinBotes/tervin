@@ -109,20 +109,28 @@ const BLOCKED_REQUEST = {
 /**
  * A line that only the supporting column renders.
  *
- * Asserted instead of the word "Threads", which is also the label on the button
+ * Asserted instead of the word "Repository", which is also the label on the button
  * that brings the column back — so the obvious query cannot tell a hidden column
  * from a visible one.
+ *
+ * It is `GitPanel`'s answer for a workspace with no repository behind it, which is what
+ * `app.harness` gives every test here: nothing crosses the IPC boundary, so `refreshGit`
+ * answers nothing and the panel says so. That is a real state and the string is the
+ * column's own — the diff beside it draws neither.
  */
-const IN_THE_LIST_COLUMN = "Waiting first, then running, then done";
+const IN_THE_LIST_COLUMN = "This project is not a git repository.";
 
 beforeAll(installBrowserGaps);
 
 beforeEach(() => {
   resetWorkspace();
-  // The Agents surface, because `TwoColumn` is shared by Plan, Agents and Review
-  // and this is the one whose supporting column has content without a repository
-  // or a saved plan behind it.
-  useWorkspace.setState({ surface: "agents" });
+  // Review, because it is the surface `TwoColumn` still has. Agents was this file's
+  // example until the redesign made it one full-width column of zones — the header, the
+  // decisions held, the agents, the composer — with a Thread's timeline drawn in the
+  // agents' place rather than beside them. Plan and Tasks went the same way. Review's
+  // supporting column draws a sentence with nothing behind it, which is what this
+  // harness has, so the threshold either side of `NARROW` is still observable here.
+  useWorkspace.setState({ surface: "review" });
 });
 
 afterEach(cleanup);
@@ -140,7 +148,7 @@ describe("a two-column surface at width", () => {
     expect(container.textContent).toContain(IN_THE_LIST_COLUMN);
     expect(dividers(container)).toBe(1);
     // No toggle, because there is nothing hidden to toggle back.
-    expect(queryByRole("button", { name: "Threads" })).toBeNull();
+    expect(queryByRole("button", { name: "Repository" })).toBeNull();
   });
 
   it("hides the supporting column one pixel below it, rather than shrinking it", async () => {
@@ -151,7 +159,7 @@ describe("a two-column surface at width", () => {
     // Gone from the tree, not squeezed: a divider with nothing to divide would
     // mean the column was still on screen at some unusable width.
     expect(dividers(container)).toBe(0);
-    expect(getByRole("button", { name: "Threads" })).toBeTruthy();
+    expect(getByRole("button", { name: "Repository" })).toBeTruthy();
   });
 
   it("brings the hidden column back on demand, so collapsing is not a one-way door", async () => {
@@ -160,7 +168,7 @@ describe("a two-column surface at width", () => {
     setWindowWidth(JUST_TOO_NARROW);
     const { container, getByRole } = await mountApp();
 
-    fireEvent.click(getByRole("button", { name: "Threads" }));
+    fireEvent.click(getByRole("button", { name: "Repository" }));
 
     expect(container.textContent).toContain(IN_THE_LIST_COLUMN);
     expect(getByRole("button", { name: "Back" })).toBeTruthy();

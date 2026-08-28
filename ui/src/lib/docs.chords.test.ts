@@ -126,6 +126,14 @@ const NOTHING_DISPATCHES_IT: Record<string, Record<string, string>> = {
       "appear in it for the record to say which row went.",
     "⇧⇥": "the other removed row, `agent.mode`, in the same sentence.",
   },
+  "ROADMAP.md": {
+    "⌘6":
+      "quoted from the redesign prototype's own `dockDef()`, which is what that passage " +
+      "is correcting an earlier misreading of — it is a record of what the mockup drew, " +
+      "not an instruction to press anything. Tasks has since been taken out of Tervin's " +
+      "dock and its binding removed, so ⌘6 answers nothing; the quote has to keep the " +
+      "chord for the correction to say which item sat where.",
+  },
 };
 
 describe("the chords the documentation prints", () => {

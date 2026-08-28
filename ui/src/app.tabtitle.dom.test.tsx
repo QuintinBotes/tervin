@@ -165,8 +165,34 @@ describe("a title the program in the pane sets", () => {
 
     // And it keeps following: the shell rewrites the title at the next prompt, and the
     // tab going back to what the shell says is the whole of the unpinned behaviour.
+    //
+    // `proj` and not `~/proj`, because what the shell says at a prompt is a path and a
+    // tab wears its last segment — the strip is otherwise a row of identical
+    // `user@host:~/…` labels. `store.tabtitle.test.ts` holds the shapes; what is being
+    // tested here is that the tab still follows.
     await emit("pane://title", { paneId: FIRST_BACKEND, title: "~/proj" });
-    expect(stripTitles(container)).toEqual(["~/proj"]);
+    expect(stripTitles(container)).toEqual(["proj"]);
+  });
+
+  it("wears_the_directory_and_names_the_whole_path_on_hover", async () => {
+    // The report this shortening answers, in the form it arrived: zsh's stock
+    // `%n@%m:%~`, which every tab in a strip would otherwise wear the first forty
+    // characters of. Nothing is stored differently — the tooltip reads the pane's
+    // `oscTitle` back out whole, which is the only thing cutting the path loses.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await emit("pane://title", {
+      paneId: FIRST_BACKEND,
+      title: "quintinbotes@Quintins-MacBook-Pro:~/Projects/tervin",
+    });
+    expect(stripTitles(container)).toEqual(["tervin"]);
+
+    const label = tabAt(container, 0).querySelector(".truncate");
+    expect(label?.getAttribute("title")).toBe(
+      "quintinbotes@Quintins-MacBook-Pro:~/Projects/tervin",
+    );
   });
 
   it("goes_back_to_the_tabs_own_name_when_the_program_clears_it", async () => {
@@ -264,6 +290,25 @@ describe("a name someone typed", () => {
     expect(stripTitles(container)).toEqual(["test"]);
   });
 
+  it("hands_the_keyboard_back_to_the_tab_when_the_field_closes_at_a_keypress", async () => {
+    // The field replaces the whole tab button rather than sitting inside it, so closing
+    // it left `document.activeElement` on `<body>` — from where the strip answers no
+    // arrow keys and Tab restarts at the top of the document. For somebody using the
+    // keyboard alone that is the rename having ended somewhere else entirely.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await renameTo(container, 0, "deploy", "Enter");
+    // The tab, found again after the render that closed the field: React draws a new
+    // button, so the claim is about which tab holds the keyboard and not about a node.
+    expect(document.activeElement).toBe(tabAt(container, 0));
+
+    // And Escape, which writes nothing and still has to land somewhere.
+    await renameTo(container, 0, "discarded", "Escape");
+    expect(document.activeElement).toBe(tabAt(container, 0));
+  });
+
   it("is_given_back_to_the_pane_by_renaming_to_nothing", async () => {
     // The only way out of a pin. A control with no undo is one people stop using.
     backend();
@@ -298,6 +343,66 @@ describe("a name someone typed", () => {
       fireEvent.keyDown(field!, { key: "Enter" });
     });
     expect(stripTitles(container)).toEqual(["two words"]);
+  });
+});
+
+describe("finding the rename at all", () => {
+  it("opens_the_same_field_from_a_right_click_as_from_a_double_click", async () => {
+    // The defect this answers is not a broken rename — the rename worked. It is that the
+    // only route to it was a double-click nothing named, which for everybody who had not
+    // been told is a capability the product does not have.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await act(async () => {
+      fireEvent.contextMenu(tabAt(container, 0), { clientX: 40, clientY: 40 });
+    });
+    const menu = document.querySelector('[data-testid="tab-menu"]');
+    if (!menu) throw new Error("right-clicking a tab opened no menu");
+    const rename = [...menu.querySelectorAll("button")].find(
+      (b) => b.textContent === "Rename tab",
+    );
+    if (!rename) throw new Error("the tab menu offers no rename");
+
+    await act(async () => {
+      fireEvent.click(rename);
+    });
+
+    // The same field, and seeded the same way — with what the tab currently reads, so a
+    // tab wearing its pane's title starts from that title rather than from blank.
+    const field = renameField(container);
+    if (!field) throw new Error("the menu's rename opened no field");
+    expect(field.value).toBe("Shell");
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "deploy" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+    });
+    expect(stripTitles(container)).toEqual(["deploy"]);
+    // And it pins, exactly as the double-click's does: one rename in the file, reached
+    // two ways.
+    expect(useWorkspace.getState().tabs[0]!.titlePinned).toBe(true);
+    // The menu is gone once it has been answered.
+    expect(document.querySelector('[data-testid="tab-menu"]')).toBeNull();
+  });
+
+  it("leaves_the_menu_without_renaming_when_it_is_dismissed", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await act(async () => {
+      fireEvent.contextMenu(tabAt(container, 0), { clientX: 40, clientY: 40 });
+    });
+    expect(document.querySelector('[data-testid="tab-menu"]')).not.toBeNull();
+
+    // A click anywhere else, which is how every menu on this platform is dismissed.
+    await act(async () => {
+      window.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(document.querySelector('[data-testid="tab-menu"]')).toBeNull();
+    expect(renameField(container)).toBeNull();
+    expect(useWorkspace.getState().tabs[0]!.titlePinned).toBe(false);
   });
 });
 

@@ -61,6 +61,7 @@
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import {
   describeTriggerActions,
   projectHold,
@@ -105,7 +106,7 @@ const ACTION_ORDER: api.TriggerAction["action"][] = [
  */
 const NOT_OFFERED: Record<"highlight", string> = {
   highlight:
-    "Marking the matched line inside the pane is performed nowhere in this build. The mark a match leaves is the hairline over the note on the Block, which is the action above.",
+    t("triggers.notOffered.highlight"),
 };
 
 export function Triggers() {
@@ -253,8 +254,14 @@ export function Triggers() {
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <Field
-        label="Your triggers"
-        hint="A regular expression over the output of every open pane, matched one line at a time with escape sequences already off. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below, and a trigger that asks for none of it matches in silence."
+        label={t("triggers.label.yourTriggers")}
+        // The safety claim is the whole of what this row is for: a regular expression run
+        // over every pane's output reads as something that acts, and it does not. Two
+        // clauses went and neither was that. "With escape sequences already off" is on
+        // the Pattern field itself, where somebody writing one needs it and where it
+        // says what `^` and `$` then mean; "a trigger that asks for none of it matches in
+        // silence" is stated over the boxes that decide it, one field down.
+        hint={t("triggers.own.hint")}
       >
         {set.unreadable && (
           <div className="tone-amber" data-testid="trigger-unreadable" style={{ textWrap: "pretty" }}>
@@ -495,14 +502,14 @@ function TriggerEditor({
   return (
     <Field
       label={`Editing “${trigger.name}”`}
-      hint="Nothing here is in force until the set is saved."
+      hint={t("triggers.editing.hint")}
     >
       <label className="col" style={{ gap: "var(--sp-0)" }}>
         <span className="meta">Name</span>
         <input
           value={trigger.name}
           data-testid="trigger-name"
-          aria-label="Trigger name"
+          aria-label={t("triggers.field.triggerName")}
           onChange={(e) => onChange({ name: e.target.value })}
         />
       </label>
@@ -517,7 +524,7 @@ function TriggerEditor({
           className="mono"
           value={trigger.pattern}
           data-testid="trigger-pattern"
-          aria-label="Pattern"
+          aria-label={t("triggers.field.pattern")}
           spellCheck={false}
           onChange={(e) => onChange({ pattern: e.target.value })}
         />
@@ -535,18 +542,18 @@ function TriggerEditor({
 
       <label className="col" style={{ gap: "var(--sp-0)" }}>
         <span className="meta">
-          Sample output — paste what a pane printed. Nothing is attached to anything: the
-          pattern is compiled and this text is scanned by the engine a pane runs, with no
-          pane, no file and no process behind it.
+          Sample output — paste what a pane printed. Nothing is attached to anything: this
+          text is scanned by the engine a pane runs, with no pane, no file and no process
+          behind it.
         </span>
         <textarea
           className="mono"
           rows={5}
           value={sample}
           data-testid="trigger-sample"
-          aria-label="Sample output"
+          aria-label={t("triggers.field.sampleOutput")}
           spellCheck={false}
-          placeholder="error[E0308]: mismatched types"
+          placeholder={t("triggers.placeholder.sample")}
           onChange={(e) => setSample(e.target.value)}
         />
       </label>
@@ -554,10 +561,12 @@ function TriggerEditor({
       <TestResult probe={answer} sample={sample} />
 
       <div className="col" style={{ gap: "var(--sp-3)" }}>
+        {/* Silence is a legitimate thing to want and a confusing thing to arrive at by
+            accident, which is why the state is stated rather than prevented — an
+            argument for saying it, not a second sentence a reader needs. */}
         <span className="meta">
           What a match does, chosen here. A trigger that asks for none of it matches in
-          silence, which is a legitimate thing to want and a confusing thing to arrive at
-          by accident.
+          silence.
         </span>
 
         <div className="col" style={{ gap: "var(--sp-0)" }}>
@@ -570,11 +579,12 @@ function TriggerEditor({
             />
             <span>Say so in the notice rail</span>
           </label>
+          {/* The worked case went and the behaviour stayed: a pattern that fires on every
+              warning of a build would otherwise leave a row per warning above the pane
+              that printed them, which is why the rail counts on one line instead. */}
           <span className="meta" style={{ maxWidth: "68ch" }}>
-            One line naming this trigger and the line it matched. A trigger that goes on
-            matching keeps the same line and counts on it rather than adding one per
-            matched line — a pattern that fires on every warning of a build would
-            otherwise leave a row per warning, above the pane that printed them.
+            One line naming this trigger and the line it matched, counted up rather than
+            repeated while it goes on matching.
           </span>
         </div>
 
@@ -588,11 +598,14 @@ function TriggerEditor({
             />
             <span>Note the match on the Block</span>
           </label>
+          {/* The note is worded so that typing this trigger's name into History finds the
+              run, which is a property of the note rather than of the box being ticked.
+              What could not go is the limit: matching happens everywhere and this action
+              does not, and a row that did not say so would claim it did. */}
           <span className="meta" style={{ maxWidth: "68ch" }}>
-            Writes the matched line onto the Block the command ran in, worded so that
-            typing this trigger's name into History finds the run. It needs a Block: a
-            pane with no shell integration, and any pane opened straight onto another
-            machine, is matched and has nothing to write a note on.
+            Writes the matched line onto the Block the command ran in. It needs a Block: a
+            pane with no shell integration, or one opened straight onto another machine, is
+            matched and has nothing to write a note on.
           </span>
           {noBlocksAnywhere && (
             <span className="meta tone-amber" data-testid="trigger-anchor-warning">
@@ -613,9 +626,12 @@ function TriggerEditor({
             />
             <span>Run a command</span>
           </label>
+          {/* It waits because until the command finishes the pane belongs to that command
+              and not to a prompt — the reason for the wait, which the wait itself is what
+              a reader has to know. Every other clause here is a bound on what gets run
+              and stays whole. */}
           <span className="meta" style={{ maxWidth: "68ch" }}>
-            Waits for the command the match happened in to finish, because until it does
-            the pane belongs to that command and not to a prompt. Then put to Tervin Rules
+            Waits for the command the match happened in to finish. Then put to Tervin Rules
             as an unattended actor, and typed at the prompt only if a rule or a person
             allows it. A trigger already running something does not start it again, and a
             match in a pane that reports no command boundaries is refused by name.
@@ -625,9 +641,9 @@ function TriggerEditor({
               className="mono"
               value={runs.command}
               data-testid="trigger-run-command"
-              aria-label="Command to run"
+              aria-label={t("triggers.field.commandToRun")}
               spellCheck={false}
-              placeholder="cargo check --message-format short"
+              placeholder={t("triggers.placeholder.command")}
               onChange={(e) => setAction("run", { action: "run", command: e.target.value })}
             />
           )}
@@ -650,10 +666,11 @@ function TriggerEditor({
             />
             <span>Start a Thread about the match</span>
           </label>
+          {/* It waits because the output it attaches does not exist until the command
+              ends. That is the reason for the wait rather than a fact about the Thread. */}
           <span className="meta" style={{ maxWidth: "68ch" }}>
-            Waits for the command the match happened in to finish, because the output it
-            attaches does not exist until then, and starts one Thread with your prompt and
-            that command's output attached.
+            Waits for the command the match happened in to finish, then starts one Thread
+            with your prompt and that command's output attached.
           </span>
           {thread?.action === "start_thread" && (
             <>
@@ -661,8 +678,8 @@ function TriggerEditor({
                 rows={2}
                 value={thread.prompt}
                 data-testid="trigger-thread-prompt"
-                aria-label="Prompt for the Thread"
-                placeholder="This build failed. Find out why."
+                aria-label={t("triggers.field.promptForTheThread")}
+                placeholder={t("triggers.placeholder.prompt")}
                 onChange={(e) =>
                   setAction("start_thread", { ...thread, prompt: e.target.value })
                 }
@@ -678,11 +695,13 @@ function TriggerEditor({
                 />
                 <span>Attach the output of the command that matched</span>
               </label>
+              {/* Why the refusal is total rather than a smaller version of the same
+                  action: a prompt with no failure in it is a different and much smaller
+                  thing wearing the same name. The refusal is the half that has to be on
+                  screen, beside the consent it belongs to. */}
               <span className="meta" style={{ maxWidth: "68ch" }}>
                 The only thing on this page that sends anything off this machine, and the
-                only consent there is for it. Without it no Thread is started at all: a
-                prompt with no failure in it is a different and much smaller thing wearing
-                the same name.
+                only consent there is for it. Without it no Thread is started at all.
               </span>
             </>
           )}
@@ -785,8 +804,8 @@ function ProjectTriggers({
 }) {
   return (
     <Field
-      label="This project's own triggers"
-      hint="Committed to the repository in .tervin/triggers.toml and read from it. Tervin does not write .tervin/, so they are listed here and changed there. They match this project's output already, because matching runs nothing; what waits for the answer about that directory is the command a trigger runs and the Thread it starts."
+      label={t("triggers.label.thisProjectSOwn")}
+      hint={t("triggers.project.hint")}
     >
       <div className="field-list">
         {triggers.length === 0 ? (
@@ -846,7 +865,7 @@ function ProjectTriggerRow({
           {describeTriggerActions(trigger)}
         </span>
         {!trigger.enabled && (
-          <span className="chip" title="The committed file switched this trigger off.">
+          <span className="chip" title={t("triggers.title.offInFile")}>
             off in the file
           </span>
         )}
@@ -970,11 +989,11 @@ function missingBlockNote(trigger: api.Trigger): string | null {
 
 /** What stands for this project's `.tervin/`, said beside the control that changes it. */
 function describeConsent(consent: api.WorkspaceConsent): string {
-  if (consent.state === "given") return "This project's .tervin/ is approved.";
+  if (consent.state === "given") return t("triggers.consent.given");
   if (consent.state === "stale") {
-    return "This project's .tervin/ was approved and has changed since, so the answer no longer covers it.";
+    return t("triggers.consent.stale");
   }
-  return "This project's .tervin/ has not been approved.";
+  return t("triggers.consent.none");
 }
 
 /**

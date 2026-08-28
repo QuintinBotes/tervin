@@ -27,6 +27,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import {
   listPanes,
+  paneNameId,
   type PaneNode,
   type SplitDirection,
 } from "../lib/panes";
@@ -161,32 +162,34 @@ function PaneLeaf({
         flex: 1,
         minWidth: 0,
         minHeight: 0,
-        // The focused pane is marked by a hairline, not a glow or a shadow.
-        //
-        // It is deliberately not the focus ring, and it deliberately did not move with
-        // it: `base.css`'s `:focus-visible` is 2px at `+2` and this stays 1px at `-1`.
-        // A focus ring says which control a press acts on and is drawn outside the box
-        // so it cannot be mistaken for the box's own edge. This says which of two or
-        // four panes the keystrokes are going to, it is drawn *on* the well's border
-        // pixel, and `[data-pane]` is given the well's radius in `base.css` precisely so
-        // it follows the corner rather than cutting across it. Two pixels outside the
-        // box would leave that corner and land in the divider between panes.
-        //
-        // The well's accent rather than the chrome's, because `outline-offset: -1` puts
-        // this ring on the well's own border pixel — the dark side of the edge is what
-        // it is read against under both chromes, and Paper's chrome accent is a dark
-        // teal that all but disappears there. See `base.css`'s `[data-pane]` rule for
-        // why the ring follows the well's corner at all.
-        //
-        // The trade, stated rather than hidden: a remote label or an exit notice takes
-        // one `--h-20` rung off the top or bottom of this box, and there the ring
-        // crosses chrome, not the well, and reads weaker under Paper. The well is the
-        // rest of the pane in every case, which is the side of the trade worth having.
-        outline: active ? "1px solid var(--tervin-well-accent)" : "none",
-        outlineOffset: -1,
         position: "relative",
       }}
       data-pane={paneId}
+      // A pane is a place, and until this it was not one a screen reader could find.
+      //
+      // What xterm publishes when screen-reader mode is on is a `role="list"` of the
+      // rows *currently on the grid*, with no name on it — so a window split four ways
+      // announced four identical unnamed lists and nothing that said which shell each
+      // belonged to. `group` is the containing answer: entering one is announced with
+      // its name, and the name is the pane's own head, so the two cannot disagree. Not
+      // `region`, which is a landmark: four panes would be four entries in the landmark
+      // rotor beside the four the whole workspace has, and the shape of the window would
+      // be lost in the list of its panes.
+      role="group"
+      aria-labelledby={paneNameId(paneId)}
+      // The focused pane is marked by a hairline, not a glow or a shadow — and what that
+      // hairline is lives in `base.css`'s `[data-pane][data-focused]` rule, which carries
+      // the argument for its weight, its offset and its colour. This is the state only.
+      //
+      // It used to be an inline `outline` here, which made this the one component in the
+      // product permitted to write one; the exemption was kept honest by an assertion in
+      // `accessibility.dom.test.tsx` naming this file and this line number. A state with
+      // no per-pane value in it belongs in a rule, and now that no component writes an
+      // outline at all that assertion is a set-equality against the empty list.
+      //
+      // `undefined` rather than `false`, because React renders the boolean as
+      // `data-focused="false"` and an attribute selector would match it.
+      data-focused={active || undefined}
     >
       {remote && (
         <div

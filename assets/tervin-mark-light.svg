@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t d">
-  <title id="t">Tervin mark on a light surface</title>
+  <title id="t">Tervin mark, light</title>
   <desc id="d">A prompt chevron and the block caret after it</desc>
-  <rect width="128" height="128" rx="24" fill="#F2EFE8"/>
+  <rect width="128" height="128" rx="24" fill="#FFFFFF"/>
   <path d="M38 38 L66 64 L38 90" fill="none" stroke="#12121A" stroke-width="13"
         stroke-linecap="square" stroke-linejoin="miter"/>
-  <rect x="76" y="76" width="20" height="14" fill="#2F6F67"/>
+  <rect x="76" y="76" width="20" height="14" fill="#4442D0"/>
 </svg>

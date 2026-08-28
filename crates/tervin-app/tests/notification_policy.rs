@@ -20,9 +20,17 @@
 //! notification_policy` reports a cheerful green run of zero tests.
 
 use tervin_app::macos::notify::{
-    describe_duration, post, should_notify_long_command, Delivery, Notification, LONG_COMMAND_MS,
-    NO_BUNDLE,
+    describe_duration, post, should_notify_approval, should_notify_long_command,
+    should_notify_thread_end, Delivery, Notification, NotificationPrefs, LONG_COMMAND_MS,
 };
+// Gated, because the one test that reads it is. `NO_BUNDLE` is the *macOS* reason for
+// declining delivery, and the last test below asserts it only inside its macOS arm —
+// the non-macOS arm asserts a different reason, which is the whole point that arm is
+// making. Imported unconditionally it resolves fine on Linux and is simply unused, and
+// `-D warnings` fails the build on that rather than on anything about notifications.
+#[cfg(target_os = "macos")]
+use tervin_app::macos::notify::NO_BUNDLE;
+use tervin_core::ThreadState;
 
 mod notification_policy {
     use super::*;
@@ -40,17 +48,34 @@ mod notification_policy {
     /// It was.
     const WATCHING: bool = true;
 
+    /// Every switch on, which is what a profile that has never opened Settings has.
+    fn wanted() -> NotificationPrefs {
+        NotificationPrefs::default()
+    }
+
+    /// Every switch on except the named one.
+    fn without(key: &str) -> NotificationPrefs {
+        let mut prefs = wanted();
+        match key {
+            "long_command" => prefs.long_command = false,
+            "approval" => prefs.approval = false,
+            "thread_end" => prefs.thread_end = false,
+            other => panic!("no such switch: {other}"),
+        }
+        prefs
+    }
+
     #[test]
     fn a_command_shorter_than_the_threshold_is_not_worth_a_notification() {
         // The failure this prevents is the one that teaches people to switch
         // notifications off: a banner for a `git status` that happened to run in a
         // window behind the browser.
-        assert!(!should_notify_long_command(SHORT, AWAY));
+        assert!(!should_notify_long_command(SHORT, AWAY, wanted()));
     }
 
     #[test]
     fn a_long_command_that_ended_while_you_were_away_is_worth_one() {
-        assert!(should_notify_long_command(LONG, AWAY));
+        assert!(should_notify_long_command(LONG, AWAY, wanted()));
     }
 
     #[test]
@@ -58,7 +83,7 @@ mod notification_policy {
         // The shell has already printed the result on the screen the user is looking at.
         // A banner here is a notification about something visible, and every long
         // command in a normal working session would produce one.
-        assert!(!should_notify_long_command(LONG, WATCHING));
+        assert!(!should_notify_long_command(LONG, WATCHING, wanted()));
     }
 
     #[test]
@@ -66,8 +91,16 @@ mod notification_policy {
         // Thirty seconds is stated in the spec as the line, so the comparison is `>=`.
         // A millisecond under it is not, which is the half that says the boundary was
         // thought about rather than landed on.
-        assert!(should_notify_long_command(Some(LONG_COMMAND_MS), AWAY));
-        assert!(!should_notify_long_command(Some(LONG_COMMAND_MS - 1), AWAY));
+        assert!(should_notify_long_command(
+            Some(LONG_COMMAND_MS),
+            AWAY,
+            wanted()
+        ));
+        assert!(!should_notify_long_command(
+            Some(LONG_COMMAND_MS - 1),
+            AWAY,
+            wanted()
+        ));
     }
 
     #[test]
@@ -76,8 +109,86 @@ mod notification_policy {
         // integration was turned off part-way. Tervin does not know how long it ran, and
         // an unknown duration read as a long one would post a banner for a pane that was
         // sitting idle when its shell was killed.
-        assert!(!should_notify_long_command(None, AWAY));
-        assert!(!should_notify_long_command(None, WATCHING));
+        assert!(!should_notify_long_command(None, AWAY, wanted()));
+        assert!(!should_notify_long_command(None, WATCHING, wanted()));
+    }
+
+    #[test]
+    fn a_profile_that_has_never_opened_settings_gets_all_three_notifications() {
+        // The default is stated here rather than only in the type, because the direction
+        // is the safety argument: an unset switch that read as "off" would be a
+        // permission request that never announced itself, and on Claude Code that is a
+        // five-second window closing on nobody.
+        let prefs = NotificationPrefs::default();
+        assert!(prefs.long_command);
+        assert!(prefs.approval);
+        assert!(prefs.thread_end);
+    }
+
+    #[test]
+    fn a_long_command_the_user_switched_off_is_not_announced_however_long_it_ran() {
+        // The switch is asked before the two conditions Tervin guesses with, so no
+        // combination of duration and focus can talk its way past it.
+        assert!(!should_notify_long_command(
+            LONG,
+            AWAY,
+            without("long_command")
+        ));
+        assert!(!should_notify_long_command(
+            Some(60 * 60 * 1000),
+            AWAY,
+            without("long_command")
+        ));
+    }
+
+    #[test]
+    fn switching_off_finished_commands_leaves_a_permission_request_announced() {
+        // The whole reason there are three switches rather than one. A person silencing
+        // build-finished banners has not asked to stop being told that an agent is
+        // waiting on them, and conflating the two would silence the one notification
+        // that is a question rather than a report.
+        assert!(should_notify_approval(without("long_command")));
+        assert!(should_notify_thread_end(
+            ThreadState::Completed,
+            without("long_command")
+        ));
+    }
+
+    #[test]
+    fn switching_off_permission_banners_is_honoured_and_nothing_else_is() {
+        assert!(!should_notify_approval(without("approval")));
+        assert!(should_notify_long_command(LONG, AWAY, without("approval")));
+        assert!(should_notify_thread_end(
+            ThreadState::Failed,
+            without("approval")
+        ));
+    }
+
+    #[test]
+    fn a_thread_that_has_not_finished_is_never_announced_however_the_switch_is_set() {
+        // Both halves of the question live in one function so a caller cannot satisfy
+        // the switch and forget the state. `Editing` is the one that would arrive most
+        // often if the check were dropped — it is emitted many times inside a single
+        // turn — and `WaitingForPermission` is the one that would be worst: a banner
+        // saying a Thread had stopped, posted at the moment it started waiting for you.
+        assert!(!should_notify_thread_end(ThreadState::Editing, wanted()));
+        assert!(!should_notify_thread_end(
+            ThreadState::WaitingForPermission,
+            wanted()
+        ));
+        assert!(!should_notify_thread_end(
+            ThreadState::Editing,
+            without("thread_end")
+        ));
+    }
+
+    #[test]
+    fn a_finished_thread_is_announced_until_the_user_says_otherwise() {
+        assert!(should_notify_thread_end(ThreadState::Completed, wanted()));
+        assert!(!should_notify_thread_end(
+            ThreadState::Completed,
+            without("thread_end")
+        ));
     }
 
     #[test]
@@ -113,12 +224,40 @@ mod notification_policy {
             id: None,
         });
 
-        assert_eq!(delivery, Delivery::NotAttempted(NO_BUNDLE));
-        // And the reason is one a reader learns something from, which is the same
-        // standard `tests/macos_capabilities.rs` holds every stated absence to.
+        // **The claim is "nothing was posted, and the reason is legible", and that is
+        // true on every platform — but the reason is not the same one.** This asserted
+        // `NO_BUNDLE` unconditionally, which was correct for as long as the only host was
+        // a Mac and went red the first time the suite was built on Linux, where `post`'s
+        // non-macOS arm answers "Notification Center is macOS only". Both are honest
+        // `NotAttempted`s with a reason, and asserting only the macOS one made a portable
+        // claim look like a macOS one.
+        let Delivery::NotAttempted(reason) = delivery else {
+            panic!("a process with no bundle posted a notification: {delivery:?}");
+        };
         assert!(
-            NO_BUNDLE.contains("Tervin.app"),
-            "the reason does not say where delivery does happen: {NO_BUNDLE}"
+            !reason.trim().is_empty(),
+            "delivery was declined with no reason, which is the one thing the honesty \
+             rule does not allow"
         );
+
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(reason, NO_BUNDLE);
+            // And the reason is one a reader learns something from, which is the same
+            // standard `tests/macos_capabilities.rs` holds every stated absence to.
+            assert!(
+                NO_BUNDLE.contains("Tervin.app"),
+                "the reason does not say where delivery does happen: {NO_BUNDLE}"
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            // Not "not supported": the rule is that an absence says what the reader
+            // should understand instead, and this arm names the platform boundary.
+            assert!(
+                reason.contains("macOS"),
+                "the non-macOS reason does not say why nothing was posted: {reason}"
+            );
+        }
     }
 }

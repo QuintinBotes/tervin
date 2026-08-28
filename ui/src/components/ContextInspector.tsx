@@ -33,17 +33,56 @@
  * The sheet stays the default place a request appears — it carries the full disclosure
  * — and it steps aside only when the user moves that request here, because a modal
  * covering the window would otherwise make this card a control nobody can click.
+ *
+ * ## Two tenants, and the rule for which one gets the column
+ *
+ * There is a second subject now. History's list draws a row's detail here rather than
+ * under the row, because opening a row in place pushed every row below it down the page.
+ * So this column shows either a Thread or a Block, and it needs a rule rather than
+ * whichever wrote last.
+ *
+ * **A Block gets the column only on History, and only when no question is on it.**
+ * `inspectorBlockId` in the store is that rule, and both halves of it are load-bearing:
+ *
+ *  - **Only on History.** This column is beside whatever is on screen, so a Block card
+ *    left standing beside the Terminal surface would describe a row nobody can see. The
+ *    selection is *kept* while you are away rather than cleared, so returning to History
+ *    puts you back on the row you were reading — and it is resolved against the rows the
+ *    last query returned, so one that fell out of the list resolves to nothing rather
+ *    than to a card that has quietly stopped agreeing with the list beside it.
+ *  - **Only when no question is on it.** A permission request the user moved here
+ *    outranks a row they selected, and this is not a taste about layout.
+ *    `approvalSheetOpen` keeps the modal off the screen *exactly while* this panel is
+ *    showing that request, so a Block card drawn over the thread card would leave a
+ *    pending request with no rendering anywhere in the product. History is told the same
+ *    answer by the same function and opens the row in its list instead, saying which of
+ *    the three conditions took the column.
+ *
+ * The Thread is the default subject and never has to ask for the column back: the moment
+ * `inspectorBlockId` answers null — a surface change, a question arriving, a query that
+ * dropped the row — the thread card is what is drawn.
  */
 
-import { useState } from "react";
-import type * as api from "../lib/api";
+import { useEffect, useState } from "react";
+import * as api from "../lib/api";
 import {
+  describeError,
+  inspectorBlockId,
   inspectorRequest,
   inspectorSubjectId,
   useWorkspace,
   type ThreadView,
 } from "../lib/store";
+import { t } from "../lib/strings";
 import { borderForKind, threadStatus, tierRung, type ThreadStatus } from "../lib/threadstate";
+import {
+  countOf,
+  formatBytes,
+  formatDuration,
+  OUTPUT_BOX,
+  toneForStatus,
+  truncationReason,
+} from "./BlocksPanel";
 import { Shortcut } from "./Shortcut";
 
 /**
@@ -77,18 +116,24 @@ const FOOTER_FILES = 12;
  * a column set by eye against a face the repository did not bundle is a number nobody
  * has ever checked.
  */
-const MARKER_COLUMN = 10;
+const MARKER_COLUMN = 11;
 
 export function ContextInspector() {
   const s = useWorkspace();
   const subjectId = inspectorSubjectId(s);
   const thread = (subjectId ? s.threads[subjectId] : null) ?? null;
   const request = inspectorRequest(s);
+  // The other tenant. Resolved out of the rows in hand rather than stored as a copy of
+  // one — see the tenancy rule at the top of this file for why both halves of
+  // `inspectorBlockId` matter, and why a Block that is no longer in the query is drawn
+  // as no Block at all rather than as a card that has stopped matching the list.
+  const blockId = inspectorBlockId(s);
+  const block = blockId === null ? null : (s.blocks.find((b) => b.id === blockId) ?? null);
 
   return (
     <aside
       data-testid="context-inspector"
-      aria-label="Context inspector"
+      aria-label={t("inspector.label")}
       className="col"
       style={{
         // Fixed: this column does not compete with the canvas for width. `minWidth` as
@@ -112,8 +157,17 @@ export function ContextInspector() {
         gap: "var(--sp-5)",
       }}
     >
-      <ThreadCard thread={thread} request={request} />
-      <ActivityCard thread={thread} />
+      {/* Swapped, never stacked, which is the same argument the thread card makes about
+          its own two halves one level down: this column is 330px, and two subjects in it
+          would be two cramped panels rather than one readable one. */}
+      {block !== null ? (
+        <BlockCard block={block} />
+      ) : (
+        <>
+          <ThreadCard thread={thread} request={request} />
+          <ActivityCard thread={thread} />
+        </>
+      )}
     </aside>
   );
 }
@@ -125,6 +179,307 @@ const card = {
   borderRadius: "var(--radius-panel)",
   minHeight: 0,
 } as const;
+
+/**
+ * How long a Block stays selected before its full output is read, in milliseconds.
+ *
+ * The bound on the one cost this feature could have added. `BlockSummary` carries a
+ * preview and nothing else, so the whole output is a `block_output` call across the IPC
+ * boundary — which the inline body paid once per *press*, and a keyboard walk down forty
+ * rows would otherwise pay forty times for thirty-nine rows nobody stopped on.
+ *
+ * 200 is read off the key repeat rather than chosen: macOS repeats a held arrow every
+ * 15ms at its fastest setting and every ~90ms at its default, so any window past 90 —
+ * and comfortably past — coalesces a held `ArrowDown` into one read of the row it stops
+ * on. The ceiling is the other end: a pointer click is a stop by definition, and past
+ * about a quarter of a second the answer stops reading as the answer to the press. 200
+ * clears the repeat and stays under that.
+ *
+ * The preview is drawn immediately in the meantime and says that is what it is, so the
+ * wait is never an empty box.
+ */
+const OUTPUT_SETTLE_MS = 200;
+
+/**
+ * Outputs already read, by Block id.
+ *
+ * The *promise* rather than the text, for `explanationFor`'s reason one file over: a map
+ * of settled values misses while an answer is in flight. A failed read is forgotten
+ * rather than remembered, so a spill file that was unreadable for one moment is retried
+ * by the next selection instead of being silently written off for the life of the window.
+ *
+ * Eight, and the number is bounded by *memory* rather than by hit rate, which is the
+ * difference from the 512-entry explanation cache beside it. An explanation is a
+ * sentence; an output is a whole command's stored bytes, up to the capture limit. Eight
+ * is enough to make walking back and forth over a handful of rows free and small enough
+ * that the worst case is a few megabytes rather than a hundred. Oldest first, which a
+ * `Map` gives for nothing by preserving insertion order.
+ */
+const OUTPUT_CACHE_ENTRIES = 8;
+const outputs = new Map<string, Promise<string>>();
+
+function outputFor(blockId: string): Promise<string> {
+  const asked = outputs.get(blockId);
+  if (asked !== undefined) return asked;
+
+  const answer = api.blockOutput(blockId);
+  answer.catch(() => outputs.delete(blockId));
+
+  if (outputs.size >= OUTPUT_CACHE_ENTRIES) {
+    const oldest = outputs.keys().next();
+    if (!oldest.done) outputs.delete(oldest.value);
+  }
+  outputs.set(blockId, answer);
+  return answer;
+}
+
+/**
+ * The selected Block's full output, once the selection has stopped moving.
+ *
+ * Returns nothing for a Block it has not answered for yet, which the card draws as the
+ * preview it already had. The id is carried in the state and compared on the way out
+ * because a selection can change between a render and the effect that follows it, and
+ * without the comparison the panel would show the previous Block's output under the new
+ * Block's command for one frame — a card that is wrong for a moment is worse than one
+ * that is incomplete for a moment.
+ */
+function useBlockOutput(blockId: string): { text: string | null; error: string | null } {
+  const [answer, setAnswer] = useState<{
+    id: string;
+    text: string | null;
+    error: string | null;
+  }>({ id: blockId, text: null, error: null });
+
+  useEffect(() => {
+    let live = true;
+    const handle = setTimeout(() => {
+      outputFor(blockId)
+        .then((text) => {
+          if (live) setAnswer({ id: blockId, text, error: null });
+        })
+        .catch((e) => {
+          // Said, not swallowed, and said in the card rather than on the notice rail:
+          // the spill file may simply have been cleaned up, which is ordinary, and a
+          // notice per row walked past would be a rail of them. What is not acceptable
+          // is the preview standing in silently — line counts and "the whole output"
+          // would both then be claims about a text nobody read.
+          if (live) setAnswer({ id: blockId, text: null, error: describeError(e) });
+        });
+    }, OUTPUT_SETTLE_MS);
+    return () => {
+      live = false;
+      clearTimeout(handle);
+    };
+  }, [blockId]);
+
+  return answer.id === blockId
+    ? { text: answer.text, error: answer.error }
+    : { text: null, error: null };
+}
+
+/**
+ * One Block, selected in History's list and read here.
+ *
+ * Two cards, which is the column's own rhythm: what the command was and how it went,
+ * then what it printed. The command is the first thing in it and is drawn in full,
+ * because this panel's whole job is to still be trustworthy after the list beside it has
+ * scrolled — a card headed only "Block" is a card you have to go and check.
+ *
+ * Everything on it is read off `BlockSummary`, which the list already had, except the
+ * output — see {@link OUTPUT_SETTLE_MS} for what that costs and how it is bounded.
+ */
+function BlockCard({ block }: { block: api.BlockSummary }) {
+  const s = useWorkspace();
+  const { text, error } = useBlockOutput(block.id);
+  const shown = text ?? block.preview;
+
+  return (
+    <>
+      <section
+        data-testid="inspector-block"
+        className="col"
+        style={{ ...card, flex: "0 1 auto", overflow: "auto", padding: "var(--sp-3)", gap: "var(--sp-2)" }}
+      >
+        <div className="row" style={{ gap: "var(--sp-2)", alignItems: "center" }}>
+          {/* The row's own marker, in the row's own colour, named for a listener. A
+              status that reaches a screen reader as a colour is the defect `BlockRow`
+              was corrected for; the card copied the correction rather than the bug. */}
+          <span
+            className={`dot dot-${toneForStatus(block.status)}`}
+            role="img"
+            aria-label={block.status}
+            title={block.status}
+          />
+          <span className="label grow" style={{ minWidth: 0 }}>
+            {t("inspector.block.label")}
+          </span>
+          <button
+            className="btn btn-xs"
+            data-testid="inspector-block-clear"
+            title={t("inspector.block.clear.why")}
+            onClick={() => s.setHistoryBlock(null)}
+          >
+            {t("inspector.block.clear")}
+          </button>
+          {/* The same control the thread card carries, for the same reason and with the
+              same label: a panel with a subject on it is still closable. */}
+          <button
+            className="btn btn-xs"
+            data-testid="inspector-close"
+            aria-label={t("inspector.close")}
+            title={t("inspector.close")}
+            onClick={() => s.setInspectorOpen(false)}
+          >
+            {t("inspector.close.label")}
+          </button>
+        </div>
+
+        {/* The subject, named. `.command-echo` is the product's slab for a command
+            quoted inside chrome — the well's own material, so the command reads the same
+            here as it does in the pane it was typed in. Wrapped rather than truncated,
+            unlike the row: the row has a hundred neighbours and this has none, and a
+            command clipped in the one place that exists to identify it would defeat the
+            panel. */}
+        <code
+          className="command-echo selectable"
+          data-testid="inspector-block-command"
+          style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+        >
+          {block.command || t("block.noCommand")}
+        </code>
+
+        {/* The outcome, in the order the row draws it so the two readings of one Block
+            agree: when it ran, how long it took, how it ended, how much it printed. */}
+        <div className="row meta" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          <span className="tabular">{new Date(block.started_at).toLocaleString()}</span>
+          {block.duration_ms !== null && (
+            <span className="tabular">{formatDuration(block.duration_ms)}</span>
+          )}
+          {block.exit_code !== null ? (
+            <span className="tabular">exit {block.exit_code}</span>
+          ) : (
+            block.thread_id !== null &&
+            block.status !== "running" && (
+              <span title={t("block.noExitStatus.why")}>{t("block.noExitStatus")}</span>
+            )
+          )}
+          <span className="tabular">{formatBytes(block.output_total)}</span>
+        </div>
+
+        {/* Where it ran. The directory is truncated with the whole path in its `title`,
+            which is `ChangedFiles`' answer to the same problem in the same column: a
+            path is not Tervin's to bound. */}
+        <div className="row meta" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          <span className="mono truncate" style={{ minWidth: 0 }} title={block.cwd}>
+            {block.cwd}
+          </span>
+          {block.git_branch && <span className="mono">{block.git_branch}</span>}
+          {/* The unreported case says so rather than being drawn as this machine, which
+              is `hostLabel`'s rule and the one sentence it must not lose. */}
+          <span
+            className={block.host === "" ? "mono dim" : "mono"}
+            data-testid="inspector-block-host"
+            title={
+              block.host === "" ? t("block.host.unknown") : t("block.host.recorded", { host: block.host })
+            }
+          >
+            {block.host === "" ? "unknown" : block.host}
+          </span>
+        </div>
+
+        {(block.tests !== null || block.error_count > 0 || block.warning_count > 0) && (
+          <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+            {block.tests && (
+              <span className={`chip tabular tone-${block.tests.failed > 0 ? "red" : "green"}`}>
+                {block.tests.failed > 0
+                  ? `${block.tests.failed} failing`
+                  : `${block.tests.passed} passed`}
+              </span>
+            )}
+            {/* `countOf` and not an interpolated plural: the errors chip read "1 errors"
+                for a release because its noun was written into the string, and a second
+                copy of that string here is a second chance to get it wrong. */}
+            {block.error_count > 0 && (
+              <span className="chip tone-red tabular">{countOf(block.error_count, "error")}</span>
+            )}
+            {block.warning_count > 0 && (
+              <span className="chip tone-amber tabular">
+                {countOf(block.warning_count, "warning")}
+              </span>
+            )}
+          </div>
+        )}
+
+        {block.note !== null && block.note !== "" && (
+          // Read-only here, and the field that writes one stays on the row's own body.
+          // A note is written once and read often, and a text input in a panel that
+          // follows a moving selection is an edit waiting to be lost to an arrow key.
+          <div>
+            <div className="label">{t("inspector.block.note")}</div>
+            <div className="meta selectable" style={{ textWrap: "pretty" }}>
+              {block.note}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section
+        data-testid="inspector-block-output"
+        className="col"
+        style={{ ...card, flex: "1 1 0", overflow: "hidden", padding: "var(--sp-3)", gap: "var(--sp-2)" }}
+      >
+        <div className="label">{t("inspector.block.output")}</div>
+
+        {shown === "" ? (
+          <div className="meta">{t("inspector.block.empty")}</div>
+        ) : (
+          <pre
+            className="mono selectable"
+            data-testid="inspector-block-text"
+            // The list's own output slab, imported rather than rewritten, with the
+            // height it caps at given back: this card is already inside a column that
+            // scrolls its own sections, so a second 320px ceiling would clip the text
+            // twice. There is no line gutter and no annotating here — a line number is
+            // counted over the full output, and this box is showing the preview until
+            // the read lands. Annotation stays where the whole text is guaranteed.
+            style={{
+              ...OUTPUT_BOX,
+              // The box takes the card instead of capping at 320: this card is the one
+              // that grows, and a second ceiling inside it would leave a band of panel
+              // under a scroller that had already stopped. `minHeight: 0` is what lets
+              // it scroll rather than grow — the same declaration the activity card
+              // needs one section over, for the same reason.
+              maxHeight: "none",
+              flex: "1 1 auto",
+              minHeight: 0,
+              margin: 0,
+              whiteSpace: "pre-wrap",
+              wordBreak: "break-word",
+            }}
+          >
+            {shown}
+          </pre>
+        )}
+
+        {/* What that text is, always said. Three states, and they are three facts rather
+            than three flavours of one: a bounded head of the output, the whole of it, or
+            the bounded head standing in because the whole could not be read. */}
+        <div
+          className={`meta${error !== null ? " tone-amber" : ""}`}
+          data-testid="inspector-block-provenance"
+          style={{ textWrap: "pretty" }}
+        >
+          {error !== null
+            ? t("inspector.block.unreadable", { reason: error })
+            : text === null
+              ? t("inspector.block.reading")
+              : t("inspector.block.full")}
+          {block.output_truncated && ` ${truncationReason(block)}`}
+        </div>
+      </section>
+    </>
+  );
+}
 
 function ThreadCard({
   thread,
@@ -165,7 +520,7 @@ function ThreadCard({
           says who is working; the sentence under it says on what.
         */}
         <span className="truncate grow" style={{ minWidth: 0 }}>
-          {thread ? agentName(s, thread) : "No Thread"}
+          {thread ? agentName(s, thread) : t("inspector.noThread")}
         </span>
         {thread && (
           <button
@@ -179,17 +534,17 @@ function ThreadCard({
             title={
               s.inspectorPin === thread.id
                 ? heldByRequest
-                  ? "Follow the focused Thread again. The question moved here keeps this Thread in view until it is answered."
-                  : "Follow the focused Thread again"
+                  ? t("inspector.pin.unpinHeld")
+                  : t("inspector.pin.unpin")
                 : heldByRequest
-                  ? "Keep this Thread in the inspector after the question moved here is answered"
-                  : "Keep this Thread in the inspector while the focus moves"
+                  ? t("inspector.pin.pinHeld")
+                  : t("inspector.pin.pin")
             }
             onClick={() =>
               s.setInspectorPin(s.inspectorPin === thread.id ? null : thread.id)
             }
           >
-            {s.inspectorPin === thread.id ? "Unpin" : "Pin"}
+            {s.inspectorPin === thread.id ? t("inspector.pin.on") : t("inspector.pin.off")}
           </button>
         )}
         {/* A pinned inspector is still closable, which is what "never permanent"
@@ -205,11 +560,11 @@ function ThreadCard({
           // one that is not about a tab is the one that sounds ambiguous. The label
           // opens with the visible word, which is WCAG 2.5.3's requirement and also what
           // lets "click Close" mean the same thing to both kinds of user.
-          aria-label="Close the inspector"
-          title="Close the inspector"
+          aria-label={t("inspector.close")}
+          title={t("inspector.close")}
           onClick={() => s.setInspectorOpen(false)}
         >
-          Close
+          {t("inspector.close.label")}
         </button>
       </div>
 
@@ -220,7 +575,7 @@ function ThreadCard({
               {/* Unknown rather than assumed: capabilities arrive when the session
                   reports them, and a tier printed before then would be a claim about
                   what an agent can do, made from nothing. */}
-              {thread.capabilities ? tierRung(thread.capabilities.tier) : "Tier unknown"}
+              {thread.capabilities ? tierRung(thread.capabilities.tier) : t("inspector.tierUnknown")}
               {" · "}
               {/* Four characters is enough to tell two Threads apart by eye in a panel
                   that shows one at a time; the whole id is the title. */}
@@ -303,7 +658,7 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
             so a low-risk request takes the base chip rather than being given a colour
             it does not mean. */}
         <span className={tone === "muted" ? "chip" : `chip chip-${tone}`}>
-          {request.risk.level} risk
+          {t("inspector.risk", { level: request.risk.level })}
         </span>
         {/* The honesty rule at its smallest: an observation is never drawn as a gate,
             and the word is expandable rather than being two syllables nobody can ask
@@ -311,9 +666,9 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
         {!request.interceptable && (
           <span
             className="chip"
-            title="Tervin classified and recorded this action, and can stop the whole Thread, but choosing Deny here does not prevent this particular action."
+            title={t("inspector.observed.why")}
           >
-            observed
+            {t("inspector.observed")}
           </span>
         )}
       </div>
@@ -342,9 +697,9 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
           className="btn btn-xs btn-danger"
           data-testid="inspector-deny"
           disabled={busy}
-          onClick={() => void resolve({ outcome: "deny", reason: "Denied by the user." })}
+          onClick={() => void resolve({ outcome: "deny", reason: t("inspector.deny.reason") })}
         >
-          Deny
+          {t("inspector.deny")}
         </button>
         <button
           className="btn btn-xs btn-primary"
@@ -352,7 +707,7 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
           disabled={busy}
           onClick={() => void resolve({ outcome: "approve", scope: { scope: "once" } })}
         >
-          {request.interceptable ? "Approve once" : "Acknowledge"}
+          {request.interceptable ? t("inspector.approve") : t("inspector.acknowledge")}
         </button>
         {/* The same sentence the approval sheet shows for the same window, because it
             is the same decision taking the same round trip. Both controls above go
@@ -360,17 +715,27 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
             moment a gate is being answered reads as a card that has stopped working. */}
         {busy && (
           <span className="meta" data-testid="inspector-deciding">
-            Recording your decision…
+            {t("inspector.deciding")}
           </span>
         )}
         <span className="grow" />
         <button
           className="btn btn-xs btn-ghost"
           data-testid="inspector-full-request"
-          title="The approval sheet: the risk detail, the side effects, an editable command, and the wider scopes"
+          // The four things the sheet holds used to be listed here — the risk detail,
+          // the side effects, an editable command, the wider scopes. Two of them are the
+          // reason to press this from a card that offers only deny and approve-once, and
+          // the other two are what any approval sheet has. The tooltip names the two that
+          // are missing from this card and stops.
+          // The four things the sheet holds used to be listed here — the risk detail,
+          // the side effects, an editable command, the wider scopes. Two of them are the
+          // reason to press this from a card that offers only deny and approve-once, and
+          // the other two are what any approval sheet has. The tooltip names the two that
+          // are missing from this card and stops.
+          title={t("inspector.allDecisions.why")}
           onClick={() => s.deferApproval(null)}
         >
-          All decisions
+          {t("inspector.allDecisions")}
         </button>
       </div>
     </div>
@@ -398,7 +763,7 @@ function ActivityCard({ thread }: { thread: ThreadView | null }) {
         gap: "var(--sp-2)",
       }}
     >
-      <div className="label">Activity</div>
+      <div className="label">{t("inspector.activity")}</div>
 
       <div style={{ flex: "1 1 auto", overflow: "auto", minHeight: 0 }}>
         {events.length === 0 ? (
@@ -483,13 +848,13 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
         borderTop: "1px solid var(--tervin-line)",
       }}
     >
-      <div className="label">Changed files</div>
+      <div className="label">{t("inspector.changedFiles")}</div>
       {!gitStatus ? (
         // Two cases Tervin cannot tell apart — not a repository, and a call that
         // failed — so it says what it has rather than picking one.
-        <div className="meta">No git status.</div>
+        <div className="meta">{t("inspector.noGitStatus")}</div>
       ) : files.length === 0 ? (
-        <div className="meta">No uncommitted changes.</div>
+        <div className="meta">{t("inspector.noChanges")}</div>
       ) : (
         <>
           {files.slice(0, FOOTER_FILES).map((file) => {
@@ -514,8 +879,8 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
               data-testid="inspector-changed-file"
               title={
                 directory
-                  ? `Everything untracked under ${file.path}, in Review`
-                  : `Open ${file.path} in Review`
+                  ? t("inspector.openDirectory", { path: file.path })
+                  : t("inspector.openFile", { path: file.path })
               }
               onClick={() => {
                 s.setReviewFile(directory ? null : file.path);
@@ -544,9 +909,9 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
               data-testid="inspector-all-files"
               style={{ textAlign: "left" }}
               onClick={() => s.setSurface("review")}
-              title="Every changed file, with its diff"
+              title={t("inspector.allFiles")}
             >
-              {files.length - FOOTER_FILES} more in Review
+              {t("inspector.moreFiles", { n: files.length - FOOTER_FILES })}
             </button>
           )}
         </>
@@ -581,27 +946,29 @@ function agentName(s: ReturnType<typeof useWorkspace.getState>, thread: ThreadVi
 function settledSentence(thread: ThreadView, status: ThreadStatus): string {
   switch (thread.state) {
     case "waiting_for_permission":
-      return "Waiting for permission. Tervin has no request for this Thread, so the question is not one this panel can show.";
+      return t("inspector.state.waitingForPermission");
     case "awaiting_input":
-      return "The agent asked a question. The composer on the Agents surface is where it is answered.";
+      return t("inspector.state.awaitingInput");
     case "review_required":
-      return "Finished and waiting on a review of what it changed.";
+      return t("inspector.state.reviewRequired");
     case "completed":
-      return "Finished. Nothing is waiting on you.";
+      return t("inspector.state.completed");
     case "failed":
-      return "Failed. The timeline on the Agents surface carries the reason.";
+      return t("inspector.state.failed");
     case "interrupted":
-      return "Stopped. Nothing is waiting on you.";
+      return t("inspector.state.interrupted");
     case "disconnected":
-      return "The session ended. Nothing is waiting on you.";
+      return t("inspector.state.disconnected");
     case "unknown":
-      return "Tervin has not heard from this Thread.";
+      return t("inspector.state.unknown");
     case "idle":
-      return "Idle. Nothing is waiting on you.";
+      return t("inspector.state.idle");
     default:
       // `running` and `starting`, and anything a newer runtime adds: the derived label
       // is the honest answer, and it is one this file did not have to be taught.
-      return `${status.label.charAt(0).toUpperCase()}${status.label.slice(1)}. Nothing is waiting on you.`;
+      return t("inspector.state.derived", {
+        label: `${status.label.charAt(0).toUpperCase()}${status.label.slice(1)}`,
+      });
   }
 }
 

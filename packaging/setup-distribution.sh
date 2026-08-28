@@ -94,18 +94,26 @@ else
   todo "TAP_DEPLOY_KEY: the private half of the read-write deploy key above"
 fi
 
-# Signing is deliberately not done, so its absence is reported as a decision rather than
-# as an outstanding task. A fork with a Developer ID can still set these and the release
-# workflow will use them. See SECURITY.md for why Tervin itself does not.
+# The six the release workflow actually reads, and no others. `APPLE_ID`, `APPLE_PASSWORD`
+# and `APPLE_TEAM_ID` were named here and are gone on purpose: the workflow stopped passing
+# them, because `tauri-macos-sign` tries that trio before the App Store Connect key and tests
+# it for presence rather than content — three empty strings read as a complete set. Naming a
+# credential the workflow does not read is a setup step that reports success and changes
+# nothing.
 if have APPLE_SIGNING_IDENTITY; then
   ok "Apple signing configured"
 else
-  note "Apple signing not configured, which is intended and not a missing step."
+  note "Apple signing not configured. Every release so far has shipped this way."
   note "  npx, the curl installer, and 'brew install --formula' open with no prompt"
   note "  regardless, because quarantine is set by the downloading application."
   note "  Only a browser-downloaded .dmg and the cask ask for approval."
-  note "  A fork with a Developer ID can set: APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD"
-  note "                  APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID"
+  note "  To sign, set all three: APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD"
+  note "                          APPLE_SIGNING_IDENTITY"
+  note "  To notarise as well, all three of: APPLE_API_KEY APPLE_API_ISSUER"
+  note "                                     APPLE_API_KEY_P8"
+  note "  APPLE_API_KEY is the ten-character key id, APPLE_API_ISSUER the issuer UUID,"
+  note "  and APPLE_API_KEY_P8 the AuthKey_<id>.p8 file itself. Half a set stops the"
+  note "  release rather than quietly shipping unsigned."
 fi
 
 say "5. Releasing"

@@ -5,6 +5,173 @@ log says what changed, and this is for what it means to someone using it.
 
 ## Unreleased
 
+A hundred commits since the 1.0.2 tag, and no release carries any of them. Everything in
+this section is in the tree and in nothing you can download: `curl`, both Homebrew routes
+and the `.dmg` all hand over 1.0.2, and `npx tervin` hands over 1.0.0. Build from source
+to see it.
+
+### The chrome is violet, the well is two colours, and the mark is a prompt
+
+- **The accent is `#625CFF`.** It replaces an indigo that replaced a teal, and the class
+  names have not caught up — `.tone-teal`, `.dot-teal` and `.chip-teal` all resolve to the
+  accent token and hold a violet. Renaming them is a separate change with seven call sites
+  and no user-visible half.
+- **There are two terminal wells rather than one.** The ordinary well a shell draws into
+  is `#0F0E13` under Graphite and `#0A0A0C` under Paper; both become `#050506` when a
+  program takes the alternate screen. The old single well was the alt-screen colour
+  painted all the time, which made `vim` opening look like nothing had happened.
+- **The terminal type is 15px at a 1.4 line height**, from 12.5px at 1.55. The leading
+  tightens as the size grows because a taller line at a larger size reads as double-spaced.
+- **The mark is a prompt chevron with a block caret after it.** It was two tapered halves
+  around a seam, drawn for a palette this product no longer has. The chevron is the
+  character every run row already opens with, and the caret is the only accent in it.
+- **Paper's white well was specified, measured and refused.** The number is in
+  `docs/DESIGN.md`: inverting sixteen light-on-dark slots cost more contrast than the
+  change bought, so Paper keeps a dark well and takes the same floor.
+
+### Settings is five pages instead of eleven rows in a rail
+
+- **The rail names questions, not subsystems.** Appearance, Ledger, Agents, Bridge and
+  About. Eleven flat rows asked you to already know that what an agent may run is under
+  "Tervin Rules" and that a machine you `ssh` to is a "Host" — answers you can only look
+  up if you have them.
+- **Seven sections are one level deeper and none of them left.** Keyboard, Shell
+  integration and Terminal profiles open inside Appearance; Triggers and Tervin Rules
+  inside Agents; Hosts inside Bridge; macOS inside About. Every one keeps its name, its
+  header and its content.
+- **This moves routes other documents printed.** "Settings → macOS" is now
+  "Settings → About → macOS", and the supervisor row that says whether a daemon owns your
+  panes is under Settings → Appearance → Shell integration.
+
+### A click on a file opens the file
+
+- **The tree's primary press no longer writes at your prompt.** It opens the file in a
+  panel: markdown rendered, anything else as its own text, editable where Tervin can write
+  it. A row whose main press typed into a command you were halfway through writing was a
+  row whose most likely outcome was one you had to undo.
+- **`Copy path` is the second control, and it copies.** Raw rather than shell-quoted — a
+  clipboard handing back `'my notes.txt'` with the quotes on surprises anyone pasting
+  somewhere that is not a shell. It is the only route to a file the panel refuses, over
+  the size cap or not UTF-8.
+- **The panel keeps more than one file open, and notices when one changes underneath it.**
+  A conflict used to be found at Save, ten minutes after an agent had rewritten the file.
+- **History draws a row's detail in zone 4.** Opening a row used to push every row under
+  it down the page.
+
+### The Ledger says a trigger ran it when a trigger ran it
+
+- **Four actors, not two.** `human`, `agent`, `trigger` and `external`. A trigger's command
+  and a `send-text --submit` over the control socket were both filed as a person, which is
+  the one thing an audit trail must not do.
+- **An origin is born gated and only an observed write promotes it.** A gate's *answer* was
+  being recorded as a dispatch, so an allow that never reached a pane sat in the queue with
+  a trigger's name on it, waiting to attach itself to the next command the user typed.
+- **A run reports the gate that actually asked.** Commands a trigger or the control socket
+  ran said no rule had asked about them while a rule had allowed them enforceably.
+- **A Ledger row reaches the Thread that produced it, and a plan reaches its pane.**
+
+### Any CLI can read a Thread, a plan and the ledger
+
+- **Five more verbs on the control socket, and they answer without acting**:
+  `list-threads`, `read-thread`, `read-plan`, `list-runs` and `disclosure`. With
+  `list-panes`, `read-block`, `send-text` and `open-tab` that is nine.
+- **What leaves is decided in one file.** The reading verbs serve structured state and
+  never contents: no scrollback, no file contents, no environment.
+- **`read-thread` says whether Tervin was holding a gate**, and `null` is an answer rather
+  than a gap.
+- **A CLI still cannot drive a Thread**, and `docs/AGENTS.md` says what that would take
+  rather than leaving it as an absence somebody discovers.
+
+### Tabs and panes carry the name you give them
+
+- **Renaming a tab was possible and undiscoverable**; renaming a pane was in the store with
+  no interface at all, so every pane was `pane 1` for life.
+- **A tab is no longer forty characters of `user@host:~/…`** with eight that differ.
+
+### What a screen reader gets, written down and then fixed
+
+- **`docs/ACCESSIBILITY.md` is new, and it says nobody has run a screen reader against
+  this.** That is the honest state and it is the first line of the document.
+- **Eight states were a colour and nothing else**, which reaches a screen reader as
+  silence. Seventeen dialogs told one that the window behind them was inert while Tab
+  walked into it. A pane split four ways published four unnamed lists.
+- **A build that ended in a pane you were not looking at** was announced to the eye by a
+  marker and to nobody else.
+
+### Every user-visible string is in one catalogue
+
+`ui/src/lib/strings.ts`. Nothing is translated yet — this is the extraction, and what it
+bought immediately was the sweep: six sentences that said what the sentence beside them had
+just said, two hand-rolled plurals, `1 changed files`, and a button named in a sheet that
+does not draw one.
+
+### `npx tervin` was published by hand, and it is two releases behind
+
+- **`tervin@1.0.0` went to npmjs.com on 2026-08-24** under the maintainer `quintinbotes`.
+  It is the only version there and carries no provenance attestation, which is what a
+  publish from a terminal rather than from a workflow looks like.
+- **What is on the registry is the older channel** — the launcher that downloads a release
+  tarball and checks it against a checksum baked into the package — so it hands over the
+  window rather than the command line, and it fetches the 1.0.0 build.
+- **The channel this tree builds is three packages carrying thin binaries**, one per
+  platform, with nothing downloaded and no install script. Neither platform package is on
+  the registry.
+- **A tag now publishes over OIDC with no token in the job.** `NPM_TOKEN` is no longer read
+  by anything.
+- **`packaging/npm/check-manifest.js` refuses a hand publish while this section has entries
+  in it**, which is the one thing about a hand publish that is not a typo: every field can
+  be right about a release the tree has already moved past.
+
+### Linux builds three package formats and none of them is a claim
+
+- **`packaging/linux/` builds a `.deb`, an `.rpm` and an AppImage**, and publishes none of
+  them. The AppImage is pinned to an old glibc deliberately.
+- **`Pty`, `ControlSocket` and `Biometrics` are traits**, so a port is a file somebody fills
+  in rather than a `#[cfg]` fork. Writing them down upgraded nothing.
+- **Building on Linux found a hardcoded `i8`, a `ps` flag that means something else there,
+  and four tests that panicked or lied instead of skipping.** A blank window on an NVIDIA
+  machine has a fix nobody would guess, and it is written down.
+- **`Platform::exercised` is still false.** Nobody has opened a window there.
+
+### Signing and notarisation are wired for a certificate nobody has bought
+
+The position until 2026-08-27 was that this project would never buy an Apple Developer ID,
+and that stopped being the position: the cask's 1 September 2026 deadline and the fact that
+"verify the checksum instead" only defends one of the two things a signature is for. The
+release workflow can sign and notarise, six secrets are named in `CONTRIBUTING.md`, an empty
+Apple ID is refused rather than read as a complete credential — and there is no certificate,
+so nothing has been signed.
+
+### An application menu, and the account row it will not draw
+
+Warp's account menu opens with a row Tervin cannot honour. This one hands over the command
+instead of pretending, and carries the update indicator.
+
+### Fixed since the last release
+
+- **A Thread's first events were dropped** because the window had not been told the Thread
+  existed yet.
+- **Discovery returned Codex twice**, and the list keyed on `runtime_id`. `tier_for` kept
+  its own table of runtime ids and the table never learned Codex had an adapter at all.
+- **Discovery ran once when the window opened and said so for the rest of its life.**
+- **Settings drew one of two profiles saved under one id**, with two radio members checked.
+- **A pane that finished a second command announced the first one.**
+- **A machine whose login shell is `ksh` had the session header's first slot missing for
+  good.**
+- **Six of the 8.3 ms a keystroke took was Tervin's own flush timer.**
+- **The 462 MiB memory row was measured with the wrong instrument** — four processes were
+  charged for one process's frameworks.
+- **The cask told people to run a flag Homebrew had already removed.**
+- **A refusal carried through a handoff lost who refused it**, and a second hop carried the
+  whole of the first briefing.
+- **`ls | head -1` under `pipefail` reported the writer's SIGPIPE as a release failure.**
+- **The tag does not start `release.yml`**, and three places said it did.
+
+## 1.0.2
+
+Shipped on 2026-08-25. One defect, and it is the kind this project exists to catch: a
+setting was respected the whole way down and what it carried was not.
+
 ### A profile's `$HOME/.claude-personal` reached the agent as a literal `$HOME`
 
 - **Picking a profile started a Thread that asked you to log in.** Under an account that

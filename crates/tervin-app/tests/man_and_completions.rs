@@ -139,7 +139,10 @@ fn the_man_page_and_the_parser_cannot_disagree() {
             // without this test having to serve a window. The sentence has to name
             // both possibilities and point at the switch, because a missing socket
             // and a switched-off one are the same absent file from outside.
-            "list-panes" | "open-tab" => {
+            // The four that take nothing are joined by the read verbs that take
+            // nothing, which is the whole of what they have in common here: no
+            // argument to get wrong, so recognition is proven by reaching the connect.
+            "list-panes" | "open-tab" | "list-threads" | "list-runs" | "disclosure" => {
                 let ran = run(home.path(), &["ctl", verb.verb]);
                 assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
                 assert!(ran.stderr.contains("not running"), "{}", ran.stderr);
@@ -158,6 +161,13 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 let ran = run(home.path(), &["ctl", "read-block"]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("Block id"), "{}", ran.stderr);
+            }
+            // The same shape one noun along: both take a Thread id, and both refuse
+            // by naming what is missing, so the words reached that verb's grammar.
+            "read-thread" | "read-plan" => {
+                let ran = run(home.path(), &["ctl", verb.verb]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("Thread id"), "{}", ran.stderr);
             }
             added => panic!(
                 "`ctl {added}` is in the table and this test has no probe for it; \

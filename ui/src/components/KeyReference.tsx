@@ -34,6 +34,7 @@ import {
   KEY_CONTEXTS,
   type KeyBinding,
 } from "../lib/keymap";
+import { t } from "../lib/strings";
 import { useKeymap, useWorkspace } from "../lib/store";
 
 /** A row: the binding, the chord in force, and what the chord actually reaches. */
@@ -135,8 +136,7 @@ export function KeyReference() {
           absent:
             chord !== null
               ? null
-              : (broken.get(binding.id) ??
-                "Unbound in Settings, under Keyboard. Reset the row there to take the default back."),
+              : (broken.get(binding.id) ?? t("keys.unbound")),
           elsewhere: elsewhereFor(binding.id),
         };
       }),
@@ -158,8 +158,7 @@ export function KeyReference() {
           absent:
             chord !== null
               ? null
-              : (broken.get(custom.id) ??
-                "Stored with keys this build cannot read. Settings, under Keyboard, lists it."),
+              : (broken.get(custom.id) ?? t("keys.unreadable")),
           elsewhere: elsewhereFor(custom.action),
         };
       }),
@@ -173,7 +172,7 @@ export function KeyReference() {
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Keyboard reference"
+      aria-label={t("keys.label")}
       data-testid="key-reference"
       onClick={() => s.setReference(false)}
       style={{
@@ -189,45 +188,85 @@ export function KeyReference() {
       <div
         onClick={(e) => e.stopPropagation()}
         className="overlay-surface col"
-        style={{ width: "min(720px, 96vw)", height: "min(660px, 88vh)" }}
+        // The redesign's 700, and a *fixed* height where it draws a maximum. The
+        // difference is the filter, which the reference build has not got: typing "split"
+        // takes fifty rows down to two, and a card sized to its content would collapse
+        // under the fingers of somebody who is still typing. 80vh is the redesign's cap.
+        style={{ width: "min(700px, 94vw)", height: "min(660px, 80vh)" }}
       >
+        {/*
+          The redesign's overlay header: a title, then one line saying what the sheet is
+          for. The filter and Close sit on the same row rather than under the line,
+          because the line is the sheet's one sentence and a control between it and the
+          title would break the pair apart.
+
+          `--text-section` at 18 where the redesign draws an overlay title at 19–21. 19
+          is on neither of this sheet's two scales and this file may not add a rung; 18
+          is the nearest, and it is the rung already worn by the one heading per panel,
+          which is what this is.
+
+          One sentence, and it is the sheet's whole argument: the rows that answer
+          nothing are here, so a chord absent from this list is a chord Tervin does not
+          have rather than one the document forgot.
+        */}
         <div
-          className="row"
           style={{
             flex: "none",
-            gap: "var(--sp-2)",
-            padding: "var(--sp-2) var(--sp-3)",
+            padding: "var(--sp-5) var(--sp-7) var(--sp-4)",
             borderBottom: "1px solid var(--tervin-line)",
           }}
         >
-          <input
-            ref={inputRef}
-            data-testid="key-reference-search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter by what it does or by the keys"
-            aria-label="Filter keyboard shortcuts"
-            spellCheck={false}
-            className="grow"
-            style={{
-              border: "none",
-              borderRadius: 0,
-              padding: "var(--sp-1) 0",
-              fontSize: "var(--text-body)",
-              background: "transparent",
-              minWidth: 0,
-            }}
-          />
-          <button
-            className="btn"
-            data-testid="key-reference-close"
-            onClick={() => s.setReference(false)}
-          >
-            Close
-          </button>
+          <div className="row" style={{ gap: "var(--sp-3)" }}>
+            <h2
+              style={{
+                margin: 0,
+                fontSize: "var(--text-section)",
+                fontWeight: 500,
+                flex: "none",
+              }}
+            >
+              {t("keys.title")}
+            </h2>
+            <div className="grow" />
+            <input
+              ref={inputRef}
+              data-testid="key-reference-search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("keys.filter")}
+              aria-label={t("keys.filter.label")}
+              spellCheck={false}
+              style={{
+                border: "1px solid var(--tervin-line)",
+                borderRadius: "var(--radius-panel)",
+                height: "var(--h-28)",
+                padding: "0 var(--sp-3)",
+                fontSize: "var(--text-control)",
+                background: "transparent",
+                minWidth: 0,
+                // Wide enough for a whole action name — "Toggle file explorer" is the
+                // longest thing anybody types in here — and it gives way before the
+                // title does, which is why it is `flex` rather than a fixed width.
+                flex: "0 1 232px",
+              }}
+            />
+            <button
+              className="btn btn-xs"
+              data-testid="key-reference-close"
+              onClick={() => s.setReference(false)}
+            >
+              {t("keys.close")}
+            </button>
+          </div>
+          <div className="meta" style={{ marginTop: "var(--sp-1)", textWrap: "pretty" }}>
+            {t("keys.line")}
+          </div>
         </div>
 
-        <div className="grow" style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-3)" }}>
+        <div
+          className="grow"
+          style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-5) var(--sp-7) var(--sp-8)" }}
+        >
           {hits.length === 0 ? (
             <div className="empty">
               No action and no chord matches “{query.trim()}”. This lists Tervin's own
@@ -247,78 +286,115 @@ export function KeyReference() {
                   data-testid={`key-reference-group-${context}`}
                   style={{ marginBottom: "var(--sp-5)" }}
                 >
-                  <h3
-                    style={{
-                      fontSize: "var(--text-body)",
-                      color: "var(--tervin-ink)",
-                      marginBottom: 2,
-                    }}
-                  >
+                  {/* `.label`, so the scope reads as machine vocabulary rather than as a
+                      small paragraph: the redesign draws every group heading in an
+                      overlay this way, and this sheet's headings are scope names — the
+                      same kind of word as `terminal` and `overlay` in the keymap. `h3`
+                      is kept because the sheet's title above is the `h2`, and a heading
+                      level chosen for its size is what `.label` exists to stop. */}
+                  <h3 className="label" style={{ margin: 0 }}>
                     {heading}
                   </h3>
                   <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
                     {hint}
                   </div>
 
-                  <div
-                    style={{
-                      marginTop: "var(--sp-2)",
-                      border: "1px solid var(--tervin-line)",
-                      borderRadius: "var(--radius-sm)",
-                    }}
-                  >
+                  {/*
+                    No frame and no hairlines between the rows, which is the redesign's
+                    shape for a list of chords and a departure from the `.field-list` this
+                    was. A rule under every row of a fifty-row document is fifty rules,
+                    and the chord column already does the aligning a frame was there for.
+                    What the frame did keep is written down in case anyone puts one back:
+                    `.field-list` owns the corner and draws the separator on every child
+                    *but the last*, so a rebuilt inline version carries the two defects
+                    `components.test.ts`'s `owns_the_hairline_so_the_last_row_cannot_carry_one`
+                    was written for.
+                  */}
+                  <div className="col" style={{ marginTop: "var(--sp-2)", gap: "var(--sp-0)" }}>
                     {group.map((row) => (
                       <div
                         key={row.binding.id}
                         className="row"
                         data-testid={`key-reference-row-${row.binding.id}`}
                         style={{
-                          padding: "var(--sp-2)",
-                          borderBottom: "1px solid var(--tervin-line)",
-                          gap: "var(--sp-2)",
-                          alignItems: "flex-start",
+                          padding: "var(--sp-1) 0",
+                          gap: "var(--sp-5)",
+                          alignItems: "baseline",
                         }}
                       >
-                        <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
-                          <span
-                            style={{
-                              // Dimmed rather than hidden. The row is still the answer
-                              // to "what is this chord", and it says underneath that
-                              // pressing it is not how the action happens.
-                              color: row.elsewhere
-                                ? "var(--tervin-muted)"
-                                : "var(--tervin-ink)",
-                            }}
-                          >
-                            {row.binding.label}
-                          </span>
-                          {row.elsewhere && (
-                            <span className="meta" style={{ textWrap: "pretty" }}>
-                              {row.elsewhere}
-                            </span>
-                          )}
-                          {row.absent && (
-                            <span className="meta" style={{ textWrap: "pretty" }}>
-                              {row.absent}
-                            </span>
-                          )}
-                        </div>
+                        {/*
+                          The chord first, in the accent, at a fixed width — the
+                          redesign's arrangement, and the reverse of what this sheet drew.
+                          It is what a reader scans: somebody arrives holding ⇧⌘I and
+                          wanting the label, far more often than the other way round, and
+                          a right-aligned chord column ragged against fifty labels of
+                          different lengths cannot be scanned at all.
 
+                          78px rather than the reference build's 72. The widest chord the
+                          formatter can emit is ⌃⌥⇧⌘⏎ — `formatChord` puts the four
+                          modifiers in that order — and five glyphs of `--font-meta` at
+                          12px do not fit 72. `Not bound` is the other thing this column
+                          holds and it is wider still, so it is allowed to overflow into
+                          the gap rather than setting the width: it appears on a handful
+                          of rows and sizing the column for it would move every chord in
+                          the sheet away from its label.
+                        */}
                         {row.chord === null ? (
                           <span
                             className="meta"
-                            style={{ flex: "none" }}
+                            style={{ flex: "none", width: 78 }}
                             data-testid={`key-reference-chord-${row.binding.id}`}
                           >
-                            Not bound
+                            {t("keys.notBound")}
                           </span>
                         ) : (
-                          <kbd
-                            style={{ flex: "none" }}
+                          <span
+                            className="mono"
+                            style={{
+                              flex: "none",
+                              width: 78,
+                              color: "var(--tervin-accent)",
+                              fontSize: "var(--text-secondary)",
+                            }}
                             data-testid={`key-reference-chord-${row.binding.id}`}
                           >
                             {row.chord}
-                          </kbd>
+                          </span>
+                        )}
+
+                        <span
+                          className="grow"
+                          style={{
+                            minWidth: 0,
+                            fontSize: "var(--text-body)",
+                            // Dimmed rather than hidden. The row is still the answer to
+                            // "what is this chord", and the sentence beside it says that
+                            // pressing it is not how the action happens.
+                            color: row.elsewhere ? "var(--tervin-muted)" : "var(--tervin-ink)",
+                          }}
+                        >
+                          {row.binding.label}
+                        </span>
+
+                        {/* Both reasons in the right-hand column, stacked, because a row
+                            can carry both: an action nothing dispatches can also have
+                            been unbound in Settings, and the two are different facts. 300
+                            is the redesign's cap and it wraps rather than clipping —
+                            these are sentences, and half a sentence about why a key does
+                            nothing is worse than none. */}
+                        {(row.elsewhere || row.absent) && (
+                          <span
+                            className="col meta"
+                            style={{
+                              flex: "none",
+                              maxWidth: 300,
+                              gap: "var(--sp-0)",
+                              textWrap: "pretty",
+                            }}
+                          >
+                            {row.elsewhere && <span>{row.elsewhere}</span>}
+                            {row.absent && <span>{row.absent}</span>}
+                          </span>
                         )}
                       </div>
                     ))}
@@ -338,10 +414,10 @@ export function KeyReference() {
             gap: "var(--sp-2)",
           }}
         >
+          {/* Two claims and nothing else. The sentence between them — where a chord is
+              changed — was the button beside it saying its own label twice. */}
           <span className="meta grow" style={{ textWrap: "pretty" }}>
-            These are the chords in force for you, defaults included. Settings, under
-            Keyboard, is where they change. A chord Tervin does not answer reaches the
-            program in the pane untouched.
+            {t("keys.footer")}
           </span>
           <button
             className="btn btn-xs"
@@ -353,7 +429,7 @@ export function KeyReference() {
               s.setSettings(true);
             }}
           >
-            Open Settings
+            {t("keys.settings")}
           </button>
         </div>
       </div>

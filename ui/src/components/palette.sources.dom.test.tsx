@@ -44,6 +44,7 @@ import { fromWorkspace } from "../lib/layouts";
 import { leaf } from "../lib/panes";
 import { ACTION_STATUS, DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { useWorkspace, type Pane } from "../lib/store";
+import { SINGLE_WINDOW } from "./CommandPalette";
 
 /** A pane record with nothing in it but the fields every pane has. */
 function paneRecord(id: string, over: Partial<Pane> = {}): Pane {
@@ -104,11 +105,17 @@ function rowLabelled(
   return found[0]!;
 }
 
-/** The surface the top bar says is on screen. */
+/**
+ * The surface the footer dock says is on screen, by its name alone.
+ *
+ * The dock rather than the top bar: the redesign moved the navigation into zone 4. The
+ * name is the entry's own text node rather than its `textContent`, because a dock entry
+ * also carries a chord cap or a count badge, and neither is part of the surface's name.
+ */
 function markedSurface(): string {
-  const marked = document.querySelectorAll<HTMLElement>('.nav-item[aria-selected="true"]');
-  if (marked.length !== 1) throw new Error(`${marked.length} nav entries are marked, not one`);
-  return marked[0]!.textContent ?? "";
+  const marked = document.querySelectorAll<HTMLElement>('.dock-item[aria-selected="true"]');
+  if (marked.length !== 1) throw new Error(`${marked.length} dock entries are marked, not one`);
+  return marked[0]!.firstChild?.textContent ?? "";
 }
 
 /** What the tab strip calls the tab that is not selected. */
@@ -214,11 +221,18 @@ describe("the palette sources that read state the workspace already holds", () =
       hint: "1 pane",
     });
 
-    // The tab in front is not offered: it is where the user is standing, and it is the
-    // one row in the palette that could change nothing.
+    // The tab in front is not offered *as a switch*: it is where the user is standing,
+    // and a row that moved to it could change nothing. The two rows it does get are the
+    // renames, which are the opposite case — what is in front is the only thing they can
+    // act on, and until they existed one was a double-click nothing named and the other
+    // was a store setter with no interface at all.
     search(view, "");
     const tabRows = paletteRows(view).filter((row) => row.category === "Tab");
-    expect(tabRows.map((row) => row.label)).toEqual([onTheStrip]);
+    expect(tabRows.map((row) => row.label)).toEqual([
+      onTheStrip,
+      "Rename tab",
+      "Rename pane",
+    ]);
 
     // Somewhere else first, because the strip lives on the terminal surface: a tab
     // activated from Review would be a selection nobody can see.
@@ -227,6 +241,45 @@ describe("the palette sources that read state the workspace already holds", () =
     fireEvent.click(view.getAllByTestId("palette-result")[0]!);
 
     expect(useWorkspace.getState().activeTabId).toBe("t2");
+    expect(markedSurface()).toBe("Terminal");
+  });
+
+  it("the_tab_in_front_can_be_renamed_from_the_palette_and_the_prompt_is_true", async () => {
+    // The second door onto a rename that had exactly one, and it was a double-click
+    // nothing named. This is the door a search finds — which is the point: the palette
+    // is where somebody who does not know a feature exists goes looking for it.
+    const view = await mountApp();
+
+    search(view, "rename tab");
+    const row = rowLabelled(view, "Rename tab");
+    expect(row.category).toBe("Tab");
+    // Named by what it is called now, because the strip may be behind another surface.
+    expect(row.hint).toBe("Shell");
+
+    fireEvent.click(view.getAllByTestId("palette-result")[0]!);
+
+    // The palette stays open with the question in it: there is nowhere else to type a
+    // name, and a second overlay would take the keyboard from the one that has it.
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+    const asking = view.getByTestId("palette-ask");
+    // The prompt names the *other* route out of a pin rather than offering one here,
+    // and that is the honest form: `answerAsk` refuses an empty answer, so a prompt
+    // promising that Return with an empty box unpins the tab would be describing a
+    // keystroke that does nothing.
+    expect(asking.textContent).toContain("rename the tab in the strip");
+    fireEvent.keyDown(view.getByTestId("palette-input"), { key: "Enter" });
+    expect(useWorkspace.getState().tabs[0]!.titlePinned).toBe(false);
+
+    const input = view.getByTestId("palette-input");
+    fireEvent.change(input, { target: { value: "deploy" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    // Through `renameTab`, which is what the strip's own field calls: the name is taken
+    // and pinned, so no program in the tab may change it back.
+    await waitFor(() => expect(useWorkspace.getState().tabs[0]!.title).toBe("deploy"));
+    expect(useWorkspace.getState().tabs[0]!.titlePinned).toBe(true);
+    expect(useWorkspace.getState().paletteOpen).toBe(false);
+    // And on the surface the strip is on, so the rename lands somewhere it can be read.
     expect(markedSurface()).toBe("Terminal");
   });
 
@@ -488,5 +541,69 @@ describe("the palette sources that read state the workspace already holds", () =
     expect(markedSurface()).toBe("Review");
     expect(useWorkspace.getState().pendingApprovals).toEqual([]);
     expect(useWorkspace.getState().deferredApprovalId).toBeNull();
+  });
+});
+
+describe("a route the product refuses", () => {
+  it("is_a_row_that_says_why_rather_than_a_search_that_comes_back_empty", async () => {
+    // Every other refused row in the palette is an action that exists with no
+    // dispatcher. This one is a request the product answers *no* to: three terminals
+    // people arrive from put a pane in a window of its own, so "detach" is typed here by
+    // somebody who expects it to be there. Before this row the query found Detach pane
+    // to new tab — a different thing, offered with no word about the difference.
+    const view = await mountApp();
+
+    search(view, "own window");
+    const row = rowLabelled(view, SINGLE_WINDOW.label);
+    expect(row.category).toBe(SINGLE_WINDOW.category);
+    // The right-hand column carries the refusal where a runnable row carries its chord,
+    // and it is the clause rather than a chord: a chord printed here would be an
+    // instruction to press a key that detaches nothing.
+    expect(row.hint).toBe(SINGLE_WINDOW.reason);
+
+    const at = paletteRows(view).findIndex((r) => r.label === SINGLE_WINDOW.label);
+    fireEvent.click(view.getAllByTestId("palette-result")[at]!);
+
+    // The whole answer, on screen, where the column stopped — including what to do
+    // instead, which is what separates a refusal from a dead end.
+    await waitFor(() =>
+      expect(
+        [...document.querySelectorAll('[data-testid="notice"]')].map((n) => n.textContent ?? ""),
+      ).toContainEqual(expect.stringContaining(SINGLE_WINDOW.sentence)),
+    );
+    // And nothing happened to the panes. The claim is not "the row is harmless" — it is
+    // that a row naming something Tervin will not do does not quietly do the nearest
+    // thing it can.
+    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1);
+    expect(useWorkspace.getState().tabs).toHaveLength(1);
+  });
+
+  it("marks_a_reason_as_a_reason_rather_than_drawing_it_like_a_chord", async () => {
+    // Colour is rationed to two in this design and the accent means *this needs you*.
+    // On a palette row it separates the rows that are here to be pressed from the rows
+    // that are here to be read, which is a distinction the eye has to make before the
+    // press rather than after it. The words carry it either way — this is reinforcement,
+    // and the test above is the one that proves the words are there.
+    const view = await mountApp();
+
+    search(view, "own window");
+    const refused = view.getAllByTestId("palette-result")[
+      paletteRows(view).findIndex((r) => r.label === SINGLE_WINDOW.label)
+    ]!;
+    const reason = [...refused.querySelectorAll("span")].at(-1)!;
+    expect(reason.textContent).toBe(SINGLE_WINDOW.reason);
+    expect(reason.style.color).toBe("var(--tervin-accent)");
+
+    // The control: a row that does dispatch draws its chord in the metadata role, with
+    // no colour of its own. Without this the assertion above would pass on a palette
+    // that had simply painted every third column in the accent.
+    search(view, "New pane");
+    const ordinary = view.getAllByTestId("palette-result")[
+      paletteRows(view).findIndex((r) => r.label === "New pane")
+    ]!;
+    const hint = [...ordinary.querySelectorAll("span")].at(-1)!;
+    expect(hint.textContent).toBe(formatChord("mod+t"));
+    expect(hint.className).toContain("meta");
+    expect(hint.style.color).toBe("");
   });
 });

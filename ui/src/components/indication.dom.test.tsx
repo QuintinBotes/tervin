@@ -357,14 +357,19 @@ describe("a permission decision in flight", () => {
     // uninformative as one that never does.
     expect(queryByTestId("approval-deciding")).toBeNull();
 
-    fireEvent.click(getByRole("button", { name: "Approve once" }));
+    // "Allow once" and "Don't run it" are the sheet's two decisions in the redesign's
+    // words. Looked up by name and not by testid, because what this test is about is a
+    // control a person can see going dim, and the name is what they read on it.
+    fireEvent.click(getByRole("button", { name: "Allow once" }));
 
     // The window this test exists for. Six controls are dim and the decision is on the
     // wire; without the sentence the sheet is indistinguishable from one that has
     // stopped responding, at the moment somebody is waiting to learn whether an action
     // they were asked about is going ahead.
     await waitFor(() => expect(getByTestId("approval-deciding")).not.toBeNull());
-    expect((getByRole("button", { name: "Deny" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((getByRole("button", { name: "Don't run it" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
 
     await act(async () => {
       held.settle({ result: "approved", command: "rm -rf build" });
@@ -401,9 +406,16 @@ describe("a permission decision in flight", () => {
 });
 
 describe("Tervin Rules in Settings", () => {
-  /** Settings, open on the Tervin Rules section, with the mount fetches flushed. */
+  /**
+   * Settings, open on the Tervin Rules section, with the mount fetches flushed.
+   *
+   * Two presses since the rail became five pages: Tervin Rules is filed under Agents —
+   * what an agent is allowed to run, beside which agent runs — and opens from a row on
+   * that page rather than from a rail row of its own.
+   */
   async function rulesSection() {
     const view = render(<SettingsPanel />);
+    fireEvent.click(view.getByTestId("settings-nav-agents"));
     fireEvent.click(view.getByTestId("settings-nav-rules"));
     await act(async () => {});
     return view;
@@ -507,6 +519,9 @@ describe("controls that cannot act", () => {
     });
 
     const view = render(<SettingsPanel />);
+    // Two presses: Shell integration is filed under Appearance since the rail became
+    // five pages.
+    fireEvent.click(view.getByTestId("settings-nav-appearance"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
 
     const install = view.getByTestId("shell-install-zsh") as HTMLButtonElement;

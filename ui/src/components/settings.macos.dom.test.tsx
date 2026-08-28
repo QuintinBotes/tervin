@@ -32,25 +32,17 @@ import { SettingsPanel } from "./SettingsPanel";
  * the one the host can report either way.
  */
 /**
- * Settings' own navigation, which is every other button in the open dialog.
+ * Settings' own navigation, which is every other button in the rail.
  *
- * Written out rather than derived, so that adding a section is a deliberate edit here:
- * the claim below is "these buttons and nothing else", and a list that grew itself would
+ * Written out rather than derived, so that adding a page is a deliberate edit here: the
+ * claim below is "these buttons and nothing else", and a list that grew itself would
  * quietly absorb a control this test exists to catch.
+ *
+ * Five since the rail became pages. The seven sections that were rail rows of their own —
+ * macOS among them — open from a row inside the page they are filed under, which is why
+ * this test presses twice to reach one.
  */
-const SECTION_LABELS = [
-  "Appearance",
-  "Keyboard",
-  "Shell integration",
-  "Terminal profiles",
-  "Agents",
-  "Bridge",
-  "Hosts",
-  "Triggers",
-  "Tervin Rules",
-  "macOS",
-  "About",
-];
+const PAGE_LABELS = ["Appearance", "Ledger", "Agents", "Bridge", "About"];
 
 const STATUS: api.MacosStatus = {
   on_macos: true,
@@ -105,9 +97,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Open Settings on the macOS section. It opens on Appearance. */
+/**
+ * Open Settings on the macOS section. It opens on Appearance.
+ *
+ * Two presses since the rail became five pages: macOS is filed under About — what this
+ * build does natively on this machine, under what this build is — and opens from a row on
+ * that page rather than from a rail row of its own.
+ */
 async function openMacos() {
   const view = render(<SettingsPanel />);
+  fireEvent.click(view.getByTestId("settings-nav-about"));
   fireEvent.click(view.getByTestId("settings-nav-macos"));
   // The section reads its status once on mount; the row list does not exist until then.
   await view.findByTestId("macos-row-system_appearance");
@@ -162,15 +161,30 @@ describe("the macOS section", () => {
       }
     }
 
-    // And nothing anywhere in the open panel sets a macOS preference. The nav and the
-    // close button are the only buttons the dialog has of its own, so a single query over
-    // the whole thing is the strongest form of the claim: nineteen designed switches,
-    // none shipped.
-    expect(view.container.querySelectorAll("input, select, textarea").length).toBe(0);
-    expect(view.getAllByRole("button").map((b) => b.textContent)).toEqual([
-      ...SECTION_LABELS,
-      "Close",
+    // And nothing anywhere in the section sets a macOS preference: nineteen designed
+    // switches, none shipped.
+    //
+    // Scoped to the section rather than to the dialog, and the narrowing is a consequence
+    // of the rail rather than a weakening of the claim. macOS opens inside the About page
+    // now, so the dialog also holds About's own controls — the update-consent switch among
+    // them — and a query over the whole panel would be asserting that About has no
+    // controls, which is a claim about a different section entirely. The element is the
+    // one `aria-controls` names, so what is measured is exactly what the row revealed.
+    const section = view
+      .getByTestId("settings-dialog")
+      .querySelector("#settings-group-body-macos")!;
+    expect(section.querySelectorAll("input, select, textarea").length).toBe(0);
+    expect([...section.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
       "Open Appearance",
+    ]);
+
+    // The rail is still five rows and a Close, and every section is still reachable — the
+    // claim `settings.nav.dom.test.tsx` owns in full, checked here only far enough that a
+    // rail which had quietly lost a row would fail this too.
+    const rail = view.getByTestId("settings-dialog").querySelector("nav")!;
+    expect([...rail.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      ...PAGE_LABELS,
+      "Close",
     ]);
   });
 
@@ -197,6 +211,7 @@ describe("the macOS section", () => {
   it("an_unreadable_status_says_so_rather_than_drawing_an_empty_section", async () => {
     vi.spyOn(api, "macosStatus").mockRejectedValue(new Error("no window"));
     const view = render(<SettingsPanel />);
+    fireEvent.click(view.getByTestId("settings-nav-about"));
     fireEvent.click(view.getByTestId("settings-nav-macos"));
 
     const notice = await view.findByTestId("macos-unread");
@@ -215,6 +230,7 @@ describe("the macOS section", () => {
       groups: [],
     });
     const view = render(<SettingsPanel />);
+    fireEvent.click(view.getByTestId("settings-nav-about"));
     fireEvent.click(view.getByTestId("settings-nav-macos"));
 
     const notice = await view.findByTestId("macos-not-applicable");

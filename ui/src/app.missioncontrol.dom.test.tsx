@@ -146,21 +146,41 @@ function runFirstMatch(view: RenderResult, query: string): void {
 }
 
 /**
- * The surface the top bar says is on screen, by its name alone.
+ * The surface the shell says is on screen, by its name alone.
  *
- * The name is the entry's own text node rather than its `textContent`, because a nav
- * entry also carries a count badge — the Agents entry says how many Threads are working,
- * which is the next assertion down and not part of this one.
+ * The footer dock rather than the top bar: the redesign moved the navigation into zone 4
+ * and the bar no longer carries it. `.dock-item` and not `.dock-item` for the same
+ * reason — the dock is a different control with a different selected treatment, a fill
+ * rather than a 2px underline.
+ *
+ * The name is the entry's own text node rather than its `textContent`, because a dock
+ * entry also carries a count badge or a chord — the Agents entry says how many decisions
+ * are waiting, which is the next assertion down and not part of this one.
  */
 function markedSurface(): string {
-  const marked = document.querySelectorAll<HTMLElement>('.nav-item[aria-selected="true"]');
-  if (marked.length !== 1) throw new Error(`${marked.length} nav entries are marked, not one`);
+  const marked = document.querySelectorAll<HTMLElement>('.dock-item[aria-selected="true"]');
+  if (marked.length !== 1) throw new Error(`${marked.length} dock entries are marked, not one`);
   return marked[0]!.firstChild?.textContent ?? "";
+}
+
+/**
+ * The waiting chip's sentence, without the chord cap the redesign put beside it.
+ *
+ * The cap is read off `keysFor`, so pinning it here would make this file fail when
+ * somebody rebinds a key — a fact about the keymap and not about the count.
+ */
+function waitingSentence(): string | null {
+  const el = document.querySelector('[data-testid="waiting-chip"]');
+  if (!el) return null;
+  return [...el.childNodes]
+    .filter((node) => !(node instanceof HTMLElement && node.tagName === "KBD"))
+    .map((node) => node.textContent ?? "")
+    .join("");
 }
 
 /** The count beside a nav entry, by what the badge says it counts. */
 function navBadge(title: string): string | null {
-  return document.querySelector(`.nav-item [title="${title}"]`)?.textContent ?? null;
+  return document.querySelector(`.dock-item [title="${title}"]`)?.textContent ?? null;
 }
 
 /**
@@ -231,7 +251,11 @@ describe("Mission Control", () => {
     act(() => {
       useWorkspace.setState({
         threads: threeRuntimes(),
-        activeThreadId: "thr_b",
+        // Nothing selected, which is what the Agents surface opens on since the
+        // redesign made it one column: the agents are the surface, and one Thread's
+        // timeline is drawn in their place when a row is pressed. Both readings are
+        // below — this one, and the timeline after the press.
+        activeThreadId: null,
         tasks: [walkTask()],
       });
     });
@@ -242,14 +266,14 @@ describe("Mission Control", () => {
 
     expect(markedSurface()).toBe("Agents");
 
-    // The three, counted in the top bar where they are visible from every other
-    // surface: two working beside the nav entry, one waiting in the chip. Both counts
-    // read `deckGroup`, so these are the Deck's own headings arriving in zone 1 rather
-    // than a second tally of the same rows.
-    expect(navBadge("Threads running now")).toBe("2");
-    expect(document.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
-      "1 agent waiting on you",
-    );
+    // The waiting one, counted in the top bar where it is visible from every other
+    // surface. The nav badge beside it is deliberately *not* drawn here: it counts
+    // decisions rather than Threads, and three running agents with nothing to answer is
+    // exactly the state a badge must stay dark for — a badge lit by ordinary activity is
+    // one people stop reading. The chip still carries the agent count, which is the
+    // Deck's own heading arriving in zone 1 rather than a second tally of the same rows.
+    expect(navBadge("Decisions waiting on you")).toBeNull();
+    expect(waitingSentence()).toBe("1 agent waiting on you");
 
     // Every Thread under its own heading, and the background group below all of them.
     // Three rows across two groups, none of them finished: this is what "three
@@ -278,16 +302,34 @@ describe("Mission Control", () => {
       );
     }
 
-    // Beside, not below: the Deck is in the left column and the selected Thread's
-    // timeline is in the right one. Stacked, this surface would be the Deck with a
-    // Thread underneath it, which is the arrangement 15.7 says a mode may not invent.
-    const [left, , right] = surfaceColumns();
-    expect(deck(left!).length, "the Deck is not in the left column").toBeGreaterThan(0);
-    expect(right!.querySelector('[data-testid="thread-timeline"]')).not.toBeNull();
-    expect(right!.textContent).toContain("run the test suite");
+    // **In their place, not beside them.** This used to read "beside, not below" and
+    // assert a left column of agents with the selected Thread's timeline in a right one.
+    // The redesign gives the surface one full-width column, so opening a Thread replaces
+    // the list with that Thread's timeline — and what 15.7 actually forbids, a mode
+    // inventing an arrangement of its own, is unchanged: this is the arrangement going to
+    // Agents by name gives, which the last test in this file asserts directly.
+    //
+    // Pressing the row is what opens it, because selecting an agent and showing its
+    // transcript are two acts here: the composer under the list sends to whichever agent
+    // is selected, so closing the timeline must not deselect it.
+    act(() => view.getByRole("button", { name: /run the test suite/ }).click());
+
+    const surface = surfaceColumns()[0]!.parentElement!;
+    expect(surface.querySelector('[data-testid="thread-timeline"]')).not.toBeNull();
     expect(
-      right!.querySelector('[data-testid="thread-header-state"]')?.textContent,
+      surface.querySelector('[data-testid="thread-header-state"]')?.textContent,
     ).toBe("executing");
+    // The agents are gone from the surface rather than squeezed beside the transcript,
+    // and the decisions held above it are not: a request nobody can see while they read
+    // an agent's timeline is a request answered late.
+    expect(deck(surface), "the agent list is still drawn under the timeline").toEqual([]);
+    expect(surface.querySelector('[data-testid="approval-inbox"]')).not.toBeNull();
+
+    // And the way back is a control rather than a chord nobody was told about.
+    act(() => view.getByTestId("agents-close-timeline").click());
+    expect(deck().length, "the agents did not come back").toBeGreaterThan(0);
+    // Still selected: the composer under the list is still the one that replies to it.
+    expect(useWorkspace.getState().activeThreadId).toBe("thr_b");
   });
 
   it("adds_no_third_column_and_no_width_of_its_own", async () => {
@@ -317,34 +359,40 @@ describe("Mission Control", () => {
     expect(document.querySelector('[data-testid="context-inspector"]')).toBeNull();
     expect(useWorkspace.getState().inspectorOpen).toBe(true);
 
-    // The surface is a list, a drag handle and a detail pane — the same three parts
-    // Review and History are made of.
-    const columns = surfaceColumns();
-    expect(columns).toHaveLength(3);
-    expect(columns[1]!.getAttribute("role")).toBe("separator");
-
-    // At the shared width, not one of its own.
-    expect(columns[0]!.style.width).toBe(`${useWorkspace.getState().listColumnWidth}px`);
-    expect(columns[0]!.style.width).toBe("320px");
+    // **The surface has no columns at all now, and no drag handle**, which is a stronger
+    // reading of the same claim rather than a weaker one: this used to be a list, a
+    // separator and a detail pane, and the redesign made it one full-width column of
+    // zones. A mode may not invent geometry, and the geometry there is to invent is now
+    // none — so anything measured here that is not the surface's own stacking is a mode
+    // that grew a layout.
+    const zones = surfaceColumns();
+    expect(zones.map((z) => z.getAttribute("role"))).not.toContain("separator");
+    for (const zone of zones) {
+      expect(zone.style.width, `${zone.className} asked for a width of its own`).toBe("");
+    }
   });
 
-  it("shares_its_list_width_with_the_other_two_column_surfaces", async () => {
+  it("brings_no_width_of_its_own_to_the_surfaces_that_still_have_one", async () => {
     // Why the assertion above is not enough on its own: a mode with geometry would show
     // up as a width that moved when the mode did, or as a width the next surface did not
-    // inherit. One drag, read on both surfaces.
+    // inherit. Agents has no column to measure since the redesign, so the reading is
+    // taken on Review — which shares `listColumnWidth` with History — either side of a
+    // visit to Mission Control.
     const view = await mountApp();
-    runFirstMatch(view, "Mission Control");
+    runFirstMatch(view, "Review Desk");
+    expect(markedSurface()).toBe("Review");
 
     act(() => useWorkspace.getState().setListColumnWidth(412));
     expect(surfaceColumns()[0]!.style.width).toBe("412px");
 
-    runFirstMatch(view, "Review Desk");
-    expect(markedSurface()).toBe("Review");
-    expect(surfaceColumns()[0]!.style.width).toBe("412px");
-
-    // And back, unchanged: the mode did not restore a width of its own on the way in.
+    // Out through the mode and back. Its `list: null` leaves the width alone; a mode that
+    // set one on the way in or restored one on the way out would show up here.
     runFirstMatch(view, "Mission Control");
+    expect(markedSurface()).toBe("Agents");
+
+    runFirstMatch(view, "Review Desk");
     expect(surfaceColumns()[0]!.style.width).toBe("412px");
+    expect(useWorkspace.getState().listColumnWidth).toBe(412);
   });
 
   it("puts_the_same_surface_on_screen_as_going_to_agents_by_name", async () => {
@@ -399,9 +447,7 @@ describe("Mission Control", () => {
     // One agent column, not two. The waiting chip is the rest of the terminal surface's
     // agent chrome and it lives in the top bar, where it takes no width from the well.
     expect(document.querySelectorAll('[data-testid="context-inspector"]')).toHaveLength(1);
-    expect(document.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
-      "1 agent waiting on you",
-    );
+    expect(waitingSentence()).toBe("1 agent waiting on you");
 
     // What the column costs the window: its own declared width plus the gap zone 2 draws
     // between it and the canvas. The padding outside it is the surface's on both sides

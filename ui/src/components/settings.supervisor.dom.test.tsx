@@ -136,23 +136,33 @@ describe("the pane supervisor in Settings", () => {
   });
 
   it("states_both_what_a_daemon_survives_and_what_it_does_not", async () => {
-    // Said where the capability is named, and both halves or neither. A daemon keeps
-    // panes running past a window that crashes or reloads and the next window takes them
-    // back — and a daemon that stops while Tervin is open no longer leaves the panes
-    // silent: each says the connection went and offers to look for its session again.
-    // The line that has to survive every rewrite of this hint is the last one, because
-    // it is the claim Tervin is not making: nothing observed those sessions end.
+    // Said where the capability is named, and both halves or neither: a daemon keeps
+    // panes running past a window that crashes, and a daemon that stops while Tervin is
+    // open still leaves nothing claiming those panes ended. The line that has to survive
+    // every rewrite of this hint is the last one, because it is the claim Tervin is not
+    // making: nothing observed those sessions end.
+    //
+    // The hint was five sentences and is two. What went is description a pane or the CLI
+    // makes for itself at the moment it means something — how a restore replays, the
+    // offer a pane draws when its supervisor goes, and `tervin daemon status`. What is
+    // asserted here is what a reader cannot find out any other way, so the assertions
+    // moved onto the shorter wording rather than being dropped with it.
     useWorkspace.setState({
       environment: environment({ kind: "window", socket: null, reason: "No daemon.", lost: null }),
     });
 
     const copy = (await shellSection()).container.textContent ?? "";
 
-    expect(copy).toContain("crashes or reloads");
-    expect(copy).toContain("takes them back");
-    expect(copy).toContain("offers to look for the session again");
-    expect(copy).toContain("does not report those panes as exited");
-    expect(copy).toContain("tervin daemon status");
+    // What a daemon survives.
+    expect(copy).toContain("keeps panes running past a window that crashes");
+    // And what Tervin will not do on its own, which is why one has to be started by hand.
+    expect(copy).toContain("Tervin never starts one itself");
+    // The restore is per pane, decided on that pane's own evidence — never one claim
+    // about all of them.
+    expect(copy).toContain("each pane says on its own evidence");
+    // The claim Tervin is not making.
+    expect(copy).toContain("never reported as exited");
+    expect(copy).toContain("nothing observed it exit");
     // And the shortfall each of these replaced must be gone rather than left standing
     // beside its own correction: a hint that says both that panes come back and that
     // they do not is worse than either sentence alone.

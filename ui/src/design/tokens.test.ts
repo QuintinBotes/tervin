@@ -59,10 +59,21 @@ const INTERPOLATED =
 const CSS_DEFINITION = /^\s*(--[A-Za-z0-9_-]+)\s*:/gm;
 
 /**
- * A custom property written from TypeScript, either through `setProperty` directly
- * or through the one-word `set` helper `applyChrome` uses for its chrome tokens.
+ * A custom property written from TypeScript: through `setProperty` directly, through the
+ * one-word `set` helper `applyChrome` uses for its chrome tokens, or as a key in an
+ * inline `style` object.
+ *
+ * The third arm arrived with the redesign's data table, whose `grid-template-columns` is
+ * the surface's rather than the stylesheet's — the header and the row read one
+ * `--data-columns` so a column cannot be added to one and not the other. Written as an
+ * object key it was invisible here, and the audit reported the name as read-but-undefined,
+ * which is the opposite of the truth: a definition this file cannot see is the same defect
+ * as a name nothing defines, one direction over. `TerminalPane` has written
+ * `--tervin-font-mono` the same way since spec 20.5 and only passed because the property
+ * is also declared in `:root`.
  */
-const TS_DEFINITION = /(?:setProperty|\bset)\(\s*["'](--[A-Za-z0-9_-]+)["']/g;
+const TS_DEFINITION =
+  /(?:(?:setProperty|\bset)\(\s*["'](--[A-Za-z0-9_-]+)["']|["'](--[A-Za-z0-9_-]+)["']\s*:)/g;
 
 interface Audit {
   /** Property name to the files that read it. */
@@ -89,9 +100,9 @@ interface Audit {
  * direction — every name it yields has to be defined, and an unreachable one being
  * defined costs nothing.
  *
- * Anything that is not a string, a ternary or a `const` in the same file throws. A
- * resolver that quietly returned nothing for a shape it did not know would put the
- * hole back where it was, one level further down.
+ * Anything that is not a string, a ternary, a `const` in the same file or the one call
+ * {@link riskTones} knows throws. A resolver that quietly returned nothing for a shape
+ * it did not know would put the hole back where it was, one level further down.
  */
 function expansions(expression: string, source: string, seen = new Set<string>()): string[] {
   const text = expression.trim();
@@ -125,11 +136,41 @@ function expansions(expression: string, source: string, seen = new Set<string>()
     return expansions(binding[1]!, source, seen);
   }
 
+  if (/^(?:api\.)?riskTone\(/.test(text)) return riskTones();
+
   throw new Error(
     `\`${text}\` is interpolated into a var() and is neither a string, a ternary, ` +
       `nor a local const. Every name it can produce has to be checked against the ` +
       `defined set, so either simplify the expression or widen this resolver.`,
   );
+}
+
+/**
+ * The tones `api.riskTone` can answer with, read out of its own table.
+ *
+ * The one function this resolver knows, and it is here rather than in the branches
+ * above because it is the shape those branches cannot follow: a call across a module
+ * boundary. The sheet's border used to be a ternary written at the call site, which the
+ * resolver read directly — the ternary was also the fourth hand-written copy of one
+ * mapping, and one of the copies had already drifted into `tone-${level}`, which names
+ * classes that exist in no stylesheet.
+ *
+ * Parsed out of `lib/api.ts` rather than restated here, because a hand-copied list would
+ * put back exactly the hole this file exists to close, one file further over: a level
+ * added to `RISK_TONE` with a tone nothing defines would go on passing. Deduplicated
+ * because two levels share `amber` and the record below is a list of names, not of
+ * lookups.
+ */
+function riskTones(): string[] {
+  const source = readFileSync(join(SRC, "lib/api.ts"), "utf8");
+  const table = /const RISK_TONE[^=]*=\s*\{([^}]*)\}/.exec(source);
+  if (!table) {
+    throw new Error(
+      "`RISK_TONE` is not in ui/src/lib/api.ts in the shape this reads. It is where " +
+        "`riskTone` gets its answers, so if it has moved, point this at the new one.",
+    );
+  }
+  return [...new Set([...table[1]!.matchAll(/:\s*["']([^"']+)["']/g)].map((m) => m[1]!))];
 }
 
 /** Split `a ? b : c` at its own `?` and `:`, ignoring nested and unrelated ones. */
@@ -250,7 +291,9 @@ function audit(): Audit {
     if (file.endsWith(".css")) {
       for (const [, name] of text.matchAll(CSS_DEFINITION)) defined.add(name!);
     } else {
-      for (const [, name] of text.matchAll(TS_DEFINITION)) defined.add(name!);
+      // Two capture groups, one per arm of the alternation, and exactly one of them is
+      // set on any given match.
+      for (const [, called, key] of text.matchAll(TS_DEFINITION)) defined.add((called ?? key)!);
     }
   }
 
@@ -287,29 +330,34 @@ describe("the design tokens the interface reads", () => {
     // conditions, so it over-collects, which costs a defined token and no accuracy
     // anywhere it matters.
     //
-    // The inspector's permission card is four names and the sheet is three, which is
-    // the one asymmetry in this list and it is spec 20.10.1's. The card draws its own
-    // border, so its low-risk arm has to name `--tervin-line`; the sheet is an
-    // `.overlay-surface` now and moves only `borderColor`, so its low-risk arm is
-    // `undefined` and the stylesheet's own `1px solid var(--tervin-line)` stands. Both
-    // still border themselves from the same risk level with the same state colours,
-    // which is what stops the two renderings of one request from becoming two answers
-    // to "what does a critical request look like".
-    //
     // Spec 20.10.3 moved the card's expression from `border` to `borderColor` when the
     // card became `.permission-card`, and this list did not move: the resolver reads
     // the `var()` and not the property it sits in, and the expression itself is
-    // unchanged. That is the intended outcome rather than a coincidence — the card
-    // still names all four levels including `low`, because a permission card always has
-    // a risk level and `low` is one of them, so the asymmetry above is still exactly
-    // the one difference between the two renderings.
+    // unchanged.
+    //
+    // **The approval sheet was the second entry here and is not any more, and its
+    // absence is the thing to read.** It had the same expression as the card and drew
+    // the request's risk level in its own edge. The redesign gives that edge to the
+    // accent instead — one meaning, *this needs you*, and the same edge a focused pane
+    // wears — so the border is a constant now and there is nothing left to interpolate.
+    // That does not lose the level: the sheet still draws it as a word, a dot and a tone
+    // class beside it, so the state-word rule is satisfied by a name rather than by a
+    // colour, which is the stronger half of it anyway.
+    //
+    // What that leaves is the inspector as the only surface assembling a token name at
+    // runtime, and it names all four levels including `low` — a permission card always
+    // has a risk level, and the card draws its own border, so its low-risk arm has to
+    // name `--tervin-line` rather than fall through to a stylesheet default.
+    //
+    // Which means the two renderings of one request no longer border themselves the same
+    // way. That was an argument for keeping them in step and it is worth being honest
+    // that it is spent: they now agree on the level in the word, the dot and the tone,
+    // and disagree in the edge on purpose, because only one of the two is holding an
+    // action still.
     expect(
       interpolated.sort(),
       `The names an interpolated custom property can expand to changed.`,
     ).toEqual([
-      "components/ApprovalSheet.tsx: --tervin-amber",
-      "components/ApprovalSheet.tsx: --tervin-muted",
-      "components/ApprovalSheet.tsx: --tervin-red",
       "components/ContextInspector.tsx: --tervin-amber",
       "components/ContextInspector.tsx: --tervin-line",
       "components/ContextInspector.tsx: --tervin-muted",
@@ -355,29 +403,21 @@ describe("the design tokens the interface reads", () => {
       // them was ever a colour a stylesheet could want. `applyChrome` no longer writes
       // a custom property nothing reads on that side of the split.
       //
-      // The three below are the other half of the same slice, and what they are waiting
-      // for is no longer a slice that has not run. Paper Chrome pins an amber *block* —
-      // the fill, the outline and the ink of a pending approval or a plan awaiting a
-      // decision, `DESIGN.md`'s colour table and the sentence under it — and nothing in
-      // the product renders one.
+      // **All three amber-block tokens have left this list, and the entry that held them
+      // is worth keeping as a record of how.** `--tervin-amber-bg`, `--tervin-amber-line`
+      // and `--tervin-amber-ink` are Paper Chrome's amber *block* — the fill, the outline
+      // and the ink of a pending approval — and for a long time nothing in the product
+      // rendered one. This entry said so, refused to forward-reference a slice that
+      // might build it, and told whoever next opened the file to either draw the block
+      // or take it out of `DESIGN.md` and `applyChrome` together.
       //
-      // **This entry used to say the surface was spec 20.10's, and that has stopped
-      // being true.** All six of 20.10's sub-slices have landed — the approval sheet
-      // and the plan surface among them — and none of them built the block. The nearest
-      // thing that shipped is the event row's 2px amber left border in `COMPONENTS.md`,
-      // which is a line and not a fill, an outline and an ink. So the three are kept
-      // here with the honest reason rather than the convenient one: they are defined,
-      // they are measured by `chrome.test.ts` under both chromes, and no surface reads
-      // them. A forward-reference to a slice that has already run is worse than no
-      // reason at all, because it reads as scheduled work and nothing will schedule it.
-      //
-      // They are not deleted here, and that is a scope judgement rather than a defence.
-      // `DESIGN.md` pins all three in its colour table with the block they belong to, so
-      // removing them is a change to the design system and not to this list — and
-      // `ChromeTheme` owning Paper Chrome's whole token set is what keeps the two
-      // chromes one decision. Whoever next opens this: either draw the block or take it
-      // out of `DESIGN.md` and out of `applyChrome` together. Leaving it here a third
-      // time is the thing to refuse.
+      // The redesign drew it. `.chip-waiting` is the pending pill and it reads all
+      // three. What is worth carrying forward is the near miss: the pill went in as
+      // `--tervin-amber` on `--tervin-amber-bg` — one dot colour used as fill and ink —
+      // and `contrast.test.ts` measured that pair at 2.70 under Paper on the one control
+      // in this product that says an agent has stopped and wants an answer. The block
+      // has three tokens because a fill needs an ink that is not the fill, and that is
+      // the thing a later simplification will want to undo.
       //
       // `--tervin-accent-ink` was the fourth, "text drawn on the accent, which arrives
       // with the primary button restyle in the same spec". It arrived: spec 20.9 pinned
@@ -386,9 +426,6 @@ describe("the design tokens the interface reads", () => {
       // the argument for it rather than against, since the two are equal by coincidence
       // and a chrome that lightened its page would otherwise take every filled button's
       // label with it.
-      "--tervin-amber-bg",
-      "--tervin-amber-ink",
-      "--tervin-amber-line",
       //
       // `--text-page` used to sit here: 27px, the top of the type scale, with the
       // line saying `--text-section` had come off this list when the document viewer

@@ -2,8 +2,8 @@
 //!
 //! Slices 32.1a and 32.1b. Tervin can be driven by agents inside it and, until this
 //! module, by nothing outside it. This is the deliberate opening: a Unix socket in the
-//! private socket directory, speaking one JSON object per line, serving four verbs —
-//! list the panes, read a Block, put text at a prompt, ask the window for a tab. The
+//! private socket directory, speaking one JSON object per line. Four verbs act — list
+//! the panes, read a Block, put text at a prompt, ask the window for a tab — and the
 //! gate is the differentiator, not an apology: every submitted command passes the same
 //! `RulesEngine` every trigger passes, as its own actor, and lands in the same audit
 //! table — which is what none of the terminals that expose forty ungated verbs can
@@ -12,6 +12,24 @@
 //! Both ends live here: the server, and at the bottom the `tervin ctl` client the
 //! manual page documents — one file, so the wire has one home and the constants that
 //! spell the verbs are the ones both ends use.
+//!
+//! ## Reading and acting are two different questions
+//!
+//! Five more verbs answer and never act: `list-threads`, `read-thread`, `read-plan`,
+//! `list-runs` and `disclosure`. They are ungated for the reason [`read_block`] is —
+//! nothing reaches a pane, and a process that can connect to a 0600 socket in a 0700
+//! directory can read the database file itself — so the thing that bounds them is not
+//! the gate but [`crate::disclosure`], which is the one place deciding what a reader
+//! outside is shown at all.
+//!
+//! That split is the whole design of the read surface. **Reading is free and acting is
+//! gated**, and the reason they can be treated so differently is that reading is bounded
+//! by *what is served* rather than by *what is decided*: a verb that cannot act cannot be
+//! denied, so making it safe is a question about fields rather than about policy. What is
+//! served is structured state — a Thread, a plan's steps, a ledger row, a refusal — and
+//! never the contents: no scrollback, no file contents, no environment. `disclosure` is
+//! that table, answered on request, so a script is told what it is not being shown rather
+//! than reading a short answer as a complete one.
 //!
 //! ## One switch, two transports
 //!
@@ -217,6 +235,10 @@ pub struct CtlDeps {
     /// For the `open-tab` containment rule, which is per-project.
     pub project_root: Arc<dyn Fn() -> PathBuf + Send + Sync>,
     pub open_tab: OpenTab,
+    /// Where a submitted command says who sent it, so the ledger does not file it as the
+    /// user's. The same queue [`crate::ledger::record_block`] spends — see
+    /// [`crate::origin`], which is why it is shared rather than owned here.
+    pub origins: Arc<crate::origin::PendingOrigins>,
 }
 
 impl CtlDeps {
@@ -243,6 +265,7 @@ impl CtlDeps {
             }),
             project_root: Arc::new(move || root.project_root()),
             open_tab,
+            origins: Arc::clone(&state.origins),
         }
     }
 }
@@ -283,6 +306,18 @@ enum Request {
         #[serde(default)]
         tool: Option<String>,
     },
+    ListThreads,
+    ReadThread {
+        thread_id: String,
+    },
+    ReadPlan {
+        thread_id: String,
+    },
+    ListRuns {
+        #[serde(default)]
+        thread_id: Option<String>,
+    },
+    Disclosure,
 }
 
 /// What is served: how the socket is reported, and the running listener's handles.
@@ -351,6 +386,27 @@ impl CtlServer {
     /// Stop listening and remove the socket file. Dropping does the same; this name
     /// exists so the toggle reads as what it does.
     pub fn stop(self) {}
+}
+
+/// The platform seam, filled in by the one implementation there is.
+///
+/// Two questions, and both of them are answered from what [`CtlServer::start`] actually
+/// did rather than from what it meant to do: the address is the path it bound, and the
+/// mode bits are the two constants [`set_owner_only`] and
+/// `tervin_core::paths::create_private_dir` write. A Windows implementation answers the
+/// same two with a pipe name and a security descriptor, and everything above this line —
+/// the bounded line read, the verb table, the audit row — is untouched by which.
+impl tervin_core::platform::ControlSocket for CtlServer {
+    fn address(&self) -> tervin_core::platform::control_socket::Address<'_> {
+        tervin_core::platform::control_socket::Address::UnixSocket(&self.socket)
+    }
+
+    fn access_control(&self) -> tervin_core::platform::control_socket::AccessControl {
+        tervin_core::platform::control_socket::AccessControl::FileMode {
+            directory: DIR_MODE,
+            socket: SOCKET_MODE,
+        }
+    }
 }
 
 impl Drop for CtlServer {
@@ -554,7 +610,167 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::OpenTab { cwd, tool } => {
             open_tab(deps, cwd.as_deref(), tool.as_deref().unwrap_or(""))
         }
+        Request::ListThreads => list_threads(deps),
+        Request::ReadThread { thread_id } => read_thread(deps, &thread_id),
+        Request::ReadPlan { thread_id } => read_plan(deps, &thread_id),
+        Request::ListRuns { thread_id } => list_runs(deps, thread_id.as_deref()),
+        Request::Disclosure => {
+            let disclosure = crate::disclosure::Disclosure::from_store(&deps.store);
+            let mut reply = disclosure.report();
+            reply["ok"] = json!(true);
+            reply
+        }
     }
+}
+
+// ------------------------------------------------------------------- the read surface
+//
+// Five verbs that answer and never act, so none of them is put to Tervin Rules: there
+// is no command to classify, nothing reaches a pane, and a decision would be a decision
+// about a question. They are ungated for `read_block`'s reason — the rows are on disk
+// under this user, and anything that can connect to a 0600 socket in a 0700 directory
+// can read the database file itself — and bounded instead by `crate::disclosure`, which
+// is the single place deciding what a reader outside is shown at all.
+//
+// No audit rows either, and that is the same asymmetry `evaluate_action` draws: the
+// audit table records actions and decisions, and a read is neither. A row per question
+// would bury the rows that say what ran under rows that say what was asked.
+
+/// Most Threads one `list-threads` may return.
+///
+/// The same order as `commands::threads_recent` hands the Deck, and for the same reason:
+/// it is more than anybody works through in one sitting and small enough that the read
+/// is not felt. A caller wanting a particular Thread has its id and `read-thread`.
+const MOST_THREADS: usize = 200;
+
+/// Most ledger rows one `list-runs` may return.
+///
+/// `mcp_server::MOST_ROWS` is a hundred because that answer goes into a model's context;
+/// this one goes through `jq` on the caller's own machine, so the ceiling is the store's
+/// own page size rather than a context budget. Bounded all the same — a ledger is
+/// unbounded in length, and an unbounded answer on a line-framed socket is a reply
+/// nothing can stream.
+const MOST_RUNS: usize = 500;
+
+/// How many rows `list-runs` reads before filtering to one Thread.
+///
+/// Read wide and then narrowed, for `mcp_server`'s reason: a Thread whose runs are older
+/// than the newest five hundred would otherwise answer empty, which reads as "that
+/// Thread ran nothing". Still bounded, and the reply says when it hit the ceiling so a
+/// short answer is never mistaken for a complete one.
+const RUNS_SCANNED_FOR_A_THREAD: usize = 5_000;
+
+fn list_threads(deps: &CtlDeps) -> Value {
+    let threads = match deps.store.list_threads(MOST_THREADS) {
+        Ok(threads) => threads,
+        // Said rather than swallowed, for the reason `mcp_server` gives: a caller told
+        // "no Threads" when the database would not open would conclude none had run.
+        Err(e) => return error(format!("Tervin could not read its Threads: {e}.")),
+    };
+    let plans = crate::disclosure::plans_among(&deps.store, &threads);
+    let rows: Vec<Value> = threads
+        .iter()
+        .map(|thread| crate::disclosure::thread_row(thread, plans.contains(thread.id.as_str())))
+        .collect();
+    json!({ "ok": true, "threads": rows, "capped": rows_capped(rows.len(), MOST_THREADS) })
+}
+
+/// Whether an answer stopped because it reached its ceiling rather than its end.
+///
+/// A boolean rather than a total, because a total is a claim about how much there is and
+/// none of these reads counts that. `false` is "this is all of it"; `true` is "there may
+/// be more", which is the strongest honest form.
+fn rows_capped(returned: usize, ceiling: usize) -> bool {
+    returned >= ceiling
+}
+
+fn read_thread(deps: &CtlDeps, thread_id: &str) -> Value {
+    let id = tervin_core::ThreadId::from_external(thread_id);
+    let thread = match deps.store.get_thread(&id) {
+        Ok(Some(thread)) => thread,
+        Ok(None) => return error(format!("No Thread {thread_id} in this workspace.")),
+        Err(e) => return error(format!("Thread {thread_id} could not be read: {e}.")),
+    };
+    let events = match deps
+        .store
+        .thread_events(&id, crate::disclosure::MOST_EVENTS)
+    {
+        Ok(events) => events,
+        Err(e) => {
+            return error(format!(
+                "Thread {thread_id}'s timeline could not be read: {e}."
+            ))
+        }
+    };
+    let disclosure = crate::disclosure::Disclosure::from_store(&deps.store);
+    let plans = crate::disclosure::plans_among(&deps.store, std::slice::from_ref(&thread));
+    let rows: Vec<Value> = events
+        .iter()
+        .map(|event| crate::disclosure::event_row(&disclosure, event))
+        .collect();
+    json!({
+        "ok": true,
+        "thread": crate::disclosure::thread_row(&thread, plans.contains(thread.id.as_str())),
+        // Beside the Thread rather than inside it, because it is a fact about the
+        // *timeline* and `thread_row` is built from the Thread record — putting it there
+        // would give `list-threads` a field it has no evidence for and would answer
+        // `null` for every row, which reads as "no gate" rather than "not asked".
+        "gate": crate::disclosure::gate_evidence(&events),
+        "events": rows,
+        "capped": rows_capped(rows.len(), crate::disclosure::MOST_EVENTS),
+    })
+}
+
+/// A Thread's newest plan, or that it has none.
+///
+/// `plan: null` rather than a refusal for a Thread that proposed none: the Thread was
+/// found and the question was answered, and an error there would make "this agent has
+/// not planned anything" indistinguishable from "you gave me an id that does not exist".
+fn read_plan(deps: &CtlDeps, thread_id: &str) -> Value {
+    let id = tervin_core::ThreadId::from_external(thread_id);
+    match deps.store.get_thread(&id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return error(format!("No Thread {thread_id} in this workspace.")),
+        Err(e) => return error(format!("Thread {thread_id} could not be read: {e}.")),
+    }
+    let events = match deps
+        .store
+        .thread_events(&id, crate::disclosure::MOST_EVENTS)
+    {
+        Ok(events) => events,
+        Err(e) => {
+            return error(format!(
+                "Thread {thread_id}'s timeline could not be read: {e}."
+            ))
+        }
+    };
+    let disclosure = crate::disclosure::Disclosure::from_store(&deps.store);
+    match crate::disclosure::plan_view(&disclosure, &events) {
+        Some(plan) => json!({ "ok": true, "thread_id": thread_id, "plan": plan }),
+        None => json!({ "ok": true, "thread_id": thread_id, "plan": Value::Null }),
+    }
+}
+
+fn list_runs(deps: &CtlDeps, thread_id: Option<&str>) -> Value {
+    let read = match thread_id {
+        Some(_) => RUNS_SCANNED_FOR_A_THREAD,
+        None => MOST_RUNS,
+    };
+    let rows = match deps.store.recent_runs(read) {
+        Ok(rows) => rows,
+        Err(e) => return error(format!("Tervin could not read its ledger: {e}.")),
+    };
+    let scanned = rows.len();
+    let runs: Vec<Value> = rows
+        .iter()
+        .filter(|sealed| match thread_id {
+            Some(wanted) => sealed.run.thread_id.as_ref().map(|t| t.as_str()) == Some(wanted),
+            None => true,
+        })
+        .take(MOST_RUNS)
+        .map(crate::disclosure::run_row)
+        .collect();
+    json!({ "ok": true, "runs": runs, "capped": rows_capped(scanned, read) })
 }
 
 /// Read-only, so ungated: the Block is already on disk under this user, and a reader
@@ -579,6 +795,26 @@ fn read_block(deps: &CtlDeps, block_id: &str) -> Value {
 /// are external tools by the same definition, and rows written by a second function
 /// would drift from these words the first time either changed.
 pub(crate) fn audit(deps: &CtlDeps, actor: &str, action: &str, verdict: &str, reason: &str) {
+    // Discarded here and kept by the one caller that has a command on its way to a pane:
+    // a row nobody has to find again is the ordinary case, and every refusal below is
+    // one, because nothing was dispatched for the ledger to say a gate ran for.
+    let _ = audit_pair(deps, actor, action, verdict, reason);
+}
+
+/// The same two rows, handing back the id of the `decided` one.
+///
+/// That id is what [`crate::origin`] carries and what `Store::gate_of_decision` reads the
+/// verdict back out of, so the Run written when the command ends reports the gate that
+/// actually ran for it rather than `Ungated`. `None` where the row could not be written —
+/// the error is discarded here for the reason it is discarded everywhere on this path, a
+/// command already at a pane is not stopped by a log — and the ledger then under-claims.
+fn audit_pair(
+    deps: &CtlDeps,
+    actor: &str,
+    action: &str,
+    verdict: &str,
+    reason: &str,
+) -> Option<String> {
     let _ = deps.store.append_audit(
         None,
         actor,
@@ -590,17 +826,19 @@ pub(crate) fn audit(deps: &CtlDeps, actor: &str, action: &str, verdict: &str, re
         None,
         None,
     );
-    let _ = deps.store.append_audit(
-        None,
-        "tervin",
-        action,
-        "decided",
-        Some(verdict),
-        Some("tervin"),
-        None,
-        None,
-        Some(reason),
-    );
+    deps.store
+        .append_audit(
+            None,
+            "tervin",
+            action,
+            "decided",
+            Some(verdict),
+            Some("tervin"),
+            None,
+            None,
+            Some(reason),
+        )
+        .ok()
 }
 
 fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
@@ -688,9 +926,31 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             bytes.push(CLEAR_LINE);
             bytes.extend_from_slice(text.as_bytes());
             bytes.push(b'\r');
+            // Stamped before the write and filed after it, and the two halves are the two
+            // things that have to be true of it. A Block cannot start before the bytes
+            // that cause it, so the stamp has to precede the write or the command this
+            // sends looks too early to be this dispatch; and nothing was sent when the
+            // write fails, so a dispatch left behind there would be sitting waiting to put
+            // an external tool's name on whatever the user typed next.
+            let at = tervin_core::now();
             match (deps.pane_write)(pane_id, &bytes) {
                 Ok(()) => {
-                    audit(deps, &ctx.actor, effective, "allowed", &reason);
+                    // Audited before the dispatch is filed, so the origin can carry the id
+                    // of the row the gate wrote and the ledger can read this command's own
+                    // decision back at the end of it. The reordering costs nothing: both
+                    // writes happen after the bytes have gone, and neither is what makes
+                    // the dispatch claimable — the pane and the window do that.
+                    let recorded = audit_pair(deps, &ctx.actor, effective, "allowed", &reason);
+                    // `text` rather than `effective`: the pane was sent the words as
+                    // written, and the shell reports the line it is running unexpanded.
+                    deps.origins.dispatched_by_external(
+                        tool,
+                        text,
+                        &pane.cwd,
+                        pane_id,
+                        recorded.as_deref(),
+                        at,
+                    );
                     json!({ "ok": true, "submitted": true })
                 }
                 // Allowed and then not delivered is two facts; the reply carries the
@@ -824,9 +1084,29 @@ pub(crate) fn open_tab(deps: &CtlDeps, cwd: Option<&str>, tool: &str) -> Value {
     json!({ "ok": true, "handed_to": "window" })
 }
 
+/// The socket's own mode: readable and writable by the account that bound it, and by
+/// nothing else.
+///
+/// There is no token in the protocol and no check on who connected, so this number and
+/// [`DIR_MODE`] are the whole of this surface's authentication. Named rather than left as
+/// a literal because `ControlSocket::access_control` reports it, and a reported number
+/// typed twice is a report that can be right about the wrong thing —
+/// `the_socket_reports_the_access_control_it_actually_applied` stats the file and holds
+/// the two together.
+const SOCKET_MODE: u32 = 0o600;
+
+/// The mode of the directory the socket sits in.
+///
+/// Applied by `tervin_core::paths::create_private_dir` rather than here, and written down
+/// here because it is half of what `access_control` claims. Either number alone is
+/// insufficient: a 0600 socket in a directory another account can write to can be
+/// unlinked and replaced, and a 0700 directory around a wider socket protects nothing
+/// once the path inside it is known.
+const DIR_MODE: u32 = 0o700;
+
 fn set_owner_only(socket: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(SOCKET_MODE))
 }
 
 // ------------------------------------------------------------------ the CLI client
@@ -910,6 +1190,41 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_OPEN_TAB
             )));
         }
+        Some(crate::cli::VERB_LIST_THREADS) if rest.len() == 1 => {
+            json!({ "verb": crate::cli::VERB_LIST_THREADS })
+        }
+        Some(crate::cli::VERB_LIST_THREADS) => {
+            return Some(refused(&format!(
+                "`{}` takes nothing after it",
+                crate::cli::VERB_LIST_THREADS
+            )));
+        }
+        Some(crate::cli::VERB_DISCLOSURE) if rest.len() == 1 => {
+            json!({ "verb": crate::cli::VERB_DISCLOSURE })
+        }
+        Some(crate::cli::VERB_DISCLOSURE) => {
+            return Some(refused(&format!(
+                "`{}` takes nothing after it",
+                crate::cli::VERB_DISCLOSURE
+            )));
+        }
+        // Both take exactly one Thread id, and both refuse with the same sentence in
+        // their own name — one arm rather than two copies, because the only thing that
+        // differs is the word the parser matched, and it is already in hand.
+        Some(verb @ (crate::cli::VERB_READ_THREAD | crate::cli::VERB_READ_PLAN)) => {
+            if rest.len() == 2 {
+                json!({ "verb": verb, "thread_id": rest[1] })
+            } else {
+                return Some(refused(&format!(
+                    "`{verb}` takes one Thread id and nothing else; the ids come from `{}`",
+                    crate::cli::VERB_LIST_THREADS
+                )));
+            }
+        }
+        Some(crate::cli::VERB_LIST_RUNS) => match list_runs_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
         _ => {
             eprintln!("{}", crate::cli::ctl_usage());
             return Some(crate::cli::EXIT_USAGE);
@@ -983,6 +1298,38 @@ fn send_text_request(rest: &[String]) -> Result<Value, String> {
         "submit": submit,
         "tool": CLI_TOOL,
     }))
+}
+
+/// What `ctl list-runs`'s remaining words ask for.
+///
+/// Shaped like [`send_text_request`] and refusing anything unaccounted for by name, for
+/// the same reason: a skipped word here is a filter somebody meant to apply, and a
+/// filter silently dropped answers with the whole ledger under the impression it is one
+/// Thread's.
+fn list_runs_request(rest: &[String]) -> Result<Value, String> {
+    let mut thread: Option<&str> = None;
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::THREAD_FLAG {
+            thread = Some(words.next().ok_or_else(|| {
+                format!(
+                    "{} needs a Thread id after it, exactly as `{}` prints one",
+                    crate::cli::THREAD_FLAG,
+                    crate::cli::VERB_LIST_THREADS
+                )
+            })?);
+        } else {
+            return Err(format!(
+                "`{word}` is not something `{}` takes",
+                crate::cli::VERB_LIST_RUNS
+            ));
+        }
+    }
+    let mut request = json!({ "verb": crate::cli::VERB_LIST_RUNS });
+    if let Some(thread) = thread {
+        request["thread_id"] = json!(thread);
+    }
+    Ok(request)
 }
 
 /// One request over the socket, and the exit code its answer earns.

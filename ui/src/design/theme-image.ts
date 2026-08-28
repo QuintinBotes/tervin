@@ -231,11 +231,15 @@ export function ansiFromImage(image: ImagePixels): AnsiPalette {
     return { h, s: Math.min(0.9, Math.max(0.25, band.saturation / band.weight)) };
   };
 
+  // The ordinary well of each chrome, and deliberately not the alt-screen one: that is
+  // darker, so every slot measures *better* on it, and a floor taken there would be the
+  // easy case. A generated palette has to be readable at a prompt for the whole of a
+  // session, which is the ground `tokens.well` names.
   const wells = CHROMES.map((c) => c.tokens.well);
 
   /**
-   * Raise lightness until the colour clears the floor on both wells. Terminates: at
-   * l = 0.97 every hue is a near-white far past 3:1 against either dark well.
+   * Raise lightness until the colour clears the floor on both chromes' wells. Terminates:
+   * at l = 0.97 every hue is a near-white far past 3:1 against either dark well.
    */
   const legible = (h: number, s: number, startL: number): string => {
     let l = startL;

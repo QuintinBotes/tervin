@@ -68,12 +68,19 @@ export function CommandHistory() {
   function accept(hit: api.CommandSuggestion) {
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
     const paneId = tab?.activePaneId;
-    if (!paneId) {
-      s.pushNotice("There is no pane to send a command to.");
+    // Typed, not run. A command from last week may name a branch that is gone.
+    //
+    // Both refusals, and the picker stays open for either: a picker that closed over a
+    // write that never landed would look exactly like one that had typed the command,
+    // and the prompt behind it would be the only place that said otherwise.
+    if (!paneId || !writeToPane(paneId, hit.command)) {
+      s.pushNotice(
+        !paneId
+          ? "There is no pane to send a command to."
+          : "The focused pane has no shell this window can reach, so nothing was typed.",
+      );
       return;
     }
-    // Typed, not run. A command from last week may name a branch that is gone.
-    writeToPane(paneId, hit.command);
     close();
   }
 
@@ -129,7 +136,23 @@ export function CommandHistory() {
           {hits.length === 0 ? (
             <div className="empty">
               {query ? (
-                `No command you have run matches “${query}”.`
+                // The query goes to the backend as `commandHistory(query, thisProject ?
+                // project : null, 60)`, so with the filter on the miss is about one
+                // project and not about everything you have ever run — which is the
+                // command this surface exists to find. The control that widens it is the
+                // toggle in the footer, named here so the way out is on screen.
+                //
+                // `project` is in the condition and not only in the sentence, because it
+                // is in the query: a root with no last component sends `null` and no
+                // filter is applied, so the narrow sentence would name a project that is
+                // not one and a button the footer's own `{project && …}` did not draw.
+                // The branch follows what was actually asked for, not what the toggle says.
+                thisProject && project ? (
+                  `No command you ran in ${project} matches “${query}”. ` +
+                  `“${project} only” below is on — switch it off to search every project.`
+                ) : (
+                  `No command you have run matches “${query}”.`
+                )
               ) : (
                 // The offer is the way back to the pane rather than a way to open one.
                 // ⌘T resolves from here — `Keymap.resolve` falls back to the `global`

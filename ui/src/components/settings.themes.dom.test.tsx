@@ -306,8 +306,18 @@ describe("the picker", () => {
     // And the ordering the card exists to make visible: `tervin-light` was drawn for a
     // light page and reads low on the well, `tervin-dark` was not. The card that warns
     // has to carry the smaller number.
+    //
+    // Both fell by a tenth when the redesign lifted Graphite's ordinary well off
+    // `#050506` — a lighter ground is a harder one for a light-on-dark palette — and both
+    // have since risen by one, for two unrelated reasons that happen to be the same
+    // pass. The violet took the well two levels back down to `#0F0E13`, which is what
+    // moved `tervin-light` from 1.2 to 1.3; `tervin-dark` moved from 3.9 to 4.1 because
+    // it is the default palette and took the spec's sixteen when the product went violet.
+    // Written out rather than derived so that either moving shows up here as an edit
+    // somebody made; `design/contrast.test.ts` carries the whole table and the palette
+    // slots that sit under AA large.
     expect(printed("tervin-light")).toBe("weakest 1.3:1");
-    expect(printed("tervin-dark")).toBe("weakest 3.9:1");
+    expect(printed("tervin-dark")).toBe("weakest 4.1:1");
   });
 });
 

@@ -42,6 +42,7 @@ import * as api from "../lib/api";
 import { fromWorkspace, unavailableProfiles, type LaunchConfiguration } from "../lib/layouts";
 import type { SavedPane } from "../lib/session";
 import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { paneGrid } from "./TerminalPane";
 import { Shortcut } from "./Shortcut";
 
@@ -349,7 +350,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         <div>
           <dt>While working</dt>
           <dd>
-            <Shortcut action="connections.open" otherwise="Connections in the command palette" />{" "}
+            <Shortcut action="connections.open" otherwise={t("connections.shortcut.palette")} />{" "}
             opens the same lists to pick from. There is one of each list, so anything
             changed here is there without a restart.
           </dd>
@@ -373,8 +374,8 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
       {division}
       {arrangements}
       <Group
-        label="Saved connections"
-        hint="Your own names for the connections you use. The name is Tervin's — naming a host here does not change ~/.ssh/config, and nothing secret is stored."
+        label={t("connections.label.savedConnections")}
+        hint={t("connections.saved.hint")}
       >
         {savedError && (
           <div className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
@@ -404,25 +405,26 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
             // Resolved by the backend on every read, so the row cannot preview one
             // command and open another.
             preview={[entry.spec.program, ...entry.spec.args].join(" ")}
+            // `disabled` on each, because `Row` no longer wraps these in the button
+            // they used to inherit it from — and the panel-wide dim while a connection
+            // opens is what INDICATION.md §4 records for every row here.
             trailing={
               <>
                 <button
                   className="btn btn-xs btn-ghost"
-                  title="Change this connection's name"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void startNaming(entry.profile.kind, entry.profile.label, entry.profile.id);
-                  }}
+                  title={t("connections.title.rename")}
+                  disabled={busy}
+                  onClick={() =>
+                    void startNaming(entry.profile.kind, entry.profile.label, entry.profile.id)
+                  }
                 >
                   rename
                 </button>
                 <button
                   className="btn btn-xs btn-ghost"
-                  title="Forget this saved connection. The host itself is untouched."
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void forget(entry.profile.id);
-                  }}
+                  title={t("connections.title.forgetConnection")}
+                  disabled={busy}
+                  onClick={() => void forget(entry.profile.id)}
                 >
                   forget
                 </button>
@@ -447,8 +449,8 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
       </Group>
 
       <Group
-        label="Shells"
-        hint="Your installed shells. Tervin runs them as login shells, so your prompt, aliases and plugins are untouched."
+        label={t("connections.label.shells")}
+        hint={t("connections.shells.hint")}
       >
         {c.shells.map((shell) => (
           <Row
@@ -466,18 +468,22 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         {/* A machine with no shell on it is not a state anybody expects to see, which is
             exactly why the band under this heading was empty rather than explained: the
             scan returning nothing looks identical to the scan not having run. Rescan is
-            the control, and it is at the foot of this panel. */}
+            the control, and it is at the foot of this panel.
+
+            Both halves an empty state owes and no third: what is absent, and the way out.
+            What went is the consequence — the panes Tervin does open are failing for the
+            same reason — which is a diagnosis of something happening elsewhere on screen
+            rather than a thing to do about this list. */}
         {c.shells.length === 0 && (
           <div className="empty-row" data-testid="connections-shells-empty">
             No shell was found on this machine. <strong>Rescan</strong> below looks again;
-            if it still finds none, Tervin has nothing to open a pane with and the panes
-            it does open will be failing for the same reason.
+            if it still finds none, Tervin has nothing to open a pane with.
           </div>
         )}
       </Group>
 
       <Group
-        label="SSH hosts"
+        label={t("connections.label.sshHosts")}
         // One sentence in both states now. The empty branch used to read "No hosts found
         // in ~/.ssh/config" — a heading reporting a list's emptiness, above a band with
         // nothing in it, which left the group saying the same thing twice once the list
@@ -521,24 +527,21 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                       <button
                         className="btn btn-xs btn-ghost"
                         title={`Commands recorded on ${recordedName}, in History`}
-                        onClick={(e) => {
-                          // The row itself opens a connection; this navigates instead
-                          // and must not do both.
-                          e.stopPropagation();
-                          openHostHistory(recordedName);
-                        }}
+                        disabled={busy}
+                        onClick={() => openHostHistory(recordedName)}
                       >
                         history
                       </button>
                     )}
+                    {/* Two reasons to be dim and they are not the same one: this host is
+                        being probed, or a connection is opening somewhere in the panel.
+                        The label carries the first; the second is the row's condition
+                        and used to arrive through the button this one sat inside. */}
                     <button
                       className="btn btn-xs btn-ghost"
-                      title="Check whether this host answers on its SSH port"
-                      disabled={checking === host.alias}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void check(host.alias);
-                      }}
+                      title={t("connections.title.check")}
+                      disabled={busy || checking === host.alias}
+                      onClick={() => void check(host.alias)}
                     >
                       {checking === host.alias ? "checking…" : "check"}
                     </button>
@@ -586,8 +589,8 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         c.tmux_control_mode?.level === "unsupported" ||
         c.zellij?.level === "unsupported") && (
         <Group
-          label="tmux and zellij"
-          hint="Existing sessions. Attaching reuses the session rather than starting a new one."
+          label={t("connections.label.tmuxAndZellij")}
+          hint={t("connections.multiplexers.hint")}
         >
           {/* The scope of "Attach as tabs", in the backend's own words and shown in
               full: the note is what the tests exercised, and summarising it into a
@@ -643,13 +646,9 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                         <button
                           className="btn btn-xs btn-ghost"
                           data-testid={`tmux-cc-attach-${session.name}`}
-                          title="Attach in control mode: a tab per tmux window, a split per pane. The note above says what that covers."
-                          onClick={(e) => {
-                            // The row itself opens the session as one pane; this is
-                            // a different action on the same row and must not do both.
-                            e.stopPropagation();
-                            void attachAsTabs(session.name);
-                          }}
+                          title={t("connections.title.attachAsTabs")}
+                          disabled={busy}
+                          onClick={() => void attachAsTabs(session.name)}
                         >
                           Attach as tabs
                         </button>
@@ -658,13 +657,13 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                       <button
                         className="btn btn-xs btn-ghost"
                         data-testid={`tmux-cc-detach-${session.name}`}
-                        title="Detach this window's control-mode connection. The session and everything in it keeps running under tmux."
-                        onClick={(e) => {
-                          e.stopPropagation();
+                        title={t("connections.title.detach")}
+                        disabled={busy}
+                        onClick={() =>
                           void api
                             .tmuxCcDetach(live[0])
-                            .catch((err) => s.pushNotice(describeError(err)));
-                        }}
+                            .catch((err) => s.pushNotice(describeError(err)))
+                        }
                       >
                         Detach
                       </button>
@@ -703,7 +702,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
       )}
 
       {c.wsl.length > 0 && (
-        <Group label="WSL" hint="Windows Subsystem for Linux distributions.">
+        <Group label={t("connections.label.wsl")} hint={t("connections.wsl.hint")}>
           {c.wsl.map((distro) => (
             <Row
               key={distro.name}
@@ -844,8 +843,8 @@ function LaunchConfigurations({
 
   return (
     <Group
-      label="Launch configurations"
-      hint="Named pane arrangements you can open again. A command saved with a pane is typed at that pane's prompt when it opens — pressing Return is yours."
+      label={t("connections.label.launchConfigurations")}
+      hint={t("connections.layouts.hint")}
     >
       {layouts?.unreadable.map((problem) => (
         <div key={problem} className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
@@ -976,12 +975,12 @@ function ArrangementRow({
         <span className="truncate grow" style={{ fontSize: "var(--text-control)" }}>
           {config.name}
         </span>
-        <button className="btn btn-xs" title="Open this arrangement beside what is already open" onClick={onOpen}>
+        <button className="btn btn-xs" title={t("connections.title.launchArrangement")} onClick={onOpen}>
           Launch
         </button>
         <button
           className="btn btn-xs btn-ghost"
-          title="Forget this arrangement. Nothing open is affected."
+          title={t("connections.title.forgetArrangement")}
           onClick={onForget}
         >
           forget
@@ -1031,8 +1030,8 @@ function ArrangementEditor({
     >
       <div className="row" style={{ gap: "var(--sp-3)" }}>
         <input
-          aria-label="Arrangement name"
-          placeholder="Name"
+          aria-label={t("connections.field.arrangementName")}
+          placeholder={t("connections.placeholder.name")}
           value={naming.name}
           autoFocus
           onChange={(e) => onChange({ ...naming, name: e.target.value })}
@@ -1058,7 +1057,7 @@ function ArrangementEditor({
           </span>
           <input
             aria-label={`Command for ${pane.title}`}
-            placeholder="Command to type here (optional)"
+            placeholder={t("connections.placeholder.commandToTypeHere")}
             value={naming.commands[pane.id] ?? ""}
             onChange={(e) =>
               onChange({ ...naming, commands: { ...naming.commands, [pane.id]: e.target.value } })
@@ -1102,10 +1101,10 @@ function SerialGroup({
   const [baud, setBaud] = useState(115200);
 
   return (
-    <Group label="Serial" hint="Devices for embedded work.">
+    <Group label={t("connections.label.serial")} hint={t("connections.serial.hint")}>
       <div className="row" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
         <span className="meta">Baud</span>
-        <select value={baud} onChange={(e) => setBaud(Number(e.target.value))} aria-label="Baud rate">
+        <select value={baud} onChange={(e) => setBaud(Number(e.target.value))} aria-label={t("connections.field.baudRate")}>
           {[9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600].map((rate) => (
             <option key={rate} value={rate}>
               {rate}
@@ -1171,41 +1170,58 @@ function Row({
   onName?: () => void;
   disabled?: boolean;
 }) {
+  // Two controls side by side in a plain row rather than one control wrapping the
+  // other, which is `DebugSurface.tsx`'s phrasing for the same fix. A `<button>` may not
+  // contain interactive content: every caller fills `trailing` with buttons, and a
+  // button's descendants are flattened into its accessible name — so `name`, `check`,
+  // `rename`, `forget`, `history`, `Attach as tabs` and `Detach` were announced as part
+  // of the row's label rather than as controls a screen reader could reach, and
+  // `disabled` on the outer button made every one of them unclickable by inheritance.
+  //
+  // That inheritance is the part that had to be replaced rather than simply dropped.
+  // `docs/INDICATION.md` §4 records "a connection is opening → the rows go dim" for this
+  // whole panel, so each control now carries `disabled` itself. The chips no longer dim
+  // with them, and that is the right side of the line: a chip is a fact about the host,
+  // not a control, and it stays legible while something else is opening.
+  //
+  // `onMouseEnter` moves to the wrapper and `onFocus` stays on the open button, so the
+  // guarantee that the preview is read before the row can be opened is unchanged.
   return (
-    <button
-      className="list-row col"
+    <div
+      className="list-row row"
       onMouseEnter={onHover}
-      onFocus={onHover}
-      onClick={onOpen}
-      disabled={disabled}
-      style={{ alignItems: "stretch", gap: "var(--sp-0)" }}
-      // The command that will run, so nothing is a surprise.
-      title={preview ? `Runs: ${preview}` : undefined}
+      // `.list-row`'s own 12 is the gap between a control and its label. These are the
+      // three fields the inner `.row` used to hold, so they keep the 8 they had.
+      style={{ gap: "var(--sp-3)" }}
     >
-      <div className="row">
-        <span className="truncate grow" style={{ fontSize: "var(--text-control)" }}>
+      <button
+        className="col grow"
+        onFocus={onHover}
+        onClick={onOpen}
+        disabled={disabled}
+        // 2px between the name and the command under it: one thing on two lines, which
+        // is the stack the wrapper used to be.
+        style={{ alignItems: "stretch", gap: "var(--sp-0)", textAlign: "left" }}
+        // The command that will run, so nothing is a surprise.
+        title={preview ? `Runs: ${preview}` : undefined}
+      >
+        <span className="truncate" style={{ fontSize: "var(--text-control)" }}>
           {title}
         </span>
-        {trailing}
-        {onName && (
-          <button
-            className="btn btn-xs btn-ghost"
-            title="Give this connection a name of your own, kept by Tervin"
-            onClick={(e) => {
-              // The row itself opens the connection; this is a different action on
-              // the same row and must not do both.
-              e.stopPropagation();
-              onName();
-            }}
-          >
-            name
-          </button>
-        )}
-      </div>
-      <span className="mono meta truncate" style={{ textAlign: "left" }}>
-        {preview ?? detail}
-      </span>
-    </button>
+        <span className="mono meta truncate">{preview ?? detail}</span>
+      </button>
+      {trailing}
+      {onName && (
+        <button
+          className="btn btn-xs btn-ghost"
+          title={t("connections.title.name")}
+          disabled={disabled}
+          onClick={onName}
+        >
+          name
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -1243,8 +1259,8 @@ function NameEditor({
     >
       <div className="row" style={{ gap: "var(--sp-3)" }}>
         <input
-          aria-label="Connection name"
-          placeholder="Name"
+          aria-label={t("connections.field.connectionName")}
+          placeholder={t("connections.placeholder.name")}
           value={naming.label}
           autoFocus
           onChange={(e) => onChange({ ...naming, label: e.target.value })}
@@ -1266,7 +1282,7 @@ function NameEditor({
         <div className="row" style={{ gap: "var(--sp-3)" }}>
           <span className="meta">Starts in</span>
           <input
-            aria-label="Working directory"
+            aria-label={t("connections.field.workingDirectory")}
             value={naming.cwd}
             onChange={(e) => onChange({ ...naming, cwd: e.target.value })}
             style={{ flex: 1, minWidth: 0 }}
@@ -1385,7 +1401,7 @@ function HostForwards({
         <span className="meta grow" style={{ textAlign: "left", textWrap: "pretty" }}>
           {state?.state === "running"
             ? `ssh is running (pid ${state.pid}). Stop kills that process; the forwards go with it.`
-            : "Start opens one ssh connection carrying every forward declared above."}
+            : t("connections.forwards.idle")}
         </span>
         {state?.state === "running" ? (
           <button
@@ -1455,7 +1471,7 @@ function ReachabilityChip({
       return (
         <span
           className="chip tone-green tabular"
-          title="Time to establish a TCP connection to the SSH port — not SSH round-trip time, which SSH does not report"
+          title={t("connections.title.connectTime")}
         >
           {state.connect_ms} ms to connect
         </span>
@@ -1463,7 +1479,7 @@ function ReachabilityChip({
     case "refused":
       // Meaningfully different from silence: something answered.
       return (
-        <span className="chip tone-amber" title="The host answered but nothing is listening on that port">
+        <span className="chip tone-amber" title={t("connections.title.refused")}>
           refused
         </span>
       );
@@ -1471,14 +1487,14 @@ function ReachabilityChip({
       return (
         <span
           className="chip tone-amber"
-          title="Nothing answered. Firewalled, asleep or gone — indistinguishable from here"
+          title={t("connections.title.noAnswer")}
         >
           no answer
         </span>
       );
     case "unresolved":
       return (
-        <span className="chip tone-red" title="The hostname did not resolve">
+        <span className="chip tone-red" title={t("connections.title.unresolved")}>
           unknown name
         </span>
       );

@@ -3,8 +3,9 @@
 A practical guide to the part that is genuinely different from other terminals.
 
 > **In development.** Tervin v1.0.2 is released: the `curl` installer and Homebrew work,
-> `npx tervin` is not published, and local data formats are not stable. This document
-> describes the code as it stands, including the parts that are deliberately incomplete.
+> `npx tervin` hands over v1.0.0 rather than the current build, and local data formats are
+> not stable. This document describes the code as it stands, which is a hundred commits
+> past the tag — including the parts that are deliberately incomplete.
 > See the [status notice](../README.md#status) in the README.
 
 ## Which runtime to pick
@@ -88,6 +89,29 @@ Two consequences worth knowing:
 Any agent that adopts the same envelope is picked up the same way; nothing in the
 handling is specific to Claude Code beyond the names it reports.
 
+### Getting between the pane and the Thread
+
+The agent is in a pane and the record of it is on another surface, so both directions
+are one press and both leave the way back.
+
+- **From the pane.** With that pane focused, **Open the Thread** on the status rail
+  opens its timeline. It is drawn only for a pane that has one, and only while Tervin
+  still holds that Thread — a session whose Thread has been forgotten offers nothing
+  rather than a control that leads nowhere.
+- **From the Thread.** **Show the pane**, under the read-only notice where the composer
+  would be, focuses the pane and shows the terminal. It is absent when this window has
+  no pane for that session, which is the ordinary state of a Thread read back from disk
+  or one whose pane has been closed.
+
+Either crossing leaves a **Back to …** where it lands — on the rail coming one way, in
+the Thread's header coming the other — and it restores all four things you had: the
+surface, the Thread that was open, and the tab and pane that were focused. It is one way
+back per crossing, and it goes as soon as you choose a surface yourself.
+
+Both routes exist only for a session Tervin can see in a pane of this window. A Thread
+Tervin started has no pane at all — its agent is a child of the app, not of a shell —
+so there is nothing to cross to and nothing is offered.
+
 ## A trigger is a way a Thread starts
 
 A trigger is a regular expression matched against a pane's output — one line at a time,
@@ -127,10 +151,22 @@ themselves stay in the `.tervin/` panel beside the pattern that would fire them.
 trigger that only reports is not held back, because saying so runs nothing and sends
 nothing.
 
-Triggers are written in Settings › Triggers. A trigger's `run` action goes to Tervin
+Triggers are written in Settings › Agents › Triggers. A trigger's `run` action goes to
+Tervin
 Rules with the trigger as the actor rather than you, for the same reason: nobody typed
 it, and an approval sheet saying a person asked for a command they never wrote would be
 the wrong name on the decision.
+
+**A `.tervin/` workflow or notebook step goes to Tervin Rules as you, and that is the
+opposite decision taken for the same reason.** Nobody typed it either, but somebody read
+it: a sequence is started from a surface that lists every line it will submit, and
+pressing Run there is consent given in advance over the whole of it — which is also why
+that is the one place in Tervin allowed to press Return for you. So the approval sheet at
+step three says you asked, because you did, and the ledger files the commands under your
+name. The one caller that has nobody behind it is a trigger, and it is the one that names
+itself. What that costs is a smaller claim than the truth in one column: a step's Run says
+`Ungated` where Tervin genuinely held the command and let it through, because the audit
+rows that would carry the verdict are written only for an actor that is not you.
 
 ## Multiple accounts
 
@@ -415,11 +451,11 @@ that answering does not undo it.
 
 Only an agent's request is posted. A command you typed, or one a trigger asked for, is
 answered in the window you are already in. Delivery works from the built `Tervin.app`
-and not from `pnpm app` — Settings → macOS states that in the row.
+and not from `pnpm app` — Settings → About → macOS states that in the row.
 
 ### Requiring a fingerprint on the serious ones
 
-Settings → macOS → Security and system has a switch: **Touch ID for high-risk
+Settings → About → macOS → Security and system has a switch: **Touch ID for high-risk
 approvals**. It is off, and turning it on puts a Touch ID prompt in front of any approval
 Tervin classified **High** or **Critical** — `sudo`, a force push, a production target, a
 destructive migration. It applies wherever you answer from, because the check sits in the
@@ -434,6 +470,25 @@ approval sheet says so in the sheet, and a press on the banner or in the menu ba
 puts one sentence on the notice rail, because there may be no sheet on screen to read.
 The row in Settings carries what the machine itself reported, and the switch there is how
 you turn the requirement back off.
+
+### How long an agent waits for you
+
+An action that needs a person **holds the agent** rather than refusing it. What differs
+between the routes is how long it can be held, and the difference is the runtime's rather
+than Tervin's.
+
+An **ACP agent** is blocked inside `session/request_permission`, which the protocol gives
+no timeout on, and Claude Code's **`can_use_tool` bridge** is a control request the
+runtime waits on over stdio. Both wait for as long as you take: go and read the diff, and
+the answer you give is the one the agent gets.
+
+The **hook** cannot. Its client gives up after five seconds and treats a hook that has not
+answered as a non-blocking error — which means the tool call proceeds — so Tervin holds
+one for three and a half seconds and lets go before that happens. That is long enough for
+somebody already looking at the approval sheet to press a key, and it is not long enough
+to read anything. Nobody answering is **not** recorded as a refusal: the audit row says
+the request went unanswered, the request stays in the pending set, and the agent is told
+to retry after you have answered it.
 
 ### What the hook gate cannot do
 
@@ -530,6 +585,15 @@ and anything that was refused.
 It loads into the composer rather than sending. Pick who receives it, read it, edit it:
 nothing is shared until you submit.
 
+A strip above the composer says what is in it for as long as it is there — which Thread
+and which runtime it came from, the hop before that where there was one, every action
+that was stopped with the gate that stopped it and the agent it happened to, and what the
+bundle left out. Nothing in that strip is read back out of the briefing: it is the record
+`handoff.rs` built, so editing the text moves no count. What an edit does change is one
+word — the strip says **edited**, meaning the document and the record beside it no longer
+match. Emptying the box withdraws the strip, because there is then no briefing for it to
+be about.
+
 What a bundle leaves out, and says it left out:
 
 - **Reasoning traces**, because a receiving model reads a predecessor's thinking as
@@ -540,6 +604,46 @@ What a bundle leaves out, and says it left out:
 
 A handoff taken from a Thread that is still working says so: *"It was still working
 (editing) when this handoff was taken, so its changes may be incomplete."*
+
+### Work that has moved more than once
+
+One handoff is the easy case. The one that matters is the second: Claude Code hands to an
+ACP agent, which hands to Codex, and by the third runtime nothing is left of what the
+first one was refused.
+
+A bundle is built from one Thread's events, and the second Thread has none of the first
+Thread's — what it has is the briefing, sitting in its stream as your first prompt. So a
+prompt that opens with the sentence Tervin writes at the top of every briefing is read
+back rather than quoted as the task, and three things come out of it: the task the first
+agent was given, the refusals, and which agent hit them. They arrive in the next briefing
+under **Refused actions** — the heading that makes them an instruction — each one naming
+the agent it happened to rather than the agent it last travelled through. One wall hit
+once is listed once however far the work goes.
+
+That read-back is by exact heading and never by inference. A briefing lands in the
+composer so that you can edit it, and one whose headings you have rewritten is carried
+**whole**, under a heading of its own, with the omission list saying that is what
+happened. Nothing in the record is lost; only the filing is.
+
+### What a refusal in a briefing may claim
+
+It says what was refused and who refused it. It does not say the next agent will be
+refused too, because Tervin cannot know that:
+
+- **Tervin Rules stopped it.** One arbiter serves every adapter, so that gate is in front
+  of whoever picks the work up as well — retrying puts the same question to you again
+  rather than going around it. Whether you give the same answer is yours, and the event
+  stream does not record whether a standing rule or your own one-off decision produced
+  the first one.
+- **The agent's own permission system refused it.** That is that runtime's policy. Claude
+  Code declining something is not evidence about what Codex will do, in either direction,
+  and the briefing says so rather than presenting it as a wall.
+- **The briefing named no gate.** A refusal read back out of a briefing somebody edited is
+  kept and attributed to nobody. Guessing would put Tervin's name on another runtime's
+  decision, or the reverse.
+
+Either way the briefing ends the section with *"Do not retry any of them without asking
+the user."*
 
 ## What an agent can reach
 
@@ -566,9 +670,13 @@ shortcut tempting.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: four verbs over a local socket that a running
+`tervin ctl` is the scripting surface: nine verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
+
+Any CLI speaks it. Claude Code, Codex and a shell script you wrote this afternoon reach
+the same verbs and get the same answers; no runtime has a path of its own, and nothing
+here asks who is calling except to write the self-reported name into the audit row.
 
 ```sh
 tervin ctl list-panes
@@ -576,7 +684,19 @@ tervin ctl read-block <block-id>
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
 tervin ctl open-tab [<directory>]
+
+tervin ctl list-threads
+tervin ctl read-thread <thread-id>
+tervin ctl read-plan <thread-id>
+tervin ctl list-runs [--thread <thread-id>]
+tervin ctl disclosure
 ```
+
+The break in that list is the surface's one structural decision: **reading is free and
+acting is gated.** The four above it reach a pane or a window, so `--submit` goes through
+Tervin Rules and the rest are held to the picker rule. The five below it answer and never
+act — there is no command to classify and nothing to deny — so what bounds them is not
+the gate but what they are allowed to contain.
 
 Each success prints the server's one JSON line on stdout; a refusal goes to stderr
 with exit 1, and no socket at all is exit 3 with a sentence saying how to turn it on.
@@ -601,3 +721,79 @@ on the contract that anything reaching the socket may do anything; Tervin's cont
 is that an outside command is evaluated, attributable and audited exactly like a
 trigger's. If the gate is in your way, the honest fix is a rule that allows the
 command — written down, reviewable, in the audit trail — not a wider socket.
+
+### What a CLI can see, and what it cannot
+
+`list-threads`, `read-thread`, `read-plan` and `list-runs` hand over **structured
+state** — facts *about* the work rather than the work's contents. Concretely, and this
+is the whole list:
+
+- **Thread state.** Which runtime is driving it and at which tier, what state it reached
+  and the words the window uses for that state, where it is working, which branch and
+  worktree, which pane, its permission mode, its counts and its cost.
+- **Plan steps.** Each step's description, the files it expects to touch, and whether a
+  plan was approved and by whose authority.
+- **Run records.** The ledger: what ran, who asked, how it ended, and — spelled out
+  rather than left to be inferred — whether anything was really stopping it.
+- **Gate decisions and refusals.** Every `permission.requested`, `granted` and `denied`,
+  with the action, the risk, the authority that decided, and whether Tervin could
+  actually have intercepted it.
+- **Whether Tervin was holding a gate at all.** `read-thread` answers a `gate` object
+  beside the Thread: `enforceable` is `true` where Tervin held the most recent permission
+  request and could have stopped it, `false` where it saw the request and could not, and
+  **`null` where nothing has asked** — which is an absence of evidence rather than an
+  absence of a gate, and says so in its own sentence. It is read off what the arbiter
+  recorded and never off an adapter's capability table, so it is the honesty rule at the
+  level of one Thread: what was observed, not what a runtime is expected to support.
+- **Paths and diffs Tervin already computed.** Which files a Thread changed and by how
+  many lines, and a patch it proposed. Paths, not bodies.
+
+What it cannot see, and will not be able to see by configuring anything:
+
+- **Pane scrollback and command output.** `command.output` events report which stream and
+  which Block, and never the bytes. The Block is `read-block`'s business, and that is a
+  separate verb somebody has to ask for by id.
+- **File contents.** A `file.read` says which file and how many lines. It never says what
+  was in it.
+- **The environment.** Nothing on this surface reports an environment variable.
+
+Three narrower things are withheld by default and **can** be widened, once, deliberately,
+by somebody at the machine: the text of your prompts, the agent's own messages, and the
+body of a plan document as opposed to its steps. Until then they arrive as an object
+saying `withheld`, how many characters were withheld, and the setting that would serve
+them — because a script needs to tell "there was nothing there" from "you are not shown
+that".
+
+`tervin ctl disclosure` prints all of this back at you: what the surface serves, which
+widenings are on, which are off, and which are **not built** — a different word on
+purpose. Command output, file contents and environment have no code path and no setting;
+reporting them as "off" would be a switch claiming a capability Tervin has declined.
+
+### What a CLI cannot do to a Thread
+
+Reading a Thread is not driving one. **There is no verb that continues a Thread,
+redirects it, or answers a permission request it is holding**, and nothing in this build
+does any of those from outside. That is a gap rather than a refusal — it is meant to
+exist, and the shape it has to take is already decided:
+
+- A CLI would ask, Tervin Rules would classify the ask as its own action, and the request
+  would appear in the same inbox a runtime's held request appears in. Nobody outside the
+  window answers it.
+- The verb cannot be synchronous, which is why it is not simply one more of the five
+  above. `send-text --submit` refuses an approval outright — the caller is a script that
+  will not be there when a person answers — and a takeover is the case where waiting is
+  the whole point, so it has to return a request id and be polled.
+- Where Tervin cannot stop the runtime, the request has to say **cannot be stopped**
+  rather than drawing a gate. `read-thread`'s `gate` object is the evidence that sentence
+  would be written from, and it is already served.
+- Every takeover would land in the Ledger with the tool that asked, as `external`, the
+  way a submitted command already does.
+
+Until that exists, the honest thing a script can do is put the command at a prompt with
+`send-text` and let the gate decide, which is the surface that has been here since 32.1.
+
+One field is worth naming because it sits on the line. A Thread's **title** is served,
+and Tervin derives a title from the opening words of the first prompt. It is a field of
+the Thread row and it is the only human-readable handle for choosing between six Threads
+in one project — without it `list-threads` answers with six identifiers. The full prompt
+is still behind the switch.

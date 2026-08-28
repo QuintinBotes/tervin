@@ -163,14 +163,40 @@ describe("the scales docs/DESIGN.md publishes", () => {
     ).toEqual(scale("--text-"));
   });
 
-  it("prints_the_control_heights_base_css_declares_and_no_fifth", () => {
-    const stated = claim(/Controls are \*\*([\d /]+)\*\* px tall/, "the control height set");
+  it("prints_both_height_sets_base_css_declares_and_no_member_outside_them", () => {
+    // Two sentences rather than one, because the document now publishes two closed sets:
+    // four rungs for a control inside a surface, and two chrome heights for a control
+    // inside a band. Read separately and compared as a union, so a chrome height
+    // wandering into the surface sentence fails here rather than passing as a set that
+    // still adds up.
+    const surface = claim(
+      /Controls inside a surface are \*\*([\d /]+)\*\* px tall/,
+      "the surface control height set",
+    );
+    const chrome = claim(
+      /Controls inside a \*\*chrome band\*\* are \*\*([\d /]+)\*\*/,
+      "the chrome control height set",
+    );
+
+    // Five since the redesign, and the fifth arrived in the document and the stylesheet
+    // together, which is the whole shape this test enforces. 28 is the filter chip and
+    // it has one reader; the argument for admitting it — a rung arrives with a role
+    // attached or not at all — is at `--h-28` in `base.css` and in COMPONENTS.md.
+    expect(
+      numbers(surface[1]!),
+      `The surface control heights in docs/DESIGN.md are not the five rungs. The ` +
+        `document says there is no sixth, so a sixth token has to either arrive in ` +
+        `that sentence or not exist.`,
+    ).toEqual([20, 22, 26, 28, 30]);
+    expect(
+      numbers(chrome[1]!),
+      `The chrome control heights in docs/DESIGN.md are not --h-31 and --h-32.`,
+    ).toEqual([31, 32]);
 
     expect(
-      numbers(stated[1]!),
-      `The control heights in docs/DESIGN.md are not the --h-* rungs base.css ` +
-        `declares. The document says there is no fifth, so a fifth token has to ` +
-        `either arrive in that sentence or not exist.`,
+      [...numbers(surface[1]!), ...numbers(chrome[1]!)].sort((a, b) => a - b),
+      `The two height sentences in docs/DESIGN.md do not together account for every ` +
+        `--h-* token base.css declares.`,
     ).toEqual(scale("--h-"));
   });
 
@@ -215,6 +241,28 @@ describe("the fixed dimensions docs/DESIGN.md publishes", () => {
         `are the five bands every surface is drawn between, so one of them being ` +
         `wrong in the document is wrong on every screen somebody builds from it.`,
     ).toEqual(CHROME_HEIGHTS.map(([label, token]) => `${label} ${resolve(token).replace("px", "")}/${resolve(token)}`));
+  });
+
+  it("names_the_pane_header_at_the_tab_strips_own_height", () => {
+    // The one height in the Geometry section that is not chrome, published there anyway
+    // because it is pinned *to* a chrome height. The active tab is painted in the well's
+    // own fill and the header is the first line drawn inside the well, so the two are the
+    // ends of one shape; a pixel between them puts a step in the side of it, at exactly
+    // the place a person looks to see which pane has the keyboard.
+    //
+    // Held separately from `CHROME_HEIGHTS` above rather than added to it, because that
+    // list is of the five bands every surface is drawn *between* and this is a line
+    // inside one of them. The equality with `--tabstrip-h` is the claim; the third copy
+    // of the number, `PANE_HEAD_H` in `TerminalPane.tsx`, is held by
+    // `design/terminal-surfaces.test.ts`, which is where the arithmetic on that edge is.
+    const stated = Number(claim(/pane header \*\*(\d+)\*\*/, "the pane header's height")[1]);
+    expect(stated).toBe(Number.parseFloat(resolve("--pane-head-h")));
+    expect(
+      resolve("--pane-head-h"),
+      `docs/DESIGN.md publishes the pane header and the tab strip as one number and ` +
+        `base.css no longer holds them equal. The seam between the tab and the well is ` +
+        `where the difference shows.`,
+    ).toBe(resolve("--tabstrip-h"));
   });
 
   it("names_the_four_surface_dimensions_at_the_values_their_tokens_hold", () => {
@@ -442,9 +490,21 @@ describe("the colour table docs/DESIGN.md publishes", () => {
     // The document's claim is that a screenshot of output is the same artefact under
     // either chrome. That is only true while every well-interior property is equal
     // across the two, so the claim is checked rather than repeated.
+    // Two of the `--tervin-well-*` family are excluded because they are *grounds* rather
+    // than things drawn on a ground, and both have their own row in the table with both
+    // columns printed. `--tervin-well-line` is the well's boundary with the chrome and
+    // equals the well under Paper on purpose. `--tervin-well-alt` is the second well — it
+    // happens not to differ between the chromes today, so including it would pass, but it
+    // would be passing for the wrong reason: it is not part of the artefact this claim is
+    // about, and when Paper's well migrates to white it will differ.
     const wellProperties = [...WRITES.values()]
       .flatMap((map) => [...map.keys()])
-      .filter((name) => name.startsWith("--tervin-well-") && name !== "--tervin-well-line");
+      .filter(
+        (name) =>
+          name.startsWith("--tervin-well-") &&
+          name !== "--tervin-well-line" &&
+          name !== "--tervin-well-alt",
+      );
     expect(new Set(wellProperties).size).toBeGreaterThan(4);
 
     const moved = [...new Set(wellProperties)].filter(
@@ -557,6 +617,76 @@ describe("the keyboard table docs/DESIGN.md publishes", () => {
       `A chord in docs/DESIGN.md's table dispatches an action the row does not ` +
         `describe. The binding is the authority; the row is what somebody reads.`,
     ).toEqual([]);
+  });
+});
+
+describe("the prose budgets docs/DESIGN.md publishes", () => {
+  /** The measure a `base.css` rule caps its text at, in `ch`. */
+  function measure(selector: string): number {
+    const width = /^(\d+)ch$/.exec(ruleProperty(selector, "max-width"));
+    if (!width) throw new Error(`${selector} no longer caps a measure in ch`);
+    return Number(width[1]);
+  }
+
+  it("states_both_budgets_at_the_measures_the_elements_are_drawn_in", () => {
+    // Copy is the one section of this document that had no machine-checked number in it
+    // until the budgets landed, and a budget is exactly the kind of number that ages
+    // badly: it is quoted in review, it is never re-derived, and the interface it governs
+    // moves. Both halves are checked — the measure against the stylesheet, and the
+    // character count against the arithmetic the document itself publishes.
+    const surface = claim(
+      /`\.surface-line` caps at \*\*(\d+)ch\*\*, and a line may run to two of them — \*\*(\d+) characters\*\*/,
+      "the surface-line budget",
+    );
+    expect(Number(surface[1])).toBe(measure("\\.surface-line"));
+    expect(Number(surface[2])).toBe(Number(surface[1]) * 2);
+
+    const clause = claim(
+      /caps its clause at \*\*(\d+)ch\*\*, and it may run to three — \*\*(\d+) characters\*\*/,
+      "the settings-clause budget",
+    );
+    // Read from the component rather than from the stylesheet: the clause's measure is an
+    // inline `maxWidth` on `SettingRow`, which is the row whose type already says "One
+    // clause", so it is the declaration this budget follows.
+    const panel = readFileSync(join(REPO, "ui", "src", "components", "SettingsPanel.tsx"), "utf8");
+    const row = panel.indexOf("function SettingRow(");
+    if (row < 0) throw new Error("SettingsPanel.tsx no longer declares SettingRow");
+    const width = claim(/maxWidth:\s*"(\d+)ch"/, "SettingRow's measure", panel.slice(row));
+
+    expect(Number(clause[1])).toBe(Number(width[1]));
+    expect(Number(clause[2])).toBe(Number(clause[1]) * 3);
+  });
+
+  it("publishes_the_two_numbers_prose_test_ts_actually_enforces", () => {
+    // The document is where a number is read and `prose.test.ts` is where it bites, so a
+    // budget stated in one and not held in the other is the failure this whole file was
+    // written for: somebody builds to the document, the document is wrong, and nothing
+    // anywhere fails. Read as text rather than imported, because importing a test file
+    // from a test file runs its suites twice.
+    const test = readFileSync(join(DESIGN_DIR, "prose.test.ts"), "utf8");
+    const surfaceHeld = claim(/const SURFACE_LINE_BUDGET = (\d+);/, "the surface budget in prose.test.ts", test);
+    const clauseHeld = claim(/const CLAUSE_BUDGET = (\d+);/, "the clause budget in prose.test.ts", test);
+
+    const surfaceSaid = claim(/a line may run to two of them — \*\*(\d+) characters\*\*/, "the surface budget");
+    const clauseSaid = claim(/it may run to three — \*\*(\d+) characters\*\*/, "the clause budget");
+
+    expect(Number(surfaceSaid[1])).toBe(Number(surfaceHeld[1]));
+    expect(Number(clauseSaid[1])).toBe(Number(clauseHeld[1]));
+  });
+
+  it("says_that_neither_budget_is_a_blanket_cap", () => {
+    // The sentence that stops the rule being read as a cap, and it is the half a summary
+    // would drop. Without it the document licenses cutting the approval sheet's facts to
+    // fit a number, which is the honesty rule failing by way of the design authority.
+    expect(
+      /Neither is a blanket cap, and a blanket cap would make the honesty rule fail\s+the build/.test(
+        DESIGN_MD,
+      ),
+      "docs/DESIGN.md publishes a prose budget without the sentence saying it is not a " +
+        "blanket cap. A number in this document is read as a rule, and this one has " +
+        "exemptions that the honesty rule requires: name them, or do not publish the " +
+        "number.",
+    ).toBe(true);
   });
 });
 

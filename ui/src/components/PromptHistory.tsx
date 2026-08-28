@@ -232,7 +232,7 @@ export function PromptHistory() {
                     </button>
                     <button
                       className="btn btn-xs"
-                      title="Send this to the agent again"
+                      title="Load this prompt into the Agents composer. It is not sent."
                       onClick={(e) => {
                         e.stopPropagation();
                         // Loaded into the composer, not sent: a prompt written for a

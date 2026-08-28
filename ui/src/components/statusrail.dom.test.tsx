@@ -252,8 +252,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the status rail", () => {
-  it("measures the chrome token, and the token is 26px", () => {
-    expect(declaredHeight(rail())).toBe("26px");
+  it("measures the chrome token, and the token is 54px", () => {
+    // 26 until the redesign, which put the surface dock in this zone. A dock is a place
+    // you press rather than a line you read, and 54 is what holds a 31px item inside the
+    // dock's own frame with the same air the command bar leaves around its 32px chips.
+    // `design/design-doc.test.ts` reads this number back out of `docs/DESIGN.md`.
+    expect(declaredHeight(rail())).toBe("54px");
   });
 
   it("names the shell and the directory the focused pane is in, under the project it belongs to", () => {
@@ -341,6 +345,67 @@ describe("the status rail", () => {
     // The one changed file is not counted here. Two renderings of one number is what
     // this spec is removing, not adding.
     expect(el.textContent).not.toContain("1 changed");
+  });
+
+  it("says nothing about a branch that is clean, level, and named in zone 1 already", () => {
+    // The half the division was missing. The dirty count was moved out of here and the
+    // branch *name* was not, so on the ordinary branch — level with its upstream, no
+    // rebase half-finished — the rail spent a permanent slot saying what the identity
+    // button was saying at the same moment, in every surface. The slot appears when it
+    // has something zone 1 cannot carry, and this is the case where it has nothing.
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane() },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      gitStatus: {
+        root: "/Users/dev/proj",
+        branch: "main",
+        head_sha: "3f2ad19",
+        detached: false,
+        upstream: "origin/main",
+        ahead: 0,
+        behind: 0,
+        files: [],
+        dirty: false,
+        operation_in_progress: null,
+      },
+    });
+    const el = rail();
+
+    expect(slot(el, "rail-git")).toBeNull();
+    // Absent rather than emptied: a slot drawn with nothing in it is a gap in a line
+    // read left to right, and the neighbours would sit either side of it for ever.
+    expect(el.querySelector('[data-testid="rail-git"]')).toBeNull();
+    expect(el.textContent).not.toContain("main");
+  });
+
+  it("names the branch once the focused pane has walked out of the project", () => {
+    // The other arm, and the reason the slot is conditional rather than deleted. Zone 1
+    // deliberately says nothing about a branch it cannot attach to the directory in
+    // front of you — `cd ~` and the identity goes quiet — so this becomes the only place
+    // the project's branch is named, and it is still a true thing to say, because the
+    // status is about the project rather than about the pane.
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane({ cwd: "/Users/dev" }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      gitStatus: {
+        root: "/Users/dev/proj",
+        branch: "main",
+        head_sha: "3f2ad19",
+        detached: false,
+        upstream: "origin/main",
+        ahead: 0,
+        behind: 0,
+        files: [],
+        dirty: false,
+        operation_in_progress: null,
+      },
+    });
+
+    expect(slot(rail(), "rail-git")).toBe("main");
   });
 
   it("counts the agents running and the agents waiting, and drops the half that is zero", () => {
@@ -608,7 +673,7 @@ describe("the rail's inspector toggle", () => {
     return button as HTMLButtonElement;
   }
 
-  it("is the only control in the zone, and the rest of the rail is text", () => {
+  it("is the only control in the zone outside the dock, and the rest of the rail is text", () => {
     useWorkspace.setState({
       panes: { pane_1: pane() },
       tabs: [tab()],
@@ -626,7 +691,18 @@ describe("the rail's inspector toggle", () => {
         operation_in_progress: null,
       },
     });
-    const buttons = rail().querySelectorAll("button");
+    // The dock is excluded rather than counted: it is navigation, it arrived in this
+    // zone with the redesign, and it is nine buttons. What this claim is about is
+    // everything *else* in the rail — the slots are facts and a fact you can press is a
+    // fact that looks like it does something. So the sweep is the rail minus the one
+    // landmark inside it, which is a narrower claim than before and the same one.
+    // One render, held. `rail()` mounts a fresh `StatusRail` on every call, so asking it
+    // twice would compare a node in one tree against buttons in another and exclude
+    // nothing — which is the shape of the bug this line had before it was written down.
+    const zone = rail();
+    const dock = zone.querySelector('nav[aria-label="Surfaces"]');
+    expect(dock, "the surface dock is not in the status rail").not.toBeNull();
+    const buttons = [...zone.querySelectorAll("button")].filter((b) => !dock!.contains(b));
     expect(buttons).toHaveLength(1);
     expect(buttons[0]!.getAttribute("data-testid")).toBe("rail-inspector");
   });

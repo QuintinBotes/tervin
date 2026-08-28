@@ -156,3 +156,82 @@ describe("the composer's agent profile picker", () => {
     expect(text).not.toMatch(/Tier|Answers/);
   });
 });
+
+/**
+ * Two profiles saved under one id, which `agents.toml` can hold and did.
+ *
+ * React reported it before anybody else: *"Encountered two children with the same key,
+ * `codex`"*. Every writer on the Rust side de-duplicates, but the file is hand-editable
+ * and watched, so a file written by two Tervins or edited by a person arrives with
+ * `[[profile]]` twice under one id — and a duplicate key is not a tidiness warning.
+ * React reconciles by key, so one of the two is the row it draws and the other is a
+ * profile the user can see in their file and not on screen.
+ *
+ * The answer is both rows and a refusal on the second, because every lookup that resolves
+ * a profile — `ProfileConfig::profile`, `setActiveProfile`, `thread_start` — takes the
+ * first match. Dropping the second would hide a config problem Tervin can see; drawing it
+ * as selectable would be a control that silently selects something else.
+ */
+describe("two profiles saved under one id", () => {
+  /** The overview with the duplicate in it, and the file that holds it. */
+  function withDuplicate(): void {
+    vi.mocked(api.agentsOverview).mockResolvedValue({
+      profiles: [
+        profile({ id: "codex", name: "Codex", runtime_id: "codex", binary: "codex" }),
+        profile({ id: "codex", name: "Codex at work", runtime_id: "codex", binary: "codex" }),
+      ],
+      default_profile: "codex",
+      launch_options: {},
+      tiers: {},
+      profiles_path: "~/.config/tervin/agents.toml",
+      mcp_path: "~/.config/tervin/mcp.json",
+    } as api.AgentsOverview);
+  }
+
+  it("draws_both_rows_rather_than_the_one_react_would_have_kept", async () => {
+    withDuplicate();
+    const { container } = await mountApp();
+    const menu = await openPicker(container);
+
+    // Both names. A list that showed one of two profiles in the file would leave nothing
+    // on screen saying the file has a duplicate in it.
+    expect(menu.textContent).toContain("Codex");
+    expect(menu.textContent).toContain("Codex at work");
+  });
+
+  it("refuses_the_second_one_and_says_which_file_to_change", async () => {
+    withDuplicate();
+    const { container } = await mountApp();
+    const menu = await openPicker(container);
+
+    const rows = [...menu.querySelectorAll("button")].filter((b) =>
+      (b.textContent ?? "").includes("Codex"),
+    );
+    expect(rows).toHaveLength(2);
+
+    // The first resolves, so it is live and carries no explanation.
+    expect(rows[0]!.disabled).toBe(false);
+    // The second cannot be selected, started, or told apart from the first by anything
+    // that resolves an id — so it is dim, it says so in a word rather than only in a
+    // tone, and the tooltip names the id and the file.
+    expect(rows[1]!.disabled).toBe(true);
+    expect(rows[1]!.textContent).toContain("duplicate id");
+    expect(rows[1]!.title).toContain('"codex"');
+    expect(rows[1]!.title).toContain("~/.config/tervin/agents.toml");
+  });
+
+  it("marks_only_the_row_that_the_selection_actually_resolves_to", async () => {
+    // `default_profile: "codex"` selects the first match, and a tick on both rows would
+    // be the interface claiming a selection it cannot express.
+    withDuplicate();
+    const { container } = await mountApp();
+    const menu = await openPicker(container);
+
+    const selected = [...menu.querySelectorAll("button")].filter(
+      (b) => b.getAttribute("aria-selected") === "true",
+    );
+    expect(selected).toHaveLength(1);
+    expect(selected[0]!.textContent).toContain("Codex");
+    expect(selected[0]!.textContent).not.toContain("Codex at work");
+  });
+});

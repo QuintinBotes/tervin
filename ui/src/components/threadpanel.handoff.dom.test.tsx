@@ -98,6 +98,11 @@ function backend(): void {
       problems: [],
       refusals: [],
       last_message: null,
+      // The first hop. Both null is what a bundle from a Thread nobody handed anything
+      // to looks like, and it is the case every test in this file is about — the
+      // chained one has its own file.
+      carried_from: null,
+      carried_briefing: null,
       omissions: ["nothing was run against the staging database"],
     },
   });
@@ -319,5 +324,101 @@ describe("the composer's draft", () => {
     expect(openComposer().value).toBe(BRIEFING);
     const said = notices().find((line) => line.includes("briefing for the next agent"));
     expect(said).toContain("composer");
+  });
+});
+
+/**
+ * The second hop, from the one surface that can see it.
+ *
+ * `handoff.rs` is where the chain is built and where it is tested against real event
+ * streams; what these two assert is the half a person can act on. A record that carries
+ * a previous runtime's refusals and never says so is a record nobody reads: the briefing
+ * is long, the user has just been told they need not read it, and the one fact that
+ * would make them look — somebody already tried this and was stopped — is a hundred
+ * lines down.
+ *
+ * The absent case is asserted as hard as the present one. A notice reporting "no earlier
+ * refusals" on an ordinary first handoff would be a claim about a chain that has no
+ * reason to exist, which is the shape of empty state DESIGN.md rejects.
+ */
+describe("a briefing that has already moved once", () => {
+  /** Answer the next handoff with a bundle that carries an earlier agent's refusals. */
+  function carrying(refusals: api.Refusal[], carriedFrom: string | null): void {
+    vi.spyOn(api, "threadHandoff").mockResolvedValue({
+      prompt: BRIEFING,
+      summary: SUMMARY,
+      bundle: {
+        task: "apply the pending migration",
+        origin: "codex",
+        outcome: "idle",
+        plan: [],
+        files_touched: [],
+        commands: [],
+        tests: [],
+        problems: [],
+        refusals,
+        last_message: null,
+        carried_from: carriedFrom,
+        carried_briefing: null,
+        omissions: [],
+      },
+    });
+  }
+
+  it("the_notice_says_a_refusal_came_from_before_this_thread_and_names_who_hit_it", async () => {
+    carrying(
+      [
+        {
+          action: "rm -rf target/debug",
+          by: "tervin_rules",
+          reason: "irreversible",
+          // The fact the whole chain exists to carry: this happened to an agent the
+          // user is no longer talking to.
+          carried_from: "Claude Code",
+        },
+      ],
+      "Claude Code",
+    );
+    await openAgentsWithAThread();
+    await handOff();
+
+    const said = notices().find((line) => line.includes("briefing for the next agent"));
+    expect(said).toBeDefined();
+    expect(said).toContain("One refusal in it came from Claude Code, before this Thread");
+    // The sentence that says nothing has left the machine stays after whatever is
+    // inserted before it. Ordering rather than a suffix match, because the rail's row
+    // carries its own dismiss control and `textContent` picks that up too.
+    expect(said?.indexOf("Nothing has been shared yet")).toBeGreaterThan(
+      said?.indexOf("before this Thread") ?? -1,
+    );
+    // And preparing a briefing that carries a chain is still preparing: no route out.
+    expect(api.threadSend).not.toHaveBeenCalled();
+    expect(api.threadStart).not.toHaveBeenCalled();
+  });
+
+  it("a_first_handoff_reports_no_chain_rather_than_an_empty_one", async () => {
+    // `backend()` already answers with a bundle whose refusals are empty and whose
+    // `carried_from` is null — the ordinary Thread nobody handed anything to.
+    await openAgentsWithAThread();
+    await handOff();
+
+    const said = notices().find((line) => line.includes("briefing for the next agent"));
+    expect(said).toBeDefined();
+    expect(said).not.toContain("before this Thread");
+    expect(said).not.toContain("refusal");
+  });
+
+  it("a_refusal_this_thread_hit_itself_is_not_reported_as_carried", async () => {
+    // `carried_from: null` means it happened here. Counting it as carried would put a
+    // previous agent behind a wall this one walked into a minute ago.
+    carrying(
+      [{ action: "WebFetch", by: "runtime", reason: null, carried_from: null }],
+      null,
+    );
+    await openAgentsWithAThread();
+    await handOff();
+
+    const said = notices().find((line) => line.includes("briefing for the next agent"));
+    expect(said).not.toContain("before this Thread");
   });
 });

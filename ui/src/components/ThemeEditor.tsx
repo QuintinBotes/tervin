@@ -34,6 +34,7 @@ import { useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
 import { activeChromeId, describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import {
   ANSI_REQUIRED,
   CHROMES,
@@ -246,11 +247,13 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           <div className="title">
             {editing ? `Editing ${base.name}` : `New palette from ${base.name}`}
           </div>
+          {/* "Every colour is a hex value" is what the eighteen fields below show, and
+              "so a prompt framework follows this palette" is one instance of the clause
+              before it. The boundary is the half that stays: a palette does not reach the
+              background, and both chromes put the same dark well under it. */}
           <div className="meta" style={{ maxWidth: "68ch" }}>
-            Every colour is a hex value. These are what programs draw themselves with, so
-            a prompt framework follows this palette. The background behind them is the
-            chrome's — Paper and Graphite both put the same dark well under it, and a
-            palette cannot change that.
+            These are what programs draw themselves with. The background behind them is the
+            chrome's, and a palette cannot change it.
           </div>
         </div>
         <div className="grow" />
@@ -316,8 +319,8 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           />
           <span className="meta">
             {editing
-              ? "Fixed: it is the file name and what the workspace stores."
-              : "The file name an export writes, and what the workspace stores."}
+              ? t("palette.id.fixed")
+              : t("palette.id.new")}
           </span>
         </label>
         <label className="col" style={{ gap: "var(--sp-1)" }}>
@@ -330,10 +333,11 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
             <option value="dark">A dark background</option>
             <option value="light">A light background</option>
           </select>
+          {/* The measurements below are what say by how much, which is the report's own
+              job rather than something this field has to promise. */}
           <span className="meta">
-            Says what these hues were chosen against. The well is dark under both
-            chromes, so a palette drawn for a light page reads low here — the
-            measurements below are what say by how much.
+            Says what these hues were chosen against. The well is dark under both chromes,
+            so a palette drawn for a light page reads low here.
           </span>
         </label>
       </div>
@@ -354,8 +358,8 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
       <ContrastReport palette={palette} />
 
       <ColourGroup
-        title="Terminal palette"
-        hint="The sixteen ANSI colours. Programs pick a slot, not a colour, so these decide what ls, git and a prompt framework look like."
+        title={t("palette.title.terminalPalette")}
+        hint={t("palette.ansi.hint")}
         keys={ANSI_REQUIRED}
         values={draft.ansi}
         labels={null}
@@ -363,8 +367,8 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
       />
 
       <ColourGroup
-        title="Text and cursor"
-        hint="What the well is read through when a program names no colour at all."
+        title={t("palette.title.textAndCursor")}
+        hint={t("palette.text.hint")}
         keys={PALETTE_REQUIRED}
         values={draft.text}
         labels={PALETTE_ROLES}
@@ -384,16 +388,36 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         <div className="grow" />
         {editing &&
           (confirmingDelete ? (
-            <button
-              className="btn btn-danger"
-              data-testid="theme-delete-confirm"
-              onClick={() => {
-                s.deleteCustomPalette(draft.id);
-                onClose();
-              }}
-            >
-              Delete {base.name} · confirm
-            </button>
+            <>
+              <button
+                className="btn btn-danger"
+                data-testid="theme-delete-confirm"
+                onClick={() => {
+                  s.deleteCustomPalette(draft.id);
+                  onClose();
+                }}
+              >
+                Delete {base.name} · confirm
+              </button>
+              {/* The way back. Nothing else clears `confirmingDelete`, so without this
+                  the control stays armed for the life of the editor and the only escape
+                  is Cancel, which throws away every unsaved edit to the draft. An armed
+                  destructive control a reader cannot disarm without losing their work is
+                  the dead-end control DESIGN.md rejects; the product's other confirm
+                  arms — Settings' reset-all, ReviewPanel's revert, ThreadPanel's — all
+                  offer this. "Keep it" rather than the "Cancel" the other two say,
+                  because this editor already has a Cancel and it closes the whole
+                  editor: two buttons named Cancel one row apart, meaning different
+                  things, is worse than the dead end. Settings' reset-all says "Keep
+                  them" for the same reason. */}
+              <button
+                className="btn"
+                data-testid="theme-delete-cancel"
+                onClick={() => setConfirmingDelete(false)}
+              >
+                Keep it
+              </button>
+            </>
           ) : (
             <button
               className="btn"
@@ -434,7 +458,7 @@ async function decodeOnCanvas(url: string): Promise<{
   const image = new Image();
   await new Promise<void>((resolve, reject) => {
     image.onload = () => resolve();
-    image.onerror = () => reject(new Error("The file could not be decoded as an image."));
+    image.onerror = () => reject(new Error(t("palette.image.undecodable")));
     image.src = url;
   });
   const scale = Math.min(1, GENERATOR_EDGE / Math.max(image.width, image.height));
@@ -444,7 +468,7 @@ async function decodeOnCanvas(url: string): Promise<{
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("The canvas could not be created, so nothing was generated.");
+  if (!context) throw new Error(t("palette.image.noCanvas"));
   context.drawImage(image, 0, 0, width, height);
   return { width, height, data: context.getImageData(0, 0, width, height).data };
 }
@@ -750,7 +774,7 @@ function ColourGroup({
                   data-testid={`theme-colour-${key}`}
                   aria-label={key}
                   spellCheck={false}
-                  placeholder="#rrggbb"
+                  placeholder={t("palette.placeholder.hex")}
                   onChange={(e) => onChange(key, e.target.value)}
                   style={{ fontFamily: "var(--font-mono)", width: "100%" }}
                 />

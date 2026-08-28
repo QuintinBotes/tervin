@@ -4,9 +4,55 @@ This document is about *why*. The code says what it does; this says which decisi
 were load-bearing and what the alternatives cost.
 
 > **In development.** Tervin v1.0.2 is released: the `curl` installer and Homebrew work,
-> `npx tervin` is not published, and local data formats are not stable. This document
-> describes the code as it stands, including the parts that are deliberately incomplete.
+> `npx tervin` hands over v1.0.0 rather than the current build, and local data formats are
+> not stable. This document describes the code as it stands, which is a hundred commits
+> past the tag — including the parts that are deliberately incomplete.
 > See the [status notice](../README.md#status) in the README.
+
+## What is in here
+
+Twenty-seven decisions, in the order the code is built up rather than by importance. This
+list exists because the document is long on purpose — it is the record of what was hard to
+get right — and a reader arriving with one question should not have to scroll for it.
+
+**The vocabulary everything else is built on**
+[The shape](#the-shape) ·
+[The event vocabulary is the product](#the-event-vocabulary-is-the-product) ·
+[Capability honesty is mechanical, not aspirational](#capability-honesty-is-mechanical-not-aspirational) ·
+[Tier is not a ranking](#tier-is-not-a-ranking) ·
+[A binary Tervin cannot see is not a binary that is not there](#a-binary-tervin-cannot-see-is-not-a-binary-that-is-not-there)
+
+**The terminal**
+[Terminal correctness](#terminal-correctness) ·
+[The pane supervisor](#the-pane-supervisor) ·
+[Blocks](#blocks) ·
+[Shell integration is injected, not requested](#shell-integration-is-injected-not-requested) ·
+[Sessions that are not Tervin's: tmux, zellij, and a saved connection](#sessions-that-are-not-tervins-tmux-zellij-and-a-saved-connection)
+
+**Agents, and what may be claimed about them**
+[Rules](#rules) ·
+[Agent adapters](#agent-adapters) ·
+[Threads run in parallel, and a worktree is what keeps them apart](#threads-run-in-parallel-and-a-worktree-is-what-keeps-them-apart) ·
+[Tervin as an MCP server, and the page it had to argue with](#tervin-as-an-mcp-server-and-the-page-it-had-to-argue-with) ·
+[The ledger is a table nothing may change](#the-ledger-is-a-table-nothing-may-change)
+
+**Text somebody else wrote**
+[Configuration a person edits by hand is watched, and keeps the last good value](#configuration-a-person-edits-by-hand-is-watched-and-keeps-the-last-good-value) ·
+[The files the panel has open are watched; the tree is not](#the-files-the-panel-has-open-are-watched-the-tree-is-not) ·
+[The project's `.tervin/` is somebody else's text](#the-projects-tervin-is-somebody-elses-text)
+
+**The host, and the platforms**
+[Compiling is not running, and one enum says which](#compiling-is-not-running-and-one-enum-says-which) ·
+[macOS integration is a table of levels, not a panel of switches](#macos-integration-is-a-table-of-levels-not-a-panel-of-switches) ·
+[What Tervin can see of the machine it was opened on](#what-tervin-can-see-of-the-machine-it-was-opened-on) ·
+[The update check is consented, Rust-side, and never a download](#the-update-check-is-consented-rust-side-and-never-a-download) ·
+[The CLI surface is one table, and the binary documents itself](#the-cli-surface-is-one-table-and-the-binary-documents-itself)
+
+**The window**
+[One query, several stores, and no order between them](#one-query-several-stores-and-no-order-between-them) ·
+[Tasks have a count, and no denominator](#tasks-have-a-count-and-no-denominator) ·
+[The UI](#the-ui) ·
+[Testing standard](#testing-standard)
 
 ## The shape
 
@@ -50,13 +96,12 @@ The vocabulary is append-only. Nothing rewrites history: a superseded plan is a 
 `plan.proposed`, never an edit of the old one. A timeline you cannot trust to be a
 record is not worth having.
 
-The vocabulary has grown past the list the product spec named, and this document does
-not say by how much: that list is not held in this repository, so a count of it is a
-number nothing here can check, which is how "27" sat in this paragraph through two
-documentation passes. Two of the names it gained are not an agent's actions at all.
-`thread.state` so the UI can render state without re-deriving it from every event, and
-`runtime.unclassified` so an unmodelled message is *kept and labelled* rather than
-dropped or guessed at.
+The vocabulary has grown past the list the product spec named, and this document
+deliberately does not say by how much: that list is not held in this repository, so a
+count of it is a number nothing here can check. Two of the names it gained are not an
+agent's actions at all — `thread.state`, so the UI can render state without re-deriving
+it from every event, and `runtime.unclassified`, so an unmodelled message is *kept and
+labelled* rather than dropped or guessed at.
 
 `reasoning.progress` is another of the added names, and it is a meter rather than a
 message: an estimated token total and the delta that arrived with this report, and no
@@ -251,7 +296,7 @@ supervisor's own observed `PaneStatus`, because a handle on this side would answ
 
 ### The PTY is not split across the socket
 
-Everything `PERFORMANCE.md` and this document say about the pump stays true because none
+Everything this document says about the pump stays true because none
 of it moved. The 6 ms/32 KiB coalescing, the 120 ms synchronized-output ceiling and the
 `tcgetattr` input gate all live inside `PtySession::spawn`, and the daemon calls that
 function unchanged. One flush becomes one frame: the benchmark finds the same median
@@ -465,29 +510,6 @@ stop it. It was a filesystem read the whole time.
 those folders still indexes normally: a user who opened `~/Documents/project` asked for
 it. `default_project_root` also prefers `~/Projects` and its siblings over `~`.
 
-### The window does not take the operating system's drag handler
-
-`dragDropEnabled` is **false** in `tauri.conf.json`, and it is the one window option
-whose default this product overrides.
-
-With it on — the default — wry installs the platform's own drag-and-drop handler on the
-webview, and that handler sees a drag before the page does. The consequence is not a
-degraded drag: it is no drag at all. `dragstart` fires, `dragover` never does, and every
-HTML5 drag inside the window silently does nothing.
-
-Two of them had been doing nothing for as long as they have existed: **reordering tabs**
-and **reordering the steps of a plan**. Both were written correctly, both are `draggable`
-with a `dataTransfer` payload — the tab strip's comment even records that Gecko refuses a
-drag whose payload is empty — and neither has ever worked in a Tervin window. It was
-reported as "reordering steps is not doing anything, order remains the same", which is
-exactly what it does.
-
-What turning it off costs is the thing nothing here uses: a file dragged from Finder onto
-the window no longer raises a `tauri://drag-drop` event. **No code in this repository
-listens for one.** If attachments ever grow a drop target, this is the line that has to be
-weighed again — and the weighing is between a feature that does not exist yet and two that
-do.
-
 ### The project root follows the focused pane
 
 Four surfaces disagreed about which project was open, and the one deciding where an agent
@@ -610,6 +632,38 @@ inspect is not a safe command.
 **Grants key on the exact normalised action.** Approving `rm -rf build` never licenses
 `rm -rf /`. This is the whole reason approvals are keyed on the action rather than a
 tool name.
+
+### A level cannot say where a command is pointed
+
+`rules-engine/src/blast.rs` answers a different question about the same string, and it
+exists because the risk level cannot answer the one a person actually has in front of an
+Approve button. `rm -rf node_modules` inside the worktree an agent was handed and the
+same line two directories up are the same program with the same flags, so they classify
+identically — and they are not the same decision. `../thr2/src` is one character from
+safe and is another Thread's checkout.
+
+**It reports what a command *names*, never what it will touch**, and the type has two
+halves so that stays true. `rm -rf build` names one path and destroys everything beneath
+it; a glob is expanded by the shell long after Tervin has looked; `$OUT` is the shell's
+too. So beside the placed paths sit the `Widening`s — the named reasons the real reach is
+larger than the list — and a surface that renders the paths without them is showing a
+floor as though it were a ceiling. There is deliberately **no count anywhere in the
+type**: a number like "17 files" is a claim Tervin cannot support from a string, and
+false precision under an Approve button is what makes somebody stop reading the rest of
+the sheet.
+
+Resolution is lexical, and that is a limit rather than an unfinished edge. Asking the
+filesystem would mean `canonicalize`, which fails for a path that does not exist yet —
+most of what a write names — so the answer would be missing for exactly the cases a
+person most wants placed, and it would put a syscall per argument inside the agent's
+blocking path. The cost is symlinks, and it is paid in the safe direction: a path outside
+the worktree is reported as outside.
+
+What counts as a path is deliberately narrow. `origin` in `git push origin main` is not
+one, and a rule that read every bare operand as a relative filename would put invented
+locations under the most ordinary commands there are — one invented row costs the reader
+their belief in every real one. Every form that reaches *outside* a worktree is written
+with a `/`, a `~` or a `..`, so the narrowness costs nothing that matters.
 
 ### Guided mode says one sentence, or says nothing
 
@@ -977,6 +1031,91 @@ config directory with `HOME` pointed somewhere disposable, and asserts the live
 profiles are byte-identical after a malformed save rather than merely that something
 was reported.
 
+## The files the panel has open are watched; the tree is not
+
+`tervin-app/src/open_files.rs` is the second watcher, and the first thing to say about it
+is what it is not. The file explorer refuses to watch a directory — its own comment and
+the notice its Refresh control prints both say there is no file watching and no
+auto-reveal — because a watcher on a repository is a permanent background cost for
+something you look at occasionally, and rows that move while you are reading them are
+worse than rows a few seconds old. **That decision is about the tree and it stands.**
+Nothing here is recursive, nothing here walks a directory, and the only thing it can make
+move on screen is a line about the file you already have open.
+
+The gap it closes is a real one. `fs_write_text` compares the whole file against the
+bytes the panel read and refuses a write over somebody else's edit — but that check runs
+when Save is pressed, so ten minutes of typing against a file an agent rewrote in the
+first thirty seconds ended in a refusal with all of that work behind it. The refusal is
+right and stays; arriving at the end is the problem. Registration is explicit at both
+ends — `fs_watch_open` on open, `fs_watch_close` on close — so the watch set is exactly
+what is on screen, and it is bounded as well: a caller that stops closing files is
+refused with a sentence rather than silently unwatched.
+
+**A watch that could not be established is reported as not established.** `WatchedFile`
+carries `watching: false` and the operating system's own sentence when the file could not
+be stat-ed or read, and nothing is registered. The panel then knows the only protection
+left is the check at Save, which is exactly as strong as it was before this module
+existed. Nothing degrades quietly and nothing claims to be watching a file it is not.
+
+What "changed" means here is what it means at Save: a SHA-256 of the bytes against the
+digest of the text the caller passed in, so an event is *what is on disk is no longer
+what you opened* and not "the mtime moved". A stamp comparison would have reported a
+`touch`, or a formatter that rewrote a file with the bytes it already had, as a conflict
+Save would then accept. The baseline is the caller's own copy and never a fresh read: a
+read taken at registration would hash whatever is on disk at that instant, so a change
+made between the panel's read and the registration would quietly become the baseline and
+never be reported — the one failure the module exists to prevent, reintroduced by the
+convenience of not passing the text. Tervin's own save moves that baseline with it, which
+is why `save_project_text` exists beside `write_project_text` rather than inside the
+command.
+
+**Attribution is three answers and deliberately not one scale.** A file inside a checkout
+`place_thread` cut names that Thread, because Tervin created that directory for it and
+gave it to no other — a statement about the tree rather than a guess about the writer, so
+the sentence names the checkout and stops there. A file in a directory a *running* Thread
+shares says *may have*, because the user's own panes and every other sharing Thread write
+to the same tree. A file nothing can be placed against is not attributed at all: an
+unattributed change is as likely to be a `git checkout` in a pane as anything an agent
+did. `AppState::thread_locations` is what makes the middle case answerable — `worktrees`
+alone names only the isolated Threads and has to guess about the rest, which is why
+`ThreadRuntime` now records the directory its Thread was started in.
+
+`tervin-app/tests/open_file_watch.rs` drives all of it against real files, a real second
+writer, a real `git worktree add` and the real save path;
+`a_file_another_writer_changes_is_reported_while_it_is_still_open` and
+`tervins_own_save_is_not_reported_as_somebody_elses_change` are the two halves that have
+to hold together, and
+`a_checkout_whose_thread_has_stopped_does_not_claim_that_thread_made_the_change` is the
+attribution the honesty rule is most likely to lose.
+
+### The text cap is an editor's number now
+
+`MAX_TEXT_FILE` was a mebibyte, chosen when the panel rendered markdown and the largest
+document in the repository was about 120 KB. The largest file in the tree is
+`crates/tervin-app/src/commands.rs` at about 651 KB — within a factor of 1.6 of that cap
+— so one crate's ordinary growth would have put the file this panel is most likely to be
+pointed at out of reach. Four mebibytes admits every source file here six times over and
+the generated files that sit beside source and are legitimately opened, and still refuses
+a core dump, a database, a heap snapshot, a recording or a model checkpoint by size
+alone, before a byte is read: those are orders of magnitude above the line rather than
+just over it. What is *not* measured, and is written in the constant rather than implied,
+is how a file near the cap behaves in the panel's `<textarea>`, which is handed its whole
+value again on every keystroke — so the number is the point past which Tervin refuses,
+not a promise about how everything under it feels to edit.
+
+Over the cap is a refusal naming both figures and what can still be done, never a
+truncation: truncating in an editor means saving part of a file over the whole of it. A
+file that is not UTF-8 is refused by name for the same reason — a lossy decode
+round-trips wrongly, and a wrong round trip through Save is data loss with a green tick
+on it.
+
+## Sessions that are not Tervin's: tmux, zellij, and a saved connection
+
+Three ways into a session this process did not create, and they end in three different
+places: a protocol Tervin speaks, a CLI Tervin calls, and a record Tervin stores. What
+they share is that the far side is somebody else's program and Tervin may not claim to
+know more about it than the far side actually said.
+
 ### tmux control mode is spoken, not reimplemented
 
 `session-manager/src/tmux_control.rs` is the one deliberate exception to that crate's
@@ -1225,6 +1364,409 @@ it would need a second Rust implementation of the pane tree; Rust reads only the
 identifying header from one — id, name, version, saved-at, pane count — so `block-engine`
 never acquires an opinion about what a pane is.
 
+## Compiling is not running, and one enum says which
+
+`tervin-core/src/platform/` answers two questions that used to be answered separately:
+*which machine is this*, and *what is it honest to claim here*.
+
+There were two `Platform` enums before it. The one in `macos.rs` had two arms — macOS, and
+a string for everywhere else — because the only thing that file needed to know was whether
+it was on a Mac. That is the wrong shape for a second caller: a control socket does not
+want "not macOS", it wants to know whether it is a Unix socket or a named pipe, and two
+enums for one question is how a build ends up believing it is on Linux for one decision and
+merely not-macOS for another. There is one now, with named arms and an `Other` that keeps
+anything unlisted from being rounded to the nearest neighbour.
+
+**The honest half is `exercised`, and it is a fact about people rather than about code.**
+Tervin compiles for any Unix and has been run on one platform. A pseudo-terminal layer with
+no macOS-specific assumptions will very likely work on Linux, and *very likely* is not what
+`Supported` means anywhere else in this codebase — it means something was observed working.
+So on a platform nobody has run, **nothing reaches `Supported`**, however portable the
+implementation plainly is. Flipping a platform to exercised is a claim somebody makes in a
+commit with their name on it, not a consequence of the code building.
+
+That is the honesty rule applied to the largest claim the product could make. It also
+turns the Linux and Windows work into something that can be done honestly: a row moves when
+somebody runs it, and the table says what is missing and what stands in for it in the
+meantime — ConPTY for the pseudo-terminal, a named pipe with a security descriptor for the
+socket, Windows Hello for Touch ID, WSL for tmux and zellij.
+
+### Three traits, and what a trait is not
+
+The table is what a reader is told. `platform/pty.rs`, `platform/control_socket.rs` and
+`platform/biometrics.rs` are the same three answers written as the shape a port has to
+fill, and `PlatformCapabilities` is the pair held together: three levels, taken from the
+same three functions the rows are built from, so the trait a contributor implements and
+the row a user reads cannot drift apart.
+
+**Three rather than seven, and the cut is not arbitrary.** A window close, a
+notification, a multiplexer and a shell hook all degrade to a sentence Tervin can say
+plainly while still being a terminal — the four of them are rows and stay rows. The other
+three cannot be routed around. A pane with no pseudo-terminal is not a terminal at all; a
+control socket with the wrong access control is a security claim rather than a missing
+feature, because the thing on the far side of it can answer a permission gate; and a
+biometric gate that cannot ask has to refuse rather than pass, which means "cannot ask"
+has to be a value somebody can hold.
+
+Each trait is implemented today by the one implementation there is —
+`terminal-core`'s `PtySession`, `tervin-app`'s `CtlServer`, and `macos.rs`'s
+`touch_id::platform::Device` in both of its arms. Writing them against existing code is
+the only way to find out whether the seam is in the right place, and it did find one
+thing worth knowing: all six `Pty` methods fit `PtySession` unchanged. A seam that had
+needed the session to grow a method would have been a seam drawn somewhere else.
+
+**A trait is structure and never a claim.** Nothing about writing ConPTY's shape down
+moves Windows one level, `Platform::exercised` is untouched, and
+`writing_the_traits_down_did_not_upgrade_a_single_claim` is the test that says so — every
+seam on a platform nobody has run is still short of `Supported`. A description of a port
+is not a port. What the traits buy is that the second implementation is a file somebody
+fills in rather than a `#[cfg]` fork inside `terminal-core::pty`, and the arm that is not
+built is the arm nobody reads.
+
+Two of the three have an obligation a test holds rather than a shape a compiler holds.
+`the_socket_reports_the_access_control_it_actually_applied` stats the socket and its
+directory and compares them with what `ControlSocket::access_control` returns, because
+those numbers are constants and a constant is a claim; a Windows implementation owes the
+same of its security descriptor. And `Biometrics` is deliberately *not*
+`macos::touch_id::Sensor`: that trait is the injection point, with the single method a
+test double may answer, and this one is the platform seam with both — a Settings row
+claiming a machine has a sensor because a double said so is the fake feature parity the
+whole section exists to avoid.
+
+### Windows has boundaries and nothing behind them
+
+Worth stating plainly, because three traits with a Windows arm described in every one of
+their doc comments is exactly the shape of work that gets read as a port in progress. It
+is not one. **Nothing in this repository runs on Windows, nothing is being written to, and
+`platform/mod.rs` still says the application does not start there** — the pseudo-terminal row
+is `Unsupported`, and every pane depends on it.
+
+What the traits buy is that the work is now four separable pieces with a named shape each,
+rather than one large unscoped thing:
+
+- **ConPTY behind `Pty`.** `CreatePseudoConsole` and a pipe pair, driven by a reader
+  thread pushing into the same sink. This is the one that decides whether the application
+  starts at all.
+- **A named pipe behind `ControlSocket`.** Not a port of the ctl server: the listener, the
+  bounded line read, the verb table and the audit row are already portable. What is
+  Windows' is the address and the access control, which is a security descriptor rather
+  than two sets of mode bits — a different object, granted to a different set of
+  principals, with a different failure mode when it is wrong. Guessing at the translation
+  would be guessing about who can connect, and the thing on the far side answers permission
+  gates.
+- **Windows Hello behind `Biometrics`.** `UserConsentVerifier`, whose availability and
+  three-way verdict already match the trait's shape — Hello refuses, is cancelled and is
+  unavailable in the same three ways Touch ID does.
+- **A Job Object where a process group is.** The only one of the four with no trait,
+  because it is not a seam: `Pty::kill` promises only that the child was *asked* to end,
+  and on Unix that is a signal to a process group a process may catch. Windows' equivalent
+  ends a Job Object, which is a different guarantee, and the honest place for that
+  difference is the sentence on `kill` rather than a fifth trait nobody could implement
+  separately.
+
+Each is weeks rather than days, and none has been started.
+
+### The one decision a Linux build takes for you, and where it says so
+
+`tervin-app/src/linux.rs`. macOS hands Tauri a `WKWebView` and there is nothing to
+configure; Linux hands it WebKitGTK, whose DMA-BUF renderer draws **a blank window**
+— not a slow one, nothing at all — on a machine running NVIDIA's proprietary driver.
+`WEBKIT_DISABLE_DMABUF_RENDERER=1` turns that renderer off, and a person looking at an
+empty window has no way to guess that an environment variable is the fix.
+
+So Tervin looks, at the top of `run` and before any thread exists to race the write: the
+markers are `/proc/driver/nvidia/version` and `/sys/module/nvidia/version`, files the
+proprietary module creates and `nouveau` does not. It is in Rust rather than in each
+package's launcher because four launchers are four copies of one decision, three of them
+exercised only by whoever installs that format and none of them covering `cargo run`.
+
+Two things about it are the honesty rule rather than the feature. **A value you set is
+never overwritten**, in either direction — `1` because your machine needs it for a reason
+Tervin cannot see, or `0` because you want the fast path — and *"the user already answered"*
+is the first branch rather than the last. And `Nvidia` has three arms, not two: a container
+with neither `/proc` nor `/sys` mounted answers "no marker" to every question ever put to
+it, and reporting that as *no NVIDIA here* would be stating a hardware fact nothing
+established. `Unreadable` changes nothing and names the variable in the log, which is the
+same distinction `binaries::Located` draws between `Unproven` and `NotInstalled`.
+
+The `webview_rendering` row in `platform/mod.rs` is where that is said out loud. A decision
+taken on the user's behalf about how their window is drawn belongs in the table whether or
+not anybody would otherwise notice it, and the row is `Partial` on Linux for the reason
+every row there is: nobody has run it.
+
+## Tervin as an MCP server, and the page it had to argue with
+
+`tervin-app/src/mcp_server.rs` hands an agent the ledger over stdio. It exists because an
+agent working in a repository has what it read a moment ago and what it was told, and does
+not have what *actually happened* — which commands ran, which failed, what a gate refused.
+Tervin has all of that and had no way to pass any of it on except a person copying it into
+a prompt.
+
+**`EXTENSIBILITY.md` refuses a plugin API and states a four-condition bar for revisiting an
+out-of-process one. This is written against that page rather than around it**, and the
+conditions are met: MCP is a published protocol Tervin does not own and cannot quietly
+change, which is the condition nothing had met before — the stability promise is somebody
+else's. It runs in a separate process over stdio. It draws no chrome. And every answer is
+attributed in the Ledger as an external actor, which is the third condition met literally:
+an outside caller is a named actor there and never the user, because a process on the far
+end of a pipe cannot prove who it is — only that it runs as this user.
+
+**Every tool is read-only, and that is the design rather than the first slice.** It keeps
+the whole surface on one side of the gate: nothing to classify, nothing to approve, and no
+route from a misbehaving client to a shell. A gated *action* over MCP is a separate
+argument to have with the same page, and the shape that argument has to take is the page's
+own growth path — *more verbs on the socket, each added one at a time, because each is a
+permanent promise.*
+
+**It is off by default, and by its own switch rather than `ctl`'s.** Turning on external
+control — a socket that can type at a prompt — and turning on the handing of history to an
+agent are two different decisions, and a user who made the first must not discover they had
+made the second.
+
+What it will not send is the egress rule in code rather than in review: no command output,
+no file contents, no environment. A ledger row is a fact about the machine's history rather
+than its contents. Rows are built field by field instead of derived, because a
+`#[derive(Serialize)]` sends whatever the struct grows next, and the next field added to a
+ledger row will not be chosen with a model's context in mind.
+
+The one thing it states rather than leaves to be inferred is whether a gate was real. A
+client that had to know the gate vocabulary to work that out would eventually guess, and
+"was anything actually stopping this" is the one thing an agent must not get wrong about
+Tervin.
+
+## The ledger is a table nothing may change
+
+`block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs`
+holds the narrower question of **when Tervin knows enough to write one**. They are separate
+because the first has no opinion about Tervin and the second is nothing but opinion — every
+function in it is an argument about what can honestly be claimed from what was observed.
+
+A Run is one thing that ran, with three fields nothing else in the tree carries together:
+**who** asked, **whether the gate was real**, and a position in a hash chain. It is not a
+second copy of a Block — a command Run points at the `blocks` row holding its output, and
+`blocks` remains the mutable, in-flight view. The two have different lifetimes, which is
+why they are different tables.
+
+**A row is written once, at the moment the outcome is known, and never updated.** That
+follows from the chain rather than being a preference: a row written when a command started
+and updated when it finished would break every seal after it. The cost is that work in
+flight is not in the ledger, which is the honest shape — "what is running now" is a
+question about live state, and the fleet view owns it.
+
+There are exactly two moments where an outcome becomes known: a Block finishing, and a gate
+refusing. A refusal is *in* the ledger rather than absent from it, because a record only of
+what executed would be a record with the refusals edited out, and "an agent asked to do this
+and was told no" is what somebody opens the ledger to find.
+
+**Append-only is a mechanism, not a promise.** Two SQLite triggers abort any `UPDATE` or
+`DELETE` on `runs` with a sentence. Every other table in the schema is append-only by
+convention and the convention is enforced by nobody; a future `UPDATE` would compile, read
+like every other write in the crate, and silently break every seal after the row it touched
+— surfacing as a ledger that reports itself broken, which reads as tampering. The triggers
+are not a security boundary and must never be described as one: anything that can write the
+file can drop them. They defend the chain against Tervin's own future code, which is the
+realistic threat to it.
+
+**Tamper-evident, not signed, and the distinction is load-bearing.** An intact result means
+the file has not been edited by something that did not know how. It proves nothing against a
+determined local attacker, because that attacker can recompute the whole chain. Signing would
+need somewhere to keep a key and there is nowhere honest to put one in an application that
+ships unsigned — `SECURITY.md` carries why it does. Nothing in Tervin may describe an export
+from the ledger as signed until that changes.
+
+The gate on a command Run is read back out of the `audit` table, where the arbiter already
+wrote it, rather than kept in a second place that could disagree with the first. When no
+audit row is found the Run says `Ungated` — "no rule asked" — which is exactly true for a
+command a person typed and is the weakest thing that can be said about anything else. That
+direction is deliberate: a ledger that occasionally understates its own involvement is
+recoverable, and one that overstates it is the whole product broken.
+
+### An under-claim is still a false sentence, and there were two keys' worth of them
+
+`Store::gate_for` keys on a **Thread**, which is what an agent's command has. A trigger's
+command and a `send-text --submit` arriving over the control socket have none: both are
+gated by the same arbiter, both write the same `requested`/`decided` pair, and both write
+it with `thread_id` NULL. So an enforceable rule would hold a trigger's `cargo fmt`, allow
+it, record that it had — and the Run said `Ungated`, *no rule asked about this*, with the
+decision sitting three columns away in the same table. Nothing could ask for it.
+
+`Store::gate_of_decision` is the second key, and it is the **row's own id**, kept by
+whichever dispatcher wrote it and carried on the origin until the ledger claims it. The
+narrowness is the argument. Two decisions about one command line are ordinary — two panes,
+two directories, two rules — so a key made of the action text and a window cannot tell them
+apart, and the pair it confuses is an `allowed` and a `denied`. Reporting `EnforcedDeny`
+beside a command that ran, or `EnforcedAllow` beside one nothing let through, is a
+confident wrong verdict in the one table the product asks to be believed about;
+`two_decisions_about_one_command_line_do_not_cross_onto_each_others_rows` is that case.
+
+**The origin carries a pointer and never a verdict.** The gate a Run reports is still read
+out of the arbiter's own row at the moment the row is written, so the queue cannot become a
+second opinion about what was allowed — it says only which row to believe. What bounds it
+is what bounds every other claim there: a dispatch is matched in the pane its bytes went
+to, spent once, and inside five seconds, so a person retyping the command a trigger just
+ran gets `human` *and* `Ungated`, with the trigger's allow still in the audit table under
+that byte-identical line.
+
+Every way of failing to find a decision lands back on `Ungated`: a dispatch whose audit
+write failed carries no id, an id naming the `requested` half of a pair has no verdict in
+it, and a row from a build that spelled the decision differently parses as nothing. None of
+those is a licence to say a gate ran, and `Gate::Observed` still has no producer anywhere —
+it is what the enum reserves for an action Tervin watched and could not have stopped, and
+inventing one to fill the arm would be the claim this whole section exists to prevent.
+
+### There is no under-claiming direction for a name
+
+That safeguard is about the **gate**, and it never covered the **actor**. `Ungated` on
+something Tervin did gate says less than the truth and can be corrected later; `human` on a
+command a trigger dispatched says something else entirely — *a person at a prompt in this
+window* — about work nobody was present for. A row may under-claim. It may not
+mis-attribute.
+
+A Block carries a `thread_id` when an agent ran it and carries nothing when anything else
+did, so the ledger had two answers where there are four actors, and gave `human` to a
+trigger's command and to a `send-text --submit` arriving over the control socket alike.
+`Actor::Trigger` had no producer anywhere in the workspace, while `LedgerSurface`'s
+`whoRan` carried an arm for it and the *Not you* filter offered to find it.
+
+`tervin-app/src/origin.rs` is the missing half of that join, and it is a sibling of
+`trigger_capture.rs` rather than a new mechanism: a bounded in-memory queue written by the
+thing that dispatched and drained by the thread that writes the ledger row. **It is not a
+second copy of the audit trail.** The actor *is* in the `audit` table, and it cannot come
+from there for two reasons — a claim has to be consumed and that table is append-only by
+contract, and the actor it stores is a rendered sentence (`trigger “Rust error”`) that a
+structured `Actor` could only be *parsed* back out of, which is guessing at a format.
+
+**The hazard is the join, not the queue.** A trigger dispatching `pnpm build` and a person
+typing `pnpm build` a moment later are the same string, and filing the second under the
+first's name would be a worse defect than the wrong default it replaces. So a claim
+requires all of: no Thread on the Block, the same command line, the same directory, the
+pane the bytes were written to, a start inside five seconds of the dispatch, and nothing
+having claimed it already. Any one of them failing leaves the row `human`, which is what it
+was for all of them before.
+`a_person_running_the_same_command_after_a_trigger_did_is_still_the_person` is the claim
+that matters most, and
+`a_command_the_socket_submitted_is_recorded_in_the_ledger_as_the_tool_and_not_as_the_user`
+drives the other half over a real socket into a real shell.
+
+**An allow is not a dispatch, and that distinction is the whole safeguard.** `evaluate_action`
+is the gate, and between it and a pty is a whole renderer: `lib/steprunner.ts` re-checks
+that the line is still one command, that the pane is still observed and that the run has
+not been cancelled — all *after* the answer — and any of those ends the run with nothing
+written. An origin filed on the strength of the allow then sits there with a trigger's name
+on it waiting for the command the user runs themselves, which is the ordinary thing to do
+after watching a trigger propose one. That is a person's command under something else's
+name: the failure this whole section exists to prevent, arriving through the fix for it.
+
+So an origin is born **gated** — not claimable by anything, at any age — and only a write to
+a pane promotes it to **dispatched**. `ctl::send_text` is born dispatched because it writes
+the pane itself and files only when the write returns `Ok`; a trigger is promoted by
+`pty_write`, the single door every renderer-side write goes through. What tells that write
+apart from somebody typing is an invariant CLAUDE.md already states — *"`steprunner` appends
+the carriage return; nothing else in `ui/src` does"* — so a person's Return is one byte with
+no command attached and a submitted step is the whole line and its return in one write. The
+promotion also supplies the pane, which is the narrowing a trigger's dispatch could not
+otherwise have: `rules_evaluate` is not told one.
+
+**What that leaves, which is written here rather than left to be found.** Three things, each
+bounded by the window, by the pane and by consumption, and none of them zero. A person
+typing the byte-identical line *at that same prompt* inside the window — into the gap
+between the write and the shell announcing it, where type-ahead lands behind the dispatch
+rather than in front of it. Another single write of exactly that line arriving before the
+dispatch's own: a paste of the command with a trailing newline, or a `.tervin/` workflow
+step that is the same line in the same directory, which asks the gate as the user and so
+leaves no origin of its own to take. And two triggers proposing one line in one directory
+whose writes land in the opposite order to their gates, which swaps their two names — both
+rows still say a trigger ran it, and neither names a person or an agent. Nothing on this
+path may be described as attribution that cannot be wrong.
+
+### The third unattended route is a person, and that is the answer
+
+A `.tervin/` workflow or notebook step asks Tervin Rules as `ActionContext::user`, so its
+Run is `human`. That is a decision rather than a default, and the argument for it is worth
+more than the line of code it does not become.
+
+**A step is the one thing in `ui/src` allowed to press Return, and the reason it is
+allowed is the reason it is the user.** CLAUDE.md's invariant — *"`steprunner` appends the
+carriage return; nothing else in `ui/src` does"* — is not a licence handed to that module.
+It is the conclusion of an argument about consent: a picker's safeguard is reading the line
+at your own prompt, a sequence's second step is meaningless until the first has run, so the
+consent moves earlier and is given over every line at once, in a surface that lists them.
+An actor is the answer to *who is asking*. The person who read that list and pressed Run is
+who is asking for step three.
+
+**Every route in is that press, and it was checked rather than assumed.** Four call sites
+reach `startStepRun`: `Workflows.tsx`, `Notebook.tsx` and `TasksSurface.tsx`, each a button
+under a listed sequence, and `lib/triggers.ts`, which is the one caller with nobody at the
+keyboard and the one that sets `trigger`. Nothing else starts one. A trigger's own
+vocabulary cannot reach a committed sequence — `TriggerAction` is `Highlight`, `Notify`,
+`Capture`, `Run { command }` and `StartThread`, and `Run` carries a command line rather
+than a workflow's name. The palette's workflow and notebook rows open the surface. And the
+verb that looks most like the exception is the strongest case for the rule: AppleScript's
+`run workflow` resolves a name and *opens that workflow's consent surface*, submitting
+nothing, because — as `macos.rs` puts it — a verb that ran around the surface would be the
+one dishonest form of the feature.
+
+**The person is present while it runs, which is this codebase's own test for the
+question.** `evaluate_action` wrote its audit pair only for an actor that was not the user,
+and the reason it gave for the asymmetry was that *a person putting a command to the gate
+is present and can see the answer on screen*. A step passes that test. A request raised at
+step three opens the approval sheet and `waitForAnswer` is deliberately untimed because
+there is somebody on the other end; a denial halts the sequence and says so in the rail;
+every transition is reported into the store. A trigger fails it, which is why a trigger's
+rows are the only record its command was ever proposed. A step's rows exist for a different
+reason and were added later — see *What the answer cost* below — and being present for the
+answer is still why the actor is who it is.
+
+**What was considered and declined.** A fifth `Actor` arm — `Workflow { name }` — is the
+shape this looks like it wants, and it is the thing this repository declines. `Actor` is
+documented as *the same four actors `rules_engine::ActionContext` already distinguishes*,
+because a ledger that grouped them differently from the gate that classified them would
+answer "who did this" in a vocabulary the decision was never taken in; so an arm here means
+an arm there, and there is no fifth *kind* of asker to add — there is a person using a
+tool. `External { tool: "workflow release.yaml" }` is worse rather than cheaper: that arm
+means a process outside Tervin, and its `tool` is documented as a self-report from
+something a socket cannot identify, where this is Tervin's own renderer acting on a click
+it watched. Recording *which* sequence beside a `human` actor is the honest version of the
+impulse and it has nowhere to go: a `Run` has `intent`, `cwd` and a `thread_id`, and a new
+field changes the sealed canonical form of every row ever written.
+
+**What the answer cost.** Because a step asks as the user, `evaluate_action` wrote no
+audit row for it, so its Run carried `Gate::Ungated` — *no rule asked about this* — beside
+a command Tervin held and enforceably allowed. An under-claim is still a false sentence in
+the one table this product asks to be believed about, so the pair is written for a step
+now, and the origin it leaves carries the id to the Run:
+`PendingOrigins::gated_for_a_step`, the third caller of machinery
+`Store::gate_of_decision` already had. **The actor did not move with it, and that is the
+whole shape of the change:** that origin names `Actor::Human`, which is the value
+`ledger::actor_of` reaches for a Block nothing claimed at all, so a step's claim can only
+agree with the answer this section argued for. Actor and Gate are two columns and this
+changed one.
+
+**What it is not is "the user path now writes audit rows".** The distinction
+`commands::Asker` draws is not who is asking — two of its three arms ask as `user` — but
+whether Tervin writes bytes into a pane if the answer is yes, because that is what decides
+whether there is a ledger Run for the decision to be read back beside. A step submits and
+gets rows; the command palette's zellij verbs send an argv to a session's socket, form no
+Block, and get none. That cost is stated where it is paid, in `runZellijVerb` and in
+`session-manager`'s `zellij` module, and it did not change.
+
+**What is still under-claimed, and it is the same in all three routes.** A step held for
+approval is answered by `rules_resolve` minutes later and reaches a prompt outside the
+window an origin lives in, so its Run says `Ungated`. A step whose audit write failed
+carries no id and says the same. And a step gated but never submitted — `steprunner`
+re-checks the line, the pane and the cancellation flag after the allow — lends its gate to
+nothing, because a gated origin is not claimable at any age.
+`a_step_the_rules_allowed_and_nothing_submitted_lends_its_gate_to_nothing` is that last one:
+`EnforcedAllow` beside a command a person then typed themselves is the over-claim this
+whole area is arranged to avoid, and it is worse than saying too little.
+
+**What holds the argument up.** All of it rests on one fact that nothing enforced: a caller
+of `startStepRun` that does not set `trigger` is a caller a person pressed. A fifth call
+site added by something running unattended would be filed as the user, silently, with
+nothing red. `every_sequence_a_person_did_not_start_names_who_did` is that check — set
+equality between the callers on disk and a table naming how each one's consent was given,
+which is the shape `empty.dom.test.tsx` uses for components.
+
 ## One query, several stores, and no order between them
 
 Universal search asks every store Tervin keeps and labels each answer with where it came
@@ -1299,7 +1841,7 @@ So the section exists, in `tervin-app/src/macos.rs`, and every row carries a
 `CapabilityLevel` instead of a toggle. The type is what makes that more than a
 convention: `Unsupported` cannot be constructed without a reason and `Partial` cannot be
 constructed without a note, so a row added here has to say what it does not do and where
-the thing is instead. Twenty-one rows against the mockup's nineteen, and the three
+the thing is instead. Twenty-two rows against the mockup's nineteen, and the four
 differences are deliberate. "Shortcuts.app and URL scheme" is *split*, because one is
 blocked by code signing for ever and the other is a bundle declaration with a security
 constraint attached, and a single reason covering both would be true of neither; that is
@@ -1308,9 +1850,15 @@ describes — Screen Time is parental controls and has no bearing on whether a b
 finishes. And "AppleScript" answers no mockup switch at all: slice 32.2's scripting
 dictionary is a surface other processes can drive, and a table that did not state it
 would be hiding a capability rather than declining to draw a switch; that is the
-twenty-first row.
+twenty-first row. And "Close, hide and quit" is the twenty-second, added when the red
+button stopped ending the process and started putting the window away: a convention that
+reversed underneath the table is the mirror of what this table is for — not a capability
+overclaimed, but one nobody was told about, on the control every user presses. It is
+`Partial` rather than `Supported`, because a close request reaches an application from
+the window server and no binary `cargo test` builds has a connection to one; the suite
+holds the rule in `tervin-app/src/window.rs` and the button itself is a manual check.
 `the_section_answers_every_switch_the_mockup_drew_and_names_each_difference` holds the
-count, so a fourth difference has to be argued for before it can land.
+count, so a fifth difference has to be argued for before it can land.
 
 The table is declarative, and one row is not: following the system light/dark setting is
 `Supported` only once this window has answered the question. That is the honest split,
@@ -1368,7 +1916,7 @@ beside it rather than sitting there looking live. What acceptance does not prove
 the chord will ever arrive — a combination the window server keeps for itself can be
 accepted here and swallowed before any application sees it, and nothing on this side can
 observe that. So the copy says "registered with the system", never "working", and pressing
-it is a numbered step in `docs/MANUAL-TEST.md` rather than something a test claims.
+it is something a person checks by hand rather than something a test claims.
 `nothing_is_registered_until_the_system_has_taken_it` holds the flag to the call.
 
 ## What Tervin can see of the machine it was opened on
@@ -1445,8 +1993,8 @@ OUTBOUND enumeration in `tests/nothing_leaves_this_machine.rs` names it, and
 prove the off state opens none.
 
 **The route is observed or admitted unknown, never guessed.** A canonical executable
-path through `Cellar/tervin` is evidence of a formula install — spec 30.2 ran that
-route and recorded the layout — so that copy is told `brew upgrade tervin`. Every
+path through `Cellar/tervin` is evidence of a formula install — that route was run end
+to end and its layout recorded — so that copy is told `brew upgrade tervin`. Every
 other location proves nothing: the `curl` installer and a dragged `.dmg` both leave a
 bundle in `/Applications`, so the sentence says the route cannot be told and lists
 all three. Two arms, not three, is the honesty rule applied to a path.
@@ -1458,7 +2006,8 @@ making it: there is no code in it that writes a file.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts —
-`daemon start|status|stop`, `ctl list-panes|send-text|read-block|open-tab`, `man`,
+`daemon start|status|stop`, `ctl list-panes|send-text|read-block|open-tab|list-threads|
+read-thread|read-plan|list-runs|disclosure`, `man`,
 `completions zsh|bash|fish` — as one table of constants, and everything that speaks
 about that surface is a function of it: the usage text a refusal prints, the roff
 `tervin man` emits, and the completion scripts for the three shells. This is the
@@ -1486,6 +2035,33 @@ rather than left pending, because the caller is a script that will not be there 
 person answers. `tests/external_control.rs` drives all of it, client included, over the
 real socket against real `/bin/sh` PTYs.
 
+Five more verbs on the same socket — `list-threads`, `read-thread`, `read-plan`,
+`list-runs` and `disclosure` — **answer and never act**, and they are ungated for the
+reason `read-block` is: nothing reaches a pane, and a process that can connect to a 0600
+socket inside a 0700 directory can open the database file itself. Reading is free and
+acting is gated, and the reason the two can be treated so differently is that a verb
+which cannot act cannot be denied — so making it safe is a question about *which fields
+leave* rather than about policy.
+
+`tervin-app/src/disclosure.rs` is where that question is answered, once. Both readers
+outside this process go through it: the control socket, and `mcp_server.rs`, which used
+to build its own ledger row and now calls `disclosure::run_row`. Two builders for one row
+is the `SURFACES` defect pointed at egress — the copies drift, and the drift is a field
+that leaves the machine because nobody was looking at both at once. What the module
+serves is **structured state**: a Thread and the state it reached, a plan's steps, ledger
+rows, gate decisions, refusals, and the diffs Tervin had already computed. What it does
+not serve is contents — no scrollback, no file contents, no environment. Every payload is
+projected onto its fields by a `match` rather than serialised, so a variant added to
+`EventPayload` fails to compile until somebody decides what of it may leave.
+
+Widening is a setting rather than a patch, and the table has two kinds of row. Three
+entries — prompt text, agent messages, the body of a plan document — have a stored key
+and are off. The other three have no code path at all and report themselves as **not
+built** rather than as off, because CLAUDE.md refuses all three outright and a switch
+that appeared to enable one would be a control claiming a capability the product has
+deliberately declined. `tervin ctl disclosure` prints the whole table, which is what lets
+a script tell "there was none" from "you are not shown that".
+
 The manual and the completions are *emitted* by the binary rather than shipped as
 files, because an emitted page cannot describe a build other than the one that wrote
 it. The Homebrew formula runs the freshly built binary during its install step to
@@ -1507,6 +2083,32 @@ output.
 an `ArrayBuffer`. Encoding a build log as a JSON string array costs several times the
 bytes and a parse per frame.
 
+**A Thread's first events are held, not dropped.** `thread_start` spawns the task that
+emits `thread://event` immediately after `runtime.launch()` returns, which is before its
+own response has been serialised — so a Thread's opening events cross to the webview while
+the call that will register that Thread is still returning. The window is one round trip
+behind its own agent, structurally and on every launch. `appendThreadEvent` used to answer
+an event for a Thread it had not heard of with `{}`, and `upsertThread` then wrote
+`events: []` over anything that had landed anyway: two ways to lose the same rows, and the
+second is why repairing only the first would have looked like a fix and not been one. They
+wait in `heldThreadEvents` instead, keyed by Thread id, and the registration that follows
+delivers them whole — in front of what arrives after, because in front is where they
+happened.
+
+Both of that buffer's bounds are stated and neither is silent, which is what makes this an
+honest fix rather than a bigger buffer. `MAX_HELD_EVENTS_PER_THREAD` keeps the **first**
+256 and counts the rest: the events worth holding are a Thread's opening ones, so making
+room by dropping the oldest would discard exactly what the race takes, and the count is
+said on the rail against that Thread's own title the moment there is a Thread to say it
+about. `MAX_HELD_THREADS` bounds the map at eight and discards the oldest bucket, which is
+`trigger_capture.rs`'s rule one level up — that loss has no Thread to be reported against,
+so it is said as it happens, in a sentence that names the bound and no count so the rail's
+de-duplication collapses a run of them into the one row true of all of them.
+`thread://state` travels the same route for a reason of its own: the state that loses this
+race is frequently the *last* one, and a window that dropped it registered `starting` a
+moment later and then never heard another word, so the Deck showed a session that had
+ended as working for as long as it stayed open.
+
 **Panes are a tree, not a list.** The moment someone splits one half of an existing
 split, the second thing anyone does in a terminal, a list cannot express it.
 
@@ -1520,13 +2122,14 @@ which is why adding Debug and Tasks to this one was the whole of adding them to 
 palette as well. They went in before History rather than after it, which is what moved
 History's chord — and the chord moving is the visible part of there being one list.
 
-**Chrome and palette are two types, and the well belongs to the chrome.** Spec 20.4
-split what used to be one `Theme`. A `ChromeTheme` is the workspace furniture and there
+**Chrome and palette are two types, and the well belongs to the chrome.** They were one
+`Theme` and are now two. A `ChromeTheme` is the workspace furniture and there
 are exactly two, Paper and Graphite; a `TerminalPalette` is the sixteen ANSI colours,
 the foreground and the cursor, and fifteen ship. A palette carries **no background at
-all** — the terminal well is `ChromeTheme.tokens.well` and is the darkest colour either
-chrome writes, which is what stops a palette putting a light rectangle in the middle of
-the workspace. The two are chosen independently and "follow the system light/dark
+all** — the terminal well is `ChromeTheme.tokens.well`, which is what stops a palette
+putting a light rectangle in the middle of the workspace. There are two of them:
+`tokens.wellAlt` replaces the well while a program owns the alternate screen, and it, not
+the ordinary well, is the darkest colour either chrome writes. The two are chosen independently and "follow the system light/dark
 setting" moves the chrome alone, because the palette is what a prompt framework draws
 itself out of and a user whose room gets dark must not watch powerlevel10k change
 colour. A component never branches on which chrome is active; only tokens do, and
@@ -1608,6 +2211,29 @@ is refused with nothing submitted rather than degraded into a line at a time. Th
 shells then *name* that one command differently — zsh's `preexec` receives the whole
 buffer, bash's DEBUG trap the first line of it — which is measured in
 `crates/shell-integration/tests/real_shells.rs` and is why the run recognises both.
+
+### The window does not take the operating system's drag handler
+
+`dragDropEnabled` is **false** in `tauri.conf.json`, and it is the one window option
+whose default this product overrides.
+
+With it on — the default — wry installs the platform's own drag-and-drop handler on the
+webview, and that handler sees a drag before the page does. The consequence is not a
+degraded drag: it is no drag at all. `dragstart` fires, `dragover` never does, and every
+HTML5 drag inside the window silently does nothing.
+
+Two of them had been doing nothing for as long as they have existed: **reordering tabs**
+and **reordering the steps of a plan**. Both were written correctly, both are `draggable`
+with a `dataTransfer` payload — the tab strip's comment even records that Gecko refuses a
+drag whose payload is empty — and neither has ever worked in a Tervin window. It was
+reported as "reordering steps is not doing anything, order remains the same", which is
+exactly what it does.
+
+What turning it off costs is the thing nothing here uses: a file dragged from Finder onto
+the window no longer raises a `tauri://drag-drop` event. **No code in this repository
+listens for one.** If attachments ever grow a drop target, this is the line that has to be
+weighed again — and the weighing is between a feature that does not exist yet and two that
+do.
 
 ## Testing standard
 

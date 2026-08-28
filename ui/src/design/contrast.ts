@@ -217,12 +217,16 @@ export function chromeContrast(c: ChromeTheme): ContrastPair[] {
  * Every pair in a palette whose legibility matters, measured against one chrome's well.
  *
  * **Two arguments, and that is the change.** Before the split a palette carried its own
- * background and there was one number per slot; now a palette is drawn on `#141514`
- * under Paper and `#0E0F0E` under Graphite, so every slot has two measurements and the
- * weaker one is the one that decides whether a user can read their output. Paper's well
- * is the lighter of the two, so for a light-on-dark palette Paper is always the harder
- * case — but that is an observation about today's two values rather than a rule, which
- * is why nothing here assumes it.
+ * background and there was one number per slot; now a palette is drawn on `#0F0E13`
+ * under Graphite and `#0A0A0C` under Paper, so every slot has two measurements and the
+ * weaker one is the one that decides whether a user can read their output. Graphite's
+ * well is the lighter of the two, so for a light-on-dark palette Graphite is the harder
+ * case — but that is an observation about today's two values rather than a rule, which is
+ * why nothing here assumes it, and the observation has already reversed once. This
+ * paragraph named `#141514` and `#0E0F0E` and said Paper was always the harder side,
+ * which was true until the redesign lifted Graphite's ordinary well off the floor so a
+ * second, darker well had somewhere to be. The two hexes were the fused themes', two
+ * specs dead by then; the sentence about them was wrong the moment the lift landed.
  *
  * `ansi.black` is included even though it is close to invisible against either well —
  * that is true of every terminal ever shipped, and hiding the measurement would be the

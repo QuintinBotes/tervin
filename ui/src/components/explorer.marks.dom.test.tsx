@@ -155,18 +155,63 @@ describe("the file explorer's marks", () => {
     }
   });
 
-  it("keeps the markdown control in the row rather than in a column of its own", async () => {
-    // It is still drawn on every markdown row — `visibility` holds its space so a name
-    // does not reflow under the pointer — and `.tree-row-action` is what hides it until
-    // the row is hovered, focused into, or selected. The hiding is CSS, which jsdom does
-    // not apply; that half is `design/components.test.ts`.
+  it("keeps the row's second control in the row rather than in a column of its own", async () => {
+    // It is drawn on every file row — `visibility` holds its space so a name does not
+    // reflow under the pointer — and `.tree-row-action` is what hides it until the row
+    // is hovered, focused into, or selected. The hiding is CSS, which jsdom does not
+    // apply; that half is `design/components.test.ts`.
+    //
+    // The control it names changed and the geometry did not: this used to be the Open
+    // button, and after the click and the second control swapped roles it is the one
+    // that types the path. What is asserted is the row's shape, which is why the
+    // assertion survived the swap unaltered but for the id.
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    const open = row("README.md").querySelector('[data-testid="explorer-open-document"]');
-    expect(open).not.toBeNull();
-    expect(open!.classList.contains("tree-row-action")).toBe(true);
-    // And no such control on a file Tervin cannot render, which is most of them.
-    expect(row("main.rs").querySelector('[data-testid="explorer-open-document"]')).toBeNull();
+    for (const name of ["README.md", "main.rs"]) {
+      const control = row(name).querySelector('[data-testid="explorer-type-path"]');
+      expect(control, `${name} has no path control`).not.toBeNull();
+      expect(control!.classList.contains("tree-row-action")).toBe(true);
+    }
+    // A directory has none: clicking it expands it, which is the row's own action and
+    // not a second one. An absent control is not a hidden control — there is nothing
+    // here for it to do, and a directory path is not what anyone reaches for here.
+    expect(row("src").querySelector('[data-testid="explorer-type-path"]')).toBeNull();
+  });
+
+  it("says what the second control will do to the file it names before it is pressed", async () => {
+    // The tooltip names the file and states the guarantee, because the label has room
+    // for neither. "Nothing runs" is the picker rule, and it lives on this control now
+    // rather than on the click: the promise moved with the behaviour instead of being
+    // left standing over a press that stopped keeping it.
+    render(<FileExplorer />);
+    await screen.findByText("README.md");
+
+    const title = (name: string) =>
+      row(name).querySelector('[data-testid="explorer-type-path"]')!.getAttribute("title")!;
+    expect(title("README.md")).toBe(
+      "Copy the path to README.md.",
+    );
+    expect(title("main.rs")).toBe(
+      "Copy the path to main.rs.",
+    );
+  });
+
+  it("reads the same on Agents, because copying does not depend on where a pane is", async () => {
+    // This used to assert that `where="agents"` changed the sentence — the control wrote
+    // at a prompt, the pane was not on screen there, and the title had to say it would
+    // take you to it. The control copies now, so there is no pane in the story and no
+    // reason for the two surfaces to differ. The claim is inverted rather than deleted:
+    // `where` must NOT change this string, or one of the two is lying about the same act.
+    render(<FileExplorer where="agents" />);
+    await screen.findByText("README.md");
+
+    expect(
+      row("README.md")
+        .querySelector('[data-testid="explorer-type-path"]')!
+        .getAttribute("title")!,
+    ).toBe(
+      "Copy the path to README.md.",
+    );
   });
 });

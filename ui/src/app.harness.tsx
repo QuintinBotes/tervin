@@ -199,6 +199,14 @@ export function resetWorkspace(): void {
     commandHistoryOpen: false,
     directoryJumpOpen: false,
     pasteHistoryOpen: false,
+    // The character picker and the file viewer, and they were the two overlays this
+    // list did not close. Both draw a modal dialog, so one left open by a test is a
+    // second dialog over the next test's own — which the sweeps that only count
+    // `.overlay-surface` cards never noticed, and which
+    // `tab_does_not_walk_out_of_directory_jump` found the moment a test asked how many
+    // dialogs were on screen at once.
+    unicodePickerOpen: false,
+    markdownFile: null,
     completionMenu: null,
     referenceOpen: false,
     profileMenuOpen: false,
@@ -225,6 +233,40 @@ export function setWindowWidth(width: number): void {
 }
 
 /**
+ * The style sheets a torn-down terminal leaves behind in `document.styleSheets`.
+ *
+ * xterm's DOM renderer — the one `installBrowserGaps` pins above, and the one Tervin's
+ * own fallback ladder ends at — writes two `<style>` elements into `.xterm-screen`: one
+ * rule for the cell box, and **790 for the 256-colour palette**. `Terminal.dispose()`
+ * and `cleanup()` between them take that DOM out of the document, and jsdom does not
+ * notice: the sheets stay in `document.styleSheets` with an `ownerNode` that is no
+ * longer connected. jsdom's own rule for a disconnected `<style>` is that it declares
+ * nothing — `HTMLStyleElement-impl._updateAStyleBlock` returns before building a sheet
+ * when `isConnected` is false — so this restores a semantic jsdom already has rather
+ * than inventing one for the tests.
+ *
+ * It costs nothing in a browser and it is not free here. `getComputedStyle` in jsdom
+ * cascades over every rule of every sheet in that list, per element, and
+ * `queryAllByRole` calls it on each candidate and on each of its ancestors. So the
+ * price of a lookup grows with how many times the file has already mounted, which is
+ * the one thing a test cannot see about itself: measured on
+ * `accessibility.dom.test.tsx`, the character-picker walk sat at 45 sheets and ~17,600
+ * rules, 96% of them belonging to terminals disposed several tests earlier, and paid
+ * 3.1 seconds where the same walk over one live terminal pays 0.8.
+ *
+ * Emptying the element is what drops the sheet, and the indirection is jsdom's: setting
+ * text re-runs "update a style block", which removes the old sheet and then returns
+ * without building a replacement because the element is not connected. `remove()`
+ * cannot do it — there is no parent left to be removed from.
+ */
+function releaseSheetsOfTornDownTerminals(): void {
+  for (const sheet of [...document.styleSheets]) {
+    const owner = sheet.ownerNode;
+    if (owner instanceof HTMLStyleElement && !owner.isConnected) owner.textContent = "";
+  }
+}
+
+/**
  * Mount `App` and wait for startup to finish.
  *
  * The startup effect awaits a run of backend calls, every one of which rejects here.
@@ -234,6 +276,11 @@ export function setWindowWidth(width: number): void {
  * suite.
  */
 export async function mountApp(): Promise<RenderResult> {
+  // Before the render rather than after the teardown, because this is the single door
+  // every mounting test goes through and there is no teardown hook here to hang it on.
+  // A test sweeping its own workspace is then cascading over that workspace's sheets
+  // and no others, whether it is the first mount in the file or the sixtieth.
+  releaseSheetsOfTornDownTerminals();
   const view = render(<App />);
   await act(async () => {
     // A 50ms ceiling, which is two orders of magnitude more than the handful of

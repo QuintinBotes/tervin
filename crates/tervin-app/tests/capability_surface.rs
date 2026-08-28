@@ -65,13 +65,17 @@ const AUDITED: &[(&str, &str)] = &[
     ),
     (
         "opener:allow-open-url",
-        "activateLink in ui/src/components/TerminalPane.tsx, and followTarget in \
-         ui/src/components/MarkdownView.tsx. The second caller opens a link in a rendered \
+        "activateLink in ui/src/components/TerminalPane.tsx, followTarget in \
+         ui/src/components/MarkdownView.tsx, and the three rows that leave the window in \
+         ui/src/components/AppMenu.tsx. The second caller opens a link in a rendered \
          markdown document — including a .tervin/notebooks/ file, which arrives with a \
          clone and is readable without consent — so its urls come from a committed file \
          rather than from what a program printed. The scope is still right for it: \
          linkTarget in ui/src/lib/markdown.ts refuses every scheme but http, https and \
-         mailto, and hands a relative path to commands::open_path instead",
+         mailto, and hands a relative path to commands::open_path instead. The third is \
+         the narrowest of the three and worth saying why: the menu opens fixed https \
+         constants this repository ships, so nothing a program printed and nothing a \
+         cloned file carries can reach it — the url is never composed from input",
     ),
     (
         "dialog:allow-open",

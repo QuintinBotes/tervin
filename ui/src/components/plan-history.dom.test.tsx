@@ -28,7 +28,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
@@ -340,24 +340,52 @@ describe("the section label, at the eleven call sites this slice owns", () => {
     }
 
     // The census rather than a count, so a label that disappeared and a label that
-    // arrived cannot cancel out. Nine of the eleven this slice owns are here: the other
-    // two are in History's prompts view, which is behind a tab. "Running" is the tenth
-    // and is not one of them — it belongs to the Block list History mounts, and it draws
-    // only while something is running, which the fixture arranges.
+    // arrived cannot cancel out. The other two of the eleven this slice owns are in
+    // History's prompts view, which is behind a tab. "Running" is not one of them — it
+    // belongs to the Block list History mounts, and it draws only while something is
+    // running, which the fixture arranges.
+    //
+    // Two of the Plan surface's three went with its supporting column and one arrived
+    // with the redesign. "Expected to touch" and "Step" titled a pane that showed the
+    // selected step; the files it named are chips on the row now and the description was
+    // always the row's own text. "plan" is the surface kicker `SurfaceHeader` draws, and
+    // it is a `.label` rather than a rule of its own precisely so that this census sees
+    // it: the kicker is the section-label role in a new position, not a new role.
+    //
+    // History made the same trade Plan did, one surface later: "Commands" was a
+    // `.panel-header` label over the list, and the surface it titled now opens with
+    // `SurfaceHeader`, whose kicker is "history". The word did not move — the panel
+    // header under a surface title was the title said twice, and which of the two
+    // histories is on screen is the view switch's job, where the word is a tab and not
+    // a section label.
     expect(seen.sort(), "the section labels on these three surfaces have moved").toEqual(
       [
-        "As the agent wrote it",
         "About these results",
-        "Commands",
         "Could be adopted",
-        "Expected to touch",
         "Instructions in force",
         "MCP servers",
         "Running",
         "Slowest here",
-        "Step",
+        "history",
+        "plan",
       ].sort(),
     );
+
+    // And the one this slice owns that no surface draws when it opens. "As the agent
+    // wrote it" captions the document under the steps taken out of it, so reaching it
+    // costs a click — and a label behind an interaction is exactly the one a sweep walks
+    // past, which is the argument `renders_history_prompts_view_under_both_chromes_as_well`
+    // makes for History's second tab.
+    const plan = await settled(<PlanSurface narrow={false} />, "graphite");
+    act(() => {
+      (plan.container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+    const caption = Array.from(plan.container.querySelectorAll<HTMLElement>(".label")).find(
+      (el) => el.textContent === "As the agent wrote it",
+    );
+    expect(caption, "the document under the steps lost its caption").toBeTruthy();
+    expect(getComputedStyle(caption!).fontFamily).toBe("var(--font-meta)");
+    expect(caption!.style.fontSize, "the caption sets a size of its own").toBe("");
   });
 });
 
@@ -396,7 +424,7 @@ describe("the meta numerals these surfaces redraw in place", () => {
     for (const ordinal of ordinals) {
       expect(ordinal.classList.contains("mono"), "a step ordinal is in the terminal's face").toBe(false);
       expect(ordinal.style.width, "a step ordinal's column is a fixed width").toBe("");
-      expect(ordinal.style.minWidth, "a step ordinal's column is not a floor").toBe("22px");
+      expect(ordinal.style.minWidth, "a step ordinal's column is not a floor").toBe("24px");
     }
   });
 
@@ -494,22 +522,36 @@ describe("History's summary is the fact list rather than a sixth key column", ()
 
 describe("the plan as the agent wrote it", () => {
   it("draws_both_renderings_of_it_in_one_treatment", async () => {
-    // The same string is drawn twice — in the list when the parser recognised no steps,
-    // and beside a step it did — and the two had become two different things: one a slab
-    // at a button's corner and the other a bare `<pre>`, which matches the `monospace`
-    // generic exactly and therefore falls back to the *webview's* default fixed font at
-    // its default fixed size rather than to anything in this design system.
+    // The same string is drawn twice — under the steps taken out of it, and on its own
+    // when the parser recognised none — and the two had become two different things: one
+    // a slab at a button's corner and the other a bare `<pre>`, which matches the
+    // `monospace` generic exactly and therefore falls back to the *webview's* default
+    // fixed font at its default fixed size rather than to anything in this design system.
     // Both are `<textarea>` now, for the same reason: this surface is where a plan gets
-    // edited, and the detail column was the only view of the document once the steps had
-    // been taken out — so a read-only box there meant the plan could not be edited at
+    // edited, and the box under the steps is the only view of the document once they have
+    // been taken out — so a read-only one there meant the plan could not be edited at
     // all. The treatment asserted below is what this test is about; the element carrying
     // it is not.
+    //
+    // The steps are taken out to reach it, where the redesign put it. It used to be the
+    // supporting column's, drawn beside whichever step was selected; that column is gone
+    // and the box is under the list, so the route to it is the control that produces the
+    // list. The fixture's plan numbers its own work, which is what makes that control
+    // appear at all.
     const withSteps = await settled(<PlanSurface narrow={false} />, "graphite");
+    act(() => {
+      (withSteps.container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
     const beside = Array.from(
       withSteps.container.querySelectorAll<HTMLElement>('[data-testid="plan-step-document"]'),
     );
-    expect(beside.length, "the detail column drew no raw plan").toBe(1);
+    expect(beside.length, "the steps view drew no raw plan under the list").toBe(1);
     cleanup();
+    // The steps just taken out are in the session's revision map, keyed by Thread and by
+    // the plan's own timestamp — and the fixture's timestamp is fixed, so the second
+    // mount below would restore them and never draw the document on its own. The map
+    // working exactly as designed, and the reason this helper is exported.
+    forgetPlanRevisions();
 
     // The list's rendering is a `<textarea>` now rather than a second `<pre>`: a plan
     // written as a document is edited on this surface, so the box that holds it has to
@@ -662,10 +704,11 @@ describe("what the Plan surface says the agent is doing", () => {
     // permission", which a plan written to a file never is. Every reader of every such
     // plan was told the agent had moved on and was working, while it sat idle waiting
     // for them to read it.
-    // The document arm, because this fixture's plan has no steps — so the sentence
-    // offering to revise "the steps" would be describing a control that is not there.
+    // The document arm, because this fixture's plan has no steps — and it names the
+    // control on this screen: the textarea feeds `edited`, so *Send revised plan* is what
+    // sends the revision, not a hand edit of the file the agent is asked to re-read.
     expect(await guidanceFor("completed")).toBe(
-      "The agent has stopped and nothing here is gated. This plan is a document, so there are no steps to revise — edit the file above instead.",
+      "The agent has stopped and nothing here is gated. Edit the plan above and send the revision back as a prompt.",
     );
   });
 

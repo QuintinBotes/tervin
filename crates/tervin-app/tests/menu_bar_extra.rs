@@ -202,6 +202,7 @@ impl Workspace {
                 session: Arc::new(HeldSession),
                 profile_id: "claude-code".to_string(),
                 runtime_id: "claude-code".to_string(),
+                cwd: std::path::PathBuf::from(&self.cwd),
             },
         );
         thread.id

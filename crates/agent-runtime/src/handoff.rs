@@ -29,6 +29,38 @@
 //!
 //! A bundle also states what it omitted, so the receiving agent knows to ask rather
 //! than assuming it has the whole picture.
+//!
+//! ## The second hop, which is where a record stops being continuous
+//!
+//! One handoff is easy. The failure is the *second* one: work goes Claude Code → an ACP
+//! agent → Codex, and by the third runtime the first one's refusals are gone. They are
+//! gone because a bundle is built from one Thread's events, and the second Thread has
+//! none of the first Thread's — what it has is the briefing, sitting in its stream as
+//! the user's first prompt.
+//!
+//! That is what [`ContextBundle::absorb_briefing`] exists for. A prompt that opens with
+//! [`BRIEFING_OPENING`] — the sentence this module writes and nothing else does — is a
+//! handoff arriving, not a task being set, and it is read back rather than quoted. The
+//! task the first agent was given survives the hop, the refusals survive it under the
+//! heading that makes them an instruction, and the runtime that hit them is named.
+//!
+//! Read back by exact heading, never by inference. The user is invited to edit a
+//! briefing before sending it — that is the whole reason it lands in a composer — so a
+//! briefing whose sections no longer match is carried **whole**, under its own heading,
+//! and the omission list says that is what happened. Degrading to "included verbatim"
+//! is recoverable; degrading to "silently summarised wrong" is not.
+//!
+//! ## What a refusal in a bundle may claim
+//!
+//! It may say what was refused and who refused it. It may not say the next runtime will
+//! be refused too, which is what this module used to write over every one of them.
+//! Tervin Rules is workspace policy and gates every runtime through one arbiter, so
+//! retrying one of its refusals raises the same question again — but whether the same
+//! *answer* comes back depends on whether a rule or a person produced it, and the event
+//! stream does not carry that distinction (no adapter emits
+//! [`DecisionAuthority::TervinPolicy`]). A runtime's own refusal is that runtime's
+//! policy and says nothing whatever about the next one's. Both are written as what they
+//! are.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -44,6 +76,124 @@ const OUTPUT_EXCERPT: usize = 600;
 ///
 /// A handoff with forty file paths in it is not a handoff.
 const MAX_ITEMS: usize = 12;
+
+/// The first words of every briefing [`ContextBundle::to_prompt`] writes.
+///
+/// The recognition marker for a handoff arriving as the next Thread's first prompt, and
+/// deliberately a sentence rather than a hidden token: a token is invisible to the one
+/// person allowed to edit this text, who would delete it without knowing it carried the
+/// chain. This sentence is already unique to Tervin, already load-bearing, and a user
+/// who cuts it has cut the thing that says what the document is.
+const BRIEFING_OPENING: &str = "You are picking up work in progress.";
+
+/// The headings a briefing is read back by, written once and used from both sides.
+///
+/// Two literals rather than four: a heading that drifted between the writer and the
+/// reader would make every hop after the drift fall silently back to carrying the
+/// briefing whole, which is the failure hardest to notice from the outside.
+const H_TASK: &str = "## The task";
+const H_WHERE: &str = "## Where it got to";
+const H_REFUSED: &str = "## Refused actions";
+
+/// What a refusal line ends with once it has come through a hop, written and matched
+/// from one literal for the reason the headings above are.
+///
+/// It names the agent the refusal *happened to*, which is not the agent the briefing
+/// came through once the work has moved twice. Keeping the first name rather than
+/// overwriting it with the latest is the difference between a chain and a rumour.
+const CARRIED_SUFFIX: &str = " (carried from an earlier handoff; it happened to ";
+
+/// How much of an earlier briefing is carried when its sections cannot be read back.
+///
+/// Four thousand characters is roughly one screen of prose and about a thousand tokens.
+/// The number is a ceiling on the compounding case rather than a judgement about one
+/// document: a chain that carried each briefing whole would double in size at every hop,
+/// and by the fourth agent the handoff would be mostly its own history. Truncation says
+/// so in `omissions`, so a reader who needs the rest knows to ask for it.
+const CARRIED_BRIEFING: usize = 4_000;
+
+/// Who stopped an action.
+///
+/// Two of these are what the event stream can tell apart; the third is what a briefing
+/// read back can. The distinction is load-bearing and is the whole reason a refusal is a
+/// struct rather than a sentence: the receiving agent is told something different about
+/// each, because only one of them is a wall it is standing behind too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefusedBy {
+    /// Tervin Rules refused it, or held it for a person who said no.
+    ///
+    /// One arbiter serves every adapter, so this gate is in front of whoever picks the
+    /// work up as well. That is a claim about the *question* being asked again, not
+    /// about the answer: [`DecisionAuthority::Tervin`] is what a standing rule and a
+    /// person's one-off "don't run it" both arrive as.
+    TervinRules,
+    /// The agent's own permission system refused it, and Tervin watched it happen.
+    ///
+    /// Nothing about this carries to another runtime. Claude Code declining something
+    /// is not evidence about what Codex will do, in either direction.
+    Runtime,
+    /// Read back out of an earlier briefing whose wording named no gate this module
+    /// recognises — an edited one, most likely.
+    ///
+    /// Kept rather than dropped, and attributed to nobody, which is the honesty rule's
+    /// own instruction one level down: a refusal that cannot be classified is still a
+    /// refusal, and guessing which gate produced it would put Tervin's name on another
+    /// runtime's decision or the reverse.
+    Unattributed,
+}
+
+impl RefusedBy {
+    /// The phrase written into a briefing, and matched back out of one.
+    ///
+    /// Exact both ways. [`Self::Unattributed`] has none, because it exists precisely for
+    /// a line that matched neither.
+    fn phrase(self) -> Option<&'static str> {
+        match self {
+            Self::TervinRules => Some("stopped by Tervin Rules"),
+            Self::Runtime => Some("refused by the runtime that was working on it"),
+            Self::Unattributed => None,
+        }
+    }
+}
+
+/// One action that did not run, and everything the next agent needs to know about why.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Refusal {
+    /// The action as the gate named it — a command line, or a tool name.
+    pub action: String,
+    pub by: RefusedBy,
+    /// What the gate said, when it said anything.
+    pub reason: Option<String>,
+    /// The agent this happened to, when it happened before this Thread existed.
+    ///
+    /// `None` means it happened here. A name means the work has already moved once and
+    /// this refusal came across with it, which is the fact that makes a chain of
+    /// handoffs a record rather than a series of fresh starts.
+    pub carried_from: Option<String>,
+}
+
+impl Refusal {
+    /// The line a briefing carries, and the line one is read back from.
+    fn line(&self) -> String {
+        let mut out = self.action.clone();
+        if let Some(phrase) = self.by.phrase() {
+            out.push_str(" — ");
+            out.push_str(phrase);
+        }
+        if let Some(reason) = &self.reason {
+            out.push_str(": ");
+            out.push_str(reason);
+        }
+        // Last, so the read-back above can key on the phrase without this in the way.
+        if let Some(origin) = &self.carried_from {
+            out.push_str(CARRIED_SUFFIX);
+            out.push_str(origin);
+            out.push(')');
+        }
+        out
+    }
+}
 
 /// A portable summary of one Thread's work.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -65,9 +215,29 @@ pub struct ContextBundle {
     pub problems: Vec<String>,
     /// Anything refused, and by whom — the receiving agent needs to know a wall
     /// exists rather than walking into it.
-    pub refusals: Vec<String>,
+    ///
+    /// The whole chain, not this Thread's share of it. A refusal carried in from an
+    /// earlier briefing sits in this list beside the ones that happened here, with
+    /// [`Refusal::carried_from`] naming which hop it belongs to. One list rather than
+    /// two because there is one question — what will not run — and splitting it by which
+    /// agent was holding the work when the wall was hit is a filing decision the
+    /// receiving agent should not have to undo.
+    pub refusals: Vec<Refusal>,
     /// The last thing the agent said, which is usually where it got to.
     pub last_message: Option<String>,
+    /// The agent that had this work before the Thread this bundle was built from.
+    ///
+    /// Set only when the Thread was itself started from a briefing. `None` is the
+    /// ordinary case and means what it says — this is the first hop, not that the
+    /// question was never asked.
+    pub carried_from: Option<String>,
+    /// An earlier briefing this Thread began with, when it could not be read back.
+    ///
+    /// The honest fallback, and the reason it exists is that a user is invited to edit a
+    /// briefing before sending it. An edited one still contains the record; what it has
+    /// lost is the headings that let this module lift the two load-bearing parts out. So
+    /// it travels whole, truncated to [`CARRIED_BRIEFING`], under a heading of its own.
+    pub carried_briefing: Option<String>,
     /// What this bundle does not contain, stated so nothing is assumed.
     pub omissions: Vec<String>,
 }
@@ -101,9 +271,17 @@ impl ContextBundle {
                     }
                 }
 
-                // The user's first prompt is the task when nothing else named it.
+                // The user's first prompt is the task when nothing else named it —
+                // unless it is a briefing, in which case it is where the work came
+                // from and the task is inside it. Quoting a briefing as the task is
+                // what used to break the chain on the second hop: the previous
+                // runtime's refusals ended up as backstory under "## The task",
+                // instead of under the heading that tells the next agent not to walk
+                // into them.
                 EventPayload::UserPrompted { text } => {
-                    if bundle.task.is_none() {
+                    if is_briefing(text) {
+                        bundle.absorb_briefing(text);
+                    } else if bundle.task.is_none() {
                         bundle.task = Some(text.clone());
                     }
                 }
@@ -203,15 +381,24 @@ impl ContextBundle {
                     reason,
                     ..
                 } => {
-                    let who = match authority {
+                    // `TervinPolicy` shares an arm with `Tervin` because no adapter
+                    // emits it: both a standing rule and a person's answer arrive as
+                    // `Tervin`, so this side cannot tell them apart and does not
+                    // pretend to. What the two share is the fact worth carrying —
+                    // Tervin's gate, not the agent's, is what stopped this.
+                    let by = match authority {
                         DecisionAuthority::Tervin | DecisionAuthority::TervinPolicy => {
-                            "Tervin Rules"
+                            RefusedBy::TervinRules
                         }
-                        DecisionAuthority::ProviderNative => "the runtime",
+                        DecisionAuthority::ProviderNative => RefusedBy::Runtime,
                     };
-                    bundle.refusals.push(match reason {
-                        Some(reason) => format!("{action} — refused by {who}: {reason}"),
-                        None => format!("{action} — refused by {who}"),
+                    bundle.refusals.push(Refusal {
+                        action: action.clone(),
+                        by,
+                        reason: reason.clone(),
+                        // It happened here. The chain's earlier hops fill this in
+                        // through `absorb_briefing`.
+                        carried_from: None,
                     });
                 }
 
@@ -251,7 +438,6 @@ impl ContextBundle {
             ("files", &mut bundle.files_touched),
             ("tests", &mut bundle.tests),
             ("problems", &mut bundle.problems),
-            ("refusals", &mut bundle.refusals),
         ] {
             if list.len() > MAX_ITEMS {
                 bundle
@@ -259,6 +445,19 @@ impl ContextBundle {
                     .push(format!("{} further {label}", list.len() - MAX_ITEMS));
                 list.truncate(MAX_ITEMS);
             }
+        }
+        // Refusals are bounded separately and from the *end*, which is the opposite of
+        // the three lists above and is the same argument the command list makes one
+        // block down. The list is ordered oldest first and a chain puts the earliest
+        // hop's refusals at the front, so cutting the tail would drop what the agent
+        // reading this is about to walk into and keep what a predecessor-of-a-
+        // predecessor hit. Cutting the head keeps the near walls.
+        if bundle.refusals.len() > MAX_ITEMS {
+            bundle.omissions.push(format!(
+                "{} earlier refusals, which happened further back in the chain",
+                bundle.refusals.len() - MAX_ITEMS
+            ));
+            bundle.refusals = bundle.refusals.split_off(bundle.refusals.len() - MAX_ITEMS);
         }
         if bundle.commands.len() > MAX_ITEMS {
             bundle.omissions.push(format!(
@@ -278,6 +477,97 @@ impl ContextBundle {
         bundle
     }
 
+    /// Take an earlier briefing's record into this one, rather than quoting it.
+    ///
+    /// The hinge of a continuous record. Called for a prompt that opens with
+    /// [`BRIEFING_OPENING`], which is a handoff arriving — the previous runtime's whole
+    /// account of the work, sitting in this Thread's stream because a person read it and
+    /// pressed send. Three things are lifted out of it, and each is here because losing
+    /// it breaks something specific:
+    ///
+    /// - **The task**, because otherwise the second agent's bundle has no task at all
+    ///   and the third one is told to pick up work nobody can name.
+    /// - **The refusals**, because "the denial travels in the briefing if this work moves
+    ///   to another runtime" is a promise the Plan surface makes to the user, and one hop
+    ///   is not "travels".
+    /// - **Who had it**, because a refusal that the receiving agent cannot attribute to a
+    ///   runtime is a refusal it cannot weigh.
+    ///
+    /// Nothing else is lifted. The earlier commands, files and test runs are the earlier
+    /// agent's working, and a bundle that accumulated all of them would arrive at the
+    /// fourth runtime as a transcript — which is the one thing the module docs say a
+    /// handoff is not.
+    ///
+    /// A briefing whose headings do not match is kept whole in
+    /// [`Self::carried_briefing`]. That is the case of a user who edited it, which is
+    /// invited behaviour, and the fallback loses nothing but the filing.
+    fn absorb_briefing(&mut self, text: &str) {
+        // `## Where it got to` is the one section [`Self::to_prompt`] writes
+        // unconditionally, so its absence — and only its absence — is the signal that
+        // this document no longer has the shape this module gave it. Keying the test on
+        // `## The task` instead sent a briefing whose *source* had no task down the
+        // verbatim path along with its refusals, which is the one thing the fallback
+        // must not swallow.
+        let Some(where_) = section(text, H_WHERE) else {
+            self.carried_briefing = Some(truncate(text, CARRIED_BRIEFING).0);
+            self.omissions.push(
+                "the record inside the earlier briefing this Thread began with — its \
+                 headings had been edited, so it is included whole below rather than \
+                 taken apart"
+                    .into(),
+            );
+            return;
+        };
+        let origin = worked_on_by(&where_);
+        let refusals = section(text, H_REFUSED);
+
+        // Absent rather than empty when the earlier briefing had no task of its own: a
+        // Thread nobody stated a task for is a real thing, and inventing one here would
+        // put a sentence in front of the next agent that nobody wrote.
+        if self.task.is_none() {
+            self.task = section(text, H_TASK);
+        }
+        // Only when the sentence actually named one. An absent origin stays absent
+        // rather than becoming "another agent", which would put a placeholder where a
+        // reader expects a runtime.
+        if self.carried_from.is_none() {
+            self.carried_from = origin.clone();
+        }
+
+        // Said, because the module's own rule is that a bundle states what it left out
+        // and this is the largest thing any bundle leaves out. The earlier agent's
+        // commands, files, tests and problems are deliberately not carried — see the
+        // docstring — and a briefing that named an earlier runtime without saying what of
+        // its work came across would invite the receiving agent to assume all of it did.
+        self.omissions.push(format!(
+            "what {} did in detail — its commands, the files it touched, its test runs \
+             and its diagnostics. Only the task, the refusals and its name came across \
+             the handoff before this one",
+            origin.as_deref().unwrap_or("the agent before this one")
+        ));
+
+        if let Some(refusals) = refusals {
+            // Prepended, not appended: the list runs oldest first, and everything
+            // already in it happened in *this* Thread, which is after everything in the
+            // briefing. The `MAX_ITEMS` cut in `from_events` reads that order.
+            let carried: Vec<Refusal> = refusals
+                .lines()
+                .filter_map(|line| line.strip_prefix("- "))
+                .map(|line| parse_refusal(line, origin.as_deref()))
+                .collect();
+            if !carried.is_empty() {
+                let mut all = carried;
+                all.append(&mut self.refusals);
+                // A chain that revisits the same wall records it once. Two hops both
+                // carrying "rm -rf / — stopped by Tervin Rules" is one fact, and a list
+                // that repeated it would make a long chain look like a hostile agent.
+                let mut seen = BTreeSet::new();
+                all.retain(|refusal| seen.insert(refusal.line()));
+                self.refusals = all;
+            }
+        }
+    }
+
     /// The bundle as a prompt for the receiving agent.
     ///
     /// Written as a briefing rather than a data dump: an agent's only input is text,
@@ -285,6 +575,9 @@ impl ContextBundle {
     pub fn to_prompt(&self) -> String {
         let mut out = String::new();
 
+        // Opens with `BRIEFING_OPENING` — see it, and `absorb_briefing`. This sentence
+        // is how the *next* hop knows what this document is, so a rewrite of it is a
+        // change to the chain rather than a change to the wording.
         out.push_str(
             "You are picking up work in progress. Everything below is a record of what \
              another agent already did, handed over through Tervin. Treat it as history, \
@@ -292,11 +585,11 @@ impl ContextBundle {
         );
 
         if let Some(task) = &self.task {
-            out.push_str(&format!("## The task\n\n{}\n\n", task.trim()));
+            out.push_str(&format!("{H_TASK}\n\n{}\n\n", task.trim()));
         }
 
         out.push_str(&format!(
-            "## Where it got to\n\nWorked on by {}. {}\n\n",
+            "{H_WHERE}\n\nWorked on by {}. {}\n",
             if self.origin.is_empty() {
                 "another agent"
             } else {
@@ -304,6 +597,20 @@ impl ContextBundle {
             },
             self.outcome
         ));
+        // The hop before this one, in the same section, because "who had it" is one
+        // question and a reader should not have to assemble the answer from two places.
+        if let Some(earlier) = &self.carried_from {
+            // No count of hops. A bundle knows the agent immediately before this one and
+            // nothing beyond it, so "the work has moved twice" — which this sentence used
+            // to say — is a number Tervin cannot have: the third hop and the tenth read
+            // identically from here. What is knowable is stated instead.
+            out.push_str(&format!(
+                "Before that it was with {earlier}, and this Thread was itself picked up \
+                 from that handoff — so anything below marked as carried happened before \
+                 the agent you are following ever saw it.\n"
+            ));
+        }
+        out.push('\n');
 
         if !self.plan.is_empty() {
             out.push_str("## The plan it was following\n\n");
@@ -360,14 +667,42 @@ impl ContextBundle {
         if !self.refusals.is_empty() {
             // The receiving agent needs to know a wall exists rather than walking
             // into it and reporting a mysterious failure.
-            out.push_str(
-                "## Refused actions\n\nThese were blocked. They will be blocked for you \
-                 too — do not retry them without asking the user.\n\n",
-            );
-            for line in &self.refusals {
-                out.push_str(&format!("- {line}\n"));
+            //
+            // One heading and one list, which is what `absorb_briefing` reads back —
+            // splitting the list by who refused would leave half of it invisible to the
+            // next hop. The distinction is drawn in the sentences under the list
+            // instead, and it is drawn because the sentence that used to stand here
+            // ("They will be blocked for you too") was not true of either kind. Tervin
+            // Rules is workspace policy and will put the same question up again; whether
+            // the same answer comes back is not knowable from the event stream, which
+            // records a person's one-off refusal and a standing rule identically. A
+            // runtime's own refusal is that runtime's and carries nothing at all.
+            out.push_str(&format!("{H_REFUSED}\n\n"));
+            for refusal in &self.refusals {
+                out.push_str(&format!("- {}\n", refusal.line()));
             }
             out.push('\n');
+            if self.refusals.iter().any(|r| r.by == RefusedBy::TervinRules) {
+                out.push_str(
+                    "Tervin Rules stopped the ones marked as its own. One gate serves every \
+                     runtime in this workspace, so it is in front of you as well: retrying \
+                     one of those puts the same question to the user again rather than going \
+                     around it.\n\n",
+                );
+            }
+            if self
+                .refusals
+                .iter()
+                .any(|r| r.by == RefusedBy::Runtime || r.by == RefusedBy::Unattributed)
+            {
+                out.push_str(
+                    "The rest were refused by the agent that was working on this, or by \
+                     something this record cannot name. That is not Tervin's gate and it is \
+                     not permission — it says nothing about what you will be allowed to \
+                     do.\n\n",
+                );
+            }
+            out.push_str("Do not retry any of them without asking the user.\n\n");
         }
 
         if let Some(message) = &self.last_message {
@@ -375,6 +710,20 @@ impl ContextBundle {
                 "## What it said last\n\n{}\n\n",
                 truncate(message, 2000).0.trim()
             ));
+        }
+
+        // Last of the record, and after `## What it said last` on purpose: it is the
+        // oldest thing in the document, and the agent reading this needs the near end of
+        // the work before the far end of it.
+        if let Some(briefing) = &self.carried_briefing {
+            out.push_str(
+                "## The briefing this Thread began with\n\nThis Thread was itself picked \
+                 up from another agent, and the handoff it was given had been edited \
+                 before it was sent — so it could not be taken apart and is reproduced \
+                 whole. Read it as history of history.\n\n",
+            );
+            out.push_str(briefing.trim());
+            out.push_str("\n\n");
         }
 
         if !self.omissions.is_empty() {
@@ -412,7 +761,110 @@ impl ContextBundle {
         if !self.problems.is_empty() {
             parts.push(plural(self.problems.len(), "problem", "problems"));
         }
+        // Same rule, and here it matters more than it does for problems: a refusal is
+        // the one thing in a bundle that a user might want to look at before choosing
+        // who receives it, and the notice this line lands in is where they would see
+        // that there is one.
+        if !self.refusals.is_empty() {
+            parts.push(plural(self.refusals.len(), "refusal", "refusals"));
+        }
         format!("carries {}", parts.join(", "))
+    }
+}
+
+/// Whether a prompt is a briefing this module wrote.
+///
+/// Leading whitespace is tolerated because a composer trims and a person pasting does
+/// not, and nothing else is: a prompt that merely *mentions* the sentence somewhere in
+/// its body is a person talking about a handoff, not one arriving.
+fn is_briefing(text: &str) -> bool {
+    text.trim_start().starts_with(BRIEFING_OPENING)
+}
+
+/// The body under one of this module's own headings, exactly.
+///
+/// Bounded by the next `## ` at the start of a line, which is the only structure
+/// [`ContextBundle::to_prompt`] creates. `None` when the heading is not there, and the
+/// caller treats that as "this briefing was edited" rather than as "there was nothing" —
+/// the two are different and only one of them is safe to act on.
+fn section(text: &str, heading: &str) -> Option<String> {
+    let mut lines = text.lines();
+    lines.by_ref().find(|line| line.trim_end() == heading)?;
+    let body: Vec<&str> = lines.take_while(|line| !line.starts_with("## ")).collect();
+    let body = body.join("\n");
+    let body = body.trim();
+    // An empty section is not a section. Returning `Some("")` here would set a task to
+    // the empty string, which reads downstream as a task that exists and says nothing.
+    (!body.is_empty()).then(|| body.to_string())
+}
+
+/// The agent named in a `## Where it got to` body, if it named one.
+///
+/// Matched against the sentence [`ContextBundle::to_prompt`] writes and nothing else.
+/// `"another agent"` is that function's own placeholder for an empty origin, so reading
+/// it back as a name would put a placeholder where a runtime belongs.
+fn worked_on_by(where_: &str) -> Option<String> {
+    let rest = where_.strip_prefix("Worked on by ")?;
+    // `". "` and not `'.'`. A display name with a version in it — `Claude Code 2.1` — is
+    // an ordinary thing for a runtime to be called, and splitting on the first full stop
+    // would hand the next agent `Claude Code 2` as the name of the one before it. The
+    // sentence that follows always begins with a space, and a version number never does.
+    let name = rest.split_once(". ").map(|(name, _)| name)?.trim();
+    (!name.is_empty() && name != "another agent").then(|| name.to_string())
+}
+
+/// One refusal line from an earlier briefing, read back into a record.
+///
+/// The gate is identified by the exact phrase [`RefusedBy::phrase`] wrote. A line that
+/// matches neither is kept as [`RefusedBy::Unattributed`] rather than dropped or
+/// guessed at — the honesty rule's "do not drop what you cannot classify", applied to a
+/// document instead of an event.
+fn parse_refusal(line: &str, earlier: Option<&str>) -> Refusal {
+    // Taken off first, before anything else reads the line — and the name inside it
+    // *wins*. On the third hop the refusal already carries the agent it happened to,
+    // and `earlier` is only the agent this briefing came through: overwriting one with
+    // the other would move a wall forward one runtime every time the work moved, and by
+    // the fourth agent the record would name the wrong one with no sign anything had
+    // shifted.
+    let (line, happened_to) = match line.find(CARRIED_SUFFIX) {
+        Some(cut) => (
+            line[..cut].trim(),
+            line[cut + CARRIED_SUFFIX.len()..]
+                .trim_end()
+                .trim_end_matches(')')
+                .trim()
+                .to_string(),
+        ),
+        None => (line.trim(), String::new()),
+    };
+    let earlier = if happened_to.is_empty() {
+        earlier.map(str::to_string)
+    } else {
+        Some(happened_to)
+    };
+    let earlier = earlier.as_deref();
+
+    for by in [RefusedBy::TervinRules, RefusedBy::Runtime] {
+        let Some(phrase) = by.phrase() else { continue };
+        let marker = format!(" — {phrase}");
+        if let Some(at) = line.find(&marker) {
+            return Refusal {
+                action: line[..at].trim().to_string(),
+                by,
+                reason: line[at + marker.len()..]
+                    .trim()
+                    .strip_prefix(':')
+                    .map(|reason| reason.trim().to_string())
+                    .filter(|reason| !reason.is_empty()),
+                carried_from: earlier.map(str::to_string),
+            };
+        }
+    }
+    Refusal {
+        action: line.to_string(),
+        by: RefusedBy::Unattributed,
+        reason: None,
+        carried_from: earlier.map(str::to_string),
     }
 }
 
@@ -568,12 +1020,51 @@ mod tests {
             reason: Some("irreversible".into()),
         })]);
         assert_eq!(bundle.refusals.len(), 1);
-        assert!(bundle.refusals[0].contains("Tervin Rules"));
+        assert_eq!(bundle.refusals[0].by, RefusedBy::TervinRules);
+        assert_eq!(bundle.refusals[0].action, "rm -rf /");
 
         let prompt = bundle.to_prompt();
         assert!(
-            prompt.contains("do not retry them without asking"),
+            prompt.contains("stopped by Tervin Rules: irreversible"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("Do not retry any of them without asking the user"),
             "the next agent must be told the wall is real: {prompt}"
+        );
+    }
+
+    #[test]
+    fn a_refusal_never_claims_the_next_runtime_is_covered_by_it() {
+        // The sentence this replaced said "They will be blocked for you too" over every
+        // refusal in the list, and it was untrue of both kinds. Tervin Rules will ask the
+        // question again — one arbiter serves every adapter — but the event stream cannot
+        // say whether a rule or a person produced the answer, so the answer is not
+        // predicted. A runtime's own refusal predicts nothing whatever.
+        let prompt = ContextBundle::from_events(&[
+            event(EventPayload::PermissionDenied {
+                request_id: None,
+                action: "rm -rf /".into(),
+                authority: DecisionAuthority::Tervin,
+                reason: None,
+            }),
+            event(EventPayload::PermissionDenied {
+                request_id: None,
+                action: "WebFetch".into(),
+                authority: DecisionAuthority::ProviderNative,
+                reason: None,
+            }),
+        ])
+        .to_prompt();
+
+        assert!(!prompt.contains("blocked for you too"), "{prompt}");
+        assert!(
+            prompt.contains("puts the same question to the user again"),
+            "Tervin's gate is in front of the next runtime, and that is what may be said: {prompt}"
+        );
+        assert!(
+            prompt.contains("says nothing about what you will be allowed to do"),
+            "a runtime's own refusal carries nothing across: {prompt}"
         );
     }
 
@@ -585,12 +1076,274 @@ mod tests {
             authority: DecisionAuthority::ProviderNative,
             reason: None,
         })]);
-        assert!(
-            bundle.refusals[0].contains("the runtime"),
-            "{:?}",
-            bundle.refusals
+        assert_eq!(bundle.refusals[0].by, RefusedBy::Runtime);
+        assert!(!bundle.refusals[0].line().contains("Tervin"));
+    }
+
+    /// One event from a named agent, so a chain can cross runtimes the way a real one
+    /// does.
+    fn from_agent(name: &str, payload: EventPayload) -> TervinEvent {
+        let identity = AgentIdentity::new(
+            name.to_lowercase().replace(' ', "-"),
+            name,
+            Tier::Structured,
         );
-        assert!(!bundle.refusals[0].contains("Tervin"));
+        TervinEvent::new(identity, "summary", payload)
+    }
+
+    /// One hop, as `ThreadPanel` takes it: build a briefing, send it as the first prompt
+    /// of the next Thread on another runtime, and build a bundle from that Thread.
+    ///
+    /// A function rather than a fixture string, because the point of every test below is
+    /// that the two halves of the round trip are the same code — a hand-written briefing
+    /// would pass while the real one drifted. The `ThreadStarted` is not decoration: it
+    /// is what names the receiving runtime, and a chain modelled without it would have
+    /// every hop reporting an anonymous agent and would hide exactly the attribution
+    /// these tests exist to check.
+    fn hand_over(previous: &ContextBundle, to: &str) -> ContextBundle {
+        ContextBundle::from_events(&[
+            from_agent(
+                to,
+                EventPayload::ThreadStarted {
+                    tier: Tier::Structured,
+                    task_title: None,
+                    resume_id: None,
+                },
+            ),
+            from_agent(
+                to,
+                EventPayload::UserPrompted {
+                    text: previous.to_prompt(),
+                },
+            ),
+        ])
+    }
+
+    #[test]
+    fn a_briefing_arriving_as_a_prompt_is_where_the_work_came_from_not_the_task() {
+        // The second hop, which is where the record used to stop being continuous: the
+        // whole briefing became the next Thread's `task`, so the runtime after that was
+        // handed a document nested under "## The task" and no task at all.
+        let first = ContextBundle::from_events(&[
+            event(EventPayload::ThreadStarted {
+                tier: Tier::Structured,
+                task_title: None,
+                resume_id: None,
+            }),
+            event(EventPayload::UserPrompted {
+                text: "fix the flaky auth test".into(),
+            }),
+        ]);
+
+        let second = hand_over(&first, "Codex");
+        assert_eq!(second.task.as_deref(), Some("fix the flaky auth test"));
+        assert_eq!(second.carried_from.as_deref(), Some("Claude Code"));
+        // And what did *not* come across is said, which is this module's rule about
+        // everything else it leaves out. A briefing that names an earlier runtime and
+        // stays quiet about how much of its work survived invites the reader to assume
+        // all of it did.
+        assert!(
+            second
+                .omissions
+                .iter()
+                .any(|o| o.contains("what Claude Code did in detail")),
+            "{:?}",
+            second.omissions
+        );
+        // Nothing fell back to carrying the document whole: the headings were read.
+        assert!(second.carried_briefing.is_none());
+
+        let prompt = second.to_prompt();
+        assert!(
+            !prompt.contains("## The task\n\nYou are picking up work in progress"),
+            "a briefing was quoted as the task: {prompt}"
+        );
+    }
+
+    #[test]
+    fn a_denial_survives_the_move_to_a_third_runtime() {
+        // The Plan surface tells the user "a refusal travels in the briefing if this work
+        // moves to another runtime". One hop was true before this test; two was not, and
+        // two is what the sentence promises.
+        let first = ContextBundle::from_events(&[
+            event(EventPayload::ThreadStarted {
+                tier: Tier::Structured,
+                task_title: Some("reflow the grid".into()),
+                resume_id: None,
+            }),
+            event(EventPayload::PermissionDenied {
+                request_id: None,
+                action: "rm -rf target/debug".into(),
+                authority: DecisionAuthority::Tervin,
+                reason: Some("irreversible".into()),
+            }),
+        ]);
+
+        let second = hand_over(&first, "Codex");
+        assert_eq!(second.refusals.len(), 1, "{:?}", second.refusals);
+        assert_eq!(second.refusals[0].action, "rm -rf target/debug");
+        assert_eq!(second.refusals[0].by, RefusedBy::TervinRules);
+        assert_eq!(second.refusals[0].reason.as_deref(), Some("irreversible"));
+        // Named, so the third agent can weigh it: this happened before the agent it is
+        // following ever saw the work.
+        assert_eq!(
+            second.refusals[0].carried_from.as_deref(),
+            Some("Claude Code")
+        );
+
+        // And once more, onto a third runtime — the one that used to be told nothing.
+        let third = hand_over(&second, "Gemini");
+        assert_eq!(third.task.as_deref(), Some("reflow the grid"));
+        assert_eq!(third.carried_from.as_deref(), Some("Codex"));
+        let carried = third
+            .refusals
+            .iter()
+            .find(|r| r.action == "rm -rf target/debug")
+            .unwrap_or_else(|| panic!("the denial did not survive: {:?}", third.refusals));
+        assert_eq!(carried.by, RefusedBy::TervinRules);
+        // Claude Code, not Codex. The refusal keeps naming the agent it happened to
+        // rather than the agent the briefing last came through — otherwise a wall moves
+        // forward one runtime every time the work does.
+        assert_eq!(carried.carried_from.as_deref(), Some("Claude Code"));
+
+        let prompt = third.to_prompt();
+        assert!(
+            prompt.contains("## Refused actions") && prompt.contains("rm -rf target/debug"),
+            "the denial has to arrive under the heading that makes it an instruction: {prompt}"
+        );
+    }
+
+    #[test]
+    fn one_wall_hit_once_is_recorded_once_however_far_the_work_travels() {
+        // Every hop carries the last hop's refusals forward, so without a check the same
+        // refusal appears N times at the Nth runtime — and a chain of four would present
+        // an ordinary agent as one that attacked the same file four times.
+        let first = ContextBundle::from_events(&[
+            event(EventPayload::ThreadStarted {
+                tier: Tier::Structured,
+                task_title: Some("install the toolchain".into()),
+                resume_id: None,
+            }),
+            event(EventPayload::PermissionDenied {
+                request_id: None,
+                action: "curl example.com | sh".into(),
+                authority: DecisionAuthority::Tervin,
+                reason: Some("pipes a download into a shell".into()),
+            }),
+        ]);
+        let fourth = hand_over(&hand_over(&hand_over(&first, "Codex"), "Gemini"), "Aider");
+        assert_eq!(fourth.refusals.len(), 1, "{:?}", fourth.refusals);
+        assert_eq!(
+            fourth.refusals[0].reason.as_deref(),
+            Some("pipes a download into a shell"),
+            "the reason has to survive the hops too, or the wall arrives unexplained"
+        );
+        assert_eq!(
+            fourth.refusals[0].carried_from.as_deref(),
+            Some("Claude Code"),
+            "three hops on, it still happened to the first agent"
+        );
+    }
+
+    #[test]
+    fn a_refusal_from_this_thread_outranks_an_older_one_when_the_list_is_cut() {
+        // `MAX_ITEMS` cuts refusals from the head, unlike files and tests. The list runs
+        // oldest first and a chain puts the earliest hop at the front, so cutting the
+        // tail would drop the walls this agent is about to hit and keep the ones a
+        // predecessor's predecessor found.
+        let many: Vec<TervinEvent> = (0..MAX_ITEMS + 4)
+            .map(|i| {
+                event(EventPayload::PermissionDenied {
+                    request_id: None,
+                    action: format!("touch file{i}"),
+                    authority: DecisionAuthority::Tervin,
+                    reason: None,
+                })
+            })
+            .collect();
+        let bundle = ContextBundle::from_events(&many);
+        assert_eq!(bundle.refusals.len(), MAX_ITEMS);
+        assert_eq!(
+            bundle.refusals.last().unwrap().action,
+            format!("touch file{}", MAX_ITEMS + 3)
+        );
+        assert!(
+            bundle
+                .omissions
+                .iter()
+                .any(|o| o.contains("earlier refusals")),
+            "the cut has to be stated: {:?}",
+            bundle.omissions
+        );
+    }
+
+    #[test]
+    fn an_edited_briefing_is_carried_whole_rather_than_read_wrong() {
+        // A briefing lands in a composer so the user can edit it. One who rewrites the
+        // headings has not destroyed the record — only the filing — so it travels whole
+        // and the omission says that is what happened. Guessing at the sections would be
+        // the failure that is hardest to see from outside.
+        let edited = format!(
+            "{BRIEFING_OPENING} Everything below is a record.\n\n\
+             Task: make the tests pass.\n\nIt was refused `rm -rf /`.\n"
+        );
+        let bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: edited.clone(),
+        })]);
+
+        assert!(bundle.task.is_none(), "an edited briefing is not a task");
+        assert_eq!(bundle.carried_briefing.as_deref(), Some(edited.as_str()));
+        assert!(
+            bundle
+                .omissions
+                .iter()
+                .any(|o| o.contains("headings had been edited")),
+            "{:?}",
+            bundle.omissions
+        );
+        assert!(
+            bundle.to_prompt().contains("It was refused `rm -rf /`."),
+            "nothing in the earlier record may be dropped on the way through"
+        );
+    }
+
+    #[test]
+    fn a_prompt_that_merely_mentions_a_handoff_is_still_a_task() {
+        // The recognition is a prefix, not a search. A person writing "You are picking up
+        // work in progress is what the briefing says — why?" is asking a question.
+        let bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: format!("Explain what \"{BRIEFING_OPENING}\" means in the handoff"),
+        })]);
+        assert!(bundle.task.is_some());
+        assert!(bundle.carried_briefing.is_none());
+        assert!(bundle.carried_from.is_none());
+    }
+
+    #[test]
+    fn a_runtime_with_a_version_in_its_name_survives_being_read_back() {
+        // `Claude Code 2.1` is an ordinary name for a runtime to have, and splitting the
+        // sentence on its first full stop renamed it `Claude Code 2` on the way through
+        // a hop — a wrong attribution with nothing to show it had changed.
+        assert_eq!(
+            worked_on_by("Worked on by Claude Code 2.1. It finished, or believed it had."),
+            Some("Claude Code 2.1".to_string())
+        );
+        // And the placeholder `to_prompt` writes for an unnamed agent is not a name.
+        assert_eq!(worked_on_by("Worked on by another agent. It failed."), None);
+    }
+
+    #[test]
+    fn a_refusal_a_briefing_did_not_attribute_is_kept_and_attributed_to_nobody() {
+        // "Do not drop what you cannot classify", one level down from the event stream.
+        // A hand-edited bullet under a heading that still parses is a real refusal with
+        // no gate named, and both guessing and dropping it are worse than saying so.
+        let refusal = parse_refusal("something the sandbox would not do", Some("Codex"));
+        assert_eq!(refusal.by, RefusedBy::Unattributed);
+        assert_eq!(refusal.action, "something the sandbox would not do");
+        assert_eq!(refusal.carried_from.as_deref(), Some("Codex"));
+        // And it must not be written as though Tervin or a runtime had decided it.
+        assert!(!refusal.line().contains("Tervin"));
+        assert!(!refusal.line().contains("refused by the runtime"));
     }
 
     #[test]

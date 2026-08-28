@@ -6,8 +6,10 @@
   "//4": "Committed filled in rather than as a placeholder, because the first publish is by",
   "//5": "hand (CONTRIBUTING.md § Releasing) and takes what is written here. The digest is",
   "//6": "the released v1.0.2 tarball's: read from that release's own SHA256SUMS.txt and",
-  "//7": "recomputed over the downloaded file on 2026-08-28. check-manifest.js refuses a",
-  "//8": "publish that would ship anything a caller cannot verify against.",
+  "//7": "recomputed over the downloaded file on 2026-08-26 and again on 2026-08-28,",
+  "//8": "both agreeing, and cross-checked against the digest the GitHub API reports for",
+  "//9": "that asset. check-manifest.js refuses a publish that would ship anything a",
+  "//10": "caller cannot verify against.",
   "version": "1.0.2",
   "baseUrl": "https://github.com/QuintinBotes/tervin/releases/download/v1.0.2/",
   "artifacts": {

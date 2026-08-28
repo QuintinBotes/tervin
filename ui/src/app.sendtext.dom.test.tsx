@@ -188,6 +188,9 @@ describe("a chord bound to bytes", () => {
     act(() => {
       useWorkspace.getState().setSettings(true);
     });
+    // Two presses: Keyboard is filed under Appearance since the settings rail became
+    // five pages.
+    fireEvent.click(view.getByTestId("settings-nav-appearance"));
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
     fireEvent.change(view.getByTestId("keybinding-custom-action"), {

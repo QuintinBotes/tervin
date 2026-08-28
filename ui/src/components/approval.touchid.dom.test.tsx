@@ -74,7 +74,7 @@ afterEach(() => {
 
 function approveOnce(container: HTMLElement) {
   const found = [...container.querySelectorAll("button")].find(
-    (b) => b.textContent === "Approve once",
+    (b) => b.textContent === "Allow once",
   );
   if (!found) throw new Error("the sheet offers no Approve once button");
   fireEvent.click(found);
@@ -97,8 +97,12 @@ describe("an approval that was not confirmed on the sensor", () => {
     expect(said.textContent).toContain("has not run");
     expect(said.textContent).toContain("still waiting");
     // And a way forward that is true: the prompt is finished with, so pressing again
-    // asks again.
-    expect(said.textContent).toContain("Press Approve again");
+    // asks again. "The same answer" rather than "Approve", which is the name of no
+    // control on this sheet — the three that grant read Allow once, Allow for this task
+    // and Allow for this workspace, and all three read Acknowledge on an observed
+    // action. The claim is unchanged: this arm names the retry and the arm below does
+    // not.
+    expect(said.textContent).toContain("Press the same answer again to retry");
   });
 
   it("sends_a_mac_that_cannot_ask_to_the_setting_rather_than_to_the_sensor", async () => {
@@ -115,7 +119,7 @@ describe("an approval that was not confirmed on the sensor", () => {
     // happen: pressing again would fail again for as long as the machine cannot ask.
     expect(said.textContent).toContain("could not ask for a fingerprint");
     expect(said.textContent).toContain("Settings → macOS");
-    expect(said.textContent).not.toContain("Press Approve again");
+    expect(said.textContent).not.toContain("Press the same answer again");
   });
 
   it("keeps_the_sheet_and_the_edit_because_nothing_was_decided", async () => {

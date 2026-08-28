@@ -257,11 +257,14 @@ fn foreign_default_on(port: u16) -> Option<&'static str> {
 /// through to `Readership::Unknown` for it, so Settings › Instructions says "Tervin does
 /// not know whether this runtime reads it" where it could say "Tervin can pass this in".
 /// Nothing acts on either: no path in Tervin injects an instruction file, and
-/// `Unknown` is the deliberately understated answer. [`crate::registry::tier_for`]
-/// would answer `GenericTerminal` for it, and nothing in the application calls that
-/// function — every tier the interface draws comes from the adapter's own
-/// `capabilities()`, which is `Tier::Conversational` however the endpoint was
-/// registered.
+/// `Unknown` is the deliberately understated answer.
+///
+/// The tier used to be a second consequence and no longer is.
+/// [`crate::registry::RuntimeRegistry::tier_for`] asks the adapter, and a hand-written
+/// endpoint has one — `config_watch` registers it — so `id = "studio"` answers
+/// `Tier::Conversational` like every other endpoint. It is the id's spelling that has
+/// stopped deciding, which is the whole of what was wrong with the free function that
+/// method replaced.
 ///
 /// The two fixes both cost more than that. Normalising the id on the way in renames an
 /// identifier its author wrote, in their own file. Keying the family off the

@@ -121,11 +121,13 @@ describe("loading bindings at startup", () => {
 
   it("a_rebound_surface_keeps_its_chord_when_the_default_moves_underneath_it", async () => {
     // The claim spec 21 rests its keyboard renumbering on, made real rather than argued.
-    // History was `mod+5` until Debug and Tasks went into the nav ahead of it; the
-    // default is now `mod+7`. A user who had already moved History to ⌘9 must keep ⌘9,
-    // and must *not* acquire ⌘7 as well — an override is a replacement, and a merge that
-    // added the new default beside the old override would leave the surface on two
-    // chords, one of which the user never asked for.
+    // History has now moved twice: `mod+5` until Debug and Tasks went into the nav ahead
+    // of it, `mod+7` until the redesign put Agents and the Ledger at the front, and
+    // `mod+8` now. That it has moved twice is the point — a user who had already moved
+    // History to ⌘9 must keep ⌘9 through both, and must *not* acquire the new default as
+    // well. An override is a replacement, and a merge that added the new default beside
+    // the old override would leave the surface on two chords, one of which the user never
+    // asked for.
     stored.keybindings = '{"surface.history":"mod+9"}';
 
     await mountApp();
@@ -141,7 +143,7 @@ describe("loading bindings at startup", () => {
       useWorkspace.getState().setSurface("terminal");
     });
 
-    const movedDefault = pressKey(document.body, "7", { meta: true });
+    const movedDefault = pressKey(document.body, "8", { meta: true });
     expect(
       useWorkspace.getState().surface,
       "the new default reached History as well as the user's own chord",

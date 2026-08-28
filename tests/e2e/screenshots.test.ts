@@ -123,13 +123,13 @@ describe("The screenshot directory", () => {
 
   it("names_the_three_claims_that_do_go_red_for_what_the_window_looked_like", () => {
     // The correction this file exists to keep honest, in its second round. A reader who
-    // has just watched `the_well_is_the_darkest_surface_the_window_paints` go red and then
+    // has just watched `the_well_is_a_surface_of_its_own_…` go red and then
     // opens a note saying no run goes red for how a window looked has been told something
     // false by the artefacts of the very run that disproved it.
     const text = flowed(tempDir("claims"));
 
     expect(text).toContain("--radius-lg");
-    expect(text).toContain("the well is the darkest surface the window paints");
+    expect(text).toContain("the well is a surface of its own and nothing the window paints reaches the floor");
     expect(text).toContain("no text outside the terminal renders below 10.5px");
     // And the boundary that keeps them from reading as a baseline suite: they are measured
     // against the design system's tokens, not against a stored picture.

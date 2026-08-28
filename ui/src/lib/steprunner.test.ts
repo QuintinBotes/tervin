@@ -21,6 +21,11 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// For the last case in this file, which reads the tree rather than driving the runner —
+// see `who a sequence asks Tervin Rules as` on why the premise it holds up cannot be
+// observed from inside a run.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as api from "./api";
 import { approvalSheetOpen, useWorkspace } from "./store";
 import {
@@ -766,5 +771,155 @@ describe("running a sequence of steps in a pane", () => {
     expect(api.ptyWrite).not.toHaveBeenCalled();
     expect(outcome.kind).toBe("not_decided");
     expect(outcome.kind === "not_decided" && outcome.reason).toContain("deferred");
+  });
+});
+
+/**
+ * Who a step asks Tervin Rules as, held up by the one fact it rests on.
+ *
+ * A step identifies itself as {@link api.rulesEvaluate}'s null `trigger` — the user — and
+ * docs/ARCHITECTURE.md carries the argument for why that is right rather than lazy: the
+ * consent for a sequence is given over every line at once, in a surface that lists them,
+ * which is the same argument that lets this module append a carriage return at all. The
+ * person who read the list and pressed Run is who is asking for step three.
+ *
+ * That argument has exactly one load-bearing premise, and until this test it was a
+ * sentence in a document: **a caller that does not set `trigger` is a caller a person
+ * pressed.** Nothing enforced it. A fifth call site added by something running unattended
+ * would ask the gate as the user, put "You" on the approval sheet, and file its commands
+ * in the ledger under `human` — three wrong answers, none of them visible, and no test
+ * red. That is the failure mode `origin.rs` exists to prevent for the other two
+ * unattended routes, arriving through the route nobody looked at.
+ *
+ * So this is set equality against a table, in the shape `empty.dom.test.tsx` uses for
+ * components: a new caller cannot be added without landing here, and whoever adds it has
+ * to say which of the two kinds it is. Nothing about a call site can prove a person
+ * pressed anything — that is a claim about a button in a surface, and it is made here in
+ * prose beside each row rather than implied by a scan.
+ */
+describe("who a sequence asks Tervin Rules as", () => {
+  /**
+   * The four callers of `startStepRun`, and how each one's consent was given.
+   *
+   * `trigger` is what the caller passes to Tervin Rules: false is the user, true is a
+   * name the host renders into an actor of its own. The prose is the claim — it is what
+   * a reviewer checks by opening the file, and it is why a row cannot be added by
+   * pasting one.
+   */
+  const CALLERS: { file: string; trigger: boolean; consent: string }[] = [
+    {
+      file: "components/Workflows.tsx",
+      trigger: false,
+      consent: "`start` runs from the Run button under a workflow's listed steps.",
+    },
+    {
+      file: "components/Notebook.tsx",
+      trigger: false,
+      consent:
+        "A cell's Run button, and the cell is re-read from the screen first — a file " +
+        "that changed under the document refuses rather than submits.",
+    },
+    {
+      file: "components/TasksSurface.tsx",
+      trigger: false,
+      consent: "The same workflow listing, with its Run button, on the Tasks surface.",
+    },
+    {
+      file: "lib/triggers.ts",
+      trigger: true,
+      consent:
+        "The one caller with nobody at the keyboard: a matched line of output, so it " +
+        "passes the trigger's name and the host builds `ActionContext::trigger` from it.",
+    },
+  ];
+
+  /** Every shipping `.ts`/`.tsx` under `ui/src`, relative to it. Tests are not callers. */
+  function shipping(dir: string, at = ""): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const here = at ? `${at}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) return shipping(join(dir, entry.name), here);
+      if (!/\.tsx?$/.test(entry.name)) return [];
+      // `.test.ts`, `.test.tsx`, and this file. A test may start a run; it is not a
+      // route a user or a trigger can reach.
+      if (/\.test\.tsx?$/.test(entry.name)) return [];
+      return [here];
+    });
+  }
+
+  /**
+   * The text of one `startStepRun(...)` call, parenthesis-balanced.
+   *
+   * Balanced rather than "up to the next `)`", because every one of these calls holds a
+   * nested call — `livePorts(...)`, `plan.steps.map(...)` — and a scan that stopped at
+   * the first close would read the request object of one caller and the ports of none.
+   */
+  function callArguments(text: string, from: number): string {
+    let depth = 0;
+    for (let at = from; at < text.length; at += 1) {
+      if (text[at] === "(") depth += 1;
+      else if (text[at] === ")") {
+        depth -= 1;
+        if (depth === 0) return text.slice(from, at + 1);
+      }
+    }
+    throw new Error("a `startStepRun(` call in this tree has no closing parenthesis");
+  }
+
+  const UI_SRC = join(new URL("./", import.meta.url).pathname, "..");
+  /** Every file that calls `startStepRun`, and the arguments each call was given. */
+  const CALLS = new Map(
+    shipping(UI_SRC)
+      // `lib/steprunner.ts` declares it. `export function startStepRun(` matches the same
+      // search, and the declaration is not a route in.
+      .filter((file) => file !== "lib/steprunner.ts")
+      .map((file) => [file, readFileSync(join(UI_SRC, file), "utf8")] as const)
+      .filter(([, text]) => text.includes("startStepRun("))
+      .map(([file, text]) => [
+        file,
+        [...text.matchAll(/startStepRun\(/g)].map((match) =>
+          callArguments(text, match.index + "startStepRun".length),
+        ),
+      ]),
+  );
+
+  it("every_sequence_a_person_did_not_start_names_who_did", () => {
+    expect([...CALLS.keys()].sort(), "the callers of `startStepRun` in ui/src").toEqual(
+      CALLERS.map((caller) => caller.file).sort(),
+    );
+
+    for (const caller of CALLERS) {
+      for (const call of CALLS.get(caller.file) ?? []) {
+        // `trigger:` inside the request object, which is the whole of what decides the
+        // actor: `rules_evaluate` builds `ActionContext::trigger` from a name and
+        // `ActionContext::user` from its absence. A caller that started passing one, or
+        // stopped, has changed which actor its commands are gated and recorded under.
+        expect(
+          /\btrigger:/.test(call),
+          `${caller.file} — ${caller.consent}`,
+        ).toBe(caller.trigger);
+      }
+    }
+  });
+
+  it("a_step_a_person_asked_for_is_put_to_the_gate_as_that_person", async () => {
+    // The claim itself, over the real `livePorts` wiring rather than read out of a file:
+    // a run started without a trigger reaches `rules_evaluate` with a null name, which is
+    // what makes the audit actor `user`, the approval sheet say "You", and the ledger row
+    // `human`. A build that started passing a name here would change all three at once.
+    //
+    // The fourth argument is the other half of the same call and deliberately not the
+    // same fact: `sequence` says this module will submit the line, so the host records
+    // the decision and the ledger Run can name the gate it passed. A build that stopped
+    // passing it would put `Gate::Ungated` back beside a command Tervin enforceably
+    // allowed, with nothing on screen and no other test red.
+    const handle = startStepRun(
+      { name: "Release", paneId: PANE, cwd: "/proj", steps: [step("cargo fmt")] },
+      ports(),
+    );
+    await settle();
+    finishBlock("cargo fmt");
+    await handle.outcome;
+
+    expect(api.rulesEvaluate).toHaveBeenCalledWith("cargo fmt", "/proj", null, true);
   });
 });

@@ -217,9 +217,38 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-/** Settings, opened on one section, with the reads that section fires on mount flushed. */
+/**
+ * The control that opens the connection a `.list-row` describes.
+ *
+ * Not the row element. `.list-row` is a container and the row's actions are siblings —
+ * `rename`, `forget`, `check`, `name` — because a button may not contain a button and a
+ * button's descendants are folded into its accessible name. The control that opens the
+ * connection is the first of them, and it is the one carrying the title and the preview.
+ */
+function openControl(row: Element): HTMLButtonElement {
+  const button = row.querySelector("button");
+  if (!button) throw new Error(`no control opens ${row.textContent}`);
+  return button as HTMLButtonElement;
+}
+
+/**
+ * Which page each section this file reaches is filed under.
+ *
+ * Only the sections named here, because a full copy of the arrangement belongs in one
+ * place and that place is `settings.nav.dom.test.tsx`. What this needs is the route.
+ */
+const PAGE_OF: Record<string, string> = { shell: "appearance", hosts: "bridge" };
+
+/**
+ * Settings, opened on one section, with the reads that section fires on mount flushed.
+ *
+ * Two presses where the section is not one of the five the rail draws: the page it is
+ * filed under, then the row on that page that opens it.
+ */
 async function section(id: string) {
   const view = render(<SettingsPanel />);
+  const page = PAGE_OF[id];
+  if (page) fireEvent.click(view.getByTestId(`settings-nav-${page}`));
   fireEvent.click(view.getByTestId(`settings-nav-${id}`));
   await act(async () => {});
   return view;
@@ -231,21 +260,23 @@ describe("Settings' tabs", () => {
     const nav = view.getByTestId("settings-nav-appearance").parentElement!;
     const labels = [...nav.querySelectorAll(".nav-item")].map((b) => b.textContent);
 
-    // Eleven, in the order the rail draws them: Bridge under Agents because it is the
-    // same subject from the other side, Hosts beside it.
-    expect(labels).toEqual([
-      "Appearance",
-      "Keyboard",
-      "Shell integration",
-      "Terminal profiles",
-      "Agents",
-      "Bridge",
-      "Hosts",
-      "Triggers",
-      "Tervin Rules",
-      "macOS",
-      "About",
-    ]);
+    // Five, in the order the rail draws them, since the rail became pages. Bridge is one
+    // of them and keeps its name.
+    expect(labels).toEqual(["Appearance", "Ledger", "Agents", "Bridge", "About"]);
+
+    // And what this claim was always worth is unchanged: no section came off the rail
+    // when it was rearranged, and Hosts is the one this file cares about. It is filed
+    // under Bridge now — both are Tervin reaching something that is not this window —
+    // and it opens from a row on that page under its own name.
+    fireEvent.click(view.getByTestId("settings-nav-bridge"));
+    const hosts = view.getByTestId("settings-group-hosts");
+    expect(hosts.textContent).toContain("Hosts");
+    fireEvent.click(view.getByTestId("settings-nav-hosts"));
+    await act(async () => {});
+    expect(
+      view.getByTestId("settings-dialog").querySelector("#settings-group-body-hosts"),
+      "Hosts is drawn nowhere",
+    ).not.toBeNull();
   });
 });
 
@@ -258,6 +289,9 @@ describe("a capability degradation, stated once", () => {
     // either section alone.
     const view = render(<SettingsPanel />);
 
+    // Two presses: Shell integration is filed under Appearance since the rail became
+    // five pages.
+    fireEvent.click(view.getByTestId("settings-nav-appearance"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
     await act(async () => {});
     const shellText = view.getByTestId("settings-dialog").textContent ?? "";
@@ -325,6 +359,61 @@ describe("what each runtime sent that no adapter could read", () => {
 });
 
 describe("the adapters and what they carry", () => {
+  /**
+   * The list draws one row per entry, whatever the entries are called.
+   *
+   * This is the UI half of a defect whose fix is in the walk: `discover_snapshot`
+   * probed every adapter and then every generic agent, and `codex` was in both lists,
+   * so the window logged *"Encountered two children with the same key, `codex`"* at
+   * every startup. `no_runtime_is_discovered_twice` in `agent-runtime` is what stops
+   * the array arriving that way. This asserts the other thing, which is what happens
+   * to a reader if it ever does again — **React reconciles by key, so two rows sharing
+   * one leaves a row that is silently not drawn**, and a row this product cannot draw
+   * is a row it may not have been given.
+   *
+   * Driven through an update rather than a first mount, because that is where a
+   * duplicate key actually loses a child: the initial render walks the array either
+   * way.
+   */
+  it("draws_every_discovered_row_even_when_two_of_them_share_a_runtime_id", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    // The shape the walk used to produce: the adapter's row, which ran the binary and
+    // has a version, and the generic entry's, which only asked PATH where it is. Two
+    // rows, one id, and they disagree — which is the reason neither may be dropped
+    // without somebody deciding which.
+    const adapter = discovered("codex", "Codex", { level: "supported" });
+    const generic: api.Discovery = {
+      ...discovered("codex", "Codex (managed pane)", { level: "unknown" }),
+      version: null,
+    };
+    useWorkspace.setState({
+      agentsDiscovery: { discovered: [adapter, generic], import_candidates: [] },
+    });
+
+    const view = await section("bridge");
+    // A re-render with the same list, which is what a `LookAgain` or any other store
+    // write causes and what reconciliation-by-key is asked to survive.
+    await act(async () => {
+      useWorkspace.setState({
+        agentsDiscovery: { discovered: [adapter, generic], import_candidates: [] },
+      });
+    });
+
+    const rows = view.getAllByTestId("bridge-adapter");
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.getAttribute("data-runtime-id"))).toEqual(["codex", "codex"]);
+    // `data-runtime-id` stays the bare id on both: the key is composed for React and is
+    // not an identifier, and a test or a ledger reading this attribute must still find
+    // the runtime's own name here.
+    expect(rows[0]!.textContent).toContain("Codex");
+    expect(rows[1]!.textContent).toContain("Codex (managed pane)");
+
+    const complaints = errors.mock.calls
+      .map((call) => call.map(String).join(" "))
+      .filter((line) => line.includes("same key"));
+    expect(complaints).toEqual([]);
+  });
+
   it("draws_each_adapters_mcp_support_in_the_words_the_adapter_used", async () => {
     useWorkspace.setState({
       agentsDiscovery: {
@@ -676,9 +765,9 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
     const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
       r.textContent?.includes("/bin/zsh"),
-    ) as HTMLButtonElement;
+    )!;
 
-    fireEvent.click(row);
+    fireEvent.click(openControl(row));
 
     await waitFor(() => expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1));
     expect(useWorkspace.getState().settingsOpen).toBe(false);
@@ -693,9 +782,9 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
     const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
       r.textContent?.includes("/bin/zsh"),
-    ) as HTMLButtonElement;
+    )!;
 
-    fireEvent.click(row);
+    fireEvent.click(openControl(row));
 
     await waitFor(() => expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1));
     expect(useWorkspace.getState().connectionsOpen).toBe(true);
@@ -716,9 +805,9 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
     const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
       r.textContent?.includes("/bin/zsh"),
-    ) as HTMLButtonElement;
+    )!;
 
-    fireEvent.click(row);
+    fireEvent.click(openControl(row));
 
     await waitFor(() =>
       expect(useWorkspace.getState().notices.at(-1)).toContain("no shell profile named zsh"),

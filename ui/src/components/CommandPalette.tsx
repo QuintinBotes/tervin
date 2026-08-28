@@ -85,20 +85,22 @@
  * What that gate amounts to today is stated rather than implied, because the sentence
  * above used to end "and recorded in the audit" and that was not true of these rows: a
  * `zellij action` line classifies Low and the shipped rules name no zellij, so the answer
- * is usually allow, and `evaluate_action` writes an audit row for a trigger's action and
- * not for a person's — so an allowed row leaves no record anywhere. What is recorded is a
- * decision somebody took: `rules_resolve` writes that row when a held request is
- * answered. Held is not hypothetical either, and the way it happens is unobvious — the
- * shipped rules are unanchored patterns read against the whole line, and a *tab name* is
- * part of the line, so renaming a tab to `git push --force` raises the sheet under that
- * rule's own sentence. `runZellijVerb`'s doc carries the argument; the claim these rows
- * make is that the line judged is the line run and that every refusal path sends nothing.
+ * is usually allow, and `evaluate_action` writes an audit row for a command Tervin will
+ * submit into a pane — which this is not — so an allowed row leaves no record anywhere.
+ * What is recorded is a decision somebody took: `rules_resolve` writes that row when a
+ * held request is answered. Held is not hypothetical either, and the way it happens is
+ * unobvious — the shipped rules are unanchored patterns read against the whole line, and
+ * a *tab name* is part of it, so renaming a tab to `git push --force` raises the sheet
+ * under that rule's own sentence. `runZellijVerb`'s doc carries the argument; the claim
+ * these rows make is that the line judged is the line run and that every refusal path
+ * sends nothing.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { ACTION_STATUS, DEFAULT_BINDINGS, keymapFor } from "../lib/keymap";
 import { listPanes } from "../lib/panes";
+import { t } from "../lib/strings";
 import {
   defaultPaneFields,
   LAYOUT_MODES,
@@ -116,6 +118,23 @@ export interface Entry {
   id: string;
   label: string;
   category: string;
+  /**
+   * Whether the label is machine text.
+   *
+   * The redesign draws a palette row's label in the interface face: what most rows carry
+   * is the *name of an action* — "Detach this pane to its own window", "Switch to the
+   * light theme" — and a sentence set in monospace reads as something that could be typed
+   * at a prompt, which is exactly the wrong promise for a row that changes a setting.
+   * This file drew all of them in mono, which is why the palette looked like a log where
+   * the reference looks like a menu.
+   *
+   * The exceptions are the rows whose label really is a string a shell would take: a
+   * command out of history, an alias, a branch, a path. `UniversalSearch` already draws
+   * the same distinction on `Row.mono` and in the same words — a command, a path or a sha
+   * is mono; a prompt and a commit subject are prose — so a commit found in either box is
+   * set in the same face by the same rule rather than by two.
+   */
+  mono?: boolean;
   hint?: string;
   /**
    * The row's chord as a binding is written — `mod+shift+p` — matched by `rank` and
@@ -126,13 +145,35 @@ export interface Entry {
    * the box; this is the form Settings → Keyboard writes and the one they can.
    */
   keys?: string;
+  /**
+   * Why this row cannot do the thing its label names, when it cannot.
+   *
+   * The redesign's palette keeps rows that answer nothing and prints the reason beside
+   * them in the accent, rather than dropping them — an action missing from a list that
+   * claims to cover the product is a worse answer than one that says what pressing it
+   * gets you. Two families use it: a bound action `ACTION_STATUS` records as dispatched
+   * by nothing, and {@link SINGLE_WINDOW}, which is a refusal rather than a gap.
+   *
+   * It occupies the row's right-hand column *instead of* {@link hint}, never beside it,
+   * and that is a decision rather than a layout constraint. The column is one thing per
+   * row, and for a refused row the honest thing to put in it is the reason: `agent.approve`
+   * carries ⇧⌘A, and printing that chord would be an instruction to press a key that
+   * approves nothing.
+   *
+   * Shortened to what the column can hold — {@link openingSentence} — because pressing
+   * the row is what puts the whole reason on screen, as a notice. Matched by {@link rank}
+   * for the same reason `hint` is: somebody who read a reason off a row and came back
+   * looking for it has only those words to search with.
+   */
+  reason?: string;
   run: () => void;
   /**
    * A word this row cannot be run without, asked for in the palette's own box.
    *
    * Activating such a row does not close the palette: the query box becomes the answer
    * box, {@link Ask.prompt} says what is being asked for, and Return hands the text to
-   * {@link Ask.answered}. Escape goes back to the rows.
+   * {@link Ask.answered}. Escape closes the palette outright — `overlay.close` answers
+   * it on `window` in capture, so there is no smaller step for it to take.
    *
    * One row uses it today — renaming a zellij tab, which has nowhere else to take a
    * name from — and it is deliberately a field on the row rather than a surface of its
@@ -186,6 +227,38 @@ const NOT_A_PALETTE_ROW = new Set([
   // what this file may decide is that the palette does not repeat it.
   "tab.new",
 ]);
+
+/**
+ * The one row here that names something Tervin has decided not to build.
+ *
+ * Every other refused row in this palette is an action that exists and has no
+ * dispatcher; this is a request the product answers *no* to. A terminal that puts a pane
+ * in a window of its own is what iTerm2, Ghostty and Terminal.app all do, so somebody
+ * arriving from one of them types "detach" and — before this row — got the pane-to-tab
+ * action and no explanation of the difference. An absent route is drawn with the reason
+ * rather than left out, which is `docs/DESIGN.md`'s rule about a route that does not
+ * resolve, and the alternative here was the worse half of it: a search that comes back
+ * empty reads as "Tervin has not got round to it".
+ *
+ * The claim is checkable rather than aspirational. `docs/ARCHITECTURE.md` records that
+ * this build "has two Tauri plugins and one window", and every pane in the tree belongs
+ * to a tab of that window — so there is nowhere for a detached pane to go. The second
+ * sentence names what does exist, because a refusal that leaves somebody with nothing to
+ * do next is half an answer.
+ *
+ * `Workspace` rather than a category of its own: nineteen rows about panes, tabs and the
+ * window already carry it, and a new category would be a column measurement in
+ * `palette.ranking.dom.test.tsx` bought for one row.
+ */
+export const SINGLE_WINDOW = {
+  id: "window.detach.refused",
+  label: t("palette.detach"),
+  category: "Workspace",
+  reason: t("palette.detach.reason"),
+  // The refusal and what exists instead, and nothing after them: "which is the nearest
+  // thing that exists" was the notice grading its own answer.
+  sentence: t("palette.detach.sentence"),
+} as const;
 
 /**
  * How many commits the palette holds.
@@ -409,16 +482,24 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
      *
      * With no pane there is nothing to fill, and that is said rather than left as a row
      * that did nothing when it was pressed — the same answer the keyboard rows below
-     * give for the same absence.
+     * give for the same absence. A pane whose supervisor this window has lost is the
+     * same failure one case further on and is said the same way.
      */
     const fill = (command: string) => {
       const pane = focusedPane();
-      if (pane === null) {
-        s.pushNotice(`There is no focused pane to put “${command}” in.`);
+      // Both refusals, not only the first. A pane whose supervisor this window has lost
+      // takes no bytes and says so by returning false, and a fill that reported nothing
+      // there is the row that did nothing when it was pressed, one case further on.
+      if (pane === null || !writeToPane(pane, command)) {
+        s.pushNotice(
+          pane === null
+            ? t("palette.fill.noPane", { text: command })
+            : t("palette.fill.noShell", { text: command }),
+        );
         return;
       }
+      // After the write, so the surface only changes on a write that landed.
       s.setSurface("terminal");
-      writeToPane(pane, command);
     };
 
     out.push({
@@ -490,7 +571,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // Named with the directory so searching for either word finds it.
     out.push({
       id: "project.directory",
-      label: "Project directory: what .tervin/ holds",
+      // No clause after the name explaining what the directory holds: the panel this
+      // opens draws that in full, and a row is a name and a route.
+      label: "Project directory: .tervin/",
       category: "Workspace",
       // No hint until the directory has actually been read. A row that said "found ·
       // not enabled" before anything was looked at would be reporting a state from
@@ -510,7 +593,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // blank until it has been read, for the reason the row above gives.
     out.push({
       id: "workflows.open",
-      label: "Workflows: run a committed sequence of commands",
+      // "run a committed sequence" was also the wrong verb for this row: it opens the
+      // panel, which is where the lines are read and consented to. Nothing here runs.
+      label: t("palette.workflows"),
       category: "Workspace",
       hint: !s.workspaceDir
         ? undefined
@@ -525,7 +610,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // about the database" and someone looking for a command should find the same row.
     out.push({
       id: "notebooks.open",
-      label: "Notebooks: prose and commands committed to this project",
+      label: t("palette.notebooks"),
       category: "Workspace",
       hint: !s.workspaceDir
         ? undefined
@@ -539,7 +624,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // system pasteboard's, which is a list Tervin cannot see and does not keep.
     out.push({
       id: "paste.history",
-      label: "Paste history: what was copied or pasted here",
+      label: t("palette.pasteHistory"),
       category: "Workspace",
       hint: chord("paste.history"),
       run: () => s.setPasteHistory(true),
@@ -622,9 +707,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // you are not looking at cannot be disclosed on the keyboard path and silent here.
     out.push({
       id: "input.broadcast",
-      label: s.broadcast
-        ? "Stop broadcasting input"
-        : "Broadcast input to every pane in this tab",
+      label: s.broadcast ? t("palette.broadcast.stop") : t("palette.broadcast.start"),
       category: "Workspace",
       hint: chord("input.broadcast"),
       run: () => {
@@ -657,7 +740,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       run: () => {
         // The focused pane of the active tab, which is the pane every other entry here
         // acts on. `detachPane` answers for itself when there is nothing to move.
-        const paneId = s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId;
+        const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId;
         if (paneId) s.detachPane(paneId);
       },
     });
@@ -701,6 +784,74 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           s.setActiveTab(tab.id);
         },
       });
+    }
+    // Renaming the tab that is in front, which until now had exactly one route and it
+    // was a double-click nothing named. Two doors were added at once and this is the
+    // second: the strip's own context menu is the one a pointer finds, and this is the
+    // one a search finds — the palette is where somebody who does not know a feature
+    // exists goes looking for it, so a capability that is only a gesture is a capability
+    // that is only discovered by accident.
+    //
+    // The active tab, and not one row per tab. Renaming a tab you are not looking at is a
+    // name typed against a label you cannot see, and the strip's own menu already reaches
+    // any tab the pointer can.
+    const activeTab = s.tabs.find((tab) => tab.id === s.activeTabId);
+    if (activeTab) {
+      out.push({
+        id: "tab.rename",
+        label: "Rename tab",
+        category: "Tab",
+        // What it is called now, so the row says which tab it lands on without a second
+        // sentence — the strip may be off screen behind another surface.
+        hint: tabDisplayTitle(activeTab, s.panes),
+        // Empty for the reason the zellij row's is: a row carrying an `ask` is answered
+        // rather than run, and there is nothing this could do without the name.
+        run: () => {},
+        ask: {
+          // The last sentence is the way out of a pin, and it names the *other* route on
+          // purpose: `answerAsk` refuses an empty answer, so this box cannot be the
+          // undo — and a prompt that offered one here would be describing a keystroke
+          // that does nothing. A control with no undo is one people stop using, so the
+          // undo has to be written down; it just has to be written down truthfully.
+          prompt:
+            "This tab takes the name and keeps it, whatever the program in it calls " +
+            "itself. Return renames it; Escape closes without renaming. To give the " +
+            "name back to the pane, rename the tab in the strip and leave the field " +
+            "empty — this box sends nothing while it is empty.",
+          placeholder: "New name for this tab",
+          answered: (name) => {
+            s.setSurface("terminal");
+            s.renameTab(activeTab.id, name);
+          },
+        },
+      });
+    }
+    // Naming the pane the keyboard is in. `setPaneTitle` was in the store with no
+    // interface behind it at all, so the well's header read `pane 1` for as long as the
+    // pane existed and there was no way to say otherwise.
+    //
+    // A row here as well as the pane's own context menu, and for the same reason the tab
+    // has both: the menu is what a pointer finds and this is what a search finds. It runs
+    // rather than asking, because the field it opens is *in the pane's header* — the name
+    // belongs beside the thing it names, and typing it here would be typing a label into
+    // a box that is about to close over the header it lands on.
+    {
+      const paneId = focusedPane();
+      if (paneId !== null) {
+        out.push({
+          id: "pane.rename",
+          label: "Rename pane",
+          category: "Tab",
+          // What it is called now, which is the ordinal until somebody has named it.
+          hint: s.panes[paneId]?.name ?? "in the well's header",
+          run: () => {
+            // The header is on the terminal surface, so a rename opened from Review
+            // would put a field somewhere nobody can see.
+            s.setSurface("terminal");
+            s.setRenamingPane(paneId);
+          },
+        });
+      }
     }
     // Layout modes, which are surfaces with zone 4 arranged: a row here is the whole of
     // what a mode is. They sit beside the Surface rows rather than replacing them because
@@ -790,6 +941,16 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: "four rows, nothing written until you apply",
       run: () => s.beginOnboarding(),
     });
+    // The refusal, drawn as a row for the reason at {@link SINGLE_WINDOW}. Pressing it
+    // answers in full, exactly as the keyboard rows with no dispatcher do — the column
+    // holds one clause and the notice holds the rest, including what to do instead.
+    out.push({
+      id: SINGLE_WINDOW.id,
+      label: SINGLE_WINDOW.label,
+      category: SINGLE_WINDOW.category,
+      reason: SINGLE_WINDOW.reason,
+      run: () => s.pushNotice(SINGLE_WINDOW.sentence),
+    });
 
     // Agent profiles: this is the fast path for switching account or install.
     for (const profile of s.agents?.profiles ?? []) {
@@ -862,11 +1023,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         id: `block.${block.id}`,
         label: block.command,
         category: "History",
+        // A command line, so it is set in the face a command line is read in.
+        mono: true,
         hint: block.status,
-        run: () => {
-          const tab = s.tabs.find((t) => t.id === s.activeTabId);
-          if (tab?.activePaneId) writeToPane(tab.activePaneId, block.command);
-        },
+        run: () => fill(block.command),
       });
     }
 
@@ -876,11 +1036,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         id: `alias.${name}`,
         label: name,
         category: "Alias",
+        mono: true,
         hint: expansion,
-        run: () => {
-          const tab = s.tabs.find((t) => t.id === s.activeTabId);
-          if (tab?.activePaneId) writeToPane(tab.activePaneId, name);
-        },
+        run: () => fill(name),
       });
     }
 
@@ -898,6 +1056,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         id: `branch.${branch.name}`,
         label: branch.name,
         category: "Branch",
+        mono: true,
         hint: branchHint(branch),
         // Quoted: a branch name is `refs/heads/` minus the prefix and holds slashes,
         // spaces and quotes as readily as any other string a person types.
@@ -955,6 +1114,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         id: `ssh.${host.alias}`,
         label: host.alias,
         category: "SSH host",
+        // The alias out of `~/.ssh/config`, which is what `ssh` itself takes as an
+        // argument. Unlike the Connection rows above it, nothing here was named by Tervin.
+        mono: true,
         hint: sshDetail(host),
         run: () => void s.openConnection({ kind: "ssh", alias: host.alias }, host.alias),
       });
@@ -1028,9 +1190,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           // met on a sheet whose stated reason is about a remote.
           prompt:
             `The focused tab in zellij session ${zellijSession} takes this name. Return ` +
-            `asks Tervin Rules and renames it if the answer is yes; Escape goes back. ` +
-            `The name becomes part of the command line Tervin Rules reads, so a name ` +
-            `that reads like a risky command is held for approval.`,
+            `asks Tervin Rules and renames it if the answer is yes; Escape closes ` +
+            `without renaming. ` +
+            `The name becomes part of the line Tervin Rules reads, so one that reads ` +
+            `like a risky command is held for approval.`,
           placeholder: "New name for the focused tab",
           answered: (name) => verb({ kind: "rename_tab", name }),
         },
@@ -1073,7 +1236,14 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         id: binding.id,
         label: binding.label,
         category: "Keyboard",
-        hint: sentence === null ? chord(binding.id) : openingSentence(sentence),
+        // One right-hand column, and which field fills it says what kind of row this is.
+        // A dispatched action gets its chord in `hint` and is drawn muted; an action
+        // nothing dispatches gets `reason`, drawn in the accent, which is the redesign's
+        // mark for "this row is here to tell you something rather than to be pressed".
+        // The text is the same either way — the shortened sentence — so a reader who was
+        // looking at this before the redesign is looking at the same words now.
+        hint: sentence === null ? chord(binding.id) : undefined,
+        reason: sentence === null ? undefined : openingSentence(sentence),
         run: () => {
           if (sentence !== null) {
             // Said in full rather than dispatched. `runAction` has no case for any of
@@ -1133,15 +1303,24 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       id: `file.${file.path}`,
       label: file.path,
       category: file.is_dir ? "Folder" : "File",
-      hint: file.is_dir ? "cd" : "open",
+      mono: true,
+      // `path`, not `open`: a File row writes a quoted path at the prompt and opens
+      // nothing. A Folder row really does write `cd <path>`, so "cd" is accurate and stays.
+      hint: file.is_dir ? "cd" : "path",
       run: () => {
-        const tab = s.tabs.find((t) => t.id === s.activeTabId);
-        if (!tab?.activePaneId) return;
-        // A folder is somewhere to go; a file is something to open.
-        writeToPane(
-          tab.activePaneId,
-          file.is_dir ? `cd ${shellQuote(file.path)}` : `${shellQuote(file.path)}`,
-        );
+        const text = file.is_dir ? `cd ${shellQuote(file.path)}` : shellQuote(file.path);
+        const pane = focusedPaneOf(s);
+        // The same two refusals `fill` gives one memo up, written out because `fill` is
+        // scoped to `entries` and this list is built in `results`.
+        if (pane === null || !writeToPane(pane, text)) {
+          s.pushNotice(
+            pane === null
+              ? t("palette.fill.noPane", { text })
+              : t("palette.fill.noShell", { text }),
+          );
+          return;
+        }
+        s.setSurface("terminal");
       },
     }));
 
@@ -1215,7 +1394,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Command palette"
+      aria-label={t("palette.label")}
       // The scrim rather than the input, because what reads this is the visual harness
       // and what it wants is the *card*: `tests/e2e/appearance.e2e.ts` finds a dialog's
       // card by taking the one element its scrim wraps, which is how
@@ -1236,26 +1415,62 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       <div
         onClick={(e) => e.stopPropagation()}
         className="overlay-surface col"
+        // 680 where the redesign draws 660, and the twenty pixels are the difference
+        // between this palette and the reference build's. A row here is four columns —
+        // a 92px category, the label, a reason of up to 290, and a chord — where the
+        // reference draws a 64px group and one word, and 660 leaves the label under
+        // 260px on the rows that carry a reason. The category column's width is a
+        // measurement rather than a preference; see `CATEGORY_COLUMN`.
         style={{ width: "min(680px, 92vw)", maxHeight: "70vh" }}
       >
+        {/*
+          The overlay header the redesign gives all nine of them: a mono glyph in the
+          accent, the box, and the key that closes it, on one hairline-bottomed row.
+
+          The glyph is `❯` — a prompt, because what this box takes is what you would
+          otherwise have typed at one — and `aria-hidden`, because read aloud it is the
+          name of a punctuation character rather than a fact about the palette. The
+          border moves from the input to this row for the same reason: the rule belongs
+          under the whole header, not under the box, and an input carrying its own
+          bottom border left the glyph and the chord sitting outside the line.
+
+          `esc` is drawn rather than looked up in the keymap, and it is the one chord in
+          this file that is. Escape here is not the `overlay.close` binding a user can
+          move: `App`'s window handler answers a bare Escape in capture and closes
+          whatever overlay is open, so what this says is true whatever Settings holds.
+        */}
+        <div
+          className="row"
+          style={{
+            flex: "none",
+            gap: "var(--sp-4)",
+            padding: "0 var(--sp-4)",
+            borderBottom: "1px solid var(--tervin-line)",
+          }}
+        >
+          <span
+            aria-hidden="true"
+            className="mono"
+            style={{ flex: "none", color: "var(--tervin-accent)", fontSize: "var(--text-body)" }}
+          >
+            ❯
+          </span>
         <input
           ref={inputRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             // While a row is asking for a word there are no rows to walk and nothing to
-            // take from the list: Return answers the question and Escape puts the rows
-            // back, which is a smaller step than closing the whole palette from a state
-            // the user reached by pressing a row.
+            // take from the list: Return answers the question, and nothing else here
+            // claims a key.
             if (ask !== null) {
               if (e.key === "Enter") {
                 e.preventDefault();
                 answerAsk();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                setAsk(null);
-                setQuery("");
               }
+              // Escape is deliberately absent: `overlay.close` answers it on `window` in
+              // capture and consumes it, so a branch here could never run. PasteHistory
+              // and UnicodePicker carry the same note for the same reason.
               return;
             }
             if (e.key === "ArrowDown") {
@@ -1275,14 +1490,21 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
               s.setPalette(false);
             }
           }}
-          placeholder={ask?.placeholder ?? "Actions, layouts, agents, workflows, history, aliases…"}
+          placeholder={ask?.placeholder ?? t("palette.placeholder")}
           aria-label={ask === null ? "Search commands" : ask.placeholder}
+          // Focus never leaves this input, so without these the arrow keys move a
+          // highlight a screen reader is never told about: `aria-selected` is not a valid
+          // property of `role="button"` and is dropped. `CompletionMenu.tsx` already does
+          // this correctly and is the shape being copied.
+          aria-controls="palette-results"
+          aria-activedescendant={results[index] ? `palette-row-${index}` : undefined}
           data-testid="palette-input"
+          className="grow"
           style={{
             border: "none",
-            borderBottom: "1px solid var(--tervin-line)",
             borderRadius: 0,
-            padding: "var(--sp-3) var(--sp-4)",
+            padding: "var(--sp-4) 0",
+            minWidth: 0,
             // The surface title's size and not the `.title` role, which also carries 600:
             // this line holds what the user is typing, and a query set in semibold is
             // the interface claiming somebody else's text as its own heading.
@@ -1290,8 +1512,26 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
             background: "transparent",
           }}
         />
+          <span
+            className="mono"
+            style={{
+              flex: "none",
+              color: "var(--tervin-dim)",
+              fontSize: "var(--text-chip)",
+            }}
+          >
+            esc
+          </span>
+        </div>
 
-        <div style={{ overflow: "auto", minHeight: 0 }}>
+        {/*
+          `--sp-2` around the list, which is the 7px the reference insets it by. It is the
+          selection that needs it: `.palette-row`'s fill is the whole row, so with the list
+          flush to the card the highlight ran into both edges and read as a band across the
+          overlay rather than as one row picked out of a list. The corner that finishes the
+          job is `.palette-row`'s and belongs in `base.css` beside the rest of that rule.
+        */}
+        <div style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-2)" }}>
           {ask !== null ? (
             // The rows are gone while the question is up, so nothing on screen can be
             // taken by a Return meant for the answer. The sentence says what the answer
@@ -1313,43 +1553,98 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
               {focusedPaneId === null
                 ? `Nothing matches “${query}”, and there is no focused pane to put it in.`
                 : `Nothing matches “${query}”. Return puts it in the focused pane and does not run it.`}{" "}
+              {/*
+                What was searched, as a list rather than as a tour of it. Every source is
+                still named — an empty state that leaves one out is one a reader will
+                conclude the palette cannot search — and what went is the words around
+                the names: "the other tabs", "saved arrangements", "your shell aliases",
+                "the hosts in your SSH config" and "the connections you saved" each spent
+                two or three words on a source the reader is being told is searched in
+                the same breath.
+
+                The commit bound is not one of those and stays. A number there is what
+                keeps "commits" from reading as all of them, which is a claim this list
+                would otherwise be making by leaving it out. The help sentence keeps its
+                first clause for the same reason — "there is nothing to search" is a
+                capability rather than a description — while where a project's own
+                instructions live is a second answer to a question nobody asked here.
+              */}
               The palette covers actions and the chords they are bound to, surfaces,
-              layouts, saved arrangements, the other tabs, background tasks, agent
-              profiles, this project's committed workflows and
-              notebooks, command history, your shell aliases, this repository's branches
-              and its {RECENT_COMMITS} most recent commits, the hosts in your SSH config,
-              the connections you saved, and every file in the project. There are no help
-              articles to search: the keyboard reference is the only document Tervin
-              ships, and a project's own instructions are in Settings.
+              layouts, arrangements, tabs, background tasks, agent profiles, this
+              project's workflows and notebooks, command history, aliases, branches, the
+              last {RECENT_COMMITS} commits, SSH hosts, saved connections and every file
+              in the project. There are no help articles: the keyboard reference is the
+              only document Tervin ships.
             </div>
           ) : (
-            results.map((entry, i) => (
-              // `.palette-row`, which is spec 20.9's fourth row geometry and not
-              // `.list-row` with overrides: 8/14 padding, no hairline under it, no 2px
-              // accent border, and its selection is the fill alone. The reasoning is at
-              // the rule in `base.css`; the part that belongs here is that hover and
-              // selection are one state in this control, because `onMouseEnter` moves
-              // the index — a hovered row *is* the row Return runs, so it must not be
-              // possible for the two to look different.
-              <button
-                key={entry.id}
-                data-testid="palette-result"
-                aria-selected={i === index}
-                onMouseEnter={() => setIndex(i)}
-                onClick={runSelected}
-                className="palette-row"
-              >
-                <span className="meta" style={{ width: CATEGORY_COLUMN, flex: "none" }}>
-                  {entry.category}
-                </span>
-                <span className="truncate grow mono">{entry.label}</span>
-                {entry.hint && (
-                  <span className="meta truncate" style={{ maxWidth: 220 }}>
-                    {entry.hint}
+            // The list the input's `aria-controls` names, and the only element between
+            // the two that carries an id: a row is pointed at by
+            // `aria-activedescendant`, which is why each one has an id of its own.
+            <div role="listbox" id="palette-results" aria-label={t("palette.results")}>
+              {results.map((entry, i) => (
+                // `.palette-row`, which is spec 20.9's fourth row geometry and not
+                // `.list-row` with overrides: 8/14 padding, no hairline under it, no 2px
+                // accent border, and its selection is the fill alone. The reasoning is at
+                // the rule in `base.css`; the part that belongs here is that hover and
+                // selection are one state in this control, because `onMouseEnter` moves
+                // the index — a hovered row *is* the row Return runs, so it must not be
+                // possible for the two to look different.
+                <button
+                  key={entry.id}
+                  id={`palette-row-${i}`}
+                  data-testid="palette-result"
+                  // `option`, because `aria-selected` on a `button` is dropped: the
+                  // highlight the arrow keys move was drawn and announced to nobody.
+                  role="option"
+                  aria-selected={i === index}
+                  onMouseEnter={() => setIndex(i)}
+                  onClick={runSelected}
+                  className="palette-row"
+                >
+                  <span className="meta" style={{ width: CATEGORY_COLUMN, flex: "none" }}>
+                    {entry.category}
                   </span>
-                )}
-              </button>
-            ))
+                  {/*
+                    The face is the row's, not the list's. See `Entry.mono`: an action's
+                    name is prose and a command out of history is not, and drawing both in
+                    monospace made every row look like something that would be sent to a
+                    shell. `UniversalSearch` writes this same line for the same reason.
+                  */}
+                  <span className={entry.mono ? "truncate grow mono" : "truncate grow"}>
+                    {entry.label}
+                  </span>
+                  {/*
+                    One right-hand column, filled by whichever of the two the row has.
+                    A reason is drawn in the accent, which is this design's one meaning
+                    for that colour — *this needs you* — and here what it needs is to be
+                    read before the row is pressed. A hint is meta, because a chord or a
+                    count is furniture.
+
+                    Never both, and never a fourth span: `reason` and `hint` are set
+                    exclusively at every call site, so a row is two or three spans wide
+                    exactly as it was. Three readers in the test suite walk these spans by
+                    index and one of them is not this surface's to edit.
+                  */}
+                  {entry.reason ? (
+                    <span
+                      className="truncate"
+                      style={{
+                        maxWidth: 290,
+                        flex: "none",
+                        color: "var(--tervin-accent)",
+                        fontSize: "var(--text-meta)",
+                      }}
+                    >
+                      {entry.reason}
+                    </span>
+                  ) : entry.hint ? (
+                    <span className="meta truncate" style={{ maxWidth: 220 }}>
+                      {entry.hint}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
           )}
         </div>
       </div>
@@ -1366,7 +1661,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
  * rule and honoured under another.
  */
 function focusedPaneOf(s: ReturnType<typeof useWorkspace.getState>): string | null {
-  return s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId ?? null;
+  return s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
 }
 
 /**
@@ -1443,8 +1738,13 @@ export function rank(
 
   const scored: { entry: Entry; score: number }[] = [];
   for (const entry of entries) {
-    const haystack =
-      `${entry.label} ${entry.category} ${entry.hint ?? ""} ${entry.keys ?? ""}`.toLowerCase();
+    // `reason` is in here for `hint`'s reason: it is the row's right-hand column, and a
+    // reader who saw a sentence on a row has only its words to come back with. The
+    // parenthesis matters — `toLowerCase` on a concatenation and not on its last piece.
+    const haystack = (
+      `${entry.label} ${entry.category} ${entry.hint ?? ""} ` +
+      `${entry.reason ?? ""} ${entry.keys ?? ""}`
+    ).toLowerCase();
     const label = entry.label.toLowerCase();
 
     let score = -1;

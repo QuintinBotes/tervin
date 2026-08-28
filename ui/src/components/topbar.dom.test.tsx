@@ -136,8 +136,24 @@ function repo(branch: string, changed: number): api.RepoStatus {
   };
 }
 
-/** Every surface the bar switches between. */
-const SURFACES: Surface[] = ["terminal", "plan", "agents", "review", "debug", "tasks", "history"];
+/**
+ * Every surface the bar switches between.
+ *
+ * `tasks` is deliberately not here. The surface still exists and still renders when
+ * something sets it, but it is out of the dock, so the claim below — that exactly one
+ * dock item is marked and it is the one on screen — has nothing to find for it. A
+ * surface with no dock row is not an unmarked dock; it is a surface this list is not
+ * about.
+ */
+const SURFACES: Surface[] = [
+  "terminal",
+  "plan",
+  "agents",
+  "review",
+  "debug",
+  "ledger",
+  "history",
+];
 
 beforeAll(() => {
   installBrowserGaps();
@@ -155,14 +171,14 @@ beforeEach(resetWorkspace);
 afterEach(cleanup);
 
 describe("the top command bar", () => {
-  it("measures 44px on every surface, and on none of them measures anything else", async () => {
+  it("measures 52px on every surface, and on none of them measures anything else", async () => {
     await mountApp();
 
     for (const surface of SURFACES) {
       act(() => useWorkspace.getState().setSurface(surface));
       expect({ surface, height: declaredHeight(topBar()) }).toEqual({
         surface,
-        height: "44px",
+        height: "52px",
       });
     }
 
@@ -170,7 +186,7 @@ describe("the top command bar", () => {
     // one control in the bar that changes appearance while it is open — the height is
     // asserted with it open because that is the change that could have moved it.
     act(() => useWorkspace.getState().setSettings(true));
-    expect(declaredHeight(topBar())).toBe("44px");
+    expect(declaredHeight(topBar())).toBe("52px");
   });
 
   it("leaves no waiting chip in the bar while nothing is waiting", async () => {
@@ -185,8 +201,12 @@ describe("the top command bar", () => {
     );
 
     const chip = await findByTestId("waiting-chip");
-    // A count and a noun, derived from the Thread's state rather than stored beside it.
-    expect(chip.textContent).toBe("1 agent waiting on you");
+    // A count and a noun, derived from the Thread's state rather than stored beside it —
+    // and the chord for where it takes you, which is the redesign's. `textContent`
+    // includes the key cap because it is a `<kbd>` inside the button; the sentence is
+    // still the whole of what the control says, and `waitingPhrase` is still the one
+    // derivation the chip, the live region and the tooltip all read.
+    expect(chip.textContent).toBe("1 agent waiting on you⌘2");
 
     act(() => useWorkspace.setState({ threads: {} }));
     await waitFor(() => expect(queryByTestId("waiting-chip")).toBeNull());
@@ -202,7 +222,7 @@ describe("the top command bar", () => {
         },
       }),
     );
-    expect((await findByTestId("waiting-chip")).textContent).toBe("2 agents waiting on you");
+    expect((await findByTestId("waiting-chip")).textContent).toBe("2 agents waiting on you⌘2");
   });
 
   it("opens the palette from the identity button", async () => {
@@ -235,7 +255,7 @@ function panePointedAt(cwd: string): void {
   });
 }
 
-  it("says the branch and the dirty count without naming the project at all", async () => {
+  it("names the project inside the git chip, where it cannot outlive what makes it true", async () => {
     const { findByTestId } = await mountApp();
     act(() => {
       useWorkspace.setState({
@@ -245,17 +265,28 @@ function panePointedAt(cwd: string): void {
       panePointedAt("/Users/dev/Projects/tervin");
     });
 
-    // The mark alone. The project's name was here, was asked to be only the logo twice —
-    // the second time because the tag held a project the pane had left — and is gone. A
-    // name that is right most of the time is not what the widest control in the bar is
-    // for, and the path is still one hover away.
+    // **The project's name is back in the bar, and where it is now is the whole of why
+    // that is not a revert.** It was beside the mark, drawn unconditionally, and was
+    // asked to be only the logo twice — the second time because the tag held a project
+    // the pane had left. So it went, and the identity became the mark alone.
+    //
+    // The redesign's lockup is the mark and the *application's* name, which cannot go
+    // stale; the project's name is inside the repo chip, under `paneInProject`. That
+    // guard is what the old placement lacked: the chip is drawn only while the focused
+    // pane is inside the repository it describes, so the name is true exactly when the
+    // branch beside it is — and the test below is the one that proves it, by walking the
+    // pane out and finding the whole control gone.
     const identity = await findByTestId("identity");
-    expect(identity.textContent).not.toContain("tervin");
+    expect(identity.textContent).toContain("tervin");
+    expect(identity.textContent, "the lockup names a project rather than the product").toBe(
+      "tervin",
+    );
     expect(identity.title).toContain("/Users/dev/Projects/tervin");
 
     // Git state is its own target, because the mark opens the palette and this opens
     // Review — different questions, so they cannot share a press.
     const branch = await findByTestId("identity-branch");
+    expect(branch.textContent).toContain("tervin");
     expect(branch.textContent).toContain("v1");
     expect(branch.textContent).toContain("3");
   });
@@ -263,10 +294,12 @@ function panePointedAt(cwd: string): void {
   it("draws no branch at all when the focused pane has left the repository", async () => {
     // `git_status` is confined to the project, so the status on hand describes a
     // repository the pane may have walked out of — `cd ~` and the bar went on naming a
-    // branch over a shell in a directory git has never heard of. With the project's name
-    // no longer beside it there is nothing left to say whose branch it is, which makes a
-    // wrong one worse than none. Saying nothing is the answer rather than reaching
-    // outside the project to find out.
+    // branch over a shell in a directory git has never heard of. Saying nothing is the
+    // answer rather than reaching outside the project to find out.
+    //
+    // This guard is now carrying the project's name as well as the branch, which is what
+    // let the name come back into the bar at all: the chip goes, and both facts go with
+    // it. A name outside this control would be the exact defect that removed it.
     const { findByTestId, queryByTestId } = await mountApp();
     act(() => {
       useWorkspace.setState({
@@ -302,13 +335,17 @@ function panePointedAt(cwd: string): void {
     await waitFor(() => expect(useWorkspace.getState().notices.length).toBeGreaterThan(0));
   });
 
-  it("marks exactly one surface in the nav, and marks the one on screen", async () => {
+  it("marks exactly one surface in the dock, and marks the one on screen", async () => {
+    // The dock, not the bar: the redesign moved the navigation to zone 4. This file is
+    // about the command bar and this claim stayed here rather than moving with it,
+    // because what it asserts is that `setSurface` and the drawn selection are one
+    // answer — and that is a claim about the shell rather than about either zone.
     await mountApp();
 
     for (const surface of SURFACES) {
       act(() => useWorkspace.getState().setSurface(surface));
       const marked = Array.from(
-        document.querySelectorAll<HTMLElement>('.nav-item[aria-selected="true"]'),
+        document.querySelectorAll<HTMLElement>('.dock-item[aria-selected="true"]'),
       );
       expect(marked).toHaveLength(1);
       expect(marked[0]!.textContent).toContain(

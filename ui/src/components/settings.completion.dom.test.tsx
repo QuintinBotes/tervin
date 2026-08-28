@@ -121,10 +121,14 @@ describe("--help parsing in Settings", () => {
 
     // The sentence a user has to be able to read before answering. Not "completes flags
     // for more commands" — the cost, in the words that name the action.
+    //
+    // The hint had a third sentence, "Tervin does not do that unless you turn it on",
+    // which restated the second one in the other direction. It is gone and the cost is
+    // not: what this asserts is that the row still says a program gets run, which is the
+    // behaviour the test is named for.
     expect(copy).toContain(
-      "Parse --help for commands your shell has no completions for. Off by default: " +
-        "this runs the program to read its flags. Tervin does not do that unless you " +
-        "turn it on.",
+      "Parse --help for commands your shell has no completions for. Off by default, " +
+        "because it runs the program to read its flags.",
     );
     // And the bounds, so "runs the program" is not left to the imagination: what is
     // run, when, and what is refused outright.

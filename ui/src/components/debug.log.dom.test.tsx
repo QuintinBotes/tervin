@@ -26,6 +26,11 @@
  * That test therefore proves the surface does not move a view it was told is held; it
  * cannot prove the browser's own numbers say it is. `docs/MANUAL-TEST.md` §6c carries the
  * half that needs a screen.
+ *
+ * The redesign splits a line into an event name and a message, so the assertions below
+ * read those two cells rather than one string. That is the same claim in the shape the
+ * surface now has: `thread.failed: exit 101` is still both halves on one row, and the
+ * name is still the kind the runtime sent rather than a word this file chose for it.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -107,17 +112,31 @@ function well(): string {
   return document.querySelector('[data-testid="debug-lines"]')?.textContent ?? "";
 }
 
+/** The event names in the fixed column, in the order the feed draws them. */
+function names(): string[] {
+  return [
+    ...document.querySelectorAll('[data-testid="debug-lines"] [data-testid="debug-event"]'),
+  ].map((cell) => cell.textContent ?? "");
+}
+
+/** The messages beside them, in the same order. */
+function messages(): string[] {
+  return [
+    ...document.querySelectorAll('[data-testid="debug-lines"] [data-testid="debug-message"]'),
+  ].map((cell) => cell.textContent ?? "");
+}
+
 function counts(): string {
   return document.querySelector('[data-testid="debug-counts"]')?.textContent ?? "";
 }
 
 /**
- * One filter word on the bar, or null when it is not being offered.
+ * One filter chip, or null when it is not being offered.
  *
  * Found by the word a reader sees rather than by a test id, because the claim these
  * tests make about the controls is that the settings are *words on screen*: a lookup
  * that could still find a control whose label had been replaced by an icon would not be
- * measuring the thing spec 21.2 asks for.
+ * measuring the thing the design asks for.
  */
 function word(label: string): HTMLButtonElement | null {
   const bar = document.querySelector('[data-testid="debug-filters"]');
@@ -125,10 +144,10 @@ function word(label: string): HTMLButtonElement | null {
   return (found as HTMLButtonElement | undefined) ?? null;
 }
 
-/** Press one filter word, the way a pointer does. */
+/** Press one filter chip, the way a pointer does. */
 async function press(label: string): Promise<void> {
   const button = word(label);
-  expect(button, `no filter word reading “${label}” is on the bar`).not.toBeNull();
+  expect(button, `no filter chip reading “${label}” is on the row`).not.toBeNull();
   await act(async () => {
     fireEvent.click(button!);
   });
@@ -167,9 +186,119 @@ describe("the log the Debug surface draws", () => {
     // Two facts that live in two different places in the product — an event on a
     // Thread's timeline, and a grey line inside one xterm buffer — read here in one
     // list, which is the whole reason this surface exists.
-    expect(well()).toContain("thread.failed: exit 101");
-    expect(well()).toContain("process exited with status 1");
+    //
+    // The agent event is named by the kind the runtime sent; the pane exit is named by
+    // its source, because the subject `lineFromPaneExit` writes is the window's own pane
+    // id and a UUID clipped into a 146px column is not a name. The id is still on screen,
+    // at the head of the sentence where the whole of it can be read.
+    expect(names()).toEqual(["thread.failed", "pty"]);
+    expect(messages()[0]).toBe("exit 101");
+    expect(messages()[1]).toContain("process exited with status 1");
+    expect(messages()[1], "the pane the exit was about is not on the row").toMatch(/^pane \S+: /);
     expect(counts()).toBe("2 lines");
+  });
+
+  it("names_the_event_in_the_kind_the_runtime_sent_rather_than_a_word_of_its_own", async () => {
+    // The column is the vocabulary `events.rs` defines, uppercased by CSS and not by
+    // this app: what is in the DOM is the kind, so a runtime that adds one appears here
+    // under its own name instead of under whatever this file would have mapped it to.
+    // `runtime.unclassified` is the case that matters — twenty characters, the longest
+    // the runtime can send, and the row this surface exists for.
+    await mountApp();
+    await emit("thread://event", event({ payload: { type: "runtime.unclassified" } }));
+    act(() => useWorkspace.getState().setSurface("debug"));
+
+    expect(names()).toEqual(["runtime.unclassified"]);
+    // Uppercase is the treatment and not the string. A row whose name had been
+    // upper-cased in TypeScript would be a kind nobody can grep the Rust for.
+    const cell = document.querySelector<HTMLElement>('[data-testid="debug-event"]')!;
+    expect(cell.style.textTransform).toBe("uppercase");
+    // And the whole line is on the row, because the column clips: an event name ending
+    // in an ellipsis with nowhere to read the rest is a name the surface did not give.
+    const row = document.querySelector('[data-testid="debug-row"]')!;
+    expect(row.getAttribute("title")).toContain("runtime.unclassified");
+  });
+
+  it("says_on_the_row_that_an_event_it_could_not_read_was_kept_rather_than_guessed_at", async () => {
+    // The philosophy row. `runtime.unclassified` is an event Tervin recorded and could
+    // not classify, and `LogLine.raw` is the pointer to the body it kept — a feed that
+    // showed the summary and said nothing about the body reads exactly like a runtime
+    // that threw it away. The mark is deliberately not a control: opening a payload is
+    // the Bridge's, and the title says so rather than offering a press that does nothing.
+    await mountApp();
+    await emit(
+      "thread://event",
+      event({
+        payload: { type: "runtime.unclassified" },
+        summary: "assistant delta",
+        raw: { kind: "stream-json", pointer: "evt_1#raw", byte_len: 412, redacted: false },
+      }),
+    );
+    act(() => useWorkspace.getState().setSurface("debug"));
+
+    expect(well()).toContain("raw kept");
+    const mark = [...document.querySelectorAll('[data-testid="debug-lines"] span')].find(
+      (s) => s.textContent === "raw kept",
+    )!;
+    expect(mark.tagName, "the kept-payload mark became a control that opens nothing").toBe("SPAN");
+    expect(mark.getAttribute("title")).toContain("nothing on this surface opens one");
+
+    // And a line whose source stashed nothing does not wear the mark: a feed where every
+    // row said "raw kept" would be saying nothing at all.
+    await emit("thread://event", event({ id: "e2", payload: { type: "command.started" } }));
+    expect(
+      [...document.querySelectorAll('[data-testid="debug-lines"] span')].filter(
+        (s) => s.textContent === "raw kept",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("shows_a_programs_own_percentage_as_a_number_with_no_track_behind_it", async () => {
+    // The second philosophy row, and the hardest case for the no-bar rule: OSC 9;4
+    // carries a denominator, so a filled track is drawable — and it would turn the
+    // program's claim into Tervin's picture of it. The number comes from the store field
+    // `TerminalPane` writes from `pane://progress`, so this is the app's own reading and
+    // not a fixture in the feed.
+    await mountApp();
+    await aPaneWithASession();
+    act(() => {
+      const store = useWorkspace.getState();
+      const paneId = Object.keys(store.panes)[0]!;
+      store.setPaneProgress(paneId, { state: "percent", percent: 68 });
+      store.setSurface("debug");
+    });
+
+    const strip = document.querySelector('[data-testid="debug-progress"]')!;
+    expect(strip.textContent).toContain("68%");
+    expect(strip.textContent).toContain("osc.progress");
+    expect(strip.textContent).toContain("draws no bar");
+    // Nothing in the strip has a width standing for a fraction of anything: a bar is a
+    // box whose size is the number, and that is the one drawing this product refuses.
+    for (const node of strip.querySelectorAll<HTMLElement>("*")) {
+      expect(node.style.width, "a track was drawn behind a stated percentage").toBe("");
+    }
+    // The claim attributes itself to the program in the tooltip as well as in the strip's
+    // own sentence, so the number is never read as Tervin's own measurement.
+    expect(strip.querySelector('[title*="by its own count"]')).not.toBeNull();
+
+    // A state that carries no number says the word and still draws nothing determinate.
+    act(() => {
+      const store = useWorkspace.getState();
+      const paneId = Object.keys(store.panes)[0]!;
+      store.setPaneProgress(paneId, { state: "indeterminate" });
+    });
+    expect(document.querySelector('[data-testid="debug-progress"]')!.textContent).toContain(
+      "working",
+    );
+
+    // And the claim goes when the program withdraws it: a percentage that outlives the
+    // process that stated it is a claim about nothing.
+    act(() => {
+      const store = useWorkspace.getState();
+      const paneId = Object.keys(store.panes)[0]!;
+      store.setPaneProgress(paneId, null);
+    });
+    expect(document.querySelector('[data-testid="debug-progress"]')).toBeNull();
   });
 
   it("offers_only_the_sources_that_have_produced_a_line", async () => {
@@ -177,23 +306,48 @@ describe("the log the Debug surface draws", () => {
     await emit("thread://event", event());
     act(() => useWorkspace.getState().setSurface("debug"));
 
-    // One source has spoken, so there is nothing to choose between and the control is
+    // One source has spoken, so there is nothing to choose between and the chip is
     // absent rather than offering a filter that selects everything.
-    expect(word("Agent events"), "a source filter was drawn over one source").toBeNull();
+    expect(word("thread"), "a source chip was drawn over one source").toBeNull();
 
     await aPaneWithASession();
     await emit("pane://exited", { paneId: "backend-1", exitCode: 0 });
 
-    expect(word("Agent events")).not.toBeNull();
-    expect(word("Shell lifecycle")).not.toBeNull();
+    expect(word("thread")).not.toBeNull();
+    expect(word("pty")).not.toBeNull();
     // And the source nothing has fed is not offered. `adapter` has no call site yet —
     // `ThreadInfo.diagnostics` is re-sent on every poll and turning it into lines that
     // arrive once needs a record of what has been noted — so offering it would be the
     // app claiming to read something it is not.
     expect(
-      word("Adapter diagnostics"),
+      word("adapter"),
       "a source with no producer behind it was offered as a filter",
     ).toBeNull();
+  });
+
+  it("labels_a_source_chip_with_the_word_the_rows_it_selects_are_marked_with", async () => {
+    // The chips read "Agent events", "Adapter diagnostics" and "Shell lifecycle" — prose
+    // labels, on the argument that a chip is the one copy of its meaning visible without
+    // a pointer. The half that argument missed is that a filter has to name itself in the
+    // vocabulary of the list it filters: two of the three sources carry no event kind, so
+    // the fixed column on their rows draws the source's own id, and a chip reading "Shell
+    // lifecycle" over rows marked `PTY` never said which word it had matched.
+    //
+    // Asserted as the pair rather than as two strings, because that is the claim: the
+    // chip and the rows it selects say the same word. The prose is still on screen as the
+    // chip's `title`, which is where the second copy belongs.
+    await mountApp();
+    await aPaneWithASession();
+    await emit("pane://exited", { paneId: "backend-1", exitCode: 0 });
+    await emit("thread://event", event());
+    act(() => useWorkspace.getState().setSurface("debug"));
+
+    const chip = word("pty");
+    expect(chip, "the source chip no longer reads as the source").not.toBeNull();
+    expect(chip!.title).toContain("Only panes starting and stopping");
+
+    await press("pty");
+    expect(names(), "the rows a `pty` chip selects are not marked `pty`").toEqual(["pty"]);
   });
 
   it("says_how_many_lines_the_filter_hid_rather_than_dropping_them_silently", async () => {
@@ -211,18 +365,46 @@ describe("the log the Debug surface draws", () => {
     // showed one row and said nothing about the other two would be the app doing
     // something and not saying so.
     expect(counts()).toBe("1 line · 2 hidden by filter");
-    expect(well()).toContain("thread.failed");
-    expect(well()).not.toContain("command.started");
-    // The word that did it says so where it stands, rather than the count being the only
+    expect(names()).toEqual(["thread.failed"]);
+    // The chip that did it says so where it stands, rather than the count being the only
     // trace of a setting the reader has to remember making.
     expect(word("error")!.getAttribute("aria-pressed")).toBe("true");
     expect(word("warning")!.getAttribute("aria-pressed")).toBe("false");
+    // And `All` is the chip that is no longer true: a row of chips where the unfiltered
+    // setting still read as chosen would be the surface hiding lines and saying nothing.
+    expect(word("All")!.getAttribute("aria-pressed")).toBe("false");
 
-    // And pressing it again is the way back: an exact match with no way to clear it is a
+    // Pressing it again is one way back: an exact match with no way to clear it is a
     // filter you can only leave by leaving the surface.
     await press("error");
     expect(counts()).toBe("3 lines");
     expect(word("error")!.getAttribute("aria-pressed")).toBe("false");
+    expect(word("All")!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("clears_every_filter_at_once_including_the_one_in_a_field_nobody_remembers_typing", async () => {
+    // `All` is a setting rather than a label. The match field is the half of a filter a
+    // reader forgets: a severity chip is on screen wearing its own pressed state, and a
+    // word typed a minute ago is three pixels of text in a strip. So `All` clears the
+    // field with the chips, and is pressed only when nothing at all is being excluded.
+    await mountApp();
+    await emit("thread://event", event({ id: "e1", payload: { type: "thread.failed" } }));
+    await emit("thread://event", event({ id: "e2", payload: { type: "command.started" } }));
+    act(() => useWorkspace.getState().setSurface("debug"));
+
+    await press("warning");
+    await act(async () => {
+      fireEvent.change(field(), { target: { value: "command" } });
+    });
+    await waitFor(() => expect(counts()).toBe("0 lines · 2 hidden by filter"));
+    expect(word("All")!.getAttribute("aria-pressed")).toBe("false");
+
+    await press("All");
+
+    expect(field().value, "a filter the chips do not show survived “All”").toBe("");
+    await waitFor(() => expect(counts()).toBe("2 lines"));
+    expect(word("warning")!.getAttribute("aria-pressed")).toBe("false");
+    expect(word("All")!.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("matches_one_severity_exactly_rather_than_everything_at_least_that_bad", async () => {
@@ -233,11 +415,35 @@ describe("the log the Debug surface draws", () => {
     act(() => useWorkspace.getState().setSurface("debug"));
     await press("warning");
 
-    // The word on the control is literally true. A control reading `warning` that also
+    // The word on the chip is literally true. A control reading `warning` that also
     // showed errors would be the surface against silent behaviour behaving silently.
-    expect(well()).toContain("runtime.unclassified");
-    expect(well()).not.toContain("thread.failed");
+    expect(names()).toEqual(["runtime.unclassified"]);
     expect(counts()).toBe("1 line · 1 hidden by filter");
+  });
+
+  it("draws_a_severity_as_a_word_and_never_only_as_the_colour_of_the_event_name", async () => {
+    // The event name is tinted by severity, which is the redesign's "coloured only when
+    // it matters". `info` is the unmarked default — `logfeed` calls it "the event was
+    // recorded and nothing about it says it is a problem" — so it draws no word and no
+    // colour, and every state that is not that one carries the word beside the name.
+    await mountApp();
+    await emit("thread://event", event({ id: "e1", payload: { type: "thread.failed" } }));
+    await emit("thread://event", event({ id: "e2", payload: { type: "runtime.unclassified" } }));
+    await emit("thread://event", event({ id: "e3", payload: { type: "command.started" } }));
+    act(() => useWorkspace.getState().setSurface("debug"));
+
+    const rows = [...document.querySelectorAll('[data-testid="debug-row"]')];
+    const said = rows.map(
+      (row) => row.querySelector('[data-testid="debug-severity"]')?.textContent ?? null,
+    );
+    expect(said).toEqual(["error", "warning", null]);
+
+    // The tint is a class on the same cell rather than the only copy of the state, and
+    // the unmarked row wears no tone at all.
+    const tones = rows.map(
+      (row) => row.querySelector('[data-testid="debug-event"]')!.className || null,
+    );
+    expect(tones).toEqual(["tone-red", "tone-amber", null]);
   });
 
   it("says_what_it_matches_on_when_a_filter_matches_nothing_at_all", async () => {
@@ -283,13 +489,16 @@ describe("the log the Debug surface draws", () => {
     expect(counts()).toBe("0 lines · 1 hidden by filter");
   });
 
-  it("draws_no_filter_bar_over_a_feed_with_nothing_in_it_yet", async () => {
+  it("draws_no_filter_chips_over_a_feed_with_nothing_in_it_yet", async () => {
     await mountApp();
     act(() => useWorkspace.getState().setSurface("debug"));
 
-    // Every setting of every control here shows the same nothing, which is the rule the
-    // source control follows one level down applied to the bar as a whole.
+    // Every setting of every chip here shows the same nothing, which is the rule the
+    // source chips follow one level down applied to the row as a whole. The match strip
+    // goes with them: a count reading `0 lines` under a sentence saying there are none
+    // is the same fact drawn twice.
     expect(document.querySelector('[data-testid="debug-filters"]')).toBeNull();
+    expect(document.querySelector('[data-testid="debug-counts"]')).toBeNull();
     expect(well()).toContain("No log lines yet.");
 
     await emit("thread://event", event());
@@ -304,19 +513,19 @@ describe("the log the Debug surface draws", () => {
     await emit("thread://event", event());
 
     act(() => useWorkspace.getState().setSurface("debug"));
-    await press("Shell lifecycle");
+    await press("pty");
     expect(counts()).toBe("1 line · 1 hidden by filter");
 
     // Past the bound, with the other source. The ring is memory rather than the record,
-    // so the pane's line ages out — and with it the second source, which takes the
-    // control that set this filter off the bar.
+    // so the pane's line ages out — and with it the second source, which takes the chip
+    // that set this filter off the row.
     await act(async () => {
       const deliver = handlers.get("thread://event")![0]!;
       for (let i = 0; i < MAX_LOG_LINES; i++) deliver(event({ id: `bulk-${i}` }));
     });
 
-    expect(word("Shell lifecycle"), "the control outlived the source behind it").toBeNull();
-    // The setting went with the control. A filter still holding on `pty` here would hide
+    expect(word("pty"), "the chip outlived the source behind it").toBeNull();
+    // The setting went with the chip. A filter still holding on `pty` here would hide
     // every line in the feed, with nothing on screen able to turn it off.
     expect(counts()).toBe(`${MAX_LOG_LINES} lines`);
   });
@@ -342,7 +551,7 @@ describe("the log the Debug surface draws", () => {
 
     await emit("thread://event", event({ id: "e4", payload: { type: "command.started" } }));
     expect(box.scrollTop, "an arriving line moved the view the reader was holding").toBe(1200);
-    // And the arrival is not lost to hold that place: it is counted, in the well, beside
+    // And the arrival is not lost to hold that place: it is counted, in the frame, beside
     // the way back down.
     expect(document.querySelector('[data-testid="debug-behind"]')?.textContent).toBe(
       "1 line below",
@@ -357,7 +566,7 @@ describe("the log the Debug surface draws", () => {
 
   it("keeps_counting_and_keeps_following_after_the_ring_stops_growing", async () => {
     // `appendLogLine` evicts as it appends, so from `MAX_LOG_LINES` on, the number of
-    // lines is a constant. Everything the well decided from that number went quiet at
+    // lines is a constant. Everything the feed decided from that number went quiet at
     // exactly that point: a reader pinned to the bottom stopped being taken to the newest
     // line, and a reader holding their place stopped being told anything had arrived —
     // no strip, no way back, on the long sessions this surface exists for.
@@ -406,56 +615,88 @@ describe("the log the Debug surface draws", () => {
   });
 });
 
-describe("the tab strip the Debug surface shares with the panes", () => {
-  /** The strip's `+`, which is labelled by what the appearance setting makes it do. */
-  function plus(): HTMLButtonElement {
-    const found = [...document.querySelectorAll("button")].find(
-      (b) => b.getAttribute("aria-label") === "New tab" || b.getAttribute("aria-label") === "New pane",
-    );
-    return found as HTMLButtonElement;
-  }
-
-  it("lands_on_the_panes_when_a_tab_is_added_from_debug_rather_than_behind_them", async () => {
-    // The strip is drawn here so the log can be a tab in it, and the same strip draws the
-    // `+`. The terminal canvas is `display: none` on every other surface, so a tab created
-    // from Debug used to start a real shell on a region the user cannot see: the surface
-    // did not move, and `trailing.selected` keeps Log marked as the selected entry, so no
-    // tab appeared active either. `onSelectTab` already moves the surface for activation;
-    // this is the same argument for creation.
+describe("the header the Debug surface opens with", () => {
+  it("says_the_bound_on_the_feed_in_one_sentence_rather_than_leaving_it_to_be_discovered", async () => {
+    // The redesign's surface header: a kicker, a title, and exactly one line. The number
+    // in that line is `MAX_LOG_LINES` and not a literal, because it is the one fact a
+    // reader needs to trust what is *missing* — past it the oldest line is gone from this
+    // list and still on disk, and a sentence naming a different bound from the ring's
+    // would be the surface guessing at its own model.
     await mountApp();
-    const before = useWorkspace.getState().tabs.length;
     act(() => useWorkspace.getState().setSurface("debug"));
 
+    const head = document.querySelector(".surface-head")!;
+    expect(head.querySelector(".label")?.textContent).toBe("debug");
+    expect(head.querySelector(".surface-title")?.textContent).toBe("Live event feed");
+
+    const line = head.querySelector(".surface-line")!.textContent!;
+    expect(line).toContain(MAX_LOG_LINES.toLocaleString());
+    expect(line).toContain("the events themselves are on disk");
+    // One sentence. Two is the tell that the surface is not clear, and the header is
+    // where that rule is easiest to break without anybody noticing.
+    expect(line.split(". ").length, "the surface header grew a second sentence").toBe(1);
+  });
+});
+
+describe("the tab strip the Debug surface used to share with the panes", () => {
+  /**
+   * The strip's `+`, which is labelled by what the appearance setting makes it do.
+   *
+   * Scoped to a region rather than to the document, because the Terminal surface is
+   * hidden and never unmounted — its `+` is in the DOM from every surface, and a search
+   * of the whole document would find it and prove nothing about where it is drawn.
+   */
+  function plus(within: string): HTMLButtonElement | undefined {
+    const region = document.querySelector(within);
+    return [...(region?.querySelectorAll("button") ?? [])].find(
+      (b) =>
+        b.getAttribute("aria-label") === "New tab" || b.getAttribute("aria-label") === "New pane",
+    ) as HTMLButtonElement | undefined;
+  }
+
+  it("draws_no_tab_strip_here_at_all_which_is_how_the_defect_below_stopped_being_possible", async () => {
+    // The defect this replaces: the strip was drawn on Debug so the log could be a tab in
+    // it, and the same strip draws the `+`. The terminal canvas is `display: none` on
+    // every other surface, so `+` pressed from Debug started a real shell on a region the
+    // user cannot see — under one appearance setting a tab appeared behind the surface,
+    // and under the other nothing whatever changed on screen. Both were answered by
+    // moving the surface with the creation, and the redesign answers them by taking the
+    // control off a surface that has no panes on it. Tabs belong to the panes.
+    await mountApp();
+    const before = {
+      tabs: useWorkspace.getState().tabs.length,
+      panes: Object.keys(useWorkspace.getState().panes).length,
+    };
+    act(() => useWorkspace.getState().setSurface("debug"));
+
+    expect(document.querySelector('[data-testid="tabstrip-trailing"]')).toBeNull();
+    expect(
+      plus('[data-testid="debug-surface"]'),
+      "a control that starts a shell is on a surface that draws none",
+    ).toBeUndefined();
+
+    // And nothing was started by drawing the surface, which is the fact the two tests
+    // this replaces were ultimately about.
+    const s = useWorkspace.getState();
+    expect({ tabs: s.tabs.length, panes: Object.keys(s.panes).length }).toEqual(before);
+  });
+
+  it("is_still_reachable_from_the_terminal_surface_where_the_panes_actually_are", async () => {
+    // The other half: taking the strip off Debug must not take it out of the product.
+    // `+` is on Terminal, where the region it draws into is on screen.
+    await mountApp();
+    act(() => useWorkspace.getState().setSurface("terminal"));
+    const before = useWorkspace.getState().tabs.length;
+
+    const control = plus('[data-testid="surface-area"]');
+    expect(control).toBeDefined();
     await act(async () => {
-      plus().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      control!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
     const s = useWorkspace.getState();
     expect(s.tabs.length, "no tab was created").toBe(before + 1);
-    expect(s.surface, "the tab was created behind a surface it cannot be seen on").toBe(
-      "terminal",
-    );
-  });
-
-  it("lands_on_the_panes_when_a_pane_is_added_from_debug_rather_than_behind_them", async () => {
-    // The worse half of the same defect. Under this setting `+` splits the active tab and
-    // creates no tab at all, so from Debug nothing whatever changed on screen — a control
-    // that starts a shell process and reads as doing nothing.
-    await mountApp();
-    act(() => {
-      const store = useWorkspace.getState();
-      store.setAppearance({ newButtonAction: "pane" });
-      store.setSurface("debug");
-    });
-    const before = Object.keys(useWorkspace.getState().panes).length;
-
-    await act(async () => {
-      plus().dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-
-    const s = useWorkspace.getState();
-    expect(Object.keys(s.panes).length, "no pane was created").toBe(before + 1);
-    expect(s.surface, "a shell was started on a surface that does not draw it").toBe("terminal");
+    expect(s.surface).toBe("terminal");
   });
 });
 

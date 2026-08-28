@@ -176,7 +176,14 @@ async function clearNotices(): Promise<void> {
 
 /** What the sticky header says, or null when there is none. */
 function header(container: HTMLElement): string | null {
-  const el = container.querySelector(".terminal-surface > div[aria-hidden='true']");
+  // By name rather than by shape. This read `.terminal-surface > div[aria-hidden=true]`
+  // — the bar's position in the tree, which is what there was to select it by while it
+  // was the pane's only hidden child. The well opens with a header now and the bar is a
+  // grandchild, so that selector matched nothing and the two assertions below compared
+  // `null` against a command: a test that stops testing without failing. The bar carries
+  // a `data-testid` for exactly this reason; it is hidden from the accessibility tree,
+  // so it has no role and no name to be found by.
+  const el = container.querySelector('[data-testid="sticky-command"]');
   return el ? (el.getAttribute("title") ?? "") : null;
 }
 

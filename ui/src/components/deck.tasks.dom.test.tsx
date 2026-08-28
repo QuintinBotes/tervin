@@ -26,7 +26,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
-import { AgentDeck } from "./AgentDeck";
+import { BackgroundWork } from "./AgentDeck";
 
 /** A task as the host reports one, with every field overridable. */
 function task(over: Partial<api.Task> = {}): api.Task {
@@ -189,14 +189,20 @@ describe("background work in the Deck", () => {
     // that never moved would be worse than no clock: it would read as a task that had
     // stopped without anything saying so.
     //
-    // The Deck is mounted on its own here, and only here, because this is the one claim
-    // that needs the clock under the test's control — `mountApp` waits on real timers
-    // for startup, which fake ones would hold for ever. Everything the row draws is the
-    // real component's; only the passage of time is supplied.
+    // The section is mounted on its own here, and only here, because this is the one
+    // claim that needs the clock under the test's control — `mountApp` waits on real
+    // timers for startup, which fake ones would hold for ever. Everything the row draws
+    // is the real component's; only the passage of time is supplied.
+    //
+    // `BackgroundWork` and not `AgentDeck`: these rows left the Deck when the Agents
+    // surface became one column. A task is not an agent, and under a heading that says
+    // agent it read as one — so it is its own section below the list now, with its own
+    // clock. The rows and their testids are unchanged, which is why every other claim in
+    // this file still reads them through the mounted app.
     vi.useFakeTimers();
     try {
       useWorkspace.setState({ tasks: [task({ title: "Index /Users/dev/proj" })] });
-      render(<AgentDeck />);
+      render(<BackgroundWork />);
       expect(cell(rowTitled("Index /Users/dev/proj"), "deck-task-elapsed")).toBe("0s");
 
       act(() => void vi.advanceTimersByTime(3_000));

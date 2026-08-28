@@ -317,7 +317,13 @@ describe("the zellij rows", () => {
     });
 
     search(view, "zellij");
-    await rowLabelled(view, "zellij: New tab");
+    // **Wait for a row the tab query produces, not one the palette draws by itself.**
+    // `New tab`, `New pane` and `Rename tab` are static and arrive with the palette; the
+    // two `Go to tab` rows exist only once `zellijQueryTabs` has resolved and the list has
+    // re-rendered. Waiting for the static row and reading straight after is a race, and it
+    // is one this machine wins and a CI runner does not: the first Linux run of this suite
+    // read the three static rows and expected five.
+    await rowLabelled(view, "zellij: Go to tab build");
     const offered = paletteRows(view).filter((row) => row.label.startsWith("zellij:"));
     expect(offered.map((row) => row.label).sort()).toEqual([
       "zellij: Go to tab build",
@@ -404,7 +410,7 @@ describe("the zellij rows", () => {
     );
     expect(api.zellijAction).not.toHaveBeenCalled();
 
-    fireEvent.click(within(sheet).getByText("Deny"));
+    fireEvent.click(within(sheet).getByText("Don't run it"));
 
     await waitFor(() => expect(api.rulesResolve).toHaveBeenCalled());
     await waitFor(() => expect(noticeText()).toContain("was denied"));
@@ -522,7 +528,7 @@ describe("the zellij rows", () => {
     press(view, "zellij: New tab");
 
     const sheet = await waitFor(() => view.getByTestId("approval-sheet"));
-    fireEvent.click(within(sheet).getByText("Approve once"));
+    fireEvent.click(within(sheet).getByText("Allow once"));
 
     await waitFor(() => expect(noticeText()).toContain("“unknown”"));
     expect(api.zellijAction).not.toHaveBeenCalled();

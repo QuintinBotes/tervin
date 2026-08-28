@@ -27,7 +27,15 @@
  * `docs/v1/specs/23-e2e-verification.md` §23.7 asks for the claim spec 02 could not make
  * to "finally become mechanical": overlays have the corners their tokens specify, the
  * well is the darkest surface on screen, and no text renders below 10.5px — "each
- * asserted against a rendered frame rather than a token file". Each of those three is
+ * asserted against a rendered frame rather than a token file".
+ *
+ * The middle one is not the claim any more, and the change is written here rather than
+ * left for a reader to infer from a renamed scenario. The redesign gives the product two
+ * wells — an ordinary one and a darker one a program claiming the alternate screen drops
+ * the pane to — and the ordinary one is now *lighter* than the page under Graphite on
+ * purpose. What the frame asserts instead is the two things the old sentence was
+ * protecting: nothing the window paints reaches the alt-screen well, and no zone behind
+ * the well paints the well's own colour. Each of those three is
  * already asserted in `ui/src/design`, and each of those three files says in its own
  * header what it cannot reach: `overlays.test.ts` is "a text scan over the shipped
  * sources and the stylesheet … never about pixels", `type-floor.test.ts` is static
@@ -54,7 +62,10 @@
  * - an inline `borderRadius: 4` on one card: red naming that one surface, with the other
  *   two still at the token.
  * - `well: "#FFFFFF"` in `themes.ts`: the well scenario goes red listing every surface
- *   that is now as dark as it, with both colours and both luminances.
+ *   that is now as dark as it, with both colours and both luminances. That control was
+ *   run against the old comparison, and the honest note is that it has *not* been re-run
+ *   against the two that replaced it: `wellAlt: "#FFFFFF"` is what would exercise the
+ *   floor half now, and nothing here has watched it fail.
  * - a `fontSize: 9` on one label: the type-floor scenario goes red naming the element,
  *   the 9 and the 10.5.
  *
@@ -67,6 +78,12 @@
  */
 import { Key } from "webdriverio";
 import { compare } from "./image";
+// The chrome table itself, for the one value this scenario cannot read off a pixel: the
+// alt-screen well is what a pane drops to while a program owns the grid, and no frame
+// taken here has a pane in that state. `visual.ts` already imports from `ui/src/design`
+// for `relativeLuminance`, so this crosses no boundary that was not already crossed.
+import { findChrome } from "../../ui/src/design/themes";
+import { relativeLuminance } from "../../ui/src/design/contrast";
 import { openScratchPane, paneIds, runInNamedPane } from "./pane";
 import {
   BASELINE_CSS_HEIGHT,
@@ -407,8 +424,21 @@ function cornerOf(card: OverlayCorners): string {
     : card.raw.join(" / ") + " clockwise from the top left";
 }
 
+/** One measured fill, written the way a failure message needs to read. */
+function named(fill: SurfaceFill): string {
+  return `${fill.what} at ${fill.hex} (luminance ${fill.luminance.toFixed(4)})`;
+}
+
 /**
- * Everything as dark as the well, named — which on a correct window is nothing.
+ * Everything as dark as the alt-screen well, named — which on a correct window is nothing.
+ *
+ * **This used to compare against the well itself and no longer can.** The redesign gives
+ * the product two wells: an ordinary one a shell draws into and a darker one that takes
+ * the pane while a program owns the alternate screen. Tervin painted the darker value all
+ * the time, so it had nowhere to go; lifting the ordinary well to `#101014` under Graphite
+ * puts the page at `#08080A` *below* it, deliberately. The floor moved down one surface
+ * rather than away — `ui/src/design/chrome.test.ts` holds it over the token table with no
+ * exceptions at all, where the old rule needed two.
  *
  * A sentence rather than a comparison, for the reason the determinism scenario gives
  * about its own: `expect(0.0061).toBeLessThan(0.0064)` says a number moved, and the two
@@ -416,7 +446,31 @@ function cornerOf(card: OverlayCorners): string {
  * argument and drops a second, so the message has to be inside the value — which is why
  * this hands back both halves of the comparison rather than only the measured one.
  */
-function darkestSurface(
+function reachesTheFloor(
+  fills: readonly SurfaceFill[],
+  floor: string,
+): { actual: string; expected: string } {
+  const floorLuminance = relativeLuminance(floor);
+  const expected = `nothing the window paints reaches the alt-screen well at ${floor}`;
+  const asDark = fills.filter((fill) => fill.luminance <= floorLuminance);
+  return {
+    actual: asDark.length === 0 ? expected : `as dark as ${floor}: ${asDark.map(named).join(", ")}`,
+    expected,
+  };
+}
+
+/**
+ * Everything painting the well's own colour, named — which on a correct window is nothing.
+ *
+ * The half of the old claim that survived intact, and the half it was really protecting.
+ * A well is identified by being a bounded surface with its own ink; a zone behind it
+ * painting the same value leaves the terminal a patch of the page, with nothing but a
+ * one-pixel border between them and that border a token somebody could point elsewhere.
+ * True under both chromes and in both directions — under Graphite the well is now lighter
+ * than the page and under Paper it is far darker — because it is about *distinctness*
+ * rather than about which way the step goes.
+ */
+function paintsTheWell(
   fills: readonly SurfaceFill[],
   wellName: string,
 ): { actual: string; expected: string } {
@@ -424,12 +478,12 @@ function darkestSurface(
   if (well === undefined) {
     return { actual: `${wellName} was not measured at all`, expected: `${wellName} was measured` };
   }
-  const named = (fill: SurfaceFill) =>
-    `${fill.what} at ${fill.hex} (luminance ${fill.luminance.toFixed(4)})`;
-  const expected = `nothing else is as dark as ${named(well)}`;
-  const asDark = fills.filter((fill) => fill !== well && fill.luminance <= well.luminance);
+  const expected = `nothing else paints ${named(well)}`;
+  const same = fills.filter(
+    (fill) => fill !== well && fill.hex.toLowerCase() === well.hex.toLowerCase(),
+  );
   return {
-    actual: asDark.length === 0 ? expected : `as dark as ${named(well)}: ${asDark.map(named).join(", ")}`,
+    actual: same.length === 0 ? expected : `also painting ${well.hex}: ${same.map(named).join(", ")}`,
     expected,
   };
 }
@@ -489,11 +543,17 @@ describe("Three claims a token file cannot make", () => {
     }
   });
 
-  it("the_well_is_the_darkest_surface_the_window_paints", async () => {
+  it("the_well_is_a_surface_of_its_own_and_nothing_the_window_paints_reaches_the_floor", async () => {
     const WELL_NAME = "the well";
 
     for (const chromeId of PINNED_CHROMES) {
       const pinned = await pinChrome(chromeId);
+      // The floor read out of the chrome the window is actually on, not restated here,
+      // for the same reason the corner scenario reads `--radius-lg` off the running
+      // document: a design system that moves its alt-screen well moves this expectation
+      // with it, and a scenario carrying its own copy would go on asserting a colour the
+      // product no longer paints.
+      const floor = findChrome(chromeId).tokens.wellAlt;
 
       // The bare window first. `surface-area` has the well subtracted from it, because
       // the well fills it — without that, the surface area would report the well's own
@@ -510,8 +570,12 @@ describe("Three claims a token file cannot make", () => {
         `[e2e] ${chromeId} (${pinned.appearance}), nothing open: ` +
           onABareWindow.map(describeFill).join("; "),
       );
-      const bareRanking = darkestSurface(onABareWindow, WELL_NAME);
-      expect(bareRanking.actual).toBe(bareRanking.expected);
+      // Both claims on the bare frame, where every pixel is a token value and nothing is
+      // composited over anything.
+      const bareFloor = reachesTheFloor(onABareWindow, floor);
+      expect(bareFloor.actual).toBe(bareFloor.expected);
+      const bareDistinct = paintsTheWell(onABareWindow, WELL_NAME);
+      expect(bareDistinct.actual).toBe(bareDistinct.expected);
 
       // And with a card floating over it, which is the case the claim is easiest to
       // break: an overlay is the one surface in the product deliberately lighter than
@@ -557,8 +621,18 @@ describe("Three claims a token file cannot make", () => {
         `[e2e] ${chromeId} (${pinned.appearance}), ${palette.what} open: ` +
           underACard.map(describeFill).join("; "),
       );
-      const underACardRanking = darkestSurface(underACard, WELL_NAME);
-      expect(underACardRanking.actual).toBe(underACardRanking.expected);
+      // Distinctness only under the card, and the omission is deliberate rather than an
+      // oversight. Every surface in this frame is the scrim composited over a token, and
+      // the scrim's ink sits *below* the alt-screen well by design — `rgb(4,4,6)` against
+      // `#050506` — so at 42% over Graphite's page the result lands a little above the
+      // floor and the margin is a few thousandths of a luminance unit. A claim whose truth
+      // turns on the third decimal place of an alpha composite is a claim that will go red
+      // for a rounding change and teach a reader nothing. The floor is asserted on the
+      // bare frame above, over the token table in `ui/src/design/chrome.test.ts`, and over
+      // the mounted stack in `ui/src/app.well.dom.test.tsx`; what this frame is uniquely
+      // able to say is that the well is still its own surface with a card over it.
+      const underACardDistinct = paintsTheWell(underACard, WELL_NAME);
+      expect(underACardDistinct.actual).toBe(underACardDistinct.expected);
     }
   });
 

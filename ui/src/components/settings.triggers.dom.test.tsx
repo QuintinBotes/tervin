@@ -72,6 +72,9 @@ afterEach(cleanup);
 /** Settings, open on the trigger section. */
 async function triggerSection() {
   const view = render(<SettingsPanel />);
+  // Two presses: Triggers is filed under Agents since the rail became five pages —
+  // what starts without being typed, beside what is allowed to start.
+  fireEvent.click(view.getByTestId("settings-nav-agents"));
   fireEvent.click(view.getByTestId("settings-nav-triggers"));
   await act(async () => {});
   return view;

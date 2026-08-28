@@ -347,6 +347,9 @@ describe("A pane whose supervisor went away", () => {
     );
     await waitFor(() => expect(useWorkspace.getState().panes[PANE]?.backendId).toBe(BACKEND));
     await waitFor(() => expect(listeners.has("pane://supervisor-lost")).toBe(true));
+    // Two presses: Shell integration is filed under Appearance since the settings rail
+    // became five pages.
+    fireEvent.click(document.querySelector('[data-testid="settings-nav-appearance"]')!);
     fireEvent.click(document.querySelector('[data-testid="settings-nav-shell"]')!);
 
     const row = () => document.querySelector('[data-testid="pane-supervisor"]');

@@ -94,7 +94,28 @@ describe("ending a Thread", () => {
     // nobody can get back to the work in.
     expect(said).toContain("/Users/x/Library/Application Support/tervin/worktrees/thr_c0ffee");
     expect(said).toContain("tervin/c0ffee11");
-    expect(said).toContain("4 uncommitted file(s)");
+    expect(said).toContain("4 uncommitted files");
+  });
+
+  it("counts one kept file without the parenthesis", async () => {
+    // "1 uncommitted file(s)" is the one place this product wrote the form it writes
+    // out properly everywhere else, and it lands in the sentence a reader uses to find
+    // work git refused to destroy. The count is real, so the noun agrees with it.
+    vi.spyOn(api, "threadStop").mockResolvedValue({
+      kind: "kept",
+      path: "/tmp/worktrees/thr_c0ffee",
+      branch: "tervin/c0ffee11",
+      uncommitted: 1,
+      reason: "'…/thr_c0ffee' contains modified or untracked files, use --force to delete it",
+    });
+
+    const { getByTestId } = render(<ThreadPanel />);
+    fireEvent.click(getByTestId("thread-end"));
+    fireEvent.click(getByTestId("thread-end-confirm"));
+
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.join(" ")).toContain("1 uncommitted file:"),
+    );
   });
 
   it("says a clean worktree and its branch are gone", async () => {

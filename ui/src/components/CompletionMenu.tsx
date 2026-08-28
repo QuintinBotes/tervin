@@ -192,6 +192,14 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
         onMouseDown={(e) => e.stopPropagation()}
         className="overlay-surface col"
         data-testid="completion-menu"
+        // A name on a `div` with no role is dropped: the accessible-name algorithm has
+        // nothing to attach it to, so the panel announced as nothing while carrying a
+        // label that said what it was. `group` is what it is — a panel holding the line
+        // at the prompt, the shell's answer about it, and the list of candidates — and
+        // it deliberately is not `dialog`: this is anchored to the prompt rather than
+        // laid over the window, and it does not hold the keyboard away from everything
+        // else the way `aria-modal` claims.
+        role="group"
         aria-label="Shell completions"
         style={{
           position: "absolute",
@@ -203,20 +211,30 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
           maxHeight: "56vh",
         }}
       >
+        {/* The redesign's overlay header. The glyph is `❯` — the prompt the line beside
+            it is sitting at — and it is `aria-hidden` because read aloud it is the name
+            of a punctuation character rather than a fact about the menu. */}
         <div
           className="row"
           style={{
             flex: "none",
-            padding: "var(--sp-2) var(--sp-3)",
-            gap: "var(--sp-2)",
-            borderBottom: "1px solid var(--tervin-line)",
+            padding: "var(--sp-3) var(--sp-4)",
+            gap: "var(--sp-4)",
+            borderBottom: "1px solid var(--tervin-hairline)",
             alignItems: "baseline",
           }}
         >
           <span
+            aria-hidden="true"
+            className="mono"
+            style={{ flex: "none", color: "var(--tervin-accent)", fontSize: "var(--text-body)" }}
+          >
+            ❯
+          </span>
+          <span
             className="mono truncate grow"
             data-testid="completion-line"
-            style={{ fontSize: "var(--text-body)", color: "var(--tervin-ink)" }}
+            style={{ fontSize: "var(--text-title)", color: "var(--tervin-ink)" }}
           >
             {line ?? ""}
           </span>
@@ -231,6 +249,77 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
               {candidates.length}
             </span>
           )}
+          {/*
+            What the host said about this shell, as the host said it. The reference build
+            draws the word "Supported" here in green and always; this draws whichever of
+            the four levels came back, and only once an answer has arrived — a badge
+            painted while the question is still out would be a capability claimed on
+            configuration, which is the one thing the honesty rule names outright.
+
+            Green for `supported` alone, because in this design green means *observed
+            working*, and here it has been: these candidates are the observation. The
+            other three are muted, and `partial` and `unsupported` carry the host's own
+            note or reason as the tooltip rather than a sentence written here — the type
+            makes both fields mandatory precisely so there is one to show.
+          */}
+          {answer.kind === "answered" && (
+            <span
+              className="label"
+              data-testid="completion-support"
+              title={
+                answer.result.support.level === "partial"
+                  ? answer.result.support.note
+                  : answer.result.support.level === "unsupported"
+                    ? answer.result.support.reason
+                    : undefined
+              }
+              style={{
+                flex: "none",
+                color:
+                  answer.result.support.level === "supported"
+                    ? "var(--tervin-green)"
+                    : "var(--tervin-muted)",
+              }}
+            >
+              {answer.result.support.level}
+            </span>
+          )}
+        </div>
+
+        {/* Who answered, directly under the line they answered about — the redesign's
+            place for it, and it moved here from the footer because it is the menu's one
+            claim about where these rows came from rather than a hint about the keyboard.
+            The sentence itself is unchanged and still branches: see below. */}
+        <div
+          className="row"
+          style={{
+            flex: "none",
+            padding: "var(--sp-3) var(--sp-4)",
+            borderBottom: "1px solid var(--tervin-hairline)",
+          }}
+        >
+          {/* Two different claims, and which one is true depends on where the
+              candidates came from. Crediting the shell for flags that were read out of
+              a program Tervin executed would be the exact substitution `help_program`
+              exists to prevent — and "the command on the prompt was not run" would stop
+              being true of the second case. */}
+          <span className="meta grow" data-testid="completion-source" style={{ textWrap: "pretty" }}>
+            {ranHelp ? (
+              // "Nothing came back from your shell", not "your shell had nothing": for a
+              // shell Tervin has no driver for, the shell was never asked, and the two
+              // are not the same fact about the user's setup.
+              <>
+                No completions came from your shell for this line, so Tervin ran{" "}
+                <code className="mono">{ranHelp} --help</code> and read its flags — you
+                turned that on in Settings. The command on the prompt was not run.
+              </>
+            ) : (
+              <>
+                Your own shell's completion answered, in this pane's directory; the
+                command on the prompt was not run. Tervin ships no completion specs.
+              </>
+            )}
+          </span>
         </div>
 
         {askable && line !== null && <CommandInspector line={line} cwd={subject.cwd} />}
@@ -253,19 +342,14 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
                     accept(candidate);
                   }}
                   onMouseEnter={() => setSelected(i)}
-                  className="row"
-                  style={{
-                    width: "100%",
-                    padding: "3px var(--sp-3)",
-                    gap: "var(--sp-3)",
-                    textAlign: "left",
-                    borderRadius: 0,
-                    background: i === selected ? "var(--tervin-hover)" : "transparent",
-                    borderLeft:
-                      i === selected
-                        ? "2px solid var(--tervin-accent)"
-                        : "2px solid transparent",
-                  }}
+                  // `.palette-row`, the redesign's one picker row: the fill alone marks
+                  // the selection, with no rule between rows and no 2px accent edge. The
+                  // argument is at the rule in `base.css` and it is the same control
+                  // here — a block of candidates read down, with exactly one current and
+                  // hover moving it, so the mark is the whole row and a border has
+                  // nothing left to add.
+                  className="palette-row"
+                  style={{ alignItems: "baseline" }}
                 >
                   <span
                     className="mono"
@@ -304,28 +388,13 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
             gap: "var(--sp-2)",
           }}
         >
-          {/* Two different claims, and which one is true depends on where the
-              candidates came from. Crediting the shell for flags that were read out of
-              a program Tervin executed would be the exact substitution `help_program`
-              exists to prevent — and "the command on the prompt was not run" would stop
-              being true of the second case. */}
-          <span className="meta grow" data-testid="completion-source">
-            {ranHelp ? (
-              // "Nothing came back from your shell", not "your shell had nothing": for a
-              // shell Tervin has no driver for, the shell was never asked, and the two
-              // are not the same fact about the user's setup.
-              <>
-                ↑↓ to move, ↵ to insert. No completions came from your shell for this
-                line, so Tervin ran <code className="mono">{ranHelp} --help</code> and
-                read its flags — you turned that on in Settings. The command on the
-                prompt was not run.
-              </>
-            ) : (
-              <>
-                ↑↓ to move, ↵ to insert. Your own shell's completion answered, in this
-                pane's directory; the command on the prompt was not run.
-              </>
-            )}
+          {/* What accepting one does, which is the redesign's footer and the picker
+              invariant said as an outcome rather than as a rule. The keys stay with it
+              because this is the only row left that is about the keyboard, and a menu
+              whose arrows are undocumented is a list somebody scrolls with a mouse. */}
+          <span className="meta grow" style={{ textWrap: "pretty" }}>
+            ↑↓ to move, ↵ to insert. Accepting one types the missing characters and runs
+            nothing.
           </span>
           <button className="btn btn-xs" data-testid="completion-close" onClick={close}>
             Close
@@ -344,18 +413,6 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
  * in the app, and a fourth already-drifted variant makes that a harder job than a third.
  */
 const FACT_KEY_WIDTH = "11rem";
-
-/**
- * The colour role for a tier, matching what `RiskLevel::tone` says in Rust.
- *
- * Low gets no colour at all. The interface does not light up for ordinary work, which
- * is what keeps the colour meaning something when it does appear.
- */
-function riskTone(level: api.RiskLevel): string {
-  if (level === "critical") return "red";
-  if (level === "low") return "muted";
-  return "amber";
-}
 
 /**
  * What Tervin Rules makes of the line, drawn above the candidates.
@@ -453,7 +510,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
               whole line
             </span>
             <span
-              className={`chip tone-${riskTone(parse.line.level)}`}
+              className={`chip tone-${api.riskTone(parse.line.level)}`}
               data-testid="inspector-line-tier"
               style={{ flex: "none" }}
             >
@@ -580,7 +637,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
             // `chip tone-x` rather than `chip-x`, which is how the approval sheet draws
             // the same tier: the base chip's border is already the muted line, and only
             // the text needs to carry the level.
-            className={`chip tone-${riskTone(command.risk.level)}`}
+            className={`chip tone-${api.riskTone(command.risk.level)}`}
             data-testid="inspector-tier"
             style={{ flex: "none" }}
           >

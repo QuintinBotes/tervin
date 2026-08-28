@@ -275,14 +275,16 @@ describe("the one overlay card", () => {
     // surface, and under Paper it sits between the page and the panel, which is what
     // makes a floating card read as floating rather than as a brighter panel.
     //
-    // The shadow's ink is `rgb(20, 21, 20)` — Paper's well, the darkest colour either
-    // chrome paints, and the same ink the scrim is mixed from. One overlay's wash and
-    // its edge are therefore one material at two alphas rather than two greys, which
-    // is the whole reason the value is written out here rather than derived.
+    // The shadow's ink is `rgb(4, 4, 6)`, which sits below the alt-screen well — the
+    // darkest colour either chrome paints — and is the same ink the scrim is mixed from.
+    // One overlay's wash and its edge are therefore one material at two alphas rather
+    // than two greys, which is the whole reason the value is written out here rather
+    // than derived. This comment said `rgb(20, 21, 20)` and named it Paper's well, which
+    // was two values out of date and disagreed with the assertion three lines down.
     expect(property(".overlay-surface", "background")).toBe("var(--tervin-overlay)");
     expect(property(".overlay-surface", "border")).toBe("1px solid var(--tervin-line)");
     expect(property(".overlay-surface", "box-shadow")).toBe("var(--shadow-overlay)");
-    expect(property(":root", "--shadow-overlay")).toBe("0 24px 60px rgba(20, 21, 20, 0.28)");
+    expect(property(":root", "--shadow-overlay")).toBe("0 24px 60px rgba(4, 4, 6, 0.28)");
     // The corner is pinned in `token-values.test.ts`, which owns the radius vocabulary
     // and records why `--radius-lg` and `--radius-panel` survive as two names. Asserted
     // here only as the link between the two files, not as a second copy of the number.

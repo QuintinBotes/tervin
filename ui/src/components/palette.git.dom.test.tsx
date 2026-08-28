@@ -489,7 +489,11 @@ describe("the palette sources that come from behind the IPC boundary", () => {
       r.textContent?.includes(SAVED.profile.label),
     );
     if (!row) throw new Error("the panel drew no row for the saved connection");
-    fireEvent.click(row);
+    // The row's own control rather than the row element. `.list-row` is a container and
+    // the row's other actions — `rename`, `forget` — are siblings of the control that
+    // opens the connection, because a button may not contain a button. That control is
+    // the first of them, and it is the one carrying the label and the preview.
+    fireEvent.click(row.querySelector("button")!);
 
     const fromPanel = Object.values(useWorkspace.getState().panes);
     expect(fromPanel).toHaveLength(1);

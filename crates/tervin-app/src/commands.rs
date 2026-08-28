@@ -36,6 +36,20 @@
 //!   two containments for one tree would be two answers to the same question. A
 //!   symlink resolving outside the project is refused with the destination named,
 //!   which is the case worth stating — `docs/notes.md` can point anywhere.
+//! - [`fs_write_text`] — the same panel, saving. The same helper again and for a
+//!   sharper version of the same reason: the explorer, the viewer and the writer
+//!   answering to three boundaries would mean a file could be listed, read, and then
+//!   written somewhere none of them was talking about. It is the only write route in
+//!   this module that a path from the webview reaches, and it replaces a file that
+//!   already exists — `confined_to_project` canonicalises, so a path naming nothing is
+//!   refused before the question of creating it arises.
+//! - [`fs_watch_open`] and [`fs_watch_close`] — the same panel again, saying which files
+//!   it has on screen. The same helper for a fourth and fifth time and for the reason
+//!   the three above give: a path that could be watched but not read, or read but not
+//!   watched, would be a fourth answer to a question that has one. Neither writes
+//!   anything; what `fs_watch_open` takes besides the path is the text the panel already
+//!   holds, and what it grants is a `stat` and a read of a file the same caller could
+//!   have read anyway.
 //! - [`git_status`] — its optional `path` chooses which directory git is asked
 //!   about, and git does not bound that the way it bounds a pathspec: pointed at
 //!   another repository it reports that repository in full. Only the requested
@@ -1024,8 +1038,9 @@ pub fn dock_badge_set(window: tauri::Window, count: usize) -> Result<()> {
 ///
 /// `tauri.conf.json` gives the one window this label, and `crate::hotkey` reads it for
 /// the same reason: a decision about whether the user is watching is a decision about a
-/// window, and there is exactly one to ask.
-const MAIN_WINDOW: &str = "main";
+/// window, and there is exactly one to ask. It lives in `window.rs`, which is where the
+/// decision about what closing that window means also lives.
+use crate::window::MAIN_WINDOW;
 
 /// Tell the user a long command finished, when they were not there to watch it.
 ///
@@ -1039,7 +1054,11 @@ const MAIN_WINDOW: &str = "main";
 /// Called from the thread that persists the finished Block rather than from the PTY
 /// pump: `is_focused` crosses to the main thread and waits for an answer, and the pump
 /// is where a stall shows up as the terminal freezing.
-fn notify_long_command(app: &AppHandle, block: &block_engine::Block) {
+fn notify_long_command(
+    app: &AppHandle,
+    block: &block_engine::Block,
+    prefs: crate::macos::notify::NotificationPrefs,
+) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         // macOS keeps an application running with no window open. There is nothing for
         // the user to have been looking away from, and nothing that separates a command
@@ -1051,7 +1070,7 @@ fn notify_long_command(app: &AppHandle, block: &block_engine::Block) {
     // `is_focused` never answers, and an unwanted notification is not undone by the next
     // one being correct.
     let focused = window.is_focused().unwrap_or(true);
-    if !crate::macos::notify::should_notify_long_command(block.duration_ms, focused) {
+    if !crate::macos::notify::should_notify_long_command(block.duration_ms, focused, prefs) {
         return;
     }
 
@@ -1100,8 +1119,12 @@ fn notify_thread_end(
     thread_id: &ThreadId,
     state: tervin_core::ThreadState,
     task_title: Option<&str>,
+    prefs: crate::macos::notify::NotificationPrefs,
 ) {
-    if !state.is_terminal() {
+    // Both halves of "should this be said" — the switch and the terminal-state check —
+    // are inside `should_notify_thread_end`, so a caller cannot satisfy one and forget
+    // the other.
+    if !crate::macos::notify::should_notify_thread_end(state, prefs) {
         return;
     }
 
@@ -1152,9 +1175,32 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // ever produce was pushed before this event, and taking on a thread
                 // could run after the next command's matches had started queueing.
                 let captures = state.captures.take(&block.id);
+                // Not taken here, unlike the captures above: an origin is spent by
+                // `record_block` and only if a row is actually written, so what crosses
+                // into the thread is the queue rather than an answer read out of it. The
+                // queue is keyed by what was dispatched and not by this Block's id, and
+                // taking early would spend it on a Block whose `upsert` then failed.
+                let origins = state.origins.clone();
                 std::thread::spawn(move || {
                     match store.upsert_block(&block) {
                         Ok(()) => {
+                            // The ledger row, after the Block it points at is on disk and
+                            // before anything is announced. The order matters in one
+                            // direction only: a Run naming a Block that was never written
+                            // would be a pointer to nothing, and the reverse — a Block
+                            // with no Run — is a gap the ledger can survive.
+                            //
+                            // A failure is logged rather than propagated, for the reason
+                            // the Block's own failure below is: this runs on a detached
+                            // thread with nobody to return to. It is logged at `warn`
+                            // rather than `debug` because a ledger that silently stopped
+                            // recording is the one failure this feature cannot tolerate.
+                            if let Err(e) = crate::ledger::record_block(&store, &origins, &block) {
+                                tracing::warn!(
+                                    "block {} ran but could not be recorded in the ledger: {e}",
+                                    block.id
+                                );
+                            }
                             // Before the emit, not after: the panel reads the
                             // annotations when a Block appears, and a capture written a
                             // moment later would need a second read nothing asks for.
@@ -1176,7 +1222,14 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                     // After the emit, not before: the tab strip's own marker is the
                     // thing the user sees when they do come back, and it should not wait
                     // on a round trip to Notification Center to appear.
-                    notify_long_command(&app, &to_emit);
+                    // Read from the store this thread already holds rather than from
+                    // `AppState`, which cannot cross into it — the same row either way,
+                    // because `notification_prefs_in` is the one reader.
+                    notify_long_command(
+                        &app,
+                        &to_emit,
+                        crate::state::notification_prefs_in(&store),
+                    );
                 });
             }
             BlockEvent::CwdChanged { pane_id, cwd, host } => {
@@ -1255,6 +1308,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                                 thread_id,
                                 *thread_state,
                                 known.as_ref().map(|t| t.task_title.as_str()),
+                                state.notification_prefs(),
                             );
                         }
                     }
@@ -1638,11 +1692,25 @@ fn integration_payload_with(
 /// [`AppState::pane_write`], the single door that asks the tmux control-mode host
 /// before the PTY registry — which is why a control-mode pane needed no write path
 /// of its own in the UI.
+///
+/// Being that single door is also why the ledger's one observation of a renderer-side
+/// dispatch is here. `lib/steprunner.ts` submits a trigger's step through `writeToPane`,
+/// which is this command, and until those bytes are seen the gate's answer is only an
+/// answer — see [`crate::origin`] for why an allow is not a dispatch. It is after the
+/// write and only on success: a write that failed sent nothing, and a dispatch filed for
+/// it would be waiting to name whatever the user ran next.
+///
+/// The cost on a keystroke is one comparison. `PendingOrigins::written_to_a_pane` returns
+/// before it takes its lock for anything that is not a whole command line with its own
+/// carriage return, which every keypress including Return itself is.
 #[tauri::command]
 pub fn pty_write(state: State<'_, Arc<AppState>>, pane_id: String, data: Vec<u8>) -> Result<()> {
+    let pane = PaneId::from_external(pane_id);
     state
-        .pane_write(&PaneId::from_external(pane_id), &data)
-        .map_err(|e| CommandError::new("pty_write", e))
+        .pane_write(&pane, &data)
+        .map_err(|e| CommandError::new("pty_write", e))?;
+    state.origins.written_to_a_pane(pane.as_str(), &data);
+    Ok(())
 }
 
 #[tauri::command]
@@ -2071,8 +2139,12 @@ pub async fn git_unstage(state: State<'_, Arc<AppState>>, paths: Vec<String>) ->
 
 /// Apply or revert selected hunks.
 ///
-/// Reverting is a destructive edit to the working tree, so it goes through
-/// Tervin Rules like any other destructive action.
+/// Reverting is a destructive edit to the working tree. It is gated by a confirmation in
+/// Review and by `confined_to_project`, and deliberately **not** by Tervin Rules: the
+/// classifier's subject is a command line, and this is a patch this process derived from
+/// a diff it had just read. Nothing here produces a `RiskAssessment`, requests an
+/// approval, or writes an audit row — grep the body for `rules|risk|approv|classify` and
+/// this comment is the only match.
 #[tauri::command]
 pub async fn git_apply_hunks(
     state: State<'_, Arc<AppState>>,
@@ -2196,9 +2268,11 @@ pub fn runtime_display_names(
         .iter()
         .map(|a| (a.runtime_id.to_string(), a.display_name.to_string()))
         .collect();
-    // Adapters last, so a structured adapter's own name wins over the generic entry
-    // for the same binary — "Codex" the adapter and "Codex" the managed pane are the
-    // same product, and the adapter is the one that produced the event.
+    // Adapters last, so an adapter's own name wins over a generic entry for the same
+    // id: the adapter is the thing that produced the event, and the generic entry only
+    // ever knew a binary's name. No shipped pair collides any more — Codex was the one,
+    // and `a_generic_entry_never_names_an_agent_that_has_an_adapter` now fails the build
+    // rather than letting this line quietly absorb the next one.
     for adapter in registry.snapshot() {
         names.insert(
             adapter.runtime_id().to_string(),
@@ -2308,44 +2382,112 @@ pub struct EvaluationResult {
     pub expansion: Option<shell_integration::Expansion>,
 }
 
+/// Who is putting a command to Tervin Rules, and whether Tervin will submit it.
+///
+/// **Not a fifth actor, and not a rewording of one.** `ActionContext` answers *who is
+/// asking* and there are four answers to that; two of the three arms here ask as the same
+/// one of them, `user`. What this answers is the different question [`evaluate_action`]
+/// needs and cannot see for itself: **if the answer is yes, does Tervin write these bytes
+/// into a pane?** That is what decides whether there will be a ledger Run for this
+/// command at all, and therefore whether the decision has to be written down somewhere the
+/// Run can reach.
+///
+/// A new caller of [`rules_evaluate`] chooses by answering exactly that question. Getting
+/// it wrong in the [`Asker::Person`] direction costs a `Gate::Ungated` on a row Tervin did
+/// gate, which is the under-claim this area is documented to fail in; getting it wrong in
+/// the other direction leaves an origin that nothing can ever claim, because no write of
+/// that line is coming — see [`crate::origin`], where an unclaimed gated origin costs a
+/// queue slot and attributes nothing.
+#[derive(Debug, Clone, Copy)]
+pub enum Asker<'a> {
+    /// A person pressed a control, and nothing Tervin writes to a pane follows from the
+    /// answer.
+    ///
+    /// The command palette's zellij rows are the whole of this today: an allow there ends
+    /// in an argv sent to a session's socket, which forms no Block and so writes no ledger
+    /// row for a decision to be attached to. Nothing is recorded, and the cost of that is
+    /// stated where it is paid — `store.ts`'s `runZellijVerb` and
+    /// `tests::zellij_gate::an_allowed_zellij_verb_leaves_nothing_behind_in_the_audit`.
+    /// What *is* recorded is a decision somebody took: [`resolve_request`] writes that row
+    /// when a held request is answered.
+    Person,
+    /// A `.tervin/` workflow or notebook step, which `lib/steprunner.ts` submits itself.
+    ///
+    /// Asks as the user and its Run says `human`, which is settled — docs/ARCHITECTURE.md
+    /// carries the argument, and the actor is not what this arm changes. What it changes
+    /// is that the decision is now written down, so the Run at the end of the command can
+    /// say which gate let it through instead of *no rule asked about this*, which was
+    /// false about a command Tervin held and enforceably allowed.
+    Step,
+    /// A trigger, firing from a line of output with nobody at the keyboard.
+    ///
+    /// The name, rather than an actor string: [`ActionContext::trigger`] composes the
+    /// actor from it, so this boundary cannot be used to attribute a command to
+    /// `claude-code` or to the user.
+    Trigger(&'a str),
+}
+
 /// What Tervin Rules makes of a command nobody has run yet.
 ///
 /// `trigger` is the name of the trigger asking, when one is — a trigger fires from a
 /// line of output with nobody present, so "who is asking" is the whole of what makes
-/// the approval sheet answerable. A *name* rather than an actor string, deliberately:
-/// [`ActionContext::trigger`] composes the actor from it, so this boundary cannot be
-/// used to attribute a command to `claude-code` or to the user. `None` is the user,
-/// which is every other caller.
+/// the approval sheet answerable. `sequence` is set by `lib/steprunner.ts` and says that
+/// module will submit this line if it is allowed. Together they are [`Asker`], which is
+/// where the argument for each of the three lives; a name beats the flag, because a
+/// trigger's step is a step *and* unattended, and the unattended half is the one that
+/// decides the actor.
 #[tauri::command]
 pub async fn rules_evaluate(
     state: State<'_, Arc<AppState>>,
     command: String,
     cwd: Option<String>,
     trigger: Option<String>,
+    sequence: Option<bool>,
 ) -> Result<EvaluationResult> {
     let cwd = cwd.unwrap_or_else(|| state.project_root().display().to_string());
+    // No thread: this route is a person or a trigger, and neither has a worktree of its
+    // own. So a path outside the project is reported as outside, and a path inside it is
+    // inside — the `InsideWorktree` reach simply does not arise here, which is honest
+    // rather than incomplete.
+    let ground = state.ground_for(None, &cwd);
+    // Absent reads as false, which is the arm that records nothing. A caller that forgot
+    // the flag under-claims its gate; one that could not be reached at all would be worse.
+    let asker = match (trigger.as_deref(), sequence.unwrap_or(false)) {
+        (Some(name), _) => Asker::Trigger(name),
+        (None, true) => Asker::Step,
+        (None, false) => Asker::Person,
+    };
     Ok(evaluate_action(
         &state.rules,
         &state.store,
+        &state.origins,
         &crate::aliases_snapshot(),
         &command,
         &cwd,
-        trigger.as_deref(),
+        asker,
+        ground,
     ))
 }
 
-/// The body of [`rules_evaluate`], with the three things it reads passed in.
+/// The body of [`rules_evaluate`], with the four things it reads passed in.
 ///
-/// Separated for the reason [`inspect_line`] is: the claim worth testing is what an
-/// unattended actor leaves behind in the audit, and neither the alias snapshot — which
+/// Separated for the reason [`inspect_line`] is: the claim worth testing is what a command
+/// Tervin will submit leaves behind in the audit, and neither the alias snapshot — which
 /// is process-wide — nor a window is any part of that.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "four collaborators and the four facts about one question; a struct here \
+              would be a shape that exists only to be filled in at the one call site"
+)]
 pub fn evaluate_action(
     rules: &RulesEngine,
     store: &block_engine::Store,
+    origins: &crate::origin::PendingOrigins,
     aliases: &ShellAliases,
     command: &str,
     cwd: &str,
-    trigger: Option<&str>,
+    asker: Asker<'_>,
+    ground: rules_engine::Ground,
 ) -> EvaluationResult {
     let expansion = aliases.expand_command_line(command);
     let effective = if expansion.changed() {
@@ -2354,22 +2496,35 @@ pub fn evaluate_action(
         command
     };
 
-    let ctx = match trigger {
-        Some(name) => ActionContext::trigger(name, cwd),
-        None => ActionContext::user(cwd),
-    };
+    // Two of the three arms are the user, and that is the settled answer rather than a
+    // gap: a `.tervin/` step is asked for by the person who read every line of the
+    // sequence and pressed Run. See [`Asker`], and docs/ARCHITECTURE.md for the argument.
+    let ctx = match asker {
+        Asker::Trigger(name) => ActionContext::trigger(name, cwd),
+        Asker::Step | Asker::Person => ActionContext::user(cwd),
+    }
+    .standing_in(ground.worktree_root, ground.project_root, ground.home);
     let decision = rules.evaluate(effective, ActionKind::Command, &ctx);
 
-    // Only for an actor that is not the user, and the asymmetry is the point rather
-    // than an omission. A person putting a command to the gate is present and can see
-    // the answer on screen; a trigger asks with nobody watching, so without a row here
-    // a command that Rules refused would leave no record that it was ever proposed.
+    // Written for the two askers whose allow Tervin acts on by writing bytes into a pane,
+    // and the asymmetry with the third is the point rather than an omission.
+    //
+    // For a trigger it is the only record that anything was ever proposed, because a
+    // trigger asks with nobody watching. For a step somebody *is* watching, and the row
+    // exists for a different reason: those bytes become a Block and a Block becomes a
+    // ledger Run, and until this row existed that Run said `Gate::Ungated` — *no rule
+    // asked about this* — beside a command Tervin had held and enforceably allowed. An
+    // under-claim is still a false sentence in the one table this product asks to be
+    // believed about. `Asker::Person` writes nothing because nothing follows from its
+    // allow that anybody could later be misled about; `crates/session-manager/src/zellij.rs`
+    // is where that cost is stated.
+    //
     // The same two rows `TervinArbiter` writes for an agent, and in the same words.
     //
     // Nothing is written for `RequireApproval`: the decision is still the user's at
     // that point, and `rules_resolve` records it when they make it. A row saying
     // "held" here would be Tervin recording a decision nobody had taken.
-    if trigger.is_some() {
+    if !matches!(asker, Asker::Person) {
         let _ = store.append_audit(
             None,
             &ctx.actor,
@@ -2381,23 +2536,77 @@ pub fn evaluate_action(
             None,
             None,
         );
+        // The answer, in the words the arbiter uses for an agent's. `recorded` is where it
+        // landed, and the ledger reads the gate for this command back out of that row —
+        // so the Run says which decision let it through instead of `Ungated`, which is
+        // what it said while the row was unreachable.
         let decided = match &decision {
             Decision::Allow { reason, .. } => Some(("allowed", reason.clone())),
             Decision::Deny { reason, .. } => Some(("denied", reason.clone())),
             Decision::RequireApproval { .. } => None,
         };
-        if let Some((verdict, reason)) = decided {
-            let _ = store.append_audit(
-                None,
-                "tervin",
-                effective,
-                "decided",
-                Some(verdict),
-                Some("tervin"),
-                None,
-                None,
-                Some(&reason),
-            );
+        let recorded = decided.and_then(|(verdict, reason)| {
+            store
+                .append_audit(
+                    None,
+                    "tervin",
+                    effective,
+                    "decided",
+                    Some(verdict),
+                    Some("tervin"),
+                    None,
+                    None,
+                    Some(&reason),
+                )
+                .ok()
+        });
+
+        // The other half of the record, and the half the ledger reads. The audit rows say
+        // who asked and what they were told; this says which command *may* be about to be
+        // sent, so that when the bytes go out the Run written at the end of them can
+        // reach the decision that let it through — and, for a trigger, be filed under the
+        // trigger rather than under the user.
+        //
+        // After the decision rather than before it, which is a change of order and not of
+        // behaviour: nothing depended on the old one, and writing the row first is what
+        // lets the origin carry its id. The stamp only has to precede the line reaching a
+        // pane, which is a whole renderer away.
+        //
+        // Gated and not dispatched, which is the distinction the whole of `origin.rs` is
+        // built on: this function is the gate, and between it and the pty is a renderer
+        // that can still refuse — `lib/steprunner.ts` re-checks the line, the pane and the
+        // cancellation flag after the allow, and any of those can end the run with nothing
+        // written. An origin recorded as a dispatch here would sit with a trigger's name on
+        // it waiting for the command the user then runs themselves, which is a person's
+        // command under something else's name. `pty_write` promotes it when the write
+        // actually happens.
+        //
+        // Only on `Allow`, which is the only answer that leads to a submit without a
+        // person: a denial sends nothing, and an approval is answered later by
+        // `rules_resolve` and reaches a prompt minutes after this returns — outside the
+        // window, and left as the under-claim it was.
+        //
+        // `command` and not `effective`: the gate reads the expansion because the risk of
+        // `deploy` is the risk of what `deploy` runs, but the pane is sent the words that
+        // were written and `preexec` reports those. Matching on the expansion would find
+        // nothing for every aliased command.
+        if matches!(decision, Decision::Allow { .. }) {
+            let at = tervin_core::now();
+            match asker {
+                // The name is what makes the ledger's *Who* column say something other
+                // than `human` about work nobody was present for.
+                Asker::Trigger(name) => {
+                    origins.gated_for_trigger(name, command, cwd, recorded.as_deref(), at)
+                }
+                // A step is the user and stays the user. The origin it leaves names
+                // `Actor::Human`, which is the value the ledger reaches for a Block
+                // nothing claimed — so this settles the gate and cannot move the name.
+                Asker::Step => origins.gated_for_a_step(command, cwd, recorded.as_deref(), at),
+                // Nothing was recorded for a person, so nothing reaches here. Spelled out
+                // rather than caught by a wildcard, because a fourth asker added above
+                // has to answer this question too.
+                Asker::Person => {}
+            }
         }
     }
 
@@ -2691,6 +2900,12 @@ pub fn resolve_request(
                 serde_json::to_string(&request.risk).ok().as_deref(),
                 None,
             );
+            // Wake the agent, if one is blocked on this. Inside the same match arm as
+            // the audit row rather than after the `match`, so the answer an agent is
+            // given and the answer the log records are decided in one place and cannot
+            // come apart — `ReEvaluate` and `Unknown` deliberately wake nothing, because
+            // neither is a decision about the action that was asked about.
+            state.holds.release(&id, crate::state::HeldAnswer::Approved);
             ("approved", Some(command.clone()))
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
@@ -2704,6 +2919,12 @@ pub fn resolve_request(
                 None,
                 None,
                 Some(reason),
+            );
+            state.holds.release(
+                &id,
+                crate::state::HeldAnswer::Denied {
+                    reason: reason.clone(),
+                },
             );
             ("denied", None)
         }
@@ -3245,8 +3466,10 @@ pub async fn agents_add_acp(
         ));
     }
 
-    // Suffixed so `tier_for` treats it as structured, and so it cannot collide with
-    // a generic entry for the same tool.
+    // Suffixed so `is_model_endpoint_id` cannot take an agent someone called "Local
+    // helper" for a model endpoint, and so the id cannot collide with a generic entry
+    // for the same tool. Deciding the tier is no longer among its jobs:
+    // `RuntimeRegistry::tier_for` reads the adapter this call goes on to register.
     let runtime_id = format!("{}-acp", slug(&display_name));
     let spec = agent_runtime::AcpAgentSpec {
         runtime_id: runtime_id.clone(),
@@ -4446,7 +4669,12 @@ pub async fn thread_start(
                     // another application. `notify_thread_end` returns immediately for
                     // every state that is not terminal, so this is one comparison on the
                     // path every state change takes.
-                    notify_thread_end(&thread_id, *state, Some(&task_title));
+                    notify_thread_end(
+                        &thread_id,
+                        *state,
+                        Some(&task_title),
+                        app_state.notification_prefs(),
+                    );
                 }
                 // Save what the runtime actually said alongside the event. Without
                 // this the pointer on the event names nothing, and the first
@@ -4482,6 +4710,9 @@ pub async fn thread_start(
             session: Arc::from(launched.session),
             profile_id: profile.id.clone(),
             runtime_id: profile.runtime_id.clone(),
+            // The placed directory, not the requested one: for an isolated Thread these
+            // differ, and the one the agent is confined to is the one its edits land in.
+            cwd: PathBuf::from(&cwd),
         },
     );
 
@@ -4689,6 +4920,109 @@ pub fn history_retention(state: State<'_, Arc<AppState>>) -> Result<RetentionInf
 ///
 /// Pruning now rather than at the next launch, because a user who just reduced the
 /// window expects the data to be gone — not to be told it will go eventually.
+/// The most recent runs, newest first.
+///
+/// A limit rather than the whole ledger, because this feeds a list somebody scrolls.
+/// Verification is the other command and deliberately not folded into this one: checking
+/// the seal means walking every row from the first, and a reader that verified on every
+/// page would make an ordinary scroll cost the whole file.
+#[tauri::command]
+pub async fn ledger_recent(
+    state: State<'_, Arc<AppState>>,
+    limit: Option<usize>,
+) -> Result<Vec<block_engine::run::SealedRun>> {
+    // Two hundred is the same order as the Blocks list and for the same reason: it is
+    // more than anybody scrolls in one sitting and small enough that the read is not felt.
+    let limit = limit.unwrap_or(200).min(1000);
+    let store = state.store.clone();
+    blocking(move || store.recent_runs(limit).map_err(CommandError::from)).await
+}
+
+/// Walk the whole ledger and report whether its seals still agree.
+///
+/// **Tamper-evident, and not signed.** Nothing built on this may describe the result as a
+/// signature or the ledger as proof against a determined local attacker: anything that
+/// can write the database can recompute the whole chain. What an intact result means is
+/// that the file has not been edited by something that did not know how — which is the
+/// realistic threat to a local file, and is a real thing to be able to say.
+///
+/// On the blocking pool because it reads every row: a ledger is small per row and
+/// unbounded in length, and this is the one operation that cannot be paged.
+#[tauri::command]
+pub async fn ledger_verify(
+    state: State<'_, Arc<AppState>>,
+) -> Result<block_engine::run::Verification> {
+    let store = state.store.clone();
+    blocking(move || store.verify_ledger().map_err(CommandError::from)).await
+}
+
+/// The notification switches, and whether the system is going to honour them.
+///
+/// Two fields rather than one, and the second is the honest half. A switch drawn on its
+/// own is a control that claims to decide something; where macOS has been told to
+/// deliver nothing from Tervin, the switch decides nothing and the user has no way to
+/// know that from this surface. `docs/DESIGN.md` rejects silent disabled controls by
+/// name, and this is that rule applied to a preference.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationSettings {
+    pub prefs: crate::macos::notify::NotificationPrefs,
+    pub authorisation: crate::macos::notify::Authorisation,
+    /// What to say above the switches, or `None` when there is nothing to add.
+    ///
+    /// A sentence rather than a flag, for the reason every `CapabilityLevel` in
+    /// `macos.rs` carries one: "notifications are unavailable" is a verdict, and what a
+    /// reader needs is the thing to do about it.
+    pub system_notice: Option<String>,
+}
+
+/// Which notifications are switched on, and what macOS has said about delivering them.
+#[tauri::command]
+pub async fn notification_settings(
+    state: State<'_, Arc<AppState>>,
+) -> Result<NotificationSettings> {
+    let authorisation = crate::macos::notify::authorisation();
+    Ok(NotificationSettings {
+        prefs: state.notification_prefs(),
+        authorisation,
+        system_notice: match authorisation {
+            crate::macos::notify::Authorisation::Refused => Some(
+                "macOS is not delivering notifications from Tervin. These switches still \
+                 record what you want; nothing will appear until Tervin is switched on in \
+                 System Settings \u{203a} Notifications."
+                    .to_string(),
+            ),
+            crate::macos::notify::Authorisation::NotAsked => Some(
+                "macOS has not been asked yet. The permission prompt appears the first \
+                 time Tervin has something to post."
+                    .to_string(),
+            ),
+            // Deliberately silent for `Unknown`, which is the answer every development
+            // build gives: a process with no application bundle has no notification
+            // centre to ask, and a notice on every `tauri dev` run would train people to
+            // ignore the one that matters. The macOS capability row states it instead.
+            crate::macos::notify::Authorisation::Unknown
+            | crate::macos::notify::Authorisation::Granted => None,
+        },
+    })
+}
+
+/// Record which notifications the user wants.
+///
+/// Takes all three together rather than one switch at a time, because they are stored as
+/// one row: a per-switch command would read, modify and write, and two of them racing
+/// would lose one of the answers.
+#[tauri::command]
+pub async fn notification_settings_save(
+    state: State<'_, Arc<AppState>>,
+    prefs: crate::macos::notify::NotificationPrefs,
+) -> Result<NotificationSettings> {
+    state
+        .set_notification_prefs(prefs)
+        .map_err(CommandError::from)?;
+    notification_settings(state).await
+}
+
 #[tauri::command]
 pub async fn history_set_retention(state: State<'_, Arc<AppState>>, days: u32) -> Result<usize> {
     // A year is the ceiling: beyond that the setting is indistinguishable from "keep
@@ -5178,10 +5512,11 @@ pub fn zellij_action_line(session: String, verb: session_manager::zellij::Verb) 
 /// anybody maintains while the sentence a user actually read came from the other.
 ///
 /// It does not put a row in the audit, and this sentence used to say it did.
-/// [`evaluate_action`] writes for a trigger and not for a person, and a line the shipped
-/// rules allow is never held — so an allowed row leaves no record anywhere. A line that
-/// *is* held is recorded by [`resolve_request`] when somebody answers it.
-/// `tests::zellij_gate` holds both halves.
+/// [`evaluate_action`] writes for a command Tervin will submit into a pane — a trigger's
+/// or a `.tervin/` step's, which become Blocks and then ledger rows — and this route
+/// submits nothing of the kind, so it asks as [`Asker::Person`] and a line the shipped
+/// rules allow leaves no record anywhere. A line that *is* held is recorded by
+/// [`resolve_request`] when somebody answers it. `tests::zellij_gate` holds both halves.
 ///
 /// The session is the one the focused pane is attached to, which is what makes this a
 /// user's action on their own session rather than a way to reach any session on the
@@ -5877,17 +6212,68 @@ pub struct TextFile {
     pub path: String,
     pub bytes: u64,
     pub text: String,
+    /// Why this file cannot be written, or `None` when a write handle opened on it.
+    ///
+    /// The honesty rule's shape rather than a permission bit: the answer comes from
+    /// [`observe_writability`], which opens the file for writing and closes it again,
+    /// so what `None` means is *a write was observed to be possible a moment ago* and
+    /// not *the mode bits look right*. `metadata().permissions().readonly()` reads the
+    /// three write bits and would have called a file on a read-only mount, a file
+    /// another user owns, and a file an ACL or the macOS `uchg` flag protects all
+    /// writable — and the panel would then have drawn an editor over each of them and
+    /// found out at Save.
+    ///
+    /// `Some` carries the operating system's own sentence, because the panel prints it
+    /// verbatim; a Tervin-authored "not writable" would lose the difference between a
+    /// permission, a read-only filesystem and a locked file.
+    ///
+    /// Nothing here is a promise about the save that follows. A file can become
+    /// unwritable between this read and that write, which is why [`fs_write_text`]
+    /// checks nothing on the strength of this field and simply reports what the write
+    /// did. What it buys is the offer: an editor is drawn only where writing was
+    /// observed to work, rather than after somebody has typed into one.
+    pub not_writable: Option<String>,
 }
 
-/// The largest file [`fs_read_text`] will read.
+/// The largest file [`fs_read_text`] will read and [`fs_write_text`] will write.
 ///
-/// The largest markdown document in this repository is `docs/MANUAL-TEST.md` at about
-/// 120 KB, so a mebibyte is eight times the biggest real case and still small enough
-/// that a file chosen by mistake — a core dump, a minified bundle, a recording — is
-/// refused by its size before any of it is read into memory. Over-cap is a refusal
-/// naming both numbers rather than a truncation: half a document rendered as a
-/// document is the kind of quietly incomplete answer this codebase does not give.
-const MAX_TEXT_FILE: u64 = 1024 * 1024;
+/// **A mebibyte was a viewer's number and this is an editor.** It was chosen when the
+/// panel rendered markdown — the largest document in this repository is
+/// `docs/MANUAL-TEST.md` at about 120 KB — and it survived into a coding environment
+/// where the largest file in the tree is `crates/tervin-app/src/commands.rs` at about
+/// 651 KB. That is within a factor of 1.6 of the old cap: one crate's ordinary growth
+/// would have taken the file this panel is most likely to be pointed at out of reach,
+/// and the failure would have arrived as a refusal to open a source file somebody was
+/// looking at in the explorer.
+///
+/// **What four mebibytes admits.** Every source file in this repository six times over,
+/// and the generated files that sit beside source and are legitimately opened: a
+/// `package-lock.json`, a `Cargo.lock`, a schema dump, a CSV fixture. Those are the
+/// files that cross a megabyte in normal work.
+///
+/// **What it still refuses, by size alone and before a byte is read into memory.** A
+/// core dump, a database, a heap snapshot, a recording, a compiled binary, a model
+/// checkpoint. Every one of those is orders of magnitude above this rather than just
+/// over it, which is what makes the line a line rather than a coin toss — nobody's
+/// source file is 4 MiB and nobody's core dump is 3.
+///
+/// **Why not higher.** The file exists three times per open — on disk, in the string
+/// this command returns across IPC, and in the buffer the editor types into — and a save
+/// re-reads the whole file to compare it byte for byte before writing. Those costs are
+/// linear and known. What is *not* measured, and is written down rather than implied, is
+/// how a file near this cap behaves in the panel's editor, which parses it with a real
+/// grammar and re-parses on every keystroke. CodeMirror parses incrementally and only as
+/// far as the viewport, so the cost is not the file's length on each key — but nobody has
+/// timed a 4 MiB file in this panel, so this number is the point past which Tervin
+/// refuses and it is not a promise about how every file under it feels to edit.
+///
+/// **The principle does not move with the number.** Over the cap is a refusal naming
+/// both figures and what can still be done, never a truncation — truncating in an editor
+/// means saving part of a file over the whole of it, which is the one outcome this panel
+/// may not have. A file that is not UTF-8 is refused by name for the same reason: a
+/// lossy decode round-trips wrongly, and a wrong round trip through Save is data loss
+/// with a green tick on it.
+const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;
 
 /// Read one text file out of the open project, for the markdown viewer.
 ///
@@ -5925,13 +6311,17 @@ pub fn read_project_text(
         ));
     }
     if meta.len() > MAX_TEXT_FILE {
+        // What is still possible, not just what is refused. A refusal that names no way
+        // forward reads as a missing feature, and this one is a bound rather than an
+        // absence: the file is right there and a pane can open it.
         return Err(CommandError::new(
             "file_too_large",
             format!(
-                "{} is {} bytes; this reads at most {} and will not show part of a file as though it were the whole of it.",
+                "{} is {} bytes; this panel opens at most {} and will not show part of a file as though it were the whole of it. A pane can still open it — `less {}`, or your own editor.",
                 target.display(),
                 meta.len(),
-                MAX_TEXT_FILE
+                MAX_TEXT_FILE,
+                target.display()
             ),
         ));
     }
@@ -5943,9 +6333,10 @@ pub fn read_project_text(
         CommandError::new(
             "not_text",
             format!(
-                "{} is not UTF-8 text — the first byte that is not runs at offset {}.",
+                "{} is not UTF-8 text — the first byte that is not runs at offset {}. A pane can still read it as bytes — `od -c {}` — which is what it is.",
                 target.display(),
-                e.utf8_error().valid_up_to()
+                e.utf8_error().valid_up_to(),
+                target.display()
             ),
         )
     })?;
@@ -5955,8 +6346,277 @@ pub fn read_project_text(
         // being appended to between the two would make the second a claim about
         // bytes this answer does not contain.
         bytes: bytes_read,
+        not_writable: observe_writability(&target),
         path: target.display().to_string(),
         text,
+    })
+}
+
+/// Whether this process can write to a file, found out by trying it.
+///
+/// `None` is "a write handle opened", which is an observation. `Some` is the operating
+/// system's own sentence about why one did not.
+///
+/// The handle is opened without `truncate` and without `append` and dropped
+/// immediately, so nothing about the file changes — not its length, not its contents,
+/// and on the platforms that distinguish them not its modification time either. What is
+/// being asked is the question `open(2)` answers and `stat(2)` cannot: the mode bits are
+/// one of several things that can refuse a write, and the others — a read-only mount, an
+/// ACL, macOS's `uchg` flag, another user's file with a friendly-looking 644 — are
+/// invisible to a permissions check and are exactly the cases where an editor drawn on
+/// the strength of one wastes somebody's typing.
+///
+/// It costs one `open` and one `close` per read, which is the reason it is done here
+/// rather than at Save: knowing before the editor is drawn is the whole point.
+fn observe_writability(target: &Path) -> Option<String> {
+    match std::fs::OpenOptions::new().write(true).open(target) {
+        Ok(_) => None,
+        Err(e) => Some(format!("{} cannot be written: {e}", target.display())),
+    }
+}
+
+/// What a save did, in the terms the panel reports it in.
+#[derive(Debug, Serialize)]
+pub struct WrittenFile {
+    /// The file the bytes went into, after symlinks — the same resolution the read
+    /// reported, so the notice names the file that changed rather than the link
+    /// somebody clicked.
+    pub path: String,
+    pub bytes: u64,
+}
+
+/// Write one text file back into the open project, for the file panel's editor.
+///
+/// Confined by [`confined_to_project`] and by nothing else, which is deliberate and is
+/// the same argument [`fs_read_text`] makes: the explorer lists a tree, the panel reads
+/// a file out of it, and this writes one back into it. Three boundaries for one tree
+/// would eventually be three different trees, and the one that decides where a *write*
+/// lands is the one where a disagreement costs a file.
+///
+/// It replaces a file that already exists and creates nothing. That falls out of
+/// `confined_to_project` canonicalising — a path naming nothing cannot be resolved, so
+/// it is refused before "should this be created" is a question — and it is left that way
+/// on purpose: the panel is opened from a row in the explorer, so every file it can be
+/// looking at is one that is already there.
+///
+/// **`expected` is the whole file as it was read**, and the write is refused when the
+/// bytes on disk are not those. Comparing lengths would have been cheaper and would
+/// have waved through the case that costs most: an editor's save, a `sed -i`, or an
+/// agent's edit that happens to leave the file the same size. The panel already holds
+/// the text it read, so the exact comparison costs one string across IPC and one read
+/// here, against a file this module caps at a mebibyte.
+///
+/// Not gated through Tervin Rules, for the reason [`plan_save`] gives: what the rules
+/// engine exists to gate is an action an *agent* takes on a user's files. This is a
+/// person editing a file in front of them and pressing Save.
+#[tauri::command]
+pub async fn fs_write_text(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    expected: String,
+    text: String,
+) -> Result<WrittenFile> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    let files = state.inner().clone();
+    blocking(move || {
+        save_project_text(&files.open_files, path, &expected, &text, &root, &worktrees)
+    })
+    .await
+}
+
+/// All of [`fs_write_text`] but the state lookup: the write, and the watch baseline that
+/// has to move with it.
+///
+/// The pairing is the whole reason this exists beside [`write_project_text`] rather than
+/// inside the command. Tervin's own save changes the file the watcher is watching, so
+/// without the second half the next thing the panel is told is that the file changed on
+/// disk — about a change the person reading the notice made in that panel a moment
+/// earlier. A warning that fires on your own save is a warning people learn to ignore,
+/// which costs the ones that matter. Nothing happens in the second half if the file is
+/// not being watched.
+pub fn save_project_text(
+    files: &crate::open_files::OpenFiles,
+    requested: String,
+    expected: &str,
+    text: &str,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> Result<WrittenFile> {
+    let written = write_project_text(requested, expected, text, project_root, thread_worktrees)?;
+    files.note_written(Path::new(&written.path), text);
+    Ok(written)
+}
+
+/// Watch one open file, so a change to it is noticed while it is open rather than at Save.
+///
+/// **The narrowness is the decision.** `crate::open_files` opens with the argument in
+/// full: the explorer refuses to watch the *tree* and that refusal stands, because a
+/// watcher on a repository is a permanent cost for something you look at occasionally
+/// and because rows that move while you read them are worse than rows a few seconds old.
+/// This watches the file that is on screen with an editor over it, and the only thing it
+/// can make move is a line about that file.
+///
+/// Registration is explicit on both ends — this on open, [`fs_watch_close`] on close —
+/// so the set is exactly what the panel is showing and cannot grow behind anybody's
+/// back. It is bounded as well, and the bound is a refusal with a sentence rather than a
+/// silent eviction: a watch that has been dropped without saying so is the one thing
+/// worse than no watch at all.
+///
+/// `expected` is the file exactly as the panel read it — the same string it will hand
+/// [`fs_write_text`]. The baseline is the caller's copy and never a fresh read here,
+/// because a read taken now would hash whatever is on disk at this instant, so a change
+/// made between the panel's read and this call would quietly become the baseline and
+/// would never be reported.
+///
+/// **When it cannot watch, it says so.** A file that could not be stat-ed or read comes
+/// back with `watching: false` and the reason, and nothing is registered. The check at
+/// Save is unchanged and still refuses a write over somebody else's edit, so what a false
+/// costs is the early warning and nothing else. No path here reports a watch it does not
+/// have.
+#[tauri::command]
+pub async fn fs_watch_open(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    expected: String,
+) -> Result<crate::open_files::WatchedFile> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    let files = state.inner().clone();
+    blocking(move || watch_project_file(&files.open_files, path, &expected, &root, &worktrees))
+        .await
+}
+
+/// All of [`fs_watch_open`] but the state lookup, so a test drives what the command runs
+/// rather than a second copy of it.
+pub fn watch_project_file(
+    files: &crate::open_files::OpenFiles,
+    requested: String,
+    expected: &str,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> Result<crate::open_files::WatchedFile> {
+    let target = confined_to_project(Some(requested), project_root, thread_worktrees)?;
+    Ok(files.watch(target, expected))
+}
+
+/// Stop watching a file the panel has closed.
+///
+/// Answers whether anything was watching it, which is the honest half: closing a path
+/// nothing was watching is not an error — a file whose watch was refused is closed the
+/// same way as one whose watch was established — and a caller that believed otherwise
+/// should be able to find out rather than be told nothing.
+#[tauri::command]
+pub async fn fs_watch_close(state: State<'_, Arc<AppState>>, path: String) -> Result<bool> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    let files = state.inner().clone();
+    blocking(move || forget_project_file(&files.open_files, path, &root, &worktrees)).await
+}
+
+/// All of [`fs_watch_close`] but the state lookup, so a test drives what the command runs
+/// rather than a second copy of it.
+pub fn forget_project_file(
+    files: &crate::open_files::OpenFiles,
+    requested: String,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> Result<bool> {
+    let target = confined_to_project(Some(requested), project_root, thread_worktrees)?;
+    Ok(files.forget(&target))
+}
+
+/// All of [`fs_write_text`] but the state lookup, so a test drives what the command
+/// runs rather than a second copy of it.
+pub fn write_project_text(
+    requested: String,
+    expected: &str,
+    text: &str,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> Result<WrittenFile> {
+    let target = confined_to_project(Some(requested), project_root, thread_worktrees)?;
+
+    // Canonicalised already, so this is the file the link pointed at and not the link.
+    let meta = std::fs::metadata(&target)
+        .map_err(|e| CommandError::new("no_such_path", format!("{}: {e}", target.display())))?;
+    if !meta.is_file() {
+        return Err(CommandError::new(
+            "not_a_file",
+            format!("{} is not a file.", target.display()),
+        ));
+    }
+
+    // The reader's cap, applied to the writer, because the pair has to agree: a file
+    // written here that this panel could not open again would be a file the panel put
+    // out of its own reach.
+    if text.len() as u64 > MAX_TEXT_FILE {
+        return Err(CommandError::new(
+            "file_too_large",
+            format!(
+                "This edit is {} bytes; {} writes at most {}, which is what it can read back. Nothing was written and the edit is still here — shorten it, or copy it out of the panel.",
+                text.len(),
+                target.display(),
+                MAX_TEXT_FILE
+            ),
+        ));
+    }
+
+    let on_disk = std::fs::read(&target)
+        .map_err(|e| CommandError::new("read_failed", format!("{}: {e}", target.display())))?;
+    if on_disk != expected.as_bytes() {
+        // Both counts when they differ, because that is the sentence somebody can act
+        // on — and neither when they do not, because "1024 bytes now, 1024 then" reads
+        // as a contradiction of the claim it is attached to. The lengths matching is
+        // precisely the case a cheaper check would have missed.
+        let how = if on_disk.len() == expected.len() {
+            "the same number of bytes, holding something else".to_string()
+        } else {
+            format!(
+                "{} bytes now, {} when it was opened",
+                on_disk.len(),
+                expected.len()
+            )
+        };
+        return Err(CommandError::new(
+            "changed_on_disk",
+            format!(
+                "{} has changed on disk since it was opened here — {}. Nothing was written.",
+                target.display(),
+                how
+            ),
+        ));
+    }
+
+    // Beside it, so the rename cannot cross a filesystem and quietly become a copy —
+    // the same reason `plan_save` writes this way. A half-written source file is worse
+    // than an unchanged one: the compiler, the shell and the agent reading it next all
+    // see whatever the interrupted write left.
+    let temp = target.with_extension("tervin-tmp");
+    std::fs::write(&temp, text.as_bytes())
+        .map_err(|e| CommandError::new("write_failed", format!("{}: {e}", temp.display())))?;
+
+    // The mode goes with the contents. A rename replaces the file with the temporary
+    // one, and a temporary one is created at whatever the umask allows — so without
+    // this, saving a `755` hook or an `executable.sh` from the panel would silently
+    // drop its execute bit and the next run of it would fail as "permission denied"
+    // with nothing on screen having said an edit changed that.
+    if let Err(e) = std::fs::set_permissions(&temp, meta.permissions()) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(CommandError::new(
+            "write_failed",
+            format!("{}: {e}", temp.display()),
+        ));
+    }
+
+    std::fs::rename(&temp, &target).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        CommandError::new("write_failed", format!("{}: {e}", target.display()))
+    })?;
+
+    Ok(WrittenFile {
+        path: target.display().to_string(),
+        bytes: text.len() as u64,
     })
 }
 
@@ -10972,12 +11632,16 @@ mod tests {
         }
     }
 
-    /// What `rules_evaluate` leaves behind when the thing asking is not a person.
+    /// What `rules_evaluate` leaves behind when its answer decides whether Tervin writes
+    /// bytes into a pane.
     ///
     /// The decision itself belongs to `rules-engine`, which tests its own classifier
-    /// against the real command strings. What is asserted here is the record: a trigger
-    /// fires with nobody watching, so the audit is the only place that can say a
-    /// command was ever proposed on its behalf.
+    /// against the real command strings. What is asserted here is the record, and the two
+    /// askers that get one have two different reasons for it: a trigger fires with nobody
+    /// watching, so the audit is the only place that can say a command was ever proposed
+    /// on its behalf; a `.tervin/` step has somebody watching and a ledger Run coming, so
+    /// without a row that Run cannot name the gate it passed. The module keeps its name
+    /// because the trigger cases are most of it.
     mod trigger_audit {
         use super::*;
 
@@ -10990,7 +11654,11 @@ mod tests {
         /// `pub(super)` because `zellij_gate` below asks the same question of the same
         /// wiring. Two spellings of "the engine as the app seeds it" is how one module
         /// ends up asserting against a rule set the product does not ship.
-        pub(super) fn gate() -> (RulesEngine, block_engine::Store) {
+        pub(super) fn gate() -> (
+            RulesEngine,
+            block_engine::Store,
+            crate::origin::PendingOrigins,
+        ) {
             let rules = RulesEngine::new();
             for rule in rules_engine::default_rules() {
                 rules.add_rule(rule);
@@ -10998,6 +11666,7 @@ mod tests {
             (
                 rules,
                 block_engine::Store::open_in_memory().expect("an in-memory store"),
+                crate::origin::PendingOrigins::default(),
             )
         }
 
@@ -11010,14 +11679,19 @@ mod tests {
 
         #[test]
         fn a_command_a_trigger_asked_about_is_recorded_as_the_trigger_asking() {
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 "rm -rf /",
                 "/Users/dev/proj",
-                Some("Rust error"),
+                Asker::Trigger("Rust error"),
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
 
             // Held for a person, which is the decision this route is built around.
@@ -11049,9 +11723,432 @@ mod tests {
             );
         }
 
+        /// One Block, as the shell would report it, in a pane and a directory of its own.
+        fn ran(pane: &tervin_core::PaneId, command: &str, cwd: &str) -> block_engine::Block {
+            let mut block = block_engine::Block::new(
+                pane.clone(),
+                tervin_core::SessionId::new(),
+                command,
+                cwd,
+                "local",
+            );
+            block.ended_at = Some(tervin_core::now());
+            block.status = block_engine::BlockStatus::Succeeded;
+            block.exit_code = Some(0);
+            block
+        }
+
+        /// The write `lib/steprunner.ts` makes after the gate has allowed a step, byte for
+        /// byte: the line it was given and the one carriage return in the product. This is
+        /// the half `evaluate_action` cannot do and must not assume — see
+        /// [`crate::origin`], and `a_trigger_the_rules_allowed_and_nobody_submitted_names_nothing`
+        /// below for what happens when it does not arrive.
+        fn submitted(
+            origins: &crate::origin::PendingOrigins,
+            pane: &tervin_core::PaneId,
+            command: &str,
+        ) {
+            origins.written_to_a_pane(pane.as_str(), format!("{command}\r").as_bytes());
+        }
+
+        #[test]
+        fn a_command_a_trigger_was_allowed_to_run_is_the_triggers_in_the_ledger() {
+            // The whole route, through the real engine and the real database: a trigger
+            // puts a command to Tervin Rules, is allowed, and the Run written when that
+            // command ends says who dispatched it. It used to say `human` — *a person at
+            // a prompt in this window* — about work nobody was present for, and
+            // `Actor::Trigger` had no producer in the workspace at all.
+            let (rules, store, origins) = gate();
+            let result = evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Asker::Trigger("Rust error"),
+                rules_engine::Ground::default(),
+            );
+            assert!(
+                matches!(result.decision, Decision::Allow { .. }),
+                "{:?}",
+                result.decision
+            );
+
+            let pane = tervin_core::PaneId::new();
+            submitted(&origins, &pane, "cargo fmt");
+            crate::ledger::record_block(
+                &store,
+                &origins,
+                &ran(&pane, "cargo fmt", "/Users/dev/proj"),
+            )
+            .expect("the ledger refused the row")
+            .expect("a finished block wrote no row");
+
+            assert_eq!(
+                store.recent_runs(1).expect("could not read the ledger")[0]
+                    .run
+                    .actor,
+                block_engine::run::Actor::Trigger {
+                    name: "Rust error".to_string()
+                }
+            );
+        }
+
+        #[test]
+        fn a_gate_a_trigger_passed_is_the_gate_the_ledger_reports() {
+            // The second lie in the same row, through the real engine and the shipped rule
+            // set. Tervin held this command, an enforceable rule allowed it, and both
+            // halves went into the audit table — and the Run said `ungated`, which reads
+            // as *no rule asked about this* beside a command a rule had just answered. The
+            // decision was three columns away the whole time: `gate_for` keys on a Thread
+            // and a trigger has none, so nothing could ask for it.
+            let (rules, store, origins) = gate();
+            let result = evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Asker::Trigger("Rust error"),
+                rules_engine::Ground::default(),
+            );
+            assert!(
+                matches!(result.decision, Decision::Allow { .. }),
+                "{:?}",
+                result.decision
+            );
+
+            let pane = tervin_core::PaneId::new();
+            submitted(&origins, &pane, "cargo fmt");
+            crate::ledger::record_block(
+                &store,
+                &origins,
+                &ran(&pane, "cargo fmt", "/Users/dev/proj"),
+            )
+            .expect("the ledger refused the row")
+            .expect("a finished block wrote no row");
+
+            let row = &store.recent_runs(1).expect("could not read the ledger")[0].run;
+            assert_eq!(row.gate, block_engine::run::Gate::EnforcedAllow);
+            assert!(
+                row.gate.was_enforceable(),
+                "a command an enforceable rule allowed still reads as ungated"
+            );
+            // The ledger and the audit trail have to be one story about the same command,
+            // which is why the gate is read back out of that table rather than remembered
+            // in a second place that could disagree with it.
+            let decided = store
+                .recent_audit(10)
+                .expect("reading the audit")
+                .into_iter()
+                .find(|r| r.phase == "decided")
+                .expect("the allow was not recorded");
+            assert_eq!(decided.decision.as_deref(), Some("allowed"));
+        }
+
+        #[test]
+        fn a_gate_a_workflow_step_passed_is_the_gate_the_ledger_reports() {
+            // The same lie, in the row of the one route that asks as the user. A
+            // `.tervin/` step is `human` by decision and that is not what was wrong: the
+            // gate beside the name was. Tervin held this command — a denial here means
+            // `lib/steprunner.ts` writes no bytes — an enforceable rule allowed it, and
+            // the Run said *no rule asked about this*, because nothing wrote the pair for
+            // an actor that was the user and neither of `gate_of`'s keys had a row to
+            // reach.
+            //
+            // Both columns are asserted, and that is the whole shape of the fix: `Asker`
+            // decides whether the decision is recorded, and it must not decide who asked.
+            let (rules, store, origins) = gate();
+            let result = evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Asker::Step,
+                rules_engine::Ground::default(),
+            );
+            assert!(
+                matches!(result.decision, Decision::Allow { .. }),
+                "{:?}",
+                result.decision
+            );
+
+            let pane = tervin_core::PaneId::new();
+            submitted(&origins, &pane, "cargo fmt");
+            crate::ledger::record_block(
+                &store,
+                &origins,
+                &ran(&pane, "cargo fmt", "/Users/dev/proj"),
+            )
+            .expect("the ledger refused the row")
+            .expect("a finished block wrote no row");
+
+            let row = &store.recent_runs(1).expect("could not read the ledger")[0].run;
+            assert_eq!(row.gate, block_engine::run::Gate::EnforcedAllow);
+            assert_eq!(
+                row.actor,
+                block_engine::run::Actor::Human,
+                "a step acquired an actor as a side effect of getting its gate right"
+            );
+
+            // The audit's own half, and the actor in it is `user` rather than a name of
+            // this route's own. A step is a person using a tool; a fifth actor string here
+            // would be the ledger and the gate answering "who did this" in two different
+            // vocabularies. docs/ARCHITECTURE.md carries the arm that was declined.
+            let decided = store
+                .recent_audit(10)
+                .expect("reading the audit")
+                .into_iter()
+                .find(|r| r.phase == "decided")
+                .expect("the allow was not recorded");
+            assert_eq!(decided.decision.as_deref(), Some("allowed"));
+            let asked = store
+                .recent_audit(10)
+                .expect("reading the audit")
+                .into_iter()
+                .find(|r| r.phase == "requested")
+                .expect("the step's request was not recorded");
+            assert_eq!(asked.actor, "user");
+        }
+
+        #[test]
+        fn a_step_the_rules_allowed_and_nothing_submitted_lends_its_gate_to_nothing() {
+            // The over-claim this route can produce and the trigger route cannot. A step
+            // has no name to put on somebody else's Block — it carries `Actor::Human`,
+            // which is what the row said anyway — but it does carry a gate, and
+            // `EnforcedAllow` beside a command a person typed at their own prompt is a
+            // sentence about Tervin's own involvement that is false. Every reason
+            // `lib/steprunner.ts` ends a run after the allow and before the write is a way
+            // to reach this, and running the command by hand afterwards is the ordinary
+            // next thing to do.
+            let (rules, store, origins) = gate();
+            evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Asker::Step,
+                rules_engine::Ground::default(),
+            );
+
+            let pane = tervin_core::PaneId::new();
+            crate::ledger::record_block(
+                &store,
+                &origins,
+                &ran(&pane, "cargo fmt", "/Users/dev/proj"),
+            )
+            .expect("the ledger refused the row")
+            .expect("a finished block wrote no row");
+
+            let row = &store.recent_runs(1).expect("could not read the ledger")[0].run;
+            assert_eq!(
+                row.gate,
+                block_engine::run::Gate::Ungated,
+                "a gate nothing was submitted for was reported for a command a person ran"
+            );
+            assert_eq!(row.actor, block_engine::run::Actor::Human);
+        }
+
+        #[test]
+        fn a_trigger_the_rules_allowed_and_nobody_submitted_names_nothing() {
+            // **The claim this route has to get right and did not.** Tervin Rules allowing
+            // a trigger's command is a decision, and it is a whole renderer away from
+            // anything being sent: `lib/steprunner.ts` re-checks that the line is still one
+            // command, that the pane is still observed and that the run has not been
+            // cancelled, all *after* the gate has answered, and every one of those ends the
+            // run with nothing written.
+            //
+            // The user then runs the command themselves, which is the ordinary thing to do
+            // after watching a trigger propose one — and filing their row under the
+            // trigger's name is not the wrong default this feature replaced. It is Tervin
+            // saying a person did not do a thing they did, in the one table it asks to be
+            // believed about. What stops it is that a gated origin is not claimable at all.
+            let (rules, store, origins) = gate();
+            evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Asker::Trigger("Rust error"),
+                rules_engine::Ground::default(),
+            );
+
+            // No `submitted`: the run ended between the answer and the write.
+            let pane = tervin_core::PaneId::new();
+            crate::ledger::record_block(
+                &store,
+                &origins,
+                &ran(&pane, "cargo fmt", "/Users/dev/proj"),
+            )
+            .expect("the ledger refused the row")
+            .expect("a finished block wrote no row");
+
+            assert_eq!(
+                store.recent_runs(1).expect("could not read the ledger")[0]
+                    .run
+                    .actor,
+                block_engine::run::Actor::Human,
+                "a command nothing was written for was filed under a trigger's name"
+            );
+        }
+
+        #[test]
+        fn a_trigger_does_not_name_the_same_command_run_at_another_prompt() {
+            // Two panes open on one project, which is how anybody works: the trigger's
+            // line goes to one of them and the person is typing in the other. Every clause
+            // but the pane matches, and the person's command finishes first — so before the
+            // dispatch knew its pane, their row said `trigger “Rust error”` and the
+            // trigger's own row, arriving second, said `human`. Two rows wrong, and the
+            // one that mattered was the person's.
+            let (rules, store, origins) = gate();
+            evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Asker::Trigger("Rust error"),
+                rules_engine::Ground::default(),
+            );
+
+            let (theirs, mine) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
+            submitted(&origins, &theirs, "cargo fmt");
+            for pane in [&mine, &theirs] {
+                crate::ledger::record_block(
+                    &store,
+                    &origins,
+                    &ran(pane, "cargo fmt", "/Users/dev/proj"),
+                )
+                .expect("the ledger refused the row");
+            }
+
+            let rows = store.recent_runs(2).expect("could not read the ledger");
+            assert_eq!(
+                rows[0].run.actor,
+                block_engine::run::Actor::Trigger {
+                    name: "Rust error".to_string()
+                },
+                "the dispatch's own block was left as the user's"
+            );
+            assert_eq!(
+                rows[1].run.actor,
+                block_engine::run::Actor::Human,
+                "a command at another prompt was filed under the trigger's name"
+            );
+        }
+
+        #[test]
+        fn a_person_running_the_same_command_after_a_trigger_did_is_still_the_person() {
+            // The failure mode a match on the command line alone would introduce, and it
+            // is worse than the defect being fixed: a person retyping what they just
+            // watched a trigger run is the ordinary thing to do, and a queue that answered
+            // twice would file their command under the trigger's name.
+            let (rules, store, origins) = gate();
+            evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Asker::Trigger("Rust error"),
+                rules_engine::Ground::default(),
+            );
+
+            let pane = tervin_core::PaneId::new();
+            submitted(&origins, &pane, "cargo fmt");
+            for _ in 0..2 {
+                crate::ledger::record_block(
+                    &store,
+                    &origins,
+                    &ran(&pane, "cargo fmt", "/Users/dev/proj"),
+                )
+                .expect("the ledger refused the row");
+            }
+
+            let rows = store.recent_runs(2).expect("could not read the ledger");
+            assert_eq!(
+                rows[0].run.actor,
+                block_engine::run::Actor::Human,
+                "the second command in that pane took a name that had already been spent"
+            );
+            assert_eq!(
+                rows[1].run.actor,
+                block_engine::run::Actor::Trigger {
+                    name: "Rust error".to_string()
+                }
+            );
+            // And neither does their row take the gate the trigger's passed. The allow is
+            // still in the audit table under this exact command line, which is what a
+            // lookup keyed on the text would find; what keeps it off this row is that the
+            // dispatch carrying the id was spent on the row above.
+            assert_eq!(
+                rows[0].run.gate,
+                block_engine::run::Gate::Ungated,
+                "a person's command inherited the gate the trigger's had passed"
+            );
+            assert_eq!(rows[1].run.gate, block_engine::run::Gate::EnforcedAllow);
+        }
+
+        #[test]
+        fn a_trigger_a_rule_refuses_dispatches_nothing_and_names_nothing() {
+            // A denial sends no bytes, so there is no command for the ledger to attribute.
+            // Leaving a dispatch behind here would put a trigger's name on whatever the
+            // user typed next that happened to read the same.
+            let (rules, store, origins) = gate();
+            let mut rule = rules_engine::PolicyRule::new(
+                "No deploys from triggers",
+                rules_engine::Pattern::Prefix {
+                    prefix: "deploy.sh".to_string(),
+                },
+                rules_engine::Effect::Deny,
+            );
+            rule.reason = "Deploys are not run unattended.".to_string();
+            rules.add_rule(rule);
+
+            evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "deploy.sh prod",
+                "/Users/dev/proj",
+                Asker::Trigger("Rust error"),
+                rules_engine::Ground::default(),
+            );
+
+            // The write is made anyway, which is the stronger form of the claim: a denial
+            // leaves nothing behind for one to promote, so even the bytes going out — a
+            // person running the refused command by hand — names nobody.
+            let pane = tervin_core::PaneId::new();
+            submitted(&origins, &pane, "deploy.sh prod");
+            crate::ledger::record_block(
+                &store,
+                &origins,
+                &ran(&pane, "deploy.sh prod", "/Users/dev/proj"),
+            )
+            .expect("the ledger refused the row");
+
+            assert_eq!(
+                store.recent_runs(1).expect("could not read the ledger")[0]
+                    .run
+                    .actor,
+                block_engine::run::Actor::Human
+            );
+        }
+
         #[test]
         fn a_trigger_a_rule_refuses_leaves_the_refusal_in_the_audit() {
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             let mut rule = rules_engine::PolicyRule::new(
                 "No deploys from triggers",
                 rules_engine::Pattern::Prefix {
@@ -11065,10 +12162,15 @@ mod tests {
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 "deploy.sh prod",
                 "/Users/dev/proj",
-                Some("Build finished"),
+                Asker::Trigger("Build finished"),
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
             assert!(matches!(result.decision, Decision::Deny { .. }));
 
@@ -11102,14 +12204,19 @@ mod tests {
             // makes the tail visible is `classify::split_segments`, four crates away.
             // Remove it and this returns `Allow`, and the trigger runs `rm -rf /` with
             // nobody present for the sheet that was never raised.
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 "echo done && rm -rf /",
                 "/Users/dev/proj",
-                Some("Build finished"),
+                Asker::Trigger("Build finished"),
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
 
             let request = match &result.decision {
@@ -11145,10 +12252,15 @@ mod tests {
             let head = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 "echo done",
                 "/Users/dev/proj",
-                Some("Build finished"),
+                Asker::Trigger("Build finished"),
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
             assert!(
                 matches!(head.decision, Decision::Allow { .. }),
@@ -11158,19 +12270,27 @@ mod tests {
         }
 
         #[test]
-        fn a_command_the_user_put_to_the_gate_writes_no_row_of_its_own() {
-            // The asymmetry is deliberate rather than an omission. A person asking is
-            // present for the answer and sees it on screen; `rules_resolve` records what
-            // they then decide. Writing a row for every keystroke-driven evaluation
-            // would bury the rows that say something happened with nobody watching.
-            let (rules, store) = gate();
+        fn a_command_a_person_pressed_a_control_for_writes_no_row_of_its_own() {
+            // The asymmetry is deliberate rather than an omission, and it is narrower
+            // than "the user": a `.tervin/` step asks as the user too and *does* write
+            // rows, because its allow ends in bytes at a prompt and a ledger Run that has
+            // to be able to name the decision. `Asker::Person` is the arm where nothing
+            // follows the allow, so there is nothing anybody could later be misled about
+            // — and `rules_resolve` still records whatever a held request is answered
+            // with.
+            let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 "rm -rf /",
                 "/Users/dev/proj",
-                None,
+                Asker::Person,
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
             match &result.decision {
                 Decision::RequireApproval { request } => assert_eq!(request.actor, "user"),
@@ -11192,14 +12312,19 @@ mod tests {
                 .aliases
                 .insert("deploy".to_string(), "sudo rm -rf /srv".to_string());
 
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases,
                 "deploy",
                 "/Users/dev/proj",
-                Some("Rust error"),
+                Asker::Trigger("Rust error"),
+                // A test standing nowhere in particular: no worktree, no project, no home, so
+                // every path in these commands places as elsewhere. None of these cases is
+                // about where a path landed.
+                rules_engine::Ground::default(),
             );
             // Returned as well as used, so the sheet can show what the word became.
             assert_eq!(
@@ -11240,17 +12365,24 @@ mod tests {
 
         #[test]
         fn an_allowed_zellij_verb_leaves_nothing_behind_in_the_audit() {
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 &line(&Verb::NewTab { name: None }),
                 "/Users/dev/proj",
-                // Null, because a person pressed a palette row. That is the whole
-                // reason there is no record: `evaluate_action` writes its two rows for
-                // an unattended actor, and a person watching the screen is not one.
-                None,
+                // A person pressed a palette row, and that is the whole reason there is
+                // no record: `evaluate_action` writes its two rows for a command Tervin
+                // will submit into a pane, and this allow ends in an argv on a zellij
+                // socket — no Block, no ledger Run, nothing for a decision to be read
+                // back beside.
+                Asker::Person,
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
 
             assert!(
@@ -11269,7 +12401,7 @@ mod tests {
 
         #[test]
         fn a_tab_name_can_raise_the_sheet_under_the_rules_that_ship() {
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             // Nobody wrote a policy rule to make this happen, and nothing in the
             // interface can: the shipped "Force push" rule is an unanchored regex over
             // the whole line, and a tab name is part of that line. So the approval sheet
@@ -11282,10 +12414,15 @@ mod tests {
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 &line(&verb),
                 "/Users/dev/proj",
-                None,
+                Asker::Person,
+                // A test standing nowhere in particular: no worktree, no project and no
+                // home, so every path in these commands places as elsewhere. None of these
+                // cases is about where a path landed.
+                rules_engine::Ground::default(),
             );
 
             let request = match &result.decision {
@@ -11955,6 +13092,276 @@ mod tests {
             .expect_err("a directory was read as a file");
 
         assert_eq!(error.code, "not_a_file");
+    }
+
+    #[test]
+    fn an_edit_saved_from_the_panel_is_the_bytes_that_are_on_disk_afterwards() {
+        // The whole claim, end to end and against a real file: read it, change it,
+        // write it, and read the bytes back with something that was not involved in
+        // either. Anything weaker — asserting the command returned `Ok`, or reading it
+        // back through `read_project_text` — is asserting that the module agrees with
+        // itself.
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let notes = project.join("docs").join("NOTES.md");
+        std::fs::create_dir_all(notes.parent().unwrap()).unwrap();
+        std::fs::write(&notes, "# Notes\n\nOne line.\n").unwrap();
+
+        let read = read_project_text(notes.display().to_string(), &project, NO_WORKTREES).unwrap();
+        let edited = "# Notes\n\nOne line — and an em dash.\n";
+
+        let written = write_project_text(
+            notes.display().to_string(),
+            &read.text,
+            edited,
+            &project,
+            NO_WORKTREES,
+        )
+        .unwrap();
+
+        assert_eq!(std::fs::read_to_string(&notes).unwrap(), edited);
+        assert_eq!(written.path, notes.display().to_string());
+        // Bytes and not characters, the same distinction the reader draws: the em dash
+        // is three of them.
+        assert_eq!(written.bytes, edited.len() as u64);
+        assert_eq!(written.bytes, 38);
+        assert_eq!(edited.chars().count(), 36);
+    }
+
+    #[test]
+    fn a_file_that_changed_on_disk_is_not_overwritten_by_an_edit_of_the_old_one() {
+        // The data-loss case this check exists for: two writers, and the second one
+        // holding a copy of the file from before the first one ran.
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let file = project.join("main.rs");
+        std::fs::write(&file, "fn main() {}\n").unwrap();
+
+        let read = read_project_text(file.display().to_string(), &project, NO_WORKTREES).unwrap();
+        // Somebody else — an editor, a `sed -i`, an agent — writes it in the meantime.
+        std::fs::write(&file, "fn main() { println!(\"hello\"); }\n").unwrap();
+
+        let error = write_project_text(
+            file.display().to_string(),
+            &read.text,
+            "fn main() { todo!() }\n",
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("an edit of a stale copy was written over the newer file");
+
+        assert_eq!(error.code, "changed_on_disk");
+        assert!(
+            error.message.contains("Nothing was written"),
+            "the refusal does not say the file was left alone: {}",
+            error.message
+        );
+        // And it was not: the newer file is still what the other writer left.
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "fn main() { println!(\"hello\"); }\n"
+        );
+    }
+
+    #[test]
+    fn a_change_that_kept_the_file_the_same_size_is_still_caught() {
+        // The reason `expected` is the text rather than the byte count it would have
+        // been cheapest to send. A one-character substitution is the most likely edit
+        // there is, and a length check waves every one of them through.
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let file = project.join("config.toml");
+        std::fs::write(&file, "port = 8080\n").unwrap();
+
+        let read = read_project_text(file.display().to_string(), &project, NO_WORKTREES).unwrap();
+        std::fs::write(&file, "port = 9090\n").unwrap();
+        assert_eq!(std::fs::metadata(&file).unwrap().len(), read.bytes);
+
+        let error = write_project_text(
+            file.display().to_string(),
+            &read.text,
+            "port = 1234\n",
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("a same-size change on disk was overwritten");
+
+        assert_eq!(error.code, "changed_on_disk");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "port = 9090\n");
+    }
+
+    #[test]
+    fn writing_a_file_outside_the_project_is_refused_by_the_same_boundary_that_reads_one() {
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let config = outside.join("id_rsa");
+        std::fs::write(&config, "-----BEGIN OPENSSH PRIVATE KEY-----").unwrap();
+
+        let error = write_project_text(
+            config.display().to_string(),
+            "-----BEGIN OPENSSH PRIVATE KEY-----",
+            "overwritten",
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("a file outside the project was written");
+
+        assert_eq!(error.code, "outside_project");
+        assert_eq!(
+            std::fs::read_to_string(&config).unwrap(),
+            "-----BEGIN OPENSSH PRIVATE KEY-----"
+        );
+    }
+
+    #[test]
+    fn a_symlink_leaving_the_project_is_not_written_through_its_link_path() {
+        // The read has this test and the write needs its own: a boundary that refuses a
+        // link on the way in and follows it on the way out is worse than one that does
+        // neither, because the tree it lists is then not the tree it edits.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let target = outside.join("secrets.env");
+        std::fs::write(&target, "TOKEN=1\n").unwrap();
+        let link = project.join("notes.md");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let error = write_project_text(
+            link.display().to_string(),
+            "TOKEN=1\n",
+            "TOKEN=2\n",
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("a symlink out of the project was written through");
+
+        assert_eq!(error.code, "outside_project");
+        assert!(
+            error.message.contains(&target.display().to_string()),
+            "the refusal does not name the destination: {}",
+            error.message
+        );
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "TOKEN=1\n");
+    }
+
+    #[test]
+    fn an_edit_over_the_cap_is_refused_rather_than_written_and_then_unreadable() {
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let file = project.join("notes.md");
+        std::fs::write(&file, "small\n").unwrap();
+
+        let huge = "x".repeat((MAX_TEXT_FILE + 1) as usize);
+        let error = write_project_text(
+            file.display().to_string(),
+            "small\n",
+            &huge,
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("an edit over the reader's cap was written");
+
+        assert_eq!(error.code, "file_too_large");
+        // The file the panel would then be unable to open is still the small one.
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "small\n");
+    }
+
+    #[test]
+    fn saving_a_script_from_the_panel_leaves_it_executable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let hook = project.join("pre-commit");
+        std::fs::write(&hook, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        write_project_text(
+            hook.display().to_string(),
+            "#!/bin/sh\nexit 0\n",
+            "#!/bin/sh\nexit 1\n",
+            &project,
+            NO_WORKTREES,
+        )
+        .unwrap();
+
+        // The write is a temporary file and a rename, and a temporary file is created at
+        // whatever the umask allows — so this is the assertion that the mode was carried
+        // across rather than replaced with 0644 and the hook quietly stopped running.
+        let mode = std::fs::metadata(&hook).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755, "the execute bit did not survive the save");
+        assert_eq!(
+            std::fs::read_to_string(&hook).unwrap(),
+            "#!/bin/sh\nexit 1\n"
+        );
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_written_says_so_when_it_is_read_rather_than_at_save() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let locked = project.join("LICENSE");
+        std::fs::write(&locked, "All rights reserved.\n").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o444)).unwrap();
+
+        let writable = read_project_text(
+            project.join("LICENSE").display().to_string(),
+            &project,
+            NO_WORKTREES,
+        )
+        .unwrap();
+
+        // Running as root ignores the mode bits, so the observation this test is about
+        // cannot be made there. Skipped rather than failed: a suite that is red because
+        // of who ran it teaches nothing.
+        if std::fs::OpenOptions::new()
+            .write(true)
+            .open(&locked)
+            .is_ok()
+        {
+            return;
+        }
+
+        let reason = writable
+            .not_writable
+            .expect("a file with no write bit was reported writable");
+        assert!(
+            reason.contains(&locked.display().to_string()),
+            "the reason does not name the file: {reason}"
+        );
+        // The operating system's own words, not Tervin's summary of them. The panel
+        // prints this verbatim, so a refusal that said only "not writable" would lose
+        // the difference between a permission and a read-only filesystem.
+        assert!(
+            reason.to_lowercase().contains("permission denied"),
+            "the reason is not the one the OS gave: {reason}"
+        );
+        // And the text came back regardless: a file that cannot be edited is still one
+        // this panel shows.
+        assert_eq!(writable.text, "All rights reserved.\n");
+    }
+
+    #[test]
+    fn a_file_that_can_be_written_is_reported_so_without_being_touched() {
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let file = project.join("notes.md");
+        std::fs::write(&file, "# Notes\n").unwrap();
+        let before = std::fs::metadata(&file).unwrap().len();
+
+        let read = read_project_text(file.display().to_string(), &project, NO_WORKTREES).unwrap();
+
+        assert!(read.not_writable.is_none());
+        // The observation opens the file for writing. Without `truncate` that is a
+        // no-op, and this is the assertion that it stayed one — an eight-byte file
+        // answered as zero bytes would be the check destroying what it asked about.
+        assert_eq!(std::fs::metadata(&file).unwrap().len(), before);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "# Notes\n");
     }
 
     /// A real repository with one untracked file in it.

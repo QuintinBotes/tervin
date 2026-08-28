@@ -574,6 +574,10 @@ mod scripting_dictionary {
                         .expect("the tab recorder was poisoned")
                         .push(cwd.map(|p| p.to_path_buf()))
                 }),
+                // Nothing here submits a command, so nothing here dispatches: an entry in
+                // this queue would be a scripting verb having run something, which is the
+                // whole of what `pane_write` above panics to prove it cannot do.
+                origins: Arc::new(tervin_app::origin::PendingOrigins::default()),
             };
             Self { deps, tabs }
         }

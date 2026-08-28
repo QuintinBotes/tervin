@@ -30,15 +30,34 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, within } from "@testing-library/react";
+import { act, cleanup, render, within } from "@testing-library/react";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
+import { SURFACES as DOCK_SURFACES } from "../App";
 import type * as api from "../lib/api";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
+import { containTab } from "../lib/focustrap";
+import { CodeEditor } from "./CodeEditor";
 
-/** Every surface the bar switches between, which is every place a control can be. */
-const SURFACES: Surface[] = ["terminal", "plan", "agents", "review", "debug", "tasks", "history"];
+/**
+ * Every surface a control can be on, read from the dock's own list rather than copied.
+ *
+ * This was a literal of eight members, and the literal is the exact shape of the defect
+ * `CLAUDE.md` names: two lists, one of them a copy, and nothing failing when they come
+ * apart. They had. The dock dropped Tasks and gained Ledger while this file went on
+ * naming eight, and `docs/ACCESSIBILITY.md` — written from the walk this constant drives
+ * — still says the sweep covers "every one of the eight surfaces". A superset is a
+ * forgiving direction to be wrong in, which is why nothing here went red; a surface
+ * *added* to the dock and missing from a copy is the unforgiving one, and that is what
+ * this removes the possibility of.
+ *
+ * `tasks` is appended by name because it is genuinely not in the dock and is genuinely
+ * still built: `App.tsx` renders `TasksSurface` whenever something sets the surface, and
+ * a walk that stopped covering it would lose coverage the moment the list became one.
+ * When it comes back to the dock this line goes and nothing else changes.
+ */
+const SURFACES: Surface[] = [...DOCK_SURFACES.map((s) => s.id), "tasks"];
 
 /**
  * The shipped stylesheet, found from the working directory.
@@ -124,6 +143,11 @@ function unnamedControls(scope: HTMLElement): string[] {
   const nameless: string[] = [];
   for (const role of OPERABLE_ROLES) {
     const all = within(scope).queryAllByRole(role);
+    // Nothing to name, so nothing to ask the name algorithm about. The set below is only
+    // ever read as a filter over `all`, so the difference against an empty `all` is empty
+    // whatever the second query would have returned — and seven of these nine roles are
+    // absent from most zones, each costing a full pass over the subtree to say so.
+    if (all.length === 0) continue;
     // A letter or a digit, not merely a non-blank string: the tab strip's close control
     // is a `✕`, the profile menu's disclosure is a `▾`, and a name made only of those
     // is announced as the symbol's own dictionary entry — "multiplication x" — which
@@ -242,6 +266,12 @@ function fillTheWorkspace(): void {
         }),
       },
       activeThreadId: "thr_waiting",
+      // A decision waiting, because the Agents badge counts decisions rather than
+      // Threads — the number in the bar with a clock on it. Two Threads and one request
+      // is also the pair that keeps the two derivations apart: the waiting chip counts
+      // agents and the badge counts questions, and a workspace where those happened to
+      // be the same number would exercise neither.
+      pendingApprovals: [pendingRequest()],
       tasks: [task()],
       gitStatus: repo(3),
       notices: ["The directory dialog was refused, so no project was opened."],
@@ -297,17 +327,26 @@ afterEach(() => {
 });
 
 describe("what a screen reader can reach in the workspace", () => {
-  it("every_control_in_the_workspace_chrome_answers_to_a_name", async () => {
-    await mountApp();
-    fillTheWorkspace();
-
-    // Zone by zone rather than over the document, so a failure names the region that
-    // grew the nameless control rather than only the control. The surface area is
-    // walked once per surface: only one is in the DOM's flow at a time — the others are
-    // `display: none` or unmounted — so a single pass would measure whichever surface
-    // happened to be on screen and report the rest as clean.
-    for (const surface of SURFACES) {
+  // One test per surface, and the loop is over `SURFACES` — so the parts are the whole
+  // by construction rather than by anyone keeping them in step, and a surface added to
+  // the dock arrives here as a test of its own.
+  //
+  // It was one walk over all of them, which is a shape worth naming: the claim was
+  // right and the packaging was wrong. The surface area of the workspace is what it is,
+  // so a single `it` carried every zone of every surface against one 30-second ceiling
+  // — and a ceiling is only a hang detector while the work under it is a fraction of
+  // it. Split, each part carries an eighth and a failure says in its own name which
+  // surface grew the nameless control.
+  for (const surface of SURFACES) {
+    it(`every_control_in_the_${surface}_chrome_answers_to_a_name`, async () => {
+      await mountApp();
+      fillTheWorkspace();
+      // Only one surface is in the DOM's flow at a time — the others are `display: none`
+      // or unmounted — so the surface under test has to be the one on screen.
       act(() => useWorkspace.getState().setSurface(surface));
+
+      // Zone by zone rather than over the document, so a failure names the region that
+      // grew the nameless control rather than only the control.
       const zones: [string, HTMLElement][] = [
         ["the command bar", namedRegion("banner", "Command bar")],
         ["the notice rail", namedRegion("log", "Notices")],
@@ -321,22 +360,37 @@ describe("what a screen reader can reach in the workspace", () => {
           nameless: [],
         });
       }
-    }
-  });
+    });
+  }
 
   it("the_rotor_finds_the_deck_and_the_thread_by_name", async () => {
     await mountApp();
     fillTheWorkspace();
 
-    // Headings are how VoiceOver's rotor moves through a long surface. The Deck's
-    // groups say what each run of rows is, and the Thread says which Thread the panel
-    // on the right is about — which is the question the surface exists to answer.
-    const headings = within(document.body)
-      .queryAllByRole("heading")
-      .map((h) => h.textContent);
-    expect(headings).toContain("Waiting on you · 1");
-    expect(headings).toContain("Background · 1");
-    expect(headings).toContain("rename the migration");
+    /** Every heading the rotor would list, right now. */
+    const headings = () =>
+      within(document.body)
+        .queryAllByRole("heading")
+        .map((h) => h.textContent);
+
+    // The Agents surface is one column since the redesign, so its two states are two
+    // readings rather than one: the list of agents, and one Thread's timeline drawn in
+    // the list's place. Both are checked, because the rotor is how a VoiceOver user finds
+    // where they are and a heading that exists in only one of the two states is a place
+    // that cannot be found from the other.
+    //
+    // The list first, which is what the surface opens on.
+    act(() => useWorkspace.setState({ activeThreadId: null }));
+    expect(headings()).toContain("Waiting on you · 1");
+    // Tervin's own work, in a section of its own below the agents rather than as a sixth
+    // group inside their list — it is not an agent, and the heading over the list says
+    // agent. Still a heading, because it is still a run of rows worth jumping to.
+    expect(headings()).toContain("Background · 1");
+
+    // Then the Thread, opened in the list's place. Its title says which Thread this is,
+    // which is the question the surface exists to answer once one is open.
+    act(() => useWorkspace.getState().setActiveThread("thr_waiting"));
+    expect(headings()).toContain("rename the migration");
 
     // And the timeline is reachable as a place rather than as a run of unnamed rows.
     expect(namedRegion("region", "Thread timeline")).toBeTruthy();
@@ -363,10 +417,119 @@ describe("what a screen reader can reach in the workspace", () => {
     // different number from the chip beside it would leave no way to tell which one
     // the workspace means.
     expect(queryByTestId("waiting-announcement")!.textContent).toBe("1 agent waiting on you");
-    expect(queryByTestId("waiting-chip")!.textContent).toBe("1 agent waiting on you");
+    // The chip, without the chord cap the redesign put inside it: the sentence is the
+    // claim, and the cap is read off `keysFor` so pinning it here would fail on a rebind.
+    expect(
+      [...queryByTestId("waiting-chip")!.childNodes]
+        .filter((node) => !(node instanceof HTMLElement && node.tagName === "KBD"))
+        .map((node) => node.textContent ?? "")
+        .join(""),
+    ).toBe("1 agent waiting on you");
 
     act(() => useWorkspace.setState({ threads: {} }));
     expect(queryByTestId("waiting-announcement")!.textContent).toBe("");
+  });
+
+  it("a_command_that_ended_out_of_sight_is_announced_and_not_only_marked", async () => {
+    // The second thing in this product that happens where nobody is looking. A sighted
+    // user is told by the tab strip's marker, and a marker is a thing you have to be
+    // looking at; the terminal's own live region cannot cover it either, because xterm
+    // clears that on blur — the pane that just finished a build is precisely the pane
+    // not narrating it.
+    const { queryByTestId } = await mountApp();
+
+    const region = queryByTestId("finished-announcement");
+    expect(region).not.toBeNull();
+    expect(region!.getAttribute("role")).toBe("status");
+    expect(region!.getAttribute("aria-live")).toBe("polite");
+    // Present and empty before there is anything to say, for the reason the waiting
+    // region is: a region that arrives with its first sentence is a new node, and nothing
+    // was watching it.
+    expect(region!.textContent).toBe("");
+
+    // What the store already holds, in the shape `noteBlockFinished` writes. Written
+    // through `setState` rather than by running a command, because the claim here is
+    // about the region and not about the Block engine — and `noteBlockFinished` records
+    // *nothing* for a pane on screen, which is the line this region inherits rather than
+    // draws a second time.
+    act(() =>
+      useWorkspace.setState({
+        finishedBlocks: {
+          pane_bg: {
+            blockId: "blk_1",
+            paneId: "pane_bg",
+            command: "cargo test --workspace",
+            status: "failed",
+          },
+        },
+      }),
+    );
+    expect(queryByTestId("finished-announcement")!.textContent).toBe(
+      "cargo test --workspace finished (failed) in a pane you are not looking at",
+    );
+
+    // A second finish while the first is still unread: the newest is named and the rest
+    // are a count. A live region reads its whole content, so a list would be four
+    // sentences cutting across whatever else is being read — and what a listener needs is
+    // that something ended, which one, and whether there is more to go and look at.
+    act(() =>
+      useWorkspace.setState((s) => ({
+        finishedBlocks: {
+          ...s.finishedBlocks,
+          pane_other: {
+            blockId: "blk_2",
+            paneId: "pane_other",
+            command: "pnpm build",
+            status: "succeeded",
+          },
+        },
+      })),
+    );
+    expect(queryByTestId("finished-announcement")!.textContent).toBe(
+      "pnpm build finished (succeeded) in a pane you are not looking at, and 1 more",
+    );
+
+    // And it empties when the marks are cleared, which is what going to look at the pane
+    // does. A region that kept its last sentence would re-announce it on the next change.
+    act(() => useWorkspace.setState({ finishedBlocks: {} }));
+    expect(queryByTestId("finished-announcement")!.textContent).toBe("");
+  });
+
+  it("a_second_command_finishing_in_a_pane_already_marked_is_the_one_announced", async () => {
+    // The case the announcement above does not reach on its own. `finishedBlocks` holds
+    // one entry per pane and the region reads the *last* of them as the newest, so
+    // recency has to be the order the record is in — and a pane that finishes twice is
+    // where an object's insertion order and the order things happened come apart.
+    //
+    // Driven through the store's own actions rather than `setState`, because the claim
+    // is about what `noteBlockFinished` writes: a `setState` of the finished record would
+    // be the test asserting its own arrangement.
+    const { queryByTestId } = await mountApp();
+
+    // Two panes neither of which is in the mounted tab's tree, which is what makes
+    // `noteBlockFinished` record them at all — it writes nothing for a pane on screen.
+    act(() => {
+      useWorkspace.getState().noteBlockStarted("pane_bg", "blk_1", "cargo build");
+      useWorkspace.getState().noteBlockFinished("blk_1", "succeeded");
+      useWorkspace.getState().noteBlockStarted("pane_other", "blk_2", "pnpm build");
+      useWorkspace.getState().noteBlockFinished("blk_2", "succeeded");
+    });
+    expect(queryByTestId("finished-announcement")!.textContent).toBe(
+      "pnpm build finished (succeeded) in a pane you are not looking at, and 1 more",
+    );
+
+    // Now the first pane finishes a second command. Its entry is replaced, and a record
+    // that replaced it in place would leave `pnpm build` last — so the newest finish
+    // would be announced as an older one, and because the sentence is then byte-identical
+    // to the one already in the region, a screen reader is told nothing at all. That
+    // silence is the exact failure this region exists to end.
+    act(() => {
+      useWorkspace.getState().noteBlockStarted("pane_bg", "blk_3", "cargo clippy");
+      useWorkspace.getState().noteBlockFinished("blk_3", "failed");
+    });
+    expect(queryByTestId("finished-announcement")!.textContent).toBe(
+      "cargo clippy finished (failed) in a pane you are not looking at, and 1 more",
+    );
   });
 
   it("the_notice_rail_is_a_live_region_that_was_already_being_watched", async () => {
@@ -415,22 +578,174 @@ describe("what a screen reader can reach in the workspace", () => {
     expect(buffer).not.toBeNull();
   });
 
+  it("what_the_terminal_publishes_with_that_switch_on_is_written_down_here", async () => {
+    // The one part of this product a screen reader cannot reach by the ordinary route.
+    // The grid is a canvas — under WebGL it is not even that, it is a texture — so there
+    // is nothing in the tree to read, and what stands in for it is xterm's own synthetic
+    // one. This test is the record of what that tree actually is, taken off the running
+    // terminal rather than off the library's documentation, because the shape of it is
+    // what decides how much of the terminal a blind user gets and it is not obvious.
+    //
+    // **Nothing here was heard.** No screen reader has been run against Tervin. What is
+    // asserted is the markup xterm emits; what a screen reader makes of it is unverified
+    // and `docs/ACCESSIBILITY.md` says so in as many words.
+    await mountApp();
+    act(() => useWorkspace.getState().setAppearance({ screenReaderMode: true }));
+
+    const container = document.querySelector<HTMLElement>(".xterm-accessibility");
+    expect(container, "xterm published no accessibility tree").not.toBeNull();
+
+    // A list of rows, and it is the *viewport's* rows: `_rowElements` is created with one
+    // node per `terminal.rows` and resized with the terminal, never per line of
+    // scrollback. `aria-posinset` counts against the whole buffer and `aria-setsize` is
+    // its length, so a screen reader is told "line 4,181 of 12,000" while only the
+    // twenty-odd on screen exist as nodes. Reaching the rest means focusing the first or
+    // last row, which scrolls the grid under the tree — xterm's `_handleBoundaryFocus`.
+    // That is worth knowing before promising anybody scrollback navigation.
+    const rows = container!.querySelector('[role="list"]');
+    expect(rows, "xterm's row tree is no longer a list").not.toBeNull();
+    expect(rows!.querySelectorAll('[role="listitem"]').length).toBeGreaterThan(0);
+
+    // **The list has no name of its own, and xterm offers no way to give it one.** In a
+    // split that is two identical unnamed lists. What the pane box's `role="group"` and
+    // its `aria-labelledby` do is put each of them inside something that is named — the
+    // claim below — which is the whole of the mitigation available from outside the
+    // library.
+    expect(rows!.getAttribute("aria-label")).toBeNull();
+
+    // And the live region, which is `assertive` — xterm's choice, not a setting. Output
+    // interrupts whatever is being read. It caps at twenty lines and then appends its own
+    // sentence saying there was more; a `cargo build` scrolling past is therefore not
+    // read out in full, by design.
+    const live = container!.querySelector(".live-region");
+    expect(live, "xterm published no live region").not.toBeNull();
+    expect(live!.getAttribute("aria-live")).toBe("assertive");
+  });
+
+  it("a_pane_is_a_named_place_so_two_of_them_can_be_told_apart", async () => {
+    await mountApp();
+
+    // Every pane the window is drawing, by the name a screen reader would announce on
+    // entering it. `getByRole` runs the accessible-name algorithm, so this is the name
+    // resolved through `aria-labelledby` rather than the attribute read back.
+    const named = within(document.body).queryAllByRole("group", { name: /^pane( \d+)?$/ });
+    expect(named.length, "no pane announces a name").toBeGreaterThan(0);
+
+    // The name is the one drawn at the top of the pane, not a second string composed for
+    // the screen reader. Asserted through the element rather than the text, because that
+    // is the property: one string, referenced twice.
+    const pane = named[0]!;
+    const head = pane.querySelector<HTMLElement>('[data-testid="pane-head-name"]');
+    expect(head, "the pane drew no name in its head").not.toBeNull();
+    expect(pane.getAttribute("aria-labelledby")).toBe(head!.id);
+
+    // And the field that replaces it while the pane is being renamed carries the same id,
+    // so the group does not go nameless mid-rename — the moment a listener most needs to
+    // be told which pane they are in.
+    const paneId = pane.getAttribute("data-pane")!;
+    act(() => useWorkspace.getState().setRenamingPane(paneId));
+    const field = pane.querySelector<HTMLElement>('[data-testid="pane-head-rename"]');
+    expect(field, "the rename field did not open").not.toBeNull();
+    expect(field!.id).toBe(head!.id);
+  });
+
   it("the_surface_badges_say_what_they_count_rather_than_only_how_many", async () => {
     await mountApp();
     fillTheWorkspace();
 
-    const bar = namedRegion("banner", "Command bar");
-    const named = (name: string) => within(bar).queryAllByRole("button", { name });
+    // The footer's dock, not the command bar: the redesign moved the navigation into
+    // zone 4, and the badges went with it. What is asserted is unchanged — that is the
+    // point of checking it here rather than in a snapshot.
+    const dock = namedRegion("navigation", "Surfaces");
+    const named = (name: string) => within(dock).queryAllByRole("button", { name });
     // "Review, 3 changed files" rather than "Review 3", which is a number next to a
     // word and could be anything. The tooltip and the name come from one derivation,
     // so a pointer and a screen reader are told the same thing.
     expect(named("Review, 3 changed files")).toHaveLength(1);
-    expect(named("Agents, 1 Thread running now")).toHaveLength(1);
+    expect(named("Agents, 1 decision waiting on you")).toHaveLength(1);
     // And a surface with nothing to count is named by its label alone: no Thread here
     // has proposed a plan, so the Plan button carries no number to explain.
     expect(named("Plan")).toHaveLength(1);
   });
 });
+
+/**
+ * Every dialog `App` opens, by the component that draws it and the state that opens it.
+ *
+ * The component name is here rather than only a prose one because the census below is
+ * derived from `App.tsx`: a nineteenth dialog rendered there turns this list red until
+ * somebody adds the row, which is the only way a sweep called "every overlay" can mean
+ * every overlay rather than the ones somebody remembered.
+ *
+ * At module scope rather than inside one `describe`, because two sweeps read it: what a
+ * screen reader can reach in each of them, and whether the keyboard can leave each of
+ * them. Those are the two halves of `aria-modal`, and a list that covered one and not
+ * the other would be the same defect this file exists to catch, one attribute along.
+ */
+const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
+  ["CommandPalette", "the command palette", () => useWorkspace.setState({ paletteOpen: true })],
+  ["UniversalSearch", "universal search", () => useWorkspace.setState({ universalSearchOpen: true })],
+  ["SettingsPanel", "settings", () => useWorkspace.setState({ settingsOpen: true })],
+  ["ConnectionsOverlay", "connections", () => useWorkspace.setState({ connectionsOpen: true })],
+  ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
+  ["WorkspaceDirectory", "the workspace directory", () => useWorkspace.setState({ workspaceDirOpen: true })],
+  ["Onboarding", "onboarding", () => useWorkspace.setState({ onboardingOpen: true })],
+  ["Workflows", "workflows", () => useWorkspace.setState({ workflowsOpen: true })],
+  ["Notebook", "notebooks", () => useWorkspace.setState({ notebooksOpen: true })],
+  ["CommandHistory", "command history", () => useWorkspace.setState({ commandHistoryOpen: true })],
+  ["PasteHistory", "paste history", () => useWorkspace.setState({ pasteHistoryOpen: true })],
+  ["UnicodePicker", "the character picker", () => useWorkspace.setState({ unicodePickerOpen: true })],
+  ["DirectoryJump", "directory jump", () => useWorkspace.setState({ directoryJumpOpen: true })],
+  ["KeyReference", "the keyboard reference", () => useWorkspace.setState({ referenceOpen: true })],
+  ["SearchOverlay", "find in pane", () => useWorkspace.setState({ searchOpen: true })],
+  [
+    "TabCloseDialog",
+    "the close-a-tab question",
+    () =>
+      useWorkspace.setState({
+        pendingTabClose: {
+          tabId: useWorkspace.getState().tabs[0]?.id ?? "tab_1",
+          title: "build",
+          running: ["cargo test --workspace"],
+          unobserved: ["This pane is running vim, so Tervin cannot see what it is doing."],
+        },
+      }),
+  ],
+  [
+    "ApprovalSheet",
+    "the approval sheet",
+    () => useWorkspace.setState({ pendingApprovals: [pendingRequest()] }),
+  ],
+  [
+    "MarkdownView",
+    "a rendered document",
+    () => useWorkspace.setState({ markdownFile: "README.md" }),
+  ],
+  [
+    "TabMenu",
+    "the tab menu",
+    // The one row here opened by a gesture rather than by a flag, because that is what
+    // it is: a right-click on a tab, which is the visible route to a rename that used
+    // to have only an unnamed double-click. Dispatched as a real bubbling event so it
+    // reaches React's own listener at the root, rather than by reaching into the
+    // strip's local state, which nothing outside it can do.
+    () => {
+      const tab = document.querySelector<HTMLElement>('[role="tab"]');
+      if (!tab) throw new Error("the workspace drew no tab to open a menu on");
+      tab.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 40 }),
+      );
+    },
+  ],
+  [
+    "CompletionMenu",
+    "the completion menu",
+    () =>
+      useWorkspace.setState({
+        completionMenu: { paneId: "pane_1", line: "git checkout ", cwd: "/tmp/project" },
+      }),
+  ],
+];
 
 /**
  * Every overlay the workspace opens, swept for controls with no name.
@@ -454,64 +769,6 @@ describe("what a screen reader can reach in the workspace", () => {
  * dialogs that read the workspace draw rows too.
  */
 describe("what a screen reader can reach in an overlay", () => {
-  /**
-   * Every dialog `App` opens, by the component that draws it and the state that opens
-   * it.
-   *
-   * The component name is here rather than only a prose one because the census below is
-   * derived from `App.tsx`: a nineteenth dialog rendered there turns this list red until
-   * somebody adds the row, which is the only way a sweep called "every overlay" can mean
-   * every overlay rather than the ones somebody remembered.
-   */
-  const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
-    ["CommandPalette", "the command palette", () => useWorkspace.setState({ paletteOpen: true })],
-    ["UniversalSearch", "universal search", () => useWorkspace.setState({ universalSearchOpen: true })],
-    ["SettingsPanel", "settings", () => useWorkspace.setState({ settingsOpen: true })],
-    ["ConnectionsOverlay", "connections", () => useWorkspace.setState({ connectionsOpen: true })],
-    ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
-    ["WorkspaceDirectory", "the workspace directory", () => useWorkspace.setState({ workspaceDirOpen: true })],
-    ["Onboarding", "onboarding", () => useWorkspace.setState({ onboardingOpen: true })],
-    ["Workflows", "workflows", () => useWorkspace.setState({ workflowsOpen: true })],
-    ["Notebook", "notebooks", () => useWorkspace.setState({ notebooksOpen: true })],
-    ["CommandHistory", "command history", () => useWorkspace.setState({ commandHistoryOpen: true })],
-    ["PasteHistory", "paste history", () => useWorkspace.setState({ pasteHistoryOpen: true })],
-    ["UnicodePicker", "the character picker", () => useWorkspace.setState({ unicodePickerOpen: true })],
-    ["DirectoryJump", "directory jump", () => useWorkspace.setState({ directoryJumpOpen: true })],
-    ["KeyReference", "the keyboard reference", () => useWorkspace.setState({ referenceOpen: true })],
-    ["SearchOverlay", "find in pane", () => useWorkspace.setState({ searchOpen: true })],
-    [
-      "TabCloseDialog",
-      "the close-a-tab question",
-      () =>
-        useWorkspace.setState({
-          pendingTabClose: {
-            tabId: useWorkspace.getState().tabs[0]?.id ?? "tab_1",
-            title: "build",
-            running: ["cargo test --workspace"],
-            unobserved: ["This pane is running vim, so Tervin cannot see what it is doing."],
-          },
-        }),
-    ],
-    [
-      "ApprovalSheet",
-      "the approval sheet",
-      () => useWorkspace.setState({ pendingApprovals: [pendingRequest()] }),
-    ],
-    [
-      "MarkdownView",
-      "a rendered document",
-      () => useWorkspace.setState({ markdownFile: "README.md" }),
-    ],
-    [
-      "CompletionMenu",
-      "the completion menu",
-      () =>
-        useWorkspace.setState({
-          completionMenu: { paneId: "pane_1", line: "git checkout ", cwd: "/tmp/project" },
-        }),
-    ],
-  ];
-
   for (const [, name, open] of OVERLAYS) {
     it(`every_control_in_${name.replace(/[^a-z]+/gi, "_")}_answers_to_a_name`, async () => {
       await mountApp();
@@ -586,6 +843,221 @@ describe("what a screen reader can reach in an overlay", () => {
   });
 });
 
+/**
+ * Whether the keyboard can leave an overlay that says the rest of the window is inert.
+ *
+ * `aria-modal="true"` is a capability claim in an attribute. A screen reader believes it
+ * and stops offering the workspace behind the dialog; nothing in a browser makes it true
+ * for the keyboard, which walks out of the card, past the scrim and into the terminal
+ * underneath. From there the dialog still covers the window, so the keyboard is somewhere
+ * the user cannot see, answering to a shell rather than to the question on screen.
+ *
+ * **Seventeen dialogs wrote the attribute and one kept the promise.** `ApprovalSheet`
+ * contained Tab with a handler of its own and the tab-order test above measured only
+ * that one; the other sixteen were never asked. `lib/focustrap.ts` is that handler with
+ * the sheet's name taken off it, answered on `App`'s window listener, so a dialog added
+ * later inherits the containment rather than having to remember it — and this sweep is
+ * what says every dialog now has it, rather than the one somebody wrote it for.
+ *
+ * The keystroke is dispatched on whatever holds focus, bubbling, because that is how a
+ * real one arrives: `App` listens on `window` in capture, which is the earliest listener
+ * in the app. jsdom moves focus for no key on its own, so a Tab this sweep does *not*
+ * claim leaves `document.activeElement` where it was — which is why every assertion
+ * below is about where a *claimed* Tab put it, and never about a browser default that
+ * this environment does not have.
+ */
+describe("the keyboard inside an overlay", () => {
+  /**
+   * The three rows in `OVERLAYS` that are deliberately not modal dialogs, and why.
+   *
+   * Each draws the shared `.overlay-surface` card, which is what puts it in the census
+   * above, and none of them is a dialog: two are popups anchored to something on screen
+   * and one is a toolbar over the pane it acts on. Written down rather than filtered out
+   * silently, because "it has no `role=dialog`" is exactly the shape a dialog that lost
+   * its role would also take, and a sweep that skipped those would go quiet about it.
+   */
+  const NOT_A_DIALOG: Record<string, string> = {
+    SearchOverlay:
+      "role=search — a find bar docked over the pane it searches, not a card over the window",
+    CompletionMenu: "role=listbox — a popup anchored to the line at the prompt",
+    TabMenu: "role=menu — a context menu at the pointer",
+  };
+
+  /** Every modal dialog currently drawn, in document order. */
+  function modals(): HTMLElement[] {
+    return Array.from(
+      document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'),
+    );
+  }
+
+  /**
+   * Everything inside `dialog` the keyboard can land on, in the order Tab walks them.
+   *
+   * Written out here rather than imported from `lib/focustrap.ts`: a test that asked the
+   * implementation what its own ring was would agree with itself by construction. What
+   * this measures is the ring a browser would build.
+   */
+  function ring(dialog: HTMLElement): HTMLElement[] {
+    return Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        "button, textarea, input, select, a[href], [tabindex]," +
+          ' [contenteditable]:not([contenteditable="false"])',
+      ),
+    ).filter((el) => {
+      if (el.hasAttribute("disabled") || el.hasAttribute("hidden")) return false;
+      if (el.closest('[aria-hidden="true"]') !== null) return false;
+      // An editing host with no `tabindex` is tabbable and jsdom's `tabIndex` says
+      // otherwise; see the same note in `lib/focustrap.ts`.
+      if (!el.hasAttribute("tabindex") && el.hasAttribute("contenteditable")) return true;
+      return el.tabIndex >= 0;
+    });
+  }
+
+  /** Press Tab where the keyboard actually is, so `App`'s capture listener sees it. */
+  function tab(shift = false): void {
+    const from = (document.activeElement as HTMLElement | null) ?? document.body;
+    act(() => {
+      from.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Tab",
+          shiftKey: shift,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  }
+
+  /** The workspace with nothing already asking a question over it. */
+  async function openOnly(open: () => void): Promise<void> {
+    await mountApp();
+    fillTheWorkspace();
+    // `fillTheWorkspace` seeds a pending approval, and the sheet it draws is a modal
+    // dialog over everything else — so without this every row below would measure the
+    // approval sheet under another dialog's name. The sheet's own row opens it again.
+    act(() => useWorkspace.setState({ pendingApprovals: [] }));
+    act(() => useWorkspace.getState().setSurface("terminal"));
+    act(open);
+  }
+
+  for (const [component, name, open] of OVERLAYS) {
+    if (NOT_A_DIALOG[component]) continue;
+    it(`tab_does_not_walk_out_of_${name.replace(/[^a-z]+/gi, "_")}`, async () => {
+      await openOnly(open);
+
+      const open_ = modals();
+      // Exactly one, which is the claim that makes the rest of this test mean anything:
+      // with two on screen the sweep would measure whichever came last under this row's
+      // name, and a dialog that had quietly stopped drawing would pass.
+      expect(open_.map((el) => el.getAttribute("aria-label") ?? el.getAttribute("data-testid")))
+        .toHaveLength(1);
+      const dialog = open_[0]!;
+      const controls = ring(dialog);
+      expect(controls.length, `${name} has nothing the keyboard can land on`).toBeGreaterThan(0);
+
+      // From the last control forwards, back to the first — never into the chrome behind.
+      act(() => controls[controls.length - 1]!.focus());
+      tab();
+      expect(document.activeElement, `${name} let Tab out of its last control`).toBe(controls[0]);
+
+      // And the same in reverse.
+      act(() => controls[0]!.focus());
+      tab(true);
+      expect(document.activeElement, `${name} let Shift+Tab out of its first control`).toBe(
+        controls[controls.length - 1],
+      );
+
+      // The case that is not a wrap: several of these open without taking the keyboard at
+      // all, and the first Tab pressed then comes from `document.body`. Without this the
+      // press lands on whatever the chrome behind happens to have first — a control the
+      // user cannot see, under a card that says the window behind it is inert.
+      act(() => (document.activeElement as HTMLElement | null)?.blur());
+      tab();
+      expect(
+        dialog.contains(document.activeElement),
+        `${name} sent a Tab pressed from outside it into the chrome behind`,
+      ).toBe(true);
+    });
+  }
+
+  it("the_file_editor_is_a_stop_in_the_ring_rather_than_a_hole_in_it", () => {
+    // The sweep above builds its ring the same way `lib/focustrap.ts` does, which makes
+    // the two agree by construction — so a control neither of them knows how to find is
+    // exactly the failure that sweep cannot see. The file editor is that control.
+    // CodeMirror's `contentDOM` is a `contenteditable="true"` carrying `role="textbox"`
+    // and *no* `tabindex`: in the browser's tab order, and matched by none of the element
+    // selectors a focus ring is normally written from. Left out of the ring, the one
+    // control in the document viewer that holds a whole file was where the keyboard left
+    // the dialog from.
+    //
+    // The real editor in a dialog of its own rather than the viewer opened through the
+    // store: the viewer draws an editor only once a read has come back writable, and this
+    // claim is about what `containTab` does with the element CodeMirror actually creates.
+    // The buttons on either side are what make it a *middle* of a ring — an editor alone
+    // in a dialog would wrap to itself and prove nothing.
+    const { container } = render(
+      <div role="dialog" aria-modal="true">
+        <button data-testid="before">Before</button>
+        <CodeEditor path="/tmp/x.ts" text="const a = 1;" label="x.ts" onChange={() => {}} />
+        <button data-testid="after">After</button>
+      </div>,
+    );
+
+    const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!;
+    const editor = dialog.querySelector<HTMLElement>('[contenteditable="true"]');
+    if (!editor) throw new Error("CodeMirror created no editable element");
+    expect(editor.getAttribute("role")).toBe("textbox");
+    expect(editor.hasAttribute("tabindex")).toBe(false);
+
+    // Between the two buttons, in document order, which is the order Tab walks.
+    expect(ring(dialog).map((el) => el.getAttribute("data-testid") ?? "editor")).toEqual([
+      "before",
+      "editor",
+      "after",
+    ]);
+
+    // And the wrap is measured on the real thing: from the last control forwards, back to
+    // the first — through a ring the editor is part of.
+    act(() => dialog.querySelector<HTMLElement>('[data-testid="after"]')!.focus());
+    expect(containTab({ key: "Tab", shiftKey: false }, container)).toBe(true);
+    expect(document.activeElement).toBe(dialog.querySelector('[data-testid="before"]'));
+    // Backwards off the first lands on the last, and a Tab from the editor in the middle
+    // is declined — the browser's to move, which is the contract `runAction` follows for
+    // the terminal.
+    act(() => editor.focus());
+    expect(containTab({ key: "Tab", shiftKey: false }, container)).toBe(false);
+  });
+
+  // The other direction of the exemption. A row is exempt because it carries a
+  // different role, so what is asserted is that it carries one — an overlay that lost
+  // its role entirely would otherwise sit in the table above looking deliberate. One
+  // `it` per row rather than a loop inside one, so `beforeEach` closes the previous
+  // overlay: three of these in a row inside a single test left the find bar open under
+  // the completion menu, and the sweep read the wrong card's role.
+  const EXPECTED_ROLE: Record<string, string> = {
+    SearchOverlay: "search",
+    CompletionMenu: "group",
+    TabMenu: "menu",
+  };
+  for (const [component, name, open] of OVERLAYS) {
+    if (!NOT_A_DIALOG[component]) continue;
+    it(`${name.replace(/[^a-z]+/gi, "_")}_says_which_kind_of_overlay_it_is_instead`, async () => {
+      await openOnly(open);
+      expect(modals(), `${name} is in the not-a-dialog table and drew a modal dialog`).toEqual([]);
+      const card = document.querySelector<HTMLElement>(".overlay-surface");
+      expect(card, `${name} drew no overlay surface`).not.toBeNull();
+      // The card's own role, or the first one inside it. The completion menu is the
+      // case that argues for reading the card first: it is a `group` holding a
+      // `listbox`, and the listbox is drawn only once candidates have arrived — so a
+      // check that looked inside would have measured nothing at all while the shell was
+      // still being asked, which is the state this lane draws.
+      const role =
+        card!.getAttribute("role") ?? card!.querySelector("[role]")?.getAttribute("role") ?? null;
+      expect({ component, role }).toEqual({ component, role: EXPECTED_ROLE[component] });
+    });
+  }
+});
+
 describe("the inspector's thread card", () => {
   it("the_close_control_says_which_panel_it_closes_rather_than_only_close", async () => {
     // Spec 20.12 names this control specifically: in the v3 build it is a bare `×` with
@@ -657,11 +1129,19 @@ describe("the approval sheet under the keyboard", () => {
     const names = ring().map((el) => el.getAttribute("data-testid") ?? el.textContent);
     // The action first, because it is the thing being decided about and it is editable;
     // then the refusal; then the approvals, widest scope last. Asserted as an order
-    // rather than as a membership test: a sheet where Approve came before the command
-    // it approves would pass a "reaches every control" check and still read wrong.
+    // rather than as a membership test: a sheet where the approval came before the
+    // command it approves would pass a "reaches every control" check and still read
+    // wrong.
+    //
+    // Found by testid rather than by label, which is what the `??` above is for. The two
+    // decisions now say "Don't run it" and "Allow once" — the redesign's words, and they
+    // branch on `interceptable` a second way ("Record a refusal", "Acknowledge"), so a
+    // label is two strings per button and none of them is what this test is about. The
+    // claim is the order the keyboard walks the three controls in, and the testid is the
+    // one name each of them keeps in every state.
     const action = names.indexOf("approval-action");
-    const deny = names.indexOf("Deny");
-    const approve = names.indexOf("Approve once");
+    const deny = names.indexOf("approval-deny");
+    const approve = names.indexOf("approval-allow-once");
     expect(action).toBeGreaterThanOrEqual(0);
     expect(deny).toBeGreaterThan(action);
     expect(approve).toBeGreaterThan(deny);
@@ -860,7 +1340,11 @@ describe("the focus ring", () => {
     act(() => useWorkspace.setState({ pendingApprovals: [pendingRequest()] }));
     await mountApp();
 
-    const deny = control("Deny");
+    // The sheet's refusal, which `pendingRequest()` makes `interceptable` and so is
+    // drawn as the redesign's "Don't run it" rather than the old "Deny". Still looked up
+    // by its accessible name, because that is the half of this test that would notice a
+    // control losing one.
+    const deny = control("Don't run it");
     expect(deny.closest(".terminal-surface")).toBeNull();
     tabTo(deny);
 
@@ -889,7 +1373,7 @@ describe("the focus ring", () => {
     // And the rule is keyed on the attribute rather than on this sheet, so the controls
     // inside the same scrim are unaffected — which is what makes it a statement about
     // focus holders instead of a second exemption.
-    const deny = control("Deny");
+    const deny = control("Don't run it");
     tabTo(deny);
     expect(ring(deny).outline).toBe("2px solid var(--tervin-accent)");
   });
@@ -935,27 +1419,95 @@ describe("the focus ring", () => {
       });
     }
 
-    // Two lines, both `PaneTree`'s, and this is the assertion the design pass needs in
-    // both directions.
+    // **None. This list used to hold two lines and now holds none**, which is the
+    // direction an exemption is supposed to travel.
     //
-    // Nothing else may write one: `CompletionMenu`'s panel and `TerminalPane`'s
-    // scrollback field each carried an `outline: "none"` of their own, and a component
-    // that answers this question locally is how an exemption survives a sweep of the
-    // stylesheet. The rule now lives in `base.css` for every focus holder at once.
+    // Nothing may write one: `CompletionMenu`'s panel and `TerminalPane`'s scrollback
+    // field each carried an `outline: "none"` of their own, and a component that answers
+    // this question locally is how an exemption survives a sweep of the stylesheet. The
+    // rule lives in `base.css` for every focus holder at once.
     //
-    // And `PaneTree`'s must *not* move to the ring's 2px at `+2`. It marks which pane
-    // has the keyboard, not which control a press acts on; `outline-offset: -1` puts it
-    // on the well's own border pixel, and `[data-pane]` is given `--radius-panel` in
-    // `base.css` precisely so it follows that corner. Two pixels outside the box would
-    // leave the well and land in the divider between panes.
+    // The two that remained were `PaneTree`'s focused-pane marker, and they were an
+    // exemption a test had to enumerate by file *and line number* to keep honest — the
+    // assertion moved every time something above it in the file did. The marker is now
+    // `[data-pane][data-focused]` in `base.css`, where the argument for it lives beside
+    // the rule: 1.5px at `outline-offset: -1`, not the focus ring's 2px at `+2`, because
+    // it says which pane has the keyboard rather than which control a press acts on, and
+    // `[data-pane]` takes `--radius-well` so the ring follows the well's corner instead of
+    // cutting across it.
     expect(
       written,
-      `A component is writing an outline. The focus ring is one rule in base.css; the ` +
-        `only outline a component may draw is the focused-pane marker.`,
-    ).toEqual([
-      'components/PaneTree.tsx:185 outline: active ? "1px solid var(--tervin-well-accent)" : "none"',
-      "components/PaneTree.tsx:186 outlineOffset: -1",
-    ]);
+      `A component is writing an outline. The focus ring and the focused-pane marker are ` +
+        `both rules in base.css, and a component may not answer either question for itself.`,
+    ).toEqual([]);
+
+    // And the marker did not simply vanish, which is what an empty list above would
+    // otherwise be indistinguishable from: the rule that replaced those two lines, and
+    // the component still saying which pane is focused.
+    const marker = /\[data-pane\]\[data-focused\]\s*\{([^}]*)\}/.exec(baseCss());
+    if (!marker) throw new Error("base.css no longer marks the focused pane");
+    expect(marker[1]).toContain("outline: 1.5px solid var(--tervin-well-accent)");
+    expect(marker[1]).toContain("outline-offset: -1px");
+    const paneTree = sources().find((s) => s.path === "components/PaneTree.tsx")!;
+    expect(paneTree.text).toContain("data-focused={active || undefined}");
+  });
+});
+
+/**
+ * States drawn as a colour, and whether anything but an eye can read them.
+ *
+ * A `.dot` is a 6px disc with no text in it. As a bare `<span>` it is not in the
+ * accessibility tree at all — not even as an unnamed node — so a `title` on one is drawn
+ * for the pointer and for nobody else. Where the row beside it already says the state in
+ * words the dot is reinforcement and that is the design working: `docs/DESIGN.md`'s rule
+ * is that colour never carries a state alone, and most of this product keeps it. Where
+ * the row does not, the dot *was* the statement, and to a screen reader the row simply
+ * had no state on it.
+ *
+ * The sweep behind this was by hand, over every `.dot` in `ui/src`, and it is written up
+ * in `docs/ACCESSIBILITY.md` — including the sites judged redundant and why, which is the
+ * half a test cannot check. What is asserted here is the outcome for the ones that were
+ * not: the state is now a name in the tree. Deliberately not a source scan for "every dot
+ * declares itself": the two attempts at one matched prose in comments and missed a
+ * ternary that spelled its classes out, and a scan that is wrong in both directions is
+ * worse than an audit that says it was done by hand.
+ */
+describe("a state that was drawn only as a colour", () => {
+  it("the_tab_marker_says_what_it_is_marking_rather_than_only_colouring_it", async () => {
+    await mountApp();
+
+    // An idle tab: no role and no name, which is the deliberate half. An `img` with no
+    // name is listed by a rotor and identifies nothing, so a marker with nothing to say
+    // stays out of the tree entirely rather than joining it empty.
+    expect(within(document.body).queryAllByRole("img", { name: /running|exited|Finished/ })).toEqual(
+      [],
+    );
+
+    const paneId = useWorkspace.getState().tabs[0]!.activePaneId!;
+    act(() =>
+      useWorkspace.setState({
+        runningBlocks: {
+          blk_1: { blockId: "blk_1", paneId, command: "cargo test --workspace", startedAt: 1 },
+        },
+      }),
+    );
+
+    // The sentence the tooltip has always carried, now as the name as well — one string
+    // read twice rather than a second one written for the screen reader.
+    const marker = within(document.body).getByRole("img", {
+      name: "Still running: cargo test --workspace",
+    });
+    expect(marker.getAttribute("title")).toBe("Still running: cargo test --workspace");
+  });
+
+  it("the_profile_marker_says_sensitive_rather_than_turning_amber", async () => {
+    await mountApp();
+
+    // Teal against amber was the whole of this state, and the chip beside it says the
+    // runtime and the profile's name — neither of which moves when the mark is set.
+    const ordinary = within(document.body).queryAllByRole("img", { name: /profile$/ });
+    expect(ordinary.length, "the command bar drew no profile marker").toBeGreaterThan(0);
+    expect(ordinary[0]!.getAttribute("aria-label")).toBe("ordinary profile");
   });
 });
 

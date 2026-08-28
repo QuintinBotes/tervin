@@ -1,13 +1,20 @@
 # Tervin design system
 
 The authoritative visual specification, and the design system is **Paper Chrome**:
-*the terminal well is always the darkest surface on screen, and chrome is furniture
-around it.* Read this before building any Tervin surface. It is dense, quiet and
+*the terminal well is its own surface with its own ink, and chrome is furniture around
+it.* Read this before building any Tervin surface. It is dense, quiet and
 keyboard-driven. **When in doubt, remove something.**
+
+That sentence used to end *the terminal well is always the darkest surface on screen*,
+and it was overturned on purpose rather than eroded. There are **two** wells — one a
+shell draws into and a darker one that takes the pane while a program owns the alternate
+screen — and the product was painting the darker value all the time, so it had nowhere to
+go. The colour table below carries the argument and the replacement rule, which is
+narrower and stricter: the alt-screen well is the darkest colour either chrome writes.
 
 **It is not dark-first, and saying so was the largest thing wrong with this
 document.** Two chrome themes ship — Paper, which is light furniture, and Graphite,
-which is dark — and the well is the same near-black rectangle under both. A light
+which is dark — and both wells are near-black under both. A light
 chrome is not a dark one with its values inverted, and every rule written against a
 dark page had to be argued again for a light one: a scrim mixed from the background
 brightens the app instead of pushing it back, a fill token used as an edge simply
@@ -65,35 +72,92 @@ property is a legitimate change that is not this one.
 
 | Property | Graphite | Paper | Use |
 |---|---|---|---|
-| `--tervin-bg` | `#141514` | `#F2EFE8` | App background |
-| `--tervin-panel` | `#1B1D1C` | `#F8F6F1` | Panels and surfaces |
-| `--tervin-raised` (`panel2`) | `#171918` | `#EDE9E0` | Popovers, hovered controls, a selected row, the status rail |
-| `--tervin-line` | `#232624` | `#DCD6C9` | Dividers between regions |
-| `--tervin-hairline` (`line2`) | `#232624` | `#E6E1D6` | Borders inside lists and panels |
-| `--tervin-ink` | `#E5E8E5` | `#1B1D1C` | Primary text |
-| `--tervin-ink-2` | `#AEB5B1` | `#313634` | Secondary body text |
-| `--tervin-muted` | `#909894` | `#5F6B66` | Labels, metadata |
-| `--tervin-dim` | `#5d635f` | `#8A928E` | Timestamps, keyboard hints, placeholder text |
-| `--tervin-accent` (`acc`) | `#68AEA5` | `#2F6F67` | Focus, selection, primary action, brand seam |
-| `--tervin-accent-hi` | `#8CC9C1` | `#24544E` | Hover on the accent |
-| `--tervin-accent-ink` | `#141514` | `#F2EFE8` | Text drawn *on* the accent |
-| `--tervin-overlay` | `#171918` | `#F5F2EC` | The overlay surface: dialogs, palette, menus |
-| `--tervin-block-hover` | `#181A19` | `#F4F1EB` | A hovered Block row |
+| `--tervin-bg` | `#08080A` | `#FAFAFC` | App background |
+| `--tervin-panel` | `#0D0D10` | `#FFFFFF` | Panels and surfaces |
+| `--tervin-raised` (`panel2`) | `#0A0A0C` | `#F4F4F7` | Popovers, hovered controls, a selected row, the status rail |
+| `--tervin-line` | `#28282A` | `#DBDBDD` | Dividers between regions |
+| `--tervin-hairline` (`line2`) | `#19191B` | `#ECECED` | Borders inside lists and panels |
+| `--tervin-ink` | `#F4F4F6` | `#12121A` | Primary text |
+| `--tervin-ink-2` | `#C6C6CE` | `#3B3B48` | Secondary body text |
+| `--tervin-muted` | `#8D8D99` | `#63636E` | Labels, metadata |
+| `--tervin-dim` | `#5E5E6A` | `#93939F` | Timestamps, keyboard hints, placeholder text |
+| `--tervin-accent` (`acc`) | `#625CFF` | `#4442D0` | Focus, selection, primary action, the caret in the mark |
+| `--tervin-accent-hi` | `#8B84FF` | `#3534B4` | Hover on the accent |
+| `--tervin-accent-ink` | `#08080A` | `#FAFAFC` | Text drawn *on* the accent |
+| `--tervin-overlay` | `#141418` | `#F7F7FA` | The overlay surface: dialogs, palette, menus |
+| `--tervin-block-hover` | `#101014` | `#F4F4F7` | A hovered Block row |
 | `--tervin-amber-bg` | `#221F17` | `#F7EEDC` | The fill of an amber block |
 | `--tervin-amber-line` | `#4A4030` | `#E4CD9E` | Its outline |
 | `--tervin-amber-ink` | `#E0C48F` | `#6B4E14` | Text inside one |
 | `--tervin-amber` (`amDot`) | `#D5AB68` | `#B98A3A` | Waiting, plan mode, pending review |
-| `--tervin-green` (`grn`) | `#85BC7E` | `#3F7A3A` | Passing test or command |
+| `--tervin-green` (`grn`) | `#4ADE80` | `#137A40` | Passing test or command |
 | `--tervin-red` | `#D77D79` | `#A4504C` | Failure, destructive action |
-| `--tervin-well` | `#0E0F0E` | `#141514` | The terminal well |
-| `--tervin-well-line` | `#1B1D1C` | `#141514` | The well's outline |
+| `--tervin-well` | `#0F0E13` | `#0A0A0C` | The terminal well |
+| `--tervin-well-alt` | `#050506` | `#050506` | The well while a program owns the grid |
+| `--tervin-well-line` | `#0D0D10` | `#0A0A0C` | The well's outline |
 
-Two of those rows carry a decision rather than a value. **The well is the darkest
-surface either chrome writes**, which is Paper Chrome's one idea and is enforced
-rather than asserted: `chrome.test.ts` measures every property `applyChrome` writes
-against it. And **`--tervin-well-line` equals the well under Paper on purpose** — a
-lighter rim around a dark slab on a light page reads as a bevel, and Paper Chrome has
-no bevels. Under Graphite the well sits a step below the page, so it gets a line.
+Three of those rows carry a decision rather than a value.
+
+**There are two wells, and the darker one is the floor.** This used to read *the well
+is the darkest surface either chrome writes*, and that sentence is gone rather than
+softened. The design has an ordinary well a shell draws into and a darker one that
+takes over the moment a program claims the alternate screen — `vim`, `less`, `top`,
+`tmux` — and Tervin painted the darker value all the time, so it was already at the
+bottom of its range with nowhere to go and a full-screen editor arrived on exactly the
+rectangle the prompt had been on. A rule making the ordinary well the floor is a rule
+forbidding the second well.
+
+So the ordering claim moved down one surface and got *stronger* in the process:
+**`--tervin-well-alt` is the darkest colour either chrome writes, strictly, with no
+exceptions**, where the old rule needed two names allowed to tie with the well.
+`chrome.test.ts` measures every property `applyChrome` writes against it.
+
+**Under Graphite the ordinary well now sits above `panel`.** Four of the chrome's
+colours are darker than it. That is the trade and it is the right one: a well is
+identified by being a bounded surface with its own ink — its own edge, its own corner,
+its own interior palette that does not move with the chrome — and not by being the
+darkest thing in the room. `the_ordinary_well_is_free_to_sit_above_the_chrome_around_it`
+names which surfaces are below it under each chrome, so that either moving is a
+decision somebody makes rather than a drift.
+
+**The two wells are one step apart under Paper and a real step apart under Graphite.**
+The design makes Paper's ordinary well *white*, with a near-black card as its alt-screen
+well above it. Paper keeps a dark well and takes the same `#050506` floor, which makes
+its alt-screen switch a single step rather than an inversion, and this is the one place
+the product is knowingly quieter than the design.
+
+**That used to be a deferral and is now a refusal, because it was measured.** This
+paragraph said the white well "inverts all sixteen light-on-dark slots in fifteen
+palettes" and was a piece of work nobody had done. The work has now been priced —
+`contrast.test.ts`'s *the white well the design specifies, priced* carries a number for
+every palette — and the price is not what the sentence assumed. It is not the sixteen
+slots that stop it: it is the **foreground**, the colour a well is read through. On
+`#FFFFFF` all fifteen palettes land between 1.00 and 1.58:1, and the 1.00 is
+`tervin-contrast`, whose foreground *is* `#FFFFFF`. A white well here would not make the
+light chrome worse; it would render an empty rectangle in every palette that ships.
+
+**And it cannot be fixed by picking better colours, which is why it is not a colour
+decision.** 7:1 against white puts a ceiling on a foreground's luminance and 7:1 against
+`#0F0E13` puts a floor above that ceiling, so no palette can be read on a white well and
+a near-black one at once. A white ordinary well therefore cannot be a property of the
+chrome alone: the ground a pane paints would have to follow the palette's own `drawnFor`,
+which is a change to *who owns the well* rather than to what colour it is, and the split
+that made the well chrome-owned is the thing it would reopen.
+
+The measurement carries an encouraging half, and it is the shape of the work if that
+question is ever answered yes. The four palettes marked `drawnFor: "light"` already hold
+everything a white well wants: their sixteen hues clear AA large on it at 3.06–3.32:1 —
+on the dark well they are the four the picker sorts to the bottom — and the dark ink each
+was drawn with is still in the file as its own `brightWhite`, at 13.24–15.31:1 against
+white. Four foregrounds restored, eleven palettes stated as exceptions, and a
+well-interior set for a light ground, since the six pinned below are near-white ink and a
+bar on a white well needs the opposite.
+
+And **`--tervin-well-line` equals the well under Paper on purpose** — a lighter rim
+around a dark slab on a light page reads as a bevel, and Paper Chrome has no bevels.
+Under Graphite it is a seam between the slab and the page beneath it, which is the
+half that inverted when the well lifted: the well used to sit below the page and need a
+lighter rim to have an edge at all.
 
 **`--tervin-line` and `--tervin-hairline` hold the same value under Graphite and
 different values under Paper.** They are two roles rather than two colours, and the
@@ -103,23 +167,34 @@ list ends up ruled in the divider colour, which is invisible under Graphite and 
 grid under Paper.
 
 **What the inside of the well is drawn with does not move with the chrome**, so a
-screenshot of output is the same artefact under Paper as under Graphite. Six
-properties, one value each: `--tervin-well-raised` `#1B1D1C`, `--tervin-well-hairline`
-`#232624`, `--tervin-well-ink` `#E5E8E5`, `--tervin-well-ink-2` `#AEB5B1`,
-`--tervin-well-accent` `#68AEA5`, `--tervin-well-amber` `#D5AB68`. They are held in
+screenshot of output is the same artefact under Paper as under Graphite — and the same
+artefact on either well, since these six serve both. Six properties, one value each:
+`--tervin-well-raised` `#141418`, `--tervin-well-hairline`
+`#19191B`, `--tervin-well-ink` `#F4F4F6`, `--tervin-well-ink-2` `#C6C6CE`,
+`--tervin-well-accent` `#625CFF`, `--tervin-well-amber` `#D5AB68`. They are held in
 the chrome table even though no chrome varies them, because that is the set
-`chrome.test.ts` measures — a well-interior colour defined outside it could go darker
-than the well with nothing to catch it. Anything Tervin paints on the terminal grid
+`chrome.test.ts` measures — a well-interior colour defined outside it could go below
+the floor with nothing to catch it. `--tervin-well-raised` is the one that moved with
+the two-well change: at `#0D0D10` a bar drawn on the well was a step above `#050506`
+and a step *below* the lifted well, so every strip in the product would have sunk into the
+shell's well the moment that well lifted. Anything Tervin paints on the terminal grid
 reads one of these; a bar in the well that reached for `--tervin-ink-2` sank into the
 well under Paper, which is the defect that produced them.
 
-The selection colour is the chrome's too, and it is the one value that is not opaque:
-`rgba(104,174,165,0.25)` under Graphite and `rgba(47,111,103,0.22)` under Paper,
-handed to xterm.js beside a palette's sixteen. It is chrome-owned for the same reason
-the well's background is: a palette that could set it could make selected text
-unreadable in a rectangle it does not own.
+The selection colour is the chrome's too, and it is **two** values, the only two here
+that are not opaque: `rgba(98,92,255,0.33)` under Graphite and `rgba(68,66,208,0.22)`
+under Paper, each with an inactive companion at roughly half the alpha —
+`rgba(98,92,255,0.18)` and `rgba(68,66,208,0.12)` — for a pane that holds a selection
+without holding focus. All four are handed to xterm.js beside a palette's sixteen. They
+are chrome-owned for the same reason the well's background is: a palette that could set
+them could make selected text unreadable in a rectangle it does not own. The inactive
+pair exists because the alternative is not "no colour" but xterm's own flat grey, which
+belongs to neither the chrome nor the palette and read, in a split, as a different kind
+of thing rather than as the same selection elsewhere. Neither pair is written as a
+custom property — no stylesheet reads them, and `chrome.test.ts` names both as
+deliberate omissions so that neither is later "fixed" into one.
 
-The overlay scrim is `rgba(20,21,20,0.42)` and is **not** a chrome token: it is one
+The overlay scrim is `rgba(4,4,6,0.42)` and is **not** a chrome token: it is one
 fixed value in `.overlay-scrim`, because a scrim mixed from a chrome colour inverts
 under a light chrome. See Geometry.
 
@@ -133,9 +208,12 @@ on the background it was picked against, which under Paper is the wrong backgrou
 **No** gradients, glassmorphism, purple/blue "AI" styling, neon, or glow. Colour
 is never decoration: only state, focus, or brand.
 
-**Teal is a line or a fill, never text — with one exception, and it is named.** It
-appears as a 2px nav underline, a 2px left border on a selected row, a 1px button
-outline, a prompt glyph, a fill on a button no taller than 30px, and the brand seam. The
+**The accent is a line or a fill, never text — with one exception, and it is named.**
+It appears as a 2px nav underline, a 2px left border on a selected row, a 1px button
+outline, a prompt glyph, a fill on a button no taller than 30px, and the caret in the
+mark. This rule said *teal* through two accents, which is how a discipline outlives the
+colour it was written about: what it is about is the token, and the token is `#625CFF`.
+The
 exception is `.file-link` — the changed-file rows in the context inspector, and the paths
 in the diagnostics dock that Tervin has seen on disk — which are the rows in the product
 that leave the surface they are drawn on; the argument is in
@@ -252,8 +330,8 @@ narrowest pair that *passes* is the 10.5px section label on `panel2` under Paper
 
 ## Type
 
-UI: **IBM Plex Sans** (fallback system-ui). Event tags and section labels: **IBM
-Plex Mono**, which is bundled for those two roles and no other. Key caps are not
+UI: **Geist** (fallback system-ui). Event tags and section labels: **Geist Mono**,
+which is bundled for those two roles and no other. Key caps are not
 in it. A macOS cap is a modifier symbol plus a letter, and the modifiers — ⌘ ⌥ ⌃
 ⇧ ↵ ⇥ ⌫ ⌦ ← → — are
 absent from both bundled latin subsets, so a cap that named a bundled face would
@@ -264,8 +342,9 @@ which Tervin does not bundle.
 
 | Size | Weight | Use |
 |---|---|---|
+| 23px | 500 | Surface title — one per surface, and the largest text on the page |
 | 18px | 600 | Section |
-| 16px | 600, −0.01em | Surface title |
+| 16px | 600, −0.01em | A dialog's heading, and the query line in a picker |
 | 14px | 600 | Subsection |
 | 13px | 400 | Body |
 | 12.5px | 400 | Control labels, list titles |
@@ -280,11 +359,25 @@ Terminal text is not on this scale and cannot be, which the old "terminal text
 12–12.5px" line read as a rung and got wrong in both directions. (Bold in this
 section is reserved for a typeface name — `design/fonts.test.ts` reads the two faces
 out of it — so the emphasis these sentences want is not available to them.) Two sizes
-are in play and they are different things. `--font-mono-size` is 12.5px: chrome-side
-machine text — a Block's command, a diff line, a path — sized so it sits against the
-grid without matching it. The grid's own size is the appearance setting, whose
-default is 13 and which `⌘=` and `⌘-` move between 9 and 32, and every
-terminal profile may set its own. So no measurement in this document may be taken
+are in play. `--font-mono-size` is 15px, from 12.5px, with
+`--font-mono-line-height` at 1.4 from 1.55 — the leading tightens as the size grows
+because 1.55 of 15px is 21px of line box, which is more air between two lines of output
+than there is ink on either. It is chrome-side machine text: a Block's command, a diff
+line, a path. The grid's own size is the appearance setting, which `⌘=` and `⌘-`
+move between 9 and 32, and every terminal profile may set its own.
+
+Those two are less separate than the paragraph above them used to claim, and the claim
+was wrong rather than approximate. `App.tsx` writes `appearance.fontSize` and
+`appearance.lineHeight` onto the root as `--font-mono-size` and
+`--font-mono-line-height` on every appearance change, so at runtime the token holds the
+grid's size and the stylesheet's value is what applies before that effect runs and what
+a component rendered outside the app resolves to. The consequence to know while reading
+this section: the appearance default is still 13, so the running product draws
+chrome-side mono text at 13px and the 15px above is the stylesheet's number until that
+default moves with it. `--font-mono-line-height` is the half that already agrees — 1.4
+is both the token and `DEFAULT_APPEARANCE.lineHeight`.
+
+So no measurement in this document may be taken
 against the terminal's face or size. Where a box holding mono text has to be sized at
 all it is a floor rather than a width, because a floor cannot clip;
 [`COMPONENTS.md`](./COMPONENTS.md) names the three of those, the three fixed columns
@@ -302,9 +395,21 @@ neither.
 A role is a size and a weight and a tracking together, and a CSS custom property
 carries one value, so a role lives as a rule in
 [`ui/src/design/base.css`](../ui/src/design/base.css) rather than at its call
-sites: `.section-title` is the section, `.title` the surface title, `.label` the
-section label, `.tag` the event tag, and `.meta` the metadata rung with its colour
-and no face.
+sites: `.surface-title` is the surface title, `.section-title` the section, `.title`
+a dialog's heading, `.label` the section label, `.tag` the event tag, and `.meta`
+the metadata rung with its colour and no face.
+
+The 23px rung is the redesign's and it is the first this scale has gained rather
+than lost. It is drawn once per surface, by `.surface-title`, and it is not the
+16px rung moved up: that one stays where it is, and its readers are a dialog's
+heading and the query line in a picker. The two are one step apart in the table and
+further apart than that in what they are for — a card's heading is read after the
+card has appeared and is already the largest thing inside it, while the surface
+title is the largest text on the page and its job is to say which of the seven
+surfaces you are on. One rung serving both would set a Settings dialog's heading at
+the size of the surface behind it. 500 rather than 600, and it costs no font file:
+the interface face is bundled at that weight already, for the logotype in the
+identity lockup.
 
 The 18px section rung had no rule and no chrome call site until the design pass
 reached Settings, and what it fixed there is an inversion rather than a gap:
@@ -371,9 +476,12 @@ the user is free to type over, and the picker is the only place in the product
 where a face Tervin does not ship may be named.
 
 Weights. The brief asks for 400, 500 and 600 of both faces. What ships is Sans at
-400, 600 and 700 and Mono at 400: one face per weight something in `ui/src`
-actually renders. Nothing asks for 500, and a weight nothing asks for is bytes
-shipped for a claim that is not true. 700 is in no brief and is the user agent's
+400, 500, 600 and 700 and Mono at 400: one face per weight something in `ui/src`
+actually renders. 500 arrived with the redesign and has two readers — `.wordmark`, the
+logotype in the identity lockup, and `.surface-title`, the 23px line at the top of every
+surface — both set at the weight they were drawn at. Before that nothing asked for it, and
+this paragraph said so; the rule has not changed, only which side of it 500 falls on.
+700 is in no brief and is the user agent's
 `bolder` on the interface's `<strong>` elements, which without a real face at that
 weight is drawn out of the 600 file and looks like a slightly thin bold with
 nothing anywhere to say why. `ui/src/design/fonts.test.ts` compares the bundled
@@ -412,21 +520,56 @@ padding of every input and every list row and renumbering them would have moved 
 hundred declarations in a diff where nothing appeared to change. **13 is the one rung
 off Paper Chrome's own list**, kept by name because it is the panel padding.
 
-Controls are **20 / 22 / 26 / 30** px tall and there is no fifth — a state chip, an
-inline control, the shell rung which is the default, and a dialog's decisions. It was
-22 / 24 / 26 / 28, which was a size scale rather than a set of roles: 24 was read by
-nothing, and 28 was the default that twenty-one call sites wrote `.btn-sm` to get out
-of. [`COMPONENTS.md`](./COMPONENTS.md) has the roles and the two places this departs
-from Paper Chrome's own 24 / 26 / 30. Chrome: top bar **44**, tab strip **29**,
-panel header **38**, status rail **26**, keyboard hint bar **26**. The top bar was 42
-until it took the surface navigation; no surface changes it. The rail was 25 until it
-took a fill of its own: it is the only zone painted at all — `panel2`, see Colour
-tokens — and 26 divides evenly around the 1px rule along its top. The hint bar joins
+Controls inside a surface are **20 / 22 / 26 / 28 / 30** px tall and there is no sixth —
+a state chip, an inline control, the shell rung which is the default, a filter chip, and
+a dialog's decisions. It was 22 / 24 / 26 / 28, which was a size scale rather than a set
+of roles: 24 was read by nothing, and 28 was the default that twenty-one call sites wrote
+`.btn-sm` to get out of. [`COMPONENTS.md`](./COMPONENTS.md) has the roles and the two
+places this departs from Paper Chrome's own 24 / 26 / 30.
+
+**28 is back and it is not that 28.** What was deleted was 28 as the *default button*, a
+rung named for nothing and reached for by default; what is here is the filter chip, which
+the redesign pins at 28 and sets four pixels under the 32px search field the chips narrow.
+The distinction is the whole of the discipline: a rung arrives with a role attached or it
+does not arrive, because a fifth height chosen because a control looked small is how a
+system ends up with five of them, every one correct at the call site that added it. It has
+one reader, and `ui/src/design/surface-vocabulary.test.ts` names it.
+
+Controls inside a **chrome band** are **31 / 32** and are not rungs on that scale. The
+distinction is the one `--topbar-h` already draws against the spacing scale: a rung is a
+value somebody may re-decide for how a control reads, a chrome height is a value the
+band's geometry decides. 32 is the command bar's chip — 52 less ten above and below — and
+31 is the dock item, 54 less the dock's own border and padding and the air around it. A
+surface may not read them and a band may not read the four; there are two bands with
+controls in them and so there are two of these.
+
+Chrome: top bar **52**, tab strip **29**, panel header **38**, status rail **54**,
+keyboard hint bar **26**. The top bar was 42, then 44 while it carried the surface
+navigation, and is 52 now that the navigation has gone to the dock and what is left is a
+row of 32px chips; no surface changes it. The rail was 25, then 26 when it took a fill of
+its own — it is the only zone painted at all, `panel2`, see Colour tokens — and it is 54
+because it is the dock: a place you press rather than a line you read, and a floor
+thinner than the ceiling would read as the dock having been squeezed into a rail rather
+than given one. The hint bar joins
 this list with spec 20.15 and it is where `--keyhint-h` in `base.css` asked to be
 settled: it sits on the rail when it is asked for, and 26 is its own content rather
 than a copy of the rail's — a 22px inline control with 2px above and below to keep it
 off the hairline at each edge. The panel header was published as `~38` and is exactly
 38; an approximate number in an authoritative document is a number nobody can check.
+
+One height is not chrome and is pinned here anyway, because it is pinned *to* one: the
+pane header **29**, the line of metadata on the inside of the well's top edge, is
+`--tabstrip-h` and has to be. The active tab is painted in the well's own fill and the
+header is the first line drawn inside the well, so the two are the ends of one shape and
+a pixel between them puts a step in the side of it — at exactly the place a person looks
+to see which pane has the keyboard. The reference build draws a 30px strip over a 29px
+header and is free to, because there the tab does not wear the well. `--pane-head-h`
+carries it under its own name rather than reading `--tabstrip-h`, for the reason
+`--radius-well` does not read `--radius-lg`: the equality is a decision about how two
+shapes meet, and a strip that grows a control the header does not have must be able to
+leave the header where it is. `ui/src/design/terminal-surfaces.test.ts` holds the three
+copies of the number equal — the token, the rung it matches, and `PANE_HEAD_H` in
+`TerminalPane.tsx`, which is TypeScript and is where the bars on that edge are stacked.
 
 Two more fixed dimensions belong to one surface rather than to the chrome: Review's
 changed-file tree is **236** wide beside the diff, and **172** tall when the surface has
@@ -443,13 +586,34 @@ is what the collapse thresholds are measured from. A spacing rung is a value som
 may re-decide for how a row breathes; this one decides when the inspector stops
 fitting.
 
-Radius: 4 (chips) / 5 (buttons, inputs) / 6 (inner cards, and a dialog's decisions) /
-8 (panels, the well, and a command quoted inside chrome) / 10 (overlays) /
-12 (system notifications only). **8 and 10 are one decision, not a
-band.** The product carried both as overlay corners for a while — `.overlay-surface`
-at 8 while seven dialogs wrote 10 inline — and the design pass settled it by moving
-the rule: an overlay is 10, and 8 is what is part of the app rather than floating over
-it. Only a state dot is round.
+Radius: 4 (chips) / 5 (buttons, inputs) / 6 (inner cards, a dialog's decisions, and a
+settings row's control) / 8 (panels, a command quoted inside chrome, and the section
+rail's selected pill) / 10 (the well) / 12 (overlays, and system notifications) / 14 (the
+workspace frame). **8 and 12 are one decision, not a band.** The product carried 8 and 10 as
+overlay corners for a while — `.overlay-surface` at 8 while seven dialogs wrote 10
+inline — and the design pass settled it by moving the rule rather than either token: an
+overlay is a card over the app, a panel is part of it, and they cannot share a corner.
+Only a state dot is round.
+
+**The well moved from 8 to 10 and kept a name of its own, and that is what made the
+overlay move cheap.** The redesign draws the pane at `border-radius:10px`, and its own
+sentence — 8px controls, 9–12px containers, 12–14px overlays — puts a window-sized
+rectangle in the container band rather than at a control's corner. `--radius-well` held
+the 10 separately from `--radius-lg` while the two were equal, on the argument that the
+same sentence moves overlays to 12–14 and the well must not travel with them. It has:
+`--radius-lg` is **12**, the bottom of that band and the corner every card in the
+prototype is drawn at, and the pane did not move a pixel. Three names, three values;
+`ui/src/design/token-values.test.ts` holds the set. `--radius-system` is also 12 and is
+not that rung — it is Apple's corner on a native notification, and two decisions that
+agree are still two decisions.
+
+**14 is the workspace frame, and it is the top of that band for the reason 12 is the
+bottom of it.** An overlay is a card over the app and must not be noticed as a shape of
+its own, so it takes the smallest corner in the band. The frame is the opposite case: it
+is the boundary the terminal lives inside, drawn in the accent, and being noticed as a
+shape is its whole job. `--radius-frame` is a ninth name rather than a second reader of
+either neighbour — a split puts four `--radius-well` corners inside one of these, so the
+two are nested rather than the same corner written twice.
 
 **Every dialog reads that rule and none of them restates it.** Thirteen wrote the fill,
 the edge, the corner and the `overflow` themselves, which is four lines that look like
@@ -465,19 +629,23 @@ overlays and inputs. Cards, thick borders and big rounded containers are forbidd
 separate with a hairline and space.
 
 This line published three hexes until spec 20.15 and two of them were the v2 mockup's
-rather than the app's — `#323634` is a colour no chrome has ever written, and
-`#1B1D1C` is a *fill*, one the app uses for a panel and for the well's own furniture.
+rather than the app's — one was a colour no chrome has ever written, and the other was a
+*fill*, one the app uses for a panel and for the well's own furniture. Neither is quoted
+here any more, and that is the repair rather than an omission: a hex in this position is
+either a value some chrome writes, in which case the table above owns it, or it is a
+number nobody can check.
 A hairline written as a hex is a hairline that stops working the moment a second
 chrome exists, and one written as the wrong hex is the "fill token in a border
 position" defect three paragraphs up, published as the rule.
 
-**One shadow exists in the entire product:** `0 24px 60px rgba(20,21,20,0.28)` on
+**One shadow exists in the entire product:** `0 24px 60px rgba(4,4,6,0.28)` on
 overlays. Nothing else casts one. It was `0 22px 56px rgba(0,0,0,0.55)`, authored when
 there was one chrome and it was dark; more than half-opaque black reads as a lift on a
-near-black page and as a grey halo on a light one. `rgb(20,21,20)` is the well, the
-darkest colour either chrome paints.
+near-black page and as a grey halo on a light one. `rgb(4,4,6)` sits below the alt-screen
+well, which is the darkest colour either chrome paints, and it is the same ink the scrim
+below is drawn from — so an overlay's wash and its edge are one material at two alphas.
 
-**One scrim exists, at one value:** `rgba(20,21,20,0.42)`, in `.overlay-scrim`, and
+**One scrim exists, at one value:** `rgba(4,4,6,0.42)`, in `.overlay-scrim`, and
 every dialog uses it. A scrim mixed from `--bg` is mixed from the chrome, which under a
 light chrome brightens the app instead of pushing it back. It is the same ink as the
 shadow at a higher alpha, so an overlay's wash and its edge are one material.
@@ -485,10 +653,20 @@ shadow at a higher alpha, so an overlay's wash and its edge are one material.
 ## Components
 
 **Every component and its pinned geometry lives in
-[`docs/COMPONENTS.md`](./COMPONENTS.md).** Button rungs, chips, the four row
-geometries, the permission card, the fact list, the command echo, the changed-file link,
-the chrome swatch, the nav badge and the tab label, with the reasoning for each number
-and the two behavioural rules that are part of the components rather than decoration.
+[`docs/COMPONENTS.md`](./COMPONENTS.md).** Button rungs, chips, the row geometries, the
+permission card, the fact list, the command echo, the changed-file link, the chrome
+swatch, the nav badge and the tab label, with the reasoning for each number and the two
+behavioural rules that are part of the components rather than decoration.
+
+The redesign adds six of its own, and they are the ones every surface is built out of:
+the surface header, the filter chip, the data table, the run row, the notice strip and the
+two rungs inside an empty state. They are the same document's **The surface vocabulary**
+section. Five of the six are drawn by one file,
+[`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx), because four of them
+carry a rule about behaviour rather than about pixels and a stylesheet cannot hold one — a
+truncating cell keeps the whole of itself in a `title`, a run's state is a word, a row
+that answers no press is not drawn as a control, and a percentage a program stated is text
+with no track behind it.
 
 This section used to hold that list and is now a pointer, on purpose. It had already
 drifted the way an unpinned list does — it published the button as "h26/h28" and the
@@ -521,7 +699,7 @@ outside a component:
   offered a `⋯` overflow menu as the other option until spec 20.15 and **there is no
   overflow menu in Tervin** — no `⋯` appears anywhere in `ui/src`. The two mechanisms
   the product actually has are the hide-and-restore above and, for the two shell bars,
-  eliding text and dropping what is said twice; the next bullet but two has the second.
+  eliding text; the next bullet but two has the second.
   An unbuilt mechanism named in the design authority is a mechanism somebody
   implements to satisfy the document rather than to solve anything.
 - Every flex child holding text: `min-width:0` plus
@@ -534,17 +712,38 @@ outside a component:
   and is refused for the top bar and the status rail: both have a fixed height, so a
   second line is drawn over the surface between them, and a bar that changed height as
   its contents changed would push the terminal around while somebody was reading it. They
-  give way by eliding text and, below ~860px, by two collapses. The `Search` button goes,
-  being a second route to the palette the identity button already opens; and the surface
-  nav becomes one button naming the surface you are on, which opens that same palette —
-  its Surface rows are built from the list the nav is drawn from, so no surface becomes
-  unreachable. Seven labels measure 354.73px and the bar has 626px for everything in it.
-  The waiting chip used to shorten to its count here and does not any more: the nav's
-  collapse is worth 274.92px against the 77.76px the whole sentence costs, and a
-  shortening whose reason has gone is copy that changes with the window for nothing.
+  give way by eliding text and by nothing else. Every status slot in the rail is
+  `.truncate`; in the top bar the repository chip is the one control carrying
+  `flex: 0 1 auto`, and the rest are rigid on purpose. **Neither bar collapses anything.**
+  Both did below 860px — the `Search` button went and the surface nav became one button —
+  and the navigation moving to the footer dock is what paid for both: the seven nav labels
+  were 274.92px of a bar measured at 895.80px into the 626px a 720px window leaves it. The
+  waiting chip used to shorten to its count and does not any more, for the same reason.
+  `columns.test.ts` measures the bar and the dock at the narrowest window the config
+  permits and fails if a `surface-collapsed` button returns.
 - Panes, drawers and bottom panels are user-resizable by dragging their divider,
   and those sizes persist.
 - Nothing is fixed-position over terminal output.
+- **The notice rail sits between the surface area and the footer, and belongs to neither.**
+  A notice is an interruption rather than a zone: it is full-bleed, it is absent whenever
+  there is nothing to say, and it takes its space from the only region that grows — so it
+  can never shorten the top bar or push the status rail off the bottom. It sat directly
+  under the top bar until the redesign, and the old position had an argument of its own,
+  which is why the move is written down rather than left as a diff. What settles it is that
+  every one of these sentences is written by something the user just did, and what they
+  just did was in the surface or on the dock beneath it. A sentence about a press, drawn at
+  the opposite end of the window from the press, is a sentence people report never seeing.
+- **The alternate screen says that Block capture has stopped, in words, in two places.**
+  `vim`, `less` and `top` paint the whole grid and write no prompt marks, so no Block forms
+  while one of them is up — real behaviour, and until the redesign visible only as an
+  absence of new rows. A capture that stops without saying so is the shape the honesty rule
+  refuses, so the pane draws an accent bar reading *"Recording is paused — this program owns
+  the grid"* with a mono row under it, and the tab strip's right-hand end carries the
+  standing note: `recording every line`, `not forming runs`, or `… owns the grid — not
+  recording`. Neither names a key to leave by and neither names the program. `\x1b[?1049h`
+  carries no name, the command the shell's hook reported starting is a different fact
+  because a program can start another one, and `:q`, `q` and `Ctrl-C` leave three different
+  ones. A prototype fills those in; a product says what it observed.
 - Under **860px** the supporting column hides entirely and returns via a button: no
   two-column compromise, because two columns at 700px are two unusable ones. This is
   the one sentence in the document with "two column" in it, and it is not the "two
@@ -610,9 +809,9 @@ support is additive.
 
 **Focus is `outline: 2px solid` the accent at `outline-offset: 2px`, and it is not
 suppressed.** One geometry everywhere; only the colour changes, to `--well-accent` on a
-bar inside the well, because the chrome's accent is a dark teal on a near-black slab
-under Paper. It was 1px at 1px, which shared an edge with the control's own border and
-read as a slightly wrong border rather than as a mark.
+bar inside the well, because the chrome's accent is a dark violet — `#4442D0` — on a
+near-black slab under Paper. It was 1px at 1px, which shared an edge with the control's
+own border and read as a slightly wrong border rather than as a mark.
 
 There are exactly two exemptions and both are stated in `base.css` where they are
 written. **xterm's text area**, because the terminal draws its own cursor and a ring
@@ -646,6 +845,26 @@ is the point — a duration long enough to be watched rather than felt is a dura
 that makes the interface feel like it is deciding. No looping or ornamental animation.
 Respect `prefers-reduced-motion`.
 
+**One duration is not 120, and it is the switch between the two wells.** A pane going to
+the alt-screen well and back takes `background-color 160ms linear`, which is the
+redesign's own figure for that one moment. It earns the extra 40ms by being the largest
+colour change the product makes to something somebody is reading: the whole terminal
+changes ground, and at 120 it reads as a flicker rather than as a change of state. It is
+under the 180 ceiling, so it is a rung rather than an exemption, and `motion.test.ts`
+holds both facts.
+
+What that costs, stated because it contradicts "a theme switch is instant" three
+paragraphs down: `--tervin-well` also moves when the *chrome* changes, so the well fades
+while everything around it snaps. The step it fades across is `#0F0E13` to `#0A0A0C`,
+five levels of near-black, which is below what the difference between the two chromes
+makes visible at all — the alternative is a rule that has to know *why* a custom property
+moved, which CSS cannot express and which would be worth less than the lag it removes.
+
+What it does not time is xterm's own grid. The cells are a canvas painted from
+`theme.background` and a canvas has no transition, so `TerminalPane` hands xterm the new
+well on the same buffer-change event that sets the attribute: the grid steps in one frame
+while the pane's padding ring fades under it.
+
 **Never animate layout, and the inspector is not the exception it used to be.** It is
 a column beside the terminal, so animating its width or its position reflows output
 for the length of the animation — moving text somebody is in the middle of reading,
@@ -662,6 +881,18 @@ own text at partial contrast while somebody is reading it. The wash animates its
 instead. A pending approval pulses nothing — it is amber and it stays amber. A theme
 switch is instant, because a crossfade of eighteen custom properties is eighteen
 simultaneous repaints and it reads as a fault rather than as a transition.
+
+**The seam beside a running run does not move either, and the redesign asks that it
+should.** The brief specifies a striped gradient scrolling on a `0.8s linear infinite`
+loop — the one place in that design where something animates forever. It is refused, and
+the refusal is the waiting dot's precedent rather than a fresh argument: a terminal is a
+surface people read for minutes at a time with something running in it, and a perpetual
+animation in the margin of what they are reading is where a loop costs most. So the state
+is carried the way every state in this product is carried — the word `running` is on the
+row, and the seam is the accent while that is true and the hairline when it is not.
+Nothing is lost that the word was not already saying. The product's whole animation
+vocabulary is two keyframes, neither of them looping, and `motion.test.ts` reads them out
+of the stylesheet by name, so a third is a decision somebody makes there.
 
 `ui/src/design/motion.test.ts` enforces all of this over the stylesheet and the call
 sites; `components/accessibility.dom.test.tsx` owns the reduced-motion half.
@@ -687,6 +918,39 @@ Never: magical, revolutionary, supercharge, all-in-one, unlock, seamless,
 AI-powered. Never imply certainty an agent does not have: show plan, command,
 files, diff, test result, evidence.
 
+**A surface line is one sentence. A settings row's clause is one clause.** Both
+budgets are the measure the element is already drawn in rather than a number
+somebody liked: `.surface-line` caps at **76ch**, and a line may run to two of
+them — **152 characters**; a settings row caps its clause at **68ch**, and it may
+run to three — **204 characters**. Three under a row rather than two because the
+number is a height in disguise: the clause sits under its label with the control
+top-aligned in a fixed column beside both, and at `--text-meta` and the body's
+1.45 a third line already puts the label-and-clause block near three times the
+height of the control it introduces. Past that the reader is reading a passage
+with a button parked at its corner rather than reading a row. A `ch` is the
+advance of a digit and prose runs narrower than one, so a count of characters
+lands at or just inside the line count it stands for — the slack is deliberate,
+because a bound that measured the resolved face would move when the font stack
+did.
+
+The bound exists because the growth is invisible one sentence at a time. Nobody
+adds a paragraph to a settings panel; they add a second clause to a row that
+already had one, and that clause is true and worth knowing. Thirty of those is a
+document. `ui/src/design/prose.test.ts` reads both budgets off the components,
+and `design-doc.test.ts` reads them back out of this page, so neither number can
+drift from what shipped.
+
+**Neither is a blanket cap, and a blanket cap would make the honesty rule fail
+the build.** The approval sheet's four facts and its footer, a refusal's reason,
+the Plan surface's refusal record, the Ledger's tamper-evident caveat, an empty
+state's two halves, and every sentence that says what a control will write are
+longer than a clause because what they carry cannot be shortened without dropping
+a fact — and a product that cut one of them to fit a number would be claiming a
+capability by omission. Each is exempt **by name, with its reason and one of four
+categories beside it** — refusal, safety, caveat, provenance — and the passages
+that may not be shortened are asserted the other way round: they have to still be
+there. An exemption list with reasons is the honest form of the rule.
+
 **An empty state is two statements: what is absent, and what to do about it.** One
 statement is the apology form — "Nothing here." reports the state and offers nowhere to
 go — and it was what half the call sites shipped. The model is the palette's own: *"No
@@ -697,6 +961,14 @@ dispatches, never a control that is not there, and never two routes on one scree
 action. `docs/COMPONENTS.md`'s **Empty state** entry has the geometry and the three
 routes; `ui/src/components/empty.dom.test.tsx` enumerates every site in the product and
 fails on an unrecorded one.
+
+The redesign gives those two statements a shape rather than a new rule: the absence at
+16px in the page's own ink, and the way out under it at 12.5px muted. Never an icon and
+never an illustration — a picture of an empty box says what the box says. They are two
+class names and deliberately not a component: that test finds every empty state by reading
+the literal `<div className="empty">` out of the sources and matching the prose inside it
+against a recorded fragment, so a component taking the sentence as a prop would leave one
+enumerated site where there are sixty, with nothing failing to say so.
 
 In Guided mode add exactly one plain-English sentence under a command: no jargon,
 no second sentence.
@@ -747,6 +1019,19 @@ governed by this line; 10.5px is the floor for anything at all. Two rules, one a
 a role and one about the scale, and `ui/src/design/type-floor.test.ts` enforces the
 second over every rung and every call site.
 
+**Colour as decoration** has a second edge that is easy to miss and is the whole of
+what the rule is protecting: a colour is not a *decoration* when it is the only
+statement of a state, it is the only statement — and to a screen reader it is
+silence. The `.dot` this system draws beside a state word is a bare `<span>`, which
+is not in the accessibility tree at all, so a `title` on one is drawn for the pointer
+and for nobody else. Where the word is beside it the dot is reinforcement and the
+rule is working; where a row had no word, the dot was doing the work alone. Eight of
+those were found and named; the sweep, the sites judged redundant, and the reason a
+source scan for this was abandoned are all in
+[`ACCESSIBILITY.md`](./ACCESSIBILITY.md), which is also where the rest of this
+system's accessibility position is written down — including the parts nobody has
+listened to, which is most of them.
+
 **Silent disabled controls** is the one of those that generalises, and
 [`INDICATION.md`](./INDICATION.md) is where it is enforced: every asynchronous
 transition in `ui/src` — each disabled control, each swallowed failure, each
@@ -771,15 +1056,17 @@ reads `waiting` or `running` rather than wearing an icon.
 
 ## Fonts in the desktop app
 
-The shipped app bundles **IBM
-Plex Sans** for the interface and **IBM Plex Mono** for event tags and section
-labels, as
-`woff2` taken from `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono`:
-the latin subset only, upright only, Sans at 400, 600 and 700 and Mono at 400 —
+The shipped app bundles **Geist** for the interface and **Geist Mono** for event tags
+and section labels, as
+`woff2` taken from `@fontsource/geist-sans` and `@fontsource/geist-mono`:
+the latin subset only, upright only, Sans at 400, 500, 600 and 700 and Mono at 400 —
 one face for each weight something in `ui/src` renders, and none for a weight
-nothing asks for. That is four `@font-face` rules, declared in
+nothing asks for. The redesign's own stylesheet asks Google Fonts for three
+weights, and 500 is one of them: it stayed absent for as long as no call site
+rendered it and went in with the identity lockup, whose logotype is set at 500.
+That is five `@font-face` rules, declared in
 [`ui/src/design/fonts.css`](../ui/src/design/fonts.css) with the reason for each
-choice written above it. The built stylesheet fetches those four files from
+choice written above it. The built stylesheet fetches those five files from
 `/assets` and nothing else: the Tauri CSP allows `font-src 'self' data:` only,
 and a desktop tool must not depend on a network round-trip to render its first
 frame.

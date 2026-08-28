@@ -388,6 +388,20 @@ pub struct ArbiterRequest<'a> {
     pub tool_name: &'a str,
     pub input: &'a serde_json::Value,
     pub cwd: &'a str,
+    /// How long this caller can be held while a human is asked, or `None` for as
+    /// long as it takes.
+    ///
+    /// **The caller's own budget, because only the caller knows it.** An ACP agent
+    /// blocked on `session/request_permission` waits indefinitely by design, and a
+    /// person can go and read the diff before answering. The Claude Code hook cannot:
+    /// its client gives up after [`crate::claude::hooks::HOOK_TIMEOUT_SECS`] and a
+    /// hook that has not answered by then is a non-blocking error, which means **the
+    /// tool call proceeds**. An arbiter that held both for the same length would either
+    /// cut the ACP user off mid-thought or hold the hook past the point where holding
+    /// still stops anything.
+    ///
+    /// Running out of it is [`ArbiterDecision::Unanswered`], which is not a refusal.
+    pub wait: Option<std::time::Duration>,
 }
 
 /// Consulted when a runtime asks Tervin for permission before acting.
@@ -403,7 +417,29 @@ pub trait PermissionArbiter: Send + Sync {
 #[derive(Debug, Clone)]
 pub enum ArbiterDecision {
     Allow,
-    Deny { reason: String },
+    Deny {
+        reason: String,
+    },
+    /// A human was asked, and had not answered by the time the caller's
+    /// [`ArbiterRequest::wait`] ran out.
+    ///
+    /// **Not a denial, and the difference is the whole reason this variant exists.**
+    /// Before it, an action needing a human was reported to the runtime as
+    /// `Deny { reason: "Held for review… ask the agent to retry" }` — so every request
+    /// sitting in the pending set belonged to an agent that had already been refused
+    /// and moved on, and any surface listing those requests as answerable was listing
+    /// rows that answer nothing. Tervin claiming a gate it had already let go of is the
+    /// honesty rule broken at the point the product makes its central claim.
+    ///
+    /// The request is still pending and can still be answered; what has ended is
+    /// Tervin's ability to make the answer matter to *this* attempt. What happens next
+    /// belongs to the caller and differs per adapter — the Claude Code hook fails open
+    /// and the tool runs — so this variant carries no verdict and every caller has to
+    /// say out loud what it did with it.
+    Unanswered {
+        /// What the user should understand happened, in the words the surface will use.
+        reason: String,
+    },
 }
 
 /// A discoverable, launchable agent runtime.

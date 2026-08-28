@@ -59,6 +59,13 @@ fn main() {
         std::process::exit(code);
     }
 
+    // `tervin mcp`, which serves Tervin's ledger to an agent over stdin and stdout.
+    // Before the app for `ctl`'s reason: a client starts this process to ask a question,
+    // and a second workspace window opening to answer it is not what anybody configured.
+    if let Some(code) = tervin_app::mcp_server::run_subcommand(&args) {
+        std::process::exit(code);
+    }
+
     // `tervin man` and `tervin completions <shell>`, for the same reasons: both write
     // to stdout and exit. They are also how the packaging installs a manual and
     // completion scripts that cannot drift from this binary — the Homebrew formula

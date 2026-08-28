@@ -19,10 +19,53 @@
  * "the tree is 236 device-independent pixels wide" is a screenshot's claim and spec 22
  * owns it. `getComputedStyle` here reports the declaration a rule won with, which is
  * what makes "the width comes from the token" checkable and "the width is 236" not.
+ *
+ * **This file was carried as flaky, and the last sentence of the paragraph that carried
+ * it was wrong.** It was reported as failing under parallel load and passing alone,
+ * attributed to font-measurement timing. Chased on 2026-08-27 against this tree and not
+ * reproduced once: green alone; green in both full 261-file runs, which is the real
+ * parallel load and spends 465s of test time across 3684 tests; green in six concurrent
+ * processes of its own. Two mechanisms were tested rather than argued about, and both
+ * are ruled out. It is not the test budget — the slowest assertion here measures 66ms
+ * against `vite.config.ts`'s 30s `testTimeout`, three orders of magnitude of headroom.
+ * It is not an async settling window in the sense that budget does *not* cover either:
+ * `@testing-library`'s `waitFor` keeps a separate 1000ms default, and forcing
+ * `asyncUtilTimeout: 1` still passes, because `render`'s own `act` drains the mocked
+ * calls before the first poll. Measured again on 2026-08-28, that second finding holds
+ * on the wire as well as in argument: every `waitFor` in this file was timed across a
+ * full 278-file run and the slowest took 43ms of the 1000 it is allowed.
+ *
+ * **What that reasoning missed is that `act` draining the mocked calls before the first
+ * poll is the whole of the safety margin, and it is worth nothing under load.** `load()`
+ * in `ReviewPanel.tsx` is three awaited calls, not one — `gitDiff`, then
+ * `reviewAttribution`, then `threadWorktrees` — and `review()` below waits for
+ * `review-files`, which the first of them draws. Every mock here resolves
+ * already-resolved, so all three land in one act and the surface is fully loaded when
+ * that wait returns. A worker that loses the CPU between two of those awaits breaks
+ * that, and the assertion which then reads a surface that has only half arrived is
+ * `says_the_agents_own_copy_only_when_that_is_what_is_being_read`: the scope picker it
+ * reaches for is behind `readable.length > 0`, which is stage three. Delaying
+ * `threadWorktrees` by a single `setTimeout(…, 0)` fails it every time. That is fixed at
+ * the assertion, in the shape the permission-gate helpers were fixed in — wait for the
+ * state the next step depends on, rather than for the first thing that appears.
+ *
+ * So nothing is skipped and nothing retries here, because a skip would be a claim about
+ * load that the runs above contradict and a retry is how a check starts lying. Two real
+ * order-dependences have now been fixed: the `--font-mono` loop below, and the stage-three
+ * assertion above. If it returns, this paragraph is the list of what has been eliminated
+ * — and the first thing to check is whether some new assertion reads something `review()`
+ * does not wait for.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, waitFor, type RenderResult } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  type RenderResult,
+} from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
@@ -91,7 +134,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Review, mounted in one of its two placements, with the diff loaded. */
+/**
+ * Review, mounted in one of its two placements, with the diff loaded.
+ *
+ * **This waits for the diff and for nothing after it, and that is deliberate.**
+ * `review-files` is drawn when `gitDiff` answers, which is the first of `load()`'s three
+ * calls; `reviewAttribution` and `threadWorktrees` are still in flight. Waiting here for
+ * all three would need a signal the surface does not have — `worktrees` answering `[]`
+ * renders identically to its not having answered — so the honest place to wait for a
+ * later stage is the assertion that needs it, with a `findBy*`, and there is exactly one
+ * of those. Every other case in this file reads the tree, the rows, the chips or the
+ * header, all of which stage one draws.
+ */
 async function review(narrow: boolean): Promise<RenderResult> {
   const view = render(<ReviewPanel narrow={narrow} />);
   await waitFor(() => expect(view.queryByTestId("review-files")).toBeTruthy());
@@ -166,33 +220,202 @@ describe("a changed-file row", () => {
   });
 
   it("keeps_the_file_name_whole_and_lets_the_directory_before_it_give_way", async () => {
+    // The claim is unchanged and the shape it is made in is not. The path used to be one
+    // `.path-label` line with the directory shrinking away in front of the name; the
+    // redesign puts the name on the row's first line in the code's own face and the
+    // directory under it in the quiet ink, because a 236px column cannot hold
+    // `ui/src/components/ReviewPanel.tsx` and the half a reader is looking for is the
+    // half at the end. Both halves still truncate rather than overflow, and neither can
+    // push the other out of the row.
     const view = await review(false);
     const row = view.getByTestId("review-files").querySelector(".list-row")!;
-    const label = row.querySelector(".path-label")!;
-    const dir = label.querySelector(".path-dir")!;
-    const name = label.querySelector(".path-name")!;
+    const name = row.querySelector(".mono.truncate")!;
+    const dir = row.querySelector("[data-testid='review-file-dir']")!;
 
-    expect(dir.textContent).toBe("ui/src/components/");
     expect(name.textContent).toBe("ReviewPanel.tsx");
-    // Both can shrink, so a name longer than the column ellipsizes rather than
-    // overflowing it; the directory's factor is what makes it the half that goes first.
-    expect(getComputedStyle(dir).flexShrink).toBe("999");
-    expect(getComputedStyle(name).flexShrink).toBe("1");
-    expect(getComputedStyle(dir).textOverflow).toBe("ellipsis");
+    expect(dir.textContent).toBe("ui/src/components/");
     expect(getComputedStyle(name).textOverflow).toBe("ellipsis");
+    expect(getComputedStyle(dir).textOverflow).toBe("ellipsis");
+    // The directory is the quiet half, and it says so in a token rather than by being
+    // smaller only — `--tervin-dim` is the ink the rest of the product gives context.
+    expect(dir.getAttribute("style") ?? "").toContain("var(--tervin-dim)");
     // The whole path is still one string to a reader who wants it, on the row rather
-    // than on the label — two tooltips over one row is two answers to one question.
+    // than on either half — two tooltips over one row is two answers to one question.
     expect(row.getAttribute("title")).toBe(PATHS[0]);
-    expect(label.getAttribute("title")).toBeNull();
+    expect(name.getAttribute("title")).toBeNull();
+    expect(dir.getAttribute("title")).toBeNull();
   });
 
   it("draws_a_file_at_the_project_root_as_all_name_and_no_directory", async () => {
     vi.spyOn(api, "gitDiff").mockResolvedValue([fileDiff("Cargo.toml")]);
     const view = await review(false);
-    const label = view.getByTestId("review-files").querySelector(".path-label")!;
+    const row = view.getByTestId("review-files").querySelector(".list-row")!;
 
-    expect(label.querySelector(".path-dir")).toBeNull();
-    expect(label.querySelector(".path-name")!.textContent).toBe("Cargo.toml");
+    expect(row.querySelector(".mono.truncate")!.textContent).toBe("Cargo.toml");
+    // Empty rather than absent. The second line is where the reviewed word goes, so a
+    // row that dropped it when the file sits at the project root would be a row whose
+    // height changed with the depth of the path.
+    expect(row.querySelector("[data-testid='review-file-dir']")!.textContent).toBe("");
+  });
+
+  it("says_what_a_file_costs_without_spending_a_state_colour_on_it", async () => {
+    // `+3 −1` is two numbers with their own signs, and the redesign draws them in the
+    // muted ink rather than green and red. That is the colour rationing rather than a
+    // loss of information: this product has two colours that mean something — the accent
+    // for "this needs you" and green for "gated or passed" — and a green and a red on
+    // every row of every changed-file list is a red that has stopped meaning "failed" by
+    // the time it turns up on a test result.
+    const view = await review(false);
+    const row = view.getByTestId("review-files").querySelector(".list-row")!;
+    const counts = [...row.querySelectorAll("span")].find((el) =>
+      /^\+\d+ −\d+$/.test(el.textContent ?? ""),
+    );
+
+    expect(counts, "the row no longer says what the file costs").toBeTruthy();
+    expect(counts!.className).toContain("meta");
+    expect(counts!.className).not.toContain("tone-green");
+    expect(counts!.className).not.toContain("tone-red");
+  });
+});
+
+describe("the header this surface opens with", () => {
+  it("counts_the_files_and_says_which_checkout_they_are_in", async () => {
+    const view = await review(false);
+
+    // The count is the title, and it is the count of what is on screen rather than a
+    // number from anywhere else — two files were staged for this test and two is what it
+    // says.
+    expect(view.getByRole("heading", { level: 2 }).textContent).toBe("2 changed files");
+    // And the one line under it. The reference build's sentence is "All inside the
+    // agent's own copy of the repo", which is true of exactly one of this surface's two
+    // cases — and this is the other one. Drawn over the project directory that sentence
+    // would be the honesty rule failing in the direction that costs most, because the
+    // reader has no way to tell which checkout they are looking at.
+    expect(
+      view.getByText(
+        "All in your project directory, not in a copy of the repo an agent is editing.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says_the_agents_own_copy_only_when_that_is_what_is_being_read", async () => {
+    vi.spyOn(api, "threadWorktrees").mockResolvedValue([
+      { path: "/tmp/wt/thr_live", branch: "tervin/c0ffee11", in_use: true, uncommitted: 2 },
+    ]);
+    const view = await review(false);
+
+    // Found rather than fetched, and this is the one assertion in the file that needs the
+    // difference. `review()` waits for `review-files`, which `load()` draws when the
+    // *first* of its three calls answers; the scope picker is behind `readable.length >
+    // 0`, which is the *third*. `getByLabelText` throws the instant it does not find one,
+    // so between those two moments this line is a failure rather than a wait — and the
+    // only thing closing that gap today is that all three mocks resolve already-resolved,
+    // so React drains them in one act before the first poll. Making `threadWorktrees`
+    // answer one macrotask later — `setTimeout(…, 0)`, which is what a worker descheduled
+    // between two awaits does — puts "Unable to find a label with the text of: Which copy
+    // of the repo" here on every run. `findByLabelText` is `getByLabelText` inside a
+    // `waitFor`: it waits for the state the change event depends on.
+    const picker = await view.findByLabelText("Which copy of the repo");
+
+    await act(async () => {
+      fireEvent.change(picker, {
+        target: { value: "/tmp/wt/thr_live" },
+      });
+    });
+
+    // The reference build's sentence, drawn where it is true.
+    await waitFor(() =>
+      expect(view.getByText("All inside the agent's own copy of the repo.")).toBeTruthy(),
+    );
+  });
+
+  it("draws_one_chip_per_scope_and_carries_the_state_where_a_colour_cannot_go", async () => {
+    // Three scopes, three chips, and the selected one is `aria-pressed` as well as
+    // filled — a row where the chosen chip is known only by its colour is the defect the
+    // state-word rule exists against, one control smaller. Every chip is drawn whether or
+    // not it would match anything: an empty result is a fact about the repository, and a
+    // filter that vanished when it had no matches would make the row change shape as the
+    // work does.
+    const view = await review(false);
+    const chips = [...view.container.querySelectorAll(".filter-chip")];
+
+    expect(chips.map((c) => c.textContent)).toEqual(["All", "Unstaged", "Staged"]);
+    expect(chips.map((c) => c.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
+    // The label is one word because three of them have to sit across a 236px column, so
+    // each carries the sentence the word cannot hold.
+    for (const chip of chips) expect(chip.getAttribute("title")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Staged" }));
+    });
+    await waitFor(() => expect(api.gitDiff).toHaveBeenLastCalledWith("staged", undefined, undefined));
+    expect(
+      [...view.container.querySelectorAll(".filter-chip")].map((c) =>
+        c.getAttribute("aria-pressed"),
+      ),
+    ).toEqual(["false", "false", "true"]);
+  });
+});
+
+describe("marking a file read through", () => {
+  it("says_reviewed_in_a_word_and_not_only_in_the_colour_of_a_seam", async () => {
+    // The reference build marks a reviewed file with a green seam and nothing else, and
+    // a state told by colour alone is what this design system refuses: the seam is drawn
+    // *and* the word is on the row. Without the word the mark reaches a reader who cannot
+    // see it as nothing at all.
+    const view = await review(false);
+    const rows = () => [...view.getByTestId("review-files").querySelectorAll(".list-row")];
+
+    expect(rows()[0]!.textContent).not.toContain("reviewed");
+    fireEvent.click(view.getByRole("button", { name: /Mark reviewed/ }));
+
+    await waitFor(() => expect(rows()[0]!.textContent).toContain("reviewed"));
+    // The seam is the reinforcement, in the one colour this product gives "passed".
+    const seam = rows()[0]!.firstElementChild!;
+    expect(seam.getAttribute("style") ?? "").toContain("var(--tervin-green)");
+    // And only the row that was marked. A mark keyed on the surface rather than the path
+    // would report every file in the list as read through.
+    expect(rows()[1]!.textContent).not.toContain("reviewed");
+  });
+
+  it("draws_the_seam_as_a_bar_that_turns_rather_than_one_that_appears", async () => {
+    // The reference draws a hairline seam beside every changed file and turns it green
+    // when the file has been read through, so the mark is a *change* to something the
+    // reader has already been looking at. Drawn transparent until the mark is made — the
+    // shape this had — the same event is a bar arriving out of nothing, and the four
+    // faint bars that give the rail its vertical rhythm are absent from the ordinary
+    // case, which is every case before anybody has read anything.
+    const view = await review(false);
+    const seam = (row: number) =>
+      [...view.getByTestId("review-files").querySelectorAll(".list-row")][row]!
+        .firstElementChild!.getAttribute("style") ?? "";
+
+    expect(seam(0)).toContain("var(--tervin-hairline)");
+    fireEvent.click(view.getByRole("button", { name: /Mark reviewed/ }));
+
+    await waitFor(() => expect(seam(0)).toContain("var(--tervin-green)"));
+    // And only that one turned: the hairline is the state of every file nobody has
+    // marked, not a default that the first mark clears everywhere.
+    expect(seam(1)).toContain("var(--tervin-hairline)");
+  });
+
+  it("says_that_the_mark_is_not_written_down_rather_than_implying_it_is", async () => {
+    // There is no field for this in the store and no row for it in the settings database,
+    // so the mark lives as long as the visit does. That is a limit, and a control that
+    // let a reader believe otherwise would be claiming a capability Tervin does not have
+    // — the one thing this product may not do. The tooltip says it at the control.
+    const view = await review(false);
+    const toggle = view.getByRole("button", { name: /Mark reviewed/ });
+
+    expect(toggle.getAttribute("title")).toContain("Tervin does not record it");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(view.getByRole("button", { name: /Reviewed/ }).getAttribute("aria-pressed")).toBe(
+        "true",
+      ),
+    );
   });
 });
 
@@ -222,6 +445,40 @@ function offeredMonoFaces(): string[] {
   return faces;
 }
 
+describe("which of the two regions a control sits in", () => {
+  it("keeps_the_surfaces_own_controls_in_the_region_that_is_drawn_either_way", async () => {
+    // The reference build's rail is the surface header and the file rows and nothing
+    // else, and this one cannot be that: a scope has to be chosen somewhere, a diff has
+    // to be drawn one way or the other, and the repository has to be re-read. What
+    // decides where those go is the test below — `DiffPanel` draws its header only while
+    // a file is open, so anything moved up there is gone at exactly the moment an empty
+    // Review is the thing a reader has to get out of.
+    const view = await review(false);
+    const rail = view.getByTestId("review-files");
+
+    expect(rail.contains(view.getByText("Side by side"))).toBe(true);
+    expect(rail.contains(view.getByText("Refresh"))).toBe(true);
+    // And the one control that is about the open file rather than about the surface is
+    // in the panel with it, which is where the reference draws it.
+    expect(rail.contains(view.getByRole("button", { name: /Mark reviewed/ }))).toBe(false);
+  });
+
+  it("leaves_every_one_of_them_reachable_on_a_surface_with_no_diff_to_draw", async () => {
+    // The case the split exists for, and the reason the rendering toggle was moved into
+    // the panel's header during this pass and moved back out of it.
+    vi.spyOn(api, "gitDiff").mockResolvedValue([]);
+    const view = await review(false);
+
+    await waitFor(() => expect(view.queryByTestId("review-empty")).toBeTruthy());
+    expect(view.getByText("Refresh")).toBeTruthy();
+    expect(view.getByText("Side by side")).toBeTruthy();
+    // And the file's own control is absent rather than drawn over nothing: a "Mark
+    // reviewed" with no file to mark is a control that cannot act, and the way this
+    // product refuses one is to not have drawn it as a control at all.
+    expect(view.queryByRole("button", { name: /Mark reviewed/ })).toBeNull();
+  });
+});
+
 describe("the unified diff under every mono face the picker offers", () => {
   it("draws_the_same_columns_whichever_face_the_terminal_is_set_to", async () => {
     // The diff's two fixed columns are the product's one stated exception to "no fixed
@@ -235,13 +492,24 @@ describe("the unified diff under every mono face the picker offers", () => {
     // face, so the eight faces that cannot be measured here render the markup that was
     // measured. Layout is spec 22's, not jsdom's.
     const renderings: Array<{ face: string; html: string }> = [];
-    for (const face of offeredMonoFaces()) {
-      document.documentElement.style.setProperty("--font-mono", face);
-      const view = await review(false);
-      renderings.push({ face, html: view.getByTestId("diff-unified").innerHTML });
-      cleanup();
+    try {
+      for (const face of offeredMonoFaces()) {
+        document.documentElement.style.setProperty("--font-mono", face);
+        const view = await review(false);
+        renderings.push({ face, html: view.getByTestId("diff-unified").innerHTML });
+        cleanup();
+      }
+    } finally {
+      // The one property this loop set, cleared on the way out however it leaves.
+      // `removeAttribute("style")` was both wider and later than it needed to be: wider
+      // because it clears the whole inline style rather than the custom property, and
+      // later because it sat after the comparison below — so a failed comparison left
+      // the last face in force for every test declared after this one, and the failure
+      // a reader then chased was the second one rather than the first. Nothing in this
+      // file reads `--font-mono` today, which is exactly why the leak would be found by
+      // whoever adds the test that does.
+      document.documentElement.style.removeProperty("--font-mono");
     }
-    document.documentElement.removeAttribute("style");
 
     const first = renderings[0]!;
     for (const other of renderings.slice(1)) {
@@ -255,7 +523,14 @@ describe("the unified diff under every mono face the picker offers", () => {
 
     // And the columns are still there to be measured — a diff that had stopped drawing
     // its gutters would make the comparison above pass by rendering nothing.
-    const row = first.html.match(/<span[^>]*class="meta tabular"/g) ?? [];
+    //
+    // `dim` between the two is the redesign's ink for a line number, and it is written
+    // into the pattern rather than loosened out of it. `.meta` is a size and a colour
+    // and `.dim` is the colour that overrides it, so a gutter that lost the second
+    // class would still match a looser regex while drawing the number at the same
+    // weight as the code it is furniture for — which is the thing the reference's
+    // `color: var(--dim)` on this column is about.
+    const row = first.html.match(/<span[^>]*class="meta dim tabular"/g) ?? [];
     expect(row.length, "the diff drew no line-number gutters").toBeGreaterThan(0);
   });
 });

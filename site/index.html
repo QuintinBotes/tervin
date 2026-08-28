@@ -267,19 +267,27 @@ project can ship that grants it on your behalf — that is what the mechanism is
 run it once and it persists.</p>
 <pre><span class="p">$</span> brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
 <span class="p">$</span> brew trust quintinbotes/tervin
-<span class="p">$</span> brew install --cask --no-quarantine tervin</pre>
+<span class="p">$</span> brew install --formula tervin</pre>
 
-<p><strong><code>--no-quarantine</code> is not optional on this route.</strong> The build
-is unsigned, so without it macOS refuses to open the app and offers a dialog whose
-highlighted button is <em>Move to Bin</em> — which deletes what you just installed, while
-<code>brew list --cask</code> goes on reporting it present. Watched happening on macOS
-26.6.2 with v1.0.0. If you have already hit it, the bundle is in your Trash.</p>
+<p><strong>The formula, not the cask, and that changed.</strong> This page used to print
+<code>brew install --cask --no-quarantine tervin</code> and call the flag mandatory. The flag
+was removed in Homebrew 6 and now exits with <code>invalid option: --no-quarantine</code>,
+verified against 6.0.20 on 2026-08-27 — so that command fails outright, and the cask without
+it is quarantined. The build is unsigned, so a quarantined launch offers a dialog whose
+highlighted button is <em>Move to Bin</em>, which deletes what you just installed while
+<code>brew list --cask</code> goes on reporting it present. Watched on macOS 26.6.2 with
+v1.0.0. If you have already hit it, the bundle is in your Trash.</p>
 
-<p><code>--cask</code> downloads the built <code>.dmg</code> and takes seconds.
-<code>--formula</code> compiles the whole workspace from that tag's source, takes about
-seven minutes, and is the only route that puts <code>tervin</code> on your
-<code>PATH</code>. The <code>curl</code> installer above sets no quarantine flag at all,
-which is why it is listed first.</p>
+<p>The formula compiles locally, so nothing is downloaded through a quarantining program and
+there is nothing to approve. The cask still installs with <code>brew install --cask
+tervin</code> if you want the prebuilt bundle and are willing to approve it once in System
+Settings, Privacy &amp; Security.</p>
+
+<p><code>--cask</code> downloads the built <code>.dmg</code> and takes seconds, but it is
+quarantined and there is no longer a flag that says otherwise. <code>--formula</code> compiles
+the whole workspace from that tag's source, takes about seven minutes, and is the only route
+that puts <code>tervin</code> on your <code>PATH</code>. The <code>curl</code> installer above
+sets no quarantine flag at all, which is why it is listed first.</p>
 
 <h3>What each route actually delivers</h3>
 <div class="scroll">
@@ -298,9 +306,12 @@ which is why it is listed first.</p>
 </table>
 </div>
 
-<p><strong>Tervin will not be signed with an Apple Developer ID.</strong> $99 a year to
-remove a one-time dialog from the two least-recommended routes is not a good trade for an
-open-source project. The two routes that avoid the dialog entirely are the ones above.</p>
+<p><strong>Tervin is not signed with an Apple Developer ID.</strong> Every build any route
+above hands you is the unsigned one, which is why the two routes that avoid the dialog
+entirely are the ones listed first. That it never would be was the position until
+2026-08-27: Homebrew stops shipping unsigned casks on 1 September 2026, so the developer
+program is being paid for and the release workflow can sign and notarise. No certificate
+exists yet, so nothing on this page has changed except the reason.</p>
 
 <h3>Building it yourself</h3>
 <p>Rust 1.82 or newer and Node 20 or newer. <code>pnpm</code>, not <code>npm</code> — the

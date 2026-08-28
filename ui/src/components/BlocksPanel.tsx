@@ -8,9 +8,33 @@
  * Rows render from `BlockSummary`, which carries a bounded preview. Full output
  * is fetched only when a row is expanded — a history list must never drag a
  * quarter-megabyte per row across the IPC boundary.
+ *
+ * ## Two ways a row can open, and the caller picks
+ *
+ * By default a press opens the body *under* the row: the metadata, the note field, the
+ * output with its gutter, and the three actions. That pushes every row below it down the
+ * page, which is fine in a column with nothing beside it and is what every caller but
+ * one gets.
+ *
+ * History passes `onSelect`, and its presence is the switch: the press then reports the
+ * row and draws nothing, because History is putting the detail in zone 4 where opening it
+ * moves no rows. The panel deliberately does not know why — `historyDetailPlace` in the
+ * store decides whether zone 4 can take a detail at all, and History hands over
+ * `onSelect` only when the answer is yes. So the inline body is not a legacy path: it is
+ * what this panel does with no panel beside it, and what History itself falls back to at
+ * a window too narrow for one.
  */
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import * as api from "../lib/api";
 import {
   describeError,
@@ -19,6 +43,7 @@ import {
   type PaneProgressShown,
   type RunningBlock,
 } from "../lib/store";
+import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
@@ -224,6 +249,68 @@ interface Props {
    * all. The column and the control that acts on it appear together.
    */
   hostColumn?: boolean;
+  /**
+   * Whether a filter is narrowing what the store holds.
+   *
+   * `s.blocks` is a query result rather than the archive, so an empty one means either
+   * "nothing was ever recorded" or "your filter matched nothing" and this panel cannot
+   * tell which — only the surface that built the query knows. Off by default, which is
+   * the first-run reading and the safe one: a caller that forgets to pass it says the
+   * teaching sentence, not a claim about a filter it never applied.
+   */
+  filtered?: boolean;
+  /**
+   * The rows to draw, when the caller has narrowed the store's list further.
+   *
+   * `s.blocks` by default, which is every caller that does its narrowing in SQL. History
+   * has three chips that do not — Failed, Slow and Noted filter the rows already in hand,
+   * precisely so the count each chip carries is the count of what pressing it leaves —
+   * and a panel reading the store directly would draw the rows those chips excluded under
+   * a number that excluded them.
+   */
+  blocks?: readonly api.BlockSummary[];
+  /**
+   * Something to draw above a row, when the caller groups the list.
+   *
+   * Called for every row with the row, its index and the whole list, and drawn when it
+   * answers with something — so which rows begin a group is the caller's question and
+   * this panel does not have an opinion about it. The list is passed because the answer
+   * usually depends on the row before this one and on how many rows the group holds, and
+   * a caller computing that against its own copy would be grouping a list this panel
+   * might have filtered.
+   */
+  groupHeader?: (
+    block: api.BlockSummary,
+    index: number,
+    blocks: readonly api.BlockSummary[],
+  ) => ReactNode;
+  /**
+   * The row drawn as the current one, when the caller is showing detail somewhere else.
+   *
+   * Read only in selection mode — see {@link Props.onSelect}. An id naming a row that is
+   * not in `blocks` marks nothing, which is the honest rendering of a selection the
+   * current query does not hold.
+   */
+  selectedId?: string | null;
+  /**
+   * Where a press goes, when the caller is drawing the detail itself.
+   *
+   * Its **presence** is the mode switch, and that is deliberate rather than a `boolean`
+   * beside it: a caller that has nowhere to put a detail cannot accidentally ask for
+   * selection, because asking for it means handing over the function that receives one.
+   *
+   * Absent — every caller but History, and every test that renders this panel bare — a
+   * press opens the body under the row, which is what this panel has always done. That
+   * rendering is not deprecated and is not a fallback for a missing feature: it is the
+   * only one that works in a column with nothing beside it, and History itself falls
+   * back to it whenever zone 4 cannot take the detail. `historyDetailPlace` in the store
+   * decides which, and this panel deliberately does not know why.
+   *
+   * Present, the body is never drawn: the press reports the row and the caller draws it.
+   * The list then does not reflow, which is the whole point — the row under the pointer
+   * stays under the pointer.
+   */
+  onSelect?: (blockId: string) => void;
 }
 
 /**
@@ -234,7 +321,15 @@ interface Props {
  * and each re-triggered the other. Whoever mounts this owns the query; the panel
  * renders whatever is in the store.
  */
-export function BlocksPanel({ failuresOnly = false, hostColumn = false }: Props) {
+export function BlocksPanel({
+  failuresOnly = false,
+  hostColumn = false,
+  filtered = false,
+  blocks: given,
+  groupHeader,
+  selectedId = null,
+  onSelect,
+}: Props) {
   const s = useWorkspace();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [fullOutput, setFullOutput] = useState<Record<string, string>>({});
@@ -249,9 +344,10 @@ export function BlocksPanel({ failuresOnly = false, hostColumn = false }: Props)
    */
   const [outputError, setOutputError] = useState<Record<string, string>>({});
 
+  const listed = given ?? s.blocks;
   const blocks = useMemo(
-    () => (failuresOnly ? s.blocks.filter((b) => b.status === "failed" || b.error_count > 0) : s.blocks),
-    [s.blocks, failuresOnly],
+    () => (failuresOnly ? listed.filter((b) => b.status === "failed" || b.error_count > 0) : listed),
+    [listed, failuresOnly],
   );
 
   /**
@@ -296,6 +392,70 @@ export function BlocksPanel({ failuresOnly = false, hostColumn = false }: Props)
     }
   }
 
+  /**
+   * The row a Tab into this list lands on, in selection mode.
+   *
+   * A roving tabIndex rather than every row at 0, and the two modes differ here because
+   * they are different widgets. With the body under the row, each row is a disclosure and
+   * Tab walking every one of them is right. With the detail in a panel, the list is a
+   * cursor over a set — pressing a row does not add anything to walk past — and forty
+   * stops between the search box and the panel is a keyboard trap made of ordinary rows.
+   *
+   * The first row when nothing is selected, so the list is never a region Tab cannot
+   * enter; and the first row again when the selection names something this query did not
+   * return, which is the same answer for the same reason.
+   */
+  const rovingId =
+    onSelect === undefined
+      ? null
+      : (blocks.some((b) => b.id === selectedId) ? selectedId : blocks[0]?.id) ?? null;
+
+  /**
+   * Every drawn row's line element, so a key press can move the focus to its neighbour.
+   *
+   * A map rather than walking the DOM, because the rows are not siblings: a group header
+   * is drawn between them by `groupHeader`, and `nextElementSibling` would land on the
+   * heading. Registered by ref and deleted on unmount, so a row the query dropped leaves
+   * nothing behind for `ArrowDown` to focus.
+   */
+  const rows = useRef(new Map<string, HTMLDivElement>());
+
+  /**
+   * Move the selection by a row, and take the focus with it.
+   *
+   * Clamped rather than wrapped: this list is newest-first and unbounded at the bottom,
+   * so `ArrowDown` at the end jumping to the newest command would be the one keystroke
+   * that loses your place. The press is still consumed at the ends, which is what stops
+   * the arrow scrolling the panel out from under a selection that did not move.
+   *
+   * `.focus()` is called on an element React is about to give `tabIndex={-1}`, and that
+   * is fine and deliberate: a programmatic focus does not consult the tab order, and by
+   * the time the user presses Tab the render has moved the 0 to the row now selected.
+   */
+  function moveSelection(from: number, key: string): boolean {
+    if (onSelect === undefined) return false;
+    const to =
+      key === "ArrowDown"
+        ? from + 1
+        : key === "ArrowUp"
+          ? from - 1
+          : key === "Home"
+            ? 0
+            : key === "End"
+              ? blocks.length - 1
+              : null;
+    if (to === null) return false;
+    const target = blocks[Math.max(0, Math.min(blocks.length - 1, to))];
+    if (target === undefined) return true;
+    // A move that lands where it started is not a press, and the difference is not
+    // cosmetic: History reads a press on the selected row as *deselect*, so reporting a
+    // clamped `ArrowDown` at the last row would empty the panel — the arrow that cannot
+    // go anywhere would be the one that loses the thing you were reading.
+    if (target.id !== selectedId) onSelect(target.id);
+    rows.current.get(target.id)?.focus();
+    return true;
+  }
+
   return (
     <div className="col" style={{ minHeight: 0, height: "100%" }}>
       <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
@@ -316,7 +476,26 @@ export function BlocksPanel({ failuresOnly = false, hostColumn = false }: Props)
         {blocks.length === 0 ? (
           // Only when there is genuinely nothing: a running command is a Block, so this
           // sentence under a Running group would be a contradiction on one screen.
-          running.length === 0 && (
+          running.length === 0 &&
+          (filtered ? (
+            // A machine holding a year of history reads as one holding none the moment a
+            // filter matches nothing, and the first-run sentence then sends the reader off
+            // to set up shell integration that is already working. The way out is the box
+            // above, not the setup below. PromptHistory already splits these two.
+            //
+            // The row rather than its members, and the members are why. Eight inputs can
+            // raise `filtered` now, four of them are drawn only when they have a
+            // vocabulary to offer, and the sentence used to list three of the eight by
+            // name — so a reader who had narrowed by a tag chip was told to switch off
+            // three buttons that were all already off, which is a route that does
+            // nothing. Naming a control that is not on the screen is the defect this
+            // sentence exists to avoid, and a list that has to be kept in step with a
+            // row of chips in another file is the way it comes back.
+            <div className="empty">
+              No Blocks match this filter. Clear the search box above, or turn off the
+              chips beside it — any one of them can be the one holding this list empty.
+            </div>
+          ) : (
             <div className="empty">
               No Blocks yet.{" "}
               <Shortcut action="pane.new" otherwise="New pane in the command palette" />{" "}
@@ -324,18 +503,33 @@ export function BlocksPanel({ failuresOnly = false, hostColumn = false }: Props)
               needs shell integration — Settings → Shell integration shows the one line
               it adds and why.
             </div>
-          )
+          ))
         ) : (
-          blocks.map((block) => (
-            <BlockRow
-              key={block.id}
-              block={block}
-              expanded={expanded === block.id}
-              output={fullOutput[block.id]}
-              outputError={outputError[block.id]}
-              hostColumn={hostColumn}
-              onToggle={() => void expand(block)}
-            />
+          blocks.map((block, index) => (
+            <Fragment key={block.id}>
+              {groupHeader?.(block, index, blocks)}
+              <BlockRow
+                block={block}
+                // Never both. In selection mode the body is the caller's to draw, and a
+                // row that both marked itself current *and* opened underneath would put
+                // the same output in two places and reflow the list to do it.
+                expanded={onSelect === undefined && expanded === block.id}
+                selected={onSelect !== undefined && selectedId === block.id}
+                output={fullOutput[block.id]}
+                outputError={outputError[block.id]}
+                hostColumn={hostColumn}
+                tabIndex={onSelect === undefined || rovingId === block.id ? 0 : -1}
+                register={(el) => {
+                  if (el) rows.current.set(block.id, el);
+                  else rows.current.delete(block.id);
+                }}
+                onMove={(key) => moveSelection(index, key)}
+                onToggle={() => {
+                  if (onSelect !== undefined) onSelect(block.id);
+                  else void expand(block);
+                }}
+              />
+            </Fragment>
           ))
         )}
       </div>
@@ -366,6 +560,12 @@ function RunningRow({ running }: { running: RunningBlock }) {
       <div className="row block-line">
         <span
           className="dot dot-teal"
+          // `title` alone was the whole of what this said to anything but an eye: a
+          // `<span>` with no role is not in the accessibility tree, so its tooltip is
+          // never read and the state was carried by the colour. `role="img"` with the
+          // same word is the smallest thing that puts it there.
+          role="img"
+          aria-label="running"
           title="running"
           style={{ transform: "translateY(-1px)" }}
         />
@@ -374,7 +574,7 @@ function RunningRow({ running }: { running: RunningBlock }) {
           title={running.command || undefined}
           style={{ fontSize: "var(--text-control)" }}
         >
-          {running.command || "(no command recorded)"}
+          {running.command || t("block.noCommand")}
         </code>
         {/* Where it is running, not what the pane is called. Pane titles are all
             "Shell" until something retitles them, and a column of identical chips
@@ -411,16 +611,25 @@ function RunningRow({ running }: { running: RunningBlock }) {
 function BlockRow({
   block,
   expanded,
+  selected,
   output,
   outputError,
   hostColumn,
+  tabIndex,
+  register,
+  onMove,
   onToggle,
 }: {
   block: api.BlockSummary;
   expanded: boolean;
+  selected: boolean;
   output: string | undefined;
   outputError: string | undefined;
   hostColumn: boolean;
+  tabIndex: number;
+  register: (el: HTMLDivElement | null) => void;
+  /** A key that moves the selection, answered true when this row consumed it. */
+  onMove: (key: string) => boolean;
   onToggle: () => void;
 }) {
   const s = useWorkspace();
@@ -428,8 +637,13 @@ function BlockRow({
   const explanation = useGuidedExplanation(block.command, block.cwd, block.host);
 
   return (
-    <div className={`block-row${expanded ? " block-row-open" : ""}`}>
+    <div
+      className={`block-row${expanded ? " block-row-open" : ""}${
+        selected ? " block-row-selected" : ""
+      }`}
+    >
       <div
+        ref={register}
         className="row block-line"
         // A Block is not a card: no border, no background at rest — the hover state is
         // the only affordance. The inset is `.block-line` in `base.css`, which is also
@@ -437,16 +651,37 @@ function BlockRow({
         style={{ cursor: "pointer" }}
         onClick={onToggle}
         role="button"
-        tabIndex={0}
+        // `aria-current` and not `aria-selected`, which is the attribute this state is
+        // usually spelled with and would be invalid here. `aria-selected` is only
+        // defined on an `option`, `row`, `tab`, `treeitem` or `gridcell`, and the two
+        // roles that would let this row take it both promise something the row is not:
+        // an `option` may hold no interactive content, and this one holds a Bookmark
+        // button. `aria-current="true"` is defined on any element and says the one thing
+        // that is true — this is the row the panel beside the list is describing. It is
+        // the same refusal `AppMenu` writes for `role="menu"`: a role claiming semantics
+        // nothing honours is a capability claimed from markup.
+        aria-current={selected ? "true" : undefined}
+        tabIndex={tabIndex}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             onToggle();
+          } else if (onMove(e.key)) {
+            // Only when a move was actually made. Swallowing every key here would take
+            // Tab and the type-ahead a browser does over a focused list with it.
+            e.preventDefault();
           }
         }}
       >
         <span
           className={`dot dot-${tone}`}
+          // The row's one statement of how the command ended, and until this it was a
+          // colour. Nothing else on the line says it: `exit 3` appears only for a
+          // non-zero code, so a Block that succeeded and a Block still running read
+          // identically to a listener — command, duration, time. Named for the reason
+          // above the running dot.
+          role="img"
+          aria-label={block.status}
           title={block.status}
           style={{ transform: "translateY(-1px)" }}
         />
@@ -460,7 +695,7 @@ function BlockRow({
           title={block.command || undefined}
           style={{ fontSize: "var(--text-control)" }}
         >
-          {block.command || "(no command recorded)"}
+          {block.command || t("block.noCommand")}
         </code>
 
         {block.tests && (
@@ -522,8 +757,8 @@ function BlockRow({
             style={{ width: HOST_COLUMN, flex: "none" }}
             title={
               block.host === ""
-                ? "No host was recorded for this Block. Tervin does not know which machine it ran on, and does not assume this one."
-                : `Recorded on ${block.host}`
+                ? t("block.host.unknown")
+                : t("block.host.recorded", { host: block.host })
             }
           >
             {hostLabel(block.host)}
@@ -625,20 +860,12 @@ function BlockRow({
                 // An agent ran this, and its runtime reported success or failure without
                 // a status. Saying so is better than an absent field someone reads as a
                 // rendering bug — and far better than a number nobody reported.
-                <span title="The runtime reported the outcome but not an exit status">
-                  no exit status reported
-                </span>
+                <span title={t("block.noExitStatus.why")}>{t("block.noExitStatus")}</span>
               )
             )}
             <span className="tabular">{formatBytes(block.output_total)}</span>
             {block.output_truncated && (
-              <span className="tone-amber">
-                {block.thread_id !== null
-                  ? // A different reason from a shell Block's, and the wrong one would
-                    // send someone looking for a capture setting that is not involved.
-                    "excerpt only — the runtime reports a bounded sample, not the full log"
-                  : "output truncated at the capture limit"}
-              </span>
+              <span className="tone-amber">{truncationReason(block)}</span>
             )}
           </div>
 
@@ -682,7 +909,22 @@ function BlockRow({
               title="Type this command into the focused pane, without running it"
               onClick={() => {
                 const tab = s.tabs.find((t) => t.id === s.activeTabId);
-                if (tab?.activePaneId) writeToPane(tab.activePaneId, block.command);
+                const paneId = tab?.activePaneId ?? null;
+                // The same refusal App.tsx and ThreadPanel write for the same two failures:
+                // a tab whose last pane closed has nowhere to put it, and a pane whose
+                // supervisor this window has lost refuses the bytes.
+                if (!paneId || !writeToPane(paneId, block.command)) {
+                  s.pushNotice(
+                    paneId === null
+                      ? "No pane is focused, so there is nowhere to put the command."
+                      : "The focused pane has no shell this window can reach, so nothing was typed.",
+                  );
+                  return;
+                }
+                // This panel only ever draws inside History, so a successful write lands on
+                // a surface the reader is not looking at. A line written where nobody is
+                // looking is consent nobody gave.
+                s.setSurface("terminal");
               }}
             >
               Re-run
@@ -795,10 +1037,29 @@ function splitLines(text: string): string[] {
 }
 
 /**
+ * Which limit cut this Block's output short.
+ *
+ * Two shortfalls, and the difference matters more than the fact: a shell Block hit
+ * Tervin's own capture limit, which is a setting; an agent's Block never had the whole
+ * log to begin with, because the runtime reports a bounded sample. Naming the wrong one
+ * sends a reader to a setting that is not involved.
+ *
+ * Exported because the inspector's Block card draws the same caveat about the same
+ * Block, and a second copy of a sentence like this is how one of them stops being true.
+ */
+export function truncationReason(block: api.BlockSummary): string {
+  return block.thread_id !== null ? t("block.truncated.agent") : t("block.truncated.shell");
+}
+
+/**
  * The box the output sits in, shared by both ways of drawing it so the numbered view
  * and the plain one are the same object with different contents.
+ *
+ * Exported for the inspector's Block card, which draws the same text on the same
+ * material — an output slab written twice is the drift `.block-line`'s own note records
+ * costing five different paddings across two files.
  */
-const OUTPUT_BOX: CSSProperties = {
+export const OUTPUT_BOX: CSSProperties = {
   padding: "var(--sp-4)",
   background: "var(--tervin-bg)",
   border: "1px solid var(--tervin-line)",
@@ -1183,8 +1444,11 @@ function AnnotationLine({
  * Shared by the two diagnostic chips rather than written twice. The errors chip
  * interpolated the count straight into `errors` and so read "1 errors"; the warnings
  * chip added beside it could only copy that or disagree with its neighbour on one row.
+ *
+ * Exported for the inspector's Block card, which draws the same two chips about the same
+ * Block. A third interpolation is a third chance at "1 errors".
  */
-function countOf(n: number, noun: string): string {
+export function countOf(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 

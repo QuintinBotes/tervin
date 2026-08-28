@@ -30,12 +30,14 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, type RenderResult } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { CHROMES, applyChrome } from "../design/themes";
+import { formatChord, keymapFor } from "../lib/keymap";
+import { AppMenu } from "./AppMenu";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { CommandHistory } from "./CommandHistory";
 import { CommandPalette } from "./CommandPalette";
@@ -184,8 +186,16 @@ afterEach(() => {
  * set for a whole programme while `docs/COMPONENTS.md` went on saying the pair covers
  * every dialog in the product. It is the eleventh, and the next one has to be added the
  * same way.
+ *
+ * The twelfth is the application menu, and it is why there is a third member: its card is
+ * drawn only while the menu is open, and `open` is what puts it there. Every other entry
+ * renders its card on mount. The step is a press on the control the product ships rather
+ * than a flag set on the component, so what is measured is the card a person actually
+ * sees.
  */
-const OVERLAYS: Array<[name: string, element: React.ReactNode]> = [
+const OVERLAYS: Array<
+  [name: string, element: React.ReactNode, open?: (view: RenderResult) => void]
+> = [
   ["command palette", <CommandPalette key="p" onNewPane={() => {}} />],
   ["approval sheet", <ApprovalSheet key="a" />],
   ["settings", <SettingsPanel key="s" />],
@@ -197,6 +207,14 @@ const OVERLAYS: Array<[name: string, element: React.ReactNode]> = [
   ["keyboard reference", <KeyReference key="k" />],
   ["find in pane", <SearchOverlay key="f" paneId={null} />],
   ["unicode picker", <UnicodePicker key="c" />],
+  [
+    "application menu",
+    <AppMenu key="m" keymap={keymapFor({}, [])} />,
+    // `fireEvent` rather than a bare `.click()`: React 19 flushes a state update
+    // inside `act`, and a raw DOM click leaves the card unrendered when the line
+    // below reads for it.
+    (view) => fireEvent.click(view.getByTestId("app-menu-button")),
+  ],
 ];
 
 /** Mount one overlay with a chrome applied, exactly as `App` applies it. */
@@ -255,10 +273,11 @@ function material(el: HTMLElement): Record<string, string> {
 
 describe("the card every dialog opens on", () => {
   for (const chrome of CHROMES) {
-    for (const [name, element] of OVERLAYS) {
+    for (const [name, element, open] of OVERLAYS) {
       it(`draws_the_${name.replace(/ /g, "_")}_on_the_shared_surface_under_${chrome.id}`, () => {
-        const { container } = mount(element, chrome.id);
-        const box = card(container);
+        const view = mount(element, chrome.id);
+        open?.(view);
+        const box = card(view.container);
 
         expect(
           box.classList.contains("overlay-surface"),
@@ -280,13 +299,19 @@ describe("the card every dialog opens on", () => {
 
   it("keeps_the_approval_sheets_edge_the_only_thing_a_card_recolours", () => {
     // The one permitted deviation, asserted as a deviation rather than excluded from
-    // the sweep. The risk level is what a reader takes in before the command, so the
-    // sheet outlines itself in the state colour — the *colour* of the pinned 1px edge,
-    // never its width, its corner or its shadow, all of which the assertions above
-    // have already held it to. The level is written in a word beside it either way.
+    // the sweep. The redesign moved the edge from the risk level's colour to the accent
+    // and thickened it by half a pixel: the accent is this design's one word for *this
+    // needs you*, and it is the same edge a focused pane wears, so the card reads as the
+    // thing holding the keyboard. The level lost nothing by it — it was drawn in the edge
+    // *and* in a word and a dot in the kicker row, and those are still there.
+    //
+    // The material is still the stylesheet's, which is the half this test exists for:
+    // the fill, the corner and the shadow are untouched, and the width is the only other
+    // declaration the sheet writes.
     const { container } = mount(<ApprovalSheet />, "graphite");
     const box = card(container);
-    expect(box.style.borderColor).toBe("var(--tervin-amber)");
+    expect(box.style.borderColor).toBe("var(--tervin-accent)");
+    expect(box.style.borderWidth).toBe("1.5px");
     expect(box.style.background).toBe("");
     expect(box.style.borderRadius).toBe("");
     expect(box.style.boxShadow).toBe("");
@@ -305,7 +330,7 @@ describe("the card every dialog opens on", () => {
 });
 
 describe("no overlay branches on which chrome is in force", () => {
-  for (const [name, element] of OVERLAYS) {
+  for (const [name, element, open] of OVERLAYS) {
     // Settings is the one surface whose *subject* is the chrome — the picker's pressed
     // state and the terminal-palette previews both move with it, on purpose — so its
     // body comparison lives in `components.dom.test.tsx`, which excises exactly those
@@ -315,10 +340,14 @@ describe("no overlay branches on which chrome is in force", () => {
     if (name === "settings") continue;
 
     it(`renders_the_${name.replace(/ /g, "_")}_identically_under_paper_and_graphite`, () => {
-      const graphite = mount(element, "graphite").container.innerHTML;
+      const underGraphite = mount(element, "graphite");
+      open?.(underGraphite);
+      const graphite = underGraphite.container.innerHTML;
       cleanup();
       seed();
-      const paper = mount(element, "paper").container.innerHTML;
+      const underPaper = mount(element, "paper");
+      open?.(underPaper);
+      const paper = underPaper.container.innerHTML;
 
       expect(
         paper,
@@ -346,4 +375,63 @@ describe("a dialog's heading", () => {
       expect(getComputedStyle(heading).getPropertyValue("font-weight")).toBe("600");
     });
   }
+});
+
+describe("the header the redesign gives every picker", () => {
+  /**
+   * The four pickers that open on a query box, and the mark each one opens with.
+   *
+   * Written out rather than derived, because the mark is a *choice* per surface: `❯` is a
+   * prompt and belongs to the two overlays whose answer is typed at one, `cd` is the
+   * command the directory picker writes, and the magnifier belongs to the box that
+   * searches stores rather than composing a line. A walk that accepted any mark would
+   * pass on a palette that had grown a magnifier.
+   */
+  const HEADED: Array<[name: string, element: React.ReactNode, mark: string]> = [
+    ["command palette", <CommandPalette key="p" onNewPane={() => {}} />, "❯"],
+    ["directory jump", <DirectoryJump key="d" />, "cd"],
+  ];
+
+  for (const [name, element, mark] of HEADED) {
+    it(`opens_the_${name.replace(/ /g, "_")}_with_its_mark_in_the_accent_beside_the_box`, () => {
+      const { container } = mount(element, "graphite");
+      const box = container.querySelector("input");
+      expect(box, "the picker drew no query box").toBeTruthy();
+
+      // The mark is the first thing in the header row and the box is beside it, which is
+      // what makes the row read as one control rather than as an ornament above a field.
+      const header = box!.parentElement!;
+      const first = header.firstElementChild as HTMLElement;
+      expect(first.textContent).toBe(mark);
+      expect(first.style.color).toBe("var(--tervin-accent)");
+      expect(header.contains(box!)).toBe(true);
+
+      // And the rule under the header belongs to the row, not to the input: an input
+      // carrying its own bottom border left the mark and the chord outside the line.
+      // Read off the longhand style, because jsdom serialises both `border` and
+      // `borderBottom` back from the shorthand and answers `medium` for a box that has
+      // written `border: none` — which is indistinguishable from a box that wrote
+      // nothing at all.
+      expect(box!.style.borderBottomStyle).toBe("none");
+      expect((header as HTMLElement).style.borderBottom).toContain("var(--tervin-line)");
+    });
+  }
+
+  it("prints_the_chord_that_opens_a_picker_only_where_one_is_bound", () => {
+    // A picker header ends in the key that reached it, and the key is read from the
+    // keymap rather than written into the component — a user who moved ⌘J would be
+    // looking at an instruction to press a key that opens nothing. The slot is empty
+    // rather than defaulted when the action has been unbound, which is the case this
+    // asserts from both ends.
+    const { container } = mount(<DirectoryJump key="d" />, "graphite");
+    const header = container.querySelector("input")!.parentElement!;
+    expect(header.lastElementChild?.textContent).toBe(formatChord("mod+j"));
+    cleanup();
+
+    useWorkspace.setState({ keybindings: { "directory.jump": null } });
+    const unbound = mount(<DirectoryJump key="d" />, "graphite").container;
+    const bare = unbound.querySelector("input")!.parentElement!;
+    expect(bare.lastElementChild?.textContent).not.toBe(formatChord("mod+j"));
+    expect(bare.textContent).not.toContain("⌘J");
+  });
 });

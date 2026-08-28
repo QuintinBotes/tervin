@@ -113,6 +113,17 @@ is which is the point of this page:
   action through the same Rules gate as `tervin ctl`, with the same audit attribution;
   and no plugin-drawn chrome inside Tervin's window. Nothing meets the first condition
   today, and the burden of proof sits with the API, not with the absence.
+- **The bar has been cleared once, by MCP.** `tervin mcp` serves the Ledger to an agent
+  over stdio, and it is recorded here because this page asked to be argued with rather
+  than routed around. It meets all four conditions: the surface is a published protocol
+  Tervin does not own — which is the first condition met better than this page imagined,
+  since the stability promise is somebody else's — it runs out of process, it draws no
+  chrome, and every answer is attributed in the Ledger as an external actor. It is
+  read-only, which is what keeps it on one side of the gate: nothing to classify and no
+  route to a shell. **A gated action over MCP has not cleared this bar and is a separate
+  argument**, and the shape it has to take is the growth path below: one verb at a time,
+  each a permanent promise.
+
 - **Extensibility keeps growing along the channels that keep the gate intact**: more data
   the gate can evaluate (`.tervin/`, triggers), more verbs on the socket — each added one
   at a time, because each is a permanent promise, and each gated, audited and

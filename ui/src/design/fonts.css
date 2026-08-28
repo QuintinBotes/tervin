@@ -37,7 +37,7 @@
  * No `unicode-range`. Declaring one is a second claim about what these files cover,
  * hand-copied from the package and able to drift from the subset it describes with
  * nothing to notice. The font file is the only coverage claim there is. A codepoint
- * Plex-latin lacks already falls through to the next family per character, which is
+ * Geist-latin lacks already falls through to the next family per character, which is
  * what the fallback chain in `--font-ui` is for.
  *
  * No italic face is bundled. Three call sites ask for one — a symlinked entry in
@@ -53,7 +53,7 @@
  * than on a web page.
  *
  * These files come off local disk, well inside `swap`'s 100ms block period, so in
- * practice the first paint is already Plex and there is no flash of fallback. What
+ * practice the first paint is already Geist and there is no flash of fallback. What
  * `swap` buys is the failure case: if a face is ever missing from the bundle, text
  * appears in the fallback at 100ms instead of the window staying blank. `block`
  * would hold text invisible for up to three seconds, which is the failure mode
@@ -77,42 +77,55 @@
  * Without a real face at that weight the WebView draws them in the 600 file, which
  * is a visible difference with nothing anywhere to say it happened.
  *
- * 500 is bundled by nobody's request: zero call sites ask for it. A weight nothing
- * reads is bytes shipped for a claim that is not true.
+ * 500 is bundled now, and by exactly one request: `.wordmark`. It went in with the
+ * redesign's identity lockup and it is the only call site — a logotype is set at the
+ * weight it was drawn at, and 400 beside a 20px mark reads as thin while 600 reads as
+ * a heading. The rule this comment used to state has not changed, only its answer: a
+ * weight nothing reads is bytes shipped for a claim that is not true, and
+ * `fonts.test.ts` is what keeps the two lists equal in both directions.
  */
 @font-face {
-  font-family: "IBM Plex Sans";
+  font-family: "Geist";
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2")
+  src: url("@fontsource/geist-sans/files/geist-sans-latin-400-normal.woff2")
     format("woff2");
 }
 
 @font-face {
-  font-family: "IBM Plex Sans";
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/geist-sans/files/geist-sans-latin-500-normal.woff2")
+    format("woff2");
+}
+
+@font-face {
+  font-family: "Geist";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2")
+  src: url("@fontsource/geist-sans/files/geist-sans-latin-600-normal.woff2")
     format("woff2");
 }
 
 @font-face {
-  font-family: "IBM Plex Sans";
+  font-family: "Geist";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-700-normal.woff2")
+  src: url("@fontsource/geist-sans/files/geist-sans-latin-700-normal.woff2")
     format("woff2");
 }
 
 /*
- * Plex Mono is chrome only, and one weight is the whole of it.
+ * Geist Mono is chrome only, and one weight is the whole of it.
  *
  * It is not the terminal's face and must not become it: `App.tsx` overwrites
  * `--font-mono` from the appearance setting at every change, whose default is a
- * Nerd Font chain chosen so powerlevel10k and starship glyphs render. Plex Mono has
+ * Nerd Font chain chosen so powerlevel10k and starship glyphs render. Geist Mono has
  * no Nerd Font glyphs and taking that token would either do nothing or break a
  * setting the user chose. It lands on `--font-meta` instead, read by `.tag` and
  * `kbd` — see base.css.
@@ -121,10 +134,10 @@
  * so 400 is the only weight this face is ever asked for.
  */
 @font-face {
-  font-family: "IBM Plex Mono";
+  font-family: "Geist Mono";
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2")
+  src: url("@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2")
     format("woff2");
 }

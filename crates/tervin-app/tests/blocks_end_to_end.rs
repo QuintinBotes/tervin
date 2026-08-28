@@ -106,6 +106,30 @@ impl Scratch {
         Self(dir)
     }
 
+    /// A scratch directory that stands in for a user's own zsh configuration, holding
+    /// nothing but an empty `.zshrc`.
+    ///
+    /// **The empty file is the whole point of this constructor.** A directory with no
+    /// startup file in it is not "a user with no configuration" to zsh — it is a user
+    /// who has never logged in, and an interactive zsh greets that with
+    /// `zsh-newuser-install`, a full-screen wizard that waits for a keypress. Under a
+    /// pty, which is what these tests give it, nothing arrives and the shell never
+    /// reaches a prompt: the first Linux run of this suite failed here with the wizard's
+    /// own text in the captured output, including the line telling us the fix —
+    /// "To prevent this, execute: touch <dir>/.zshrc".
+    ///
+    /// It stays bare in the sense the callers need. What they are avoiding is the
+    /// contributor's *own* dotfiles — a machine whose `.zshrc` sources the hook produces
+    /// a nested zsh that reports perfectly well, and demanding otherwise would fail a
+    /// correct pane. An empty file sources nothing and defines nothing, so the shell is
+    /// in the same position as the far side of an `ssh` hop, which is the position the
+    /// callers describe.
+    fn bare_zdotdir() -> Self {
+        let scratch = Self::new("bare-user-zdotdir");
+        std::fs::write(scratch.path().join(".zshrc"), "").unwrap();
+        scratch
+    }
+
     fn path(&self) -> &std::path::Path {
         &self.0
     }
@@ -890,7 +914,7 @@ fn a_nested_shell_tervin_cannot_see_is_reported_and_its_commands_form_no_blocks(
     // reads a directory with nothing in it on every machine — which is the same
     // position as the far side of an `ssh` hop, and the position `injection.rs`
     // deliberately leaves a subshell in by restoring `ZDOTDIR` to the user's value.
-    let bare = Scratch::new("bare-user-zdotdir");
+    let bare = Scratch::bare_zdotdir();
 
     // Named, not `..` — see [`Injected`].
     let Injected {
@@ -1039,7 +1063,7 @@ fn a_nested_zsh_forms_blocks_again_once_the_hook_is_re_emitted_into_it() {
     // Same reason as the test above: without this the nested shell reads the
     // contributor's own configuration, and on a machine that already sources the
     // hook there is no loss here to repair.
-    let bare = Scratch::new("bare-user-zdotdir");
+    let bare = Scratch::bare_zdotdir();
 
     // Named, not `..` — see [`Injected`].
     let Injected {
@@ -1218,7 +1242,7 @@ fn a_burst_of_output_is_captured_exactly_and_stops_at_the_completion_mark() {
     // that claim about the machine rather than about Tervin. Tervin's own hook
     // prints nothing there: `133;C` is the last thing its preexec emits and
     // `133;D` the first thing its precmd does.
-    let bare = Scratch::new("bare-user-zdotdir");
+    let bare = Scratch::bare_zdotdir();
 
     // Named, not `..` — see [`Injected`].
     let Injected {

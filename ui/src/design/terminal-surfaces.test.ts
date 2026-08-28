@@ -166,6 +166,41 @@ function sides(shorthand: string): { top: number; right: number; bottom: number;
   };
 }
 
+/**
+ * Every corner one `borderRadius:` can put on screen.
+ *
+ * Usually one: the value written at the call site. The tab strip's is a name — the
+ * selected tab's corner depends on which edge of the strip faces the well, and three
+ * branches do not fit on the line the scan reads. A name with nothing behind it would
+ * walk straight past this scan, so the name is *followed*: the `const` that declares it
+ * is found in the same file and every string literal in its initialiser is returned.
+ *
+ * Deliberately shallow. It resolves one hop and throws if it cannot, rather than
+ * returning the name and letting `Number("tabCorner")` be a NaN nobody notices — a scan
+ * that silently skips what it cannot read is the failure this whole describe exists to
+ * prevent one level up.
+ */
+function corners(value: string, source: string): string[] {
+  if (!/^[A-Za-z_$][\w$]*$/.test(value)) return [value];
+  const declaration = source.match(
+    new RegExp(`const ${value}\\s*=([\\s\\S]*?);\\n`),
+  );
+  if (declaration === null) {
+    throw new Error(`borderRadius reads ${value}, which is declared nowhere in this file`);
+  }
+  // Every string in the initialiser that could be a corner, which is every string with a
+  // length in it. A branch condition — `position === "bottom"` — is a string in the same
+  // expression and is not one of the values the property can take, so a scan that read it
+  // as a corner would report `bottom` as a radius off the scale.
+  const literals = [...declaration[1]!.matchAll(/"([^"]*)"/g)]
+    .map((m) => m[1]!)
+    .filter((literal) => /\d|var\(/.test(literal));
+  if (literals.length === 0) {
+    throw new Error(`${value} holds no corner this scan can read`);
+  }
+  return literals;
+}
+
 describe("the Block row and the lines written under it", () => {
   it("a_block_row_starts_on_the_same_left_edge_as_the_panel_header_above_it", () => {
     // `.block-row` carries a 2px left border — transparent at rest, `--tervin-line` on
@@ -249,6 +284,40 @@ describe("the bars on the well's edge", () => {
         `so a difference here is one strip drawn over another.`,
     ).toBe(height);
     expect(height).toBe(px(ROOT.get("--h-22")!));
+  });
+
+  it("the_pane_header_and_the_tab_above_it_are_the_two_ends_of_one_shape", () => {
+    // Three copies of 29 in two languages, and none of them may move alone.
+    //
+    // The tab strip's active tab is painted in the well's own fill, and the pane header
+    // is the first line drawn inside the well — so the tab and the header are one shape
+    // with the well's top edge between them. A pixel of difference puts a step in the
+    // side of it, at exactly the place a person looks to see which pane has the keyboard.
+    // The reference build draws a 30px strip over a 29px header and is free to, because
+    // there the tab does not wear the well.
+    //
+    // `--pane-head-h` is its own name rather than a second reader of `--tabstrip-h`, for
+    // the reason `--radius-well` is not a second reader of `--radius-lg`: the equality is
+    // a decision about how two shapes meet, and a strip that grew a control the header
+    // does not have would have to be able to leave the header where it is. What holds
+    // them together meanwhile is this, and only this.
+    const header = px(rule(".pane-head").get("height")!);
+    expect(header).toBe(px(ROOT.get("--pane-head-h")!));
+    expect(
+      header,
+      `The pane header is ${header}px and the tab strip above it is ` +
+        `${px(ROOT.get("--tabstrip-h")!)}px. One of them moved without the other, and ` +
+        `the seam between the tab and the well is where it will show.`,
+    ).toBe(px(ROOT.get("--tabstrip-h")!));
+
+    // And the TypeScript half. `TerminalPane` stacks the bars on the well's edge by
+    // adding this constant up, the same arithmetic `BROADCAST_STRIP_H` is in one test
+    // above — so a rung that moved here without moving there would leave the header
+    // overlapping whatever is stacked under it by the difference.
+    const source = SOURCES.find((s) => s.name === "components/TerminalPane.tsx")!.text;
+    const declared = source.match(/const PANE_HEAD_H = (\d+)/);
+    expect(declared, "PANE_HEAD_H is gone or renamed").not.toBeNull();
+    expect(Number(declared![1])).toBe(header);
   });
 
   it("no_bar_on_the_well_assembles_its_height_out_of_a_padding_and_a_line_height", () => {
@@ -413,10 +482,12 @@ describe("what the restyled surfaces are no longer allowed to write", () => {
     for (const source of SCANNED) {
       for (const found of source.text.matchAll(/borderRadius: "?([^",\n]+)/g)) {
         const value = found[1]!.trim();
-        if (value.includes("var(")) continue;
-        const measure = Number(value.replace(/px|"/g, ""));
-        if (measure === 0 || rungs.has(measure)) continue;
-        offending.push(`${at(source, found.index!)} borderRadius: ${value}`);
+        for (const corner of corners(value, source.text)) {
+          if (corner.includes("var(")) continue;
+          const measure = Number(corner.replace(/px|"/g, ""));
+          if (measure === 0 || rungs.has(measure)) continue;
+          offending.push(`${at(source, found.index!)} borderRadius: ${corner}`);
+        }
       }
     }
 
@@ -441,8 +512,11 @@ describe("what the restyled surfaces are no longer allowed to write", () => {
     const pane = SOURCES.find((s) => s.name === "components/TerminalPane.tsx")!.text;
     const bars = [...pane.matchAll(/className="(?:row )?well-strip(?: well-mark)?"/g)];
     // Seven from the slice that moved them, plus the control-mode-ended strip tmux
-    // control mode added — a pane-scoped claim like the rest, and positioned like them.
-    expect(bars.length, "the well's bars have been renamed or removed").toBe(8);
+    // control mode added — a pane-scoped claim like the rest, and positioned like them —
+    // plus the two the alternate screen brought: the accent bar saying Block capture has
+    // stopped, and the row under it saying what brings it back. Two bars rather than one
+    // because they make two claims, and the redesign draws them as two rungs.
+    expect(bars.length, "the well's bars have been renamed or removed").toBe(10);
     for (const bar of bars) {
       // The style object opens within a few lines of the class in every one of them.
       const following = pane.slice(bar.index!, bar.index! + 700);

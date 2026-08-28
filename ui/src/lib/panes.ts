@@ -43,6 +43,26 @@ export function leaf(paneId: string): PaneNode {
   return { type: "leaf", id: nextId("node"), paneId };
 }
 
+/**
+ * The id of the element holding a pane's name, so the pane box can be labelled by it.
+ *
+ * `aria-labelledby` rather than a second `aria-label`, and one function rather than the
+ * template string written in two files. The name a screen reader announces on entering a
+ * pane has to be the name drawn at the top of it — WCAG 2.5.3, and the practical half of
+ * it: "close pane 2" means one thing to somebody reading the head and something else to
+ * somebody hearing a name composed elsewhere. Pointing at the element makes them one
+ * string by construction, including while the pane is being renamed, when the element is
+ * the field and the name is what is being typed into it.
+ *
+ * Here rather than in `TerminalPane`, which is where both users of it live, because
+ * `PaneTree` is tested with `TerminalPane` mocked out: a helper exported from the mocked
+ * module has to be restated in every mock's return, which is the string written twice
+ * again with a `vi.mock` in between.
+ */
+export function paneNameId(paneId: string): string {
+  return `pane-name-${paneId}`;
+}
+
 /** Every pane id, left-to-right, depth-first — the order focus cycles through. */
 export function listPanes(node: PaneNode): string[] {
   if (node.type === "leaf") return [node.paneId];

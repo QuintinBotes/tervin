@@ -356,6 +356,92 @@ export type ApprovalScope =
   | { scope: "task"; thread_id: string }
   | { scope: "workspace" };
 
+/**
+ * Where one named path lands, relative to what the agent was given.
+ *
+ * A closed set, and ordered least alarming to most on the host side — the same order
+ * `Reach` declares in `crates/rules-engine/src/blast.rs`. Nothing here is a severity: it
+ * says where something is, and the risk level beside it says what to think of it.
+ */
+export type Reach =
+  | "inside_worktree"
+  | "inside_project"
+  | "inside_home"
+  | "elsewhere"
+  | "system_root";
+
+/** The phrase to put beside a path. The host's own words, so both surfaces agree. */
+export const REACH_LABEL: Record<Reach, string> = {
+  inside_worktree: "in this worktree",
+  inside_project: "in the project, outside this worktree",
+  inside_home: "in your home directory",
+  elsewhere: "outside the project",
+  system_root: "in a system directory",
+};
+
+/**
+ * The colour role for a risk level, matching what `RiskLevel::tone` says in Rust.
+ *
+ * Low gets no colour at all. The interface does not light up for ordinary work, which
+ * is what keeps the colour meaning something when it does appear.
+ *
+ * Here rather than in each surface that draws a level, and a table rather than a chain
+ * of comparisons, because both halves of that were a real defect. Four surfaces wrote
+ * this mapping out by hand and a fifth wrote `tone-${level}` instead — and `tone-high`
+ * exists in no stylesheet, so every row in the approval queue drew in the default muted
+ * and a critical request looked like a low one. A `Record` keyed on the union means a
+ * level added on the Rust side and mirrored into {@link RiskLevel} fails the type check
+ * here, rather than drawing grey in whichever surfaces nobody remembered to update.
+ */
+const RISK_TONE: Record<RiskLevel, string> = {
+  low: "muted",
+  moderate: "amber",
+  high: "amber",
+  critical: "red",
+};
+
+/** The `tone-`, `dot-` and `--tervin-` suffix for a risk level. See {@link RISK_TONE}. */
+export function riskTone(level: RiskLevel): string {
+  return RISK_TONE[level];
+}
+
+/** One path a command named, and where it landed. */
+export interface NamedPath {
+  /** Exactly as written on the command line. */
+  text: string;
+  /** The same path folded against the working directory, lexically. */
+  resolved: string;
+  reach: Reach;
+  /** The segment that named it also carried a flag that descends into it. */
+  recursive: boolean;
+}
+
+/**
+ * A named reason the real reach is wider than the list of paths.
+ *
+ * These are not warnings and must never be styled as a severity. They are the reason the
+ * list below them is a floor rather than a ceiling, and a surface that renders the paths
+ * without these is claiming a precision the host explicitly refused.
+ */
+export type Widening =
+  | { kind: "unparsed" }
+  | { kind: "glob"; text: string }
+  | { kind: "substitution"; text: string }
+  | { kind: "recursive"; program: string };
+
+/**
+ * Where a command is pointed, and what could not be told about it.
+ *
+ * **What the command names, never what it will touch.** `rm -rf build` names one path
+ * and destroys everything under it. There is deliberately no file count anywhere in this
+ * type: a number under an Approve button that Tervin cannot support from a string is the
+ * false precision that makes a person stop reading the rest of the sheet.
+ */
+export interface BlastRadius {
+  named: NamedPath[];
+  widenings: Widening[];
+}
+
 export interface ApprovalRequest {
   id: string;
   action: string;
@@ -365,10 +451,54 @@ export interface ApprovalRequest {
   thread_id: string | null;
   actor: string;
   risk: RiskAssessment;
+  /**
+   * Where the action is pointed. Absent on a request stored by a build that predates
+   * it, which reads as no paths and no widenings — nothing drawn, rather than a claim
+   * that the command touches nothing.
+   */
+  blast?: BlastRadius;
   reason: string;
   interceptable: boolean;
+  /**
+   * When the thing that asked stops waiting, if it ever does.
+   *
+   * **Absent means it waits for as long as you take** — an ACP agent blocked on
+   * `session/request_permission`, or Claude Code's `can_use_tool` bridge. Present means
+   * Claude Code's `PreToolUse` hook, whose client gives up after five seconds, so a
+   * person reading a queue will usually arrive after it has passed.
+   *
+   * A surface must not draw the two the same way. Offering Approve on an expired hook
+   * request as though it would reach the agent is the untruth the host's `Unanswered`
+   * decision exists to prevent, arriving one layer up.
+   */
+  holds_until?: string | null;
   created_at: string;
   available_scopes: ApprovalScope[];
+}
+
+/** The sentence a widening shows. One per variant, never assembled from parts. */
+export function wideningSentence(widening: Widening): string {
+  switch (widening.kind) {
+    case "unparsed":
+      return "Part of this line could not be read — quotes do not balance — so any path in it is not in the list below.";
+    case "glob":
+      return `\`${widening.text}\` is expanded by the shell, so what it names is decided after Tervin has looked.`;
+    case "substitution":
+      return `\`${widening.text}\` is a substitution, so what it names is decided by the shell and could be anywhere.`;
+    case "recursive":
+      return `\`${widening.program}\` was given a recursive flag, so it reaches everything beneath the paths below, not only the paths themselves.`;
+  }
+}
+
+/**
+ * Whether anything the command named landed outside the worktree the agent was given.
+ *
+ * False when nothing was placed, which is **not** "nothing is at risk" — a line made
+ * entirely of substitutions places nothing and may name the whole disk. Read the
+ * widenings beside it.
+ */
+export function leavesTheWorktree(blast: BlastRadius | undefined): boolean {
+  return (blast?.named ?? []).some((p) => p.reach !== "inside_worktree");
 }
 
 export type Decision =
@@ -1523,6 +1653,178 @@ export const historyRetention = () => invoke<RetentionInfo>("history_retention")
 export const historySetRetention = (days: number) =>
   invoke<number>("history_set_retention", { days });
 
+/**
+ * Which system notifications Tervin posts.
+ *
+ * Three switches rather than one, and the split is the point. The single "notifications
+ * off" people reach for would take the approval banner with it — the one notification
+ * that is a question rather than a report. An agent blocked on a permission nobody saw
+ * sits there, and under Claude Code it is worse: the `PreToolUse` hook gives up after
+ * five seconds and the tool runs anyway. Silencing a finished build and silencing a
+ * question about a command about to run are not the same request.
+ */
+export interface NotificationPrefs {
+  /** A command that ran over thirty seconds finishing while you were somewhere else. */
+  longCommand: boolean;
+  /** An agent asking for permission. */
+  approval: boolean;
+  /** A Thread reaching a state it will not leave. */
+  threadEnd: boolean;
+}
+
+/**
+ * What macOS said when Tervin asked to be allowed to post.
+ *
+ * `notAsked` is not a quieter `refused`: the permission prompt is asked for on the first
+ * post, so an application that has had nothing to say has genuinely not been answered.
+ * `unknown` is every development build — a process with no application bundle has no
+ * notification centre to ask — and is also what an errored answer reads as, because "the
+ * system did not say" is not the same claim as "the user said no".
+ */
+export type NotificationAuthorisation = "notAsked" | "granted" | "refused" | "unknown";
+
+/**
+ * The switches, and whether the system is going to honour them.
+ *
+ * `systemNotice` is the half that keeps this from being three silent disabled controls.
+ * Where macOS has been told to deliver nothing from Tervin, a switch here decides
+ * nothing, and a surface that drew it anyway would be claiming a control it does not
+ * have — the honesty rule pointed at a preference instead of at a capability.
+ */
+export interface NotificationSettings {
+  prefs: NotificationPrefs;
+  authorisation: NotificationAuthorisation;
+  /** What to say above the switches, or null when there is nothing to add. */
+  systemNotice: string | null;
+}
+
+/**
+ * Who asked for a run.
+ *
+ * The same four actors Tervin Rules distinguishes, because a ledger that grouped them
+ * differently from the gate that classified them would answer "who did this" in a
+ * different vocabulary than the one that decided whether they were allowed to.
+ */
+export type LedgerActor =
+  | { kind: "human" }
+  | { kind: "agent"; runtime_id: string }
+  | { kind: "trigger"; name: string }
+  | { kind: "external"; tool: string };
+
+/**
+ * Whether anything was actually stopping a run, and what it decided.
+ *
+ * **`observed` is not a weaker `enforced_*`.** It means Tervin watched the action go past
+ * and could not have prevented it, and a surface that renders the two the same way is
+ * telling the user they have a gate they do not have. `ungated` is different again: it is
+ * the absence of a question, not a decision to allow.
+ *
+ * `enforced_unanswered` is never a refusal. Nobody decided it — Tervin held the action
+ * for a person and let go before one answered — and rendering it as a denial attributes a
+ * decision to somebody who never took one.
+ */
+export type LedgerGate =
+  | "enforced_allow"
+  | "enforced_deny"
+  | "enforced_unanswered"
+  | "observed"
+  | "ungated";
+
+/** How a run ended. `unobserved` is not a failure: nothing was seen to fail. */
+export type LedgerOutcome = "ok" | "failed" | "interrupted" | "unobserved" | "refused";
+
+/** One thing that ran, with its position in the chain and its seal. */
+export interface SealedRun {
+  id: string;
+  parent_id: string | null;
+  actor: LedgerActor;
+  /** The command line, or the prompt that opened the turn. */
+  intent: string;
+  cwd: string;
+  repo_root: string | null;
+  worktree: string | null;
+  branch: string | null;
+  started_at: string;
+  ended_at: string;
+  /** Null where no exit status was observed, which is not the same as zero. */
+  exit_code: number | null;
+  outcome: LedgerOutcome;
+  gate: LedgerGate;
+  thread_id: string | null;
+  block_id: string | null;
+  cost_json: string | null;
+  /** Position in the chain, from 1. */
+  seq: number;
+  prev_hash: string;
+  hash: string;
+}
+
+/**
+ * What a verification pass found.
+ *
+ * `broken` names **one** row — the first that does not agree. Every row after a break
+ * fails too, because that is what a chain does, so a list would report one edit as
+ * hundreds of problems and bury the only one anybody can act on.
+ */
+export type LedgerVerification =
+  | { result: "intact"; checked: number }
+  | { result: "broken"; checked: number; at_seq: number; run_id: string; detail: string };
+
+export const ledgerRecent = (limit?: number) =>
+  invoke<SealedRun[]>("ledger_recent", { limit });
+
+/**
+ * Walk the whole ledger and check its seals.
+ *
+ * **Tamper-evident, not signed.** Nothing built on this may call the result a signature
+ * or describe the ledger as proof against a determined local attacker: anything that can
+ * write the database can recompute the whole chain. What an intact result means is that
+ * the file has not been edited by something that did not know how — the realistic threat
+ * to a local file, and a real thing to be able to say.
+ */
+export const ledgerVerify = () => invoke<LedgerVerification>("ledger_verify");
+
+/** Whether a gate could actually have stopped the action it decided about. */
+export function gateWasEnforceable(gate: LedgerGate): boolean {
+  return gate === "enforced_allow" || gate === "enforced_deny" || gate === "enforced_unanswered";
+}
+
+/**
+ * The words a ledger row is read with. The host's own vocabulary, one phrase each.
+ *
+ * `ungated` says "nothing asked", not "allowed" — the two are a decision and the absence
+ * of one, and collapsing them is how a record of what Tervin did becomes a claim about
+ * what Tervin decided.
+ */
+export const GATE_LABEL: Record<LedgerGate, string> = {
+  enforced_allow: "Allowed by a gate",
+  enforced_deny: "Refused by a gate",
+  enforced_unanswered: "Held, and nobody answered",
+  observed: "Observed, not gated",
+  ungated: "Nothing asked",
+};
+
+export const OUTCOME_LABEL: Record<LedgerOutcome, string> = {
+  ok: "Succeeded",
+  failed: "Failed",
+  interrupted: "Interrupted",
+  unobserved: "Ended, unobserved",
+  refused: "Never ran",
+};
+
+export const notificationSettings = () => invoke<NotificationSettings>("notification_settings");
+
+/**
+ * Record all three switches together.
+ *
+ * All three rather than one at a time, because the host stores them as one row: a
+ * per-switch call would read, modify and write, and two of them racing would drop one of
+ * the answers. Returns the settings as they now stand, so the caller renders what was
+ * stored rather than what it sent.
+ */
+export const notificationSettingsSave = (prefs: NotificationPrefs) =>
+  invoke<NotificationSettings>("notification_settings_save", { prefs });
+
 /** One entry in a directory listing. */
 export interface DirEntry {
   name: string;
@@ -1559,16 +1861,178 @@ export interface TextFile {
   path: string;
   bytes: number;
   text: string;
+  /**
+   * Why this file cannot be written, or `null` when a write handle opened on it.
+   *
+   * An observation rather than a permission bit: the host opens the file for writing
+   * and closes it again without changing a byte, so `null` means writing was seen to
+   * work a moment ago. A mode check would have called a file on a read-only mount, a
+   * file another account owns and a file macOS has locked all writable, and the panel
+   * would have drawn an editor over each of them.
+   *
+   * It is not a promise about the save that follows — the file can change under Tervin
+   * between the two. What it decides is whether an editor is offered at all.
+   */
+  not_writable: string | null;
 }
 
 /**
- * Read one text file out of the open project, for the markdown viewer.
+ * Read one text file out of the open project, for the file viewer.
  *
  * Confined by the same helper `fs_list_dir` uses, so the explorer and the viewer
  * cannot disagree about what is inside the project. A file that is not UTF-8, or is
  * over the host's cap, is refused by name rather than returned in part.
+ *
+ * Every one of those refusals is a sentence saying which file and why, and each is the
+ * "within limits" of a viewer that opens any file: the caller's job is to show it, never
+ * to swallow it into an empty panel. `MarkdownView` draws them verbatim.
  */
 export const fsReadText = (path: string) => invoke<TextFile>("fs_read_text", { path });
+
+/** What a save did: the file the bytes went into, and how many of them. */
+export interface WrittenFile {
+  path: string;
+  bytes: number;
+}
+
+/**
+ * Write one text file back into the open project, from the file panel's editor.
+ *
+ * The same containment as the read above and deliberately not a second one — the tree
+ * the explorer lists, the file the panel reads and the file this writes have to be the
+ * same tree, and this is the one where a disagreement costs a file rather than a view.
+ *
+ * `expected` is the file exactly as it was read. The host compares it against what is on
+ * disk now and refuses the write when they differ, so an edit made against a copy that
+ * something else has since replaced is reported rather than applied over the top of it.
+ * The comparison is the whole text and not its length: a one-character substitution is
+ * the most likely edit anybody makes, and a length check waves every one of them past.
+ *
+ * Nothing is created. A path naming no file is refused, because the panel is only ever
+ * looking at a file the explorer already listed.
+ *
+ * Every refusal is the host's own sentence naming the file and the reason — not
+ * writable, outside the project, no longer a file, changed underneath — and the caller's
+ * job is to show it and keep the buffer.
+ */
+export const fsWriteText = (path: string, expected: string, text: string) =>
+  invoke<WrittenFile>("fs_write_text", { path, expected, text });
+
+/** What a file on disk is now, relative to what the panel opened. */
+export type OpenFileState = "as_opened" | "differs" | "gone";
+
+/** What registering a watch established. Mirrors `open_files::WatchedFile`. */
+export interface WatchedFile {
+  /** The resolved path, which is the key every event about this file will name. */
+  path: string;
+  /**
+   * Whether anything is watching this file.
+   *
+   * False is not an error and is not a reason to close the panel. The check at Save is
+   * unchanged — the host still compares the whole file and still refuses a write over
+   * somebody else's edit — so what a false costs is the early warning and nothing else.
+   * A caller must not draw a "watching" state from it.
+   */
+  watching: boolean;
+  /**
+   * Why not, in the words of whoever refused: the operating system's sentence where the
+   * operating system refused, and the host's where the host did. `null` when `watching`.
+   */
+  not_watching: string | null;
+  /**
+   * What the file on disk already was, relative to the text passed in.
+   *
+   * `"differs"` here is the file having changed between the read and this call, which is
+   * a real race and is answered at once rather than waited for. `null` when nothing could
+   * be read, because then nothing is known.
+   */
+  state: OpenFileState | null;
+}
+
+/**
+ * Watch one open file, so a change is noticed while it is open rather than at Save.
+ *
+ * Narrower than it sounds, and deliberately: this watches the files the panel has on
+ * screen, never the tree. The explorer's refusal to watch a directory stands, for the
+ * reasons it gives — a watcher on a repository is a permanent cost, and rows that move
+ * while you read them are worse than rows a few seconds old.
+ *
+ * `expected` is the file exactly as it was read, the same string {@link fsWriteText}
+ * takes. The host hashes the caller's copy rather than re-reading the file, because a
+ * fresh read would take whatever is on disk at that instant as the baseline and a change
+ * made in between would never be reported.
+ *
+ * Registration is explicit at both ends: this on open, {@link fsWatchClose} on close.
+ * The set is what the panel is showing, and the host bounds it — a caller that stops
+ * closing files is refused with a sentence rather than silently unwatched.
+ */
+export const fsWatchOpen = (path: string, expected: string) =>
+  invoke<WatchedFile>("fs_watch_open", { path, expected });
+
+/**
+ * Stop watching a file the panel has closed.
+ *
+ * Answers whether anything was watching it. Closing a path nothing was watching is not
+ * an error — a file whose watch the host refused is closed exactly like one whose watch
+ * it established.
+ */
+export const fsWatchClose = (path: string) => invoke<boolean>("fs_watch_close", { path });
+
+/** How much can honestly be said about who changed a file. */
+export type Attribution = "worktree" | "shared" | "unattributed";
+
+/** One Thread named in an attribution. Mirrors `open_files::AttributedThread`. */
+export interface AttributedThread {
+  thread_id: string;
+  runtime_id: string;
+  runtime_name: string;
+  /** The branch of the checkout Tervin cut, when this is that kind of claim. */
+  branch: string | null;
+  /**
+   * Whether the Thread is still running.
+   *
+   * A worktree kept because it held uncommitted work outlives its Thread, so a checkout
+   * can be named after nothing is writing to it. That is a weaker claim and the
+   * `sentence` below already says so.
+   */
+  running: boolean;
+}
+
+/** Who changed a file, as far as it can be told. Mirrors `open_files::ChangeAttribution`. */
+export interface ChangeAttribution {
+  confidence: Attribution;
+  /** The Threads this names. Empty for `"unattributed"`. */
+  threads: AttributedThread[];
+  /**
+   * The whole claim as one sentence, already weakened to fit `confidence`.
+   *
+   * Printed verbatim, as a refusal is. The host composes it because the calibration is
+   * the honesty decision — "is the only Thread working in it" and "may have changed it"
+   * are the same facts at two strengths — and a caller assembling that sentence from the
+   * fields above would be re-taking a decision that has been taken.
+   */
+  sentence: string;
+}
+
+/** One watched file moved. Mirrors `open_files::OpenFileChanged`. */
+export interface OpenFileChanged {
+  path: string;
+  state: OpenFileState;
+  /** What is on disk now. `null` for `"gone"`, which has no length. */
+  bytes: number | null;
+  /** RFC3339, when the host noticed — not when the change was made. */
+  ts: string;
+  attribution: ChangeAttribution;
+}
+
+/**
+ * A file the panel has open changed on disk.
+ *
+ * Only ever about a file {@link fsWatchOpen} registered. `"as_opened"` arrives on the way
+ * back — a change that was undone, which is what a `git checkout` of an agent's work
+ * looks like from here — so a warning raised can also be cleared.
+ */
+export const FILE_CHANGED_EVENT = "file://changed";
 
 // -------------------------------------------------------------------- git
 
@@ -1724,12 +2188,21 @@ export interface EvaluationResult {
  * requested this" instead of naming a user who typed nothing. A name rather than an
  * actor string on purpose: this boundary cannot be used to attribute a command to an
  * agent or to the user. Null, the default, is the user.
+ *
+ * `sequence` says the caller will submit this line into a pane if it is allowed, which is
+ * `lib/steprunner.ts` and only that. It changes no actor: what it changes is that the
+ * host records the decision, so the ledger Run written when that command ends can name
+ * the gate it passed instead of saying no rule asked about it. False, the default, is a
+ * caller whose allow is not followed by bytes at a prompt — `runZellijVerb` in `store.ts`
+ * — and for those the host records nothing. The three together are the host's `Asker`,
+ * whose doc carries the argument for each.
  */
 export const rulesEvaluate = (
   command: string,
   cwd: string | null,
   trigger: string | null = null,
-) => invoke<EvaluationResult>("rules_evaluate", { command, cwd, trigger });
+  sequence = false,
+) => invoke<EvaluationResult>("rules_evaluate", { command, cwd, trigger, sequence });
 
 export const rulesResolve = (requestId: string, outcome: Record<string, unknown>) =>
   invoke<{ result: string; command: string | null }>("rules_resolve", {
@@ -1808,6 +2281,30 @@ export const agentsSaveProfiles = (
  * Any such agent gets the full structured integration — plans, tool events, and a
  * real permission gate — without Tervin knowing anything about it in advance.
  */
+/**
+ * Who stopped an action, in the only three forms a bundle can honestly report.
+ *
+ * `tervin_rules` is Tervin's own gate, which is in front of whoever picks the work up
+ * as well — one arbiter serves every adapter. `runtime` is the agent's own permission
+ * system, which says nothing at all about the next agent's. `unattributed` is a refusal
+ * read back out of a briefing somebody edited: still a refusal, with no gate named, and
+ * kept rather than guessed at.
+ */
+export type RefusedBy = "tervin_rules" | "runtime" | "unattributed";
+
+/** One action that did not run, and what the next agent needs to know about why. */
+export interface Refusal {
+  /** The action as the gate named it — a command line, or a tool name. */
+  action: string;
+  by: RefusedBy;
+  reason: string | null;
+  /**
+   * The agent this happened to, when it happened before the Thread the bundle came
+   * from. `null` means it happened in that Thread.
+   */
+  carried_from: string | null;
+}
+
 /** A portable handoff built from a Thread's recorded work. */
 export interface ContextBundle {
   task: string | null;
@@ -1818,8 +2315,24 @@ export interface ContextBundle {
   commands: { command: string; exit_code: number | null; excerpt: string | null }[];
   tests: string[];
   problems: string[];
-  refusals: string[];
+  /**
+   * The whole chain's refusals, not this Thread's share of them.
+   *
+   * A Thread started from another agent's briefing carries that agent's refusals into
+   * its own bundle, so a handoff that has moved three times still arrives with the wall
+   * the first agent hit — see `crates/agent-runtime/src/handoff.rs`.
+   */
+  refusals: Refusal[];
   last_message: string | null;
+  /** The agent that had this work before the Thread the bundle was built from. */
+  carried_from: string | null;
+  /**
+   * An earlier briefing carried whole, because its headings had been edited.
+   *
+   * The honest fallback rather than a failure: nothing in the record is lost, only the
+   * filing, and `omissions` says so.
+   */
+  carried_briefing: string | null;
   omissions: string[];
 }
 
@@ -3659,9 +4172,10 @@ export type ZellijVerb =
  * run", and the one a person approves has to be the same one.
  *
  * Not "what the audit records", which this said and which was not true of these lines:
- * `evaluate_action` writes rows for a trigger's action and not for a person's, so a row
- * the rules allow leaves no record. See `runZellijVerb` in `store.ts`, which is the only
- * caller and carries the whole of that argument.
+ * `evaluate_action` writes rows for a command Tervin will submit into a pane, and this is
+ * an argv on a zellij socket — so a row the rules allow leaves no record. See
+ * `runZellijVerb` in `store.ts`, which is the only caller and carries the whole of that
+ * argument.
  */
 export const zellijActionLine = (session: string, verb: ZellijVerb) =>
   invoke<string>("zellij_action_line", { session, verb });
@@ -4168,6 +4682,24 @@ export const CTL_OPEN_TAB_EVENT = "ctl://open-tab";
  * instead of `do script`.
  */
 export const SCRIPTING_RUN_WORKFLOW_EVENT = "scripting://run-workflow";
+
+/**
+ * The window is about to be hidden by the close button, carrying nothing.
+ *
+ * On macOS the red button no longer ends the process — it puts the window away and the
+ * shells in its panes go on running. That is the behaviour people expect from a Mac
+ * application, and it takes one thing away that the workspace was relying on: `pagehide`
+ * fires for a window being torn down and not for one being hidden, so the debounced
+ * session write would silently stop being flushed and a layout changed in the last 1.2
+ * seconds before a close would be lost every time.
+ *
+ * So this is the second signal for the same job rather than a new feature, and the two
+ * listeners do the same thing. The host emits it *before* it hides, which is what makes
+ * the asynchronous save survivable: a hidden webview keeps running, so the write
+ * finishes normally — it is only a window that is already gone that has nowhere to
+ * receive the event.
+ */
+export const WINDOW_HIDDEN_EVENT = "window://hidden";
 
 // -------------------------------------------------------------- ui logging
 
