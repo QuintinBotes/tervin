@@ -813,11 +813,22 @@ mod macos_capabilities {
             "the sentence does not name the platform it is talking about: {sentence}"
         );
 
-        // And on this machine the rows are there, which is the other half of the same
-        // claim: the section is empty because of the platform, not because it is empty.
-        assert_eq!(
+        // And asked about a Mac the rows are there, which is the other half of the same
+        // claim: the section above is empty because of the platform it was asked about,
+        // not because it is empty.
+        //
+        // **This used to compare against `cfg!(target_os = "macos")` and was wrong the
+        // moment anything ran it off a Mac.** `status_on` is a pure function of the
+        // platform it is *handed* — it returns `on_macos: true` for `Platform::Macos` and
+        // never consults the host — so on Linux the left side was `true`, the right side
+        // `false`, and the first Linux run in this project's history failed here. The
+        // header of this file states the rule the line broke: every assertion here names
+        // the platform rather than reading the host's. The version that legitimately reads
+        // the host is `macos.rs`'s own unit test, because `macos_status` goes through
+        // `Platform::host()`; this one does not, and must not.
+        assert!(
             status_on(Platform::Macos, Some("dark")).on_macos,
-            cfg!(target_os = "macos")
+            "asked about a Mac, the section must report itself applicable"
         );
     }
 

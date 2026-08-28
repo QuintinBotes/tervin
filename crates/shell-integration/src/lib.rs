@@ -36,8 +36,8 @@ pub mod remote;
 pub use aliases::{AppliedAlias, Expansion, ShellAliases};
 pub use completion::{
     bash_completions, completions_from, completions_from_within, fish_completions,
-    no_driver_completions, zsh_completions, CompletionError, CompletionShell, ShellCompletion,
-    ShellCompletions, UndrivableShell,
+    no_driver_completions, no_driver_completions_within, zsh_completions, CompletionError,
+    CompletionShell, ShellCompletion, ShellCompletions, UndrivableShell,
 };
 pub use help_parse::{
     fall_back_to_help, fall_back_to_help_within, help_completions, parse_help, HelpOutcome,

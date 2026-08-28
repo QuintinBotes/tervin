@@ -99,6 +99,35 @@ fn threads() -> usize {
     }
 }
 
+/// The names of this process's threads, on the platform that can answer.
+///
+/// `/proc/self/task/<tid>/comm` is where Linux keeps the name a thread was given, so the
+/// three this crate spawns can be told apart from anything a library or libc started. It
+/// truncates at 15 characters, which is why the match below is a prefix rather than a
+/// whole name.
+///
+/// macOS has no cheap equivalent — `ps -M` prints one line a thread and no names — so
+/// this returns nothing there and the assertion falls back to the count alone.
+fn thread_names() -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut names = Vec::new();
+        if let Ok(dir) = std::fs::read_dir("/proc/self/task") {
+            for task in dir.flatten() {
+                if let Ok(name) = std::fs::read_to_string(task.path().join("comm")) {
+                    names.push(name.trim().to_string());
+                }
+            }
+        }
+        names.sort();
+        names
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Vec::new()
+    }
+}
+
 /// Open descriptors. `/dev/fd` lists the *calling* process's own table on macOS, and is
 /// a symlink to `/proc/self/fd` on Linux, which is the same thing — so this needs no
 /// privilege and no `lsof` on either. The `read_dir` handle itself is one of them, which
@@ -350,11 +379,44 @@ fn a_pane_costs_three_threads_and_three_descriptors_while_it_is_open() {
 
     let threads_open = threads() - base_threads;
     let fds_open = open_fds() - base_fds;
+    let names = thread_names();
     println!("one pane: +{threads_open} threads, +{fds_open} descriptors");
+    if !names.is_empty() {
+        println!("threads now: {}", names.join(", "));
+    }
 
-    // Reader, pump, termios watcher. Named in the assertion because a change here is a
-    // change in what a pane costs, and it should have to be written down again.
-    assert_eq!(threads_open, 3, "reader, pump and termios watcher");
+    // Reader, pump, termios watcher — the three `thread::Builder` calls in `pty.rs`, and
+    // named in the assertion because a change here is a change in what a pane costs and
+    // should have to be written down again.
+    //
+    // **Counted by name where the platform will say them, and as a difference only where
+    // it will not.** A difference is what this used to be on both, and on Linux it is not
+    // a measurement of this pane: the harness runs several tests in one process, so
+    // `/proc/self/task` gains and loses their threads between the two readings. The first
+    // Linux run of this suite measured +4 and the second +2, with the names showing three
+    // of ours beside `a_pane_costs_th`, `pane_lifecycle_` and `repeated_open_a` — other
+    // tests in this binary, caught mid-flight. Neither number was about a pane, and
+    // pinning either would have pinned the scheduler.
+    //
+    // Names make it exact rather than approximate, which is why this is not simply a
+    // looser bound: three threads whose names begin `tervin-pty-` is the claim the test
+    // title makes, and nothing another test does can move it.
+    if names.is_empty() {
+        // macOS: `ps -M` prints one line a thread and no names, and the suite is quiet
+        // enough here that the difference has always been exact.
+        assert_eq!(threads_open, 3, "reader, pump and termios watcher");
+    } else {
+        let ours: Vec<&String> = names
+            .iter()
+            .filter(|n| n.starts_with("tervin-pty-"))
+            .collect();
+        assert_eq!(
+            ours.len(),
+            3,
+            "reader, pump and termios watcher; ours: {ours:?}; all: {}",
+            names.join(", ")
+        );
+    }
     // Master, the reader's clone of it, and the writer's. Three because the reader
     // thread and the writer both need one they own; the slave is closed after the
     // fork.

@@ -238,6 +238,63 @@ jobs:
         # same reason.
         run: sudo apt-get install --no-install-recommends -y zsh vim less
 
+      - name: A home directory zsh will open a prompt in
+        # **A runner is not a user account, and zsh can tell.** With no `.zshrc`,
+        # `.zshenv`, `.zprofile` or `.zlogin` anywhere it looks, an interactive zsh runs
+        # `zsh-newuser-install` — a full-screen wizard that waits for a keypress that is
+        # never coming. Every terminal test then sits there until its own timeout and
+        # reports the truthful but useless "zsh never reported a prompt; nothing was
+        # typed". That is what four of the six targets failed with on the first Linux run
+        # in this project's history, and `zsh-newuser-install.` is in the log.
+        #
+        # An empty file is enough and is the right size of fix: the wizard is skipped when
+        # *any* startup file exists, and the tests want a shell with the user's own
+        # configuration rather than a sanitised one — `blocks_end_to_end.rs` says so where
+        # it explains why most of its cases leave `$HOME` alone, because injection
+        # surviving a machine that has oh-my-zsh on it is half of what they claim. Writing
+        # a configuration here would be testing this file instead.
+        #
+        # `compinit` is the second thing zsh complains about on a fresh container — it
+        # audits the completion directories, finds them group-writable, and stops to ask.
+        # `ZSH_DISABLE_COMPFIX` is zsh's own switch for the case where the machine is
+        # disposable, which a runner is.
+        run: |
+          set -euo pipefail
+          touch "$HOME/.zshrc"
+
+          # The second question zsh asks a fresh container, and the one that survived the
+          # first attempt at this step. Debian's `/etc/zsh/zshrc` runs `compinit` for every
+          # interactive shell, `compinit` audits the completion directories, finds them
+          # group-writable on a runner, and stops on:
+          #
+          #     Ignore insecure directories and continue [y] or abort compinit [n]?
+          #
+          # `skip_global_compinit` is Debian's own switch for it, read by that same file.
+          # `ZSH_DISABLE_COMPFIX` was the first thing tried here and does nothing: it is an
+          # oh-my-zsh variable, not a zsh one, and there is no oh-my-zsh on a runner.
+          echo 'skip_global_compinit=1' > "$HOME/.zshenv"
+          # Belt and braces, because the line above depends on a distribution's packaging
+          # of a file this repository does not own. `|| true` because a runner image that
+          # has no such directory is not a failure.
+          sudo chmod -R go-w /usr/share/zsh /usr/local/share/zsh 2>/dev/null || true
+
+          # Proof rather than assumption, and it has to be proved **under a pty**. The
+          # first version of this check ran `zsh -l -i -c` with pipes, where compinit's
+          # read hits EOF and continues — so it passed while every terminal test, which
+          # drives a real pty, sat at that prompt until it timed out. `script` is the
+          # portable way to give a command a terminal, and its `-c` form is the Linux one.
+          out=$(timeout 20 script -qec "zsh -l -i -c 'echo zsh-reaches-a-prompt'" /dev/null || true)
+          printf '%s\n' "$out"
+          case $out in
+            *zsh-reaches-a-prompt*) ;;
+            *) echo "::error::zsh could not reach a prompt under a pty; the terminal tests cannot pass"; exit 1 ;;
+          esac
+          case $out in
+            *"insecure directories"*|*"abort compinit"*)
+              echo "::error::zsh still stops to ask about compinit; the terminal tests will hang on it"
+              exit 1 ;;
+          esac
+
       - name: Somewhere for the context macro to point
         # Same shim and the same reason as the macOS job: `tauri::generate_context!()`
         # embeds `frontendDist`, which is gitignored, and the macro panics on a fresh

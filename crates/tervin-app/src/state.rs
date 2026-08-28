@@ -344,12 +344,17 @@ impl CompletionCache {
             // from the users it was just given back to. The shortfall travels in
             // `support`, which every other shortfall already travels in.
             Err(undrivable) => Ok(CompletionAnswer {
-                completions: completion::no_driver_completions(
+                // `_within`, so the caller's budget reaches the help run. The
+                // drivable branch above has passed its deadline down since
+                // `completions_from_within`; this one kept the interactive second and
+                // charged a test's claim about a code path to a runner's scheduler.
+                completions: completion::no_driver_completions_within(
                     &undrivable,
                     line,
                     cwd,
                     search_path,
                     help,
+                    timeout,
                 ),
                 // Handed back rather than dropped: this is the only place the shell that
                 // could not be driven is known by name, and 03.6's notice names it.
