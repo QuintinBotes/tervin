@@ -2,7 +2,7 @@
 
 A practical guide to the part that is genuinely different from other terminals.
 
-> **In development.** Tervin v1.0.1 is released: the `curl` installer and Homebrew work,
+> **In development.** Tervin v1.0.2 is released: the `curl` installer and Homebrew work,
 > `npx tervin` is not published, and local data formats are not stable. This document
 > describes the code as it stands, including the parts that are deliberately incomplete.
 > See the [status notice](../README.md#status) in the README.
