@@ -8592,6 +8592,52 @@ export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
 }
 
 /**
+ * The profiles Tervin can honestly offer to start, and why the answer is not just
+ * `agents.profiles`.
+ *
+ * **A profile is a line in `agents.toml`; a runtime is a binary on disk, and the two are
+ * different facts.** `agents.toml` is written at first run and read back whatever the
+ * machine holds, so a fresh install on a machine with no agent on it still has a Claude
+ * Code profile in it. Presenting that profile as a choice is the product claiming a
+ * capability it does not have: the picker said "Claude Code", the footer said
+ * "Claude Code · claude-code", Start Thread was offered, and the status rail underneath
+ * said "`claude` is not installed" at the same time.
+ *
+ * Three states, and the middle one is the whole reason this is not a filter on a boolean:
+ *
+ * - **Discovery has not answered** (`agentsDiscovery` is null, and it stays null if the
+ *   probe never runs). Nothing is known, so nothing is withheld — the composer draws
+ *   before any probe by design, and hiding a profile here would report a missing binary
+ *   that nobody has looked for.
+ * - **Discovery answered and the runtime is available.** Offered.
+ * - **Discovery answered and the runtime is not there.** Withheld. This is an
+ *   observation, not an absence of evidence, and it is the only case that removes a row.
+ *
+ * That is the same distinction `tervin_core::binaries::Located` draws between `Unproven`
+ * and `NotInstalled`, applied one layer up.
+ */
+export function offerableProfiles(state: WorkspaceState): api.AgentProfile[] {
+  const profiles = state.agents?.profiles ?? [];
+  const discovery = state.agentsDiscovery;
+  if (!discovery) return profiles;
+  const usable = new Set(
+    discovery.discovered.filter((d) => d.available).map((d) => d.runtime_id),
+  );
+  return profiles.filter((p) => usable.has(p.runtime_id));
+}
+
+/**
+ * Whether Tervin has looked for agents and found none.
+ *
+ * Distinct from `offerableProfiles(state).length === 0`, which is also true before the
+ * probe has run. This is the state a surface may say "nothing is installed" in; the other
+ * one is the state it must stay quiet in.
+ */
+export function noRuntimeIsInstalled(state: WorkspaceState): boolean {
+  return state.agentsDiscovery !== null && offerableProfiles(state).length === 0;
+}
+
+/**
  * Decisions waiting for an answer, oldest first.
  *
  * **A different number from {@link threadsNeedingUser}, and both are needed.** That one

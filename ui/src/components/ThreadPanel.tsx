@@ -20,6 +20,7 @@ import {
   useWorkspace,
   type PreparedHandoff,
   type ThreadView,
+  offerableProfiles,
 } from "../lib/store";
 import { containsPane } from "../lib/panes";
 import {
@@ -253,7 +254,13 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     [pathQuery, prompt, setPrompt],
   );
 
-  const profiles = s.agents?.profiles ?? [];
+  // Only what Tervin can actually start. `offerableProfiles` withholds a profile once
+  // discovery has *observed* its runtime missing, and withholds nothing before that —
+  // see its doc for why the middle state matters. The fallback to `[0]` stays, because a
+  // selection naming a profile that is no longer offerable should land on one that is
+  // rather than on nothing; when the list is empty there is no profile, and every control
+  // below that reads `profile` already guards for it.
+  const profiles = offerableProfiles(s);
   const profile = profiles.find((p) => p.id === s.activeProfileId) ?? profiles[0];
 
   // What was asked for and what is actually running. They differ whenever an alias

@@ -50,6 +50,7 @@ import {
   type Surface,
   type TabClose,
   type ThreadView,
+  offerableProfiles,
 } from "./lib/store";
 import { applyChrome, findChrome } from "./design/themes";
 import { disclosureRailLabel, disclosureRailTitle } from "./lib/disclosure";
@@ -2065,7 +2066,11 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
   // Tervin would have to reach outside the project to find out, and "no branch shown"
   // is a true statement about what this bar knows.
   const git = focusedPaneIsInProject(s) ? s.gitStatus : null;
-  const profile = s.agents?.profiles.find((p) => p.id === s.activeProfileId);
+  // `offerableProfiles`, not `s.agents.profiles`: a profile whose runtime discovery has
+  // reported absent must not be drawn here. The bar named "Claude Code" on a machine with
+  // no `claude` on it, while the status rail underneath said so — the two halves of the
+  // window disagreeing about the same fact, with the confident one on top.
+  const profile = offerableProfiles(s).find((p) => p.id === s.activeProfileId);
   // The adapter's own id — `claude-code`, `acp`, `codex` — and not a prettier name,
   // because there is no table of prettier names to read and inventing one here would be
   // a second vocabulary for the same thing. Drawn in mono for the same reason it is not
