@@ -1,10 +1,10 @@
 /**
  * What may and may not cut a release tag.
  *
- * `.github/workflows/tag-on-version-change.yml` pushes the tag that `release.yml` reacts
- * to, and that one tag produces a GitHub release, an npm publish and a Homebrew tap
- * update. An npm version number, once published, is never reusable — `npm unpublish` frees
- * the name, not the number — so every guard below protects something that cannot be
+ * `.github/workflows/tag-on-version-change.yml` cuts the tag `release.yml` builds from and
+ * then starts it, and that one tag produces a GitHub release, an npm publish and a Homebrew
+ * tap update. An npm version number, once published, is never reusable — `npm unpublish`
+ * frees the name, not the number — so every guard below protects something that cannot be
  * undone by fixing the workflow afterwards.
  *
  * These are assertions about the file rather than about a run. Nobody has watched this
@@ -88,6 +88,32 @@ describe("what may cut a release tag", () => {
     expect(text).toContain("crates/tervin-app/tauri.conf.json");
     expect(text).toContain("package.json");
     expect(text).toMatch(/versions disagree/);
+  });
+
+  it("cutting_the_tag_is_followed_by_starting_the_release_against_it", () => {
+    // The defect this is the record of: a `push` event created with the default
+    // `GITHUB_TOKEN` does not trigger another workflow, so `release.yml`'s `on: push: tags`
+    // never sees a tag this job cut. v1.0.2 was tagged and sat unreleased until the release
+    // was dispatched by hand, and v1.0.1 before it. Everything reported success.
+    //
+    // `workflow_dispatch` is one of the two events that rule exempts, which is why the fix
+    // is a dispatch and not a personal access token.
+    const text = autotag();
+    expect(text, "the job cannot start a workflow without this").toContain("actions: write");
+    expect(text).toMatch(/gh workflow run release\.yml --ref "\$TAG"/);
+  });
+
+  it("the_release_is_dispatched_against_the_tag_and_never_against_a_branch", () => {
+    // Every publishing step in release.yml is gated on `github.ref_type == 'tag'`. A run
+    // dispatched against `main` builds for the better part of an hour and then skips the
+    // release, the npm publish and the tap — which is what happened while v1.0.2 was
+    // stuck, and it is worse than a failure because it reports success.
+    const text = autotag();
+    expect(text).not.toMatch(/gh workflow run release\.yml --ref (main|"\$\{?GITHUB_REF)/);
+    // And the tag only reaches the dispatch step once it has actually been pushed, so a
+    // version that already had a tag cannot dispatch a second release for it.
+    expect(text).toMatch(/git push origin "refs\/tags\/\$\{TAG\}"\n\s+echo[^\n]*\n\s+echo "TAG=\$\{TAG\}" >> "\$GITHUB_ENV"/);
+    expect(text).toMatch(/if \[ -z "\$\{TAG:-\}" \]/);
   });
 
   it("nothing_else_in_this_repository_pushes_a_tag", () => {
