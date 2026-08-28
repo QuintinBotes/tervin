@@ -17,14 +17,21 @@ you about what they are doing.
 
 > ## ⚠️ In development
 >
-> **v1.0.2 is released, and it is what every installable route hands you.** The tag
-> exists, the release carries a checksum manifest, and the Homebrew cask and formula
-> were rewritten by the release workflow from that build's own checksums. It carries the
-> one defect `CHANGELOG.md`'s 1.0.2 section lists — a profile's `$HOME` reaching the agent
-> unexpanded. The three-week gap this notice tracked before v1.0.0 — where every route
-> handed you v0.1.0 while the documentation described a tree nobody could download — is
-> closed and stayed closed, and the one-release lag that followed it is closed too: this
-> tree builds 1.0.2 and every route hands you 1.0.2.
+> **v1.0.2 is released.** Every route that installs rather than builds hands you v1.0.2 —
+> the tag exists, the release carries a checksum manifest, and the Homebrew cask and
+> formula were rewritten by the release workflow from that build's own checksums. It
+> carries the one defect `CHANGELOG.md`'s 1.0.2 section lists — a profile's `$HOME`
+> reaching the agent unexpanded.
+>
+> **This document describes a tree that is ahead of every one of those routes.** As of
+> 2026-08-28 the branch is a hundred commits past the tag, and `CHANGELOG.md` lists what
+> they changed in the section above its `## 1.0.2` heading. The three-week gap this notice
+> tracked before v1.0.0 — where every route handed you v0.1.0 while the documentation
+> described a tree nobody could download — closed at v1.0.0 and has opened again, narrower
+> and the same shape. The violet chrome, Settings' five pages, the file panel a click
+> opens, the control socket's five reading verbs and the Linux packaging are all described
+> below and **none of them is in v1.0.2**. Take **Building it yourself** for what this
+> document describes; take an install route for something with a checksum on it.
 >
 > **The formula route was run end to end against v1.0.2 on 2026-08-27** — `brew install
 > --formula tervin` from the tap, compiling the tag in 4 minutes 15 seconds, landing
@@ -38,14 +45,21 @@ you about what they are doing.
 > the behaviour documented below; the 2026-08-27 run inherited that trust rather than
 > re-observing the refusal.
 >
-> **`npx tervin` does not work yet, and not because anything is broken.** The packages are
-> built and checked on every release run — one thin binary per platform, the architecture
-> read out of its Mach-O header, the executable bit read back out of the tarball, the whole
-> thing packed twice to prove it is reproducible — and nothing has been published, because
-> npm will not accept a trusted publisher for a package that does not exist and so the first
-> publish has to be a hand one. `npm/README.md` is the three steps that remain. When it does
-> work it will hand you the command line and not the window, for the reason the route table
-> gives. Use `curl` or Homebrew until this line says otherwise.
+> **`npx tervin` resolves now, and what it fetches is v1.0.0 — two releases behind every
+> other route.** The hand publish this notice used to be waiting on happened on 2026-08-24:
+> `tervin@1.0.0` is on npmjs.com under the maintainer `quintinbotes`, it is the only
+> version there, and the registry reports no provenance attestation for it, which is what a
+> publish from somebody's terminal rather than from a workflow looks like. What it holds is
+> the *older* npm channel — the launcher that downloads a release tarball and checks it
+> against a checksum baked into the package — so it hands over the window and not just the
+> command line, and its `manifest.json` points at `Tervin-1.0.0-macos-universal.tar.gz`
+> with the digest that release's own `SHA256SUMS.txt` publishes. **Nobody has run it end to
+> end**; that is a reading of the published package, not an installation. The three thin
+> per-platform packages this tree builds are a different channel and are *not* on the
+> registry — `tervin-darwin-arm64` and `tervin-darwin-x64` both 404 — so the route table's
+> "the command line and not the window" describes what a publish from this tree would hand
+> you rather than what `npx tervin` hands you today. `curl` or Homebrew is still the
+> current build.
 >
 > **Nothing here has been used in anger.** The test suite is substantial and the awkward
 > paths are covered deliberately, but a test suite is not a user. Expect to find things
@@ -222,9 +236,12 @@ matcher asked about each child by name, rooted at the repository, which is what 
 `target/` exclude `target/debug` the way git does rather than the way a pattern read by
 something else would. Anything the matcher cannot read is answered "not ignored" instead
 of guessed at. Clicking a file opens it in a panel — rendered if it is markdown, its own
-text otherwise, editable where Tervin can write it. **Type path** beside the name types
-the shell-quoted path into the focused pane and runs nothing, which is the picker rule
-unchanged and is the only route left to a file the panel refuses. The tree is drawn on the
+text otherwise, editable where Tervin can write it. **Copy path** beside the name puts the
+path on the clipboard — raw rather than shell-quoted, because a clipboard handing back
+`'my notes.txt'` with the quotes on surprises anyone pasting somewhere that is not a shell
+— and it is the only route left to a file the panel refuses, over the size cap or not
+UTF-8. It writes to no pane at all, so the picker rule does not arise on this row. The tree
+is drawn on the
 terminal and on Agents, from one component, so a diff and the file it changed are readable
 without leaving the agent.
 
@@ -593,7 +610,7 @@ outlives the window. Then a pane whose session that daemon still holds comes bac
 *running*, under a line saying the session above it is live, and a pane it cannot hand
 back carries the old line. Each pane says which of the two it is, because a restore where
 some came back and some did not is not one claim about all of them. Tervin never starts
-the daemon for you, and Settings → Environment says which is in force.
+the daemon for you, and Settings → Appearance → Shell integration says which is in force.
 
 `tervin` there is the binary inside the bundle, and **only the Homebrew formula route puts
 it on your `PATH`** — Installing below gives that route, tap first. Every other one leaves
@@ -712,14 +729,18 @@ nothing with LaunchServices — and no test in the suite has opened one.
 
 ## Driving Tervin from outside, through the same gate
 
-**`tervin ctl` is a socket beside the daemon's, and it is off until you turn it on.** Four
-verbs, one JSON object per line: list the panes, read a Block, send text to a prompt, open
-a tab. Settings → Bridge draws its checkbox from the running status alone and prints the
-socket path only while something is listening. The socket directory is `0700` and the
+**`tervin ctl` is a socket beside the daemon's, and it is off until you turn it on.** Nine
+verbs, one JSON object per line, split by whether they can change anything. Four act: list
+the panes, read a Block, send text to a prompt, open a tab. Five answer and never act —
+`list-threads`, `read-thread`, `read-plan`, `list-runs` and `disclosure` — and they serve
+structured state rather than contents, with no scrollback, no file bytes and no
+environment. Settings → Bridge draws its checkbox from the running status alone and prints
+the socket path only while something is listening. The socket directory is `0700` and the
 socket itself `0600`, so a connection proves the caller runs as you — and proves nothing
 else, which is why the tool a request names for itself is recorded as a self-report rather
 than believed. The client is the same binary that answers `daemon`, so what puts `tervin`
-on your `PATH` is the one route named above, and v0.1.0's binary knows neither word.
+on your `PATH` is the one route named above; v0.1.0's binary knows neither word, and the
+reading verbs are newer than every release, so they are in a checkout and in no download.
 
 `send-text` fills the prompt and runs nothing: a payload carrying a return is refused whole
 rather than quietly shortened, because a caller that meant to submit should have to say so,
@@ -872,7 +893,7 @@ Ordered best to worst:
 | Route | Delivers | Gatekeeper prompt? | `tervin` on `PATH`? | Notes |
 | --- | --- | --- | --- | --- |
 | `curl … install.sh \| sh` | **v1.0.2** | **No** | No — the installer prints the in-bundle path it used | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. Run end to end against v0.1.0's artefacts on 2026-08-18; not re-run against this release. |
-| `npx tervin` | Nothing — the package is not on the registry | — | No — `npx` leaves nothing behind, and what the package holds is the command line rather than a bundle | **Not published yet**, so this command does not work today. Needs Node 20+. What it will deliver is the CLI and not the window: one thin binary per platform, each in its own package carrying the `os` and `cpu` npm resolves it by, with nothing downloaded and no install script. So no `Info.plist` for macOS to remember a permission against, no `tervin://` and no Touch ID — the shim refuses to open a window rather than opening one that cannot do those things. |
+| `npx tervin` | **v1.0.0** — the bundle, downloaded on first run | No | No — `npx` leaves nothing behind, and the launcher runs the app out of a cache directory | **Two releases behind v1.0.2**, and the only route whose version is pointed by hand rather than rewritten by the release workflow. `tervin@1.0.0` was published on 2026-08-24 and is the only version on the registry; it carries no provenance attestation. Needs Node 20+. Its checksum travels *inside* the package rather than being fetched beside the download, which is the point of the route — npm is the channel being trusted, and a digest fetched from the same host as the artefact verifies nothing. Nobody has run this route end to end. The three thin-binary packages this tree builds are a different channel and are not on the registry: when they are, `npx tervin` becomes the command line and not the window — no `Info.plist` for macOS to remember a permission against, no `tervin://` and no Touch ID, and the shim refuses to open a window rather than opening one that cannot do those things. |
 | `brew install --formula tervin` | **v1.0.2**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally. **Run end to end against v1.0.2 on 2026-08-27** against Homebrew 6.0.20: the repaired `pnpm install --frozen-lockfile` ran, `tauri build` produced the bundle, and Homebrew's summary said 4 minutes 15 seconds — 4 minutes 41 seconds counting the toolchain, which poured as bottles rather than compiling. `/opt/homebrew/bin/tervin` landed; `tervin daemon status` answered from it, and `tervin man` and `tervin completions zsh` rendered. The bundle carries no `com.apple.quarantine`, and nothing was added to `/Applications`. `brew test tervin` passes. The `brew trust` step was already granted from 2026-08-24 and this run did not clear it, so it re-observed nothing about whether Homebrew 6 still refuses an untrusted tap. |
 | Build from source | Your checkout | **No** | No — `target/release/tervin`, beside the bundle | Same reason. |
 | `brew install --cask tervin` | **v1.0.2** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads and **`--no-quarantine` is gone** — removed in Homebrew 6, `invalid option` against 6.0.20 on 2026-08-27. The dialog's highlighted button is *Move to Bin*, and on macOS 26.6.2 the plain install was watched putting the bundle in the Trash while `brew list --cask` still called it installed. Approve in System Settings, or take the formula. |
@@ -919,10 +940,12 @@ The formula also installs a `tervin(1)` man page and zsh/bash/fish completions, 
 binary itself is what writes them: `tervin man` and `tervin completions <shell>` render
 both from the same table the parser reads, so neither can name a word the binary does not
 answer. On every other route those files are yours to place, and the `curl` installer
-prints the exact commands. The tap serves what the last release generated, so the formula
-route delivers the manual and the completions only after the next release regenerates
-`Formula/tervin.rb` from a tag that carries these words — v0.1.0's binary has none of
-them, and the formula skips the step rather than hanging on a build that predates it.
+prints the exact commands. The tap serves what the last release generated, and v1.0.2's
+binary carries both words: the 2026-08-27 run of the formula route rendered `tervin man`
+and `tervin completions zsh` through the installed shim. This paragraph used to say the
+step waited on a future release, which was true of v0.1.0 and has not been since v1.0.0 —
+the formula still skips it rather than hanging when it is pointed at a build that predates
+the words.
 
 Everywhere else the command is that same binary, named in full:
 
@@ -930,13 +953,13 @@ Everywhere else the command is that same binary, named in full:
 /Applications/Tervin.app/Contents/MacOS/tervin daemon start
 ```
 
-**On v0.1.0 both of those open a window rather than answering.** That release's binary has no
-`daemon` subcommand — it predates the daemon — so the shim and the path above alike reach a
-binary that starts the workspace, and `daemon` is a word it never reads. Observed when the
-route was run: handed `daemon status`, the tag-built binary started the workspace against a
-scratch profile and answered nothing until it was killed. The route table's
-`Delivers` column says which routes that covers: every one of them except *Building it
-yourself*.
+**Both of those answer on v1.0.2, and neither answers on v0.1.0.** The daemon arrived with
+v1.0.0, so a binary from the first release has no `daemon` subcommand and the shim and the
+path above alike reach something that starts the workspace instead — observed when that
+route was run: handed `daemon status`, the tag-built binary opened the workspace against a
+scratch profile and answered nothing until it was killed. Every installable route now
+delivers v1.0.2 or, on npm, v1.0.0, and both of those know the word; the route table's
+`Delivers` column is where to check which build a route hands you.
 
 Nothing Tervin ships writes to `/usr/local/bin` or edits a shell rc file, on any route, so
 the short form is a symlink you make rather than one an installer makes for you. Into a
@@ -982,8 +1005,9 @@ it cannot drift into making one.
 ## Building it yourself
 
 Not the only way to run Tervin — *Installing* above is where the released artefacts are —
-but the only one that runs the code in your checkout rather than the v0.1.0 release, and so
-the only one whose `tervin` answers `daemon`.
+but the only one that runs the code in your checkout rather than a build cut on 2026-08-25
+or earlier. That is the whole difference between this document and what an install route
+gives you, and while a release is behind it is the route that matches what you are reading.
 
 Builds with Rust 1.82, the MSRV `Cargo.toml` declares, and Node 20+. Verified on Rust
 1.97.1 and Node 22, which is what CI runs; the lower bounds are declared rather than
@@ -1052,9 +1076,11 @@ TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime -- the_real_cli_honours_a_refus
 
 ## Status
 
-**In development. v0.1.0 is released, the npm package is not published, and the data
-format is not stable.** See the notice at the top: it is not boilerplate, it lists the
-specific things that are not finished.
+**In development. v1.0.2 is released, `npx tervin` hands over v1.0.0, this tree is ahead
+of both, and the data format is not stable.** See the notice at the top: it is not
+boilerplate, it lists the specific things that are not finished. This paragraph said
+*v0.1.0 is released* through three releases and a hundred commits, which is the drift the
+notice's own guards exist for and the one place they did not read.
 
 What is genuinely done and tested: the terminal core, the Block engine, the agent adapters
 (Claude Code, ACP, Codex, local models), session restore, prompt history, the optional

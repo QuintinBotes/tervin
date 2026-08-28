@@ -7,6 +7,13 @@ things that are genuinely unusual here: the honesty rule and the testing standar
 > explicitly not stable, so there is still no compatibility to preserve. That makes this
 > the best time to change something badly designed: a pull request that replaces a
 > decision is more welcome now than it will ever be again.
+>
+> The branch is a hundred commits past that tag and no release carries them, so a
+> reviewer reading a claim against an installed Tervin will be reading the wrong build.
+> `CHANGELOG.md`'s open section is the difference. `npx tervin` is on the registry and
+> hands over v1.0.0, which is behind even the tag — § Releasing below is the order that
+> was not followed, and `packaging/npm/check-manifest.js` now refuses the publish that
+> would repeat it.
 
 ## Getting set up
 
@@ -143,10 +150,18 @@ whose cost of being got wrong is a package on a public registry that cannot be c
 unpublished.
 
 **The order is forced rather than preferred.** `packaging/npm/package.json` downloads a
-release artefact rather than carrying one, so publishing before a release exists makes
-`npx tervin` work mechanically while handing the caller an older build. A route that
-works and delivers something months old is worse than the honest absence there is now,
-because an absence does not pretend.
+release artefact rather than carrying one, so publishing and then not republishing makes
+`npx tervin` work mechanically while handing the caller an older build. A route that works
+and delivers something old is worse than an absence, because an absence does not pretend.
+
+**That is not hypothetical any more.** `tervin@1.0.0` was published by hand on 2026-08-24
+and step 2 has not been run since, so `npx tervin` fetches the 1.0.0 bundle while every
+other route hands over 1.0.2. The step that stops a *repeat* is mechanical rather than
+remembered: `packaging/npm/check-manifest.js` reads `CHANGELOG.md` and refuses the publish
+while entries sit above the newest version heading, because those entries are this
+project's own statement that the release the package points at is one the tree has moved
+past. It cannot help with a version already up — nothing can, cleanly — so the only fix
+for the gap that exists is to cut a release and run step 2 against it.
 
 1. **Cut the release that carries the work.** `packaging/release.sh` builds, tests and
    prints every checksum; tagging is what makes `.github/workflows/release.yml` upload
@@ -187,7 +202,15 @@ Afterwards, add a GitHub Actions trusted publisher on npmjs.com for repository
 `QuintinBotes/tervin` and workflow `release.yml`, then `gh secret delete NPM_TOKEN`. The
 order is forced: npm will not accept a trusted publisher for a package that does not
 exist, so the first publish is a hand one and every publish after it comes from the
-workflow.
+workflow. **The first publish happened and this step has not been observed to follow it** —
+`tervin@1.0.0` carries no provenance attestation, which is what a token publish looks like
+from outside; whether the publisher was added since is not something this repository can
+see, and `npm/README.md` § The one-time setup is the three steps in full.
+
+`npm/` and `packaging/npm/` are two different channels and the runbook above is
+`packaging/npm/`'s, which is the one on the registry. `release.yml` publishes `npm/` — three
+packages carrying thin binaries — and neither platform package is up yet, so the next tag
+publishes a package shaped nothing like the one a caller has installed.
 
 ### Signing and notarising, once the certificate exists
 

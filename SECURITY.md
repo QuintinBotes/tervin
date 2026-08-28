@@ -856,9 +856,9 @@ the record of a decision that has been taken back.
 **What signing would actually buy.** `com.apple.quarantine` is set by the **downloading
 application**, not by the kernel. Verified with `xattr` on real downloads: a browser sets it,
 while `curl` and `npm` set only `com.apple.provenance`, which Gatekeeper does not act on. So
-the install routes Tervin recommends — the `curl` installer and the source formula, and
-`npx tervin` once the package is published — already launch with no dialog and no `xattr`
-incantation. A Developer ID would
+the install routes Tervin recommends — the `curl` installer, the source formula and
+`npx tervin`, which is on the registry now and two releases behind — already launch with
+no dialog and no `xattr` incantation. A Developer ID would
 improve exactly one route, a `.dmg` dragged out of a browser, which the README already names
 as the worst way to install this.
 

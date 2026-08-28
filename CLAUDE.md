@@ -371,11 +371,15 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v1.0.2 is released — the `curl` installer and Homebrew work, `npx tervin` is not
-published. The number is not a stability promise: local data formats are still not stable
-and the SQLite schema gains columns as features land. macOS is the only exercised platform
-— Linux and Windows are not claimed. There is no compatibility to preserve yet, which
-makes this the best time to replace a decision that is wrong.
+v1.0.2 is released — the `curl` installer and Homebrew work. `npx tervin` resolves and
+hands over v1.0.0: the package went up by hand on 2026-08-24 and no release has moved it
+since, so it is two releases behind everything else. **The tree is a hundred commits past
+the tag, and `CHANGELOG.md`'s open section is the list** — anything you read here about
+the chrome, Settings, the file panel or the control socket's reading verbs is in the
+checkout and in no download. The number is not a stability promise: local data formats are
+still not stable and the SQLite schema gains columns as features land. macOS is the only
+exercised platform — Linux and Windows are not claimed. There is no compatibility to
+preserve yet, which makes this the best time to replace a decision that is wrong.
 
 ## Further reading
 
