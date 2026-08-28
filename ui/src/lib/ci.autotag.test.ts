@@ -1,11 +1,18 @@
 /**
  * What may and may not cut a release tag.
  *
- * `.github/workflows/tag-on-version-change.yml` pushes the tag that `release.yml` reacts
- * to, and that one tag produces a GitHub release, an npm publish and a Homebrew tap
+ * `.github/workflows/tag-on-version-change.yml` pushes the release tag, and running
+ * `release.yml` on that tag produces a GitHub release, an npm publish and a Homebrew tap
  * update. An npm version number, once published, is never reusable — `npm unpublish` frees
  * the name, not the number — so every guard below protects something that cannot be
  * undone by fixing the workflow afterwards.
+ *
+ * The tag does not start `release.yml` on its own: a push authenticated with
+ * `GITHUB_TOKEN` does not create a workflow run, and the release history bears that out —
+ * the two tags a person cut ran on `push`, the two this job cut have no `push` run and
+ * were dispatched by hand. That workflow's header carries the evidence and what closing
+ * the gap would cost. It matters here only because it is the reason these guards are the
+ * last automatic ones: after the tag, a person is looking.
  *
  * These are assertions about the file rather than about a run. Nobody has watched this
  * workflow fire; `docs/TESTING.md` says so, and a test that parses YAML cannot say
