@@ -2568,6 +2568,28 @@ export function TabStrip({
   // the state update that removes the input. A ref, because the blur handler reads it in
   // the same tick and a state write would not be visible yet.
   const abandoned = useRef(false);
+  /**
+   * The tab to put the keyboard back on when a rename ends at the keyboard's own request.
+   *
+   * The field replaces the whole tab button rather than sitting inside it, so closing it
+   * left `document.activeElement` on `<body>` — from where the strip answers no arrow
+   * keys and Tab restarts at the top of the document. The same defect the Deck's row
+   * rename had and the same fix, because a field that takes the keyboard has to give it
+   * back to the thing that opened it.
+   *
+   * Set only by Return and Escape, never by `onBlur`: a blur is also what clicking
+   * another control produces, and pulling focus back to the tab after one would take the
+   * keyboard away from whatever the user had just pressed.
+   */
+  const returnToTab = useRef<string | null>(null);
+  useEffect(() => {
+    const id = returnToTab.current;
+    if (renaming !== null || id === null) return;
+    returnToTab.current = null;
+    // After the render that closed the field, so the button being focused is the one that
+    // has just come back rather than the node React removed with the field.
+    document.querySelector<HTMLElement>(`[data-tab="${CSS.escape(id)}"]`)?.focus();
+  }, [renaming]);
 
   // The menu closes on the next click anywhere and on a resize, which is `ContextMenu`'s
   // arrangement in `TerminalPane` and is here for the same reason: a menu positioned in
@@ -2793,10 +2815,14 @@ export function TabStrip({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
+                    // Claimed before the close, because the effect above reads this after
+                    // the render that takes the field away.
+                    returnToTab.current = tab.id;
                     endRename(true);
                   } else if (e.key === "Escape") {
                     e.preventDefault();
                     abandoned.current = true;
+                    returnToTab.current = tab.id;
                     endRename(false);
                   }
                   // Everything else stays with the field. `App`'s own listener is on
@@ -2836,6 +2862,11 @@ export function TabStrip({
           <button
             key={tab.id}
             role="tab"
+            // How the keyboard is put back on this tab after its rename field closes. The
+            // field replaces the whole button rather than sitting inside it, so the node
+            // React draws afterwards is a new one and remembering the old element would
+            // not have worked; the tab has no id in the DOM to find it by, so it gets one.
+            data-tab={tab.id}
             aria-selected={selected}
             onClick={() => (onSelectTab ? onSelectTab(tab.id) : s.setActiveTab(tab.id))}
             draggable

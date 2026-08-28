@@ -290,6 +290,25 @@ describe("a name someone typed", () => {
     expect(stripTitles(container)).toEqual(["test"]);
   });
 
+  it("hands_the_keyboard_back_to_the_tab_when_the_field_closes_at_a_keypress", async () => {
+    // The field replaces the whole tab button rather than sitting inside it, so closing
+    // it left `document.activeElement` on `<body>` — from where the strip answers no
+    // arrow keys and Tab restarts at the top of the document. For somebody using the
+    // keyboard alone that is the rename having ended somewhere else entirely.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await renameTo(container, 0, "deploy", "Enter");
+    // The tab, found again after the render that closed the field: React draws a new
+    // button, so the claim is about which tab holds the keyboard and not about a node.
+    expect(document.activeElement).toBe(tabAt(container, 0));
+
+    // And Escape, which writes nothing and still has to land somewhere.
+    await renameTo(container, 0, "discarded", "Escape");
+    expect(document.activeElement).toBe(tabAt(container, 0));
+  });
+
   it("is_given_back_to_the_pane_by_renaming_to_nothing", async () => {
     // The only way out of a pin. A control with no undo is one people stop using.
     backend();

@@ -163,9 +163,11 @@ progress count. The last of those has a rule of its own — see `docs/INDICATION
   `the_tab_order_reaches_the_action_then_deny_then_approve` — and
   `tab_does_not_walk_out_of_the_sheet_into_the_terminal_underneath`, where Return would
   run a command instead of answering a question about running one.
-- **A field that takes the keyboard gives it back.** The pane head's rename hands it to
-  the shell; the Deck's row rename hands it to the row it was reached from —
-  `gives_the_keyboard_back_to_the_row_when_the_field_closes_at_a_keypress`. Only when the
+- **A field that takes the keyboard gives it back.** All three renames in the product:
+  the pane head's hands it to the shell, the Deck's row rename hands it to the row it was
+  reached from — `gives_the_keyboard_back_to_the_row_when_the_field_closes_at_a_keypress`
+  — and the tab strip's hands it to the tab —
+  `hands_the_keyboard_back_to_the_tab_when_the_field_closes_at_a_keypress`. Only when the
   field was closed *at a keypress*: a blur is also what clicking another control produces,
   and pulling focus back after one would take the keyboard away from what was just pressed
   — `leaves_the_keyboard_where_a_click_put_it_when_the_field_closes_by_losing_focus`.
