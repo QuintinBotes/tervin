@@ -121,6 +121,59 @@ describe("renaming a Thread from the Deck", () => {
     expect(rename).toHaveBeenCalledTimes(1);
     expect(useWorkspace.getState().threads.thr_deck!.title).toBe("auth flake");
   });
+
+  it("gives_the_keyboard_back_to_the_row_when_the_field_closes_at_a_keypress", async () => {
+    // A field that takes focus has to give it back, and this one had nowhere to give it
+    // to: the Rename button that opens it is unmounted while it is open — it gives up its
+    // width to the field — so Return and Escape both left `document.activeElement` on
+    // `<body>`. From there the Deck answers no keys and Tab restarts at the top of the
+    // document, which for somebody using the keyboard alone is the rename having ended
+    // somewhere else entirely.
+    vi.spyOn(api, "threadRename").mockResolvedValue("auth flake");
+    useWorkspace.setState({ threads: { thr_deck: thread() } });
+    const { getByTestId } = render(<AgentDeck />);
+
+    fireEvent.click(getByTestId("deck-rename-thread"));
+    fireEvent.keyDown(getByTestId("deck-rename-input"), { key: "Enter" });
+
+    // The row itself, which is the first control in it and the place the rename was
+    // reached from. Asserted by containment rather than by identity: the button React
+    // draws after the field closes is a new node, and pinning the old one would be
+    // asserting an implementation detail that is not true.
+    const row = document.querySelector<HTMLElement>('[data-deck-row="thr_deck"]')!;
+    await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
+    expect(document.activeElement!.tagName).toBe("BUTTON");
+
+    // And Escape, which closes without writing anything and still has to land somewhere.
+    fireEvent.click(getByTestId("deck-rename-thread"));
+    fireEvent.keyDown(getByTestId("deck-rename-input"), { key: "Escape" });
+    await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
+  });
+
+  it("leaves_the_keyboard_where_a_click_put_it_when_the_field_closes_by_losing_focus", async () => {
+    // The other half, and the reason the return is claimed by Return and Escape rather
+    // than by the blur they cause: a blur is also what clicking another control produces,
+    // and pulling focus back to the row after one would take the keyboard away from the
+    // thing the user had just pressed.
+    vi.spyOn(api, "threadRename").mockResolvedValue("auth flake");
+    useWorkspace.setState({ threads: { thr_deck: thread(), thr_two: thread({ id: "thr_two" }) } });
+    render(<AgentDeck />);
+
+    fireEvent.click(
+      document.querySelector<HTMLElement>(
+        '[data-deck-row="thr_deck"] [data-testid="deck-rename-thread"]',
+      )!,
+    );
+    // Moving focus is the whole gesture: jsdom fires the field's own `blur` from it, the
+    // same way a browser does when a click lands on another control.
+    const elsewhere = document.querySelector<HTMLElement>('[data-deck-row="thr_two"] button')!;
+    act(() => elsewhere.focus());
+
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="deck-rename-input"]')).toBeNull(),
+    );
+    expect(document.activeElement).toBe(elsewhere);
+  });
 });
 
 describe("the Deck's filter box", () => {

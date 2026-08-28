@@ -29,7 +29,7 @@
  * `AgentDeck` is the agents, and only the agents.
  */
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type * as api from "../lib/api";
 import { pendingDecisions, useKeymap, useWorkspace, type ThreadView } from "../lib/store";
 import { deckGroup, threadStatus, type DeckGroup, type Tone } from "../lib/threadstate";
@@ -630,6 +630,29 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
    * two answers to "what is this called".
    */
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
+  /**
+   * The row to put the keyboard back on when a rename ends at the keyboard's own request.
+   *
+   * A field that takes focus has to give it back, and this one had nowhere to give it to:
+   * the Rename button that opened it is unmounted while it is open, so Return and Escape
+   * both left `document.activeElement` on `<body>`. From there the Deck answers no keys
+   * and Tab restarts at the top of the document — which for somebody using the keyboard
+   * alone is the rename having ended somewhere else.
+   *
+   * Set only by Return and Escape, never by `onBlur`. A blur is also what a click on
+   * another control produces, and pulling focus back to the row after one would take the
+   * keyboard away from what the user just pressed.
+   */
+  const returnToRow = useRef<string | null>(null);
+  useEffect(() => {
+    const id = returnToRow.current;
+    if (renaming !== null || id === null) return;
+    returnToRow.current = null;
+    // After the render that closed the field, so the button being focused is the one that
+    // has just come back rather than the node React removed with the field. The row's
+    // first control is the row itself, which is where the rename was reached from.
+    document.querySelector<HTMLElement>(`[data-deck-row="${CSS.escape(id)}"] button`)?.focus();
+  }, [renaming]);
   const storedCount = threads.filter((th) => th.storedOnly).length;
 
   /**
@@ -940,6 +963,12 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
               <div
                 key={row.id}
                 className="row deck-row"
+                // How the keyboard is put back on this row after its rename field closes.
+                // The field is the only control in the row while it is open — the Rename
+                // button that opened it is unmounted to give up the width — so closing it
+                // left focus on `<body>` and the next keystroke went nowhere. The row is
+                // not a `<li>` and has no id of its own to find it by, so it gets one.
+                data-deck-row={row.id}
                 style={{
                   width: "100%",
                   minWidth: 0,
@@ -980,10 +1009,15 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
+                      // Claimed before the blur, because the blur handler is what commits
+                      // and closes: the effect above reads this after the render that
+                      // takes the field away.
+                      returnToRow.current = row.id;
                       e.currentTarget.blur();
                     }
                     if (e.key === "Escape") {
                       e.preventDefault();
+                      returnToRow.current = row.id;
                       setRenaming(null);
                     }
                     // The Deck's own chords must not fire while a name is being typed:
