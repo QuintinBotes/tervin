@@ -94,9 +94,16 @@ describe("the NUL-byte sweep the document prints", () => {
    * run is the same silence one level up, so this runs the document's own text and
    * compares it against reading the bytes.
    *
-   * 30s rather than the 5s default because the snippet spawns one `grep` per tracked
-   * source file — four hundred and counting — and it runs beside the rest of the suite
-   * rather than alone. The bound is here to catch a snippet that hangs, not to time one.
+   * 30s rather than the 5s default because this runs the snippet for real, beside the
+   * rest of the suite rather than alone, and reads every tracked source twice — once
+   * through the snippet's `grep` and once here, from the bytes.
+   *
+   * The snippet used to spawn a `grep` per file as well, five hundred and sixty of them,
+   * and that is what took this past the bound in two full runs out of six: 35.7s and
+   * 37.7s, almost all of it in `fork` rather than in the tree. It batches now. **The
+   * bound did not move, and that is the point** — a ceiling wide enough to absorb what
+   * it was measuring would no longer catch a snippet that hangs, which is the only thing
+   * a ceiling is for.
    */
   it("finds exactly the files grep will not read as text", { timeout: 30_000 }, () => {
     // The sweep is a claim about how `grep -I` answers, and a `grep` that answers
@@ -197,6 +204,48 @@ describe("the NUL-byte sweep the document prints", () => {
         sh(`${check} '${join(dir, name)}' && echo text || echo "not text"`).trim();
       expect(verdict("damaged.tsx")).toBe("not text");
       expect(verdict("intact.tsx")).toBe("text");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  /**
+   * The same claim, asked of the batched pass that now stands in front of that loop.
+   *
+   * It matters more here than the check above does, because the batch is what decides who
+   * never reaches the per-file `grep` at all: a batched `grep` that named a NUL-carrying
+   * file among its text files would make the sweep skip it in silence, and the comparison
+   * two tests up would still pass — a tree with nothing wrong in it reads identically to
+   * a sweep that has gone blind. That is the same silence the whole snippet exists to
+   * prevent, one level further in, so the flags are lifted out of the document and run.
+   *
+   * `-l` and not `-L`, and the difference is not cosmetic: the BSD `grep` macOS ships
+   * omits a binary file from `-L` output while still exiting 1 for it, so the obvious
+   * spelling of "the files that did not match" silently loses the only file that matters.
+   */
+  it("keeps a file carrying a NUL out of the batched pass's list of text files", () => {
+    const batch = /\|\s*xargs -0 (env LC_ALL=C grep \S+ '')/.exec(sweep())?.[1];
+    expect(batch, "the sweep no longer names its text files with one batched grep").toBeDefined();
+
+    const dir = mkdtempSync(join(tmpdir(), "tervin-nul-batch-"));
+    try {
+      const damaged = join(dir, "damaged.tsx");
+      const intact = join(dir, "intact.tsx");
+      writeFileSync(damaged, Buffer.from("const a = 1;\0const b = 2;\n"));
+      writeFileSync(intact, "const a = 1;\nconst b = 2;\n");
+
+      // `|| true` because the assertion is about what was named, not about the exit
+      // status: `sh()` throws on a non-zero one, and a batch that named nothing would
+      // then arrive as a stack trace instead of as the list this is comparing.
+      const named = sh(`${batch} '${damaged}' '${intact}' || true`)
+        .trim()
+        .split("\n")
+        .filter(Boolean);
+
+      // Both directions in one equality: the intact file is named, the damaged one is
+      // not, and nothing else is. A batch that named neither would be correct-but-useless
+      // — every file would fall through to a process again — and this fails on it too.
+      expect(named).toEqual([intact]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

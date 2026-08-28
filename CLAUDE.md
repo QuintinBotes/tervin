@@ -96,7 +96,9 @@ unchanged one. An editor or an agent killed mid-write has done this here. The sw
 which uses only the `grep` macOS ships:
 
 ```sh
+text=$'\n'$(git ls-files -z '*.rs' '*.ts' '*.tsx' | xargs -0 env LC_ALL=C grep -Il '' 2>/dev/null)$'\n'
 git ls-files -z '*.rs' '*.ts' '*.tsx' | while IFS= read -r -d '' f; do
+  case $text in *$'\n'"$f"$'\n'*) continue ;; esac
   LC_ALL=C grep -qI '' "$f"
   case $? in
     1) echo "not text: $f" ;;
@@ -105,11 +107,28 @@ git ls-files -z '*.rs' '*.ts' '*.tsx' | while IFS= read -r -d '' f; do
 done
 ```
 
-**Run it with `bash`.** `read -d` is a bash extension and not POSIX, so under `dash` —
-which is `/bin/sh` on Debian and Ubuntu — the loop dies on *"Illegal option -d"* and the
-sweep prints nothing, which is indistinguishable from a clean tree. That is the failure
-this whole snippet exists to prevent, one level up, and it went unnoticed until the check
-that runs it was executed on Linux.
+**Run it with `bash`.** `read -d` and `$'\n'` are both bash extensions and not POSIX, so
+under `dash` — which is `/bin/sh` on Debian and Ubuntu — the loop dies on *"Illegal option
+-d"* and the sweep prints nothing, which is indistinguishable from a clean tree. That is
+the failure this whole snippet exists to prevent, one level up, and it went unnoticed
+until the check that runs it was executed on Linux.
+
+**The first line is one `grep` for the whole tree; the loop is what it did not settle.**
+A process per file is five hundred and sixty of them to read a handful of bytes each, and
+it was the spawning that cost — 1.8s idle and past a 30s ceiling under the rest of the
+suite. `-l` names, in one pass, every file `grep` read as text, and the sweep is a quarter
+of a second. What `-l` does not name is the short list that is actually interesting, and
+each of those is still worth a process, because what separates damage from absence is the
+exit status and a batched `grep` has only one for the whole run. So the per-file line
+below is unchanged and is still the authority; the batch only decides who never reaches
+it. `xargs` splits the arguments if they exceed the limit and the chunks concatenate, so
+there is no length to get right here; membership is a `case`, which is a builtin and forks
+nothing; and the batch's stderr is dropped because a path it cannot read is one the loop
+is about to report properly.
+
+Not `grep -L`, which is the obvious spelling and is wrong here: the BSD `grep` macOS ships
+omits a binary file from `-L` output while still exiting 1 for it, so the one file the
+sweep exists to find is the one `-L` will not print.
 
 `-I` is grep's own "this is not text", so the check is the symptom rather than a proxy
 for it — but only if the two failing exits are told apart. `1` is "no line matched",
