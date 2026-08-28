@@ -2268,9 +2268,11 @@ pub fn runtime_display_names(
         .iter()
         .map(|a| (a.runtime_id.to_string(), a.display_name.to_string()))
         .collect();
-    // Adapters last, so a structured adapter's own name wins over the generic entry
-    // for the same binary — "Codex" the adapter and "Codex" the managed pane are the
-    // same product, and the adapter is the one that produced the event.
+    // Adapters last, so an adapter's own name wins over a generic entry for the same
+    // id: the adapter is the thing that produced the event, and the generic entry only
+    // ever knew a binary's name. No shipped pair collides any more — Codex was the one,
+    // and `a_generic_entry_never_names_an_agent_that_has_an_adapter` now fails the build
+    // rather than letting this line quietly absorb the next one.
     for adapter in registry.snapshot() {
         names.insert(
             adapter.runtime_id().to_string(),

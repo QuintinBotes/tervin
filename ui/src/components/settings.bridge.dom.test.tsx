@@ -359,6 +359,61 @@ describe("what each runtime sent that no adapter could read", () => {
 });
 
 describe("the adapters and what they carry", () => {
+  /**
+   * The list draws one row per entry, whatever the entries are called.
+   *
+   * This is the UI half of a defect whose fix is in the walk: `discover_snapshot`
+   * probed every adapter and then every generic agent, and `codex` was in both lists,
+   * so the window logged *"Encountered two children with the same key, `codex`"* at
+   * every startup. `no_runtime_is_discovered_twice` in `agent-runtime` is what stops
+   * the array arriving that way. This asserts the other thing, which is what happens
+   * to a reader if it ever does again — **React reconciles by key, so two rows sharing
+   * one leaves a row that is silently not drawn**, and a row this product cannot draw
+   * is a row it may not have been given.
+   *
+   * Driven through an update rather than a first mount, because that is where a
+   * duplicate key actually loses a child: the initial render walks the array either
+   * way.
+   */
+  it("draws_every_discovered_row_even_when_two_of_them_share_a_runtime_id", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    // The shape the walk used to produce: the adapter's row, which ran the binary and
+    // has a version, and the generic entry's, which only asked PATH where it is. Two
+    // rows, one id, and they disagree — which is the reason neither may be dropped
+    // without somebody deciding which.
+    const adapter = discovered("codex", "Codex", { level: "supported" });
+    const generic: api.Discovery = {
+      ...discovered("codex", "Codex (managed pane)", { level: "unknown" }),
+      version: null,
+    };
+    useWorkspace.setState({
+      agentsDiscovery: { discovered: [adapter, generic], import_candidates: [] },
+    });
+
+    const view = await section("bridge");
+    // A re-render with the same list, which is what a `LookAgain` or any other store
+    // write causes and what reconciliation-by-key is asked to survive.
+    await act(async () => {
+      useWorkspace.setState({
+        agentsDiscovery: { discovered: [adapter, generic], import_candidates: [] },
+      });
+    });
+
+    const rows = view.getAllByTestId("bridge-adapter");
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.getAttribute("data-runtime-id"))).toEqual(["codex", "codex"]);
+    // `data-runtime-id` stays the bare id on both: the key is composed for React and is
+    // not an identifier, and a test or a ledger reading this attribute must still find
+    // the runtime's own name here.
+    expect(rows[0]!.textContent).toContain("Codex");
+    expect(rows[1]!.textContent).toContain("Codex (managed pane)");
+
+    const complaints = errors.mock.calls
+      .map((call) => call.map(String).join(" "))
+      .filter((line) => line.includes("same key"));
+    expect(complaints).toEqual([]);
+  });
+
   it("draws_each_adapters_mcp_support_in_the_words_the_adapter_used", async () => {
     useWorkspace.setState({
       agentsDiscovery: {

@@ -378,6 +378,31 @@ const SETTING_CONTROL_COLUMN = 200;
  */
 const NAME_COLUMN = 150;
 
+/**
+ * The React key for one discovered-runtime row, in the two lists that draw them.
+ *
+ * `runtime_id` looks like the identifier here and is the one thing this may not be.
+ * The list arrives from `agents_discovery` as an array, and an array cannot promise
+ * that a value inside it appears once: the walk probes every adapter and then every
+ * generic agent, and for a release both passes answered to `codex`. React reported it
+ * before anyone else did — *"Encountered two children with the same key, `codex`"* —
+ * and the visible half of that is worse than the console line. **React reconciles by
+ * key, so of two rows sharing one it draws one and drops the other with nothing said**,
+ * which is the silent-drop this codebase refuses everywhere else.
+ *
+ * So: the id with its position appended, unique whatever the array holds. Nothing else
+ * may use this as an identifier — `data-runtime-id` below stays the bare id, because
+ * that one *is* the runtime's name and tests and the ledger read it as such.
+ *
+ * The walk is where the duplicate was actually fixed, and
+ * `no_runtime_is_discovered_twice` in `agent-runtime` holds it there. This is what
+ * decides how a regression looks if that ever fails: an extra row a reader can see and
+ * report, rather than a row that quietly is not drawn.
+ */
+function discoveryKey(d: api.Discovery, index: number): string {
+  return `${d.runtime_id}#${index}`;
+}
+
 /** The leading label on a settings row: "Tabs", "File explorer", "Use". */
 const ROW_LABEL_COLUMN = 90;
 
@@ -4093,8 +4118,8 @@ function AgentsSection() {
         )}
         {(discovery?.discovered ?? []).length > 0 && (
           <div className="field-list">
-            {discovery!.discovered.map((d) => (
-              <div key={d.runtime_id} style={{ padding: "var(--sp-2)" }}>
+            {discovery!.discovered.map((d, index) => (
+              <div key={discoveryKey(d, index)} style={{ padding: "var(--sp-2)" }}>
                 <div className="row" style={{ gap: "var(--sp-2)" }}>
                   {/* A bare coloured dot claims whatever the reader takes it to mean,
                       and what this one knows is narrower than "this agent works":
@@ -4279,9 +4304,9 @@ function BridgeSection() {
         )}
         {(discovery?.discovered ?? []).length > 0 && (
           <div className="field-list">
-            {discovery!.discovered.map((d) => (
+            {discovery!.discovered.map((d, index) => (
               <div
-                key={d.runtime_id}
+                key={discoveryKey(d, index)}
                 className="row"
                 data-testid="bridge-adapter"
                 data-runtime-id={d.runtime_id}

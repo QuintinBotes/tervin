@@ -66,17 +66,24 @@ pub struct GenericAgent {
 }
 
 /// Agents Tervin recognises and can host generically.
-pub const GENERIC_AGENTS: [GenericAgent; 5] = [
-    GenericAgent {
-        runtime_id: "codex",
-        display_name: "Codex",
-        binary: "codex",
-        note: "Runs as a managed pane with its own interface. Codex has a \
-               machine-readable mode (`codex exec --json`) that a structured adapter \
-               could read, but it is one-shot and has no permission callback, so it \
-               would give Tervin a timeline without a gate. Not implemented yet, and \
-               not claimed.",
-    },
+///
+/// **An agent that gains an adapter leaves this list**, and the two halves of
+/// [`discover_snapshot`] are why. Both emit a [`Discovery`], everything downstream
+/// identifies one by `runtime_id` — the Settings lists key their rows on it,
+/// `agents_from_discovery` turns it into one `AgentFound`, `runtime_display_names` maps
+/// it to a name — so an id in both places is not two findings. It is one runtime
+/// described twice, by a probe that ran the binary and by a PATH lookup that did not,
+/// and the two disagree about the tier, the version and every capability.
+///
+/// Codex sat in both for a release after `CodexRuntime` shipped. The window logged
+/// *"Encountered two children with the same key, `codex`"* at every startup, Settings
+/// drew whichever of the two React reconciled to and dropped the other with nothing
+/// said, and the entry that used to be here still told the reader a structured adapter
+/// was "not implemented yet, and not claimed" while that adapter was the thing running
+/// its Threads. Removing the entry is the fix;
+/// `a_generic_entry_never_names_an_agent_that_has_an_adapter` is what makes the next one
+/// a failed build instead of a line in a console nobody reads.
+pub const GENERIC_AGENTS: [GenericAgent; 4] = [
     GenericAgent {
         runtime_id: "gemini",
         display_name: "Gemini CLI (own UI)",
@@ -268,10 +275,31 @@ pub async fn discover_snapshot(adapters: Vec<Arc<dyn AgentRuntime>>) -> Vec<Disc
     // A second pass rather than one stream with the adapters, and it costs nothing:
     // a generic agent's probe is a PATH lookup against an answer that is already
     // cached by the time the first adapter has finished with it.
-    let generic: Vec<Discovery> = stream::iter(GENERIC_AGENTS.into_iter().map(discover_generic))
-        .buffered(CONCURRENT_PROBES)
-        .collect()
-        .await;
+    //
+    // Adapters first is also what makes the filter below safe. A generic entry for an
+    // id an adapter has already answered is not a second observation of this machine:
+    // it is the same binary looked at less closely — the adapter ran `--version` and
+    // read what came back, this pass only asks PATH where the file is — so the adapter's
+    // row carries every fact the generic row would have and a version and a real
+    // capability set besides. Nothing about the machine is dropped here. What is dropped
+    // is a second row under an id everything downstream treats as an identity, which is
+    // the [`GENERIC_AGENTS`] hazard arriving at a reader.
+    //
+    // The shipped set has no such pair and a test holds it that way, so this is a guard
+    // and the const is the fix. It is here rather than left to the const alone because
+    // the const cannot see the registry: an adapter added without touching this file is
+    // exactly how Codex ended up in both.
+    let answered: std::collections::HashSet<String> =
+        out.iter().map(|d| d.runtime_id.clone()).collect();
+    let generic: Vec<Discovery> = stream::iter(
+        GENERIC_AGENTS
+            .into_iter()
+            .filter(|a| !answered.contains(a.runtime_id))
+            .map(discover_generic),
+    )
+    .buffered(CONCURRENT_PROBES)
+    .collect()
+    .await;
     out.extend(generic);
     out
 }
@@ -446,6 +474,94 @@ mod tests {
                 agent.runtime_id
             );
         }
+    }
+
+    /// One runtime, one row. This is the claim the window was already making against
+    /// the product — *"Encountered two children with the same key, `codex`"* — and it is
+    /// about identity rather than tidiness: `runtime_id` is what Settings keys its rows
+    /// on, what `agents_from_discovery` collapses to one `AgentFound`, and what
+    /// `runtime_display_names` maps to a name. Two rows under one id is one runtime with
+    /// two tiers, two capability sets and two answers about whether it is installed, and
+    /// every reader downstream silently keeps whichever it saw last.
+    #[tokio::test]
+    async fn no_runtime_is_discovered_twice() {
+        let found = RuntimeRegistry::new(None).discover_all().await;
+
+        let mut seen: std::collections::HashMap<&str, Vec<&Discovery>> =
+            std::collections::HashMap::new();
+        for row in &found {
+            seen.entry(row.runtime_id.as_str()).or_default().push(row);
+        }
+
+        for (runtime_id, rows) in &seen {
+            assert_eq!(
+                rows.len(),
+                1,
+                "{runtime_id} was discovered {} times, as {:?}",
+                rows.len(),
+                rows.iter()
+                    .map(|r| (r.capabilities.tier, r.version.clone()))
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert!(!found.is_empty(), "discovery found nothing at all");
+    }
+
+    /// The other half, asserted without probing anything: an id in [`GENERIC_AGENTS`]
+    /// that an adapter also answers to. `discover_snapshot` filters it out so a reader
+    /// never sees the pair, but a filter is not the fix — the generic entry's `note` is
+    /// still shown wherever the list itself is read, and Codex's said a structured
+    /// adapter was "not implemented yet" for a release after `CodexRuntime` shipped.
+    #[test]
+    fn a_generic_entry_never_names_an_agent_that_has_an_adapter() {
+        let registry = RuntimeRegistry::new(None);
+        for agent in GENERIC_AGENTS {
+            assert!(
+                registry.get(agent.runtime_id).is_none(),
+                "{} is listed in GENERIC_AGENTS as having no adapter, and has one. An \
+                 adapter reads the agent's own protocol; the generic entry says it runs \
+                 as a pane with no structured events. Delete the entry — the adapter's \
+                 discovery already carries the path, the version and the capabilities \
+                 this one only guesses at",
+                agent.runtime_id
+            );
+        }
+    }
+
+    /// The guard, driven rather than reasoned about. An adapter registered under an id
+    /// [`GENERIC_AGENTS`] also holds is the shape of the Codex defect, and what has to
+    /// survive it is not just the count: the surviving row must be the *adapter's*, or
+    /// deduplication has swapped an observation for a guess.
+    #[tokio::test]
+    async fn an_adapter_registered_over_a_generic_entry_leaves_one_row_and_it_is_the_adapters() {
+        let mut registry = RuntimeRegistry::new(None);
+        registry.add_acp_agent(
+            crate::acp::AcpAgentSpec {
+                // `aider` on purpose: a real member of `GENERIC_AGENTS`, so this is the
+                // collision itself and not a stand-in for it.
+                runtime_id: "aider".into(),
+                display_name: "Aider over ACP".into(),
+                // Absent by construction, so the probe is a PATH lookup that fails fast
+                // and this test spawns nothing.
+                binary: "tervin-no-such-agent".into(),
+                args: vec!["--acp".into()],
+                note: "n".into(),
+                install_hint: String::new(),
+            },
+            None,
+        );
+
+        let found = registry.discover_all().await;
+        let rows: Vec<&Discovery> = found.iter().filter(|d| d.runtime_id == "aider").collect();
+
+        assert_eq!(rows.len(), 1, "aider came back {} times", rows.len());
+        assert_eq!(
+            rows[0].capabilities.tier,
+            Tier::Structured,
+            "the generic row won: the list now says an agent with a protocol adapter \
+             runs as a pane with no structured events"
+        );
+        assert_eq!(rows[0].display_name, "Aider over ACP");
     }
 
     #[tokio::test]
