@@ -227,7 +227,7 @@ describe("the accent, enumerated", () => {
     ).toEqual(Object.keys(ENUMERATED).sort());
   });
 
-  it("keeps_the_seam_a_line_in_the_mark_rather_than_a_field_anywhere_else", () => {
+  it("keeps_the_accent_a_caret_in_the_mark_rather_than_a_field_anywhere_else", () => {
     // `fill=` rather than `background`: the mark is an SVG and paints through the
     // presentation attribute, so the fill scan below cannot see it.
     const painted = SOURCES.flatMap((s) =>
@@ -235,15 +235,29 @@ describe("the accent, enumerated", () => {
     );
     expect(painted.map((p) => p.split(":")[0])).toEqual(["components/Mark.tsx"]);
 
-    // And it is a line. The mark is drawn in a 128-unit viewBox and the teal path is a
-    // 6-unit vertical bar between the two halves — under 5% of the mark's width, which
-    // is what makes "seam" the right word for it and what stops the last entry on the
-    // discipline's list from being read as permission to fill something with teal.
+    // **The shape this bounds changed with the mark, and the claim did not.** The old
+    // mark was two tapered halves around a 6-unit seam, and this asserted the seam was a
+    // line: under 5% of a 128-unit box. The mark is now a prompt chevron with a block
+    // caret after it, and a caret is a rectangle rather than a hairline — so the old
+    // regex matches nothing and the old 5% would fail a mark that is drawn correctly.
+    //
+    // What is defended is not the shape. It is that the accent in the mark is one small
+    // deliberate element and never a field, so the last entry on the discipline's list
+    // above cannot be read as permission to fill something with the accent. The caret is
+    // 20 units of 128, and the bound is 20% — the smallest round figure that admits the
+    // drawn caret, so a mark that grew its accent by half still fails. Area matters more
+    // than width for a rectangle, so both are held.
     const mark = SOURCES.find((s) => s.name === "components/Mark.tsx")!.text;
     expect(mark).toMatch(/viewBox="0 0 128 128"/);
-    const seam = /<path d="M\d+ \d+h(\d+)v\d+h-\d+z" fill="var\(--tervin-accent\)"/.exec(mark);
-    expect(seam, "the mark's teal path is no longer a plain vertical bar").not.toBeNull();
-    expect(Number(seam![1])).toBeLessThanOrEqual(128 * 0.05);
+    const caret =
+      /<rect x="\d+" y="\d+" width="(\d+)" height="(\d+)" fill="var\(--tervin-accent\)"/.exec(mark);
+    expect(caret, "the mark's accent is no longer a plain rectangular caret").not.toBeNull();
+    const [w, h] = [Number(caret![1]), Number(caret![2])];
+    expect(w, "the caret is wider than a fifth of the mark").toBeLessThanOrEqual(128 * 0.2);
+    expect(
+      (w * h) / (128 * 128),
+      "the accent covers more of the mark than a caret can account for",
+    ).toBeLessThanOrEqual(0.03);
   });
 });
 
