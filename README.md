@@ -24,12 +24,16 @@ you about what they are doing.
 > live in a SQLite database that gains columns as features land. Migrations are written and
 > tested; the schema still moves. Do not treat it as an archive of anything you cannot lose.
 >
-> **macOS is the only platform this project claims.** The code is written for Unix
-> generally and the PTY layer has no macOS-specific assumptions, but macOS is where the work
-> is done. 1.1.0 is the first release whose Linux suite runs in CI rather than merely
-> compiling, and `packaging/linux/` builds a `.deb`, an `.rpm` and an AppImage. That is a
-> better position than the last release and it is still not a claim that Linux works:
-> `Platform::exercised` is false, and nothing is published for it.
+> **macOS only, in practice.** The code is written for Unix generally and the PTY layer has
+> no macOS-specific assumptions, but macOS is the only platform anything has been run on.
+> "Should work on Linux" is not a claim, it is a guess. Linux is deferred rather than merely
+> unexercised: it was removed from the road to 1.0 on 2026-08-16 by decision. What landed
+> since is only what can be done honestly without a machine — the tree compiles, its suite
+> now runs there in CI rather than merely building, the three seams a port has to fill are
+> traits, and `packaging/linux/` builds a `.deb`, an `.rpm` and an AppImage. **None of that
+> is a claim that Tervin runs on Linux.** Nobody has opened a window, installed one of those
+> packages or driven a pane there, nothing is published, and `Platform::exercised` is still
+> false.
 >
 > **Every build is unsigned and unnotarised**, so a checksum is the only thing vouching for
 > a binary. Install routes differ in what has actually been observed of them, and the table
@@ -404,10 +408,11 @@ hidden:
 - **An SSH latency number.** SSH exposes no round-trip time, so a number here would measure
   something else wearing a latency label. A pane whose `ssh` exits says **Disconnected** with
   the status it was given, and Reconnect starts a new shell and says so.
-- **Linux and Windows**, for different reasons. Linux stands where the notice above says:
-  tested in CI, packaged, unexercised as an application. Windows has the trait boundaries and
-  nothing else — ConPTY, named pipes, a Job Object and Windows Hello are four separate pieces
-  of work, none started, and none planned.
+- **Linux and Windows.** Not claimed, and not for the same reason. The notice above says
+  where Linux stands and what the scaffolding is. Windows is out of scope for v1.0, by
+  decision, and has the trait boundaries and nothing else: ConPTY, named pipes, a Job Object
+  and Windows Hello are four separate pieces of work, none of them started. Neither platform
+  has been exercised, and a green CI run on one would not be enough to change these lines.
 
 ## Licence
 
