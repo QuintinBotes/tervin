@@ -168,7 +168,47 @@ for the gap that exists is to cut a release and run step 2 against it.
    the assets and `SHA256SUMS.txt` beside them. The npm job in that workflow is
    `needs: build` for this reason — a package pointing at assets that do not exist yet
    is a broken `npx` for however long the gap lasts.
-2. **Point `packaging/npm/` at that release.** Both files, and seven readings between
+2. **Bring the six status notices up to the release that just happened.** This step is
+   not optional housekeeping — skipping it turns main red, and not on the commit that
+   caused it.
+
+   `ui/src/design/docs-consistency.test.ts` reads the released version out of
+   `Casks/tervin.rb`, deliberately: the release workflow writes that file, so the version
+   in it is one that was built, checksummed and uploaded rather than one somebody is
+   part-way through preparing. Six documents open with a status notice and every one of
+   them has to name it — `README.md`, this file, `CLAUDE.md`, `SECURITY.md`,
+   `docs/AGENTS.md` and `docs/ARCHITECTURE.md`.
+
+   Step 1's tap job commits `Casks/tervin.rb` and `Formula/tervin.rb` and nothing else,
+   with `[skip ci]`. So the moment it lands the tree is inconsistent and CI is not
+   watching. `[skip ci]` defers the failure; it does not avoid it. The next push to main
+   — somebody else's, on an unrelated change — is the one that goes red, which is the
+   worst place for this to surface and the reason the step is written down here rather
+   than left to whoever notices.
+
+   **Do it as a PR that is open and approved before the tag is cut, and merge it as soon
+   as the tap commit lands.** The window is minutes rather than none, and that is the
+   trade being made on purpose. The two alternatives are worse: having the workflow
+   rewrite the notices means a YAML job editing prose, and these notices carry claims —
+   which routes are behind, how far the tree is past the tag — that are not a version
+   substitution and cannot be sed'd correctly. Writing them ahead of the tag is worse
+   still, because then the documents announce a release for the minutes before it exists,
+   which is the exact failure `releasedVersion()` reading the cask was built to prevent.
+
+   The notice is not the only thing to move. `CHANGELOG.md`'s open section becomes the
+   new version's, and step 3 is blocked until it does:
+   `packaging/npm/check-manifest.js` refuses a publish while entries sit above the newest
+   version heading, on the grounds that those entries are the project's own statement
+   that the tree has moved past the release the package points at.
+
+   Write that paragraph carefully. The word this project uses for a changelog's open
+   section is one of the six phrasings `DENIALS` in `docs-consistency.test.ts` treats as
+   a document claiming Tervin has never shipped, and the rule reads the whole flattened
+   file rather than skipping code spans. That is not a bug to route around — it is the
+   guard doing its job with no way to tell the two senses apart — so name the mechanism
+   instead of the section, the way the sentence above does. This paragraph exists because
+   the first draft of this step tripped it.
+3. **Point `packaging/npm/` at that release.** Both files, and seven readings between
    them: `package.json`'s `version`, and in `manifest.json` the `version`, the tag inside
    `baseUrl`, each architecture's `file`, and each architecture's `sha256`. The digest is
    published beside the artefact, so read it rather than typing it:
@@ -180,14 +220,14 @@ for the gap that exists is to cut a release and run step 2 against it.
 
    Both architectures take the same universal tarball, so both `sha256` fields carry the
    `Tervin-${V}-macos-universal.tar.gz` line from that file.
-3. **Rehearse.** One command, and the bare spelling *is* the rehearsal:
+4. **Rehearse.** One command, and the bare spelling *is* the rehearsal:
 
    ```sh
    packaging/publish-npm.sh
    ```
 
    It runs every check in order and sends nothing.
-4. **Publish.** The same command with the one flag that acts outward:
+5. **Publish.** The same command with the one flag that acts outward:
 
    ```sh
    packaging/publish-npm.sh --for-real
