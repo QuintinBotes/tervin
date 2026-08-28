@@ -1868,10 +1868,15 @@ function waitingPhrase(count: number): string {
  * whatever else was being read; what a listener needs is that something ended, which one,
  * and whether there is more to go and look at.
  *
- * "Newest" is the last key `finishedBlocks` gained, which is insertion order and is
- * guaranteed for an object whose keys are all pane ids — every one of them a non-numeric
- * string. Stated because it is load-bearing and looks incidental: a store keyed by
- * anything integer-like would silently reorder and this would announce an older finish.
+ * "Newest" is the last entry of `finishedBlocks`, and that is recency only because two
+ * separate things hold. Insertion order is the iteration order for an object whose keys
+ * are all pane ids — every one of them a non-numeric string, where anything integer-like
+ * would silently sort ahead of them. And `noteBlockFinished` deletes a pane's entry
+ * before writing the new one, because a spread over a key that is already there updates
+ * it *in place*: without that delete, a pane finishing its second command left an older
+ * pane's finish last, and the sentence came out identical to the one already in the
+ * region — so the live region did not change and nothing was read at all. Stated here
+ * because both look incidental from this end and the store is where they are kept.
  *
  * The empty string while nothing has finished out of sight, which is what makes the
  * arrival of a sentence an announcement rather than a node nothing was watching.

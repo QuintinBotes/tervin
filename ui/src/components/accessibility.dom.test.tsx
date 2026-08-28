@@ -481,6 +481,43 @@ describe("what a screen reader can reach in the workspace", () => {
     expect(queryByTestId("finished-announcement")!.textContent).toBe("");
   });
 
+  it("a_second_command_finishing_in_a_pane_already_marked_is_the_one_announced", async () => {
+    // The case the announcement above does not reach on its own. `finishedBlocks` holds
+    // one entry per pane and the region reads the *last* of them as the newest, so
+    // recency has to be the order the record is in — and a pane that finishes twice is
+    // where an object's insertion order and the order things happened come apart.
+    //
+    // Driven through the store's own actions rather than `setState`, because the claim
+    // is about what `noteBlockFinished` writes: a `setState` of the finished record would
+    // be the test asserting its own arrangement.
+    const { queryByTestId } = await mountApp();
+
+    // Two panes neither of which is in the mounted tab's tree, which is what makes
+    // `noteBlockFinished` record them at all — it writes nothing for a pane on screen.
+    act(() => {
+      useWorkspace.getState().noteBlockStarted("pane_bg", "blk_1", "cargo build");
+      useWorkspace.getState().noteBlockFinished("blk_1", "succeeded");
+      useWorkspace.getState().noteBlockStarted("pane_other", "blk_2", "pnpm build");
+      useWorkspace.getState().noteBlockFinished("blk_2", "succeeded");
+    });
+    expect(queryByTestId("finished-announcement")!.textContent).toBe(
+      "pnpm build finished (succeeded) in a pane you are not looking at, and 1 more",
+    );
+
+    // Now the first pane finishes a second command. Its entry is replaced, and a record
+    // that replaced it in place would leave `pnpm build` last — so the newest finish
+    // would be announced as an older one, and because the sentence is then byte-identical
+    // to the one already in the region, a screen reader is told nothing at all. That
+    // silence is the exact failure this region exists to end.
+    act(() => {
+      useWorkspace.getState().noteBlockStarted("pane_bg", "blk_3", "cargo clippy");
+      useWorkspace.getState().noteBlockFinished("blk_3", "failed");
+    });
+    expect(queryByTestId("finished-announcement")!.textContent).toBe(
+      "cargo clippy finished (failed) in a pane you are not looking at, and 1 more",
+    );
+  });
+
   it("the_notice_rail_is_a_live_region_that_was_already_being_watched", async () => {
     const { queryByTestId } = await mountApp();
 

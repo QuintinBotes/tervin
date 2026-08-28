@@ -6586,18 +6586,24 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // command ended, so a tab that had been working for thirty seconds became
       // indistinguishable from one that had never run anything.
       if (visiblePanes(s).includes(ran.paneId)) return { runningBlocks };
-      return {
-        runningBlocks,
-        finishedBlocks: {
-          ...s.finishedBlocks,
-          [ran.paneId]: {
-            blockId,
-            paneId: ran.paneId,
-            command: ran.command,
-            status,
-          },
-        },
+
+      // Deleted before it is written, so that a pane finishing a second command moves to
+      // the end of the record rather than being updated where it already sat. The order
+      // of this object is read as recency — `finishedElsewhere` in `App.tsx` names the
+      // last entry as the newest finish — and a spread over an existing key keeps that
+      // key's original position, which is the one case where insertion order and the
+      // order things happened come apart. The cost of losing that was not a wrong word
+      // in a sentence but no sentence at all: the announcement came out byte-identical
+      // to the one already in the live region, so a screen reader read nothing.
+      const finishedBlocks = { ...s.finishedBlocks };
+      delete finishedBlocks[ran.paneId];
+      finishedBlocks[ran.paneId] = {
+        blockId,
+        paneId: ran.paneId,
+        command: ran.command,
+        status,
       };
+      return { runningBlocks, finishedBlocks };
     }),
 
   clearRunningBlocks: (paneId) =>
