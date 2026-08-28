@@ -399,6 +399,12 @@ function RunningRow({ running }: { running: RunningBlock }) {
       <div className="row block-line">
         <span
           className="dot dot-teal"
+          // `title` alone was the whole of what this said to anything but an eye: a
+          // `<span>` with no role is not in the accessibility tree, so its tooltip is
+          // never read and the state was carried by the colour. `role="img"` with the
+          // same word is the smallest thing that puts it there.
+          role="img"
+          aria-label="running"
           title="running"
           style={{ transform: "translateY(-1px)" }}
         />
@@ -480,6 +486,13 @@ function BlockRow({
       >
         <span
           className={`dot dot-${tone}`}
+          // The row's one statement of how the command ended, and until this it was a
+          // colour. Nothing else on the line says it: `exit 3` appears only for a
+          // non-zero code, so a Block that succeeded and a Block still running read
+          // identically to a listener — command, duration, time. Named for the reason
+          // above the running dot.
+          role="img"
+          aria-label={block.status}
           title={block.status}
           style={{ transform: "translateY(-1px)" }}
         />

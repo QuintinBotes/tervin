@@ -2676,7 +2676,15 @@ function RuntimeDiagnostics({
           style={{ gap: "var(--sp-2)" }}
           data-testid="thread-diagnostic"
         >
-          <span className={entry.severity === "error" ? "dot dot-red" : "dot dot-amber"} />
+          {/* Which of the two this is, said rather than only coloured. The message
+              beside it is the runtime's own line and does not reliably contain the word
+              — red and amber were the whole of the distinction, and they are the two
+              hues this design rations hardest. */}
+          <span
+            className={entry.severity === "error" ? "dot dot-red" : "dot dot-amber"}
+            role="img"
+            aria-label={entry.severity}
+          />
           <span
             className={`truncate grow ${entry.severity === "error" ? "tone-red" : "tone-amber"}`}
             // The whole line and when it arrived. A runtime's stderr is routinely

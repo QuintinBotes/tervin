@@ -1275,6 +1275,64 @@ describe("the focus ring", () => {
   });
 });
 
+/**
+ * States drawn as a colour, and whether anything but an eye can read them.
+ *
+ * A `.dot` is a 6px disc with no text in it. As a bare `<span>` it is not in the
+ * accessibility tree at all — not even as an unnamed node — so a `title` on one is drawn
+ * for the pointer and for nobody else. Where the row beside it already says the state in
+ * words the dot is reinforcement and that is the design working: `docs/DESIGN.md`'s rule
+ * is that colour never carries a state alone, and most of this product keeps it. Where
+ * the row does not, the dot *was* the statement, and to a screen reader the row simply
+ * had no state on it.
+ *
+ * The sweep behind this was by hand, over every `.dot` in `ui/src`, and it is written up
+ * in `docs/ACCESSIBILITY.md` — including the sites judged redundant and why, which is the
+ * half a test cannot check. What is asserted here is the outcome for the ones that were
+ * not: the state is now a name in the tree. Deliberately not a source scan for "every dot
+ * declares itself": the two attempts at one matched prose in comments and missed a
+ * ternary that spelled its classes out, and a scan that is wrong in both directions is
+ * worse than an audit that says it was done by hand.
+ */
+describe("a state that was drawn only as a colour", () => {
+  it("the_tab_marker_says_what_it_is_marking_rather_than_only_colouring_it", async () => {
+    await mountApp();
+
+    // An idle tab: no role and no name, which is the deliberate half. An `img` with no
+    // name is listed by a rotor and identifies nothing, so a marker with nothing to say
+    // stays out of the tree entirely rather than joining it empty.
+    expect(within(document.body).queryAllByRole("img", { name: /running|exited|Finished/ })).toEqual(
+      [],
+    );
+
+    const paneId = useWorkspace.getState().tabs[0]!.activePaneId!;
+    act(() =>
+      useWorkspace.setState({
+        runningBlocks: {
+          blk_1: { blockId: "blk_1", paneId, command: "cargo test --workspace", startedAt: 1 },
+        },
+      }),
+    );
+
+    // The sentence the tooltip has always carried, now as the name as well — one string
+    // read twice rather than a second one written for the screen reader.
+    const marker = within(document.body).getByRole("img", {
+      name: "Still running: cargo test --workspace",
+    });
+    expect(marker.getAttribute("title")).toBe("Still running: cargo test --workspace");
+  });
+
+  it("the_profile_marker_says_sensitive_rather_than_turning_amber", async () => {
+    await mountApp();
+
+    // Teal against amber was the whole of this state, and the chip beside it says the
+    // runtime and the profile's name — neither of which moves when the mark is set.
+    const ordinary = within(document.body).queryAllByRole("img", { name: /profile$/ });
+    expect(ordinary.length, "the command bar drew no profile marker").toBeGreaterThan(0);
+    expect(ordinary[0]!.getAttribute("aria-label")).toBe("ordinary profile");
+  });
+});
+
 describe("a control that is dim", () => {
   it("is_dimmed_by_opacity_and_keeps_the_cursor_that_says_it_will_not_answer", async () => {
     fillTheWorkspace();

@@ -2246,7 +2246,14 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
           onClick={() => setProfileOpen(!profileOpen)}
           title={withChord(keymap, t("app.profile.label"), "agent.profile")}
         >
-          <span className={`dot ${profile?.sensitive ? "dot-amber" : "dot-teal"}`} />
+          {/* Whether this profile is one the user marked sensitive. Amber against teal
+              was the whole of it: the chip beside says the runtime and the profile's
+              name, and neither of those changes when the mark is set. */}
+          <span
+            className={`dot ${profile?.sensitive ? "dot-amber" : "dot-teal"}`}
+            role="img"
+            aria-label={profile?.sensitive ? "sensitive profile" : "ordinary profile"}
+          />
           {/* Which runtime, then which profile, in the design's two-part chip. The
               runtime is the adapter's own name and the profile is what the user called
               this install of it, and until this pass the bar showed only the second —
@@ -2328,7 +2335,13 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
                   setProfileOpen(false);
                 }}
               >
-                <span className={`dot ${p.sensitive ? "dot-amber" : "dot-teal"}`} />
+                {/* The same mark as the bar's, in the list it is chosen from — which is
+                    where it matters most, because this is the moment it is being picked. */}
+                <span
+                  className={`dot ${p.sensitive ? "dot-amber" : "dot-teal"}`}
+                  role="img"
+                  aria-label={p.sensitive ? "sensitive profile" : "ordinary profile"}
+                />
                 <span className="col grow" style={{ gap: "var(--sp-0)" }}>
                   <span className="truncate" style={{ fontSize: "var(--text-control)" }}>
                     {p.name}
@@ -2654,6 +2667,29 @@ export function TabStrip({
         // One per tab: the marker has one slot, and with a split the first pane to report
         // is as good an answer as any — both are in the tab the user is being sent to.
         const finished = panes.map((id) => s.finishedBlocks[id]).find(Boolean);
+        /**
+         * What the dot on this tab is saying, or nothing when it is saying nothing.
+         *
+         * Hoisted out of the marker's `title` because it is read twice now: the tooltip
+         * and the accessible name. A `<span>` with no role is not in the accessibility
+         * tree at all, so the sentence was drawn for the pointer and for nobody else —
+         * a bell, a build still running and a command that just failed were one colour
+         * apiece and silence otherwise. `undefined` on an idle tab is the answer, and it
+         * is why the role below is conditional: an `img` with no name is worse than no
+         * `img`, because a rotor lists it and it identifies nothing.
+         */
+        const activity =
+          anyBell
+            ? t("app.tabBell")
+            : running.length > 1
+              ? `${running.length} commands still running, oldest: ${running[0]!.command}`
+              : running.length === 1
+                ? `Still running: ${running[0]!.command}`
+                : finished
+                  ? `Finished (${finished.status}): ${finished.command}`
+                  : anyExited
+                    ? "A pane in this tab has exited"
+                    : undefined;
         // The same one-slot argument, for a program's OSC 9;4 progress.
         const progress = panes.map((id) => s.panes[id]?.progress).find(Boolean);
         const shown = tabDisplayTitle(tab, s.panes);
@@ -2933,19 +2969,9 @@ export function TabStrip({
                         : "dot-green"
               }`}
               style={{ width: 5, height: 5, flex: "0 0 5px" }}
-              title={
-                anyBell
-                  ? t("app.tabBell")
-                  : running.length > 1
-                    ? `${running.length} commands still running, oldest: ${running[0]!.command}`
-                    : running.length === 1
-                      ? `Still running: ${running[0]!.command}`
-                      : finished
-                        ? `Finished (${finished.status}): ${finished.command}`
-                        : anyExited
-                          ? "A pane in this tab has exited"
-                          : undefined
-              }
+              role={activity ? "img" : undefined}
+              aria-label={activity}
+              title={activity}
             />
             <span
               className="truncate"

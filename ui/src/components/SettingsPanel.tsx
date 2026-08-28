@@ -2802,7 +2802,16 @@ function ShellSection() {
                   gap: "var(--sp-2)",
                 }}
               >
-                <span className={`dot ${status.installed ? "dot-green" : "dot-muted"}`} />
+                {/* Whether the hook is in that shell's rc file. The button at the end
+                    of the row says Install or Remove and so implies it, but a listener
+                    reaching the end of a row to learn what its first column meant is
+                    the arrangement this is against — and the path beside the dot is a
+                    file either way. */}
+                <span
+                  className={`dot ${status.installed ? "dot-green" : "dot-muted"}`}
+                  role="img"
+                  aria-label={status.installed ? "installed" : "not installed"}
+                />
                 <span style={{ width: SHELL_COLUMN }}>{status.shell}</span>
                 <code
                   className="mono meta truncate grow selectable"
@@ -4038,7 +4047,18 @@ function BridgeSection() {
                 data-runtime-id={d.runtime_id}
                 style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
               >
-                <span className={`dot ${d.available ? "dot-green" : "dot-muted"}`} />
+                {/* The same dot and the same two answers the Agents section's list
+                    carries, and the same reason for naming it: `available` is
+                    `path.is_some()`, which nothing else on this row says. The row's chip
+                    reports the adapter's MCP level, which is a different fact — an
+                    adapter can declare `supported` and have no binary resolved. */}
+                <span
+                  className={`dot ${d.available ? "dot-green" : "dot-muted"}`}
+                  role="img"
+                  aria-label={
+                    d.available ? t("settings.field.binaryResolves") : t("settings.field.noBinary")
+                  }
+                />
                 {/* Truncated for the reason every name column in this panel is: the list
                     holds an ACP agent registered from the Agents section, whose display
                     name is whatever the user typed. */}
@@ -4079,7 +4099,14 @@ function BridgeSection() {
                       thing that is observable about the session from here: whether it is
                       still running. It is also what makes the indent under this row the
                       panel's own `--field-detail-indent` rather than a second number. */}
-                  <span className={`dot ${session.running ? "dot-green" : "dot-muted"}`} />
+                  <span
+                    className={`dot ${session.running ? "dot-green" : "dot-muted"}`}
+                    role="img"
+                    // The one observable thing about the session from here, and the rest
+                    // of the row is counts and a runtime id — none of which says whether
+                    // it is still going.
+                    aria-label={session.running ? "running" : "ended"}
+                  />
                   <span
                     className="truncate"
                     title={session.title}

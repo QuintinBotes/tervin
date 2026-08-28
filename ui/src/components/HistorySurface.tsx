@@ -386,7 +386,15 @@ function HistoryDetail() {
                     className="row"
                     style={{ gap: "var(--sp-2)", padding: "var(--sp-0) 0" }}
                   >
-                    <span className={`dot dot-${toneForStatus(block.status)}`} />
+                    {/* The slowest list is command, duration, and nothing else — so
+                        whether the slowest thing that ran also failed was a colour and
+                        only a colour. Named for the reason `BlocksPanel`'s row dot is. */}
+                    <span
+                      className={`dot dot-${toneForStatus(block.status)}`}
+                      role="img"
+                      aria-label={block.status}
+                      title={block.status}
+                    />
                     <span className="mono meta truncate grow" title={block.command}>
                       {block.command}
                     </span>
