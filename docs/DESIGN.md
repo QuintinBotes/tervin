@@ -1016,6 +1016,19 @@ governed by this line; 10.5px is the floor for anything at all. Two rules, one a
 a role and one about the scale, and `ui/src/design/type-floor.test.ts` enforces the
 second over every rung and every call site.
 
+**Colour as decoration** has a second edge that is easy to miss and is the whole of
+what the rule is protecting: a colour is not a *decoration* when it is the only
+statement of a state, it is the only statement — and to a screen reader it is
+silence. The `.dot` this system draws beside a state word is a bare `<span>`, which
+is not in the accessibility tree at all, so a `title` on one is drawn for the pointer
+and for nobody else. Where the word is beside it the dot is reinforcement and the
+rule is working; where a row had no word, the dot was doing the work alone. Eight of
+those were found and named; the sweep, the sites judged redundant, and the reason a
+source scan for this was abandoned are all in
+[`ACCESSIBILITY.md`](./ACCESSIBILITY.md), which is also where the rest of this
+system's accessibility position is written down — including the parts nobody has
+listened to, which is most of them.
+
 **Silent disabled controls** is the one of those that generalises, and
 [`INDICATION.md`](./INDICATION.md) is where it is enforced: every asynchronous
 transition in `ui/src` — each disabled control, each swallowed failure, each

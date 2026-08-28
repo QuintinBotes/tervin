@@ -1,0 +1,267 @@
+# What a screen reader and a keyboard can reach, and what nobody has checked
+
+**No screen reader has ever been run against Tervin.** Not VoiceOver, not NVDA, not Orca,
+not once. Everything below that says "supported" means *the markup does the thing the
+specification asks for, measured on the mounted workspace in a test*. It does not mean
+anybody heard it.
+
+That distinction is the honesty rule applied to this document rather than a caveat
+attached to it. A product that calls itself accessible on the strength of a test suite is
+making exactly the claim `CLAUDE.md` refuses everywhere else: a capability upgraded on
+configuration rather than on observation. So this page has three sections and they are
+the three answers the rule allows — **supported**, which means observed in a test and
+named so you can run it; **unverified**, which means the markup is right and the
+experience is unknown; and **missing**, which means known absent and written down rather
+than discovered later.
+
+The tests are in `ui/src/components/accessibility.dom.test.tsx` unless another file is
+named. They run in jsdom, so they measure the tree, the names, the roles and where focus
+goes — never what a synthesiser says.
+
+---
+
+## 1. The terminal, which is the hard part
+
+The grid is a canvas. Under the default renderer it is not even that — it is a WebGL
+texture — so there is nothing in the DOM to read and no amount of ARIA on Tervin's side
+changes that. What stands in is xterm's own synthetic accessibility tree, and the shape of
+it decides how much of a terminal a blind user actually gets. It is worth knowing exactly,
+because it is not what most people assume:
+
+- **It exists only while screen-reader mode is on.** Settings → Appearance →
+  Accessibility. Off by default, because the mirror is work on every line of output and a
+  `cargo` build produces thousands of them. Nothing else in Tervin depends on the switch.
+- **It publishes the rows currently on the grid, and only those.** One `role="listitem"`
+  per `terminal.rows`, inside one `role="list"`. Scrollback has no nodes at all.
+- **The line numbers are against the whole buffer.** `aria-posinset` is the line's
+  position in the scrollback and `aria-setsize` is the buffer's length, so a reader is
+  told "line 4,181 of 12,000" while twenty of them exist as elements.
+- **Reaching the rest scrolls the grid.** Focusing the first or last row makes xterm
+  scroll the viewport under the tree and move focus to the neighbouring row. It works;
+  it is not the same thing as reading a document.
+- **The live region is assertive**, which is xterm's choice and not a setting. Output
+  interrupts whatever is being read. It caps at twenty lines and then appends a sentence
+  of its own saying there was more, so a build scrolling past is deliberately not read in
+  full.
+- **It clears on blur.** The pane you are not in narrates nothing — see §3.
+
+`what_the_terminal_publishes_with_that_switch_on_is_written_down_here` asserts every one
+of those against the terminal actually running in the test workspace, so this section
+fails rather than goes stale when xterm changes.
+
+### The one thing Tervin could fix from outside, and did
+
+**xterm's row list carries no name and offers no way to give it one.** A window split four
+ways published four identical unnamed lists, and nothing said which shell was which.
+
+The fix is the containing element: a pane box is a `role="group"` labelled by the element
+that draws the pane's name in its own head — so entering a pane is announced with the
+pane's name, and the name announced is the name drawn.
+`a_pane_is_a_named_place_so_two_of_them_can_be_told_apart` asserts the label resolves
+through `aria-labelledby` to the head's own element, including while the pane is being
+renamed, when that element is the field and the name is what is being typed into it.
+
+`group` rather than `region`, deliberately: landmarks are how the shape of the whole
+window is found, and four panes in the landmark rotor would bury the four the workspace
+has.
+
+### Unverified, and it is the biggest unknown on this page
+
+Whether any of that is *usable*. Twenty rows of a live grid with buffer-relative line
+numbers, an assertive region that interrupts, and boundary-focus scrolling is a design
+somebody has to sit with for an hour before anyone can say whether it works. Nobody has.
+Everything in §1 above is the mechanism; none of it is a report.
+
+---
+
+## 2. The workspace around it
+
+### Supported — observed in a test
+
+- **Four landmarks**: the command bar (`banner`), the notice rail (`log`), the surface
+  (`main`) and the status rail (`contentinfo`). Every operable control inside each of
+  them answers to a name, on every one of the eight surfaces, and a name made only of a
+  glyph does not count — `every_control_in_the_workspace_chrome_answers_to_a_name` walks
+  the surfaces one at a time because only one is in the DOM's flow at a time.
+- **Every dialog is swept the same way.** The census of dialogs is derived from `App.tsx`
+  rather than kept by hand, so an overlay added later fails
+  `the_list_above_covers_every_dialog_the_workspace_can_open` until it is covered.
+- **The rotor finds the Deck, the Thread and the timeline by name** —
+  `the_rotor_finds_the_deck_and_the_thread_by_name`, in both of the Agents surface's
+  states, because a heading that exists in only one of them is a place that cannot be
+  found from the other.
+- **Badges say what they count.** "Review, 3 changed files", not "Review 3" —
+  `the_surface_badges_say_what_they_count_rather_than_only_how_many`.
+- **A control that closes something says what it closes.** "Close the inspector", and the
+  visible word is the first word of the name, which is WCAG 2.5.3 —
+  `the_close_control_says_which_panel_it_closes_rather_than_only_close`.
+- **Reduced motion is honoured through the stylesheet**, with `!important` under the real
+  media query so it outranks the inline styles the workspace writes, and nothing anywhere
+  — Tervin's sheet, xterm's, an inline style, or the Web Animations API — declares motion
+  that could outrank it.
+  `the_shipped_stylesheet_zeroes_every_transition_when_the_system_asks_for_less_motion`
+  and the three tests beside it.
+
+### Unverified
+
+Whether the four landmarks are the right four, whether the surface headings are at
+sensible levels for a rotor, and whether the badge sentences are the ones somebody
+listening would want. These are judgements about an experience and they are unmade.
+
+---
+
+## 3. Live regions: what interrupts, and what deliberately does not
+
+Three, and the number is small on purpose. A live region is an interruption, and a
+workspace that announced every change would be one a listener has to fight.
+
+| Region | Politeness | Says |
+| --- | --- | --- |
+| Waiting count | polite | "3 agents waiting on you" — the same derivation as the chip beside it |
+| Notice rail | polite `log` | Each notice as it arrives, appended |
+| Finished elsewhere | polite | The newest command that ended in a pane you were not looking at |
+
+All three are present and empty before they have anything to say, which is what makes the
+arrival of a sentence an announcement rather than a new node nothing was watching:
+`a_waiting_agent_is_announced_and_not_only_drawn`,
+`the_notice_rail_is_a_live_region_that_was_already_being_watched`,
+`a_command_that_ended_out_of_sight_is_announced_and_not_only_marked`.
+
+The rail is `log` and not `status` because it is appended to, and `status` carries an
+implicit `aria-atomic` that would re-read every notice on screen for each new one.
+
+**Why "finished elsewhere" earns an interruption.** A command ending is normally told by
+the shell printing where you are already reading, and the terminal's own live region would
+carry it — except that xterm clears that region on blur, so the pane that just finished a
+build is precisely the pane not narrating it. The tab strip's marker is how this reaches
+an eye, and a marker is a thing you have to be looking at. The line between "worth
+announcing" and "not" is not a new judgement here: `noteBlockFinished` in the store
+already records nothing for a pane that is on screen, and this region announces exactly
+what that leaves.
+
+It names the newest and counts the rest rather than listing them. A live region reads its
+whole content, so four commands ending during one build would be four sentences cutting
+across whatever else is being read — including the output of the build.
+
+**Not announced, on purpose**: every frame of terminal output (that is the terminal's own
+region, §1), a Block starting, a pane gaining focus, a surface changing, and a task's
+progress count. The last of those has a rule of its own — see `docs/INDICATION.md`.
+
+---
+
+## 4. The keyboard
+
+### Supported — observed in a test
+
+- **Tab cannot leave a modal dialog.** Every element carrying `aria-modal="true"` contains
+  Tab in both directions, and a Tab pressed from outside a dialog walks into it rather
+  than into the chrome behind. One implementation, `ui/src/lib/focustrap.ts`, answered on
+  `App`'s window listener, so a dialog added later inherits it. The sweep runs over the
+  same census §2 uses.
+- **The approval sheet's order is the order it reads**: the action, then the refusal, then
+  the approvals with the widest scope last —
+  `the_tab_order_reaches_the_action_then_deny_then_approve` — and
+  `tab_does_not_walk_out_of_the_sheet_into_the_terminal_underneath`, where Return would
+  run a command instead of answering a question about running one.
+- **A field that takes the keyboard gives it back.** The pane head's rename hands it to
+  the shell; the Deck's row rename hands it to the row it was reached from —
+  `gives_the_keyboard_back_to_the_row_when_the_field_closes_at_a_keypress`. Only when the
+  field was closed *at a keypress*: a blur is also what clicking another control produces,
+  and pulling focus back after one would take the keyboard away from what was just pressed
+  — `leaves_the_keyboard_where_a_click_put_it_when_the_field_closes_by_losing_focus`.
+- **The focus ring is one rule and no component may answer the question locally.**
+  `outline: 2px solid var(--tervin-accent)` at `2px` offset, recoloured to the well's
+  accent on a bar inside the terminal well, and the only exemption left in the product is
+  xterm's own helper textarea — the terminal draws its own cursor.
+  `no_component_answers_the_focus_question_for_itself` asserts the list of components
+  writing an outline is empty.
+- **Unhandled keys reach the terminal.** `runAction` returns a bool and only a handled
+  action calls `preventDefault`, which is what keeps `vim` and `emacs` usable. Tab
+  containment follows the same contract: a Tab from the middle of a ring is the browser's
+  to move.
+
+### Reasoned, not observed
+
+**Row actions revealed on hover are reachable by keyboard.** Rename and Forget on a Deck
+row, and the file tree's row actions, are `visibility: hidden` until
+`:hover`, `:focus-within` or `aria-selected`. A `visibility: hidden` element cannot be
+focused, so `:focus-within` can never be triggered by the action itself — it works because
+Tab reaches the row's own button first, which reveals the actions beside it, and Tab then
+continues into them. That is correct as written and is a claim about the cascade: jsdom
+computes neither pseudo-class, so no test in the unit lane can see it, and no e2e test
+covers it yet. **This is the one keyboard claim on this page that rests on reading the
+stylesheet rather than on running something.**
+
+### Missing
+
+- **No skip link.** There is no "skip to the terminal" and no way to jump between
+  landmarks other than the rotor.
+- **The keyboard reference is a reference, not a route.** ⌘/ lists the bindings; it does
+  not let you run one.
+- **No documented keyboard route to a pane's context menu.** The tab menu is reachable at
+  a right-click and by chord; a pane's is not.
+
+---
+
+## 5. Colour
+
+`docs/DESIGN.md`'s rule is that colour never carries a state by itself, and the state's
+word is always beside it. Most of the product keeps it — the Deck's rows, the Tasks rows,
+the approval sheet's level, the inspector's status, the supervisor row, the remote hosts
+list all draw the word and colour it.
+
+A `.dot` is a 6px disc with no text in it, and as a bare `<span>` it is not in the
+accessibility tree at all — not even as an unnamed node. A `title` on one is therefore
+drawn for the pointer and for nobody else. Eight dots were the whole statement of a state
+and are now named with `role="img"`: the tab strip's activity marker, the profile marker
+in the command bar and again in its menu, the Blocks row's status and the running row's,
+History's slowest list, a Thread diagnostic's severity, and two rows in Settings — whether
+an adapter's binary resolved and whether an MCP session is still running — plus the shell
+integration row.
+
+**The sweep behind that was by hand**, over every `.dot` in `ui/src`. Two attempts at a
+source scan for "every dot declares itself" both matched prose inside comments and both
+missed a ternary that spelled its two classes out; a scan wrong in both directions is
+worse than an audit that says plainly how it was done. What is machine-checked is the
+outcome for two of the eight —
+`the_tab_marker_says_what_it_is_marking_rather_than_only_colouring_it` and
+`the_profile_marker_says_sensitive_rather_than_turning_amber` — and the rest are asserted
+by nothing. If a ninth appears, this paragraph is the only thing that will catch it.
+
+A marker with nothing to say carries no role at all rather than an empty one: an `img`
+with no name is listed by a rotor and identifies nothing.
+
+### Unverified
+
+Contrast. `ui/src/design/contrast.test.ts` measures the pairs the design system defines
+against both chromes, which is a stronger check than most products have — but nothing
+measures a terminal *theme* the user imported, and the well is where most of the text on
+screen is. A palette pasted in from anywhere can be illegible and Tervin will not say so.
+
+---
+
+## 6. What would change these answers
+
+In rough order of how much each would tell us:
+
+1. **An hour with VoiceOver and a split window**, doing one real task: run a build in one
+   pane, answer an approval, read the failure. Most of §1's unknowns fall out of that
+   single session, and several of §2's judgements probably change.
+2. **The same with NVDA or Orca**, once Linux is a platform Tervin claims — it is not
+   today.
+3. **A contrast check over an imported terminal theme**, which is the one measurable gap
+   in §5 and needs no screen reader at all.
+4. **An e2e assertion that Tab reaches a hover-revealed row action**, which would move
+   §4's one reasoned claim into the observed list.
+
+Until (1) happens, the honest summary of this whole page is: *the markup has been done
+carefully and checked mechanically, and nobody has listened to it.*
+
+---
+
+## Further reading
+
+- [DESIGN.md](DESIGN.md) — the colour rule, the focus ring, and what the interface may not do
+- [INDICATION.md](INDICATION.md) — what may be said about work in progress, and why no bar
+- [COMPONENTS.md](COMPONENTS.md) — every component and its pinned geometry
+- [ARCHITECTURE.md](ARCHITECTURE.md) — where the boundaries are and why

@@ -1046,6 +1046,9 @@ TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime -- the_real_cli_honours_a_refus
   refused permanently rather than deferred.
 - **[UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md)**: why one composer addresses two
   destinations and detects neither — the argument, written before the box was built.
+- **[ACCESSIBILITY.md](docs/ACCESSIBILITY.md)**: what a screen reader and a keyboard can
+  reach, what the terminal's canvas publishes instead of text, and the parts nobody has
+  listened to — which is most of it.
 
 ## Status
 
