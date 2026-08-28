@@ -173,7 +173,7 @@ from the same `waitingPhrase`.
 
 ### Toggle — `.toggle`
 
-30 × 17 track, 13px knob, teal when on and `#2A2E2C` when off. The track's colour
+30 × 17 track, 13px knob, the accent when on and `#2A2E2C` when off. The track's colour
 transitions over 120ms; **the knob does not move over time.** A control whose position is
 animated is briefly in neither state, and a switch is read by where its knob is.
 
@@ -391,12 +391,14 @@ This component is where the secret-value rule above lives.
 
 ### Changed-file link — `.file-link`
 
-Transparent, zero padding, no border, **teal mono text**, hovering to `--accent-hi`.
+Transparent, zero padding, no border, **mono text in the accent**, hovering to
+`--accent-hi`.
 
-**This is the one sanctioned use of teal as text in the product.** Spec 20.8's accent
-discipline lists where teal may appear — a 2px nav underline, a 2px left border on a
-selected row, a 1px button outline, a prompt glyph, a fill on a button no taller than 30,
-and the seam — and every one of those is a line or a fill. The exception is written down
+**This is the one sanctioned use of the accent as text in the product.** The accent
+discipline in `docs/DESIGN.md` lists where it may appear — a 2px nav underline, a 2px
+left border on a selected row, a 1px button outline, a prompt glyph, a fill on a button
+no taller than 30, and the caret in the mark — and every one of those is a line or a
+fill. The exception is written down
 here because an exception nobody can find is an exception everybody copies.
 
 What earns it: these rows leave the surface. Every other line in the context inspector
@@ -411,7 +413,7 @@ what changed, and it is not part of the link.
 path crosses to Review, so it is the same kind of row — and there the colour carries
 weight the inspector's does not: a path Tervin has *observed on disk* is drawn as a link
 and one it has not is drawn as plain text in the same row, so the colour is what says
-which of the two this is. The teal covers the file name; the directory before it stays
+which of the two this is. The accent covers the file name; the directory before it stays
 `--dim`, because it is `.path-label` inside the link and the affordance belongs to the
 name that identifies the row.
 
@@ -561,8 +563,8 @@ down instead of across. **30** tall, radius **8**, full width, and the selected 
 accent as the fill with the label as `--accInk` — the redesign's pill, which both settings
 screenshots show. The bottom border is switched *off* rather than left at zero width so the
 box stays exactly 30 under `box-sizing: border-box`, and the 2px leading edge is still
-reserved on every item and still turns teal on the selected one. Under the fill it is
-invisible; it is what the row marks itself with if the fill is ever taken away, and it
+reserved on every item and still takes the accent on the selected one. Under the fill it
+is invisible; it is what the row marks itself with if the fill is ever taken away, and it
 costs nothing to keep.
 
 The height is load-bearing twice. 30 is where spec 20.8 stops calling an accent fill a
@@ -1003,9 +1005,9 @@ thing this surface docks today and is the number that dock takes if it is built.
 appear here and how to make it appear. An empty state naming a key that would do nothing
 is a dead end, not a hint.
 
-**Resize handle** — `.handle-col` / `.handle-row`: a 5px line with a 15px hit area, teal
-while hovered or dragging. The line is what is right to *see* and the wrong thing to
-*hit*; the pseudo-element widens the target without thickening the line.
+**Resize handle** — `.handle-col` / `.handle-row`: a 5px line with a 15px hit area, the
+accent while hovered or dragging. The line is what is right to *see* and the wrong thing
+to *hit*; the pseudo-element widens the target without thickening the line.
 
 **System notification**: radius 12, macOS surface and greys, up to three inline actions.
 Deliberately outside Tervin's scale — at that point it is the OS speaking, so it matches
@@ -1036,14 +1038,14 @@ number is an upper bound.
 | Deck state | Deck | 118 **floor** | a state word, sometimes with `· observed` |
 | Step ordinal | Plan | 22 **floor** | three tabular digits |
 | Instruction kind | Settings, instruction list | 168 **floor** | `Copilot instructions`, in the user's mono face |
-| Section rail | Settings | 178 | the longest section name, with clear space |
+| Section rail | Settings | 186 | the longest section name, with clear space |
 | Name | Settings, five lists | 150 | a shipped runtime name — **truncates** |
 | Row label | Settings | 90 | `Tabs`, `The + button`, `File explorer`, `Use` |
 | Shell | Settings | 96 | a shell's name, and the supervisor row under it |
 | Action | Settings, keybinding editor | 190 | the longest label in `DEFAULT_BINDINGS` |
 | Rule name | Settings, policy rules | 170 | the longest name in `default_rules()` — **truncates** |
 | Audit stamp | Settings, audit log | 140 | `toLocaleString()`, 12-hour form — **truncates** |
-| Audit actor | Settings, audit log | 92 | a runtime id — **truncates** |
+| Audit actor | Settings, audit log | 94 | a runtime id — **truncates** |
 | Audit phase | Settings, audit log | 68 | `requested`, `decided`, `pre_exec`, `post_exec` |
 | Audit decision | Settings, audit log | 62 | `allowed`, `denied`, `asked` |
 

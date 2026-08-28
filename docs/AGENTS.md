@@ -151,7 +151,8 @@ themselves stay in the `.tervin/` panel beside the pattern that would fire them.
 trigger that only reports is not held back, because saying so runs nothing and sends
 nothing.
 
-Triggers are written in Settings › Triggers. A trigger's `run` action goes to Tervin
+Triggers are written in Settings › Agents › Triggers. A trigger's `run` action goes to
+Tervin
 Rules with the trigger as the actor rather than you, for the same reason: nobody typed
 it, and an approval sheet saying a person asked for a command they never wrote would be
 the wrong name on the decision.
@@ -450,11 +451,11 @@ that answering does not undo it.
 
 Only an agent's request is posted. A command you typed, or one a trigger asked for, is
 answered in the window you are already in. Delivery works from the built `Tervin.app`
-and not from `pnpm app` — Settings → macOS states that in the row.
+and not from `pnpm app` — Settings → About → macOS states that in the row.
 
 ### Requiring a fingerprint on the serious ones
 
-Settings → macOS → Security and system has a switch: **Touch ID for high-risk
+Settings → About → macOS → Security and system has a switch: **Touch ID for high-risk
 approvals**. It is off, and turning it on puts a Touch ID prompt in front of any approval
 Tervin classified **High** or **Critical** — `sudo`, a force push, a production target, a
 destructive migration. It applies wherever you answer from, because the check sits in the

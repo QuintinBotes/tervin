@@ -592,7 +592,8 @@ because the browser route is the one the loophole does not cover.
 
 ### W11 — The platform seam — **done**; Linux itself — **cannot be done here**
 
-`tervin-core/src/platform.rs` is the seam, and the interesting part of it is not the enum.
+`tervin-core/src/platform/mod.rs` is the seam, and the interesting part of it is not the
+enum.
 
 **It removed a second `Platform`.** `macos.rs` had one with two arms — macOS, and a string
 for everywhere else — which is the right shape for "am I on a Mac" and the wrong shape for

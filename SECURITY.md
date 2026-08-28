@@ -110,7 +110,8 @@ on the banner that answering does not undo it. The Approve button carries macOS'
 check on device state rather than a biometric one.
 
 **Touch ID can stand in front of a High or Critical approval, and it is off until asked
-for.** With `security.touch_id_high_risk` set — the switch in Settings › macOS — Tervin
+for.** With `security.touch_id_high_risk` set — the switch in Settings › About › macOS —
+Tervin
 asks `LAContext` for a biometric confirmation before it puts such a decision through. The
 check is inside `commands::resolve_request`, not in the sheet, so the notification banner
 and the menu bar extra are not ways around it. Four properties are deliberate. It is

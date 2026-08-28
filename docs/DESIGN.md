@@ -81,7 +81,7 @@ property is a legitimate change that is not this one.
 | `--tervin-ink-2` | `#C6C6CE` | `#3B3B48` | Secondary body text |
 | `--tervin-muted` | `#8D8D99` | `#63636E` | Labels, metadata |
 | `--tervin-dim` | `#5E5E6A` | `#93939F` | Timestamps, keyboard hints, placeholder text |
-| `--tervin-accent` (`acc`) | `#625CFF` | `#4442D0` | Focus, selection, primary action, brand seam |
+| `--tervin-accent` (`acc`) | `#625CFF` | `#4442D0` | Focus, selection, primary action, the caret in the mark |
 | `--tervin-accent-hi` | `#8B84FF` | `#3534B4` | Hover on the accent |
 | `--tervin-accent-ink` | `#08080A` | `#FAFAFC` | Text drawn *on* the accent |
 | `--tervin-overlay` | `#141418` | `#F7F7FA` | The overlay surface: dialogs, palette, menus |
@@ -208,9 +208,12 @@ on the background it was picked against, which under Paper is the wrong backgrou
 **No** gradients, glassmorphism, purple/blue "AI" styling, neon, or glow. Colour
 is never decoration: only state, focus, or brand.
 
-**Teal is a line or a fill, never text — with one exception, and it is named.** It
-appears as a 2px nav underline, a 2px left border on a selected row, a 1px button
-outline, a prompt glyph, a fill on a button no taller than 30px, and the brand seam. The
+**The accent is a line or a fill, never text — with one exception, and it is named.**
+It appears as a 2px nav underline, a 2px left border on a selected row, a 1px button
+outline, a prompt glyph, a fill on a button no taller than 30px, and the caret in the
+mark. This rule said *teal* through two accents, which is how a discipline outlives the
+colour it was written about: what it is about is the token, and the token is `#625CFF`.
+The
 exception is `.file-link` — the changed-file rows in the context inspector, and the paths
 in the diagnostics dock that Tervin has seen on disk — which are the rows in the product
 that leave the surface they are drawn on; the argument is in
@@ -806,9 +809,9 @@ support is additive.
 
 **Focus is `outline: 2px solid` the accent at `outline-offset: 2px`, and it is not
 suppressed.** One geometry everywhere; only the colour changes, to `--well-accent` on a
-bar inside the well, because the chrome's accent is a dark teal on a near-black slab
-under Paper. It was 1px at 1px, which shared an edge with the control's own border and
-read as a slightly wrong border rather than as a mark.
+bar inside the well, because the chrome's accent is a dark violet — `#4442D0` — on a
+near-black slab under Paper. It was 1px at 1px, which shared an edge with the control's
+own border and read as a slightly wrong border rather than as a mark.
 
 There are exactly two exemptions and both are stated in `base.css` where they are
 written. **xterm's text area**, because the terminal draws its own cursor and a ring

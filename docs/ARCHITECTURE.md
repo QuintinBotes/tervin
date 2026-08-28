@@ -252,7 +252,7 @@ supervisor's own observed `PaneStatus`, because a handle on this side would answ
 
 ### The PTY is not split across the socket
 
-Everything `PERFORMANCE.md` and this document say about the pump stays true because none
+Everything this document says about the pump stays true because none
 of it moved. The 6 ms/32 KiB coalescing, the 120 ms synchronized-output ceiling and the
 `tcgetattr` input gate all live inside `PtySession::spawn`, and the daemon calls that
 function unchanged. One flush becomes one frame: the benchmark finds the same median
@@ -1410,7 +1410,7 @@ whole section exists to avoid.
 Worth stating plainly, because three traits with a Windows arm described in every one of
 their doc comments is exactly the shape of work that gets read as a port in progress. It
 is not one. **Nothing in this repository runs on Windows, nothing is being written to, and
-`platform.rs` still says the application does not start there** — the pseudo-terminal row
+`platform/mod.rs` still says the application does not start there** — the pseudo-terminal row
 is `Unsupported`, and every pane depends on it.
 
 What the traits buy is that the work is now four separable pieces with a named shape each,
@@ -1461,7 +1461,7 @@ it, and reporting that as *no NVIDIA here* would be stating a hardware fact noth
 established. `Unreadable` changes nothing and names the variable in the log, which is the
 same distinction `binaries::Located` draws between `Unproven` and `NotInstalled`.
 
-The `webview_rendering` row in `platform.rs` is where that is said out loud. A decision
+The `webview_rendering` row in `platform/mod.rs` is where that is said out loud. A decision
 taken on the user's behalf about how their window is drawn belongs in the table whether or
 not anybody would otherwise notice it, and the row is `Partial` on Linux for the reason
 every row there is: nobody has run it.
@@ -1894,7 +1894,7 @@ beside it rather than sitting there looking live. What acceptance does not prove
 the chord will ever arrive — a combination the window server keeps for itself can be
 accepted here and swallowed before any application sees it, and nothing on this side can
 observe that. So the copy says "registered with the system", never "working", and pressing
-it is a numbered step in `docs/MANUAL-TEST.md` rather than something a test claims.
+it is something a person checks by hand rather than something a test claims.
 `nothing_is_registered_until_the_system_has_taken_it` holds the flag to the call.
 
 ## What Tervin can see of the machine it was opened on

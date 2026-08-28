@@ -1131,7 +1131,8 @@ What is deliberately incomplete, and tracked rather than hidden:
   builds three formats and publishes none of them. Windows is out of scope for v1.0, also
   by decision, and has the trait boundaries and nothing else: ConPTY, named pipes, a Job
   Object and Windows Hello are four separate pieces of work, none of them has been
-  started, and `platform.rs` still says the application does not start there. Neither
+  started, and `crates/tervin-core/src/platform/mod.rs` still says the application does not
+  start there. Neither
   platform has been exercised, and a green CI
   run on one of them would not be enough to change these lines — which is exactly what the
   Linux jobs' closing steps say in their own logs.
