@@ -248,9 +248,20 @@ export async function ask(text: string): Promise<void> {
 // rather than imported from `ui/src/lib/api.ts`. Deliberate: this is a diagnostic, and
 // it must not stop compiling because a field it never looks at moved.
 
-/** What `threads_recent` answers with. */
+/**
+ * What `threads_recent` answers with.
+ *
+ * Flat, because `RecentThread` carries the Thread under `#[serde(flatten)]`; reading it
+ * as `{ thread: … }` is what the first version did and it threw "Cannot read properties
+ * of undefined" from inside the diagnostic — caught by `describeAgentState`'s own guard
+ * and printed instead of the state it was there to report. Found by forcing a wait to
+ * time out rather than by reading the type, which is the only way a failure path ever
+ * gets tested.
+ */
 interface RecentThreadRow {
-  thread: { id: string; state: string; task_title: string };
+  id: string;
+  state: string;
+  task_title: string;
 }
 
 /** What `thread_info` answers with. */
@@ -264,6 +275,16 @@ interface ThreadInfoRow {
 interface StoredEvent {
   payload: { type: string };
 }
+
+/**
+ * Event kinds the timeline never draws, whatever the store holds.
+ *
+ * The `visible` filter in `ui/src/components/ThreadPanel.tsx`, minus the one case that
+ * depends on a setting: an `agent.message` marked as reasoning is also hidden while
+ * reasoning is off, and that is said in the sentence rather than listed here, because
+ * excluding the whole kind would hide a missing `RESULT=`.
+ */
+const HIDDEN_FROM_THE_TIMELINE = ["thread.state", "subagent.progress", "reasoning.progress"];
 
 /** The last `lines` lines of a file, or a sentence saying why there are none. */
 function tail(file: string, lines: number): string {
@@ -315,6 +336,13 @@ export async function describeAgentState(): Promise<string> {
   const say = (line: string) => out.push(line);
 
   let shownKinds: string[] = [];
+  // Whether the timeline was on screen and answered at all, which is not the same
+  // question as whether it had rows. It is separated because the comparison below reads
+  // an unanswered timeline as an empty one, and then accuses the window of dropping
+  // every event the store holds — which is what it did, on a run where the surface had
+  // simply been navigated away from. This is the direction the honesty rule cares about:
+  // saying nothing is recoverable, blaming the wrong thing is not.
+  let timelineAnswered = false;
   try {
     shownKinds = await browser.execute(() =>
       Array.from(document.querySelectorAll('[data-testid="thread-event"]')).map(
@@ -322,10 +350,15 @@ export async function describeAgentState(): Promise<string> {
       ),
     );
     const text = await $('[data-testid="thread-timeline"]').getText();
+    timelineAnswered = true;
     say(`The timeline is showing ${shownKinds.length} row(s): ${shownKinds.join(", ") || "none"}`);
     say(`  ${text.trim() || "(no text)"}`);
   } catch (e) {
-    say(`The timeline could not be read: ${(e as Error).message}`);
+    say(
+      `The timeline could not be read, so nothing below is a claim about what it drew: ${
+        (e as Error).message
+      }`,
+    );
   }
 
   try {
@@ -347,7 +380,7 @@ export async function describeAgentState(): Promise<string> {
           "question is the composer and the notice rail above, not the agent.",
       );
     } else {
-      const newest = recent[0]!.thread;
+      const newest = recent[0]!;
       say(`The newest Thread is ${newest.id} — state ${newest.state}, "${newest.task_title}".`);
 
       const stored = await ipc<StoredEvent[]>("thread_events", {
@@ -358,15 +391,34 @@ export async function describeAgentState(): Promise<string> {
         `The store recorded ${stored.length} event(s) for it: ` +
           `${stored.map((e) => e.payload.type).join(", ") || "none"}`,
       );
-      if (stored.length > shownKinds.length) {
+      // Kinds rather than a count, and the difference is the whole reliability of this
+      // line. Counting accuses the window on every healthy run: the timeline drops
+      // `thread.state` by design and collapses runs of identical consecutive events into
+      // one row, so a store of sixteen against a timeline of twelve is what *correct*
+      // looks like — which the first version of this said out loud, wrongly, the first
+      // time it ran. A kind the store recorded and the timeline draws none of survives
+      // both, because a collapsed run still leaves one row of its kind.
+      const drawn = new Set(shownKinds);
+      const missing = !timelineAnswered
+        ? []
+        : [...new Set(stored.map((e) => e.payload.type))]
+            .filter((kind) => !HIDDEN_FROM_THE_TIMELINE.includes(kind))
+            .filter((kind) => !drawn.has(kind));
+      if (!timelineAnswered) {
+        say("The timeline never answered, so the store cannot be held against it here.");
+      } else if (missing.length === 0) {
+        say("Every kind the store recorded is drawn on the timeline.");
+      } else {
         // The one line worth reading first when it appears.
         say(
-          `>> The store holds ${stored.length - shownKinds.length} event(s) the timeline ` +
-            "is not showing. The agent was not silent — the window dropped them. " +
-            "`appendThreadEvent` in ui/src/lib/store.ts discards an event for a Thread " +
-            "it has not been told about yet, and `upsertThread` then writes `events: []` " +
-            "over anything that did land, so every event emitted between the host " +
-            "starting the session and `thread_start` answering the webview is lost.",
+          `>> The store holds kinds the timeline draws none of: ${missing.join(", ")}. ` +
+            "One innocent reading is left, and only one: an `agent.message` that is " +
+            "reasoning is hidden while reasoning is off. Anything else here means the " +
+            "agent was not silent and the window lost it. `appendThreadEvent` in " +
+            "ui/src/lib/store.ts discards an event for a Thread it has not been told " +
+            "about yet, and `upsertThread` then writes `events: []` over anything that " +
+            "did land, so everything emitted between the host starting the session and " +
+            "`thread_start` answering the webview can go missing.",
         );
       }
 
