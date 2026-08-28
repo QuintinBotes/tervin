@@ -17,52 +17,32 @@ you about what they are doing.
 
 > ## ⚠️ In development
 >
-> **v1.1.0 is released, and it carries what this document describes.** The gap this notice
-> tracked for three releases — a tree a hundred commits past anything downloadable — is
-> closed: the violet chrome, Settings' five pages, the file panel a click opens, the
-> control socket's reading verbs and the Linux packaging are in the release, not only in
-> the checkout.
->
-> **What is still true, and is why this notice remains.** Local data formats are not
-> stable and the SQLite schema gains columns as features land. macOS is the only platform
-> this project claims — 1.1.0 is the first release whose Linux suite runs in CI rather
-> than merely building, which is a better position than before and is not a claim that
-> Linux works. Every build is unsigned and unnotarised, so a checksum is the only thing
-> vouching for a binary.
->
-> **Per route, what was observed and when** is the table below, and it is not uniform: the
-> Homebrew formula was run end to end on 2026-08-27 against 1.0.2, inheriting a `brew
-> trust` granted three days earlier rather than re-observing Homebrew's refusal; the
-> `curl` route was last run end to end against v0.1.0's artefacts; the cask has never been
-> run as a route at all.
->
-> **`npx tervin` resolves, and what it fetches is v1.0.0 — two releases behind every other
-> route.** It went up on 2026-08-24 from somebody's terminal, is the only version on the
-> registry, and carries no provenance attestation. What is up there is the *older* npm
-> channel, so it hands over the window and not just the command line, and **nobody has run it
-> end to end** — that is a reading of the published package, not an installation.
->
-> **Nothing here has been used in anger.** The test suite is substantial and the awkward
-> paths are covered deliberately, but a test suite is not a user.
+> **v1.1.0 is released and carries what this page describes.** The gap this notice tracked
+> for three releases — a tree a hundred commits past anything downloadable — is closed.
 >
 > **Local data formats are not stable.** Blocks, Threads, prompt history and saved sessions
 > live in a SQLite database that gains columns as features land. Migrations are written and
-> tested; the schema is still a moving target. Do not treat it as an archive of anything you
-> cannot lose.
+> tested; the schema still moves. Do not treat it as an archive of anything you cannot lose.
 >
-> **macOS only, in practice.** The code is written for Unix generally and the PTY layer has
-> no macOS-specific assumptions, but macOS is the only platform anything has been run on.
-> "Should work on Linux" is not a claim, it is a guess. Linux is deferred rather than merely
-> unexercised: it was removed from the road to 1.0 on 2026-08-16 by decision. What landed
-> since is only what can be done honestly without a machine — the tree compiles and its
-> platform-independent suite passes there in CI, the three seams a port has to fill are
-> traits, and `packaging/linux/` builds a `.deb`, an `.rpm` and an AppImage. **None of that
-> is a claim that Tervin runs on Linux.** Nobody has opened a window, installed one of those
-> packages or driven a pane there, nothing is published, and `Platform::exercised` is still
-> false.
+> **macOS is the only platform this project claims.** The code is written for Unix
+> generally and the PTY layer has no macOS-specific assumptions, but macOS is where the work
+> is done. 1.1.0 is the first release whose Linux suite runs in CI rather than merely
+> compiling, and `packaging/linux/` builds a `.deb`, an `.rpm` and an AppImage. That is a
+> better position than the last release and it is still not a claim that Linux works:
+> `Platform::exercised` is false, and nothing is published for it.
 >
-> What *is* true is the documentation. Where Tervin cannot do something — gate Codex,
-> guarantee a permission stop, produce an exit code no runtime reported — it says so.
+> **Every build is unsigned and unnotarised**, so a checksum is the only thing vouching for
+> a binary. Install routes differ in what has actually been observed of them, and the table
+> below says so per route rather than averaging it.
+>
+> **`npx tervin` fetches v1.0.0**, two releases behind. It went up by hand on 2026-08-24,
+> is the only version on the registry, carries no provenance attestation, and nobody has run
+> it end to end — that is a reading of the published package, not an installation.
+>
+> **Nothing here has been used in anger.** The suite is substantial and the awkward paths
+> are covered deliberately, but a test suite is not a user. Where Tervin cannot do something
+> — gate Codex, guarantee a permission stop, produce an exit code no runtime reported — it
+> says so rather than rounding up.
 
 ---
 
@@ -126,33 +106,46 @@ runtime's own checks. [AGENTS.md](docs/AGENTS.md) is the rest, including first r
 
 ## Seven surfaces, on ⌘1 to ⌘8
 
-Terminal, Agents, Ledger, Review, Plan, Debug and History. Tasks is out of the dock for now
-and its chord is unbound rather than renumbered. The top bar, the command palette and the
-three layout modes read one list, so a surface cannot be in the navigation and missing from a
-search. Agents comes first because it is where an agent is waiting on you, and its badge
-counts *decisions* rather than running agents. **Ledger** is every command and every refusal
-in the order it happened, each row sealed against the row before it and never rewritten; it
-is *tamper-evident, not signed*, because anything that can write the database can recompute
-the chain. **Tasks** shows the project's runnable sequences, and where a project's `.tervin/`
-has not been enabled Run is *absent* rather than greyed out. Around them are five zones and
-no sixth — command bar, surface, terminal canvas, context inspector, status rail. There is no
-activity rail, because a rail plus a terminal plus an inspector is three columns and on a
-laptop the one that loses is the terminal.
+Terminal, Agents, Ledger, Review, Plan, Debug and History. Tasks is out of the dock for now,
+with its chord unbound rather than renumbered.
+
+- **Agents** comes first, because it is where something is waiting on you. Its badge counts
+  *decisions*, not running agents.
+- **Ledger** is every command and every refusal in the order it happened, each row sealed
+  against the one before it. *Tamper-evident, not signed* — anything that can write the
+  database can recompute the chain.
+- **Tasks** lists a project's runnable sequences. Where `.tervin/` has not been enabled, Run
+  is *absent* rather than greyed out.
+
+The top bar, the command palette and the three layout modes read one list, so a surface
+cannot be in the navigation and missing from a search.
+
+Around them are five zones and no sixth: command bar, surface, terminal canvas, context
+inspector, status rail. There is no activity rail — a rail plus a terminal plus an inspector
+is three columns, and on a laptop the terminal is what loses.
 
 ## The terminal
 
-⌥⌘T moves the focused pane into a tab of its own with its process intact, ⇧⌘T duplicates a
-pane, ⇧⌘Space puts a vi cursor over the scrollback, ⌥⌘B fans typing out to every pane in the
-tab, ⇧⌘F searches Blocks, prompt history, files, commits and the live panes at once, ⌘E asks
-*your own shell* what completes, and ⌘/ prints the bindings — every one of which is editable.
-Four of those carry a statement rather than a control: broadcast says that **nothing gates
-those keystrokes**; ⌘/ prints the reason where nothing answers a keystroke, instead of
-dropping the row; a search source that cannot answer says so by name rather than returning
-zero rows that read as "nothing matched"; and a completion is `Supported` only where one
-actually ran. Detaching a pane to a separate window is refused, with the reason in the
-capability file rather than in a control that does nothing, and a program that states its own
-progress has that number shown as a number and never as a filled track, because a bar would
-be Tervin's claim at Tervin's geometry ([INDICATION.md](docs/INDICATION.md)).
+| | |
+| --- | --- |
+| ⌥⌘T | Move the focused pane into its own tab, process intact |
+| ⇧⌘T | Duplicate a pane |
+| ⇧⌘Space | A vi cursor over the scrollback |
+| ⌥⌘B | Fan typing out to every pane in the tab |
+| ⇧⌘F | Search Blocks, prompt history, files, commits and live panes at once |
+| ⌘E | Ask *your own shell* what completes |
+| ⌘/ | Print the bindings |
+
+Every binding is editable. Four of them state something rather than offer a control:
+broadcast says **nothing gates those keystrokes**; ⌘/ prints the reason where nothing answers
+a key instead of dropping the row; a search source that cannot answer says so by name, rather
+than returning zero rows that read as "nothing matched"; and a completion is `Supported` only
+where one actually ran.
+
+Detaching a pane to a separate window is refused, with the reason in the capability file
+rather than in a control that does nothing. A program that reports its own progress has that
+number shown as a number, never as a filled track — a bar would be Tervin's claim at Tervin's
+geometry ([INDICATION.md](docs/INDICATION.md)).
 
 Blocks survive `ssh` and nested shells, and a pane says when it has stopped forming them and
 why — decided on the command line the shell reported rather than on an absence of bytes. The
@@ -391,33 +384,30 @@ first-run flow and its disclosure levels, and the permission model including the
 Tervin admits it cannot enforce anything. Deliberately incomplete, and tracked rather than
 hidden:
 
-- **Attaching to one pane from two windows.** The supervisor takes more than one client, but
-  Tervin builds a single window and nothing has driven two of them against one pane. None of
-  this leaves the machine either: the socket is a local file whose permissions are its
-  authentication, and there is no route to a daemon over a network.
+- **Attaching to one pane from two windows.** The supervisor takes more than one client;
+  Tervin builds a single window, and nothing has driven two against one pane. The socket is
+  a local file whose permissions are its authentication — there is no route to it over a
+  network.
 - **A Thread does not survive the window.** Only the pseudo-terminals moved into the daemon,
-  so an agent Tervin launched ends with the window and the reattach path carries no Thread,
-  on purpose. What a reattached pane does about an agent already running in it is checked by
-  hand and by nothing else.
+  so an agent Tervin launched ends with the window and the reattach path carries no Thread.
+  What a reattached pane does about an agent already running in it is checked by hand and by
+  nothing else.
 - **What first run does not read.** Not iTerm2's or Terminal.app's keybindings, and not VS
-  Code's default keymap — only your own `keybindings.json`, which it lists with its path and
-  maps onto nothing, because a command id from another application does not name anything
-  Tervin can do. Terminal.app's palette is reported as a refusal with its reason rather than
-  decoded: its colours are archived `NSColor` objects.
-- **CLI flag completions for a command your shell knows nothing about.** ⌘E asks your own
-  shell rather than carrying spec data, and a shell Tervin cannot drive is named once in
-  Settings › Bridge instead of once per keystroke. What is absent is the curated corpus Warp
-  ships, so a command with no completion registered anywhere has no answer unless you turn on
-  `--help` parsing, which is off by default.
-- **An SSH latency number.** SSH exposes no round-trip time, so a number here would be a
-  measurement of something else wearing a latency label. What Tervin reports is what it
-  observes: a pane whose `ssh` exits says **Disconnected** with the status it was given, and
-  Reconnect starts a new shell on the host and says so.
-- **Linux and Windows.** Not claimed, and not for the same reason. The notice above says
-  where Linux stands and what the scaffolding is. Windows is out of scope for v1.0, by
-  decision, and has the trait boundaries and nothing else: ConPTY, named pipes, a Job Object
-  and Windows Hello are four separate pieces of work, none of them started. Neither platform
-  has been exercised, and a green CI run on one would not be enough to change these lines.
+  Code's default keymap — only your own `keybindings.json`, listed with its path and mapped
+  onto nothing, because a command id from another application does not name anything Tervin
+  can do. Terminal.app's palette is reported as a refusal with its reason: its colours are
+  archived `NSColor` objects.
+- **Flag completions for a command your shell does not know.** ⌘E asks your shell rather
+  than carrying spec data. There is no curated corpus, so a command with no completion
+  registered anywhere has no answer unless you turn on `--help` parsing, which is off by
+  default.
+- **An SSH latency number.** SSH exposes no round-trip time, so a number here would measure
+  something else wearing a latency label. A pane whose `ssh` exits says **Disconnected** with
+  the status it was given, and Reconnect starts a new shell and says so.
+- **Linux and Windows**, for different reasons. Linux stands where the notice above says:
+  tested in CI, packaged, unexercised as an application. Windows has the trait boundaries and
+  nothing else — ConPTY, named pipes, a Job Object and Windows Hello are four separate pieces
+  of work, none started, and none planned.
 
 ## Licence
 
