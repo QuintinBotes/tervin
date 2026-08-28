@@ -85,14 +85,15 @@
  * What that gate amounts to today is stated rather than implied, because the sentence
  * above used to end "and recorded in the audit" and that was not true of these rows: a
  * `zellij action` line classifies Low and the shipped rules name no zellij, so the answer
- * is usually allow, and `evaluate_action` writes an audit row for a trigger's action and
- * not for a person's — so an allowed row leaves no record anywhere. What is recorded is a
- * decision somebody took: `rules_resolve` writes that row when a held request is
- * answered. Held is not hypothetical either, and the way it happens is unobvious — the
- * shipped rules are unanchored patterns read against the whole line, and a *tab name* is
- * part of the line, so renaming a tab to `git push --force` raises the sheet under that
- * rule's own sentence. `runZellijVerb`'s doc carries the argument; the claim these rows
- * make is that the line judged is the line run and that every refusal path sends nothing.
+ * is usually allow, and `evaluate_action` writes an audit row for a command Tervin will
+ * submit into a pane — which this is not — so an allowed row leaves no record anywhere.
+ * What is recorded is a decision somebody took: `rules_resolve` writes that row when a
+ * held request is answered. Held is not hypothetical either, and the way it happens is
+ * unobvious — the shipped rules are unanchored patterns read against the whole line, and
+ * a *tab name* is part of it, so renaming a tab to `git push --force` raises the sheet
+ * under that rule's own sentence. `runZellijVerb`'s doc carries the argument; the claim
+ * these rows make is that the line judged is the line run and that every refusal path
+ * sends nothing.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";

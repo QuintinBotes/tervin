@@ -2382,20 +2382,67 @@ pub struct EvaluationResult {
     pub expansion: Option<shell_integration::Expansion>,
 }
 
+/// Who is putting a command to Tervin Rules, and whether Tervin will submit it.
+///
+/// **Not a fifth actor, and not a rewording of one.** `ActionContext` answers *who is
+/// asking* and there are four answers to that; two of the three arms here ask as the same
+/// one of them, `user`. What this answers is the different question [`evaluate_action`]
+/// needs and cannot see for itself: **if the answer is yes, does Tervin write these bytes
+/// into a pane?** That is what decides whether there will be a ledger Run for this
+/// command at all, and therefore whether the decision has to be written down somewhere the
+/// Run can reach.
+///
+/// A new caller of [`rules_evaluate`] chooses by answering exactly that question. Getting
+/// it wrong in the [`Asker::Person`] direction costs a `Gate::Ungated` on a row Tervin did
+/// gate, which is the under-claim this area is documented to fail in; getting it wrong in
+/// the other direction leaves an origin that nothing can ever claim, because no write of
+/// that line is coming — see [`crate::origin`], where an unclaimed gated origin costs a
+/// queue slot and attributes nothing.
+#[derive(Debug, Clone, Copy)]
+pub enum Asker<'a> {
+    /// A person pressed a control, and nothing Tervin writes to a pane follows from the
+    /// answer.
+    ///
+    /// The command palette's zellij rows are the whole of this today: an allow there ends
+    /// in an argv sent to a session's socket, which forms no Block and so writes no ledger
+    /// row for a decision to be attached to. Nothing is recorded, and the cost of that is
+    /// stated where it is paid — `store.ts`'s `runZellijVerb` and
+    /// `tests::zellij_gate::an_allowed_zellij_verb_leaves_nothing_behind_in_the_audit`.
+    /// What *is* recorded is a decision somebody took: [`resolve_request`] writes that row
+    /// when a held request is answered.
+    Person,
+    /// A `.tervin/` workflow or notebook step, which `lib/steprunner.ts` submits itself.
+    ///
+    /// Asks as the user and its Run says `human`, which is settled — docs/ARCHITECTURE.md
+    /// carries the argument, and the actor is not what this arm changes. What it changes
+    /// is that the decision is now written down, so the Run at the end of the command can
+    /// say which gate let it through instead of *no rule asked about this*, which was
+    /// false about a command Tervin held and enforceably allowed.
+    Step,
+    /// A trigger, firing from a line of output with nobody at the keyboard.
+    ///
+    /// The name, rather than an actor string: [`ActionContext::trigger`] composes the
+    /// actor from it, so this boundary cannot be used to attribute a command to
+    /// `claude-code` or to the user.
+    Trigger(&'a str),
+}
+
 /// What Tervin Rules makes of a command nobody has run yet.
 ///
 /// `trigger` is the name of the trigger asking, when one is — a trigger fires from a
 /// line of output with nobody present, so "who is asking" is the whole of what makes
-/// the approval sheet answerable. A *name* rather than an actor string, deliberately:
-/// [`ActionContext::trigger`] composes the actor from it, so this boundary cannot be
-/// used to attribute a command to `claude-code` or to the user. `None` is the user,
-/// which is every other caller.
+/// the approval sheet answerable. `sequence` is set by `lib/steprunner.ts` and says that
+/// module will submit this line if it is allowed. Together they are [`Asker`], which is
+/// where the argument for each of the three lives; a name beats the flag, because a
+/// trigger's step is a step *and* unattended, and the unattended half is the one that
+/// decides the actor.
 #[tauri::command]
 pub async fn rules_evaluate(
     state: State<'_, Arc<AppState>>,
     command: String,
     cwd: Option<String>,
     trigger: Option<String>,
+    sequence: Option<bool>,
 ) -> Result<EvaluationResult> {
     let cwd = cwd.unwrap_or_else(|| state.project_root().display().to_string());
     // No thread: this route is a person or a trigger, and neither has a worktree of its
@@ -2403,6 +2450,13 @@ pub async fn rules_evaluate(
     // inside — the `InsideWorktree` reach simply does not arise here, which is honest
     // rather than incomplete.
     let ground = state.ground_for(None, &cwd);
+    // Absent reads as false, which is the arm that records nothing. A caller that forgot
+    // the flag under-claims its gate; one that could not be reached at all would be worse.
+    let asker = match (trigger.as_deref(), sequence.unwrap_or(false)) {
+        (Some(name), _) => Asker::Trigger(name),
+        (None, true) => Asker::Step,
+        (None, false) => Asker::Person,
+    };
     Ok(evaluate_action(
         &state.rules,
         &state.store,
@@ -2410,15 +2464,15 @@ pub async fn rules_evaluate(
         &crate::aliases_snapshot(),
         &command,
         &cwd,
-        trigger.as_deref(),
+        asker,
         ground,
     ))
 }
 
 /// The body of [`rules_evaluate`], with the four things it reads passed in.
 ///
-/// Separated for the reason [`inspect_line`] is: the claim worth testing is what an
-/// unattended actor leaves behind in the audit, and neither the alias snapshot — which
+/// Separated for the reason [`inspect_line`] is: the claim worth testing is what a command
+/// Tervin will submit leaves behind in the audit, and neither the alias snapshot — which
 /// is process-wide — nor a window is any part of that.
 #[allow(
     clippy::too_many_arguments,
@@ -2432,7 +2486,7 @@ pub fn evaluate_action(
     aliases: &ShellAliases,
     command: &str,
     cwd: &str,
-    trigger: Option<&str>,
+    asker: Asker<'_>,
     ground: rules_engine::Ground,
 ) -> EvaluationResult {
     let expansion = aliases.expand_command_line(command);
@@ -2442,23 +2496,35 @@ pub fn evaluate_action(
         command
     };
 
-    let ctx = match trigger {
-        Some(name) => ActionContext::trigger(name, cwd),
-        None => ActionContext::user(cwd),
+    // Two of the three arms are the user, and that is the settled answer rather than a
+    // gap: a `.tervin/` step is asked for by the person who read every line of the
+    // sequence and pressed Run. See [`Asker`], and docs/ARCHITECTURE.md for the argument.
+    let ctx = match asker {
+        Asker::Trigger(name) => ActionContext::trigger(name, cwd),
+        Asker::Step | Asker::Person => ActionContext::user(cwd),
     }
     .standing_in(ground.worktree_root, ground.project_root, ground.home);
     let decision = rules.evaluate(effective, ActionKind::Command, &ctx);
 
-    // Only for an actor that is not the user, and the asymmetry is the point rather
-    // than an omission. A person putting a command to the gate is present and can see
-    // the answer on screen; a trigger asks with nobody watching, so without a row here
-    // a command that Rules refused would leave no record that it was ever proposed.
+    // Written for the two askers whose allow Tervin acts on by writing bytes into a pane,
+    // and the asymmetry with the third is the point rather than an omission.
+    //
+    // For a trigger it is the only record that anything was ever proposed, because a
+    // trigger asks with nobody watching. For a step somebody *is* watching, and the row
+    // exists for a different reason: those bytes become a Block and a Block becomes a
+    // ledger Run, and until this row existed that Run said `Gate::Ungated` — *no rule
+    // asked about this* — beside a command Tervin had held and enforceably allowed. An
+    // under-claim is still a false sentence in the one table this product asks to be
+    // believed about. `Asker::Person` writes nothing because nothing follows from its
+    // allow that anybody could later be misled about; `crates/session-manager/src/zellij.rs`
+    // is where that cost is stated.
+    //
     // The same two rows `TervinArbiter` writes for an agent, and in the same words.
     //
     // Nothing is written for `RequireApproval`: the decision is still the user's at
     // that point, and `rules_resolve` records it when they make it. A row saying
     // "held" here would be Tervin recording a decision nobody had taken.
-    if let Some(name) = trigger {
+    if !matches!(asker, Asker::Person) {
         let _ = store.append_audit(
             None,
             &ctx.actor,
@@ -2472,8 +2538,8 @@ pub fn evaluate_action(
         );
         // The answer, in the words the arbiter uses for an agent's. `recorded` is where it
         // landed, and the ledger reads the gate for this command back out of that row —
-        // so a Run for a trigger's command says which decision let it through instead of
-        // `Ungated`, which is what it said while the row was unreachable.
+        // so the Run says which decision let it through instead of `Ungated`, which is
+        // what it said while the row was unreachable.
         let decided = match &decision {
             Decision::Allow { reason, .. } => Some(("allowed", reason.clone())),
             Decision::Deny { reason, .. } => Some(("denied", reason.clone())),
@@ -2496,9 +2562,10 @@ pub fn evaluate_action(
         });
 
         // The other half of the record, and the half the ledger reads. The audit rows say
-        // a trigger asked and what it was told; this says which command it *may* be about
-        // to send, so that when the bytes go out the Run written at the end of them is
-        // filed under the trigger rather than under the user.
+        // who asked and what they were told; this says which command *may* be about to be
+        // sent, so that when the bytes go out the Run written at the end of them can
+        // reach the decision that let it through — and, for a trigger, be filed under the
+        // trigger rather than under the user.
         //
         // After the decision rather than before it, which is a change of order and not of
         // behaviour: nothing depended on the old one, and writing the row first is what
@@ -2524,7 +2591,22 @@ pub fn evaluate_action(
         // were written and `preexec` reports those. Matching on the expansion would find
         // nothing for every aliased command.
         if matches!(decision, Decision::Allow { .. }) {
-            origins.gated_for_trigger(name, command, cwd, recorded.as_deref(), tervin_core::now());
+            let at = tervin_core::now();
+            match asker {
+                // The name is what makes the ledger's *Who* column say something other
+                // than `human` about work nobody was present for.
+                Asker::Trigger(name) => {
+                    origins.gated_for_trigger(name, command, cwd, recorded.as_deref(), at)
+                }
+                // A step is the user and stays the user. The origin it leaves names
+                // `Actor::Human`, which is the value the ledger reaches for a Block
+                // nothing claimed — so this settles the gate and cannot move the name.
+                Asker::Step => origins.gated_for_a_step(command, cwd, recorded.as_deref(), at),
+                // Nothing was recorded for a person, so nothing reaches here. Spelled out
+                // rather than caught by a wildcard, because a fourth asker added above
+                // has to answer this question too.
+                Asker::Person => {}
+            }
         }
     }
 
@@ -5430,10 +5512,11 @@ pub fn zellij_action_line(session: String, verb: session_manager::zellij::Verb) 
 /// anybody maintains while the sentence a user actually read came from the other.
 ///
 /// It does not put a row in the audit, and this sentence used to say it did.
-/// [`evaluate_action`] writes for a trigger and not for a person, and a line the shipped
-/// rules allow is never held — so an allowed row leaves no record anywhere. A line that
-/// *is* held is recorded by [`resolve_request`] when somebody answers it.
-/// `tests::zellij_gate` holds both halves.
+/// [`evaluate_action`] writes for a command Tervin will submit into a pane — a trigger's
+/// or a `.tervin/` step's, which become Blocks and then ledger rows — and this route
+/// submits nothing of the kind, so it asks as [`Asker::Person`] and a line the shipped
+/// rules allow leaves no record anywhere. A line that *is* held is recorded by
+/// [`resolve_request`] when somebody answers it. `tests::zellij_gate` holds both halves.
 ///
 /// The session is the one the focused pane is attached to, which is what makes this a
 /// user's action on their own session rather than a way to reach any session on the
@@ -11549,12 +11632,16 @@ mod tests {
         }
     }
 
-    /// What `rules_evaluate` leaves behind when the thing asking is not a person.
+    /// What `rules_evaluate` leaves behind when its answer decides whether Tervin writes
+    /// bytes into a pane.
     ///
     /// The decision itself belongs to `rules-engine`, which tests its own classifier
-    /// against the real command strings. What is asserted here is the record: a trigger
-    /// fires with nobody watching, so the audit is the only place that can say a
-    /// command was ever proposed on its behalf.
+    /// against the real command strings. What is asserted here is the record, and the two
+    /// askers that get one have two different reasons for it: a trigger fires with nobody
+    /// watching, so the audit is the only place that can say a command was ever proposed
+    /// on its behalf; a `.tervin/` step has somebody watching and a ledger Run coming, so
+    /// without a row that Run cannot name the gate it passed. The module keeps its name
+    /// because the trigger cases are most of it.
     mod trigger_audit {
         use super::*;
 
@@ -11600,7 +11687,7 @@ mod tests {
                 &aliases(),
                 "rm -rf /",
                 "/Users/dev/proj",
-                Some("Rust error"),
+                Asker::Trigger("Rust error"),
                 // A test standing nowhere in particular: no worktree, no project and no
                 // home, so every path in these commands places as elsewhere. None of these
                 // cases is about where a path landed.
@@ -11679,7 +11766,7 @@ mod tests {
                 &aliases(),
                 "cargo fmt",
                 "/Users/dev/proj",
-                Some("Rust error"),
+                Asker::Trigger("Rust error"),
                 rules_engine::Ground::default(),
             );
             assert!(
@@ -11724,7 +11811,7 @@ mod tests {
                 &aliases(),
                 "cargo fmt",
                 "/Users/dev/proj",
-                Some("Rust error"),
+                Asker::Trigger("Rust error"),
                 rules_engine::Ground::default(),
             );
             assert!(
@@ -11762,6 +11849,113 @@ mod tests {
         }
 
         #[test]
+        fn a_gate_a_workflow_step_passed_is_the_gate_the_ledger_reports() {
+            // The same lie, in the row of the one route that asks as the user. A
+            // `.tervin/` step is `human` by decision and that is not what was wrong: the
+            // gate beside the name was. Tervin held this command — a denial here means
+            // `lib/steprunner.ts` writes no bytes — an enforceable rule allowed it, and
+            // the Run said *no rule asked about this*, because nothing wrote the pair for
+            // an actor that was the user and neither of `gate_of`'s keys had a row to
+            // reach.
+            //
+            // Both columns are asserted, and that is the whole shape of the fix: `Asker`
+            // decides whether the decision is recorded, and it must not decide who asked.
+            let (rules, store, origins) = gate();
+            let result = evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Asker::Step,
+                rules_engine::Ground::default(),
+            );
+            assert!(
+                matches!(result.decision, Decision::Allow { .. }),
+                "{:?}",
+                result.decision
+            );
+
+            let pane = tervin_core::PaneId::new();
+            submitted(&origins, &pane, "cargo fmt");
+            crate::ledger::record_block(
+                &store,
+                &origins,
+                &ran(&pane, "cargo fmt", "/Users/dev/proj"),
+            )
+            .expect("the ledger refused the row")
+            .expect("a finished block wrote no row");
+
+            let row = &store.recent_runs(1).expect("could not read the ledger")[0].run;
+            assert_eq!(row.gate, block_engine::run::Gate::EnforcedAllow);
+            assert_eq!(
+                row.actor,
+                block_engine::run::Actor::Human,
+                "a step acquired an actor as a side effect of getting its gate right"
+            );
+
+            // The audit's own half, and the actor in it is `user` rather than a name of
+            // this route's own. A step is a person using a tool; a fifth actor string here
+            // would be the ledger and the gate answering "who did this" in two different
+            // vocabularies. docs/ARCHITECTURE.md carries the arm that was declined.
+            let decided = store
+                .recent_audit(10)
+                .expect("reading the audit")
+                .into_iter()
+                .find(|r| r.phase == "decided")
+                .expect("the allow was not recorded");
+            assert_eq!(decided.decision.as_deref(), Some("allowed"));
+            let asked = store
+                .recent_audit(10)
+                .expect("reading the audit")
+                .into_iter()
+                .find(|r| r.phase == "requested")
+                .expect("the step's request was not recorded");
+            assert_eq!(asked.actor, "user");
+        }
+
+        #[test]
+        fn a_step_the_rules_allowed_and_nothing_submitted_lends_its_gate_to_nothing() {
+            // The over-claim this route can produce and the trigger route cannot. A step
+            // has no name to put on somebody else's Block — it carries `Actor::Human`,
+            // which is what the row said anyway — but it does carry a gate, and
+            // `EnforcedAllow` beside a command a person typed at their own prompt is a
+            // sentence about Tervin's own involvement that is false. Every reason
+            // `lib/steprunner.ts` ends a run after the allow and before the write is a way
+            // to reach this, and running the command by hand afterwards is the ordinary
+            // next thing to do.
+            let (rules, store, origins) = gate();
+            evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Asker::Step,
+                rules_engine::Ground::default(),
+            );
+
+            let pane = tervin_core::PaneId::new();
+            crate::ledger::record_block(
+                &store,
+                &origins,
+                &ran(&pane, "cargo fmt", "/Users/dev/proj"),
+            )
+            .expect("the ledger refused the row")
+            .expect("a finished block wrote no row");
+
+            let row = &store.recent_runs(1).expect("could not read the ledger")[0].run;
+            assert_eq!(
+                row.gate,
+                block_engine::run::Gate::Ungated,
+                "a gate nothing was submitted for was reported for a command a person ran"
+            );
+            assert_eq!(row.actor, block_engine::run::Actor::Human);
+        }
+
+        #[test]
         fn a_trigger_the_rules_allowed_and_nobody_submitted_names_nothing() {
             // **The claim this route has to get right and did not.** Tervin Rules allowing
             // a trigger's command is a decision, and it is a whole renderer away from
@@ -11783,7 +11977,7 @@ mod tests {
                 &aliases(),
                 "cargo fmt",
                 "/Users/dev/proj",
-                Some("Rust error"),
+                Asker::Trigger("Rust error"),
                 rules_engine::Ground::default(),
             );
 
@@ -11822,7 +12016,7 @@ mod tests {
                 &aliases(),
                 "cargo fmt",
                 "/Users/dev/proj",
-                Some("Rust error"),
+                Asker::Trigger("Rust error"),
                 rules_engine::Ground::default(),
             );
 
@@ -11866,7 +12060,7 @@ mod tests {
                 &aliases(),
                 "cargo fmt",
                 "/Users/dev/proj",
-                Some("Rust error"),
+                Asker::Trigger("Rust error"),
                 rules_engine::Ground::default(),
             );
 
@@ -11928,7 +12122,7 @@ mod tests {
                 &aliases(),
                 "deploy.sh prod",
                 "/Users/dev/proj",
-                Some("Rust error"),
+                Asker::Trigger("Rust error"),
                 rules_engine::Ground::default(),
             );
 
@@ -11972,7 +12166,7 @@ mod tests {
                 &aliases(),
                 "deploy.sh prod",
                 "/Users/dev/proj",
-                Some("Build finished"),
+                Asker::Trigger("Build finished"),
                 // A test standing nowhere in particular: no worktree, no project and no
                 // home, so every path in these commands places as elsewhere. None of these
                 // cases is about where a path landed.
@@ -12018,7 +12212,7 @@ mod tests {
                 &aliases(),
                 "echo done && rm -rf /",
                 "/Users/dev/proj",
-                Some("Build finished"),
+                Asker::Trigger("Build finished"),
                 // A test standing nowhere in particular: no worktree, no project and no
                 // home, so every path in these commands places as elsewhere. None of these
                 // cases is about where a path landed.
@@ -12062,7 +12256,7 @@ mod tests {
                 &aliases(),
                 "echo done",
                 "/Users/dev/proj",
-                Some("Build finished"),
+                Asker::Trigger("Build finished"),
                 // A test standing nowhere in particular: no worktree, no project and no
                 // home, so every path in these commands places as elsewhere. None of these
                 // cases is about where a path landed.
@@ -12076,11 +12270,14 @@ mod tests {
         }
 
         #[test]
-        fn a_command_the_user_put_to_the_gate_writes_no_row_of_its_own() {
-            // The asymmetry is deliberate rather than an omission. A person asking is
-            // present for the answer and sees it on screen; `rules_resolve` records what
-            // they then decide. Writing a row for every keystroke-driven evaluation
-            // would bury the rows that say something happened with nobody watching.
+        fn a_command_a_person_pressed_a_control_for_writes_no_row_of_its_own() {
+            // The asymmetry is deliberate rather than an omission, and it is narrower
+            // than "the user": a `.tervin/` step asks as the user too and *does* write
+            // rows, because its allow ends in bytes at a prompt and a ledger Run that has
+            // to be able to name the decision. `Asker::Person` is the arm where nothing
+            // follows the allow, so there is nothing anybody could later be misled about
+            // — and `rules_resolve` still records whatever a held request is answered
+            // with.
             let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,
@@ -12089,7 +12286,7 @@ mod tests {
                 &aliases(),
                 "rm -rf /",
                 "/Users/dev/proj",
-                None,
+                Asker::Person,
                 // A test standing nowhere in particular: no worktree, no project and no
                 // home, so every path in these commands places as elsewhere. None of these
                 // cases is about where a path landed.
@@ -12123,7 +12320,7 @@ mod tests {
                 &aliases,
                 "deploy",
                 "/Users/dev/proj",
-                Some("Rust error"),
+                Asker::Trigger("Rust error"),
                 // A test standing nowhere in particular: no worktree, no project, no home, so
                 // every path in these commands places as elsewhere. None of these cases is
                 // about where a path landed.
@@ -12176,10 +12373,12 @@ mod tests {
                 &aliases(),
                 &line(&Verb::NewTab { name: None }),
                 "/Users/dev/proj",
-                // Null, because a person pressed a palette row. That is the whole
-                // reason there is no record: `evaluate_action` writes its two rows for
-                // an unattended actor, and a person watching the screen is not one.
-                None,
+                // A person pressed a palette row, and that is the whole reason there is
+                // no record: `evaluate_action` writes its two rows for a command Tervin
+                // will submit into a pane, and this allow ends in an argv on a zellij
+                // socket — no Block, no ledger Run, nothing for a decision to be read
+                // back beside.
+                Asker::Person,
                 // A test standing nowhere in particular: no worktree, no project and no
                 // home, so every path in these commands places as elsewhere. None of these
                 // cases is about where a path landed.
@@ -12219,7 +12418,7 @@ mod tests {
                 &aliases(),
                 &line(&verb),
                 "/Users/dev/proj",
-                None,
+                Asker::Person,
                 // A test standing nowhere in particular: no worktree, no project and no
                 // home, so every path in these commands places as elsewhere. None of these
                 // cases is about where a path landed.

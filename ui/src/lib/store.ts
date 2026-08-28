@@ -4053,10 +4053,11 @@ interface WorkspaceActions {
    * **What the gate is worth here is smaller than the paragraph above sounds.** A
    * `zellij action` line classifies Low and the shipped rules name no zellij, so the
    * usual answer is allow; and because `evaluate_action` writes its audit rows for a
-   * trigger's action and not for a person's, an allowed row leaves **no record
-   * anywhere**. This comment said the opposite for a while. What the route earns is that
-   * the line judged is the line run and that every refusal sends nothing — not that
-   * somebody is asked, and not that these leave a trail.
+   * command Tervin will submit into a pane — which this is not, the argv goes to a
+   * session's socket and forms no Block — an allowed row leaves **no record anywhere**.
+   * This comment said the opposite for a while. What the route earns is that the line
+   * judged is the line run and that every refusal sends nothing — not that somebody is
+   * asked, and not that these leave a trail.
    *
    * A sheet does get raised, and the way it happens is worth knowing before it surprises
    * someone. The shipped `RequireApproval` rules are unanchored patterns matched against

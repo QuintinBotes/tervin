@@ -34,8 +34,8 @@
 //!
 //! The paragraph above is about the **actor** and does not extend to the **gate**, which
 //! was in the audit table all along and unreachable for a different reason: `gate_for`
-//! keys on a Thread, both unattended routes write their pair with `thread_id` NULL, and so
-//! every one of their rows said `Gate::Ungated` — *no rule asked about this* — beside a
+//! keys on a Thread, and a route without one writes its pair with `thread_id` NULL, so
+//! every one of those rows said `Gate::Ungated` — *no rule asked about this* — beside a
 //! command an enforceable rule had just allowed. That is not the under-claim it looks
 //! like. It is a sentence about Tervin's own involvement, and it was false.
 //!
@@ -55,6 +55,28 @@
 //! the audit write failed, this is `None` and the row says `Ungated`, which is the
 //! direction the whole module fails in.
 //!
+//! ## The third route carries a pointer and no name
+//!
+//! A `.tervin/` workflow or notebook step is not an unattended dispatch and never becomes
+//! one. It asks Tervin Rules as [`Actor::Human`] and its Run says `human`, which is a
+//! decision — docs/ARCHITECTURE.md carries it — and not a gap this module is here to
+//! fill: a person read every line of the sequence and pressed Run, so the person who gave
+//! that consent is who is asking for step three.
+//!
+//! But the paragraph above was true of its gate as well, and there it was a false
+//! sentence. Tervin genuinely holds a step's command — a denial means the bytes are not
+//! written — and its Run still said *no rule asked about this*, because
+//! [`crate::commands::evaluate_action`] wrote its audit pair only for an actor that was
+//! not the user, so neither of `gate_of`'s two keys had a row to reach. That pair is now
+//! written for a step too, and [`PendingOrigins::gated_for_a_step`] is what carries its id
+//! to the Run.
+//!
+//! **That origin names [`Actor::Human`], and the point of saying so is that it cannot
+//! move the *Who* column.** `ledger::actor_of` falls back to `Actor::Human` when no origin
+//! is claimed, so a step's claim hands it the answer it already had: the column is
+//! settled by a decision about consent, not by whether this queue happened to match. One
+//! claim answers both columns — see [`Claimed`] — and this is the arm where one of the two
+//! answers is deliberately a no-op.
 //! ## An allow is not a dispatch
 //!
 //! **Nothing here is claimable until a write to a pane has been observed**, and that one
@@ -73,8 +95,9 @@
 //! So an origin is born in one of two states and only ever moves one way between them:
 //!
 //!  - **Gated** — the rules allowed it and nothing has been written. Not claimable by
-//!    anything, at any age, however well a Block matches it. This is where a trigger
-//!    starts, because [`crate::commands::evaluate_action`] is the gate and not the pty.
+//!    anything, at any age, however well a Block matches it. This is where a trigger and a
+//!    `.tervin/` step both start, because [`crate::commands::evaluate_action`] is the gate
+//!    and not the pty.
 //!  - **Dispatched** — bytes went out, and the pane they went to is known. This is where
 //!    `ctl::send_text` starts, because that route writes the pane itself and files the
 //!    dispatch only after the write returns `Ok`.
@@ -90,8 +113,8 @@
 //! ## What a claim requires
 //!
 //! Every one of these has to hold, and any one of them failing leaves the Block
-//! [`Actor::Human`] — the answer before this module existed, and the under-claiming
-//! direction:
+//! [`Actor::Human`] and `Gate::Ungated` — the answer before this module existed, and the
+//! under-claiming direction:
 //!
 //!  - **The Block belongs to no Thread.** An agent's Block is already attributed, and an
 //!    origin must never be allowed to overwrite an answer that was read from a Thread.
@@ -115,15 +138,16 @@
 //!     That means typing it into the gap between the write and the shell announcing the
 //!     write, where the type-ahead lands behind the dispatch rather than in front of it.
 //!  2. **Another single write of exactly that line, arriving before the dispatch's own.**
-//!     A paste whose text is the command with a trailing newline, or a `.tervin/` workflow
-//!     step that happens to be the same line in the same directory — that route asks the
-//!     gate as the user and leaves no origin of its own, so it would take the trigger's
-//!     and leave the trigger's Block filed as the user's. A step asking as the user is a
-//!     settled decision and not a route waiting to be given a name here: the consent for a
-//!     sequence is given over every line of it before any is sent, so the person who
-//!     pressed Run is who is asking. docs/ARCHITECTURE.md carries that argument, and
-//!     `every_sequence_a_person_did_not_start_names_who_did` is what stops a caller with
-//!     nobody behind it from quietly joining the same route.
+//!     A paste whose text is the command with a trailing newline, or a `.tervin/` step
+//!     that happens to be the same line. [`PendingOrigins::written_to_a_pane`] promotes
+//!     the *oldest* unwritten origin with that text, and at the moment of a gate no origin
+//!     has a pane yet to be told apart by — so a trigger's allow that was never submitted
+//!     can be promoted by somebody else's write and file their Block under the trigger.
+//!     The step route existing does not widen that, and in one direction it narrows it: a
+//!     step's origin names [`Actor::Human`], so a trigger's write that crosses onto one
+//!     loses a name rather than inventing one, which is this module's failing direction.
+//!     The reverse — a step's write taking a trigger's origin — is the one that invents,
+//!     and it is unchanged.
 //!  3. **Two triggers proposing one line in one directory, whose writes arrive in the
 //!     opposite order to their gates.** Each takes the other's pane, and the two rows name
 //!     each other's trigger. Both still say a trigger ran it, which is the half the *Who*
@@ -182,10 +206,15 @@ const PASTE_END: &[u8] = b"\x1b[201~";
 struct Origin {
     /// Who asked, in the ledger's own vocabulary.
     ///
-    /// Only ever [`Actor::Trigger`] or [`Actor::External`]: the two constructors below are
-    /// the whole of the way in, and neither can be handed an actor. A route free to name
-    /// its own would be a route that could file a command as an agent's, which is the
-    /// mis-attribution this module exists to end rather than to move.
+    /// Only ever [`Actor::Trigger`], [`Actor::External`] or [`Actor::Human`]: the three
+    /// constructors below are the whole of the way in, and none of them can be handed an
+    /// actor. A route free to name its own would be a route that could file a command as
+    /// an agent's, which is the mis-attribution this module exists to end rather than to
+    /// move.
+    ///
+    /// The [`Actor::Human`] arm is the one that changes nothing, and that is why it is
+    /// safe: `ledger::actor_of` already answers `Human` for a Block no origin claimed, so
+    /// a step's claim can only agree with it. See the header.
     actor: Actor,
     /// The line written to the pane, as written — never the alias expansion.
     ///
@@ -214,6 +243,11 @@ struct Origin {
 /// Two answers rather than one, because a claim settles two of the row's columns at once
 /// and settling them from two separate lookups would let a Block be one dispatch's for
 /// the *Who* column and another's for the gate.
+///
+/// A step's claim carries [`Actor::Human`], which is the value the ledger reaches for a
+/// Block nothing claimed — so for that route this struct answers one column and confirms
+/// the other. Both are still taken together, because taking only the half that changes
+/// would be a second lookup by another name.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Claimed {
     /// Who asked, in the ledger's own vocabulary.
@@ -266,6 +300,34 @@ impl PendingOrigins {
             decision,
             at,
         );
+    }
+
+    /// Tervin Rules allowed a `.tervin/` workflow or notebook step. **Nothing has been
+    /// sent.**
+    ///
+    /// The third caller of this machinery and the only one that is not an unattended
+    /// dispatch. It exists for the gate alone: a step's Run has always said `human` and
+    /// still does, and what it could not say was which decision let the command through.
+    /// See the header for why a step is the user and why an origin naming [`Actor::Human`]
+    /// therefore cannot change that answer — `ledger::actor_of` reaches the same value
+    /// with or without this claim.
+    ///
+    /// No name and no way to pass one, for the reason the other two constructors take a
+    /// name rather than an actor: this is the arm a caller would reach for to file a
+    /// command under somebody, and there is nobody here to file it under but the person
+    /// who pressed Run.
+    ///
+    /// `decision` and `at` carry the same meaning and the same warning as
+    /// [`Self::gated_for_trigger`]'s: the id of the `decided` row the gate has just
+    /// written, and a stamp taken before the line can reach a pane.
+    pub fn gated_for_a_step(
+        &self,
+        command: &str,
+        cwd: &str,
+        decision: Option<&str>,
+        at: Timestamp,
+    ) {
+        self.record(Actor::Human, command, cwd, None, decision, at);
     }
 
     /// A process outside Tervin submitted a command over the control socket, and the write
@@ -353,7 +415,8 @@ impl PendingOrigins {
         origins[at].pane_id = Some(pane_id.to_string());
     }
 
-    /// What dispatched this Block, if an unattended route did and nothing has claimed it.
+    /// What gated this Block, if one of the three routes here did and nothing has claimed
+    /// it.
     ///
     /// Consuming, and that is the safeguard rather than an optimisation: one dispatch
     /// attributes one Block, so the second command with the same text is the user's
@@ -592,6 +655,52 @@ mod tests {
                 .and_then(|claimed| claimed.decision)
                 .as_deref(),
             Some("audit-2")
+        );
+    }
+
+    #[test]
+    fn a_step_carries_the_row_its_gate_wrote_and_still_names_nobody_but_the_user() {
+        // The whole of what the step route is for, in one claim: the gate becomes
+        // reachable and the *Who* column does not move. `Actor::Human` here is not a
+        // fallback that happened to be reached — it is the value the origin carries, and
+        // `ledger::actor_of` reaches the same value with no origin at all, which is what
+        // makes this arm unable to change the answer whatever else goes wrong.
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        origins.gated_for_a_step("cargo fmt", "/tmp/project", Some("audit-1"), at);
+        origins.written_to_a_pane(pane.as_str(), &submitted("cargo fmt"));
+
+        assert_eq!(
+            origins.claim(&block(&pane, "cargo fmt", "/tmp/project", at, 40)),
+            Some(Claimed {
+                actor: Actor::Human,
+                decision: Some("audit-1".to_string()),
+            })
+        );
+    }
+
+    #[test]
+    fn a_step_the_rules_allowed_and_nothing_submitted_is_not_claimable_either() {
+        // `lib/steprunner.ts` re-checks the line, the pane and the cancellation flag
+        // *after* the allow, and any of them can end the run with nothing written. A step
+        // cannot put a wrong name on the Block a person then runs themselves — it has no
+        // name to put — but it can put a gate there, and `EnforcedAllow` beside a command
+        // that never passed that gate is the over-claim this whole area exists to avoid.
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        origins.gated_for_a_step("cargo fmt", "/tmp/project", Some("audit-1"), at);
+
+        assert_eq!(
+            origins.claim(&block(&pane, "cargo fmt", "/tmp/project", at, 40)),
+            None,
+            "a step's gate attached itself to a command nothing submitted"
+        );
+        assert_eq!(
+            origins.waiting(),
+            1,
+            "a gated step was spent on a block it was never eligible for"
         );
     }
 
@@ -1042,9 +1151,10 @@ mod tests {
 
     #[test]
     fn a_write_of_a_different_command_promotes_nothing() {
-        // The pane is written to constantly and almost none of it is a dispatch. A write
-        // that submits some other line — a `.tervin/` workflow's step, which asks the gate
-        // as the user and leaves no origin at all — must not promote the trigger's.
+        // The pane is written to constantly and almost none of it is this dispatch. A
+        // write that submits some other line — the next step of a `.tervin/` workflow,
+        // which leaves an origin of its own under a different command — must not promote
+        // the trigger's.
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();

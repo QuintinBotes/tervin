@@ -906,6 +906,12 @@ describe("who a sequence asks Tervin Rules as", () => {
     // a run started without a trigger reaches `rules_evaluate` with a null name, which is
     // what makes the audit actor `user`, the approval sheet say "You", and the ledger row
     // `human`. A build that started passing a name here would change all three at once.
+    //
+    // The fourth argument is the other half of the same call and deliberately not the
+    // same fact: `sequence` says this module will submit the line, so the host records
+    // the decision and the ledger Run can name the gate it passed. A build that stopped
+    // passing it would put `Gate::Ungated` back beside a command Tervin enforceably
+    // allowed, with nothing on screen and no other test red.
     const handle = startStepRun(
       { name: "Release", paneId: PANE, cwd: "/proj", steps: [step("cargo fmt")] },
       ports(),
@@ -914,6 +920,6 @@ describe("who a sequence asks Tervin Rules as", () => {
     finishBlock("cargo fmt");
     await handle.outcome;
 
-    expect(api.rulesEvaluate).toHaveBeenCalledWith("cargo fmt", "/proj", null);
+    expect(api.rulesEvaluate).toHaveBeenCalledWith("cargo fmt", "/proj", null, true);
   });
 });

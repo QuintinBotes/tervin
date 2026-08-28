@@ -24,9 +24,11 @@
 //! this file having them would have been a capability upgraded by the existence of code.
 //!
 //! Not "and what the audit records", which this sentence said for a while and which was
-//! not true. A user's own action leaves no audit row: `commands::evaluate_action` writes
-//! its `requested`/`decided` pair only for a trigger, and a `zellij action` line the
-//! shipped rules allow is never held, so nothing writes anything. A line that *is* held —
+//! not true. A palette row leaves no audit row: `commands::evaluate_action` writes its
+//! `requested`/`decided` pair for a command Tervin will submit into a pane — a trigger's
+//! or a `.tervin/` step's, each of which becomes a Block and then a ledger row that has to
+//! be able to name its gate — and an allow here ends in an argv on a session's socket, so
+//! nothing writes anything. A line that *is* held —
 //! see `commands::tests::zellij_gate` — is recorded when it is answered, by
 //! `resolve_request`, which is where every decision in the product is written down.
 

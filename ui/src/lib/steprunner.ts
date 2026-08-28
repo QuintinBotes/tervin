@@ -71,6 +71,13 @@
  * about enforceability and a different thing about who is asking, which is the whole of
  * what {@link StepRunRequest.trigger} changes.
  *
+ * Because Tervin genuinely decides, every call from here says so: {@link livePorts}
+ * passes `rules_evaluate`'s `sequence` flag, and the host records the decision it takes.
+ * That is not about who is asking — a step is still the user — it is about the row at the
+ * end. A step's command becomes a Block and a Block becomes a ledger Run, and until the
+ * decision was written down that Run said no rule had asked about a command Tervin had
+ * held and allowed.
+ *
  * A request raised is a request owed an answer: `RulesEngine::evaluate` inserts into the
  * pending set, and a run that walks away from one leaves a row in the approvals list
  * with nobody to answer it. Every path out of {@link startStepRun} resolves what it
@@ -429,7 +436,15 @@ export function livePorts(access: PaneAccess): StepPorts {
     submit: access.submit,
 
     async evaluate(command, cwd, trigger) {
-      const evaluation = await api.rulesEvaluate(command, cwd, trigger);
+      // `sequence` is true and is not a variant of `trigger`: it says this module will
+      // submit the line if the answer is yes, which is what makes the host record the
+      // decision. Without it the Run written when the step's command ends says
+      // `Gate::Ungated` — *no rule asked about this* — beside a command Tervin held and
+      // enforceably allowed, which is an under-claim and still a false sentence. It moves
+      // no actor: a step is the user either way, and `Asker` in `commands.rs` is where
+      // the two are kept apart. Constant here rather than a port argument because every
+      // call this module makes is a step it is about to write.
+      const evaluation = await api.rulesEvaluate(command, cwd, trigger, true);
       if (evaluation.decision.decision === "require_approval") {
         // `PolicyEngine::evaluate` inserts the request into its pending set as it
         // decides, and that is the whole of what the host does with it: the workspace

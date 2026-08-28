@@ -2188,12 +2188,21 @@ export interface EvaluationResult {
  * requested this" instead of naming a user who typed nothing. A name rather than an
  * actor string on purpose: this boundary cannot be used to attribute a command to an
  * agent or to the user. Null, the default, is the user.
+ *
+ * `sequence` says the caller will submit this line into a pane if it is allowed, which is
+ * `lib/steprunner.ts` and only that. It changes no actor: what it changes is that the
+ * host records the decision, so the ledger Run written when that command ends can name
+ * the gate it passed instead of saying no rule asked about it. False, the default, is a
+ * caller whose allow is not followed by bytes at a prompt — `runZellijVerb` in `store.ts`
+ * — and for those the host records nothing. The three together are the host's `Asker`,
+ * whose doc carries the argument for each.
  */
 export const rulesEvaluate = (
   command: string,
   cwd: string | null,
   trigger: string | null = null,
-) => invoke<EvaluationResult>("rules_evaluate", { command, cwd, trigger });
+  sequence = false,
+) => invoke<EvaluationResult>("rules_evaluate", { command, cwd, trigger, sequence });
 
 export const rulesResolve = (requestId: string, outcome: Record<string, unknown>) =>
   invoke<{ result: string; command: string | null }>("rules_resolve", {
@@ -4163,9 +4172,10 @@ export type ZellijVerb =
  * run", and the one a person approves has to be the same one.
  *
  * Not "what the audit records", which this said and which was not true of these lines:
- * `evaluate_action` writes rows for a trigger's action and not for a person's, so a row
- * the rules allow leaves no record. See `runZellijVerb` in `store.ts`, which is the only
- * caller and carries the whole of that argument.
+ * `evaluate_action` writes rows for a command Tervin will submit into a pane, and this is
+ * an argv on a zellij socket — so a row the rules allow leaves no record. See
+ * `runZellijVerb` in `store.ts`, which is the only caller and carries the whole of that
+ * argument.
  */
 export const zellijActionLine = (session: string, verb: ZellijVerb) =>
   invoke<string>("zellij_action_line", { session, verb });

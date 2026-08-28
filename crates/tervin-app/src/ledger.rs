@@ -31,17 +31,21 @@
 //! believed about. A ledger that occasionally understates its own involvement is
 //! recoverable; one that overstates it is the whole product broken.
 //!
-//! **An under-claim is still a false sentence, and two routes were making it for every
-//! row.** `Store::gate_for` keys on a Thread; a trigger's command and a
-//! `send-text --submit` have none, and both write their audit pair with `thread_id` NULL.
-//! So an enforceable rule would allow a trigger's command, record that it had, and the
-//! Run said `Ungated` — *nothing asked about this* — with the decision sitting in the
-//! database three columns away. [`Store::gate_of_decision`] is the second key that
-//! reaches it, and what carries the key is the dispatch itself: an origin holds the id of
-//! the row its own gate wrote, so the gate a Run reports is the gate that ran for *that*
-//! command and not for a command that reads the same. Where the origin carries no id, or
-//! the row it names is not a decision, the Run is `Ungated` again — the direction above,
-//! unchanged.
+//! **An under-claim is still a false sentence, and three routes were making it for every
+//! row.** `Store::gate_for` keys on a Thread; a trigger's command, a `send-text --submit`
+//! and a `.tervin/` workflow step have none, and all three write their audit pair with
+//! `thread_id` NULL. So an enforceable rule would allow the command, record that it had,
+//! and the Run said `Ungated` — *nothing asked about this* — with the decision sitting in
+//! the database three columns away. [`Store::gate_of_decision`] is the second key that
+//! reaches it, and what carries the key is the gate itself: an origin holds the id of the
+//! row it wrote, so the gate a Run reports is the gate that ran for *that* command and not
+//! for a command that reads the same. Where the origin carries no id, or the row it names
+//! is not a decision, the Run is `Ungated` again — the direction above, unchanged.
+//!
+//! The third of those routes was closed last and separately, because it is the one where
+//! the two columns come apart. A step is the user by decision rather than by default, so
+//! its origin exists for the gate alone and names [`Actor::Human`] — the value this module
+//! would have reached anyway. Getting a row's gate right must not cost it its name.
 //!
 //! **That safeguard is about the gate and has never covered the actor**, and the
 //! difference is the reason [`crate::origin`] exists. `Gate::Ungated` on something Tervin
@@ -99,8 +103,10 @@ fn outcome_of(status: BlockStatus) -> Outcome {
 ///
 /// **Everything else is [`Actor::Human`]**, which is what a command typed at a prompt in
 /// this window actually is — and what a `.tervin/` workflow or notebook step is too,
-/// which is a decision rather than the place the other two answers ran out. A step is the
-/// one thing in `ui/src` that presses Return, and it may do that because the person
+/// which is a decision rather than the place the other two answers ran out. A step does
+/// leave an origin, for its gate, and that origin names `Actor::Human` as well: it reaches
+/// this answer by the same route as a Block nothing claimed, which is the point. A step is
+/// the one thing in `ui/src` that presses Return, and it may do that because the person
 /// pressing Run had every line of the sequence in front of them: the consent was given
 /// earlier and over all of it, so the person who gave it is who is asking for step three.
 /// Every route into `lib/steprunner.ts` is that press except `lib/triggers.ts`, which is
@@ -130,19 +136,20 @@ fn actor_of(store: &Store, block: &Block, dispatched_by: Option<Actor>) -> Actor
 ///
 /// **Two keys, and the Block decides which one it has.** An agent's command is keyed by
 /// its Thread and its command line, which is where `TervinArbiter` wrote the decision. A
-/// command with no Thread was either dispatched unattended — in which case the dispatch
-/// kept the id of the row its own gate wrote, and that row is the answer — or it was
-/// typed, in which case nothing gated it and `Ungated` is the truth rather than a
-/// fallback.
+/// command with no Thread was gated on its way to a pane — in which case the gate kept the
+/// id of the row it wrote, and that row is the answer — or it was typed, in which case
+/// nothing gated it and `Ungated` is the truth rather than a fallback.
 ///
-/// **A `.tervin/` workflow or notebook step is the third case, and for it `Ungated` is an
-/// under-claim rather than the truth.** Tervin does hold that command — `rules_evaluate`
-/// is the route where a denial means the bytes are not written — but a step asks as the
-/// user, [`crate::commands::evaluate_action`] writes its audit pair only for an actor that
-/// is not the user, so there is no row for either key to reach. Closing that means writing
-/// audit rows on the user path, which is a change to what the audit trail is for and not
-/// to what a step is; it is left standing, in the direction this module is documented to
-/// fail in, and named here rather than left to be rediscovered.
+/// **A `.tervin/` workflow or notebook step is the third thing that reaches the second
+/// key, and it used to be the case this paragraph said could not be closed.** Tervin holds
+/// a step's command — `rules_evaluate` is the route where a denial means the bytes are not
+/// written — and its Run said `Ungated` all the same, because a step asks as the user and
+/// [`crate::commands::evaluate_action`] wrote its audit pair only for an actor that was
+/// not the user. The pair is written for a step now, and
+/// [`crate::origin::PendingOrigins::gated_for_a_step`] carries the id here. Nothing about
+/// the *actor* moved with it: that origin names [`Actor::Human`], which is the value
+/// [`actor_of`] reaches for a Block nothing claimed, so a step's Run says `human` by the
+/// same decision it always did. `Asker` is where the three routes are told apart.
 ///
 /// Every way of failing to find a decision lands on [`Gate::Ungated`], and that is the
 /// whole design rather than a convenience. An agent's command whose text reached the pane
@@ -667,6 +674,66 @@ mod tests {
             newest_gate(&store).was_enforceable(),
             "a command an enforceable rule allowed still reads as ungated"
         );
+    }
+
+    #[test]
+    fn a_workflow_steps_run_reports_its_gate_and_still_says_a_person_asked_for_it() {
+        // The two columns, asserted together, because the whole risk of closing this was
+        // that the second one moved with the first. A `.tervin/` step is the user by
+        // decision — docs/ARCHITECTURE.md carries it — and the sentence beside that name
+        // was still false: Tervin held the command, an enforceable rule allowed it, and
+        // the Run said *no rule asked about this*. `EnforcedAllow` and `human` is the row
+        // that actually happened, and either half alone reads as ordinary.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let decision = gate_decided(&store, "user", "cargo fmt", "allowed");
+        let at = tervin_core::now();
+        origins.gated_for_a_step("cargo fmt", "/tmp/project", Some(&decision), at);
+        origins.written_to_a_pane(pane.as_str(), b"cargo fmt\r");
+
+        record_block(&store, &origins, &finished_in(&pane, "cargo fmt"))
+            .unwrap()
+            .expect("a row");
+
+        assert_eq!(newest_gate(&store), Gate::EnforcedAllow);
+        assert_eq!(
+            newest_actor(&store),
+            Actor::Human,
+            "getting a step's gate right cost it its actor"
+        );
+    }
+
+    #[test]
+    fn a_step_the_rules_allowed_and_nothing_submitted_claims_no_gate_for_what_ran_next() {
+        // The over-claim the step route could produce and the trigger route cannot: a
+        // step has no name to put on somebody else's Block, but it does carry a gate, and
+        // `EnforcedAllow` beside a command a person typed themselves is a sentence about
+        // Tervin's own involvement that is false. `lib/steprunner.ts` can end a run after
+        // the allow and before the write — the line is no longer one command, the pane
+        // stopped reporting, the run was cancelled — and the ordinary thing to do next is
+        // to run the command by hand.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let decision = gate_decided(&store, "user", "cargo fmt", "allowed");
+        origins.gated_for_a_step(
+            "cargo fmt",
+            "/tmp/project",
+            Some(&decision),
+            tervin_core::now(),
+        );
+
+        record_block(&store, &origins, &finished_in(&pane, "cargo fmt"))
+            .unwrap()
+            .expect("a row");
+
+        assert_eq!(
+            newest_gate(&store),
+            Gate::Ungated,
+            "a gate nothing was submitted for was reported for a command a person ran"
+        );
+        assert_eq!(newest_actor(&store), Actor::Human);
     }
 
     #[test]

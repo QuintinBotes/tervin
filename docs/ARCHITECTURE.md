@@ -1680,13 +1680,15 @@ nothing, because — as `macos.rs` puts it — a verb that ran around the surfac
 one dishonest form of the feature.
 
 **The person is present while it runs, which is this codebase's own test for the
-question.** `evaluate_action` writes its audit pair only for an actor that is not the user,
-and the reason it gives for the asymmetry is that *a person putting a command to the gate
+question.** `evaluate_action` wrote its audit pair only for an actor that was not the user,
+and the reason it gave for the asymmetry was that *a person putting a command to the gate
 is present and can see the answer on screen*. A step passes that test. A request raised at
 step three opens the approval sheet and `waitForAnswer` is deliberately untimed because
 there is somebody on the other end; a denial halts the sequence and says so in the rail;
-every transition is reported into the store. A trigger fails it, which is why a trigger has
-rows and a step does not.
+every transition is reported into the store. A trigger fails it, which is why a trigger's
+rows are the only record its command was ever proposed. A step's rows exist for a different
+reason and were added later — see *What the answer cost* below — and being present for the
+answer is still why the actor is who it is.
 
 **What was considered and declined.** A fifth `Actor` arm — `Workflow { name }` — is the
 shape this looks like it wants, and it is the thing this repository declines. `Actor` is
@@ -1701,15 +1703,39 @@ it watched. Recording *which* sequence beside a `human` actor is the honest vers
 impulse and it has nowhere to go: a `Run` has `intent`, `cwd` and a `thread_id`, and a new
 field changes the sealed canonical form of every row ever written.
 
-**What the answer costs, and it is a sentence about the gate rather than about the name.**
-Because a step asks as the user, `evaluate_action` writes no audit row for it, so its Run
-carries `Gate::Ungated` — *no rule asked about this* — beside a command Tervin held and
-enforceably allowed. That is the same under-claim `Store::gate_of_decision` was built to
-end for the other two routes, and it stands here on purpose: closing it means writing audit
-rows on the user path, which is a change to what the audit trail is for rather than to what
-a step is, and it is a different commit with a different argument. It under-claims, which
-is the direction this whole section fails in, and it is written down so that nobody has to
-find it twice.
+**What the answer cost, and the commit that paid it.** Because a step asks as the user,
+`evaluate_action` wrote no audit row for it, so its Run carried `Gate::Ungated` — *no rule
+asked about this* — beside a command Tervin held and enforceably allowed. That was left
+standing here on purpose, as the under-claiming direction, with a note saying closing it
+meant writing audit rows on the user path and that this was a different commit with a
+different argument. Here is that argument.
+
+An under-claim is still a false sentence in the one table this product asks to be believed
+about, and two commits on this branch had already established that for the other routes.
+So the pair is written for a step now, and the origin it leaves carries the id to the Run —
+`PendingOrigins::gated_for_a_step`, the third caller of machinery `Store::gate_of_decision`
+already had. **The actor did not move with it, and that is the whole shape of the change:**
+that origin names `Actor::Human`, which is the value `ledger::actor_of` reaches for a Block
+nothing claimed at all, so a step's claim can only agree with the answer this section
+argued for. Actor and Gate are two columns and this changed one.
+
+**What it is not is "the user path now writes audit rows".** The distinction
+`commands::Asker` draws is not who is asking — two of its three arms ask as `user` — but
+whether Tervin writes bytes into a pane if the answer is yes, because that is what decides
+whether there is a ledger Run for the decision to be read back beside. A step submits and
+gets rows; the command palette's zellij verbs send an argv to a session's socket, form no
+Block, and get none. That cost is stated where it is paid, in `runZellijVerb` and in
+`session-manager`'s `zellij` module, and it did not change.
+
+**What is still under-claimed, and it is the same in all three routes.** A step held for
+approval is answered by `rules_resolve` minutes later and reaches a prompt outside the
+window an origin lives in, so its Run says `Ungated`. A step whose audit write failed
+carries no id and says the same. And a step gated but never submitted — `steprunner`
+re-checks the line, the pane and the cancellation flag after the allow — lends its gate to
+nothing, because a gated origin is not claimable at any age.
+`a_step_the_rules_allowed_and_nothing_submitted_lends_its_gate_to_nothing` is that last one:
+`EnforcedAllow` beside a command a person then typed themselves is the over-claim this
+whole area is arranged to avoid, and it is worse than saying too little.
 
 **What holds the argument up.** All of it rests on one fact that nothing enforced: a caller
 of `startStepRun` that does not set `trigger` is a caller a person pressed. A fifth call
