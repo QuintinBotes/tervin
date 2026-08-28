@@ -238,6 +238,38 @@ jobs:
         # same reason.
         run: sudo apt-get install --no-install-recommends -y zsh vim less
 
+      - name: A home directory zsh will open a prompt in
+        # **A runner is not a user account, and zsh can tell.** With no `.zshrc`,
+        # `.zshenv`, `.zprofile` or `.zlogin` anywhere it looks, an interactive zsh runs
+        # `zsh-newuser-install` — a full-screen wizard that waits for a keypress that is
+        # never coming. Every terminal test then sits there until its own timeout and
+        # reports the truthful but useless "zsh never reported a prompt; nothing was
+        # typed". That is what four of the six targets failed with on the first Linux run
+        # in this project's history, and `zsh-newuser-install.` is in the log.
+        #
+        # An empty file is enough and is the right size of fix: the wizard is skipped when
+        # *any* startup file exists, and the tests want a shell with the user's own
+        # configuration rather than a sanitised one — `blocks_end_to_end.rs` says so where
+        # it explains why most of its cases leave `$HOME` alone, because injection
+        # surviving a machine that has oh-my-zsh on it is half of what they claim. Writing
+        # a configuration here would be testing this file instead.
+        #
+        # `compinit` is the second thing zsh complains about on a fresh container — it
+        # audits the completion directories, finds them group-writable, and stops to ask.
+        # `ZSH_DISABLE_COMPFIX` is zsh's own switch for the case where the machine is
+        # disposable, which a runner is.
+        run: |
+          set -euo pipefail
+          touch "$HOME/.zshrc"
+          echo "ZSH_DISABLE_COMPFIX=true" >> "$GITHUB_ENV"
+          # Proof, rather than assumption: a login+interactive zsh has to reach a prompt
+          # and run something. Without this the failure resurfaces inside a terminal test
+          # thirty seconds at a time instead of here, immediately, saying what it is.
+          timeout 20 zsh -l -i -c 'echo zsh-reaches-a-prompt' || {
+            echo "::error::zsh could not reach a prompt on this runner; the terminal tests cannot pass"
+            exit 1
+          }
+
       - name: Somewhere for the context macro to point
         # Same shim and the same reason as the macOS job: `tauri::generate_context!()`
         # embeds `frontendDist`, which is gitignored, and the macro panics on a fresh
