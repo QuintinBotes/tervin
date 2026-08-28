@@ -64,8 +64,17 @@ function backend(): void {
     profiles_path: "~/.config/tervin/agents.toml",
     mcp_path: "~/.config/tervin/mcp.json",
   } as api.AgentsOverview);
+  // **Named rather than empty, and the difference now matters.** These tests are about
+  // which row a duplicate id resolves to, which presumes a profile is selected at all —
+  // and since a defaulted profile naming a runtime discovery has *observed* absent is now
+  // cleared (`refreshAgents`), an empty answer here would silently remove the selection
+  // this file exists to inspect. `discovered: []` used to be a neutral placeholder and is
+  // now a claim: probed, found nothing.
   vi.spyOn(api, "agentsDiscovery").mockResolvedValue({
-    discovered: [],
+    discovered: [
+      { runtime_id: "codex", available: true },
+      { runtime_id: "claude-code", available: true },
+    ] as unknown as api.Discovery[],
     import_candidates: [],
   });
   vi.spyOn(api, "ptySpawn").mockResolvedValue({

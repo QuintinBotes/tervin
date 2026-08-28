@@ -20,7 +20,6 @@ import {
   useWorkspace,
   type PreparedHandoff,
   type ThreadView,
-  offerableProfiles,
 } from "../lib/store";
 import { containsPane } from "../lib/panes";
 import {
@@ -254,13 +253,17 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     [pathQuery, prompt, setPrompt],
   );
 
-  // Only what Tervin can actually start. `offerableProfiles` withholds a profile once
-  // discovery has *observed* its runtime missing, and withholds nothing before that —
-  // see its doc for why the middle state matters. The fallback to `[0]` stays, because a
-  // selection naming a profile that is no longer offerable should land on one that is
-  // rather than on nothing; when the list is empty there is no profile, and every control
-  // below that reads `profile` already guards for it.
-  const profiles = offerableProfiles(s);
+  // **Every profile, including one whose runtime is not installed.** Hiding those was
+  // the first attempt at the bug this comment exists for and it was wrong: a profile for
+  // an agent you have not installed yet is a reasonable thing to have, and a configured
+  // row that silently vanishes is worse than one that says what is missing.
+  // `failure-modes.e2e.ts` holds that line — "Saying nothing about it would not be."
+  //
+  // What was actually wrong is that one got *selected* for you. See `activeProfileId` in
+  // the store: the default now prefers a runtime discovery has seen, so a machine with
+  // nothing installed selects nothing and this composer names nothing, while a profile
+  // you pick yourself still starts and still reports the binary it could not run.
+  const profiles = s.agents?.profiles ?? [];
   const profile = profiles.find((p) => p.id === s.activeProfileId) ?? profiles[0];
 
   // What was asked for and what is actually running. They differ whenever an alias
