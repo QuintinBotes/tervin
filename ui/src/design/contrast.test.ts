@@ -635,6 +635,128 @@ describe("what the measurement covers", () => {
 });
 
 /**
+ * The property contrast does not have: two colours can both be legible and still be the
+ * same colour.
+ *
+ * This block exists because a defect got past every number above. The redesign moved the
+ * default palette onto the spec's sixteen, and the spec drew `blue` at hue 243° against a
+ * chrome accent at 242°. It measured 5.08:1 on the well — comfortably over every floor
+ * this file holds, and `weakestSlot` never looked at it, because the weakest slot was
+ * `brightBlack` and still is. Nothing was unreadable. What broke was that a shell prompt
+ * stopped having structure: oh-my-zsh's `kphoen` paints `user@host:path` as red, magenta
+ * and blue, and the gap between `magenta` and `blue` had closed from 73° to 25° while the
+ * path was painted the hue of the furniture around it. The report it produced was "my
+ * theme is gone", which is what a prompt that has lost its fields looks like from the
+ * outside.
+ *
+ * So the claim is hue separation, and it is deliberately **only about the default**. The
+ * other fourteen are the user's, and a rule swept over all fifteen would be false rather
+ * than strict: `monochrome` has 0° between every pair of slots, which is not a defect but
+ * the entire point of it, and `ember` sits at 39° because it is a warm palette. Only the
+ * default is the product's to restate, and only the default is the product's to check.
+ */
+describe("the sixteen as a prompt paints them", () => {
+  /**
+   * Hue in degrees and saturation in 0..1, for a slot that may be a neutral.
+   *
+   * The channels are read the way `contrast.ts` reads them — into a fixed tuple rather
+   * than a mapped array — because an index into an array is `number | undefined` under
+   * this tsconfig, and three `!`s to silence that would be three places a malformed hex
+   * could pass through as `NaN` instead of failing.
+   */
+  function hueSat(hex: string): { hue: number; sat: number } {
+    const r = parseInt(hex.slice(1, 3), 16) / 255;
+    const g = parseInt(hex.slice(3, 5), 16) / 255;
+    const b = parseInt(hex.slice(5, 7), 16) / 255;
+    const max = Math.max(r, g, b);
+    const span = max - Math.min(r, g, b);
+    // Achromatic: every channel equal, so there is no angle to compute and 0 is a
+    // placeholder the saturation gate below is what actually rejects.
+    let sextant = 0;
+    if (span > 0) {
+      sextant =
+        max === r ? ((g - b) / span) % 6 : max === g ? (b - r) / span + 2 : (r - g) / span + 4;
+    }
+    return { hue: (((sextant * 60) % 360) + 360) % 360, sat: max === 0 ? 0 : span / max };
+  }
+
+  /** The shorter way round the wheel: 350° and 10° are 20° apart, not 340°. */
+  function apart(a: number, b: number): number {
+    const d = Math.abs(a - b);
+    return Math.min(d, 360 - d);
+  }
+
+  const dark = PALETTES.find((p) => p.id === "tervin-dark")!;
+
+  it("the_three_slots_a_prompt_separates_its_fields_with_are_three_colours", () => {
+    // red, magenta and blue, because that is what `kphoen` uses and it is not unusual:
+    // agnoster, robbie-russell and most of the shipped oh-my-zsh themes separate user,
+    // host and path the same way. 40° is the floor rather than the measurement — the
+    // pinned numbers are below, and this is the bound that says how far they may drift.
+    const trio = ["red", "magenta", "blue"] as const;
+    for (const a of trio) {
+      for (const b of trio) {
+        if (a >= b) continue;
+        const gap = apart(hueSat(dark.ansi[a]).hue, hueSat(dark.ansi[b]).hue);
+        expect(`${a}/${b} ${Math.round(gap)}`).toBe(`${a}/${b} ${Math.round(gap)}`);
+        expect(gap).toBeGreaterThanOrEqual(40);
+      }
+    }
+    // The measurement, so a drift shows as a changed number and not only as a pass.
+    expect(Math.round(apart(hueSat(dark.ansi.red).hue, hueSat(dark.ansi.magenta).hue))).toBe(66);
+    expect(Math.round(apart(hueSat(dark.ansi.magenta).hue, hueSat(dark.ansi.blue).hue))).toBe(79);
+    expect(Math.round(apart(hueSat(dark.ansi.red).hue, hueSat(dark.ansi.blue).hue))).toBe(145);
+  });
+
+  it("no_slot_a_program_can_pick_is_painted_the_hue_of_the_chrome_around_it", () => {
+    // `black` is excluded for the reason `weakestSlot` excludes it: it is the ground
+    // rather than a colour a program picks, it measures 1.06:1 on the well, and it sits
+    // 13° from the accent *because* it is a violet-black drawn to match it.
+    //
+    // `wellAcc` rather than `acc`, though they currently hold the same hex: the accent
+    // that matters here is the one drawn *inside* the well — a focused pane's hairline,
+    // the vi cursor — because that is the one sharing a surface with the prompt.
+    //
+    // Neutrals are excluded too, and by saturation rather than by name: `white`,
+    // `brightWhite` and `brightBlack` all carry a violet cast under 0.10 saturation, and
+    // a hue angle on a colour that has no hue is a number about rounding error.
+    const accent = hueSat(findChrome("graphite").tokens.wellAcc).hue;
+    const picked = Object.entries(dark.ansi).filter(
+      ([slot, hex]) => slot !== "black" && hueSat(hex).sat >= 0.25,
+    );
+    // Twelve of sixteen: the sixteen less `black` and less the three neutrals. Pinned
+    // because the filter is a saturation threshold — a slot desaturated past 0.25 would
+    // otherwise drop out of the check silently rather than fail it.
+    expect(picked).toHaveLength(12);
+    for (const [slot, hex] of picked) {
+      const gap = apart(hueSat(hex).hue, accent);
+      expect([slot, gap >= 25]).toStrictEqual([slot, true]);
+    }
+    // `blue` and `brightBlue` are the nearest, and the pinned pair is what a future move
+    // back toward the accent would have to change on purpose.
+    expect(Math.round(apart(hueSat(dark.ansi.blue).hue, accent))).toBe(31);
+    expect(Math.round(apart(hueSat(dark.ansi.brightBlue).hue, accent))).toBe(30);
+  });
+
+  it("the_hue_check_is_not_a_contrast_check_wearing_a_different_name", () => {
+    // The guard on this whole block: the colour it was written for passed every ratio in
+    // this file. If a future edit ever makes hue separation and contrast the same
+    // measurement, this fails and says so.
+    const graphite = findChrome("graphite");
+    const failed = { ...dark.ansi, blue: "#7770FF" };
+    const before = paletteContrast({ ...dark, ansi: failed }, graphite).find(
+      (p) => p.name === "ansi blue on the well",
+    )!;
+    // Legible, and over the AA floor for the large text a terminal draws.
+    expect(before.ratio).toBeGreaterThan(WCAG.aaLarge);
+    expect(before.ratio).toBeCloseTo(5.08, 2);
+    // And indistinguishable from the chrome, which is the thing the ratio cannot say.
+    const accent = hueSat(graphite.tokens.wellAcc).hue;
+    expect(Math.round(apart(hueSat(failed.blue).hue, accent))).toBe(1);
+  });
+});
+
+/**
  * Spec 20.12's exit criterion: the chrome's text, measured at the size it is drawn.
  *
  * `chromeContrast` above measures two pairs — `ink` and `muted` on `panel` — and those

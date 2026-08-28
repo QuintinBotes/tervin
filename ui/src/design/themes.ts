@@ -584,27 +584,44 @@ export const PALETTES: TerminalPalette[] = [
     // around it did — the last time these two were one value, the chrome was teal and the
     // palette's cursor followed it out.
     "#8B84FF",
-    // The spec's sixteen. This palette was the teal-and-sage set drawn for the retired
-    // chrome, and it moved with the accent for the reason the accent moved: it is the one
-    // palette every screenshot of this product is taken in, so leaving it on the old hues
-    // would have shipped a violet workspace around a teal terminal. The other fourteen
-    // are untouched — a palette somebody has chosen is theirs, and only the default is
-    // the product's to restate.
+    // The spec's sixteen, in fourteen of the sixteen slots. This palette was the
+    // teal-and-sage set drawn for the retired chrome, and it moved with the accent for
+    // the reason the accent moved: it is the one palette every screenshot of this product
+    // is taken in, so leaving it on the old hues would have shipped a violet workspace
+    // around a teal terminal. The other fourteen palettes are untouched — a palette
+    // somebody has chosen is theirs, and only the default is the product's to restate.
+    //
+    // **`blue` and `magenta` are held back from the spec, and the reason is a prompt.**
+    // The spec drew both in the accent's own family: `blue` landed at hue 243 degrees against an
+    // accent at 242 degrees, and the gap between `magenta` and `blue` closed from 73 degrees to 25. A
+    // shell prompt is the one place in this product where the sixteen carry *structure*
+    // rather than decoration — oh-my-zsh's `kphoen` paints `user@host:path` as red,
+    // magenta, blue, and robbie-russell, agnoster and half the shipped themes separate
+    // their fields the same way. At 25 degrees apart the host and the path stop being two
+    // colours, and at 1 degree from the accent the path is painted the hue of the furniture
+    // around it. Contrast did not catch this and could not: `blue` measured 5.08 on the
+    // well and passed every floor `contrast.test.ts` holds. Legible and indistinguishable
+    // are different properties, and only one of them was being checked.
+    //
+    // So these two are chosen for hue separation first: `blue` at 211 degrees and `magenta` at
+    // 290, which restores the prompt's three fields to 66 and 79 degrees apart and puts `blue`
+    // 31 degrees off the accent. Both still read as this palette rather than the retired one —
+    // they are cooler and brighter than the teal-era pair, not a revert to it.
     {
       black: "#17151D",
       red: "#E66B73",
       green: "#50C878",
       yellow: "#D7B864",
-      blue: "#7770FF",
-      magenta: "#C18CFF",
+      blue: "#6AA6E5",
+      magenta: "#D28FE0",
       cyan: "#73BFD1",
       white: "#D9D5DD",
       brightBlack: "#77727D",
       brightRed: "#FF7B83",
       brightGreen: "#69E296",
       brightYellow: "#EFD078",
-      brightBlue: "#948EFF",
-      brightMagenta: "#D5A8FF",
+      brightBlue: "#8FBEF5",
+      brightMagenta: "#DFA9F0",
       brightCyan: "#90D6E8",
       brightWhite: "#FAF7FC",
     },
