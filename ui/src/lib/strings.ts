@@ -1524,6 +1524,14 @@ export const STRINGS = {
   "settings.label.copyOnSelect": "Copy on select",
   "settings.label.cursor": "Cursor",
   "settings.label.discoveredRuntimes": "Discovered runtimes",
+  "settings.label.lookAgain": "Look again",
+  "settings.lookAgain.why":
+    "Discovery ran when this window opened. An agent started since then is not on this list yet.",
+  "settings.lookAgain.busy": "Looking\u2026",
+  "settings.lookAgain.found":
+    "Looked again: {found} of {total} answered. {names}",
+  "settings.lookAgain.foundNone":
+    "Looked again: none of the {total} endpoints answered, and no agent binary resolved.",
   "settings.label.externalControl": "External control",
   "settings.label.firstRunSetup": "First-run setup",
   "settings.label.flagCompletionFromHelp": "Flag completion from --help",

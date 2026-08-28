@@ -71,7 +71,7 @@ node -e '
 
 **Counts, as of 20.1's re-run.** 27 asynchronous store actions · 38 `.catch(() => {})`
 hits, of which 3 are this document's own back-references written into comments, so 35
-live sites · 29 binding-free `catch {}` · 64 `disabled={…}` expressions, of which 1 is
+live sites · 29 binding-free `catch {}` · 65 `disabled={…}` expressions, of which 1 is
 again a back-reference written into a comment, so 63 controls · 21 timers and
 9 `requestAnimationFrame` calls · 391 distinct field names across the exported
 interfaces in `api.ts`.
@@ -260,8 +260,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-64 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 64 are below — 63 controls and, as in §1's `.catch` count, one comment
+65 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 65 are below — 64 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which is listed because a reader who found it and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition — the approval sheet's six buttons are one row here
@@ -311,6 +311,7 @@ turns into a redesign. One hover settles it, and nobody has done that hover.
 | `SettingsPanel` — Add (local model), Add (ACP) | busy, or a required field is empty | the label while busy; the empty field itself while not | present — the unmet precondition is the empty input the button sits beside, which is on screen and cannot be missed |
 | `SettingsPanel` — the agent profile list's default-profile radio, on a second row under one id | `agents.toml` holds two profiles saved under the same id, and everything that resolves one takes the first, so pressing this radio would save a default that resolves to the row above and read as applied while nothing had changed | `duplicate id` on the row in the quiet ink, plus a `title` naming the id and the file — the same sentence the picker and the top bar's menu use, from one function rather than a third copy. The word and not only the `title` because of this section's own caveat: a browser dispatches no pointer events to a disabled control, and a radio is the one shape here with no label of its own to change. Refused rather than dropped, for the reason the `ThreadPanel` row above gives — this is the panel that names the file, so it is the last place that may quietly show one of two profiles a person can read in their own | added with the duplicate-key fix, which is where React reported the collision |
 | `SettingsPanel` — Require a fingerprint | this Mac reports it cannot ask for one | the row's own `reason`, drawn underneath in full — macOS's answer, not a paraphrase. It is disabled only while it is *off*: a machine whose sensor stops working must not take away the control that turns the resulting refusals back off | present — added by spec 18, read by the re-run |
+| `SettingsPanel` — Look again (Agents) | a discovery walk is already running | the label itself, which reads "Looking…" for as long as it is. The same answer the two seal checks give, and for the same reason: the control is where the reader is already looking, so nothing has to be hovered. The walk probes nine loopback ports and resolves an agent binary per runtime, which is long enough that a second press without this would look like the first had done nothing | added with the refresh |
 | `SettingsPanel` — Check the seal (Ledger) | a walk is already running | the label itself, which reads "Checking…" for as long as it is — the same control and the same word as `LedgerSurface`'s, from the same `sealState`, because two wordings of one verification is how `not checked` becomes `unbroken` in only one of the two places that draw it. The walk is the whole ledger from the first row, which is why it can take long enough to be worth saying at all | added with Settings' Ledger section |
 | `SettingsPanel` — Export (Ledger) | there is no host route that writes the ledger out; `ledger_recent` and `ledger_verify` are the whole of the vocabulary | the row's own clause, on screen above it — nothing here writes the file out, and *proof* is the one word a tamper-evident seal may not be described with — plus the same sentence in a `title`. Dim rather than a `refused` sentence in the control column: the three `refused` rows in that panel are decisions Tervin has taken, and this is a route nobody has built, which is a different fact. Dim rather than absent for this section's own reason, and the clause is on screen rather than only in the `title` because a browser dispatches no pointer events to a disabled control | added with Settings' Ledger section — the same missing route `LedgerSurface` already draws |
 | `SettingsPanel` — Check now (updates) | the consent switch above it is off, or a check is in flight | the switch's own hint — "off: nothing is sent" — is the sentence, on screen directly above; the button adds a `title` saying nothing is asked of GitHub until the switch is on, and while checking an adjacent "Asking GitHub for the latest release…" replaces the silence. Disabled rather than failing on press: the Rust gate would refuse anyway, and a control that always errors is a worse indication than one that says why it is off | present — added by spec 30.1 |

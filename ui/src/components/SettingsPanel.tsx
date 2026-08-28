@@ -3855,6 +3855,52 @@ function TerminalProfilesSection() {
   );
 }
 
+/**
+ * Run discovery again, and say what changed.
+ *
+ * The notice names counts rather than a bare "done", because the useful fact is whether
+ * the answer moved: pressing this and being told nothing is a worse outcome than pressing
+ * it and being told the same three endpoints still do not answer. `found` counts the
+ * endpoints that replied; `total` is every endpoint and binary the walk considered.
+ */
+function LookAgain() {
+  const s = useWorkspace();
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <SettingRow label={t("settings.label.lookAgain")} why={t("settings.lookAgain.why")}>
+      <button
+        className="btn btn-xs"
+        data-testid="agents-look-again"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void s
+            .refreshAgents()
+            .then(() => {
+              // Read after the refresh rather than from the closure: `discovery` in this
+              // component's scope is the value from the render that queued the press.
+              const found = useWorkspace.getState().agentsDiscovery?.discovered ?? [];
+              const answered = found.filter((d) => d.available);
+              s.pushNotice(
+                answered.length === 0
+                  ? t("settings.lookAgain.foundNone", { total: String(found.length) })
+                  : t("settings.lookAgain.found", {
+                      found: String(answered.length),
+                      total: String(found.length),
+                      names: answered.map((d) => d.runtime_id).join(", "),
+                    }),
+              );
+            })
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? t("settings.lookAgain.busy") : t("settings.label.lookAgain")}
+      </button>
+    </SettingRow>
+  );
+}
+
 function AgentsSection() {
   const s = useWorkspace();
   const agents = s.agents;
@@ -4023,6 +4069,19 @@ function AgentsSection() {
       <AddAcpAgent />
 
       <AddLocalModel />
+
+      {/* **Discovery runs once, when the window opens.** `App.tsx` fires `refreshAgents`
+          during startup and nothing re-runs it, so a local endpoint started afterwards is
+          reported as "Nothing is answering" for the life of the window — which was true
+          when it was measured and stops being true without anything noticing. That is the
+          honesty rule's harder half: a stale observation reads exactly like a current one.
+          Observed with LM Studio, whose server answers `GET /v1/models` with two models
+          while this list still said nothing was there.
+
+          A control rather than a poll. Probing nine loopback ports on a timer is a
+          background network request the user did not ask for, repeated forever; this is
+          the same request, made when somebody wants the answer. */}
+      <LookAgain />
 
       <Field label={t("settings.label.discoveredRuntimes")} hint={t("settings.discoveredRuntimes.hint")}>
         {/* Said rather than shown as an empty list: "nothing installed" and "not
