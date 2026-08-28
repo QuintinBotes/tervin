@@ -3,12 +3,24 @@
 Notable changes, newest first. Kept by hand rather than generated from commits: a commit
 log says what changed, and this is for what it means to someone using it.
 
-## Unreleased
+## 1.1.0
 
-A hundred commits since the 1.0.2 tag, and no release carries any of them. Everything in
-this section is in the tree and in nothing you can download: `curl`, both Homebrew routes
-and the `.dmg` all hand over 1.0.2, and `npx tervin` hands over 1.0.0. Build from source
-to see it.
+Shipped on 2026-08-28. A hundred and ten commits, and the first release since the tree
+went past 1.0.2 in every direction at once — the chrome, Settings, the file panel, the
+control socket's reading verbs and the Linux packaging were all described in this file
+and downloadable nowhere.
+
+Two things a reader should know about the shape of it. **The Linux suite ran for the
+first time in this project's history and took five rounds to go green**, and three of
+what it found were defects rather than harness noise — a forward connection that reported
+an exit code with no reason beside it, a capability assertion that read the build target
+where it meant the platform it was asked about, and a help-fallback deadline that was
+closed for shells with drivers and left open on the path the fallback exists for. macOS
+is still the only platform this project claims; what changed is that Linux is now tested
+rather than merely built.
+
+**And `npx tervin` is no longer the odd route out.** Until this release it handed over
+1.0.0, published by hand, two releases behind everything else.
 
 ### The chrome is violet, the well is two colours, and the mark is a prompt
 

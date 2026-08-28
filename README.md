@@ -17,20 +17,24 @@ you about what they are doing.
 
 > ## ⚠️ In development
 >
-> **v1.0.2 is released, and every route that installs rather than builds hands you v1.0.2.**
-> It carries the one defect `CHANGELOG.md`'s 1.0.2 section lists — a profile's `$HOME`
-> reaching the agent unexpanded — and **this document describes a tree that is ahead of it**.
-> As of 2026-08-28 the branch is a hundred commits past the tag, filed in `CHANGELOG.md`
-> above its `## 1.0.2` heading: the violet chrome, Settings' five pages, the file panel a
-> click opens, the control socket's five reading verbs and the Linux packaging are all
-> described below and **none of them is in v1.0.2**. Take **Building it yourself** for what
-> this document describes; take an install route for something with a checksum on it.
+> **v1.1.0 is released, and it carries what this document describes.** The gap this notice
+> tracked for three releases — a tree a hundred commits past anything downloadable — is
+> closed: the violet chrome, Settings' five pages, the file panel a click opens, the
+> control socket's reading verbs and the Linux packaging are in the release, not only in
+> the checkout.
 >
-> **One route has been run end to end against this release** — the Homebrew formula, on
-> 2026-08-27, which inherited a `brew trust` granted three days earlier rather than
-> re-observing Homebrew's refusal. The `curl` route was last run end to end against v0.1.0's
-> artefacts; the cask has never been run as a route at all. The table below says per route
-> what was observed and when.
+> **What is still true, and is why this notice remains.** Local data formats are not
+> stable and the SQLite schema gains columns as features land. macOS is the only platform
+> this project claims — 1.1.0 is the first release whose Linux suite runs in CI rather
+> than merely building, which is a better position than before and is not a claim that
+> Linux works. Every build is unsigned and unnotarised, so a checksum is the only thing
+> vouching for a binary.
+>
+> **Per route, what was observed and when** is the table below, and it is not uniform: the
+> Homebrew formula was run end to end on 2026-08-27 against 1.0.2, inheriting a `brew
+> trust` granted three days earlier rather than re-observing Homebrew's refusal; the
+> `curl` route was last run end to end against v0.1.0's artefacts; the cask has never been
+> run as a route at all.
 >
 > **`npx tervin` resolves, and what it fetches is v1.0.0 — two releases behind every other
 > route.** It went up on 2026-08-24 from somebody's terminal, is the only version on the
@@ -304,8 +308,8 @@ shim your shell can find, with a `tervin(1)` man page and zsh/bash/fish completi
 by the binary itself, so neither can name a word the binary does not answer. The shim runs
 the in-bundle binary for `tervin daemon …`, `tervin man` and `tervin completions …` and opens
 the app for everything else, because `open` returns as soon as macOS has started the process
-and would swallow a subcommand's output and its exit status. Both words answer on v1.0.2 and
-neither answers on v0.1.0.
+and would swallow a subcommand's output and its exit status. Both words answer on v1.0.2
+and later; neither answers on v0.1.0.
 
 Everywhere else the command is that same binary, named in full. Nothing Tervin ships writes
 to `/usr/local/bin` or edits a shell rc file, on any route, so the short form is a symlink you
@@ -377,9 +381,9 @@ it and no step that would produce one. `pnpm app:build` builds the frontend firs
 
 ## Status
 
-**In development. v1.0.2 is released, `npx tervin` hands over v1.0.0, this tree is ahead of
-both, and the data format is not stable.** The notice at the top is not boilerplate: it lists
-the specific things that are not finished.
+**In development. v1.1.0 is released and carries what this page describes, and the data
+format is not stable.** The notice at the top is not boilerplate: it lists the specific
+things that are not finished.
 
 Done and tested: the terminal core, the Block engine, the agent adapters (Claude Code, ACP,
 Codex, local models), session restore, prompt history, the optional `tervin daemon`, the
