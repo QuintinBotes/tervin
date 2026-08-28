@@ -2963,6 +2963,30 @@ kbd {
   border-left-color: var(--tervin-line);
 }
 
+/*
+ * The row whose detail is in the panel beside the list.
+ *
+ * This is the state the rule above says it is *not*: teal on the 2px leading edge, which
+ * is the discipline's own entry for a selected row and the mark `.list-row` and
+ * `.tree-row` already wear. It arrived with History's side panel — before that no Block
+ * row was ever the chosen one, only hovered or open, which is why the note above argues
+ * the hairline case and stops there.
+ *
+ * `.block-row.block-row-selected` and not the bare class, and the doubling is
+ * load-bearing rather than a habit: `.block-row:hover` above is a class plus a
+ * pseudo-class, so a single class would lose to it and putting the pointer on the chosen
+ * row would take its mark away — the one moment the mark is most obviously being read.
+ * Two classes ties the specificity and the later rule wins.
+ *
+ * No fill of its own: it takes the hovered row's, so the chosen row reads as lit rather
+ * than as a second material, and the colour of the edge is the whole difference between
+ * "the mouse is here" and "this is the one".
+ */
+.block-row.block-row-selected {
+  background: var(--tervin-block-hover);
+  border-left-color: var(--tervin-accent);
+}
+
 /* Actions appear on hover or focus, never as a permanent toolbar. */
 .block-action {
   opacity: 0;

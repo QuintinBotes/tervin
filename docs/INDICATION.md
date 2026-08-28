@@ -243,6 +243,7 @@ and the question each row answers is what the flag *shows* while it is set.
 | `ReviewPanel` | refresh | the button reads "…" | present |
 | `RemoteIntegration` | answer an offer | the button carries one of three titles naming which precondition is unmet | present |
 | `App.tsx` — `RailInspectorToggle` | show or hide the context inspector | a sentence beside the control, from the press, naming which of the two refusals is in force — and taken back when it stops being | fixed by spec 37.3 |
+| `ContextInspector` — the Block card | read a selected Block's full output | the box is never empty and never silent: it draws the preview the row already carried and says it is the preview while the read is out, says it is the whole stored output once the read lands, and on a refusal keeps the preview standing and says the full output could not be read, with the host's reason. A card that swapped the preview in without a word would be claiming to show an output nobody read — and the line count under it, which is what an annotation anchors to, would be a number over the wrong text | added here, with History's side panel |
 
 **The inspector toggle is the case for putting a reason at the control rather than only
 in a notice.** It is enabled on purpose: `⌘B`'s own affordance, and the store is what
@@ -416,13 +417,19 @@ for keeping mechanism 6, which is the slow one and the only one with no command 
 
 ## 7. Timers, debounces and polls
 
-21 timers and 9 `requestAnimationFrame` calls. The question for each is whether the
+22 timers and 9 `requestAnimationFrame` calls. The question for each is whether the
 delay is perceptible and, if it is, whether the interface accounts for it.
 
-This is the one section three specs did not move: same counts, same sites, same files.
+This was the one section three specs did not move: same counts, same sites, same files.
 A daemon, a platform integration and a first-run flow added no timer at all, which is
 worth recording as a fact about the code rather than assumed to be an oversight in the
 sweep — the delay each of those introduces is an IPC round trip, and none of them polls.
+
+History's side panel moved it by one, and the timer it added is the *reason* the feature
+is affordable rather than an accident of it. Selecting a row is cheaper than expanding
+one and people move through rows quickly, so a read per selection would be a read per row
+of a keyboard walk. The settle window is what makes it a read per row somebody stopped
+on, and the preview is what stands in meanwhile.
 
 | Site | What it is | Verdict |
 |---|---|---|
@@ -431,6 +438,7 @@ sweep — the delay each of those introduces is an IPC round trip, and none of t
 | `PathComplete` — 60 ms, `ThreadPanel`'s cwd picker — 60 ms, `CommandPalette` — 60 ms | IPC volume, not filesystem cost. Each renders its own empty state and its own failure line | present |
 | `CommandHistory` — 90 ms, `DirectoryJump` — 90 ms | as above; both reset the selection on a new result set, so a highlighted row never silently becomes a different one | present |
 | `HistorySurface` — 140 ms, `PromptHistory` — 140 ms, `UniversalSearch` — 140 ms | query debounce. `UniversalSearch` sets `searching` before the timer and draws it | present |
+| `ContextInspector` — 200 ms output settle | the wait before a selected Block's full output is read, and the reason a keyboard walk down History costs one read rather than one per row. The number is read off the key repeat rather than chosen: macOS repeats a held arrow every 15 ms at its fastest and every ~90 ms by default, so the window has to clear 90 to coalesce a held `ArrowDown`, and has to stay under about a quarter-second or a pointer click's answer stops reading as the answer to the press | added here — nothing is hidden by the delay: §4's row above has what the box says while it elapses |
 | `Triggers` — pattern check debounce | the field shows the engine's answer, and distinguishes "the pattern did not compile" from "Tervin could not put it to the engine" | present |
 | `AgentDeck`, `BlocksPanel` — elapsed-time tickers | what ticks is how long it has been going, because neither ticker's producer can be asked how far through it is. A Block's row is the one place a number appears beside the ticker, and it is not the ticker's: a program speaking OSC 9;4 states its own percentage, and `BlocksPanel` draws it as `42%` with the program named in the title. Still not a bar and still not a spinner — §8 | present |
 | `TerminalPane` — bell pulse | restarted rather than stacked | present |

@@ -557,6 +557,14 @@ describe("the command echo", () => {
     // the meta rung, which is right beside something and too small for the one string a
     // decision is about.
     //
+    // The fifth is the inspector's second, and it is the call site that shows the
+    // component was named for the right thing rather than for a dialog. History's Block
+    // card quotes the command a Block recorded — a line that was genuinely typed into a
+    // pane, rather than one an agent is proposing — and it takes the same slab, because
+    // the argument was always about *what the text is*. Its one override is the
+    // wrapping: the row in the list truncates a command because it has a hundred
+    // neighbours, and the card that exists to identify the row must not.
+    //
     // Counted per file rather than listed by file, which is a distinction a mutation
     // found: dropping the class from *one* of Settings' two slabs left the file still on
     // a list of names, so the assertion passed against a call site that had gone back to
@@ -566,6 +574,7 @@ describe("the command echo", () => {
     );
     expect(users.sort()).toEqual([
       "components/ApprovalSheet.tsx",
+      "components/ContextInspector.tsx",
       "components/ContextInspector.tsx",
       "components/SettingsPanel.tsx",
       "components/SettingsPanel.tsx",

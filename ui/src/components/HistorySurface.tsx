@@ -72,11 +72,36 @@
  * host was never reported is drawn `unknown` there and is in no option in the control,
  * because `all_hosts` in `block-engine` excludes it — it is a label, not a filter value,
  * and inventing a sentinel to select would be offering a machine nobody can identify.
+ *
+ * ## A row's detail goes beside the list, not under it
+ *
+ * `BlocksPanel` drew an opened row's body underneath it, which pushed every row below it
+ * down the page: opening the thing you were looking at moved everything else you were
+ * looking at, and in a list you are *scanning* that is the one motion that costs you your
+ * place. So the detail goes into zone 4, which is a 330px column that is already there,
+ * already the right width, and already where the design's own mockups draw a panel about
+ * one run. A second right-hand column of History's own would be two panels competing for
+ * one edge, which is worse than the body it replaced.
+ *
+ * **Whether zone 4 can take it is not always yes, and this surface does not decide.**
+ * {@link historyDetailPlace} does, and it answers with the reason as well as the place —
+ * the window too narrow for the column, the user having it closed, or a permission
+ * request already on it. In all three the body opens under the row exactly as before, and
+ * the row of controls says which of the three it was. Falling back is the right answer
+ * rather than refusing: the inline body works, and a narrow window is not a reason to
+ * take a reading of a Block away. Saying nothing would not be — a detail that quietly
+ * chose the other rendering is the same silence, one level up.
+ *
+ * The selection itself lives in the store, because the panel that draws it is a *sibling*
+ * of this surface in `App.tsx` rather than a child of it. It is deliberately not cleared
+ * on the way out: leaving History and coming back should put you back on the row you were
+ * reading, and `inspectorBlockId` resolves it against the rows in hand, so one that fell
+ * out of the query resolves to nothing rather than to a stale card.
  */
 
 import { useEffect, useMemo, useState } from "react";
 import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { historyDetailPlace, useWorkspace } from "../lib/store";
 import { BlocksPanel, formatBytes, formatDuration, toneForStatus } from "./BlocksPanel";
 import { PromptHistory } from "./PromptHistory";
 import { FilterChip, SurfaceHeader } from "./Surface";
@@ -113,6 +138,20 @@ const SLOW_MS = 1000;
  * is words in the search box, which searches notes.
  */
 const TAG_CHIPS = 6;
+
+/**
+ * What the controls row says when a row's detail cannot go into zone 4.
+ *
+ * A table keyed on `historyDetailPlace`'s own `why`, so the three conditions and the
+ * three sentences are one list rather than a chain of ternaries in the render: a fourth
+ * reason added to the store is then a type error here rather than a condition that
+ * silently prints nothing.
+ */
+const DETAIL_ELSEWHERE = {
+  narrow: "history.detail.narrow",
+  closed: "history.detail.closed",
+  request: "history.detail.request",
+} as const;
 
 /**
  * Two kinds of history, which are genuinely different things.
@@ -297,6 +336,12 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
     query.trim() || narrowed.size > 0 || bookmarkedOnly || thisProject || tag || host,
   );
 
+  // Where a row's detail is drawn, and — when it is not zone 4 — which of the three
+  // conditions took it. Read here rather than reasoned about here: the panel asks the
+  // same function, so the sentence this surface prints and the card the panel draws
+  // cannot end up describing two different arrangements.
+  const place = historyDetailPlace(s);
+
   return (
     // `min-height: auto` refuses to shrink below its content, so `overflow` on a child
     // has nothing to clip against — the same reason the Ledger states it.
@@ -458,6 +503,15 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
                 filtered,
               })}
             </span>
+
+            {/* Where a row opens, said only when it is not the panel.
+                Nothing is drawn in the good case: the column is on screen beside the
+                list, which is a better answer than a sentence saying it is. */}
+            {place.where === "list" && (
+              <span className="meta truncate" data-testid="history-detail-where">
+                {t(DETAIL_ELSEWHERE[place.why])}
+              </span>
+            )}
           </div>
 
           {/* A grid row of `minmax(0, 1fr)` so the list takes the rest of the surface and
@@ -476,6 +530,17 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
               failuresOnly={narrowed.has("failed")}
               hostColumn={hosts.length > 1}
               filtered={filtered}
+              // Handed over only when there is somewhere for a detail to go, and its
+              // presence is what puts the panel into selection mode — so the fallback
+              // needs no second flag and cannot disagree with the sentence above.
+              // Pressing the selected row again clears it, which is the same gesture
+              // that closed the inline body and the only one that needs no pointer.
+              selectedId={s.historyBlockId}
+              onSelect={
+                place.where === "inspector"
+                  ? (id) => s.setHistoryBlock(id === s.historyBlockId ? null : id)
+                  : undefined
+              }
               groupHeader={(block, index, list) => {
                 const key = sessionOf(block);
                 // Only the first row of a run begins a group. The list is newest-first, so

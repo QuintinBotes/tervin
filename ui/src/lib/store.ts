@@ -1525,6 +1525,64 @@ export function inspectorRequest(state: WorkspaceState): api.ApprovalRequest | n
 }
 
 /**
+ * Where a History row's detail is drawn, and — when it is not the inspector — why not.
+ *
+ * History used to draw a row's detail *under* the row, which pushed every row beneath it
+ * down the page: opening the thing you were looking at moved everything else you were
+ * looking at. Zone 4 is a column that is already there and already the width a detail
+ * wants, so the detail goes there and the list stops reflowing.
+ *
+ * Zone 4 is not always available, and this function is the one place that decides. The
+ * reason travels with the answer rather than being re-derived by the surface, because
+ * the surface has to *say* which of the three it hit — a detail that quietly went
+ * somewhere else is the defect this replaces wearing different clothes.
+ *
+ * The three, in the order they are asked:
+ *
+ *  - **`narrow`.** `inspectorForceClosed` is `App`'s answer, not the user's: below
+ *    `inspectorMinWidth` the column cannot be drawn beside a well of 80 columns. Asked
+ *    first even though `closed` is the commoner state, because it outranks it — at that
+ *    width pressing `⌘B` is refused too, so "the inspector is closed" would name a
+ *    condition the reader could not act on.
+ *  - **`closed`.** The user has zone 4 shut. Actionable, and the one of the three that
+ *    is one keystroke from being false.
+ *  - **`request`.** A permission request the user moved into the panel is on it. See the
+ *    tenancy rule at the top of `ContextInspector.tsx`: a question outranks a row,
+ *    because `approvalSheetOpen` steps the modal aside exactly while the inspector is
+ *    holding that request, and a Block card drawn over the thread card would leave the
+ *    request with nowhere at all to be answered.
+ *
+ * In every one of the three the detail falls back to the body under the row, which is
+ * the rendering History has always had. Refusing to show it at all was the alternative
+ * and is worse: the inline body works, and a narrow window is not a reason to take a
+ * capability away.
+ */
+export function historyDetailPlace(
+  state: WorkspaceState,
+): { where: "inspector" } | { where: "list"; why: "narrow" | "closed" | "request" } {
+  if (state.inspectorForceClosed) return { where: "list", why: "narrow" };
+  if (!state.inspectorOpen) return { where: "list", why: "closed" };
+  if (inspectorRequest(state) !== null) return { where: "list", why: "request" };
+  return { where: "inspector" };
+}
+
+/**
+ * The Block the inspector is showing, or null while its subject is a Thread.
+ *
+ * Surface-scoped on purpose: the panel is beside whatever is on screen, so a Block card
+ * left standing beside the Terminal surface would be a panel about a row nobody can see.
+ * The selection itself is *kept* while you are away — leaving History and coming back
+ * puts you back where you were — and it is resolved against the rows in hand rather than
+ * stored as a copy of one, so a row that fell out of the current query resolves to
+ * nothing instead of to a card that has quietly stopped matching the list beside it.
+ */
+export function inspectorBlockId(state: WorkspaceState): string | null {
+  if (state.surface !== "history") return null;
+  if (historyDetailPlace(state).where !== "inspector") return null;
+  return state.historyBlockId;
+}
+
+/**
  * Where this request goes if it leaves the sheet, or null if there is nowhere.
  *
  * The sheet offers the move only when pressing it would actually put the request in
@@ -1843,6 +1901,23 @@ interface WorkspaceState {
    * and returning does not resurrect a filter the user already walked away from.
    */
   historyHost: string | null;
+  /**
+   * The Block whose detail the inspector is showing, or null.
+   *
+   * Here rather than in `HistorySurface` for the reason `reviewFile` is: zone 4 is a
+   * *sibling* of the surface in `App.tsx`, not something inside it, so a selection kept
+   * in the surface's own state could never reach the panel that draws it. The list and
+   * the panel are two components with no ancestor between them but this store.
+   *
+   * An id and never a copy of the row. {@link inspectorBlockId} resolves it against the
+   * rows the last query returned, so a selection that survived a filter change but not
+   * the list resolves to nothing rather than to a card describing a row that is no
+   * longer on screen.
+   *
+   * Not persisted, and not cleared on leaving History: which row you were reading is
+   * about this visit, and coming back to the surface should put you where you were.
+   */
+  historyBlockId: string | null;
   paletteOpen: boolean;
   /**
    * The pane whose header is currently showing its rename field, if any.
@@ -2767,6 +2842,16 @@ interface WorkspaceActions {
   /** Select a changed file on the Review surface, from anywhere. */
   setReviewFile: (path: string | null) => void;
   setHistoryHost: (host: string | null) => void;
+  /**
+   * Select the Block whose detail the inspector shows, or clear it with null.
+   *
+   * The list writes it, the panel reads it, and nothing else touches it. Whether the
+   * panel is the place the detail is drawn at all is {@link historyDetailPlace}'s
+   * answer and not this one's: the selection is still worth keeping while the detail
+   * falls back into the list, because widening the window or pressing `⌘B` should show
+   * the row already chosen rather than an empty panel.
+   */
+  setHistoryBlock: (blockId: string | null) => void;
   setPalette: (open: boolean) => void;
   /** Open the rename field on one pane's header, or close whichever one is open. */
   setRenamingPane: (paneId: string | null) => void;
@@ -4577,6 +4662,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   inspectorPin: null,
   reviewFile: null,
   historyHost: null,
+  historyBlockId: null,
   paletteOpen: false,
   renamingPaneId: null,
   searchOpen: false,
@@ -4774,6 +4860,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   setReviewFile: (reviewFile) => set({ reviewFile }),
   setHistoryHost: (historyHost) => set({ historyHost }),
+  setHistoryBlock: (historyBlockId) => set({ historyBlockId }),
 
   setPalette: (paletteOpen) => set({ paletteOpen }),
   setRenamingPane: (renamingPaneId) => set({ renamingPaneId }),

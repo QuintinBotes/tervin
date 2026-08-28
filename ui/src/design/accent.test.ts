@@ -214,6 +214,14 @@ describe("the accent, enumerated", () => {
     // mark for the same reason. It differs from `.list-row` in density and in having no
     // rule between rows; the selection treatment is the one thing it does not change.
     '.tree-row[aria-selected="true"]': "2px left border on a selected row",
+    // A Block row whose detail is in the inspector. The third reading of the same entry,
+    // and the reason it is a third rule rather than a wider selector is the marker
+    // underneath it: `.block-row`'s leading edge is already spoken for by hover and by
+    // the open body, both in `--tervin-line`, and the accent is what tells the chosen
+    // row apart from the one the pointer happens to be resting on. It is keyed on a
+    // class rather than `[aria-selected="true"]` like the two above because the row
+    // carries `aria-current` instead — see the reason at the attribute in `BlocksPanel`.
+    ".block-row.block-row-selected": "2px left border on a selected row",
     // The dock's count badge: 16px, which is inside the discipline's 30px bound by more
     // than the dot below it is. It is the nav badge's successor and it takes the fill
     // the old one did not — a bare accent number in a bar was a colour with no shape,

@@ -214,6 +214,27 @@ export const STRINGS = {
   "inspector.state.idle": "Idle. Nothing is waiting on you.",
   "inspector.state.derived": "{label}. Nothing is waiting on you.",
 
+  // The panel's second tenant: one Block, selected in History's list.
+  //
+  // It names its subject — the command, in the same slab a command is quoted in
+  // everywhere else — because a panel whose header says only "Block" is a panel you
+  // cannot trust the moment the list beside it has scrolled.
+  "inspector.block.label": "Block",
+  "inspector.block.note": "Note",
+  "inspector.block.clear": "Clear",
+  "inspector.block.clear.why":
+    "Stop showing this Block. The panel goes back to the Thread in focus.",
+  "inspector.block.output": "Output",
+  // Three states the box can be in, and they are three because they are three different
+  // facts about the same text. The preview is what the row already carried; the full
+  // output is a file that had to be read; a read that failed leaves the preview standing
+  // and has to say that is what you are looking at.
+  "inspector.block.reading": "The stored preview, while the full output is read.",
+  "inspector.block.full": "The whole output, as it was stored when the command ended.",
+  "inspector.block.unreadable":
+    "The full output could not be read: {reason}. What is above is the stored preview.",
+  "inspector.block.empty": "This command produced no output.",
+
   /* ------------------------------------------------------------------ .tervin/ */
 
   "workspace.label": "Project directory",
@@ -514,6 +535,42 @@ export const STRINGS = {
   "history.view.commands.hint": "Every command you ran, searchable by its output",
   "history.view.prompts": "Prompts",
   "history.view.prompts.hint": "Everything you asked an agent, and what it answered",
+
+  // Where a row's detail is drawn, said out loud whenever it is not the inspector.
+  //
+  // The panel is the good answer — opening a row there moves no rows in the list — and
+  // the three sentences below are the three states in which it is not available. Each
+  // names the condition rather than the effect, because the effect is on screen: the
+  // body opens under the row, as it always has. A surface that quietly picked the other
+  // rendering would be the same silence this feature exists to remove, one level up.
+  //
+  // `historyDetailPlace` in the store decides which of the three, and the list and the
+  // panel both read it, so the sentence and the drawing cannot disagree.
+  "history.detail.narrow":
+    "The window is too narrow for the inspector, so a row opens in the list.",
+  "history.detail.closed": "The inspector is closed, so a row opens in the list.",
+  "history.detail.request":
+    "The inspector is holding a permission request, so a row opens in the list.",
+
+  /* ------------------------------------------------------------------ a Block
+   *
+   * Said in two places about one Block: on the row's own expanded body in
+   * `BlocksPanel`, and in the inspector's Block card. They were literals in the first
+   * when the second did not exist; two copies of a caveat is how one of them quietly
+   * stops matching what the code does.
+   */
+
+  "block.noCommand": "(no command recorded)",
+  "block.noExitStatus": "no exit status reported",
+  "block.noExitStatus.why": "The runtime reported the outcome but not an exit status",
+  // Two different shortfalls with two different causes, and the wrong one sends somebody
+  // looking for a capture setting that is not involved.
+  "block.truncated.shell": "output truncated at the capture limit",
+  "block.truncated.agent":
+    "excerpt only — the runtime reports a bounded sample, not the full log",
+  "block.host.recorded": "Recorded on {host}",
+  "block.host.unknown":
+    "No host was recorded for this Block. Tervin does not know which machine it ran on, and does not assume this one.",
 
   /* ------------------------------------------------------------------ the gate word
    *
@@ -2026,6 +2083,21 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // Block whose host was never reported reads as a Block from a machine you could pick.
   "history.filter.host.hint",
   "history.stat.truncated.hint",
+  // A Block: three caveats about what is *not* known, drawn where the thing they are
+  // about would otherwise read as complete. `block.host.unknown` loses its whole point
+  // to "no host recorded" — the second sentence is the refusal to assume this machine.
+  // `block.noExitStatus` has to keep "reported": Tervin is not saying there was no exit
+  // status, it is saying nobody told it one. And an output the capture limit cut has to
+  // say which limit did the cutting, because the shell's and the runtime's are different
+  // shortfalls with different answers.
+  "block.host.unknown",
+  "block.noExitStatus",
+  "block.truncated.shell",
+  "block.truncated.agent",
+  // The Block card's preview: an output that is a bounded head of the real one, said as
+  // one. Shortened to "Preview" it becomes a caption rather than a caveat.
+  "inspector.block.reading",
+  "inspector.block.unreadable",
   // Debug: four caveats on what a number, a filter, a route or a kept body means. Each
   // second clause is the one a shorter sentence takes, and each is the difference
   // between a reading and a claim Tervin did not make.

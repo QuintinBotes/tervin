@@ -211,7 +211,7 @@ a line of content.
 |---|---|---|---|---|
 | List | `.list-row` | 12 / 13 | hairline bottom | 2px accent left border + `--panel` fill |
 | Palette result | `.palette-row` | 8 / 14 | none | fill only |
-| Block | `.block-row` + `.block-line` | 10 / 13, less the 2px marker on the left | hairline bottom | 2px left border on hover/open |
+| Block | `.block-row` + `.block-line` | 10 / 13, less the 2px marker on the left | hairline bottom | 2px accent left border; the same edge in `--line` on hover/open |
 | Event | `.event-row` | 4 / 6 | none | nothing selects it |
 | Tree | `.tree-row` | 2 / 13, less the 2px marker on the left | none | 2px accent left border + `--panel` fill |
 
@@ -273,6 +273,27 @@ for guided mode's sentence — starts at `--block-detail-indent`, which is the r
 plus the status dot plus the gap after it. It is declared as that sum and not as the
 number it comes to. Both call sites carried a copied number before, and both were wrong:
 the note claimed to sit "exactly under the command" and was six pixels left of it.
+
+**It gained a selected state when History stopped opening rows in place.** A Block's
+leading edge used to say only two things and both were `--line`: the pointer is here, or
+this row's body is open. History now draws a row's detail in zone 4, so there is a third
+thing to say — *this is the row the panel is describing* — and the accent is what says
+it, which is the discipline's own entry for a selected row and the mark `.list-row` and
+`.tree-row` already wear. `.block-row.block-row-selected` is doubled deliberately:
+`.block-row:hover` is a class plus a pseudo-class, so a single class would lose to it and
+resting the pointer on the chosen row would take its mark away at the moment the mark is
+most obviously being read. The fill is the hovered row's rather than a second material,
+so the chosen row reads as lit and the *colour of the edge* is the whole difference
+between "the mouse is here" and "this is the one".
+
+The row says it with `aria-current` and not `aria-selected`, which is the attribute this
+state is usually spelled with. `aria-selected` is defined only on an `option`, `row`,
+`tab`, `treeitem` or `gridcell`, and the role that would let a Block row take it promises
+something the row is not: an `option` may hold no interactive content, and this one holds
+a Bookmark button. That is the same refusal `AppMenu` writes for `role="menu"` — a role
+claiming semantics nothing honours is a capability claimed from markup — and it is why
+this row's selected rule is keyed on a class where the two above it are keyed on an
+attribute.
 
 **The event row is the odd one and the difference is what makes it a fourth geometry.**
 The three above are rows in a list of things you can pick, and their left border is a
