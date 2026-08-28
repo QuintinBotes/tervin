@@ -30,13 +30,14 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, type RenderResult } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { CHROMES, applyChrome } from "../design/themes";
-import { formatChord } from "../lib/keymap";
+import { formatChord, keymapFor } from "../lib/keymap";
+import { AppMenu } from "./AppMenu";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { CommandHistory } from "./CommandHistory";
 import { CommandPalette } from "./CommandPalette";
@@ -185,8 +186,16 @@ afterEach(() => {
  * set for a whole programme while `docs/COMPONENTS.md` went on saying the pair covers
  * every dialog in the product. It is the eleventh, and the next one has to be added the
  * same way.
+ *
+ * The twelfth is the application menu, and it is why there is a third member: its card is
+ * drawn only while the menu is open, and `open` is what puts it there. Every other entry
+ * renders its card on mount. The step is a press on the control the product ships rather
+ * than a flag set on the component, so what is measured is the card a person actually
+ * sees.
  */
-const OVERLAYS: Array<[name: string, element: React.ReactNode]> = [
+const OVERLAYS: Array<
+  [name: string, element: React.ReactNode, open?: (view: RenderResult) => void]
+> = [
   ["command palette", <CommandPalette key="p" onNewPane={() => {}} />],
   ["approval sheet", <ApprovalSheet key="a" />],
   ["settings", <SettingsPanel key="s" />],
@@ -198,6 +207,14 @@ const OVERLAYS: Array<[name: string, element: React.ReactNode]> = [
   ["keyboard reference", <KeyReference key="k" />],
   ["find in pane", <SearchOverlay key="f" paneId={null} />],
   ["unicode picker", <UnicodePicker key="c" />],
+  [
+    "application menu",
+    <AppMenu key="m" keymap={keymapFor({}, [])} />,
+    // `fireEvent` rather than a bare `.click()`: React 19 flushes a state update
+    // inside `act`, and a raw DOM click leaves the card unrendered when the line
+    // below reads for it.
+    (view) => fireEvent.click(view.getByTestId("app-menu-button")),
+  ],
 ];
 
 /** Mount one overlay with a chrome applied, exactly as `App` applies it. */
@@ -256,10 +273,11 @@ function material(el: HTMLElement): Record<string, string> {
 
 describe("the card every dialog opens on", () => {
   for (const chrome of CHROMES) {
-    for (const [name, element] of OVERLAYS) {
+    for (const [name, element, open] of OVERLAYS) {
       it(`draws_the_${name.replace(/ /g, "_")}_on_the_shared_surface_under_${chrome.id}`, () => {
-        const { container } = mount(element, chrome.id);
-        const box = card(container);
+        const view = mount(element, chrome.id);
+        open?.(view);
+        const box = card(view.container);
 
         expect(
           box.classList.contains("overlay-surface"),
@@ -312,7 +330,7 @@ describe("the card every dialog opens on", () => {
 });
 
 describe("no overlay branches on which chrome is in force", () => {
-  for (const [name, element] of OVERLAYS) {
+  for (const [name, element, open] of OVERLAYS) {
     // Settings is the one surface whose *subject* is the chrome — the picker's pressed
     // state and the terminal-palette previews both move with it, on purpose — so its
     // body comparison lives in `components.dom.test.tsx`, which excises exactly those
@@ -322,10 +340,14 @@ describe("no overlay branches on which chrome is in force", () => {
     if (name === "settings") continue;
 
     it(`renders_the_${name.replace(/ /g, "_")}_identically_under_paper_and_graphite`, () => {
-      const graphite = mount(element, "graphite").container.innerHTML;
+      const underGraphite = mount(element, "graphite");
+      open?.(underGraphite);
+      const graphite = underGraphite.container.innerHTML;
       cleanup();
       seed();
-      const paper = mount(element, "paper").container.innerHTML;
+      const underPaper = mount(element, "paper");
+      open?.(underPaper);
+      const paper = underPaper.container.innerHTML;
 
       expect(
         paper,

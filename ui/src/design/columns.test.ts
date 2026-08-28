@@ -52,6 +52,7 @@ import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
+import { STRINGS } from "../lib/strings";
 
 const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
@@ -1552,11 +1553,17 @@ describe("the top bar, at the narrowest window the config permits", () => {
       0,
     );
     const settings = dockBox + width(SANS, "Settings", size);
+    // The application menu, on Settings' side of the divider and the same shape: a
+    // `.dock-item` with a label and neither a badge nor a chord. Its label is read out of
+    // the catalogue rather than written here, because it is the product's own name and
+    // this file is not a second place to keep that.
+    const appMenu = dockBox + width(SANS, STRINGS["menu.heading"], size);
     const divider = 1 + sp(1) * 2;
     // The dock's own frame: 1px of border and 3px of padding on each edge, and 2px
     // between each pair of items.
     const frame = 2 + rung("--dc-1") * 2 - 4;
-    const dock = items + settings + divider + frame + 2 * labels.length;
+    // `labels.length + 1` gaps, because the menu is the tenth item in the row.
+    const dock = items + appMenu + settings + divider + frame + 2 * (labels.length + 1);
 
     const usable = MIN_WINDOW - sp(6) * 2;
     expect(

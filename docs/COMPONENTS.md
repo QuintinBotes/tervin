@@ -35,9 +35,15 @@ The eleventh is the Unicode picker, and it arrived after the list was written. T
 the shape of the defect this pair is for: the source walk is a floor and catches every
 card, while the mounted set is enumerated by hand and a dialog can be added to the
 product without being added to it. The list is not derived from the sources, because the
-mounted half needs each dialog's props and store state — so the guard against a twelfth
-going unmounted is the source walk beside it, and the two are read together or neither
-means what it says.
+mounted half needs each dialog's props and store state — so the guard against a
+thirteenth going unmounted is the source walk beside it, and the two are read together or
+neither means what it says.
+
+The twelfth is the application menu, added with it rather than after it, and it is the
+first entry whose card is not on screen when the component mounts: a menu draws its card
+only while it is open. So an entry may now carry a third member that opens it, and the
+step is a press on the control the product ships rather than a flag set on the component
+— which keeps the card being measured the one a person actually sees.
 
 ---
 

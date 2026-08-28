@@ -71,8 +71,8 @@ node -e '
 
 **Counts, as of 20.1's re-run.** 27 asynchronous store actions · 38 `.catch(() => {})`
 hits, of which 3 are this document's own back-references written into comments, so 35
-live sites · 29 binding-free `catch {}` · 60 `disabled={…}` expressions, of which 1 is
-again a back-reference written into a comment, so 59 controls · 21 timers and
+live sites · 29 binding-free `catch {}` · 62 `disabled={…}` expressions, of which 1 is
+again a back-reference written into a comment, so 61 controls · 21 timers and
 9 `requestAnimationFrame` calls · 391 distinct field names across the exported
 interfaces in `api.ts`.
 
@@ -260,8 +260,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-60 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 60 are below — 59 controls and, as in §1's `.catch` count, one comment
+62 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 62 are below — 61 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which is listed because a reader who found it and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition — the approval sheet's six buttons are one row here
@@ -312,6 +312,8 @@ turns into a redesign. One hover settles it, and nobody has done that hover.
 | `SettingsPanel` — the agent profile list's default-profile radio, on a second row under one id | `agents.toml` holds two profiles saved under the same id, and everything that resolves one takes the first, so pressing this radio would save a default that resolves to the row above and read as applied while nothing had changed | `duplicate id` on the row in the quiet ink, plus a `title` naming the id and the file — the same sentence the picker and the top bar's menu use, from one function rather than a third copy. The word and not only the `title` because of this section's own caveat: a browser dispatches no pointer events to a disabled control, and a radio is the one shape here with no label of its own to change. Refused rather than dropped, for the reason the `ThreadPanel` row above gives — this is the panel that names the file, so it is the last place that may quietly show one of two profiles a person can read in their own | added with the duplicate-key fix, which is where React reported the collision |
 | `SettingsPanel` — Require a fingerprint | this Mac reports it cannot ask for one | the row's own `reason`, drawn underneath in full — macOS's answer, not a paraphrase. It is disabled only while it is *off*: a machine whose sensor stops working must not take away the control that turns the resulting refusals back off | present — added by spec 18, read by the re-run |
 | `SettingsPanel` — Check now (updates) | the consent switch above it is off, or a check is in flight | the switch's own hint — "off: nothing is sent" — is the sentence, on screen directly above; the button adds a `title` saying nothing is asked of GitHub until the switch is on, and while checking an adjacent "Asking GitHub for the latest release…" replaces the silence. Disabled rather than failing on press: the Rust gate would refuse anyway, and a control that always errors is a worse indication than one that says why it is off | present — added by spec 30.1 |
+| `AppMenu` — Documentation, Release notes, Report an issue | the probe for the opener plugin answered that this build has none, so a URL cannot be handed to a browser | the refusal drawn above the three of them — "This build has no opener, so a link cannot be handed to your browser." — with the same sentence in each row's `title`. One line for three rows, because it is one fact about the build rather than three about the links, and on screen rather than only in a tooltip for this section's own reason: a browser dispatches no pointer events to a disabled control. Dim rather than absent, because a row that is not there says nothing about why it is not there, and these three are the only rows in the menu that leave the window | added by the application menu |
+| `AppMenu` — the upgrade command | no pane is focused, so there is no prompt to type it at | a `title` naming exactly that. The command itself stays legible on the face of the control, which is the label rather than a verb — the button *is* the text it will type — so what is lost while it is dim is the press and not the answer to "what would this run". It is the one control in the menu whose condition is about the workspace rather than about the build | added by the application menu |
 | `SavedCommands` — Save | name or template is empty | as above | present |
 | `ConnectionsPanel` — every row, `Row.disabled` | a connection is opening | §4 | recorded |
 | `ConnectionsPanel` — `name`, `rename`, `forget`, `history`, Attach as tabs, Detach | the same panel-wide flag: a connection is opening | §4, the same as the row each sits on. Six expressions where there used to be none, and nothing about the drawing changed: these controls were inside the row's own `<button>` and inherited its `disabled` — which is also why a screen reader announced them as part of the row's label rather than as controls. A button may not contain a button, so they are siblings now, and what they inherited they carry | recorded — the inheritance made explicit, not a new state |

@@ -105,6 +105,7 @@ import { ContextInspector } from "./components/ContextInspector";
 import { CommandPalette } from "./components/CommandPalette";
 import { UniversalSearch } from "./components/UniversalSearch";
 import { KeyReference } from "./components/KeyReference";
+import { AppMenu } from "./components/AppMenu";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { AgentDeck, AgentsHeader, BackgroundWork } from "./components/AgentDeck";
 import { ApprovalInbox } from "./components/ApprovalInbox";
@@ -3990,6 +3991,22 @@ function SurfaceDock() {
       })}
 
       <span className="dock-divider" aria-hidden="true" />
+
+      {/* The application menu, on this side of the divider with Settings and for the same
+          reason: neither is a place to be. What it holds is the rows that are about
+          Tervin rather than about what is in the window — which build this is, whether a
+          newer release exists, and where the keyboard, the log and the documentation are.
+          `AppMenu`'s own header argues the rows it deliberately does not have.
+
+          **Here rather than in the command bar, and the reason is a measurement.** The
+          lockup is where a platform puts an application menu and it is where this went
+          first; `columns.test.ts` measures zone 1's rigid content at 605.01px into the
+          622px a 720px window leaves it, so the bar has 17px of slack and the smallest
+          control this product draws is a 32px square. The footer had 84px. A menu in the
+          bar would have had to be paid for by shortening something that is already at its
+          floor — which is the arithmetic that moved the navigation down here in the first
+          place. */}
+      <AppMenu keymap={keymap} />
 
       {/* Settings, in the dock and not of it. See the component header: it is a dialog
           over whatever surface you were on rather than a ninth place to be, so it takes

@@ -126,6 +126,44 @@ export const STRINGS = {
   "app.notice.noBlockBoundaries":
     "No command boundaries have been recorded in this pane yet, so there is nothing to move between.",
 
+  /* ------------------------------------------------------------------ the application menu
+   *
+   * Six rows and an update block. The four sentences under `menu.update.` are the ones
+   * that carry the honesty rule here: three of them separate *nobody asked* from *there
+   * is nothing newer*, and the fourth says outright that pressing the control types a
+   * command rather than performing an upgrade. `AppMenu.tsx`'s header is the argument. */
+
+  "menu.label": "Application menu",
+  "menu.title": "Tervin: this build, and where its settings, keyboard, log and documentation are.",
+  "menu.heading": "Tervin",
+  "menu.version": "Version {version}",
+
+  "menu.settings": "Settings",
+  "menu.settings.title": "Opens Settings over whatever surface you are on.",
+  "menu.keyboard": "Keyboard shortcuts",
+  "menu.keyboard.title": "Opens the keyboard reference: every binding, as it is bound now.",
+  "menu.log": "Debug log",
+  "menu.log.title":
+    "Opens Debug: the lines this window has kept in memory. The events themselves are on disk.",
+
+  "menu.docs": "Documentation",
+  "menu.releases": "Release notes",
+  "menu.issues": "Report an issue",
+  "menu.external.title": "Opens {url} in your browser.",
+  "menu.external.none": "This build has no opener, so a link cannot be handed to your browser.",
+
+  "menu.update.off":
+    "Update checks are off, so Tervin has not asked whether a newer release exists.",
+  "menu.update.allow": "Allow update checks",
+  "menu.update.unasked":
+    "Update checks are allowed and none has been made in this window yet, so whether a newer release exists is unknown.",
+  "menu.update.check": "Check now",
+  "menu.update.checking": "Asking GitHub for the latest release…",
+  "menu.update.notSelfUpdating":
+    "Tervin does not upgrade itself. The command is typed at the focused pane's prompt, and it does not run it.",
+  "menu.update.typed": "Types the command at the focused pane's prompt. It does not run it.",
+  "menu.update.noPane": "No pane is focused, so there is nowhere to type the command.",
+
   /* ------------------------------------------------------------------ the inspector */
 
   "inspector.label": "Context inspector",
@@ -2185,6 +2223,17 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "tasks.trigger.fromProject.why",
   "tasks.trigger.neverMatched",
   "tasks.unused.adoptedByNothing",
+  // The application menu. Three of these separate "nobody asked" from "there is nothing
+  // newer" — a shortening that dropped the clause about what was *not* asked would turn
+  // each into a claim the check never made — and the fourth is the one this menu exists
+  // to get right: the control types a command, and Tervin does not upgrade itself. The
+  // last two are refusals naming what is missing rather than saying a control is off.
+  "menu.update.off",
+  "menu.update.unasked",
+  "menu.update.notSelfUpdating",
+  "menu.update.typed",
+  "menu.update.noPane",
+  "menu.external.none",
 ]);
 
 /** Whether a translation of this string may be shortened. See `UNSHORTENABLE`. */
