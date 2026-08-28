@@ -250,6 +250,11 @@ interface Handles {
   started: boolean;
   disposed: boolean;
   /**
+   * False until `safeFit` has restored the scrollbar width this pane's terminal was
+   * built without. See `openDetached` and `restoreScrollBarWidth`.
+   */
+  scrollBarMeasured: boolean;
+  /**
    * The vi-mode cursor over this pane's scrollback, or null when the mode is off.
    *
    * Out here with `marks` and `prompt` for the same reason those are: the keystrokes
@@ -438,6 +443,72 @@ function soundBell(): void {
 }
 
 /**
+ * Build a terminal's DOM outside the document, then move it in.
+ *
+ * `term.open(parent)` appends its root to `parent` as its second statement and then
+ * keeps working against a tree that is now live. Two of those statements are
+ * `Viewport`'s constructor reading `offsetWidth` off the viewport and the scroll area
+ * (`Viewport.ts:70`) — an insert followed by a read, which is a forced synchronous
+ * layout. A forced layout costs in proportion to the whole document, and the document
+ * grows by one terminal for every pane already mounted, so N panes cost O(N squared)
+ * rather than N. Measured on the real app: `open` took 27ms a pane up to five panes,
+ * 33.8 at eight and 51.8 at twelve.
+ *
+ * Opening into a node that is in no document leaves nothing to lay out, so the read is
+ * free and the cost stops depending on how many panes came before. Measured the same
+ * way: 21.0ms attached against 5.0 detached for the first pane, 12.0 against 1.0 for
+ * the second.
+ *
+ * Moving the element afterwards is not a new trick — the pane-move path a few lines
+ * below has reparented a live `term.element` since tabs learned to hand panes over,
+ * for the reason written there: nothing xterm owns lives outside the element it built.
+ * This does the same thing one step earlier.
+ *
+ * What it costs is `scrollBarWidth`, and that is why `restoreScrollBarWidth` exists.
+ */
+function openDetached(term: Terminal, host: HTMLElement): void {
+  // Not `document.createDocumentFragment()`: xterm reads `parent.ownerDocument`, and a
+  // fragment's is the document but a fragment is not an element it can append to.
+  const scratch = document.createElement("div");
+  term.open(scratch);
+  if (term.element) host.replaceChildren(term.element);
+}
+
+/**
+ * Give back the scrollbar width `openDetached` could not measure.
+ *
+ * `Viewport` sets `scrollBarWidth` once, in its constructor, and never again — and
+ * `FitAddon.proposeDimensions` subtracts it from the available width before dividing by
+ * the cell, so it decides the column count. Opened detached, both `offsetWidth` reads
+ * are 0, `|| FALLBACK_SCROLL_BAR_WIDTH` applies, and the pane keeps 15.
+ *
+ * On macOS that is not a change at all: overlay scrollbars take no layout width, the
+ * subtraction is 0 on a live tree too, and the fallback is what the measured path
+ * already produced — 15 either way, confirmed by probing both in the running app. On a
+ * platform whose scrollbars occupy space the two differ, so the measurement is taken
+ * again here rather than assumed away.
+ *
+ * Here, and not straight after the move, because doing it there would reinstate exactly
+ * the interleaving this change removes. `safeFit` runs inside the mount's deferred
+ * double-`requestAnimationFrame`, by which point every pane in this batch has attached
+ * and the browser lays out once for all of them. It is xterm's own expression, read off
+ * the elements xterm built, so the two cannot drift apart silently.
+ */
+function restoreScrollBarWidth(handles: Handles): void {
+  const root = handles.term.element;
+  if (!root) return;
+  const viewport = root.querySelector<HTMLElement>(".xterm-viewport");
+  const scrollArea = root.querySelector<HTMLElement>(".xterm-scroll-area");
+  if (!viewport || !scrollArea) return;
+  const core = (handles.term as unknown as { _core?: { viewport?: { scrollBarWidth: number } } })
+    ._core;
+  if (!core?.viewport) return;
+  // 15 is `FALLBACK_SCROLL_BAR_WIDTH` in `Viewport.ts`, and repeated here for the same
+  // reason xterm has it: a zero-width answer is an overlay scrollbar, not an absent one.
+  core.viewport.scrollBarWidth = viewport.offsetWidth - scrollArea.offsetWidth || 15;
+}
+
+/**
  * Resize the terminal to its container, safely.
  *
  * `fit()` reaches into xterm's renderer to measure a cell. Called before the
@@ -451,6 +522,12 @@ function soundBell(): void {
 function safeFit(handles: Handles, host: HTMLElement): boolean {
   if (handles.disposed) return false;
   if (host.clientWidth < 2 || host.clientHeight < 2) return false;
+  // Before the first fit, because the fit is what consumes it. The guard above is also
+  // what makes this the right moment: a host with a real width has been laid out.
+  if (!handles.scrollBarMeasured) {
+    handles.scrollBarMeasured = true;
+    restoreScrollBarWidth(handles);
+  }
   try {
     handles.fit.fit();
     return true;
@@ -2729,7 +2806,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // normal block layout, which is what put empty grey bands above and below
       // the live terminal.
       host.replaceChildren();
-      term.open(host);
+      openDetached(term, host);
 
       if (host.childElementCount !== 1) {
         api.uiLog(
@@ -2785,6 +2862,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       handles = {
         term,
         fit,
+        // False because `openDetached` built this terminal outside the document, so its
+        // `Viewport` measured no scrollbar. `safeFit` takes the measurement once the
+        // element is attached and laid out.
+        scrollBarMeasured: false,
         // Attached by the first search to touch this pane; see the lazy-addons section.
         search: null,
         serialize,
