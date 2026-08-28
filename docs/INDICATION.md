@@ -95,7 +95,9 @@ A sixth mechanism has no grep and is the one that found the largest gap in §6: 
 `ui/src/lib/api.ts` and ask, of each field, which component draws it. `HANDOFF.md`
 recorded that all 63 Tauri commands are called *"but check new fields, not just
 commands"* — the six-in-one-day bugs were fields plumbed and never set, or set and never
-read.
+read. **63 was the count then and `generate_handler!` registers 151 now**, which changes
+nothing about the mechanism and a good deal about the size of it: `ipc.registered.test.ts`
+still holds every one of them to having a caller, and still says nothing about a field.
 
 ### What the re-run found
 

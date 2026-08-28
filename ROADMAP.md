@@ -1,10 +1,19 @@
 # Tervin v2 — the Run, the inbox, the fleet
 
 Working spec for the plan in `TERVIN.md`, corrected against the tree at `62d1050`
-(v1.0.2, 1894 Rust tests green, 3355/3359 vitest green).
+(v1.0.2, 1894 Rust tests green, 3355/3359 vitest green). `TERVIN.md` is not in the
+repository; it was the strategy document this was written against.
 
 This document is a plan, not a claim. Nothing here describes behaviour Tervin has
 until the item's tests are named and passing.
+
+**The anchor is a hundred commits back, and only the Status table below has been kept up
+with it.** Everything under it is the survey as it read at `62d1050` and has not been
+re-run since — so a section here saying work remains is evidence about that afternoon and
+not about the tree today. Two of them are already known to have been overtaken: the accent
+migration under W13 counts `BRAND.teal` and `tealBright` as needing a rename and neither
+constant exists any more, and the npm item under W9 describes a hand publish as something
+that has not happened. `CHANGELOG.md`'s open section is the current record of what landed.
 
 ## Status
 
@@ -18,11 +27,11 @@ until the item's tests are named and passing.
 | W6 | Human loop | **blast radius + the inbox's honesty done**; the fleet surface waits on W13 |
 | W7 | MCP server | **done** — `tervin mcp`, read-only, off by default, every answer in the Ledger |
 | W8 | Rendering | **measured, and the premise moved** — the latency floor is in the Rust pump, not the renderer |
-| W9 | Release — cut 1.0.2 | **done** — v1.0.2 was already published; the documents had not caught up. Tree is fully green |
+| W9 | Release — cut 1.0.2 | **done, and overtaken** — v1.0.2 was already published and the documents had not caught up. They have not caught up again: `npx tervin` was hand-published at 1.0.0 on 2026-08-24 and the tree is a hundred commits past the tag |
 | W10 | Distribution — macOS story | **done** — ad-hoc signing verified and wired, cask expiry stated, a stale "this route fails" corrected |
-| W11 | Platform seam + Linux | **seam done and honest**; Linux itself cannot be claimed from this machine |
+| W11 | Platform seam + Linux | **seam done and honest**, and `packaging/linux/` now builds a `.deb`, an `.rpm` and an AppImage; none is published and Linux itself still cannot be claimed from this machine |
 | W12 | Windows native | not started |
-| W13 | Redesign | **palette, type and the new surfaces are in** — caution colours and the nav restructure remain |
+| W13 | Redesign | **palette, type, the new surfaces, the `#625CFF` accent, the second well, the chevron-and-caret mark and Settings' five-page nav are in**; the caution colours were not re-surveyed after the anchor |
 
 Verification at the last checkpoint: `cargo test --workspace --no-fail-fast` green,
 `pnpm exec vitest run` green apart from W9's four, `pnpm typecheck` green for both

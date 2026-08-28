@@ -705,8 +705,12 @@ character's UTF-8 bytes, at the shell's cursor, and never a carriage return.
 
 ## The surface vocabulary
 
-Six components the redesign's eight surfaces are built out of, and the reason they are a
-layer rather than a stylesheet section. Five of them are drawn by
+Six components the surfaces are built out of, and the reason they are a layer rather than
+a stylesheet section. Eight places draw them, which is not the surface count and never
+was: the seven in `SURFACES` less Terminal, which is a pane canvas rather than a surface,
+plus Settings, which is a dialog, and Tasks, which is built and out of the dock.
+
+Five of them are drawn by
 [`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx); the sixth, the empty
 state, is two class names for a reason given under its own entry.
 
@@ -724,7 +728,7 @@ track behind it and no denominator invented to draw one.
 ### Surface header — `.surface-head` / `.surface-title` / `.surface-line`
 
 A mono uppercase kicker, a **23px / 500** title, and **one** 12.5px `--muted` line on a
-76ch measure. Identical on all eight surfaces. 4px between each of the three, where the
+76ch measure. Identical in all eight places that draw one. 4px between each of the three, where the
 reference build draws 5 above the title and 4 below it — a stack whose two gaps differ by
 a pixel is not a decision anybody made, which is the finding that collapsed the Block
 row's 9/11 padding.

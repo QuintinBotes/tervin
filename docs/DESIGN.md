@@ -405,7 +405,7 @@ than lost. It is drawn once per surface, by `.surface-title`, and it is not the
 heading and the query line in a picker. The two are one step apart in the table and
 further apart than that in what they are for — a card's heading is read after the
 card has appeared and is already the largest thing inside it, while the surface
-title is the largest text on the page and its job is to say which of the eight
+title is the largest text on the page and its job is to say which of the seven
 surfaces you are on. One rung serving both would set a Settings dialog's heading at
 the size of the surface behind it. 500 rather than 600, and it costs no font file:
 the interface face is bundled at that weight already, for the logotype in the
