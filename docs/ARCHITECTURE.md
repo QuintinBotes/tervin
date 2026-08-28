@@ -1404,6 +1404,39 @@ test double may answer, and this one is the platform seam with both — a Settin
 claiming a machine has a sensor because a double said so is the fake feature parity the
 whole section exists to avoid.
 
+### Windows has boundaries and nothing behind them
+
+Worth stating plainly, because three traits with a Windows arm described in every one of
+their doc comments is exactly the shape of work that gets read as a port in progress. It
+is not one. **Nothing in this repository runs on Windows, nothing is being written to, and
+`platform.rs` still says the application does not start there** — the pseudo-terminal row
+is `Unsupported`, and every pane depends on it.
+
+What the traits buy is that the work is now four separable pieces with a named shape each,
+rather than one large unscoped thing:
+
+- **ConPTY behind `Pty`.** `CreatePseudoConsole` and a pipe pair, driven by a reader
+  thread pushing into the same sink. This is the one that decides whether the application
+  starts at all.
+- **A named pipe behind `ControlSocket`.** Not a port of the ctl server: the listener, the
+  bounded line read, the verb table and the audit row are already portable. What is
+  Windows' is the address and the access control, which is a security descriptor rather
+  than two sets of mode bits — a different object, granted to a different set of
+  principals, with a different failure mode when it is wrong. Guessing at the translation
+  would be guessing about who can connect, and the thing on the far side answers permission
+  gates.
+- **Windows Hello behind `Biometrics`.** `UserConsentVerifier`, whose availability and
+  three-way verdict already match the trait's shape — Hello refuses, is cancelled and is
+  unavailable in the same three ways Touch ID does.
+- **A Job Object where a process group is.** The only one of the four with no trait,
+  because it is not a seam: `Pty::kill` promises only that the child was *asked* to end,
+  and on Unix that is a signal to a process group a process may catch. Windows' equivalent
+  ends a Job Object, which is a different guarantee, and the honest place for that
+  difference is the sentence on `kill` rather than a fifth trait nobody could implement
+  separately.
+
+Each is weeks rather than days, and none has been started.
+
 ### The one decision a Linux build takes for you, and where it says so
 
 `tervin-app/src/linux.rs`. macOS hands Tauri a `WKWebView` and there is nothing to

@@ -258,6 +258,32 @@ jobs:
         # stops at the first failing binary and reports a smaller suite rather than an
         # interrupted one, which is indistinguishable from a suite that legitimately ran
         # fewer tests. That distinction is the whole subject of the step below.
+        #
+        # **Six test targets were once seen failing here and only two were ever
+        # explained.** A Linux VM reported six red targets, the VM went away before
+        # anybody read the rest, and the number is all that survives. Two are since
+        # accounted for, and both are recorded in the tree rather than remembered:
+        #
+        #   - `tervin-app:notification_policy` did not compile. An import was reachable
+        #     only from the macOS arm of a `cfg`, and a target that fails to build is
+        #     reported as a failing target rather than as a build error.
+        #   - `terminal-core:pane_lifecycle_cost` counted threads with `ps -M`, which is
+        #     BSD's "print threads" on macOS and the *SELinux security context* on Linux.
+        #     The same command returned one line per process, the helper reported zero
+        #     extra threads for a pane that had started three, and the assertion failed on
+        #     a true statement about the wrong number. Its doc comment carries that.
+        #
+        # A third fix landed with them — a `c_char` signedness cast in
+        # `terminal-core/src/signals.rs`, where `c_char` is `u8` on aarch64 Linux — but
+        # that one is in `src`, so it took the whole workspace down and cannot have been
+        # one of six test targets.
+        #
+        # **The other four are not diagnosed, and nothing here should pretend otherwise.**
+        # A cross-compile from a Mac cannot find them: `cargo check --target
+        # aarch64-unknown-linux-gnu` needs a Linux C toolchain for a `cc-rs` build script,
+        # and even with one it answers a compile question, while what is left is runtime.
+        # Whoever next reads a red run here should write down what actually failed rather
+        # than reaching for this list — it is where to look first and not a diagnosis.
         shell: bash
         run: cargo test --workspace --no-fail-fast
 
