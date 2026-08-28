@@ -392,10 +392,23 @@ jobs:
 
       - name: Publish
         env:
-          # Passed when present. With npm 11.5.1 or newer and `id-token: write`, npm
-          # attempts OIDC first and uses this only as a fallback, so having both is
-          # safe rather than ambiguous.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # **Passed only when the step above watched the registry accept it, and this
+          # is the whole of why v1.0.1 and v1.0.2 never reached npm.**
+          #
+          # The comment here used to say npm attempts OIDC first and falls back to this,
+          # so having both was safe. That is not what npm does. When `NODE_AUTH_TOKEN`
+          # is set, npm authenticates with it and never attempts OIDC — so a token that
+          # the registry rejects produces `401 Unauthorized` on `/-/whoami` and the
+          # trusted-publishing path this job requests `id-token: write` for is never
+          # reached. Both releases failed that way, with the credential check one step
+          # above them already reporting `token=false`.
+          #
+          # An empty secret is not an absent one: `${{ secrets.NPM_TOKEN }}` expands to
+          # an empty string when the secret is unset, and an empty string is still a
+          # value npm will try. So this is gated on the check's own answer rather than
+          # on the secret's presence, and the two cases it leaves are both correct: a
+          # token that works is used, and anything else falls through to OIDC.
+          NODE_AUTH_TOKEN: ${{ steps.cred.outputs.token == 'true' && secrets.NPM_TOKEN || '' }}
         run: |
           cd packaging/npm
           # Redirect and then print, rather than piping into `tee`. A pipeline's exit
@@ -431,6 +444,38 @@ jobs:
              default at creation and cannot be added afterwards, so a new token is
              needed. Give it Read and write on the tervin package, then
              `gh secret set NPM_TOKEN --repo QuintinBotes/tervin`.
+          EOF
+            exit 1
+          fi
+          # A 401 is a different fact from a 403 and needs a different fix, so it gets
+          # its own arm rather than being left to the generic line below. 403 is "the
+          # registry knows who you are and said no"; 401 is "the registry does not know
+          # who you are at all", which means no usable credential was presented — and
+          # after the change above, that means OIDC was attempted and refused rather
+          # than a stale token being preferred over it.
+          if grep -qE "401 Unauthorized|ENEEDAUTH" /tmp/publish.log; then
+            cat <<'EOF'
+          ::error::The registry accepted no credential, so nothing was published.
+
+          This is not the 2FA case above. A 401 means npm presented nothing the registry
+          recognised. In order of likelihood:
+
+          1. Trusted publishing is not configured for this package yet. The job requests
+             `id-token: write` and npm is new enough, but npmjs.com still has to be told
+             which repository and workflow may publish. On npmjs.com open the tervin
+             package settings, add a GitHub Actions trusted publisher naming repository
+             QuintinBotes/tervin and workflow file release.yml, and select the allowed
+             action explicitly. The package already exists, so nothing blocks this.
+
+          2. NPM_TOKEN is present but rejected. The step above reports that as a warning
+             and this job now declines to send it, so a rejected token no longer
+             pre-empts OIDC — but the secret is still there and should be deleted once
+             trusted publishing works. Classic tokens were revoked in December 2025 and
+             granular ones expire after 90 days, so a token that worked once stops.
+
+          3. `repository.url` in packaging/npm/package.json must match the GitHub URL
+             exactly, including case, or provenance is refused with a 422 rather than a
+             401 — mentioned because it is the next wall after this one.
           EOF
             exit 1
           fi
