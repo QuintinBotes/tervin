@@ -1175,6 +1175,12 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // ever produce was pushed before this event, and taking on a thread
                 // could run after the next command's matches had started queueing.
                 let captures = state.captures.take(&block.id);
+                // Not taken here, unlike the captures above: an origin is spent by
+                // `record_block` and only if a row is actually written, so what crosses
+                // into the thread is the queue rather than an answer read out of it. The
+                // queue is keyed by what was dispatched and not by this Block's id, and
+                // taking early would spend it on a Block whose `upsert` then failed.
+                let origins = state.origins.clone();
                 std::thread::spawn(move || {
                     match store.upsert_block(&block) {
                         Ok(()) => {
@@ -1189,7 +1195,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                             // thread with nobody to return to. It is logged at `warn`
                             // rather than `debug` because a ledger that silently stopped
                             // recording is the one failure this feature cannot tolerate.
-                            if let Err(e) = crate::ledger::record_block(&store, &block) {
+                            if let Err(e) = crate::ledger::record_block(&store, &origins, &block) {
                                 tracing::warn!(
                                     "block {} ran but could not be recorded in the ledger: {e}",
                                     block.id
@@ -2384,6 +2390,7 @@ pub async fn rules_evaluate(
     Ok(evaluate_action(
         &state.rules,
         &state.store,
+        &state.origins,
         &crate::aliases_snapshot(),
         &command,
         &cwd,
@@ -2392,14 +2399,20 @@ pub async fn rules_evaluate(
     ))
 }
 
-/// The body of [`rules_evaluate`], with the three things it reads passed in.
+/// The body of [`rules_evaluate`], with the four things it reads passed in.
 ///
 /// Separated for the reason [`inspect_line`] is: the claim worth testing is what an
 /// unattended actor leaves behind in the audit, and neither the alias snapshot — which
 /// is process-wide — nor a window is any part of that.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "four collaborators and the four facts about one question; a struct here \
+              would be a shape that exists only to be filled in at the one call site"
+)]
 pub fn evaluate_action(
     rules: &RulesEngine,
     store: &block_engine::Store,
+    origins: &crate::origin::PendingOrigins,
     aliases: &ShellAliases,
     command: &str,
     cwd: &str,
@@ -2429,7 +2442,7 @@ pub fn evaluate_action(
     // Nothing is written for `RequireApproval`: the decision is still the user's at
     // that point, and `rules_resolve` records it when they make it. A row saying
     // "held" here would be Tervin recording a decision nobody had taken.
-    if trigger.is_some() {
+    if let Some(name) = trigger {
         let _ = store.append_audit(
             None,
             &ctx.actor,
@@ -2441,6 +2454,22 @@ pub fn evaluate_action(
             None,
             None,
         );
+        // The other half of the record, and the half the ledger reads. The audit row says
+        // a trigger asked; this says which command it is about to send, so the Run written
+        // when that command ends is filed under the trigger rather than under the user.
+        //
+        // Only on `Allow`, which is the only answer that leads to a submit without a
+        // person: a denial sends nothing, and an approval is answered later by
+        // `rules_resolve` and reaches a prompt minutes after this returns — outside the
+        // window, and left as the under-claim it was.
+        //
+        // `command` and not `effective`: the gate reads the expansion because the risk of
+        // `deploy` is the risk of what `deploy` runs, but the pane is sent the words that
+        // were written and `preexec` reports those. Matching on the expansion would find
+        // nothing for every aliased command.
+        if matches!(decision, Decision::Allow { .. }) {
+            origins.dispatched_by_trigger(name, command, cwd, tervin_core::now());
+        }
         let decided = match &decision {
             Decision::Allow { reason, .. } => Some(("allowed", reason.clone())),
             Decision::Deny { reason, .. } => Some(("denied", reason.clone())),
@@ -11498,7 +11527,11 @@ mod tests {
         /// `pub(super)` because `zellij_gate` below asks the same question of the same
         /// wiring. Two spellings of "the engine as the app seeds it" is how one module
         /// ends up asserting against a rule set the product does not ship.
-        pub(super) fn gate() -> (RulesEngine, block_engine::Store) {
+        pub(super) fn gate() -> (
+            RulesEngine,
+            block_engine::Store,
+            crate::origin::PendingOrigins,
+        ) {
             let rules = RulesEngine::new();
             for rule in rules_engine::default_rules() {
                 rules.add_rule(rule);
@@ -11506,6 +11539,7 @@ mod tests {
             (
                 rules,
                 block_engine::Store::open_in_memory().expect("an in-memory store"),
+                crate::origin::PendingOrigins::default(),
             )
         }
 
@@ -11518,10 +11552,11 @@ mod tests {
 
         #[test]
         fn a_command_a_trigger_asked_about_is_recorded_as_the_trigger_asking() {
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 "rm -rf /",
                 "/Users/dev/proj",
@@ -11561,9 +11596,152 @@ mod tests {
             );
         }
 
+        /// One Block, as the shell would report it, in a pane and a directory of its own.
+        fn ran(pane: &tervin_core::PaneId, command: &str, cwd: &str) -> block_engine::Block {
+            let mut block = block_engine::Block::new(
+                pane.clone(),
+                tervin_core::SessionId::new(),
+                command,
+                cwd,
+                "local",
+            );
+            block.ended_at = Some(tervin_core::now());
+            block.status = block_engine::BlockStatus::Succeeded;
+            block.exit_code = Some(0);
+            block
+        }
+
+        #[test]
+        fn a_command_a_trigger_was_allowed_to_run_is_the_triggers_in_the_ledger() {
+            // The whole route, through the real engine and the real database: a trigger
+            // puts a command to Tervin Rules, is allowed, and the Run written when that
+            // command ends says who dispatched it. It used to say `human` — *a person at
+            // a prompt in this window* — about work nobody was present for, and
+            // `Actor::Trigger` had no producer in the workspace at all.
+            let (rules, store, origins) = gate();
+            let result = evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Some("Rust error"),
+                rules_engine::Ground::default(),
+            );
+            assert!(
+                matches!(result.decision, Decision::Allow { .. }),
+                "{:?}",
+                result.decision
+            );
+
+            let pane = tervin_core::PaneId::new();
+            crate::ledger::record_block(
+                &store,
+                &origins,
+                &ran(&pane, "cargo fmt", "/Users/dev/proj"),
+            )
+            .expect("the ledger refused the row")
+            .expect("a finished block wrote no row");
+
+            assert_eq!(
+                store.recent_runs(1).expect("could not read the ledger")[0]
+                    .run
+                    .actor,
+                block_engine::run::Actor::Trigger {
+                    name: "Rust error".to_string()
+                }
+            );
+        }
+
+        #[test]
+        fn a_person_running_the_same_command_after_a_trigger_did_is_still_the_person() {
+            // The failure mode a match on the command line alone would introduce, and it
+            // is worse than the defect being fixed: a person retyping what they just
+            // watched a trigger run is the ordinary thing to do, and a queue that answered
+            // twice would file their command under the trigger's name.
+            let (rules, store, origins) = gate();
+            evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "cargo fmt",
+                "/Users/dev/proj",
+                Some("Rust error"),
+                rules_engine::Ground::default(),
+            );
+
+            let pane = tervin_core::PaneId::new();
+            for _ in 0..2 {
+                crate::ledger::record_block(
+                    &store,
+                    &origins,
+                    &ran(&pane, "cargo fmt", "/Users/dev/proj"),
+                )
+                .expect("the ledger refused the row");
+            }
+
+            let rows = store.recent_runs(2).expect("could not read the ledger");
+            assert_eq!(
+                rows[0].run.actor,
+                block_engine::run::Actor::Human,
+                "the second command in that pane took a name that had already been spent"
+            );
+            assert_eq!(
+                rows[1].run.actor,
+                block_engine::run::Actor::Trigger {
+                    name: "Rust error".to_string()
+                }
+            );
+        }
+
+        #[test]
+        fn a_trigger_a_rule_refuses_dispatches_nothing_and_names_nothing() {
+            // A denial sends no bytes, so there is no command for the ledger to attribute.
+            // Leaving a dispatch behind here would put a trigger's name on whatever the
+            // user typed next that happened to read the same.
+            let (rules, store, origins) = gate();
+            let mut rule = rules_engine::PolicyRule::new(
+                "No deploys from triggers",
+                rules_engine::Pattern::Prefix {
+                    prefix: "deploy.sh".to_string(),
+                },
+                rules_engine::Effect::Deny,
+            );
+            rule.reason = "Deploys are not run unattended.".to_string();
+            rules.add_rule(rule);
+
+            evaluate_action(
+                &rules,
+                &store,
+                &origins,
+                &aliases(),
+                "deploy.sh prod",
+                "/Users/dev/proj",
+                Some("Rust error"),
+                rules_engine::Ground::default(),
+            );
+
+            let pane = tervin_core::PaneId::new();
+            crate::ledger::record_block(
+                &store,
+                &origins,
+                &ran(&pane, "deploy.sh prod", "/Users/dev/proj"),
+            )
+            .expect("the ledger refused the row");
+
+            assert_eq!(
+                store.recent_runs(1).expect("could not read the ledger")[0]
+                    .run
+                    .actor,
+                block_engine::run::Actor::Human
+            );
+        }
+
         #[test]
         fn a_trigger_a_rule_refuses_leaves_the_refusal_in_the_audit() {
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             let mut rule = rules_engine::PolicyRule::new(
                 "No deploys from triggers",
                 rules_engine::Pattern::Prefix {
@@ -11577,6 +11755,7 @@ mod tests {
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 "deploy.sh prod",
                 "/Users/dev/proj",
@@ -11618,10 +11797,11 @@ mod tests {
             // makes the tail visible is `classify::split_segments`, four crates away.
             // Remove it and this returns `Allow`, and the trigger runs `rm -rf /` with
             // nobody present for the sheet that was never raised.
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 "echo done && rm -rf /",
                 "/Users/dev/proj",
@@ -11665,6 +11845,7 @@ mod tests {
             let head = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 "echo done",
                 "/Users/dev/proj",
@@ -11687,10 +11868,11 @@ mod tests {
             // present for the answer and sees it on screen; `rules_resolve` records what
             // they then decide. Writing a row for every keystroke-driven evaluation
             // would bury the rows that say something happened with nobody watching.
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 "rm -rf /",
                 "/Users/dev/proj",
@@ -11720,10 +11902,11 @@ mod tests {
                 .aliases
                 .insert("deploy".to_string(), "sudo rm -rf /srv".to_string());
 
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases,
                 "deploy",
                 "/Users/dev/proj",
@@ -11772,10 +11955,11 @@ mod tests {
 
         #[test]
         fn an_allowed_zellij_verb_leaves_nothing_behind_in_the_audit() {
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 &line(&Verb::NewTab { name: None }),
                 "/Users/dev/proj",
@@ -11805,7 +11989,7 @@ mod tests {
 
         #[test]
         fn a_tab_name_can_raise_the_sheet_under_the_rules_that_ship() {
-            let (rules, store) = gate();
+            let (rules, store, origins) = gate();
             // Nobody wrote a policy rule to make this happen, and nothing in the
             // interface can: the shipped "Force push" rule is an unanchored regex over
             // the whole line, and a tab name is part of that line. So the approval sheet
@@ -11818,6 +12002,7 @@ mod tests {
             let result = evaluate_action(
                 &rules,
                 &store,
+                &origins,
                 &aliases(),
                 &line(&verb),
                 "/Users/dev/proj",

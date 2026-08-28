@@ -30,10 +30,22 @@
 //! this" beside an action nothing ever gated, in the one record the product asks to be
 //! believed about. A ledger that occasionally understates its own involvement is
 //! recoverable; one that overstates it is the whole product broken.
+//!
+//! **That safeguard is about the gate and has never covered the actor**, and the
+//! difference is the reason [`crate::origin`] exists. `Gate::Ungated` on something Tervin
+//! did gate says less than the truth; [`Actor::Human`] on a command a trigger dispatched
+//! says something else entirely — *a person at a prompt in this window* — about work
+//! nobody was present for. There is no under-claiming direction available for a name. So
+//! the actor is read from the two things that are evidence: the Thread a Block carries,
+//! and a dispatch the unattended routes left behind, consumed once and expiring. Where
+//! neither answers, the row is still [`Actor::Human`], which is what it was for all of
+//! them before.
 
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use block_engine::{Block, BlockStatus, Store};
 use tervin_core::{RunId, ThreadId};
+
+use crate::origin::PendingOrigins;
 
 /// How a Block's status reads as a ledger outcome.
 ///
@@ -53,15 +65,29 @@ fn outcome_of(status: BlockStatus) -> Outcome {
 
 /// Who ran a Block.
 ///
-/// A Block carrying a `thread_id` was run by an agent, and the runtime's own id names
+/// Three answers and an order, and the order is what makes each of them evidence rather
+/// than a guess.
+///
+/// **A Block carrying a `thread_id` was run by an agent**, and the runtime's own id names
 /// which one — read from the stored Thread rather than guessed, because one arbiter
 /// serves every adapter and a hardcoded name would attribute a Gemini session's command
 /// to Claude Code. A Thread that cannot be read back still names an agent: the id is a
 /// worse label than the runtime's name and a far better one than `human`, which would put
-/// an agent's command in the user's own name.
-fn actor_of(store: &Store, thread_id: Option<&ThreadId>) -> Actor {
-    let Some(thread_id) = thread_id else {
-        return Actor::Human;
+/// an agent's command in the user's own name. This is asked first because it is the only
+/// answer the Block itself carries, and nothing else may overrule it.
+///
+/// **A Block with no Thread may still be nobody's.** A trigger fires from a line of
+/// output and a control-socket verb arrives from another process, and both dispatch a
+/// command line into a pane with the user elsewhere. Neither leaves anything on the
+/// Block, so the dispatch is matched to it by [`PendingOrigins::claim`] — narrowly, once,
+/// and inside a window. What that match will and will not rule out is that module's
+/// header, and the answer when it declines is the third one.
+///
+/// **Everything else is [`Actor::Human`]**, which is what a command typed at a prompt in
+/// this window actually is.
+fn actor_of(store: &Store, origins: &PendingOrigins, block: &Block) -> Actor {
+    let Some(thread_id) = block.thread_id.as_ref() else {
+        return origins.claim(block).unwrap_or(Actor::Human);
     };
     let runtime_id = store
         .get_thread(thread_id)
@@ -83,10 +109,19 @@ fn actor_of(store: &Store, thread_id: Option<&ThreadId>) -> Actor {
 /// A failure to write is returned rather than swallowed, so the caller can say so. The
 /// caller is on a background thread with a Block already persisted, so it logs — but the
 /// decision about how loud to be belongs there and not here.
+///
+/// `origins` is spent by this call and only by it, which is why it is a parameter rather
+/// than something read from a global: a dispatch attributes one row, and the one function
+/// that writes rows is the one that may take it.
 pub fn record_block(
     store: &Store,
+    origins: &PendingOrigins,
     block: &Block,
 ) -> Result<Option<RunId>, block_engine::StoreError> {
+    // Ahead of the claim, deliberately. A Block still in flight gets no row, and a claim
+    // taken here would be spent on a Block that nothing was written for — the dispatch
+    // would then be gone by the time the same Block finished, and the row it eventually
+    // got would say `human`.
     let Some(ended_at) = block.ended_at else {
         return Ok(None);
     };
@@ -109,7 +144,7 @@ pub fn record_block(
         // the nearest available id would make the ledger claim a parent relationship it
         // does not have.
         parent_id: None,
-        actor: actor_of(store, block.thread_id.as_ref()),
+        actor: actor_of(store, origins, block),
         intent: block.command.clone(),
         cwd: block.cwd.clone(),
         repo_root: block.git.repo_root.clone(),
@@ -208,14 +243,29 @@ mod tests {
         block
     }
 
+    /// The same Block in a named pane, which is what an attribution turns on.
+    fn finished_in(pane: &tervin_core::PaneId, command: &str) -> Block {
+        let mut block = finished(command, BlockStatus::Succeeded, Some(0));
+        block.pane_id = pane.clone();
+        block
+    }
+
+    /// Who the ledger says ran the most recent thing it recorded.
+    fn newest_actor(store: &Store) -> Actor {
+        store.recent_runs(1).unwrap()[0].run.actor.clone()
+    }
+
     #[test]
     fn a_command_a_person_typed_is_recorded_as_theirs_and_as_ungated() {
         // No Thread, so no agent — and no rule asked about it, which is what `Ungated`
         // says. This is the ordinary row, and getting it wrong would mislabel most of the
         // ledger.
         let (store, _dir) = store();
+        let origins = PendingOrigins::default();
         let block = finished("cargo test", BlockStatus::Succeeded, Some(0));
-        record_block(&store, &block).unwrap().expect("a row");
+        record_block(&store, &origins, &block)
+            .unwrap()
+            .expect("a row");
 
         let rows = store.recent_runs(1).unwrap();
         assert_eq!(rows[0].run.actor, Actor::Human);
@@ -230,9 +280,10 @@ mod tests {
         // survive an update. `ended_at` decides rather than `status`, because a Block can
         // be labelled `Unknown` and still have an end stamp.
         let (store, _dir) = store();
+        let origins = PendingOrigins::default();
         let mut running = finished("sleep 100", BlockStatus::Running, None);
         running.ended_at = None;
-        assert_eq!(record_block(&store, &running).unwrap(), None);
+        assert_eq!(record_block(&store, &origins, &running).unwrap(), None);
         assert!(store.recent_runs(10).unwrap().is_empty());
     }
 
@@ -241,8 +292,9 @@ mod tests {
         // A shell killed mid-command. Calling it a failure would put a red row in the
         // ledger for work that may well have succeeded.
         let (store, _dir) = store();
+        let origins = PendingOrigins::default();
         let block = finished("make", BlockStatus::Unknown, None);
-        record_block(&store, &block).unwrap();
+        record_block(&store, &origins, &block).unwrap();
         let rows = store.recent_runs(1).unwrap();
         assert_eq!(rows[0].run.outcome, Outcome::Unobserved);
         assert_eq!(rows[0].run.exit_code, None);
@@ -251,6 +303,7 @@ mod tests {
     #[test]
     fn an_agents_command_names_the_runtime_that_ran_it_and_never_the_user() {
         let (store, _dir) = store();
+        let origins = PendingOrigins::default();
         let thread = tervin_core::thread::Thread::new(
             tervin_core::AgentIdentity::new("gemini-acp", "Gemini", tervin_core::Tier::Structured),
             "/tmp/project",
@@ -260,7 +313,7 @@ mod tests {
 
         let mut block = finished("ls -la", BlockStatus::Succeeded, Some(0));
         block.thread_id = Some(thread.id.clone());
-        record_block(&store, &block).unwrap();
+        record_block(&store, &origins, &block).unwrap();
 
         let rows = store.recent_runs(1).unwrap();
         assert_eq!(
@@ -277,6 +330,7 @@ mod tests {
         // which is why the gate is read back out of the audit table rather than kept in a
         // second place.
         let (store, _dir) = store();
+        let origins = PendingOrigins::default();
         let thread = tervin_core::thread::Thread::new(
             tervin_core::AgentIdentity::new(
                 "claude-code",
@@ -303,7 +357,7 @@ mod tests {
 
         let mut block = finished("rm -rf ./build", BlockStatus::Succeeded, Some(0));
         block.thread_id = Some(thread.id.clone());
-        record_block(&store, &block).unwrap();
+        record_block(&store, &origins, &block).unwrap();
 
         assert_eq!(
             store.recent_runs(1).unwrap()[0].run.gate,
@@ -316,6 +370,7 @@ mod tests {
         // The direction this module is documented to fail in. Over-claiming would put
         // "Tervin approved this" beside an action nothing ever gated.
         let (store, _dir) = store();
+        let origins = PendingOrigins::default();
         let thread = tervin_core::thread::Thread::new(
             tervin_core::AgentIdentity::new("codex", "Codex", tervin_core::Tier::EnhancedCli),
             "/tmp/project",
@@ -324,7 +379,7 @@ mod tests {
         store.upsert_thread(&thread).unwrap();
         let mut block = finished("npm install", BlockStatus::Succeeded, Some(0));
         block.thread_id = Some(thread.id.clone());
-        record_block(&store, &block).unwrap();
+        record_block(&store, &origins, &block).unwrap();
 
         let gate = store.recent_runs(1).unwrap()[0].run.gate;
         assert_eq!(gate, Gate::Ungated);
@@ -396,14 +451,153 @@ mod tests {
     }
 
     #[test]
+    fn a_command_a_trigger_dispatched_is_filed_under_the_triggers_name() {
+        // The defect this module had: a trigger fires from a line of output with nobody
+        // present, and every command it ran was recorded as a person at a prompt in this
+        // window. `Actor::Trigger` had no producer in the workspace at all.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        origins.dispatched_by_trigger(
+            "Rust error",
+            "cargo fmt",
+            "/tmp/project",
+            tervin_core::now(),
+        );
+
+        record_block(&store, &origins, &finished_in(&pane, "cargo fmt"))
+            .unwrap()
+            .expect("a row");
+
+        assert_eq!(
+            newest_actor(&store),
+            Actor::Trigger {
+                name: "Rust error".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn a_command_the_control_socket_submitted_names_the_tool_that_said_it_sent_it() {
+        // A self-report, and the row frames it as one: a socket cannot prove who connected
+        // to it, only that the connecting process runs as this user. What it must not say
+        // is that the person at the keyboard typed it.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        origins.dispatched_by_external(
+            "deploy.sh",
+            "make release",
+            "/tmp/project",
+            pane.as_str(),
+            tervin_core::now(),
+        );
+
+        record_block(&store, &origins, &finished_in(&pane, "make release")).unwrap();
+
+        assert_eq!(
+            newest_actor(&store),
+            Actor::External {
+                tool: "deploy.sh".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn a_person_running_the_same_command_in_the_same_pane_afterwards_is_still_the_person() {
+        // **The test that matters most.** A trigger ran `pnpm build`; a moment later the
+        // user runs `pnpm build` themselves at that same prompt, which is the ordinary
+        // thing to do after watching one fail. Filing the second row under the trigger's
+        // name is a worse defect than the one being fixed — the first is a wrong default,
+        // this would be Tervin putting a person's command in something else's name. What
+        // stops it is that a dispatch attributes one Block and is then spent.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        origins.dispatched_by_trigger(
+            "Rust error",
+            "pnpm build",
+            "/tmp/project",
+            tervin_core::now(),
+        );
+
+        record_block(&store, &origins, &finished_in(&pane, "pnpm build")).unwrap();
+        assert_eq!(
+            newest_actor(&store),
+            Actor::Trigger {
+                name: "Rust error".to_string()
+            }
+        );
+
+        record_block(&store, &origins, &finished_in(&pane, "pnpm build")).unwrap();
+        assert_eq!(
+            newest_actor(&store),
+            Actor::Human,
+            "a second identical command took a name that had already been spent"
+        );
+    }
+
+    #[test]
+    fn a_dispatch_nobody_claimed_does_not_put_its_name_on_a_later_command() {
+        // A trigger whose command never reached a prompt leaves a dispatch behind. It has
+        // to stop being claimable, or it sits there waiting to attribute whatever the user
+        // types next that happens to read the same.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        origins.dispatched_by_trigger(
+            "Rust error",
+            "cargo fmt",
+            "/tmp/project",
+            tervin_core::now() - chrono::Duration::minutes(5),
+        );
+
+        record_block(&store, &origins, &finished_in(&pane, "cargo fmt")).unwrap();
+
+        assert_eq!(newest_actor(&store), Actor::Human);
+    }
+
+    #[test]
+    fn a_command_no_dispatch_accounts_for_is_recorded_exactly_as_it_was_before() {
+        // The behaviour this change must not move. A queue with something in it that does
+        // not describe this Block leaves the row where it was: the user's.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        origins.dispatched_by_trigger(
+            "Rust error",
+            "cargo fmt",
+            "/tmp/project",
+            tervin_core::now(),
+        );
+
+        record_block(&store, &origins, &finished_in(&pane, "cargo clippy")).unwrap();
+
+        let row = &store.recent_runs(1).unwrap()[0].run;
+        assert_eq!(row.actor, Actor::Human);
+        assert_eq!(
+            row.gate,
+            Gate::Ungated,
+            "nothing about the actor may move what the row says about the gate"
+        );
+    }
+
+    #[test]
     fn everything_this_module_writes_leaves_the_chain_intact() {
         // The claim that matters most about the writers: whatever they put in, the seal
         // still verifies. A field that serialised one way on write and another on read
         // would break it, and would look like tampering.
         let (store, _dir) = store();
+        let origins = PendingOrigins::default();
         let thread = tervin_core::ThreadId::new();
         let ground = rules_engine::Ground::default();
-        record_block(&store, &finished("ls", BlockStatus::Succeeded, Some(0))).unwrap();
+        let now = tervin_core::now();
+        record_block(
+            &store,
+            &origins,
+            &finished("ls", BlockStatus::Succeeded, Some(0)),
+        )
+        .unwrap();
         record_refusal(
             &store,
             &thread,
@@ -416,13 +610,45 @@ mod tests {
         .unwrap();
         record_block(
             &store,
+            &origins,
             &finished("git status", BlockStatus::Failed, Some(1)),
         )
         .unwrap();
 
+        // The two arms this module only started producing here, and the reason they are in
+        // this test rather than only in their own: an actor is stored as two columns and
+        // rebuilt from them by `Actor::from_columns`, so a name that did not survive the
+        // round trip would change the hash the verification recomputes and would surface
+        // as the ledger reporting itself tampered with.
+        let trigger_pane = tervin_core::PaneId::new();
+        let tool_pane = tervin_core::PaneId::new();
+        origins.dispatched_by_trigger("Rust error", "cargo fmt", "/tmp/project", now);
+        origins.dispatched_by_external(
+            "deploy.sh",
+            "make release",
+            "/tmp/project",
+            tool_pane.as_str(),
+            now,
+        );
+        record_block(&store, &origins, &finished_in(&trigger_pane, "cargo fmt")).unwrap();
+        record_block(&store, &origins, &finished_in(&tool_pane, "make release")).unwrap();
+
+        let rows = store.recent_runs(2).unwrap();
+        assert_eq!(
+            rows[0].run.actor,
+            Actor::External {
+                tool: "deploy.sh".to_string()
+            }
+        );
+        assert_eq!(
+            rows[1].run.actor,
+            Actor::Trigger {
+                name: "Rust error".to_string()
+            }
+        );
         assert_eq!(
             store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 3 }
+            Verification::Intact { checked: 5 }
         );
     }
 }

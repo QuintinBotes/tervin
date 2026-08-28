@@ -1813,3 +1813,111 @@ fn tervin_ctl_reads_a_thread_a_plan_and_the_ledger_from_the_real_binary() {
     assert_eq!(code, Some(cli::EXIT_USAGE));
     assert!(stderr.contains("--everything"), "{stderr}");
 }
+
+/// The Block a shell with Tervin's integration reports for `command` in `pane`.
+///
+/// A real [`BlockBuilder`] and a real [`terminal_core::OscScanner`], fed the marker
+/// bytes `assets/tervin.zsh` writes — `133;A` for the prompt, `7373;cmd=` carrying the
+/// command line base64-encoded, `133;C` for the start and `133;D` for the status. The
+/// one thing standing in is the pty that would have carried them: what a real shell puts
+/// on the wire is `blocks_end_to_end.rs`'s claim, made against a real login zsh, and
+/// repeating it here would be that test again rather than this one.
+fn block_for(
+    pane: &PaneId,
+    cwd: &str,
+    command: &str,
+    spill: &std::path::Path,
+) -> block_engine::Block {
+    use base64::Engine as _;
+    let mut builder = BlockBuilder::new(
+        pane.clone(),
+        SessionId::new(),
+        cwd.to_string(),
+        spill.to_path_buf(),
+    );
+    let mut scanner = terminal_core::OscScanner::new();
+    let bytes = format!(
+        "\x1b]133;A\x07$ \x1b]133;B\x07\x1b]7373;cmd={};shell=zsh\x07\x1b]133;C\x07ok\r\n\x1b]133;D;0\x07",
+        base64::engine::general_purpose::STANDARD.encode(command)
+    );
+    let signals = scanner
+        .feed_indexed(bytes.as_bytes())
+        .into_iter()
+        .filter_map(|hit| {
+            terminal_core::signals::parse(&hit.payload).map(|signal| {
+                terminal_core::PositionedSignal {
+                    start: hit.start_offset,
+                    end: hit.end_offset,
+                    signal,
+                }
+            })
+        })
+        .collect();
+    let events = builder.consume(&terminal_core::PtyChunk {
+        pane_id: pane.clone(),
+        bytes: bytes.into_bytes(),
+        signals,
+        pending_marker: scanner.pending_marker(),
+        mode_changes: scanner.mode_changes().to_vec(),
+        queries: Vec::new(),
+        color_scheme_updates: false,
+        alternate_screen: false,
+    });
+    events
+        .into_iter()
+        .find_map(|event| match event {
+            block_engine::BlockEvent::Finished(block) => Some(block),
+            _ => None,
+        })
+        .expect("the markers did not close a block")
+}
+
+#[test]
+fn a_command_the_socket_submitted_is_recorded_in_the_ledger_as_the_tool_and_not_as_the_user() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let mut client = ws.serve();
+
+    let command = "printf 'ledger %s\\n' external";
+    let response = client.call(json!({
+        "verb": "send-text",
+        "pane_id": pane_id.as_str(),
+        "text": command,
+        "submit": true,
+        "tool": "deploy.sh",
+    }));
+    assert_eq!(response["ok"], json!(true), "{response}");
+    // The command actually ran, which is what makes the row below a record of something
+    // rather than of an intention.
+    wait_for_output(&output, "ledger external");
+
+    let cwd = std::env::temp_dir().display().to_string();
+    let block = block_for(&pane_id, &cwd, command, &ws.state.spill_dir);
+    tervin_app::ledger::record_block(&ws.state.store, &ws.state.origins, &block)
+        .expect("the ledger refused the row")
+        .expect("a finished block wrote no row");
+
+    let row = &ws.state.store.recent_runs(1).expect("could not read")[0].run;
+    assert_eq!(
+        row.actor,
+        block_engine::run::Actor::External {
+            tool: "deploy.sh".to_string()
+        },
+        "a command a script submitted was filed as the person at the keyboard"
+    );
+    assert_eq!(row.intent, command);
+
+    // And the same command typed at that prompt afterwards is the user's. One submit
+    // attributes one Block; there is no second name left to give out.
+    let typed = block_for(&pane_id, &cwd, command, &ws.state.spill_dir);
+    tervin_app::ledger::record_block(&ws.state.store, &ws.state.origins, &typed)
+        .expect("the ledger refused the row");
+    assert_eq!(
+        ws.state.store.recent_runs(1).expect("could not read")[0]
+            .run
+            .actor,
+        block_engine::run::Actor::Human,
+        "a command the user typed took a name the socket had already spent"
+    );
+}

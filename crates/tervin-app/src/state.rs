@@ -1067,6 +1067,15 @@ pub struct AppState {
     /// Block it anchors to only reaches the database when that command ends. See
     /// [`crate::trigger_capture`].
     pub captures: crate::trigger_capture::PendingCaptures,
+    /// Unattended dispatches waiting for the Blocks they become, so the ledger can name
+    /// who asked instead of filing a trigger and a control-socket submit as the user.
+    ///
+    /// Beside `captures` and for the same reason: the two ends are in different places,
+    /// since the dispatch happens while nothing is in the database and the Block reaches
+    /// it when the command ends. An `Arc` because [`crate::ctl::CtlDeps`] holds the same
+    /// queue — one dispatcher writes into it and one reader spends it, and a second queue
+    /// would be a second answer to "who ran this". See [`crate::origin`].
+    pub origins: Arc<crate::origin::PendingOrigins>,
     /// Live tmux control-mode connections, and the map from the pane ids they minted
     /// to the tmux panes behind them. [`AppState::pane_write`] and its siblings ask
     /// here before the PTY registry, which is what lets a control-mode pane share the
@@ -1255,6 +1264,7 @@ impl AppState {
             project_triggers: RwLock::new(Arc::new(project_triggers)),
             project_consent: Mutex::new(None),
             captures: crate::trigger_capture::PendingCaptures::default(),
+            origins: Arc::new(crate::origin::PendingOrigins::default()),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
             // Off until something reads the stored setting and starts one — which is
             // `crate::run` and the Settings toggle, never this constructor. A test

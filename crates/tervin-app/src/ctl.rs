@@ -235,6 +235,10 @@ pub struct CtlDeps {
     /// For the `open-tab` containment rule, which is per-project.
     pub project_root: Arc<dyn Fn() -> PathBuf + Send + Sync>,
     pub open_tab: OpenTab,
+    /// Where a submitted command says who sent it, so the ledger does not file it as the
+    /// user's. The same queue [`crate::ledger::record_block`] spends — see
+    /// [`crate::origin`], which is why it is shared rather than owned here.
+    pub origins: Arc<crate::origin::PendingOrigins>,
 }
 
 impl CtlDeps {
@@ -261,6 +265,7 @@ impl CtlDeps {
             }),
             project_root: Arc::new(move || root.project_root()),
             open_tab,
+            origins: Arc::clone(&state.origins),
         }
     }
 }
@@ -899,8 +904,19 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             bytes.push(CLEAR_LINE);
             bytes.extend_from_slice(text.as_bytes());
             bytes.push(b'\r');
+            // Stamped before the write and filed after it, and the two halves are the two
+            // things that have to be true of it. A Block cannot start before the bytes
+            // that cause it, so the stamp has to precede the write or the command this
+            // sends looks too early to be this dispatch; and nothing was sent when the
+            // write fails, so a dispatch left behind there would be sitting waiting to put
+            // an external tool's name on whatever the user typed next.
+            let at = tervin_core::now();
             match (deps.pane_write)(pane_id, &bytes) {
                 Ok(()) => {
+                    // `text` rather than `effective`: the pane was sent the words as
+                    // written, and the shell reports the line it is running unexpanded.
+                    deps.origins
+                        .dispatched_by_external(tool, text, &pane.cwd, pane_id, at);
                     audit(deps, &ctx.actor, effective, "allowed", &reason);
                     json!({ "ok": true, "submitted": true })
                 }

@@ -1552,6 +1552,55 @@ command a person typed and is the weakest thing that can be said about anything 
 direction is deliberate: a ledger that occasionally understates its own involvement is
 recoverable, and one that overstates it is the whole product broken.
 
+### There is no under-claiming direction for a name
+
+That safeguard is about the **gate**, and it never covered the **actor**. `Ungated` on
+something Tervin did gate says less than the truth and can be corrected later; `human` on a
+command a trigger dispatched says something else entirely — *a person at a prompt in this
+window* — about work nobody was present for. A row may under-claim. It may not
+mis-attribute.
+
+A Block carries a `thread_id` when an agent ran it and carries nothing when anything else
+did, so the ledger had two answers where there are four actors, and gave `human` to a
+trigger's command and to a `send-text --submit` arriving over the control socket alike.
+`Actor::Trigger` had no producer anywhere in the workspace, while `LedgerSurface`'s
+`whoRan` carried an arm for it and the *Not you* filter offered to find it.
+
+`tervin-app/src/origin.rs` is the missing half of that join, and it is a sibling of
+`trigger_capture.rs` rather than a new mechanism: a bounded in-memory queue written by the
+thing that dispatched and drained by the thread that writes the ledger row. **It is not a
+second copy of the audit trail.** The actor *is* in the `audit` table, and it cannot come
+from there for two reasons — a claim has to be consumed and that table is append-only by
+contract, and the actor it stores is a rendered sentence (`trigger “Rust error”`) that a
+structured `Actor` could only be *parsed* back out of, which is guessing at a format.
+
+**The hazard is the join, not the queue.** A trigger dispatching `pnpm build` and a person
+typing `pnpm build` a moment later are the same string, and filing the second under the
+first's name would be a worse defect than the wrong default it replaces. So a claim
+requires all of: no Thread on the Block, the same command line, the same directory, the
+same pane where the dispatching route knows one, a start inside five seconds of the
+dispatch, and nothing having claimed it already. Any one of them failing leaves the row
+`human`, which is what it was for all of them before.
+`a_person_running_the_same_command_after_a_trigger_did_is_still_the_person` is the claim
+that matters most, and
+`a_command_the_socket_submitted_is_recorded_in_the_ledger_as_the_tool_and_not_as_the_user`
+drives the other half over a real socket into a real shell.
+
+**What that leaves, which is written here rather than left to be found.** `rules_evaluate`
+is not told a pane, so a trigger's dispatch cannot name one, and the pane clause is the
+narrowing it does not get: any Block with the same command line in the same directory that
+starts inside the window and *finishes first* takes it — a person's command in another
+pane, or a second trigger's — leaving the dispatch's own Block filed as the user's. Two
+rows wrong rather than one. Bounded by the window and by consumption; not eliminated. A
+pane id on that boundary is what would eliminate it, and it is a change to what the
+renderer sends rather than to this module.
+
+Two routes are attributed and a third is not. A `.tervin/` workflow or notebook step
+identifies itself to Tervin Rules as the **user** — `lib/steprunner.ts` sets `trigger` only
+for triggers — so no audit row and no dispatch names it as anything else, and inventing one
+here would mean changing the actor the gate is asked under. That is a separate argument
+with a separate blast radius, and until it is had, those steps stay `human`.
+
 ## One query, several stores, and no order between them
 
 Universal search asks every store Tervin keeps and labels each answer with where it came

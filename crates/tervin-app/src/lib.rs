@@ -36,6 +36,7 @@ pub mod macos;
 pub mod mcp_server;
 pub mod onboarding;
 pub mod open_files;
+pub mod origin;
 pub mod pane_agents;
 pub mod state;
 pub mod tasks;
