@@ -3,6 +3,31 @@
 Notable changes, newest first. Kept by hand rather than generated from commits: a commit
 log says what changed, and this is for what it means to someone using it.
 
+## Unreleased
+
+### The npm channel, on its third attempt
+
+- **`npm pack --json` prints a map keyed by package name**, and the builder read an array.
+  Two releases shipped everything else and left npm behind on this one line. The parser now
+  reads all three shapes it has been seen to print, and reads them from the parsed document
+  rather than inferring one from punctuation — the previous fix was deduced from a byte
+  offset and was wrong, because the comma it reasoned from is the inner `files` array
+  closing in either shape.
+- **This release exists to carry that fix to the tag.** v1.1.1 published its assets, its
+  cask and its formula correctly and failed only at npm; the fix landed after the tag, and
+  a tag points at a tree rather than at a branch. Moving `v1.1.1` would have made the
+  published dmg and tarball describe a source that ref no longer held, and
+  `CONTRIBUTING.md` records their digests against it.
+
+### Two fixtures wrote an executable and ran it too soon
+
+- **`ETXTBSY` on Linux, in `shell_completion` and `tmux_control_mode`.** Linux refuses to
+  exec a file any process holds open for writing, and a child forked by another thread
+  while the fixture's write descriptor was open keeps a copy until it execs. macOS does not
+  enforce it. Both fixtures now wait for the file to be executable before proceeding; the
+  product is not re-run, because reporting the operating system's own reason is the
+  behaviour under test.
+
 ## 1.1.1
 
 Shipped on 2026-08-28, and both entries are the product claiming something it did
