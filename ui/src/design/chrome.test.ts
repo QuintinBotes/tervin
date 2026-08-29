@@ -101,12 +101,17 @@ describe("the two wells against the chrome around them", () => {
 
   it("the_ordinary_well_is_free_to_sit_above_the_chrome_around_it", () => {
     // The rule this file gave up, written as what it was traded for rather than left as
-    // an absence. Under Graphite four distinct colours are now below the well —
-    // `#050506`, `#08080A`, `#0A0A0C` and `#0D0D10`, arriving under seven property names
-    // because the near-black ramp is shared — where the old rule said none could be.
+    // an absence. Under Graphite four distinct colours are below the well: `#050506`,
+    // `#08080A`, `#0A0A0C` and `#0D0D10`, arriving under six property names because the
+    // near-black ramp is shared, where the old rule said none could be.
     // Under Paper the well is still the floor of the chrome, because Paper's well has not
     // migrated to the design's white. Both are stated, so that either moving is a
     // decision somebody makes here.
+    //
+    // Six names and not seven: `--tervin-accent-ink` was here while it was `#08080A`,
+    // and it left when a primary button's label went white to clear AA on its own fill.
+    // It was never a surface, only the near-black ramp reused for a hole in the accent,
+    // so its leaving says nothing about the well.
     const below = (chromeId: string) => {
       const properties = written(chromeId);
       const well = relativeLuminance(properties.get("--tervin-well")!);
@@ -123,7 +128,6 @@ describe("the two wells against the chrome around them", () => {
         `painted from it — it is identified by being a bounded surface with its own ink, ` +
         `not by being the darkest thing on screen.`,
     ).toEqual([
-      "--tervin-accent-ink",
       "--tervin-bg",
       "--tervin-hover",
       "--tervin-panel",

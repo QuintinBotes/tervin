@@ -1124,9 +1124,17 @@ select:focus {
   font-weight: 600;
 }
 
+/*
+ * Darkens rather than lifts, and it is the label that decides which.
+ *
+ * This was `--tervin-accent-hi`, the same token a link hover uses. That token lifts,
+ * which is right for accent text on a dark page and wrong under a light label: white on
+ * the lifted violet measures 3.07:1. `--tervin-accent-fill-hover` is the accent one step
+ * down, so the label holds 5.65:1 while the control still visibly answers the pointer.
+ */
 .btn-primary:hover:not(:disabled) {
-  background: var(--tervin-accent-hi);
-  border-color: var(--tervin-accent-hi);
+  background: var(--tervin-accent-fill-hover);
+  border-color: var(--tervin-accent-fill-hover);
 }
 
 /* Outlined, never filled: filled red reads as a state, not a choice. */
