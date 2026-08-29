@@ -126,6 +126,14 @@ const NOTHING_DISPATCHES_IT: Record<string, Record<string, string>> = {
       "appear in it for the record to say which row went.",
     "⇧⇥": "the other removed row, `agent.mode`, in the same sentence.",
   },
+  "docs/specs/UI-UX-2026-08.md": {
+    "⌘6":
+      "the finding is that ⌘6 answers nothing and is a visible hole between ⌘5 and ⌘7. " +
+      "The passage has to print the chord to say which one is missing, and it offers two " +
+      "ways to close the gap. When one is taken this entry goes: either ⌘6 becomes a " +
+      "binding and the rule stops firing on its own, or the surfaces renumber and the " +
+      "passage is rewritten around the new run.",
+  },
   "ROADMAP.md": {
     "⌘6":
       "quoted from the redesign prototype's own `dockDef()`, which is what that passage " +

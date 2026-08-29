@@ -150,7 +150,13 @@ describe("the repository's own README parses into the document it is", () => {
     // A parser that lost its place mid-document — an unclosed fence, a table that
     // swallowed the rest — passes every assertion above and drops the tail in
     // silence. So: the file's own last line, and enough blocks to be the document.
-    expect(everyBlock(blocks).length).toBeGreaterThan(90);
+    //
+    // 80, and it was 90 when the README was 303 lines. The 2026-08-29 rewrite cut it to
+    // 181 and 88 blocks, so the old floor was failing on a shorter document rather than
+    // on a parser that dropped one. The floor is worth keeping and worth being loose:
+    // the assertion below is what actually proves the tail was reached, and this one
+    // only has to notice a document that mostly vanished.
+    expect(everyBlock(blocks).length).toBeGreaterThan(80);
     const last = blocks[blocks.length - 1]!;
     expect(last.kind).toBe("paragraph");
     expect(last.kind === "paragraph" && inlineText(last.content)).toContain("MIT");
