@@ -4845,6 +4845,22 @@ function reportHeld(
   if (held.state) store.setThreadState(threadId, held.state);
 }
 
+/**
+ * The line a proposed plan writes into the notice rail.
+ *
+ * Built here rather than written out where it is pushed, because it names a chord and
+ * a chord in a string literal is a claim nothing checks. This one was wrong: it said
+ * `⌘2`, which opens Agents, for the whole of the surface's life. `keysFor` reads the
+ * binding in force, so a rebound `surface.plan` moves the notice with it and an unbound
+ * one drops the parenthesis rather than naming a key that does nothing.
+ */
+export function planReadyNotice(state: WorkspaceState): string {
+  const chord = keymapFor(state.keybindings, state.customKeybindings).keysFor("surface.plan");
+  return chord === null
+    ? "A plan is ready for your decision. Open the Plan surface."
+    : `A plan is ready for your decision. Open the Plan surface (${chord}).`;
+}
+
 export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get) => ({
   surface: "terminal",
   listColumnWidth: 320,
@@ -7677,12 +7693,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // loud rather than left to be noticed. Deliberately a notice and a badge
       // rather than switching surface: taking someone off the terminal mid-keystroke
       // to show them something is worse than telling them it is there.
+      //
+      // The chord is looked up rather than written out. It was written out, as `⌘2`,
+      // and `⌘2` is Agents: the notice sent everyone who pressed it to the wrong
+      // surface, and it kept doing so because a literal cannot go stale in a way a
+      // test can see.
       const notices =
         event.payload.type === "plan.proposed"
-          ? [
-              ...s.notices,
-              "A plan is ready for your decision — open the Plan surface (⌘2).",
-            ]
+          ? [...s.notices, planReadyNotice(s)]
           : s.notices;
 
       return {
