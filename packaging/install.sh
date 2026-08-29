@@ -65,8 +65,11 @@ done
 
 # ------------------------------------------------------------------ platform
 
-[ "$(uname -s)" = "Darwin" ] || die "Tervin currently only runs on macOS. Linux and Windows
-builds are planned but nothing has been run there, so this script will not pretend."
+# "Planned" is what this said, and the README says the opposite: Linux was removed from
+# the road to 1.0 by decision and Windows is out of scope. An installer promising more
+# than the front page is the same defect as one promising more than the product.
+[ "$(uname -s)" = "Darwin" ] || die "Tervin runs on macOS only. Nothing has been run on
+Linux or Windows, and neither is offered here."
 
 # The build is a universal binary, so the architecture does not change what is downloaded.
 # Reported anyway, because a surprise here is worth seeing.
@@ -266,10 +269,14 @@ next release.
 EOF
 fi
 
+# Says what is unstable rather than what version it is. This printed "Tervin is pre-1.0"
+# from 0.1.0 until the sweep of 2026-08-29, which meant it was false the moment 1.0.0
+# shipped and stayed false through four releases: the reader was told a version number,
+# not a risk. The risk is the one that survives any version, so that is what it prints.
 cat <<EOF
 
-Tervin is pre-1.0. Local data formats are not stable yet, so treat the database in
-~/Library/Application Support/tervin as something you can lose.
+Local data formats are not stable. The database in ~/Library/Application Support/tervin
+gains columns as features land, so treat it as something you can lose.
 
 To uninstall:  sh install.sh --uninstall
 EOF
