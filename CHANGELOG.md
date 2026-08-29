@@ -3,7 +3,9 @@
 Notable changes, newest first. Kept by hand rather than generated from commits: a commit
 log says what changed, and this is for what it means to someone using it.
 
-## Unreleased
+## 1.1.2
+
+Shipped on 2026-08-29, and the release that finally put the command line on npm.
 
 ### The npm channel, on its third attempt
 
