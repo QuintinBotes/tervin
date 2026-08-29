@@ -583,21 +583,33 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/${REPO}/main/packaging/install.sh | sh
           \`\`\`
 
-          The npm route is not offered here. The packages this run assembled carry the
-          command line and not the window: there is no application bundle on that route, so
-          no notification permission macOS remembers, no \`tervin://\` and no Touch ID.
-          Whether the registry accepted them is this run's \`npm\` job to report rather than
-          this page's to claim. The project README says which routes work as of today.
+          The npm route is offered now, and it was not before: the registry carried 1.0.0
+          for four releases while every other route moved, and a page recommending a
+          command that hands over something older is worse than one that omits it.
+
+          \`\`\`sh
+          npx tervin
+          \`\`\`
+
+          **That gives you the command line and not the window.** There is no application
+          bundle on this route, so no notification permission macOS remembers, no
+          \`tervin://\` and no Touch ID — the command says so itself and names the routes
+          that do. macOS only: the platform packages declare \`os: darwin\` and npm skips
+          them on anything else. Whether *this* run's packages reached the registry is the
+          \`npm\` job's to report rather than this page's to claim.
 
           Building from source is unquarantined too. The \`trust\` line is Homebrew 6's own
           gate on third-party taps — older Homebrew does not have the subcommand and never
           gated the install:
 
           \`\`\`sh
-          brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
+          brew tap quintinbotes/tervin
           brew trust quintinbotes/tervin
           brew install --formula tervin
           \`\`\`
+
+          Everything else — the README's route table, the changelog, the threat model — is at
+          https://github.com/QuintinBotes/tervin.
 
           Every asset is published twice: once under its version, and once under a name with
           no version in it, so a page can link to the current build without being edited on

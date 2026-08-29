@@ -186,13 +186,11 @@ footer a:hover { color:var(--ink); }
   <p><strong>v1.1.1 is released, and the installable routes carry what this page
   describes.</strong> The version number is not a stability promise — local data formats
   still move, and the SQLite schema gains columns as features land.</p>
-  <p><strong><code>npx tervin</code> is on the registry, and it is four releases
-  behind.</strong> <code>tervin@1.0.0</code> went up by hand on 2026-08-24 and is still the
-  only version there. Two releases have tried to replace it and both died at the same step,
-  reading npm's own output, so every other route moved and this one did not. It carries no
-  provenance attestation, and nobody has run it end to end — that is a reading of the
-  published package rather than an installation. Take <code>curl</code> or the Homebrew
-  formula below.</p>
+  <p><strong><code>npx tervin</code> is current, and it gives you the command line.</strong>
+  v1.1.2, run end to end on 2026-08-29: it resolves the right binary for your Mac, opens no
+  window, and arrives without quarantine. There is no application bundle on this route, so no
+  <code>Info.plist</code>, no <code>tervin://</code> and no Touch ID — the command says so
+  itself and names the two routes that give a window. macOS only; there is no Linux build.</p>
   <p><strong>Nothing here has been used in anger.</strong> The test suite is substantial
   and the awkward paths are covered deliberately, but a test suite is not a user.</p>
   <p><strong>macOS only, in practice.</strong> The code is written for Unix generally and
@@ -298,11 +296,11 @@ sets no quarantine flag at all, which is why it is listed first.</p>
     <tr><th>Route</th><th>Delivers</th><th>Gatekeeper</th><th><code>tervin</code> on PATH</th></tr>
   </thead>
   <tbody>
-    <tr><td><code>curl … install.sh | sh</code></td><td>v1.1.1</td><td class="yes">No</td><td class="no">No</td></tr>
-    <tr><td><code>brew install --formula</code></td><td>v1.1.1, compiled from that tag</td><td class="yes">No</td><td class="yes">Yes</td></tr>
-    <tr><td><code>brew install --cask</code></td><td>v1.1.1</td><td class="no">Yes, once</td><td class="no">No</td></tr>
-    <tr><td><code>.dmg</code> from a browser</td><td>v1.1.1</td><td class="no">Yes, once</td><td class="no">No</td></tr>
-    <tr><td><code>npx tervin</code></td><td class="no">Nothing — not on the registry</td><td>—</td><td class="no">No</td></tr>
+    <tr><td><code>curl … install.sh | sh</code></td><td>v1.1.2</td><td class="yes">No</td><td class="no">No</td></tr>
+    <tr><td><code>brew install --formula</code></td><td>v1.1.2, compiled from that tag</td><td class="yes">No</td><td class="yes">Yes</td></tr>
+    <tr><td><code>brew install --cask</code></td><td>v1.1.2</td><td class="no">Yes, once</td><td class="no">No</td></tr>
+    <tr><td><code>.dmg</code> from a browser</td><td>v1.1.2</td><td class="no">Yes, once</td><td class="no">No</td></tr>
+    <tr><td><code>npx tervin</code></td><td>v1.1.2 — the command line</td><td class="yes">No</td><td class="no">No</td></tr>
     <tr><td>Build from source</td><td>Your checkout</td><td class="yes">No</td><td class="no">No</td></tr>
   </tbody>
 </table>
