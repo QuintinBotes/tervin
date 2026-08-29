@@ -5,11 +5,11 @@ name: Tag on version change
 # not a convenience: a tag pushed by this job cannot start a workflow on its own, and the
 # last step is where that is explained.
 #
-# One tag produces a GitHub release, an npm publish and a Homebrew tap update. An npm
-# publish is effectively permanent — a version number, once taken, is never reusable even
-# after `npm unpublish` — so the cost of tagging too often is not noise, it is a burned
-# version number and a release nobody meant to ship. The version changing is the one
-# signal that somebody decided to release; a build passing is not.
+# One tag produces a GitHub release and a Homebrew tap update. A release is effectively
+# permanent — deleting it frees the tag, not the copies already downloaded, and the tap
+# commit it made stays on main — so the cost of tagging too often is not noise, it is a
+# burned version number and a release nobody meant to ship. The version changing is the
+# one signal that somebody decided to release; a build passing is not.
 #
 # "The version changed" is read as "no tag names this version yet". That is the same
 # question stated in the form git can answer without a diff, and it is idempotent: a
@@ -74,9 +74,9 @@ jobs:
           # is numbered from Cargo.toml, so a bump to one and not the other ships an
           # artefact whose filename contradicts the release it sits in.
           TAURI_VERSION="$(node -p 'require("./crates/tervin-app/tauri.conf.json").version')"
-          NPM_VERSION="$(node -p 'require("./package.json").version')"
-          if [ "$TAURI_VERSION" != "$CARGO_VERSION" ] || [ "$NPM_VERSION" != "$CARGO_VERSION" ]; then
-            echo "::error::versions disagree — Cargo.toml ${CARGO_VERSION}, tauri.conf.json ${TAURI_VERSION}, package.json ${NPM_VERSION}. Nothing is tagged until they are one number."
+          PKG_VERSION="$(node -p 'require("./package.json").version')"
+          if [ "$TAURI_VERSION" != "$CARGO_VERSION" ] || [ "$PKG_VERSION" != "$CARGO_VERSION" ]; then
+            echo "::error::versions disagree — Cargo.toml ${CARGO_VERSION}, tauri.conf.json ${TAURI_VERSION}, package.json ${PKG_VERSION}. Nothing is tagged until they are one number."
             exit 1
           fi
 

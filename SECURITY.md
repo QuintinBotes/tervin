@@ -6,8 +6,8 @@
 >
 > - **Every release build so far is unsigned and unnotarised**, so **the checksum is the
 >   only thing vouching for a binary** — verifying against `SHA256SUMS.txt` is not a
->   formality but the actual security boundary. The installer script and the npm package
->   both verify it and refuse to install without it; a manual download is on you. The
+>   formality but the actual security boundary. The installer script verifies it and
+>   refuses to install without it; a manual download is on you. The
 >   release workflow gained a signing path on 2026-08-27 and it stays inert until the
 >   secrets exist, which they do not. See [Why unsigned](#why-unsigned-was-a-decision-and-what-changed).
 > - **No third party has reviewed any of this.** The permission model is documented
@@ -730,7 +730,7 @@ not exist yet. **Everything you can download today is unsigned.**
 
 **What signing would buy.** `com.apple.quarantine` is set by the **downloading
 application**, not by the kernel — verified with `xattr` on real downloads: a browser sets
-it, while `curl` and npm set only `com.apple.provenance`, which Gatekeeper does not act
+it, while `curl` sets only `com.apple.provenance`, which Gatekeeper does not act
 on. So the routes Tervin recommends already launch with no dialog. A Developer ID would
 improve exactly one route, a `.dmg` dragged out of a browser, which the README names as
 the worst way to install this. **What it costs** is $99 a year, forever, tied to one

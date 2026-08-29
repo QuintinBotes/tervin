@@ -57,14 +57,14 @@ else
 fi
 
 echo
-echo "==> Tarball for the npm and curl routes"
-# Those routes do not want a disk image — and a file fetched by curl or Node carries no
-# quarantine attribute, which is what lets an unsigned build open without a prompt.
+echo "==> Tarball for the curl route"
+# That route does not want a disk image — and a file fetched by curl carries no quarantine
+# attribute, which is what lets an unsigned build open without a prompt.
 tar -czf "${BUNDLE}/dmg/Tervin-${VERSION}-macos-universal.tar.gz" -C "${BUNDLE}/macos" Tervin.app
 ls -lh "${BUNDLE}/dmg/"
 
 echo
-echo "==> Checksums for the Homebrew cask and the npm manifest"
+echo "==> Checksums for the Homebrew cask and the digest table"
 for artifact in "${BUNDLE}"/dmg/*.dmg "${BUNDLE}"/dmg/*.tar.gz; do
   [ -e "$artifact" ] || continue
   printf '%s\n  %s\n' "$(basename "$artifact")" "$(shasum -a 256 "$artifact" | cut -d' ' -f1)"
@@ -74,13 +74,10 @@ echo
 echo "Next:"
 echo "  1. packaging/homebrew/tervin.rb         — version and DMG checksums above"
 echo "  2. packaging/homebrew/tervin-formula.rb — source tarball checksum"
-echo "  3. packaging/npm/manifest.json          — version, baseUrl, the artifact names, and"
-echo "                                            the tar.gz checksum"
-echo "  4. packaging/npm/package.json           — version, which is what npm publishes under"
+echo "  3. CONTRIBUTING.md § The digests        — a row per artefact, recorded by name"
 echo
 echo "Then: brew audit --cask --strict packaging/homebrew/tervin.rb"
-echo "      packaging/publish-npm.sh   # the rehearsal; --for-real is the publish"
 echo
-echo "The npm manifest checksum is not optional: packaging/npm/check-manifest.js runs as"
-echo "prepublishOnly and refuses the publish, and if a version ever reaches a machine"
-echo "without one, bin/tervin.js refuses to install rather than downloading unverified."
+echo "Row 3 is not bookkeeping: docs-consistency.test.ts holds Casks/tervin.rb's sha256 to"
+echo "the row for the file its url names, so a digest nobody wrote down observing fails the"
+echo "suite rather than reaching somebody's brew install as a checksum mismatch."

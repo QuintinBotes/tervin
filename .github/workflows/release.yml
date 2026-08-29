@@ -1,7 +1,6 @@
 name: Release
 
-# One tag produces everything: a GitHub release, an npm package, and an updated Homebrew
-# tap. No checksum is pasted by hand — every one is computed here and injected, because a
+# One tag produces everything: a GitHub release and an updated Homebrew tap. No checksum is pasted by hand — every one is computed here and injected, because a
 # checksum a human copies is a checksum that eventually stops matching the artefact it
 # claims to describe.
 on:
@@ -37,10 +36,9 @@ jobs:
 
     steps:
       # Every `uses:` in this file names a commit, not a tag — and this is the file where
-      # that matters most. A run here holds `contents: write`, the signing secrets, the
-      # tap's deploy key, and an `id-token: write` job that can mint an npm publishing
-      # identity; a third-party action whose tag was repointed would inherit all of it and
-      # ship whatever it liked under this project's name. The trailing comment is the
+      # that matters most. A run here holds `contents: write`, the signing secrets and the
+      # tap's deploy key; a third-party action whose tag was repointed would inherit all of
+      # it and ship whatever it liked under this project's name. The trailing comment is the
       # release the SHA is, so the version stays readable and Dependabot, which covers
       # `github-actions` in .github/dependabot.yml, rewrites the SHA and the comment
       # together. `ui/src/lib/ci.supplychain.test.ts` fails if a tag comes back.
@@ -473,7 +471,7 @@ jobs:
             echo "stapled=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Tarball for the npm and curl routes
+      - name: Tarball for the curl route
         # Those routes do not want a disk image — and a file fetched by curl or Node
         # carries no quarantine attribute, which is what lets an unsigned build open
         # without a Gatekeeper prompt at all.
@@ -481,35 +479,6 @@ jobs:
           V="${{ steps.version.outputs.version }}"
           BUNDLE="target/universal-apple-darwin/release/bundle"
           tar -czf "${BUNDLE}/dmg/Tervin-${V}-macos-universal.tar.gz" -C "${BUNDLE}/macos" Tervin.app
-
-      - name: The CLI binaries the npm packages carry
-        # Thin and per architecture, because the npm packages declare `os` and `cpu` and npm
-        # installs exactly one of them. A universal binary in both would double every
-        # download and make the two packages byte-identical while telling the registry they
-        # are different things.
-        #
-        # Built without `custom-protocol` — the feature that embeds the frontend — and that
-        # is the honest shape for this route rather than an economy. There is no .app bundle
-        # on npm, so there is no Info.plist for macOS to remember a permission against, no
-        # `tervin://` scheme and no Touch ID; `npm/tervin/bin/tervin.js` refuses to open a
-        # window for exactly that reason, so a binary carrying a window it must never open
-        # would only be larger.
-        #
-        # Written into the same directory as the disk image, which puts them in
-        # `SHA256SUMS.txt` and in this release's assets: the binary inside a published npm
-        # package then has a digest on this page to be checked against.
-        # `scripts/build-npm-packages.mjs` asserts that what it packed is the file it was
-        # given; this is what lets somebody who was not there make the same comparison.
-        run: |
-          set -euo pipefail
-          V="${{ steps.version.outputs.version }}"
-          DEST="target/universal-apple-darwin/release/bundle/dmg"
-          for pair in "aarch64-apple-darwin darwin-arm64" "x86_64-apple-darwin darwin-x64"; do
-            set -- $pair
-            cargo build --release --bin tervin -p tervin-app --target "$1"
-            tar -czf "${DEST}/tervin-cli-${V}-$2.tar.gz" -C "target/$1/release" tervin
-          done
-          ls -l "${DEST}"
 
       - name: Checksums
         id: checksums
@@ -535,8 +504,8 @@ jobs:
           # A second name for each artefact, carrying no version, so that
           # releases/latest/download/<name> resolves — GitHub composes that URL from the
           # asset's name, so a name with the version in it can only ever be linked to per
-          # release. A copy rather than a rename: the cask, the npm manifest and the
-          # installer all name the versioned asset, and `SHA256SUMS.txt` has to keep
+          # release. A copy rather than a rename: the cask and the installer both name
+          # the versioned asset, and `SHA256SUMS.txt` has to keep
           # describing the file each of them asks for.
           cp "$DMG" "Tervin-macos-universal.dmg"
           cp "$TARBALL" "Tervin-macos-universal.tar.gz"
@@ -582,21 +551,6 @@ jobs:
           \`\`\`sh
           curl -fsSL https://raw.githubusercontent.com/${REPO}/main/packaging/install.sh | sh
           \`\`\`
-
-          The npm route is offered now, and it was not before: the registry carried 1.0.0
-          for four releases while every other route moved, and a page recommending a
-          command that hands over something older is worse than one that omits it.
-
-          \`\`\`sh
-          npx tervin
-          \`\`\`
-
-          **That gives you the command line and not the window.** There is no application
-          bundle on this route, so no notification permission macOS remembers, no
-          \`tervin://\` and no Touch ID — the command says so itself and names the routes
-          that do. macOS only: the platform packages declare \`os: darwin\` and npm skips
-          them on anything else. Whether *this* run's packages reached the registry is the
-          \`npm\` job's to report rather than this page's to claim.
 
           Building from source is unquarantined too. The \`trust\` line is Homebrew 6's own
           gate on third-party taps — older Homebrew does not have the subcommand and never
@@ -677,9 +631,7 @@ jobs:
           \`\`\`
 
           The installer script fetches \`SHA256SUMS.txt\` from this release and refuses to
-          install without it. The npm package does not: its checksums travel inside the
-          published tarball, because fetching them from the same host as the artefact would
-          verify nothing, and npm is the channel being trusted there instead.
+          install without it.
 
           Do **not** run \`xattr -d com.apple.quarantine\`. If a route you chose warns, use
           right-click then Open once, or use one of the routes above that never warns.
@@ -716,262 +668,6 @@ jobs:
         if: always()
         run: rm -f "${RUNNER_TEMP}"/AuthKey_*.p8
 
-  npm:
-    # Assembled on every run and published only from a tag, so a `workflow_dispatch` build
-    # rehearses the whole channel — staging, packing, the executable bit, the second pack
-    # that proves the first was reproducible — and stops one step short of the registry.
-    # That matters more here than anywhere else in this file: an npm version number, once
-    # published, is never reusable, and this is the only way to find out what would go out
-    # without finding out by publishing it.
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      # npm trusted publishing. npm exchanges this job's OIDC identity token for a
-      # short-lived credential, so nothing here holds a registry token at all — there is no
-      # secret to leak, to rotate, or to have revoked underneath it, which is what happened
-      # to every classic token in December 2025 and what happens to a granular one every
-      # ninety days. Requested at the job level rather than the workflow level so nothing
-      # else in this file can mint an identity.
-      #
-      # GitHub-hosted runners only. Trusted publishing does not support self-hosted ones,
-      # because what npm checks are the claims GitHub's own OIDC provider asserts about the
-      # repository and the workflow file.
-      id-token: write
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 22
-          # The registry is the default one; naming it is what makes this job's `.npmrc`
-          # the one npm's own trusted-publishing documentation shows, rather than whatever
-          # a runner image happens to ship.
-          registry-url: https://registry.npmjs.org
-
-      - name: An npm new enough to publish over OIDC
-        # The npm bundled with a Node release always lags, and trusted publishing arrived in
-        # 11.5.1. An older npm does not refuse: it looks for a token, does not find one, and
-        # fails with an authentication error that says nothing about OIDC — so the upgrade is
-        # a step of its own and the floor is asserted rather than assumed.
-        run: |
-          set -euo pipefail
-          npm install -g npm@latest
-          echo "npm $(npm --version), node $(node --version)"
-          node -e '
-            var need = [11, 5, 1];
-            var got = String(process.argv[1]).split(".").map(Number);
-            var ok = false;
-            for (var i = 0; i < need.length; i += 1) {
-              if (got[i] > need[i]) { ok = true; break; }
-              if (got[i] < need[i]) { break; }
-              if (i === need.length - 1) { ok = true; }
-            }
-            if (!ok) {
-              console.error("::error::npm " + process.argv[1] + " cannot publish over OIDC; 11.5.1 is the first that can. `npm install -g npm@latest` ran and did not reach it, so the registry or a proxy is serving an older release.");
-              process.exit(1);
-            }
-          ' "$(npm --version)"
-
-      - name: No registry token in this job
-        # `${VAR+set}` is non-empty when the variable is *defined*, empty or not — the
-        # distinction this file keeps having to make about Apple's secrets, pointed at npm's.
-        # An unset GitHub secret interpolates to "", npm reads NODE_AUTH_TOKEN through the
-        # `.npmrc` `actions/setup-node` writes, and an empty token is one it will send: a 401
-        # with no attempt at OIDC at all. So the rule is that it is not defined anywhere in
-        # this job, and this step is that rule enforced rather than described.
-        #
-        # The GitHub Packages mirror is a separate job for the same reason. A token scoped to
-        # one step of this one would still be one edit away from this one.
-        run: |
-          if [ -n "${NODE_AUTH_TOKEN+set}" ]; then
-            echo "::error::NODE_AUTH_TOKEN is defined in the npm job. Trusted publishing needs it absent — npm uses a token whenever it finds one and never reaches OIDC. Remove it here; the mirror job is where a registry token belongs."
-            exit 1
-          fi
-          echo "no registry token in this environment; publishing over OIDC"
-
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: macos-bundles
-          path: ${{ runner.temp }}/bundles
-
-      - name: Unpack the CLI binaries the build produced
-        # Into the paths `cargo build --target` would have written them to, so the assembly
-        # step below takes its defaults and the same command works in a checkout.
-        env:
-          V: ${{ needs.build.outputs.version }}
-        run: |
-          set -euo pipefail
-          for pair in "aarch64-apple-darwin darwin-arm64" "x86_64-apple-darwin darwin-x64"; do
-            set -- $pair
-            mkdir -p "target/$1/release"
-            tar -xzf "${RUNNER_TEMP}/bundles/tervin-cli-${V}-$2.tar.gz" -C "target/$1/release"
-          done
-          ls -l target/*/release/tervin
-
-      - name: Assemble the npm packages
-        # Nothing is downloaded at install time and nothing runs at install time, so there is
-        # no installer here to exercise the way the old shape needed. What replaces that check
-        # is inside the script: the Mach-O header says which architecture each binary is for,
-        # the tarball is unpacked again to prove the executable bit survived packing, and each
-        # package is packed twice to prove the bytes are reproducible.
-        env:
-          V: ${{ needs.build.outputs.version }}
-        run: node scripts/build-npm-packages.mjs --version "$V"
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          # The first publish of each package has to be by hand — npm will not accept a
-          # trusted publisher for a package that does not exist yet — and this is what makes
-          # that publish the same bytes as every one after it, rather than a local build
-          # nobody else can reproduce. `npm/README.md` is the order.
-          name: npm-packages
-          path: target/npm
-          retention-days: 7
-
-      - name: Publish to npmjs.com
-        if: github.ref_type == 'tag'
-        env:
-          V: ${{ needs.build.outputs.version }}
-        run: |
-          set -euo pipefail
-          # Platform packages before the parent. The parent pins them exactly, so a parent
-          # published first names two dependencies the registry does not have, and every
-          # install in that window resolves no binary and reports success.
-          for package in darwin-arm64 darwin-x64 tervin; do
-            dir="target/npm/${package}"
-            name="$(node -p "require('./${dir}/package.json').name")"
-
-            # Redirect and then print, rather than piping into `tee`. A pipeline's exit
-            # status is the *last* command's, so `npm publish | tee` reports tee's success
-            # and a 403 reads as a clean publish. That is worse than the bug it was added to
-            # diagnose, and a simulated 403 caught it here.
-            set +e
-            npm publish "$dir" --access public > /tmp/publish.log 2>&1
-            status=$?
-            set -e
-            cat /tmp/publish.log
-
-            if [ "$status" -eq 0 ]; then
-              echo "published ${name}@${V}"
-              continue
-            fi
-
-            # A version that is already there is the state a re-run of the same tag finds,
-            # and it is not a failure: npm never lets a version be republished, so the only
-            # thing to do about it is say so and carry on to the packages that are not up
-            # yet. Anything else stops the run.
-            if grep -qi "EPUBLISHCONFLICT\|cannot publish over\|previously published version" /tmp/publish.log; then
-              echo "::warning::${name}@${V} is already on the registry, so this run left it alone. A published version is never replaced; cut a new one."
-              continue
-            fi
-
-            cat <<EOF
-          ::error::npm refused to publish ${name}@${V}.
-
-          If the log above says the package is not configured for trusted publishing, or
-          asks for authentication, then the one-time setup on npmjs.com has not been done
-          for this package. It cannot be done from here, and the order is forced:
-
-          1. Publish ${name} by hand, once. A trusted publisher can only be added to a
-             package that already exists. Download this run's \`npm-packages\` artifact and
-             publish the directory, so the first version is the same bytes as every one
-             after it.
-          2. On npmjs.com open ${name} → Settings → Trusted publisher, choose GitHub
-             Actions, and enter repository QuintinBotes/tervin with workflow file
-             release.yml. Leave the environment blank; this job declares none.
-          3. Delete any NPM_TOKEN secret from this repository. Nothing reads it any more,
-             and a token that exists is a token that can be used.
-
-          npm/README.md carries the same list with the reasoning.
-          EOF
-            exit 1
-          done
-
-  npm-mirror:
-    # A mirror, and never an install path this project documents. Reading a *public* package
-    # from GitHub Packages still needs a classic personal access token with `read:packages`,
-    # so a route that opens with "first create a token" is not a route to offer anybody. What
-    # it is for is having the same bytes in a second place, and it runs after the real
-    # publish so that a failure here cannot delay one.
-    needs: [build, npm]
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    permissions:
-      # No `id-token` here. This job authenticates with a token, and it must not also be
-      # able to mint an npmjs.com identity — which is the whole reason it is a separate job
-      # rather than two more steps above.
-      packages: write
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 22
-          registry-url: https://npm.pkg.github.com
-          # Lowercased by hand rather than taken from `github.repository_owner`, which is
-          # `QuintinBotes`. GitHub Packages accepts only a scope matching the owner, and npm
-          # accepts only a lowercase package name, so the two rules together leave exactly
-          # one string and an expression that produced the other one would fail at publish.
-          scope: "@quintinbotes"
-
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: macos-bundles
-          path: ${{ runner.temp }}/bundles
-
-      - name: Unpack the CLI binaries the build produced
-        env:
-          V: ${{ needs.build.outputs.version }}
-        run: |
-          set -euo pipefail
-          for pair in "aarch64-apple-darwin darwin-arm64" "x86_64-apple-darwin darwin-x64"; do
-            set -- $pair
-            mkdir -p "target/$1/release"
-            tar -xzf "${RUNNER_TEMP}/bundles/tervin-cli-${V}-$2.tar.gz" -C "target/$1/release"
-          done
-
-      - name: Assemble the packages under this repository's scope
-        # The rename is the script's, not a `sed` here: it rewrites the names, the
-        # `optionalDependencies` that pin them and the table the shim resolves them through,
-        # all from one list. A mirror whose parent still pointed at the unscoped names would
-        # install and then find no binary.
-        env:
-          V: ${{ needs.build.outputs.version }}
-        run: |
-          node scripts/build-npm-packages.mjs \
-            --version "$V" --scope @quintinbotes --out target/npm-mirror
-
-      - name: Publish the mirror
-        # The one place in this workflow a registry token belongs, and it is scoped to this
-        # step rather than to the job. `GITHUB_TOKEN` is this run's own, expires with it, and
-        # reaches nothing outside this repository.
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          V: ${{ needs.build.outputs.version }}
-        run: |
-          set -euo pipefail
-          for package in darwin-arm64 darwin-x64 tervin; do
-            dir="target/npm-mirror/${package}"
-            name="$(node -p "require('./${dir}/package.json').name")"
-            set +e
-            npm publish "$dir" > /tmp/mirror.log 2>&1
-            status=$?
-            set -e
-            cat /tmp/mirror.log
-            if [ "$status" -eq 0 ]; then
-              echo "mirrored ${name}@${V}"
-              continue
-            fi
-            if grep -qi "EPUBLISHCONFLICT\|cannot publish over\|previously published version" /tmp/mirror.log; then
-              echo "::warning::${name}@${V} is already in GitHub Packages, so this run left it alone."
-              continue
-            fi
-            echo "::error::the GitHub Packages mirror of ${name}@${V} failed. npmjs.com is the route this project documents and it published above, so this is a mirror that is behind rather than a release that did not happen."
-            exit 1
-          done
-
   homebrew:
     needs: build
     if: github.ref_type == 'tag'
@@ -984,7 +680,7 @@ jobs:
           KEY: ${{ secrets.TAP_DEPLOY_KEY }}
         run: |
           if [ -z "$KEY" ]; then
-            echo "::warning::TAP_DEPLOY_KEY is empty or unset, so the Homebrew tap was not updated. The GitHub release and npm package are unaffected."
+            echo "::warning::TAP_DEPLOY_KEY is empty or unset, so the Homebrew tap was not updated. The GitHub release is unaffected."
             echo "  ssh-keygen -t ed25519 -N '' -C tervin-release-tap -f /tmp/tap_key"
             echo "  gh repo deploy-key add /tmp/tap_key.pub --repo ${{ github.repository }} --allow-write"
             echo "  gh secret set TAP_DEPLOY_KEY --repo ${{ github.repository }} < /tmp/tap_key"

@@ -52,9 +52,9 @@
  *   what stops it coming back before that changes.
  * - **One version, in every place the next release is assembled from.** The rule above reads
  *   the release that *happened*; this one reads the release that has not. `Cargo.toml`,
- *   `crates/tervin-app/tauri.conf.json` and `packaging/npm/`'s two files each carry it, each
- *   is edited by hand at a different moment, and each is read by something different — so any
- *   one of them can go stale while the tree looks deliberate. The `.dmg`'s filename comes from
+ *   and `crates/tervin-app/tauri.conf.json` each carry it, each is edited by hand at a
+ *   different moment, and each is read by something different — so either can go stale while
+ *   the tree looks deliberate. The `.dmg`'s filename comes from
  *   `tauri.conf.json` and the release's number from `Cargo.toml`, which is a pair that can
  *   disagree and produce a v0.2.0 release containing `Tervin_0.1.0_universal.dmg` with every
  *   check downstream green, because they are all written *from the artefact*. The Version step
@@ -88,13 +88,11 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -210,16 +208,6 @@ interface VersionSite {
   file: string;
   where: string;
   version: string;
-  /**
-   * Which of the two things a version here describes.
-   *
-   * `build` is read by the release build itself — the tag is compared against it and the
-   * bundle is named from it — so it carries the release being *prepared*. `npm` is read by
-   * somebody installing, and can only name a release that already exists, because the
-   * digest beside it has to describe the file at that URL. They move at different times on
-   * purpose; see `versionDisagreement`.
-   */
-  half: "build" | "npm";
 }
 
 /**
@@ -245,76 +233,27 @@ function workspaceVersion(source: Reader): string {
  * the cask for exactly that reason, and `the_cask_and_the_formula_describe_the_same_release`
  * holds those two together. These are the release that has **not** happened yet: each is
  * edited by hand by somebody preparing one, each is read by a different consumer, and each
- * looks right on its own while the set disagrees.
+ * looks right on its own while the pair disagrees.
  *
- * Read as its consumer reads it rather than as a string in a file. `.baseUrl` is not a URL to
- * this rule, it is the tag `packaging/npm/bin/tervin.js` downloads from; an artifact's `file`
- * is not a filename, it is the name the release workflow composed out of `V`. Both are places
- * a version can go stale on its own, and both are inside one JSON file that a rule reading
- * only `.version` would call agreeing.
+ * Read as its consumer reads it rather than as a string in a file. `tauri.conf.json`'s
+ * `.version` is not a number to this rule, it is the `.dmg`'s filename and the bundle's
+ * CFBundleShortVersionString — which is why a Cargo.toml bumped without it produces a
+ * release whose artefact contradicts it.
  */
 function versionSites(source: Reader): VersionSite[] {
-  const manifest = JSON.parse(source("packaging/npm/manifest.json")) as {
-    version?: string;
-    baseUrl?: string;
-    artifacts?: Record<string, { file?: string }>;
-  };
-  const tag = /\/releases\/download\/v([^/]+)\//.exec(manifest.baseUrl ?? "");
-  if (!tag) throw new Error("packaging/npm/manifest.json's baseUrl names no release tag");
-
   const sites: VersionSite[] = [
     {
       file: "Cargo.toml",
       where: "[workspace.package] version",
       version: workspaceVersion(source),
-      half: "build",
     },
     {
       file: "crates/tervin-app/tauri.conf.json",
       where: ".version — the bundle's filename and CFBundleShortVersionString",
       version: (JSON.parse(source("crates/tervin-app/tauri.conf.json")) as { version?: string })
         .version!,
-      half: "build",
-    },
-    {
-      file: "packaging/npm/package.json",
-      where: ".version — what a `npm publish` from this tree would publish",
-      version: (JSON.parse(source("packaging/npm/package.json")) as { version?: string }).version!,
-      half: "npm",
-    },
-    {
-      file: "packaging/npm/manifest.json",
-      where: ".version",
-      version: manifest.version!,
-      half: "npm",
-    },
-    {
-      file: "packaging/npm/manifest.json",
-      where: ".baseUrl — the release the launcher downloads from",
-      version: tag[1]!,
-      half: "npm",
     },
   ];
-
-  for (const [platform, artifact] of Object.entries(manifest.artifacts ?? {})) {
-    const name = artifact.file ?? "";
-    // The name `.github/workflows/release.yml` composes as `Tervin-${V}-macos-universal.tar.gz`
-    // and uploads. A different shape here is not a stale version, it is an asset that does not
-    // exist, so it throws rather than reporting a disagreement.
-    const found = /^Tervin-(.+)-macos-universal\.tar\.gz$/.exec(name);
-    if (!found) {
-      throw new Error(
-        `packaging/npm/manifest.json's ${platform} artifact is "${name}", which is not the ` +
-          `Tervin-<version>-macos-universal.tar.gz the release workflow uploads`,
-      );
-    }
-    sites.push({
-      file: "packaging/npm/manifest.json",
-      where: `.artifacts["${platform}"].file`,
-      version: found[1]!,
-      half: "npm",
-    });
-  }
 
   const empty = sites.filter((site) => !site.version);
   if (empty.length) {
@@ -331,30 +270,17 @@ function versionSites(source: Reader): VersionSite[] {
  * and runs into the second half of the same release.
  */
 function versionsDisagreeMessage(sites: VersionSite[], lede: string): string {
-  const listed = sites
-    .map((site) => `  ${site.version}  ${site.half.padEnd(5)}  ${site.file}  ${site.where}`)
-    .join("\n");
+  const listed = sites.map((site) => `  ${site.version}  ${site.file}  ${site.where}`).join("\n");
   return (
     `${lede}\n\n${listed}\n\n` +
     `A release is cut from a tag and .github/workflows/release.yml's Version step compares ` +
-    `that tag against Cargo.toml and crates/tervin-app/tauri.conf.json. Nothing compares it ` +
-    `to packaging/npm/. The bundle takes its filename and its CFBundleShortVersionString from ` +
-    `tauri.conf.json, so a Cargo.toml bumped without it would publish ` +
-    `Tervin_<old>_universal.dmg inside a <new> release and the cask the same run writes would ` +
-    `record that filename as fact — which is why the workflow now refuses that pair rather ` +
-    `than shipping it. packaging/npm/ is the other half and is not refused anywhere: the ` +
-    `publish job rewrites both files from the tag, but the first publish is by hand ` +
-    `(the first publish cannot use trusted publishing, because npm will not accept a publisher for a package that does not exist yet) and takes what is written here, where a stale ` +
-    `baseUrl or artifact name is a 404 at install time rather than a mismatch anyone can see. ` +
-    `packaging/release.sh refuses the first pair before it builds and its closing checklist ` +
-    `names the rest.\n\n` +
-    `The two halves move at different times and the \`half\` column above says which is ` +
-    `which. \`build\` moves first, before the tag. \`npm\` cannot move with it: the digest ` +
-    `beside each artifact has to describe the file at that URL, and that file does not ` +
-    `exist until the release publishes it. So \`npm\` may sit on the released version while ` +
-    `\`build\` is ahead — that is a release in progress, not drift — and it must catch up ` +
-    `as soon as the release exists. What is never allowed is \`npm\` naming a version that ` +
-    `was neither released nor is being built, because that is a 404 at install time.`
+    `that tag against Cargo.toml and crates/tervin-app/tauri.conf.json. The bundle takes its ` +
+    `filename and its CFBundleShortVersionString from tauri.conf.json, so a Cargo.toml bumped ` +
+    `without it would publish Tervin_<old>_universal.dmg inside a <new> release and the cask ` +
+    `the same run writes would record that filename as fact — which is why the workflow ` +
+    `refuses that pair rather than shipping it. packaging/release.sh refuses it before it ` +
+    `builds, and .github/workflows/tag-on-version-change.yml refuses to cut a tag until ` +
+    `package.json agrees with both.`
   );
 }
 
@@ -365,58 +291,23 @@ function versionsDisagreeMessage(sites: VersionSite[], lede: string): string {
  * and not a proxy for it. A tripwire that asserts on the shape of `versionSites` can pass
  * while the rule it is guarding has stopped firing.
  *
- * **Why this is not "they must all agree".** That is what it said, and it cannot be
- * satisfied while a release is being prepared — which made it a rule that forbids every
- * first release rather than one that catches drift. The chain is closed: a `v1.0.0` release
- * only exists once `.github/workflows/release.yml` runs against a tag, its Version step
- * reads `Cargo.toml` from that commit, so `Cargo.toml` must say 1.0.0 *before* the release;
- * and `packaging/npm/manifest.json` cannot say 1.0.0 until that same release has published
- * the `SHA256SUMS.txt` its digest is read from. The v0.1.0 digest in that file records
- * having been done in exactly that order. The tree has to pass through the window.
- *
- * So the rule is about the hazard instead of the symmetry. Each half must agree with
- * itself, and the npm half must name a release somebody can actually install from: either
- * the one that shipped (`releasedVersion()`, read from the cask the release workflow
- * writes) or the one being built. It is quiet through the window, and it goes red the
- * moment the release publishes — because the cask moves to the new version then, which is
- * the same moment the digest becomes readable. It asks for the update when the update is
- * possible, and not before.
+ * **What this rule is and is not.** It asks whether the two files a *build* is composed
+ * from agree with each other, and nothing more. It used to carry a second clock as well:
+ * `packaging/npm/` named the release a caller would install, and that could not move until
+ * the release existed, so the rule had to stay quiet through a window where the two halves
+ * legitimately disagreed. That channel was retired on 2026-08-29 and the window went with
+ * it. There is one clock now, both files are read from the commit the tag names, and "they
+ * must agree" is the whole of the rule again.
  */
 function versionDisagreement(source: Reader): string | null {
   const sites = versionSites(source);
-  const distinct = (half: VersionSite["half"]) => [
-    ...new Set(sites.filter((site) => site.half === half).map((site) => site.version)),
-  ];
+  const distinct = [...new Set(sites.map((site) => site.version))];
 
-  const build = distinct("build");
-  if (build.length > 1) {
+  if (distinct.length > 1) {
     return versionsDisagreeMessage(
       sites,
       `Cargo.toml and crates/tervin-app/tauri.conf.json disagree about the version this ` +
         `tree would build, and .github/workflows/release.yml refuses that pair:`,
-    );
-  }
-
-  const npm = distinct("npm");
-  if (npm.length > 1) {
-    return versionsDisagreeMessage(
-      sites,
-      `packaging/npm/ disagrees with itself about which release it installs. Every version ` +
-        `in it — the package, the manifest, the tag in .baseUrl and each artifact name — is ` +
-        `read by the launcher as one answer:`,
-    );
-  }
-
-  const published = releasedVersion(source);
-  if (npm[0] !== build[0] && npm[0] !== published) {
-    return versionsDisagreeMessage(
-      sites,
-      `packaging/npm/ installs ${npm[0]}, which is neither the released version ` +
-        `(${published}, per Casks/tervin.rb) nor the one this tree builds (${build[0]}). ` +
-        `Either it has not caught up with a release that has landed, in which case ` +
-        `\`npx tervin\` installs an old Tervin and says nothing about it, or it names a tag ` +
-        `nobody published, which is a 404 at install time. Both are fixed the same way and ` +
-        `neither is visible from inside the file:`,
     );
   }
 
@@ -696,9 +587,9 @@ function scripts(): Set<string> {
  * under names of their own — `@tauri-apps/cli` provides `tauri`, `typescript` provides
  * `tsc`, `@wdio/cli` provides `wdio` — which no field in `package.json` states.
  *
- * `npx tervin` is deliberately not among them. That is an *install route* for a published
- * package and a real thing a reader may be told to run; banning it would be banning the
- * README's own route table.
+ * The set is what makes this a rule about *this repository's toolchain* rather than about
+ * the word `npx`. A call naming something not installed here is somebody else's tool being
+ * fetched, which is not what the pinned-manager rule is for.
  */
 function localTools(): Set<string> {
   const pkg = JSON.parse(read("package.json"));
@@ -714,8 +605,9 @@ function localTools(): Set<string> {
 /**
  * Reaching for this repository's toolchain through `npm` instead of the pinned manager.
  *
- * `npm publish` is absent on purpose: publishing the npm package is done with npm, which
- * is not a contradiction but the only way that route works.
+ * `npm publish` is absent from the pattern because nothing in this repository publishes to
+ * a registry any more — the npm channel was retired on 2026-08-29 — so there is no call to
+ * tell apart from a mistaken one.
  */
 function npmInvocations(text: string): string[] {
   const tools = localTools();
@@ -1183,39 +1075,10 @@ function installRoutes(): Record<string, string>[] {
   return rows;
 }
 
-/**
- * The one route whose version is pointed by hand rather than rewritten by a release.
- *
- * Every other row in the table is downstream of `.github/workflows/release.yml`: the cask
- * and the formula are generated by it, `install.sh` and the `.dmg` are assets it uploads.
- * `packaging/npm/` is step 2 of `CONTRIBUTING.md` § Releasing — somebody edits two files
- * and publishes — so this row can lag a release without anything in the tree changing,
- * and on 2026-08-28 it does: `tervin@1.0.0` is the only version on the registry while the
- * cask installs 1.0.2.
- *
- * That is why the rules below stopped keying on the words *not published yet*. They read
- * as a rule about a route that does not exist; what they were actually about is a route
- * whose vintage nothing in this repository controls, and that stayed true when the
- * package went up. A guard keyed on the absence would have gone on defending it.
- */
-const HAND_POINTED = /npx tervin/;
 
 /** A route row that hands over nothing at all, which no row says today. */
 const DELIVERS_NOTHING = /^\*{0,2}nothing\b/i;
 
-/**
- * The release `npx tervin` hands over, read out of the route table, or null.
- *
- * **Whether a name exists on a registry is not something a file here can observe**, so
- * this is a recorded observation and not a measurement — the same shape as the checksum
- * table in `CONTRIBUTING.md`. What the rules below get from it is the comparison the
- * reader gets: the version this route delivers against the version a release delivers.
- */
-function handPointedDelivers(): string | null {
-  const row = installRoutes().find((route) => HAND_POINTED.test(route.route ?? ""));
-  if (!row) return null;
-  return /v(\d+\.\d+\.\d+)/.exec(row[DELIVERS_COLUMN] ?? "")?.[1] ?? null;
-}
 
 // ------------------------------------------------------------------ the CLI on PATH
 
@@ -1357,8 +1220,6 @@ function binaryStanzas(cask: string): string[] {
 const SAYS_WHERE_THE_CLI_IS = [
   "README.md",
   "packaging/install.sh",
-  "packaging/npm/README.md",
-  "packaging/npm/bin/tervin.js",
 ];
 
 /**
@@ -1373,81 +1234,20 @@ function whereTheCliIsMessage(silent: string[]): string {
     `These files never say where the \`tervin\` command is: ${silent.join(", ")}.\n\n` +
     `README.md, CLAUDE.md, docs/MANUAL-TEST.md §10d and docs/TESTING.md all tell a reader ` +
     `to run \`tervin daemon start\`, and \`Formula/tervin.rb\` is the only packaging in this ` +
-    `repository that writes a \`bin/tervin\`. A cask declares no \`binary\` stanza, ` +
-    `install.sh moves a bundle and makes no symlink, and the npm launcher hands unknown ` +
-    `arguments to \`open --args\` — so on five of the six routes the command exists and is ` +
-    `not on \`PATH\`. Name it where the person who took that route is standing: ` +
+    `repository that writes a \`bin/tervin\`. A cask declares no \`binary\` stanza and ` +
+    `install.sh moves a bundle and makes no symlink — so on four of the five routes the ` +
+    `command exists and is not on \`PATH\`. Name it where the person who took that route ` +
+    `is standing: ` +
     `\`${IN_BUNDLE_CLI}\`. Tervin does not write to /usr/local/bin or to an rc file on ` +
     `anyone's behalf, so saying it is the whole of the fix — the symlink stays the reader's ` +
     `to make.`
   );
 }
 
-// ------------------------------------------------------------------ the npm package
+// ------------------------------------------------------------ the recorded digests
 
 /**
- * A `CHANGELOG.md` in the state a release leaves behind: the heading is there, and nothing is
- * filed under it.
- *
- * `check-manifest.js` reads that file to answer whether the package points at a release that
- * carries the tree, so a scratch has to answer it too. The fixtures below are each about one
- * field in the two JSON files, and that answer has to be "the release happened" or every one
- * of them would be refused for the wrong reason. The repository's own CHANGELOG is driven
- * separately, by the rule that is about the order.
- */
-const RELEASE_HAS_HAPPENED = ["# Changelog", "", "## Unreleased", "", "## 0.1.0", ""].join("\n");
-
-/**
- * `packaging/npm/`, copied somewhere a rule is allowed to break it, inside a repository of its
- * own.
- *
- * The guard below is a script that refuses things, so the only way to know it refuses them is
- * to hand it a manifest that has gone wrong. Copying the directory means the refusals are
- * driven through the shipped file rather than through a description of it, and the repository
- * is never edited to find out.
- *
- * A repository rather than a bare directory because the guard reads `../../CHANGELOG.md`: it
- * refuses a publish while this tree carries work no release does, and a scratch with no
- * checkout above it is the one case it cannot read that from. The layout is the real one, so
- * the path the shipped script walks is the path it walks here.
- */
-function npmScratch(
-  inside: string,
-  spoil: (dir: string) => void,
-  changelog: string = RELEASE_HAS_HAPPENED,
-): string {
-  const scratch = mkdtempSync(join(inside, "repo-"));
-  const pkg = join(scratch, "packaging", "npm");
-  mkdirSync(join(scratch, "packaging"), { recursive: true });
-  cpSync(join(ROOT, "packaging", "npm"), pkg, { recursive: true });
-  writeFileSync(join(scratch, "CHANGELOG.md"), changelog);
-  spoil(pkg);
-  return pkg;
-}
-
-/**
- * The two files in `packaging/npm/`, in the shape a person preparing a release edits them.
- *
- * One type for both because the fields a release touches are split across them — the version is
- * in each, and which of the two is being read is exactly what goes wrong.
- */
-interface NpmJson {
-  version?: string;
-  baseUrl?: string;
-  files?: string[];
-  artifacts?: Record<string, { file: string; sha256: string }>;
-}
-
-/** A JSON file inside a scratch package, edited in place the way that person would edit it. */
-function editJson(dir: string, name: string, change: (json: NpmJson) => void): void {
-  const file = join(dir, name);
-  const json = JSON.parse(readFileSync(file, "utf8")) as NpmJson;
-  change(json);
-  writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
-}
-
-/**
- * Every digest `docs/MANUAL-TEST.md` the table records, keyed by the artefact it was taken over.
+ * Every digest CONTRIBUTING.md's table records, keyed by the artefact it was taken over.
  *
  * A table rather than the page, because the question a rule has to ask is "is this the digest
  * for *this file*" and the page holds three that differ nowhere an eye stops. Rows are read as
@@ -1462,114 +1262,6 @@ function recordedDigests(): Map<string, string> {
   }
   return found;
 }
-
-/** `check-manifest.js` as `npm publish` runs it: from the package directory, exit status and all. */
-function runGuard(dir: string): { status: number; output: string } {
-  const run = spawnSync("node", [join(dir, "check-manifest.js")], { cwd: dir, encoding: "utf8" });
-  return { status: run.status ?? -1, output: `${run.stdout ?? ""}${run.stderr ?? ""}` };
-}
-
-/** One way a hand-prepared manifest goes wrong, and the field the refusal has to name. */
-interface Spoiled {
-  what: string;
-  spoil: (dir: string) => void;
-  names: RegExp;
-}
-
-/**
- * The version `packaging/npm/` currently carries, so the cases below move with a release.
- *
- * Three of them spoiled the manifest by replacing the literal `"0.1.0"`. A release makes
- * that substitution match nothing, and a spoil that changes nothing is a case asserting
- * that an unmodified manifest is refused — which it is not. They went red on the first
- * release after they were written, having been green for the wrong reason before it.
- */
-const NPM_VERSION = (JSON.parse(read("packaging/npm/manifest.json")) as { version: string })
-  .version;
-
-/** For building the expectations below around a version that has dots in it. */
-const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * The five, each of which a `npm publish` would otherwise carry to the registry.
- *
- * All five are hand-edit failures rather than build failures: the `npm` job in
- * `.github/workflows/release.yml` rewrites every one of these fields from the build's own
- * outputs, so none of them can go wrong in CI. The first publish is the one that is by hand.
- */
-const SPOILED: Spoiled[] = [
-  {
-    what: "the placeholder the release workflow fills in",
-    spoil: (dir) =>
-      editJson(dir, "manifest.json", (manifest) => {
-        for (const artifact of Object.values(manifest.artifacts ?? {})) {
-          artifact.sha256 = "REPLACE_ME";
-        }
-      }),
-    names: /artifacts\["darwin-arm64"\]\.sha256 is "REPLACE_ME"/,
-  },
-  {
-    what: "a digest pasted in uppercase",
-    spoil: (dir) =>
-      editJson(dir, "manifest.json", (manifest) => {
-        for (const artifact of Object.values(manifest.artifacts ?? {})) {
-          artifact.sha256 = artifact.sha256.toUpperCase();
-        }
-      }),
-    names: /artifacts\["darwin-arm64"\]\.sha256 is "[0-9A-F]{64}"/,
-  },
-  {
-    what: "package.json bumped for the new release and manifest.json left behind",
-    spoil: (dir) => editJson(dir, "package.json", (pkg) => (pkg.version = "9.9.9")),
-    names: new RegExp(
-      `package\\.json version is 9\\.9\\.9 and manifest\\.json version is ${escapeRe(NPM_VERSION)}`,
-    ),
-  },
-  {
-    what: "everything moved except the tag the launcher downloads from",
-    spoil: (dir) => {
-      editJson(dir, "package.json", (pkg) => (pkg.version = "9.9.9"));
-      editJson(dir, "manifest.json", (manifest) => {
-        manifest.version = "9.9.9";
-        for (const artifact of Object.values(manifest.artifacts ?? {})) {
-          artifact.file = artifact.file.replace(NPM_VERSION, "9.9.9");
-        }
-      });
-    },
-    names: new RegExp(
-      `baseUrl downloads from tag v${escapeRe(NPM_VERSION)} and this package is version 9\\.9\\.9`,
-    ),
-  },
-  {
-    what: "an artifact still named for the previous release",
-    spoil: (dir) =>
-      editJson(dir, "manifest.json", (manifest) => {
-        for (const artifact of Object.values(manifest.artifacts ?? {})) {
-          artifact.file = artifact.file.replace(NPM_VERSION, "0.0.9");
-        }
-      }),
-    names: /artifacts\["darwin-arm64"\]\.file is "Tervin-0\.0\.9-macos-universal\.tar\.gz"/,
-  },
-];
-
-/**
- * Forcing the platform on the launcher, which decides what it is before it decides anything else.
- *
- * `bin/tervin.js` refuses a non-macOS platform in `main` and never reaches the checksum, and the
- * UI suite runs on `ubuntu-latest`. The platform is the external thing here and the branch under
- * test is not, so it is the platform that gets replaced — with a `--require` preload, so the
- * shipped script runs unmodified rather than being re-implemented around the check.
- */
-function darwinPreload(dir: string): string {
-  const file = join(dir, "as-darwin.js");
-  writeFileSync(
-    file,
-    'Object.defineProperty(process, "platform", { value: "darwin" });\n' +
-      'Object.defineProperty(process, "arch", { value: "arm64" });\n',
-  );
-  return file;
-}
-
 // ------------------------------------------------------------------ the rules
 
 describe("the documents agree about the release", () => {
@@ -1603,7 +1295,7 @@ describe("the documents agree about the release", () => {
         `this is not a matter of opinion:\n${report(offences)}\n\n` +
         `Six documents opened this way on the day v0.1.0 shipped while three said the ` +
         `opposite. Say what is true — ${version} is released, \`curl\` and Homebrew work, ` +
-        `\`npx tervin\` hands over an older build, the schema still moves — and leave the ` +
+        `the schema still moves — and leave the ` +
         `detail to the status notice in README.md, which is where all of these point.`,
     ).toEqual([]);
   });
@@ -1651,60 +1343,24 @@ describe("one version, in every place the next release is assembled from", () =>
     expect(versionDisagreement(read) ?? "").toBe("");
   });
 
-  it("the_npm_half_may_lag_while_a_release_is_being_prepared_and_not_after_it_lands", () => {
-    // The window this rule exists to allow, and the moment it has to stop allowing it —
-    // asserted rather than described, because the whole value of the change is that the
-    // second one still fires.
-    //
-    // Every state is built from the real tree by naming all three versions, rather than by
-    // leaving one of them as whatever the tree happens to carry. The first draft did the
-    // latter and passed only while this repository was itself mid-release; it went red the
-    // hour v1.0.0 landed, which is the same trap the two controls further down fell into.
-    const PREVIOUS = "0.9.0";
-    const NEXT = "1.9.0";
-    const tree = (npm: string, cask: string, build: string): Reader => {
-      const npmWas = versionSites(read).find((site) => site.half === "npm")!.version;
-      const buildWas = workspaceVersion(read);
-      return (file) => {
-        if (file.startsWith("packaging/npm/")) return read(file).split(npmWas).join(npm);
-        if (file === "Casks/tervin.rb")
-          return read(file).replace(/^(\s*version\s+)"[^"]+"/m, `$1"${cask}"`);
-        if (file === "Cargo.toml")
-          return read(file).replace(`version = "${buildWas}"`, `version = "${build}"`);
-        if (file === "crates/tervin-app/tauri.conf.json")
-          return read(file).split(`"version": "${buildWas}"`).join(`"version": "${build}"`);
-        return read(file);
-      };
-    };
-
-    // Preparing a release: the build half has moved, npm still names what is installable.
-    expect(versionDisagreement(tree(PREVIOUS, PREVIOUS, NEXT))).toBeNull();
-
-    // The release lands — the workflow rewrites the cask — and npm is now the only thing
-    // naming the old one. This is the state that must be red, and it arrives at the same
-    // moment the digest npm needs becomes readable.
-    expect(versionDisagreement(tree(PREVIOUS, NEXT, NEXT))).toContain("packaging/npm/");
-
-    // Caught up, which is where a release ends and where this tree sits between them.
-    expect(versionDisagreement(tree(NEXT, NEXT, NEXT))).toBeNull();
-
-    // And a version nobody released and nobody is building stays refused either way.
-    expect(versionDisagreement(tree("7.7.7", PREVIOUS, NEXT))).toContain("404");
-  });
-
   it("the_workspace_package_json_publishes_nothing_so_its_version_is_not_in_that_set", () => {
-    // The fifth 0.1.0 in the tree, and deliberately outside the rule above. npm refuses to
-    // publish a private package, so this number reaches no user and no artefact: forcing a
-    // release to move it would be a rule about tidiness written as one about correctness.
-    // If `private` ever goes, it is publishable, it is named `tervin`, and the exclusion has
-    // to be argued again — which is what this failing here is for.
+    // Deliberately outside the rule above. `versionSites` is the files a *build* is composed
+    // from, and this is not one of them: nothing reads this number to name an artefact, and
+    // .github/workflows/tag-on-version-change.yml already refuses to cut a tag until it
+    // agrees with Cargo.toml and tauri.conf.json, so it is held — just not here.
+    //
+    // `private` is what keeps it reaching no registry. The npm channel was retired on
+    // 2026-08-29 and this flag outlived it, because what it prevents is an accidental
+    // publish of the workspace root under the name `tervin`, which does not need a channel
+    // to exist. If it ever goes, the exclusion has to be argued again — which is what this
+    // failing here is for.
     const pkg = JSON.parse(read("package.json")) as { private?: boolean; version?: string };
     expect(
       pkg.private,
       `package.json is no longer private, so its "${pkg.version}" is a version somebody ` +
         `could publish under the name tervin. It is excluded from ` +
-        `every_file_the_next_release_takes_a_version_from_carries_the_same_one on the ` +
-        `grounds that it publishes nothing; add it to versionSites() or restore private.`,
+        `every_file_the_next_release_takes_a_version_from_names_a_release_that_can_exist on ` +
+        `the grounds that it names no artefact; add it to versionSites() or restore private.`,
     ).toBe(true);
   });
 
@@ -1783,12 +1439,10 @@ describe("one version, in every place the next release is assembled from", () =>
   });
 
   it("the_release_script_refuses_to_build_a_bundle_the_release_would_be_misnamed_from", () => {
-    // The same refusal on the hand path, which is the one the first npm publish takes
-    // (npm accepts no trusted publisher for a package that does not exist yet) and the one
-    // no CI run covers. It matters more
+    // The same refusal on the hand path, which is the one no CI run covers. It matters more
     // here than in the workflow: `packaging/release.sh` prints the checksums a person then
-    // pastes into the cask and the manifest, so a mis-named bundle is not just built, it is
-    // described accurately and signed off.
+    // pastes into the cask and records in CONTRIBUTING.md's digest table, so a mis-named
+    // bundle is not just built, it is described accurately and signed off.
     const guard = releaseScriptGuard();
     const dir = mkdtempSync(join(tmpdir(), "tervin-release-sh-"));
     try {
@@ -2204,17 +1858,6 @@ describe("the documents say which routes hand you the tervin command", () => {
         `is deliberate, the README's route table and this script's closing message are both ` +
         `now wrong.`,
     ).toEqual([]);
-
-    const symlinks = [...read("packaging/npm/bin/tervin.js").matchAll(/\bsymlink\w*\(/g)].map(
-      (found) => found[0]!,
-    );
-    expect(
-      symlinks,
-      `packaging/npm/bin/tervin.js now creates a symlink (${symlinks.join(", ")}). The npm ` +
-        `route's own README says it does not, and \`npx\` discards its install — a link ` +
-        `left on PATH pointing into a cache directory that \`npx tervin --clean\` removes ` +
-        `is worse than no link.`,
-    ).toEqual([]);
   });
 
   it("the_shim_answers_a_daemon_subcommand_itself_and_opens_the_app_for_anything_else", () => {
@@ -2345,13 +1988,11 @@ describe("the README says what an install route delivers, until a release moves 
     const rows = installRoutes();
     const version = releasedVersion();
 
-    // Build from source is the row that delivers the checkout, and the npm row is pointed
-    // by hand — see `HAND_POINTED`, and the rule under this one, which is what holds it.
-    // Everything else is rewritten by the release workflow, so every one of them names the
-    // release.
-    const installs = rows.filter(
-      (row) => !BUILDS_FROM_THE_TREE.test(row.route ?? "") && !HAND_POINTED.test(row.route ?? ""),
-    );
+    // Build from source is the row that delivers the checkout. Every other row is rewritten
+    // by the release workflow, so every one of them names the release. No row is pointed by
+    // hand any more: the npm route was the only one whose vintage nothing in this tree
+    // controlled, and it was retired on 2026-08-29.
+    const installs = rows.filter((row) => !BUILDS_FROM_THE_TREE.test(row.route ?? ""));
     expect(
       installs.length,
       `README.md's route table offers no route that installs a released artefact, so this ` +
@@ -2384,41 +2025,6 @@ describe("the README says what an install route delivers, until a release moves 
     ).toEqual([]);
   });
 
-  it("the_route_pointed_by_hand_names_its_own_release_and_says_it_is_behind", () => {
-    // The rule the words *not published yet* used to stand in for, written about what is
-    // actually true of that row. `npx tervin` resolved on 2026-08-24 and every guard here
-    // went on defending an absence: the filter above exempted the row from naming a
-    // release *because its notes said it was not published*, so the one route whose
-    // vintage nothing in this tree controls became the one route nothing checked.
-    //
-    // What can be checked from here is the shape of the record, not the registry. The row
-    // has to name the version it hands over, and — while that is not the released one —
-    // say so in the same row, because a reader comparing two cells is the only reason this
-    // column exists. A publish that catches the route up makes both halves agree and this
-    // rule stands down to the one above it.
-    const version = releasedVersion();
-    const delivers = handPointedDelivers();
-
-    expect(
-      delivers,
-      `README.md's route table has no row matching ${HAND_POINTED}, or its ` +
-        `"${DELIVERS_COLUMN}" cell names no v<x.y.z>. That cell is this repository's only ` +
-        `record of what is on the registry — nothing here can ask npm — so a row that ` +
-        `names no version leaves a reader assuming it is the current one.`,
-    ).not.toBeNull();
-
-    if (delivers === version) return;
-
-    const row = installRoutes().find((route) => HAND_POINTED.test(route.route ?? ""))!;
-    expect(
-      `${row[DELIVERS_COLUMN]} ${row.notes ?? ""}`,
-      `The npm route hands over v${delivers} and a release hands over v${version}, and the ` +
-        `row does not say it is behind. "Delivers v${delivers}" alone reads as a fact about ` +
-        `the mechanism; what a reader needs is the comparison, in the row, next to the ` +
-        `command they were about to run.`,
-    ).toMatch(/behind/i);
-  });
-
   it("the_cask_that_rule_reads_is_written_by_a_release_rather_than_by_hand", () => {
     // The premise under `routesAreBehind`. If the cask stopped being generated it would
     // become a number somebody types, and "the release is behind" would mean nothing more
@@ -2431,775 +2037,43 @@ describe("the README says what an install route delivers, until a release moves 
   });
 });
 
-describe("the npm package cannot publish a checksum nobody computed", () => {
-  it("the_package_this_tree_would_publish_carries_a_digest_for_every_artifact_it_offers", () => {
-    // The positive, and the reason this block exists at all: `packaging/npm/manifest.json`
-    // shipped `"sha256": "REPLACE_ME"` for both architectures for the whole of v0.1.0.
-    // `.github/workflows/release.yml` fills that field in from the build, so nothing was
-    // wrong with the *published* path — but the first publish has to be by hand, because npm
-    // will not accept a trusted publisher for a package that does not exist, and by hand the
-    // placeholder is what goes out.
-    //
-    // The committed files, read by the shipped guard, in a repository where the release has
-    // happened. The one thing this tree is deliberately wrong about is the *order* — the
-    // release carrying this work has not been cut — and that is the rule below rather than
-    // this one, which is about the two files being ready when it is.
-    const dir = mkdtempSync(join(tmpdir(), "tervin-npm-"));
-    try {
-      const { status, output } = runGuard(npmScratch(dir, () => {}));
-      expect(
-        status,
-        `packaging/npm/check-manifest.js refuses the committed manifest:\n\n${output}`,
-      ).toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("a_publish_is_refused_while_the_changelog_says_no_release_carries_this_tree", () => {
-    // The hazard the real digest created. Before it, `npm publish` from packaging/npm shipped
-    // `"sha256": "REPLACE_ME"` and the guard stopped it — so the reason a hand publish was not
-    // ready was mechanical. With the digest filled in, every field agrees about v0.1.0 and the
-    // publish succeeds, which puts the 2026-08-02 build behind `npx tervin` for everyone: a
-    // route that looks like it worked and hands over a build the tree left months behind, and
-    // a version npm will not let anybody unpublish cleanly.
-    //
-    // Driven against the repository rather than a fixture, because the claim is about what
-    // `cd packaging/npm && npm publish` does today. It flips when a release is cut, and the
-    // other half of the branch is what makes it flip rather than quietly stop measuring.
-    const pending = unreleasedEntries(read);
-    const { status, output } = runGuard(join(ROOT, "packaging", "npm"));
-
-    if (pending.length === 0) {
-      expect(
-        status,
-        `CHANGELOG.md files nothing under ## Unreleased, so the release carrying this tree ` +
-          `has been cut and packaging/npm should be publishable — and it is not:\n\n${output}`,
-      ).toBe(0);
-      return;
-    }
-
-    expect(
-      status,
-      `CHANGELOG.md files ${pending.length} entries under ## Unreleased and ` +
-        `packaging/npm/check-manifest.js lets the publish through. Every field in those two ` +
-        `files can be right about a release this tree has already moved past; that is the ` +
-        `one thing about a hand publish that is not a typo, and CONTRIBUTING.md § Releasing ` +
-        `is prose rather than a gate.`,
-    ).toBe(1);
-    expect(
-      output,
-      `the refusal does not name what has to change, so the reader looks for a bad field ` +
-        `instead of cutting the release:\n\n${output}`,
-    ).toMatch(/## Unreleased/);
-  });
-
-  it("every_way_a_hand_prepared_manifest_goes_wrong_is_refused_and_the_field_named", () => {
-    const dir = mkdtempSync(join(tmpdir(), "tervin-npm-"));
-    try {
-      for (const spoiled of SPOILED) {
-        const { status, output } = runGuard(npmScratch(dir, spoiled.spoil));
-        expect(status, `${spoiled.what} was published without complaint:\n\n${output}`).not.toBe(0);
-        expect(
-          output,
-          `${spoiled.what} is refused, but the refusal does not name the field that is ` +
-            `wrong — and the person reading it is mid-release with two files open:\n\n${output}`,
-        ).toMatch(spoiled.names);
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("the_guard_runs_at_publish_and_is_not_one_of_the_files_the_package_ships", () => {
-    const pkg = JSON.parse(read("packaging/npm/package.json")) as {
-      scripts?: Record<string, string>;
-      files?: string[];
-    };
-    expect(
-      pkg.scripts?.prepublishOnly ?? "",
-      `packaging/npm/package.json no longer runs check-manifest.js as prepublishOnly, so ` +
-        `nothing stands between \`npm publish\` and the registry. prepublishOnly rather than ` +
-        `prepack because it runs for a publish and for its --dry-run, which is the rehearsal ` +
-        `CONTRIBUTING.md § Releasing has the owner read before the real one.`,
-    ).toMatch(/check-manifest\.js/);
-
-    expect(
-      pkg.files ?? [],
-      `packaging/npm/package.json's files no longer lists manifest.json. bin/tervin.js does ` +
-        `require("../manifest.json") at its first line, so a package published without it ` +
-        `fails on somebody else's machine and nowhere here.`,
-    ).toContain("manifest.json");
-
-    // Both halves, because `files` and `.npmignore` are the two answers npm consults and the
-    // comment at the top of `.npmignore` says why it carries the same rule twice: a published
-    // version cannot be unpublished cleanly.
-    expect(
-      pkg.files ?? [],
-      `packaging/npm/package.json's files now ships check-manifest.js. It runs before a ` +
-        `publish and has no job inside one.`,
-    ).not.toContain("check-manifest.js");
-    expect(
-      read("packaging/npm/.npmignore"),
-      `packaging/npm/.npmignore no longer names check-manifest.js, so only the files ` +
-        `allowlist keeps the guard out of the package.`,
-    ).toMatch(/^check-manifest\.js$/m);
-  });
-
-  it("the_digest_the_package_carries_is_the_one_recorded_against_that_artefacts_name", () => {
+describe("the cask ships a digest somebody wrote down observing", () => {
+  it("the_digest_the_cask_carries_is_the_one_recorded_against_that_artefacts_name", () => {
     // A sha256 in this repository is a claim about a file on GitHub, and nothing here can
-    // check it — which is the whole reason the honesty rule distinguishes an observation from
-    // configuration. `docs/MANUAL-TEST.md` §11 is where somebody wrote down fetching the
-    // artefact and running `shasum` over it, so that is what the manifest is held against.
+    // check it — which is why the honesty rule separates an observation from configuration.
+    // CONTRIBUTING.md § The digests is where somebody wrote down downloading the artefact and
+    // running `shasum -a 256` over it, so that is what the cask is held against.
     //
-    // By name, and this is the half that was missing. the table records three digests — a source
-    // tarball, a DMG and the tar.gz this package downloads — and asking only whether a digest
-    // appears *anywhere* on that page accepts any of the three in either field here. Pasting
-    // the DMG's is the mistake three lines of a table make easy, and every other guard on the
-    // path agrees with it: `check-manifest.js` sees 64 lowercase hex, `npm publish --dry-run`
-    // sees a valid package, and what reaches the registry dies on every install with "the
-    // download did not match the checksum published with this npm version".
-    const recorded = recordedDigests();
-    const manifest = JSON.parse(read("packaging/npm/manifest.json")) as {
-      artifacts: Record<string, { file: string; sha256: string }>;
-    };
-    const wrong = Object.entries(manifest.artifacts)
-      .filter(([, artifact]) => recorded.get(artifact.file) !== artifact.sha256)
-      .map(
-        ([platform, artifact]) =>
-          `${platform}: ${artifact.file} carries ${artifact.sha256}, and the table records ` +
-          `${recorded.get(artifact.file) ?? "no digest against that name at all"}`,
-      );
+    // By name, and that is the half worth keeping from the npm manifest rule this replaced. The
+    // table records three digests per release — a source tarball, a DMG and the universal
+    // tar.gz the installer downloads — and asking only whether a digest appears *anywhere* on
+    // that page accepts any of the three here. Pasting the neighbouring row's is the mistake a
+    // table of 64-character strings makes easy, and `brew install --cask` is where it surfaces:
+    // as a checksum mismatch on somebody else's machine, after the release is public.
+    const cask = read("Casks/tervin.rb");
+    const sha = /^\s*sha256\s+"([0-9a-f]{64})"/m.exec(cask)?.[1];
+    const url = /^\s*url\s+"([^"]+)"/m.exec(cask)?.[1];
+    expect(sha, "Casks/tervin.rb declares no sha256 this rule can read.").toBeTruthy();
+    expect(url, "Casks/tervin.rb declares no url this rule can read.").toBeTruthy();
+
+    const artefact = url!.slice(url!.lastIndexOf("/") + 1);
     expect(
-      wrong,
-      `packaging/npm/manifest.json carries a digest CONTRIBUTING.md does not record ` +
-        `against the file it says it downloads:\n  ${wrong.join("\n  ")}\n\n` +
-        `check-manifest.js can tell a digest from a placeholder and cannot tell a right one ` +
-        `from a wrong one — a wrong one is a package that refuses to install, discovered by ` +
-        `whoever runs \`npx tervin\` first, in a version that cannot be unpublished cleanly. ` +
-        `If you are preparing a release, download the asset, run \`shasum -a 256\` over it, ` +
+      artefact,
+      `Casks/tervin.rb's url now ends in an interpolation rather than the filename Tauri ` +
+        `produces, so there is no artefact name to look up. That name is substituted rather ` +
+        `than composed from \`version\` on purpose — composing it is what would have 404'd ` +
+        `every \`brew install --cask\` on the first release.`,
+    ).not.toMatch(/#\{/);
+
+    const found = recordedDigests().get(artefact);
+    expect(
+      found,
+      `Casks/tervin.rb carries ${sha} for ${artefact}, and CONTRIBUTING.md § The digests ` +
+        `records ${found ?? "no digest against that name at all"}. A number nobody wrote ` +
+        `down observing is configuration: download the asset, run \`shasum -a 256\` over it, ` +
         `and put the artefact's name and what came back into that table in the same edit ` +
-        `that puts the digest here. A number nobody wrote down observing is configuration.`,
-    ).toEqual([]);
-  });
-
-  it("a_version_with_no_usable_checksum_refuses_to_install_rather_than_fetching_anyway", () => {
-    // What v0.1.0's launcher did with the placeholder above: printed "this package was
-    // published without a checksum, so the download was not verified" and installed it. That
-    // sentence is true and the behaviour is not honest — the package's own README tells the
-    // caller the checksum travels inside it, which is the entire reason npm is the channel
-    // being trusted. So the refusal is driven here, through the shipped script.
-    const dir = mkdtempSync(join(tmpdir(), "tervin-npx-"));
-    try {
-      const pkg = npmScratch(dir, (scratch) =>
-        editJson(scratch, "manifest.json", (manifest) => {
-          for (const artifact of Object.values(manifest.artifacts ?? {})) {
-            artifact.sha256 = "REPLACE_ME";
-          }
-        }),
-      );
-      const home = join(dir, "home");
-      mkdirSync(home);
-      const run = spawnSync("node", ["--require", darwinPreload(dir), join(pkg, "bin/tervin.js")], {
-        encoding: "utf8",
-        env: { ...process.env, HOME: home },
-      });
-
-      expect(run.status, `the launcher installed from a package with no checksum in it`).toBe(1);
-      expect(
-        run.stderr,
-        `the launcher does not say the package is the thing that is wrong, so the reader ` +
-          `debugs their own machine:\n\n${run.stderr}`,
-      ).toMatch(/carries no checksum for darwin-arm64/);
-      // Nothing under the cache directory, because the refusal is before the download rather
-      // than after it. A launcher that fetches 13 MB and then refuses is honest and rude.
-      expect(
-        existsSync(join(home, "Library")),
-        `the launcher wrote into the cache before refusing, so it downloaded first`,
-      ).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("the npm launcher runs the CLI rather than launching the window", () => {
-  /**
-   * A cached bundle whose inner executable echoes its arguments and exits 7.
-   *
-   * 7 rather than 0, because the claim is not only that the binary was reached: `open` returns
-   * as soon as LaunchServices has started the process, so what a shim through it loses is the
-   * subcommand's *status* as much as its output. A stub exiting 0 could not tell the two
-   * apart.
-   */
-  function cachedBundle(home: string, version: string): void {
-    const cache = join(home, "Library", "Caches", "tervin", version);
-    const macos = join(cache, "Tervin.app", "Contents", "MacOS");
-    mkdirSync(macos, { recursive: true });
-    writeFileSync(join(macos, "tervin"), '#!/bin/sh\necho "inner: $*"\nexit 7\n', { mode: 0o755 });
-  }
-
-  /** `open` on PATH, so the branch that should not be taken is visible rather than silent. */
-  function stubbedOpen(dir: string): string {
-    const stubs = join(dir, "stubs");
-    // `recursive` so a second launch in the same directory reuses the stub rather than
-    // throwing EEXIST, which would read as a defect in the launcher.
-    mkdirSync(stubs, { recursive: true });
-    writeFileSync(join(stubs, "open"), '#!/bin/sh\necho "open: $*"\n', { mode: 0o755 });
-    return stubs;
-  }
-
-  function launch(dir: string, pkg: string, home: string, args: string[]) {
-    const script = join(pkg, "bin/tervin.js");
-    return spawnSync("node", ["--require", darwinPreload(dir), script, ...args], {
-      encoding: "utf8",
-      env: { ...process.env, HOME: home, PATH: `${stubbedOpen(dir)}:${process.env.PATH ?? ""}` },
-    });
-  }
-
-  it("a_daemon_subcommand_reaches_the_binary_in_the_bundle_and_exits_with_its_status", () => {
-    // The same defect `Formula/tervin.rb`'s shim was rewritten to remove, one route over.
-    // Every argument this launcher did not recognise went to `open -a … --args`, which returns
-    // as soon as macOS has started the process — so `npx tervin daemon status` printed nothing
-    // and exited 0 about the launch, and `open -a` against an already-running Tervin activates
-    // that process and never delivers the words at all, so `npx tervin daemon start` did
-    // nothing and reported success.
-    //
-    // A version later than the one this package is pinned to, because the release it currently
-    // installs cannot answer the subcommand at all and that refusal is the test below. This
-    // half is the dispatch.
-    const dir = mkdtempSync(join(tmpdir(), "tervin-npx-daemon-"));
-    try {
-      const pkg = npmScratch(dir, (scratch) =>
-        editJson(scratch, "manifest.json", (manifest) => {
-          manifest.version = "9.9.9";
-        }),
-      );
-      const home = join(dir, "home");
-      cachedBundle(home, "9.9.9");
-
-      const run = launch(dir, pkg, home, ["daemon", "status"]);
-      expect(
-        run.stdout.trim(),
-        `the launcher did not reach the binary inside the bundle:\n${run.stdout}${run.stderr}`,
-      ).toBe("inner: daemon status");
-      expect(
-        run.status,
-        `the launcher did not exit with the subcommand's own status, which is the whole ` +
-          `reason \`open\` cannot carry it`,
-      ).toBe(7);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("the_version_this_package_installs_is_refused_rather_than_opening_a_window_on_the_terminal", () => {
-    // 0.1.0 predates the daemon: `strings` on its Contents/MacOS/tervin finds the word not
-    // once (docs/MANUAL-TEST.md §11), and `main` there falls through to opening the workspace
-    // for any argument it does not recognise. Running it with stdio inherited would put a GUI
-    // window on the caller's terminal and block it, which is not a better answer than the
-    // silent exit 0 this replaced — so the launcher says which fact makes it impossible.
-    //
-    // The committed manifest, and the other half of the branch is what makes this rule move
-    // when the package is repointed rather than quietly stop measuring.
-    const version = (JSON.parse(read("packaging/npm/manifest.json")) as { version: string }).version;
-    const dir = mkdtempSync(join(tmpdir(), "tervin-npx-daemon-"));
-    try {
-      const pkg = npmScratch(dir, () => {});
-      const home = join(dir, "home");
-
-      if (version !== "0.1.0") {
-        cachedBundle(home, version);
-        expect(
-          launch(dir, pkg, home, ["daemon", "start"]).stdout.trim(),
-          `packaging/npm/ now installs ${version} rather than the release that has no daemon ` +
-            `in it, so the refusal in bin/tervin.js is a branch nothing can reach and should ` +
-            `come out along with the paragraph about it in packaging/npm/README.md.`,
-        ).toBe("inner: daemon start");
-        return;
-      }
-
-      // No cached bundle, deliberately. The refusal is before the download, so this run has
-      // nothing to reach and must still answer — a launcher that fetches 13 MB and then
-      // refuses is honest and rude, which is the trade the checksum refusal beside it makes
-      // the same way.
-      mkdirSync(home);
-      const run = launch(dir, pkg, home, ["daemon", "start"]);
-
-      expect(
-        run.status,
-        `bin/tervin.js ran \`daemon start\` against ${version}, whose binary has no such ` +
-          `subcommand. What that opens is the workspace, on the caller's terminal, with ` +
-          `stdio inherited.`,
-      ).toBe(1);
-      expect(
-        run.stderr,
-        `the refusal does not name the version, so the reader debugs their own machine:` +
-          `\n\n${run.stderr}`,
-      ).toContain(version);
-      expect(
-        existsSync(join(home, "Library")),
-        `the launcher downloaded the bundle before refusing`,
-      ).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("no release page offers the npm route while the registry is behind it", () => {
-  /**
-   * The release notes `.github/workflows/release.yml` writes, which is the page a downloader
-   * actually lands on.
-   *
-   * `docs-consistency.test.ts` already names this file as one of the three where routes are
-   * *offered*, and polices tap order and `cargo install` in it. The route this whole area
-   * agrees is behind was the one nothing there read.
-   */
-  const OFFERS_NPX = ".github/workflows/release.yml";
-
-  /** A line that hands over the command, as opposed to one that mentions the route. */
-  const HANDS_OVER_NPX = /^\s*npx\s+tervin\b/;
-
-  it("the_release_notes_offer_npx_tervin_exactly_while_it_hands_over_that_release", () => {
-    // **The rule this replaces was keyed on a sentence that stopped being true, and went on
-    // enforcing it.** It read README's *"`npx tervin` does not work yet"* and forbade the
-    // release notes from offering the command; the package went up on 2026-08-24 and the
-    // guard defended the denial for four days, because the fact it was written about — a
-    // 404 — is not a fact any file here can observe and nothing made it look again.
-    //
-    // What the notes are actually held to is the comparison a downloader would make. They
-    // are written for one release, and they may hand out `npx tervin` exactly while that
-    // command fetches *that* release. Behind, it is a route that looks like it succeeded
-    // and installs something older, which is the failure this area is named after and is
-    // strictly worse than the 404 the old rule was about: a 404 tells you it failed.
-    const version = releasedVersion();
-    const delivers = handPointedDelivers();
-    const offers = commandFragments(OFFERS_NPX).filter((fragment) =>
-      HANDS_OVER_NPX.test(fragment.text),
-    );
-
-    if (delivers !== version) {
-      expect(
-        offers.map((fragment) => `${fragment.file}:${fragment.line}  ${fragment.text.trim()}`),
-        `README.md's route table records that \`npx tervin\` hands over ` +
-          `v${delivers ?? "an unrecorded version"} and the release notes hand out the ` +
-          `command anyway, on a page that is about v${version}. The publish is step 2 of ` +
-          `CONTRIBUTING.md § Releasing and is deliberately after the release, so for the ` +
-          `whole of that gap the page a downloader lands on offers a command that installs ` +
-          `an older build and says nothing about it.`,
-      ).toEqual([]);
-      return;
-    }
-
-    expect(
-      offers.length,
-      `README.md's route table records \`npx tervin\` as handing over v${version}, which ` +
-        `is this release, so the release notes should offer it. A route that catches up ` +
-        `and stays off the release page is the same gap the other way round.`,
-    ).toBeGreaterThan(0);
-  });
-});
-
-describe("the npm publish is one guarded command", () => {
-  /**
-   * The four files CONTRIBUTING.md § Releasing requires the tarball to carry, and nothing
-   * else. `check-manifest.js` polices its own absence from `files`; this is the whole list,
-   * which is what the script holds the pack against.
-   */
-  const PROMISED_FILES = ["README.md", "bin/tervin.js", "manifest.json", "package.json"];
-
-  /** The committed manifest, which is what the script's live readings are held against. */
-  function npmManifest(): {
-    version: string;
-    baseUrl: string;
-    artifacts: Record<string, { file: string; sha256: string }>;
-  } {
-    return JSON.parse(read("packaging/npm/manifest.json"));
-  }
-
-  /**
-   * A `SHA256SUMS.txt` in the shape `shasum -a 256` writes and the release publishes, with
-   * a decoy DMG row above the tarball's — the real file carries one, and a match by
-   * anything looser than the artefact's own name would take the first digest on the page.
-   */
-  function publishedSums(rows: Record<string, string>): string {
-    const lines = [`${"1".repeat(64)}  Tervin_9.9.9_universal.dmg`];
-    for (const [file, sha256] of Object.entries(rows)) lines.push(`${sha256}  ${file}`);
-    return `${lines.join("\n")}\n`;
-  }
-
-  /** The committed digests as the release published them, keyed by artefact name. */
-  function releasedRows(): Record<string, string> {
-    const rows: Record<string, string> = {};
-    for (const artifact of Object.values(npmManifest().artifacts)) {
-      rows[artifact.file] = artifact.sha256;
-    }
-    return rows;
-  }
-
-  /**
-   * The repository as `packaging/publish-npm.sh` reads it: the four version-bearing files,
-   * the npm package, the script itself, and a CHANGELOG in the state a release leaves
-   * behind. Built on `versionTree` because the script's second guard is that fixture's own
-   * question — whether Cargo.toml and tauri.conf.json still say what the npm package says —
-   * asked live at publish time, since the owner runs the script outside this suite.
-   */
-  function publishTree(
-    inside: string,
-    cargo: string,
-    tauri: string,
-    spoil: (pkg: string) => void = () => {},
-  ): string {
-    const scratch = versionTree(inside, cargo, tauri);
-    const pkg = join(scratch, "packaging", "npm");
-    mkdirSync(join(scratch, "packaging"), { recursive: true });
-    cpSync(join(ROOT, "packaging", "npm"), pkg, { recursive: true });
-    cpSync(join(ROOT, "packaging", "publish-npm.sh"), join(scratch, "packaging", "publish-npm.sh"));
-    writeFileSync(join(scratch, "CHANGELOG.md"), RELEASE_HAS_HAPPENED);
-    spoil(pkg);
-    return scratch;
-  }
-
-  /**
-   * `curl` and `npm` replaced on PATH — the Version-step test's real-subprocess honesty,
-   * one boundary further out. Those two are the script's only reaches outward (the
-   * release's SHA256SUMS.txt and the registry), and a unit of this suite may touch
-   * neither; everything inside that boundary — bash, node, sed, awk, and the shipped
-   * check-manifest.js — runs real. Each stub logs its arguments, because "refused before
-   * anything was sent" is a claim about calls that must not have happened, and only a log
-   * can distinguish a call that was refused from one that was never made.
-   */
-  function publishStubs(
-    dir: string,
-    answers: { sums: string; whoami: string | null; packed: string[] },
-  ): { path: string; curl: () => string; npm: () => string } {
-    const stubs = join(dir, "stubs");
-    mkdirSync(stubs, { recursive: true });
-    const curlLog = join(dir, "curl.log");
-    const npmLog = join(dir, "npm.log");
-    writeFileSync(join(dir, "sums.txt"), answers.sums);
-    writeFileSync(
-      join(dir, "pack.json"),
-      `${JSON.stringify([{ files: answers.packed.map((path) => ({ path })) }])}\n`,
-    );
-    writeFileSync(
-      join(stubs, "curl"),
-      `#!/bin/sh\necho "$*" >> "${curlLog}"\ncat "${join(dir, "sums.txt")}"\n`,
-      { mode: 0o755 },
-    );
-    // ENEEDAUTH is what a logged-out npm actually says; the stub failing with anything
-    // less real would let the script pass by matching the wrong thing.
-    const whoami =
-      answers.whoami === null
-        ? `echo "npm error code ENEEDAUTH" >&2; exit 1`
-        : `echo "${answers.whoami}"; exit 0`;
-    writeFileSync(
-      join(stubs, "npm"),
-      `#!/bin/sh\n` +
-        `echo "$*" >> "${npmLog}"\n` +
-        `case "$1" in\n` +
-        `  whoami) ${whoami} ;;\n` +
-        `  pack) cat "${join(dir, "pack.json")}"; exit 0 ;;\n` +
-        `  publish) echo "npm notice tervin (stub): $*" >&2; exit 0 ;;\n` +
-        `esac\n` +
-        `echo "npm stub: unhandled $*" >&2\n` +
-        `exit 1\n`,
-      { mode: 0o755 },
-    );
-    const logged = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
-    return { path: stubs, curl: () => logged(curlLog), npm: () => logged(npmLog) };
-  }
-
-  /** The script as the owner runs it, exit status and both streams. */
-  function runPublish(tree: string, stubs: { path: string } | null, ...args: string[]) {
-    const run = spawnSync("bash", [join(tree, "packaging", "publish-npm.sh"), ...args], {
-      cwd: tree,
-      encoding: "utf8",
-      env: stubs ? { ...process.env, PATH: `${stubs.path}:${process.env.PATH ?? ""}` } : process.env,
-    });
-    return { status: run.status ?? -1, output: `${run.stdout ?? ""}${run.stderr ?? ""}` };
-  }
-
-  it("the_command_on_this_tree_refuses_today_naming_the_unreleased_entries", () => {
-    // The positive control, and the same flip as the check-manifest rule above: while
-    // CHANGELOG.md files work no release carries, the one publish command must refuse and
-    // must say which fact clears it.
-    const pending = unreleasedEntries(read);
-    if (pending.length > 0) {
-      // No stubs and no scratch. The refusal is check-manifest.js's and arrives before the
-      // script's first reach outward, so a run with the real PATH is safe — and is itself
-      // the evidence that nothing was read or sent first.
-      const run = runPublish(ROOT, null, "--dry-run");
-      expect(
-        run.status,
-        `packaging/publish-npm.sh went past check-manifest.js while CHANGELOG.md files ` +
-          `${pending.length} entries under ## Unreleased — the publish order is exactly ` +
-          `what this command exists to enforce:\n\n${run.output}`,
-      ).not.toBe(0);
-      expect(
-        run.output,
-        `the refusal does not name the heading whose entries block it, so the owner looks ` +
-          `for a bad field instead of cutting the release:\n\n${run.output}`,
-      ).toMatch(/## Unreleased/);
-      return;
-    }
-    // The release has been cut, so the command must now run end to end on this tree. The
-    // stubs answer with the manifest's own digests — the transcription check has nothing
-    // to catch here, and its refusal is driven on a scratch below — so the claim left is
-    // that the script's live readings of this tree's four files agree.
-    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
-    try {
-      const stubs = publishStubs(dir, {
-        sums: publishedSums(releasedRows()),
-        whoami: "quintinbotes",
-        packed: PROMISED_FILES,
-      });
-      const run = runPublish(ROOT, stubs);
-      expect(
-        run.status,
-        `CHANGELOG.md files nothing under ## Unreleased, so the rehearsal should pass on ` +
-          `this tree — and it does not:\n\n${run.output}`,
-      ).toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("a_version_that_moved_without_the_npm_package_is_refused_before_anything_is_read_or_sent", () => {
-    // check-manifest.js cannot see this one: package.json and manifest.json agree with
-    // each other about a release the tree has left behind. The script reads Cargo.toml and
-    // tauri.conf.json live because the owner runs it outside the suite that also compares
-    // them, and a check that lives only in a test is prose at publish time.
-    const version = npmManifest().version;
-    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
-    try {
-      const tree = publishTree(dir, "9.9.9", "9.9.9");
-      const stubs = publishStubs(dir, {
-        sums: publishedSums(releasedRows()),
-        whoami: "quintinbotes",
-        packed: PROMISED_FILES,
-      });
-      const run = runPublish(tree, stubs);
-      expect(
-        run.status,
-        `a tree building 9.9.9 published a package named ${version}:\n\n${run.output}`,
-      ).not.toBe(0);
-      expect(run.output).toMatch(/Cargo\.toml\s+9\.9\.9/);
-      expect(run.output).toMatch(
-        new RegExp(`packaging/npm/package\\.json\\s+${version.replace(/\./g, "\\.")}`),
-      );
-      // Refused before its first reach outward: a guard that reads the release or asks the
-      // registry first has told both about a publish that is not ready.
-      expect(stubs.curl(), `the script read SHA256SUMS.txt before refusing`).toBe("");
-      expect(stubs.npm(), `the script consulted npm before refusing`).toBe("");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("a_digest_the_release_never_published_is_refused_with_the_sums_read_from_the_url_the_manifest_names", () => {
-    // 64 lowercase hex, so check-manifest.js's format guard passes and the §11 table rule
-    // above cannot run here — the one thing wrong is the thing this check exists for: a
-    // digest that is valid and describes nothing. HANDOFF says "read it rather than typing
-    // it" about SHA256SUMS.txt; this is that sentence as a refusal.
-    const manifest = npmManifest();
-    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
-    try {
-      const tree = publishTree(dir, manifest.version, manifest.version, (pkg) =>
-        editJson(pkg, "manifest.json", (spoiled) => {
-          for (const artifact of Object.values(spoiled.artifacts ?? {})) {
-            artifact.sha256 = "f".repeat(64);
-          }
-        }),
-      );
-      const stubs = publishStubs(dir, {
-        sums: publishedSums(releasedRows()),
-        whoami: "quintinbotes",
-        packed: PROMISED_FILES,
-      });
-      const run = runPublish(tree, stubs);
-      const [artifact] = Object.values(manifest.artifacts);
-      expect(
-        run.status,
-        `a digest the release never published went through to the registry — bin/tervin.js ` +
-          `verifies every download against it, so each install fetches and then refuses:` +
-          `\n\n${run.output}`,
-      ).not.toBe(0);
-      expect(run.output).toContain(artifact!.file);
-      expect(run.output).toContain("f".repeat(64));
-      expect(run.output).toContain(artifact!.sha256);
-      // Read, never typed: the sums came from the URL the manifest itself names, and the
-      // registry never heard about the attempt.
-      expect(stubs.curl()).toContain(`${manifest.baseUrl}SHA256SUMS.txt`);
-      expect(stubs.npm(), `the script consulted npm before refusing`).toBe("");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("a_publish_with_nobody_logged_in_is_refused_with_the_login_command", () => {
-    // The registry's answer rather than the config's: an expired token still looks logged
-    // in from .npmrc, and a publish that fails after every file check passed leaves the
-    // owner mid-release with npm's own error instead of the next step.
-    const version = npmManifest().version;
-    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
-    try {
-      const tree = publishTree(dir, version, version);
-      const stubs = publishStubs(dir, {
-        sums: publishedSums(releasedRows()),
-        whoami: null,
-        packed: PROMISED_FILES,
-      });
-      const run = runPublish(tree, stubs);
-      expect(run.status, `nobody is logged in and the script went on:\n\n${run.output}`).not.toBe(0);
-      expect(
-        run.output,
-        `the refusal does not hand over the command that clears it:\n\n${run.output}`,
-      ).toMatch(/npm login/);
-      // The registry was asked who, and nothing else — no pack, no dry-run, no publish.
-      expect(stubs.npm()).toBe("whoami\n");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("a_tarball_that_would_carry_more_than_the_four_promised_files_is_refused_before_the_dry_run", () => {
-    // HANDOFF § Publishing had the owner read four names out of the dry-run's notice text;
-    // this is that reading made mechanical, and the file smuggled in here is the guard
-    // itself — the exact leak `files` and `.npmignore` exist in pair to prevent.
-    const version = npmManifest().version;
-    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
-    try {
-      const tree = publishTree(dir, version, version);
-      const stubs = publishStubs(dir, {
-        sums: publishedSums(releasedRows()),
-        whoami: "quintinbotes",
-        packed: [...PROMISED_FILES, "check-manifest.js"],
-      });
-      const run = runPublish(tree, stubs);
-      expect(
-        run.status,
-        `npm would pack five files and the script rehearsed anyway:\n\n${run.output}`,
-      ).not.toBe(0);
-      expect(
-        run.output,
-        `the refusal does not show the file that must not ship:\n\n${run.output}`,
-      ).toContain("check-manifest.js");
-      // Refused between the pack listing and the dry-run: the registry never saw a
-      // publish of any spelling.
-      expect(stubs.npm()).toBe("whoami\npack --dry-run --json\n");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("the_bare_command_is_a_rehearsal_that_passes_on_an_agreeing_tree_and_sends_nothing", () => {
-    // The exit criterion of the whole command: with every reading in agreement, no flag
-    // means no send. The stub's log is the evidence — the only publish the registry ever
-    // hears about carries --dry-run, and the real spelling appears nowhere.
-    const version = npmManifest().version;
-    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
-    try {
-      const tree = publishTree(dir, version, version);
-      const stubs = publishStubs(dir, {
-        sums: publishedSums(releasedRows()),
-        whoami: "quintinbotes",
-        packed: PROMISED_FILES,
-      });
-      const run = runPublish(tree, stubs);
-      expect(run.status, `the rehearsal refused an agreeing tree:\n\n${run.output}`).toBe(0);
-      expect(
-        run.output,
-        `the rehearsal does not say how to do it for real, so the owner reruns it forever`,
-      ).toContain("--for-real");
-      expect(stubs.npm()).toBe("whoami\npack --dry-run --json\npublish --dry-run\n");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("both_mode_flags_on_one_line_are_refused_rather_than_resolved_by_argument_order", () => {
-    // The failure this refuses is a shell-history one: the rehearsal is recalled and
-    // --for-real appended rather than swapped in, so a line that still reads as a
-    // rehearsal publishes a version npm will not unpublish cleanly. The reverse order is
-    // the same ambiguity pointing the other way — an explicit publish quietly downgraded,
-    // and an owner who believes a release went out. The tree and the stubs are the
-    // agreeing ones the rehearsal passes on, so every guard after the argument loop would
-    // pass: if order decided, the stub's log would carry the real publish.
-    const version = npmManifest().version;
-    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
-    try {
-      const tree = publishTree(dir, version, version);
-      const stubs = publishStubs(dir, {
-        sums: publishedSums(releasedRows()),
-        whoami: "quintinbotes",
-        packed: PROMISED_FILES,
-      });
-      for (const args of [
-        ["--dry-run", "--for-real"],
-        ["--for-real", "--dry-run"],
-      ]) {
-        const run = runPublish(tree, stubs, ...args);
-        expect(
-          run.status,
-          `${args.join(" ")} was resolved by argument order instead of refused:` +
-            `\n\n${run.output}`,
-        ).toBe(2);
-        expect(
-          run.output,
-          `the refusal does not name both spellings, so the owner cannot see which two ` +
-            `flags disagreed:\n\n${run.output}`,
-        ).toMatch(/--dry-run[\s\S]*--for-real|--for-real[\s\S]*--dry-run/);
-        // Refused inside the argument loop, before check-manifest.js and before either
-        // reach outward: neither the release nor the registry heard about the attempt.
-        expect(stubs.curl(), `the script read SHA256SUMS.txt before refusing`).toBe("");
-        expect(stubs.npm(), `the script consulted npm before refusing`).toBe("");
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("nothing_says_the_script_is_unrun_while_this_file_is_the_thing_that_runs_it", () => {
-    // Both the CHANGELOG entry and the script's own header said nothing in the repository
-    // runs it, one line after the sentence describing the tests above that spawn it —
-    // including the run on the real tree with the real PATH. A reader auditing what can
-    // execute a publish command is exactly the reader that claim sends away. The true
-    // claim is narrower and both files now carry it: no automation runs the script, and
-    // nothing runs it with --for-real.
-    const unrun = /[Nn]othing (?:in (?:the|this) repository )?runs (?:it|this script)(?=[.,;]|$)/m;
-    for (const file of ["CHANGELOG.md", "packaging/publish-npm.sh"]) {
-      expect(
-        read(file),
-        `${file} says nothing in the repository runs packaging/publish-npm.sh, and this ` +
-          `file runs it — on scratch trees throughout, and once on the real tree with ` +
-          `the real PATH. Say the narrower thing that is true: no automation runs it, ` +
-          `and nothing runs it with --for-real.`,
-      ).not.toMatch(unrun);
-    }
-  });
-
-  it("the_runbook_hands_the_owner_the_one_command_rather_than_the_sequence_it_replaced", () => {
-    // The script exists so the order in CONTRIBUTING.md § Releasing is enforced rather
-    // than remembered; a runbook that stopped naming it would send the owner back to the
-    // sequence by hand, with every guard above sitting unused beside it.
-    const handoff = read("CONTRIBUTING.md");
-    expect(
-      handoff,
-      `CONTRIBUTING.md § Releasing no longer names packaging/publish-npm.sh, so the ` +
-        `rehearsal and its guards go unrun on the one publish that is by hand.`,
-    ).toContain("packaging/publish-npm.sh");
-    expect(
-      handoff,
-      `docs/HANDOFF.md never says how the real publish is spelled; the bare command is ` +
-        `the rehearsal on purpose, so without --for-real written down the owner is stuck.`,
-    ).toContain("publish-npm.sh --for-real");
-    expect(
-      statSync(join(ROOT, "packaging", "publish-npm.sh")).mode & 0o111,
-      `packaging/publish-npm.sh is not executable, so the command the runbook gives fails ` +
-        `with a permission error on the day it is finally run.`,
-    ).not.toBe(0);
+        `that changes the cask.`,
+    ).toBe(sha);
   });
 });
 
@@ -3496,20 +2370,14 @@ describe("the rules catch the contradiction coming back", () => {
   });
 
   it("a_version_bumped_in_one_file_and_not_the_rest_is_caught_and_told_which_stayed", () => {
-    // One at a time, because that is how it happens: each of these is edited by a different
-    // step of preparing a release — the crate version, the bundle, the npm package, the
-    // manifest the launcher downloads by — and the tree looks deliberate after any one of them.
-    const files = [
-      "Cargo.toml",
-      "crates/tervin-app/tauri.conf.json",
-      "packaging/npm/package.json",
-      "packaging/npm/manifest.json",
-    ];
-    // What each file declares *now*, rather than the workspace's version applied to all
-    // four. This replaced `workspaceVersion(read)` wherever it appeared in the file being
-    // bumped, which substitutes nothing at all in a file that carries a different version
-    // — `packaging/npm/package.json` during a release, where the crate has moved and the
-    // package has not — and the bump then never reached the rule it is meant to trip.
+    // One at a time, because that is how it happens: each is edited by a different step of
+    // preparing a release — the crate version, then the bundle — and the tree looks
+    // deliberate after either one of them.
+    const files = ["Cargo.toml", "crates/tervin-app/tauri.conf.json"];
+    // What each file declares *now*, rather than the workspace's version applied to both.
+    // This replaced `workspaceVersion(read)` wherever it appeared in the file being bumped,
+    // which substitutes nothing at all in a file that carries a different version, and the
+    // bump then never reached the rule it is meant to trip.
     const baseline = versionSites(read);
     for (const bumped of files) {
       const own = baseline.find((site) => site.file === bumped)?.version;
@@ -3538,33 +2406,13 @@ describe("the rules catch the contradiction coming back", () => {
       }
     }
 
-    // And inside one file, which is the case a rule with one reading per file would pass.
-    // `packaging/npm/manifest.json` carries the version four times: the field, the tag it
-    // downloads from, and the asset name for each architecture.
-    const partial: Reader = (file) =>
-      file === "packaging/npm/manifest.json"
-        ? read(file).replace(/"version": "[^"]+"/, '"version": "9.9.9"')
-        : read(file);
-    // Unaffected by which version the manifest starts on: the replacement is by shape.
-    const partialVersions = [...new Set(versionSites(partial).map((site) => site.version))];
-    expect(partialVersions).toContain("9.9.9");
-    expect(partialVersions.length).toBeGreaterThan(1);
-
-    // An artifact renamed out of the shape the release workflow uploads is not a stale
-    // version, and saying "they agree" about a filename nobody publishes would be worse than
-    // the disagreement. It throws, and names the shape.
-    const renamed: Reader = (file) =>
-      file === "packaging/npm/manifest.json"
-        ? read(file).replace(/Tervin-[^"]*\.tar\.gz/g, "tervin.tar.gz")
-        : read(file);
-    expect(() => versionSites(renamed)).toThrow(/macos-universal/);
   });
 
-  it("npx_tervin_is_left_alone_because_it_is_an_install_route_and_not_a_toolchain_call", () => {
-    // The rule has to tell the README's own route table from a developer command. `npx
-    // tervin` is what a reader may one day be told to run; `npx vitest` is what this
-    // repository stopped telling them.
-    expect(npmInvocations("npx tervin --install")).toEqual([]);
+  it("a_call_that_names_no_tool_of_this_repositorys_own_is_left_alone", () => {
+    // The rule has to tell somebody else's tool from this repository's toolchain reached the
+    // wrong way. `npx vitest` is what this repository stopped telling anyone to run; a name
+    // that is not in package.json is not this rule's business.
+    expect(npmInvocations("npx create-tauri-app my-thing")).toEqual([]);
     expect(npmInvocations("npx vitest run")).toEqual(["npx vitest"]);
   });
 

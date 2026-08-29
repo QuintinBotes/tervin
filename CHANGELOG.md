@@ -3,6 +3,37 @@
 Notable changes, newest first. Kept by hand rather than generated from commits: a commit
 log says what changed, and this is for what it means to someone using it.
 
+## Unreleased
+
+### npm is not a route any more
+
+- **The channel is gone from the tree and from the registry.** `release.yml` loses its `npm`
+  and `npm-mirror` jobs, `npm/` and `packaging/npm/` are deleted along with
+  `scripts/build-npm-packages.mjs`, and `tervin`, `tervin-darwin-arm64` and
+  `tervin-darwin-x64` were unpublished from npmjs.com on 2026-08-29. `npx tervin` now answers
+  `E404 Unpublished`. The `curl` installer and Homebrew are the whole of the distribution.
+- **It never delivered the product.** An npm package can carry the command line and not the
+  window: everything Tervin asks of macOS is keyed to a bundle's `Info.plist`, so that route
+  had no notification permission macOS remembers, no `tervin://` and no Touch ID, and its
+  `--help` spent six lines saying so. Five release runs were cut from tags and the `npm` job
+  is the only job that failed in any of them — v1.0.1, v1.0.2, v1.1.0, v1.1.1 and v1.1.2 each
+  shipped every other route and went red on that one.
+- **What a reader loses is `npx tervin mcp`**, which served the ledger to an agent over stdin
+  and stdout with no window and no install. Nothing replaces that shape today. The bundle's
+  own binary still answers `mcp`, and `packaging/install.sh` prints the path to it.
+- **Two version numbers are spent permanently.** npm never re-issues an unpublished version,
+  so `tervin@1.0.0` and `tervin@1.1.2` can never exist again under those names, and the names
+  themselves are blocked from republishing for 24 hours. This is recorded because it is the
+  cost of the decision rather than a detail of it.
+- **The per-architecture CLI tarballs are no longer built or uploaded.** They existed so the
+  binary inside a published package had a digest on the release page to be checked against.
+  With no package, a release carries the universal tarball, the `.dmg`, `SHA256SUMS.txt` and
+  `install.sh`.
+- **`CONTRIBUTING.md`'s digest table keeps a guard.** It was held to
+  `packaging/npm/manifest.json`; it is now held to `Casks/tervin.rb`, by
+  `the_digest_the_cask_carries_is_the_one_recorded_against_that_artefacts_name`. A number
+  nobody wrote down observing is still configuration.
+
 ## 1.1.2
 
 Shipped on 2026-08-29, and the release that finally put the command line on npm.

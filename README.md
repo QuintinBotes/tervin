@@ -229,14 +229,13 @@ Ordered best to worst:
 | Route | Delivers | Gatekeeper prompt? | `tervin` on `PATH`? | Notes |
 | --- | --- | --- | --- | --- |
 | `curl … install.sh \| sh` | **v1.1.2** | **No** | No — the installer prints the in-bundle path it used | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. Takes `--version`, `--prefix` and `--uninstall`, and never uses `sudo`. Run end to end against v0.1.0's artefacts on 2026-08-18; not re-run against this release. |
-| `npx tervin` | **v1.1.2** — the command line, not the window | **No** | No — `npx` leaves nothing behind | **Run end to end on 2026-08-29, and this row is that run rather than a reading.** `npx tervin --version` answered `tervin 1.1.2` and printed the binary it resolved; `npx tervin` printed the command list and opened no window; `xattr` on the installed binary showed `com.apple.provenance` and no quarantine, which is the first time this page's claim about Node not quarantining has been observed rather than asserted. **macOS only** — the two platform packages declare `os: darwin`, there is no Linux build, and npm skips both on anything else. Needs Node 20+. This package carries no application bundle, so there is no `Info.plist`, no `tervin://` and no Touch ID; the shim says so and names the two routes that give a window. First published by hand because a trusted publisher cannot be added to a package that does not exist; every release after this one publishes itself over OIDC. |
 | `brew install --formula tervin` | **v1.1.2**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally, so nothing is quarantined. **Run end to end against v1.0.2 on 2026-08-27**, against Homebrew 6.0.20: `pnpm install --frozen-lockfile` then `pnpm exec tauri build`, 4 minutes 15 seconds by Homebrew's own summary and 4:41 counting the toolchain, which poured as bottles. `/opt/homebrew/bin/tervin` landed; `tervin daemon status`, `tervin man` and `tervin completions zsh` all answered through it. No `com.apple.quarantine`, nothing added to `/Applications`, `brew test tervin` passes. That run inherited a `brew trust` from 2026-08-24, so it re-observed nothing about whether Homebrew 6 still refuses an untrusted tap. |
 | Build from source | Your checkout | **No** | No — `target/release/tervin`, beside the bundle | Same reason: nothing downloads it. |
 | `brew install --cask tervin` | **v1.1.2** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads and **`--no-quarantine` is gone**, removed in Homebrew 6 — `invalid option` against 6.0.20 on 2026-08-27. This page recommended that flag until then. The dialog's highlighted button is *Move to Bin*, and on macOS 26.6.2 the plain install was watched putting the bundle in the Trash while `brew list --cask` still called it installed. Approve in System Settings, or take the formula. |
 | `.dmg` from a browser | **v1.1.2** | Yes, once | No — you drag the bundle across | The worst route, and only there because people expect it. A browser sets quarantine, so macOS shows the unidentified-developer wall. |
 
 **Tervin is not signed with an Apple Developer ID, and every download above is the unsigned
-build.** Four of the six routes have no dialog at all, and that is not luck: macOS applies
+build.** Three of the five routes have no dialog at all, and that is not luck: macOS applies
 `com.apple.quarantine` in the *downloading application* rather than in the kernel, so `curl`
 and Node never set it, while the same file fetched by a browser is quarantined and refuses to
 open — verified with `xattr` on a `curl` download, which shows `com.apple.provenance` and
@@ -343,8 +342,13 @@ it and no step that would produce one. `pnpm app:build` builds the frontend firs
 
 ## Status
 
-> **v1.1.2 is released and carries what this page describes.** What is below is what is
-> not finished.
+> **v1.1.2 is released, and the tree has moved past it.**
+> Every route that installs rather than builds delivers v1.1.2 — the `curl` installer and
+> the cask download that release's artefacts, and the formula compiles that tag's own
+> source. What none of them carries is what `CHANGELOG.md` files above its newest version
+> heading, which today is the retirement of the npm channel. To run what this page
+> describes, build it: *Building it yourself*, below. The release that carries this work is
+> what deletes this paragraph. What is below is what is not finished.
 >
 > **Local data formats are not stable.** Blocks, Threads, prompt history and saved sessions
 > live in a SQLite database that gains columns as features land. Migrations are written and
@@ -362,7 +366,7 @@ it and no step that would produce one. `pnpm app:build` builds the frontend firs
 > false.
 >
 > **Every build is unsigned and unnotarised**, so a checksum is the only thing vouching for
-> a binary. `npx tervin` is current at v1.1.2 and gives the command line rather than the window.
+> a binary.
 >
 > **Nothing here has been used in anger.** The suite is substantial and the awkward paths
 > are covered deliberately, but a test suite is not a user.

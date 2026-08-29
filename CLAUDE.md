@@ -390,5 +390,5 @@ preserve yet, which makes this the best time to replace a decision that is wrong
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
 - [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) — why there is no plugin API, what the tree already offers instead, and the bar a revisit has to clear
 - [docs/UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) — why one box never guesses between a command and a prompt, and the form that ships
-- [CONTRIBUTING.md](CONTRIBUTING.md) — the honesty rule, the testing standard, and the release and npm runbook
+- [CONTRIBUTING.md](CONTRIBUTING.md) — the honesty rule, the testing standard, and the release runbook
 - [SECURITY.md](SECURITY.md)

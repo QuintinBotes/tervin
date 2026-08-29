@@ -10,10 +10,9 @@ things that are genuinely unusual here: the honesty rule and the testing standar
 >
 > The branch is a hundred commits past that tag and no release carries them, so a
 > reviewer reading a claim against an installed Tervin will be reading the wrong build.
-> `CHANGELOG.md`'s open section is the difference. `npx tervin` is on the registry and
-> hands over v1.0.0, which is behind even the tag — § Releasing below is the order that
-> was not followed, and `packaging/npm/check-manifest.js` now refuses the publish that
-> would repeat it.
+> `CHANGELOG.md`'s open section is the difference. § Releasing below is the order that
+> keeps the two routes that remain — the `curl` installer and Homebrew — from drifting
+> apart the way the retired npm channel did.
 
 ## Getting set up
 
@@ -142,35 +141,23 @@ instant reject.
 - If something is unverified, write it in the PR. That is always acceptable;
   discovering it later is not.
 
-## Releasing, and publishing to npm
+## Releasing
 
-Both of these lived in documents that are no longer in the tree. They are kept here
-because two machine-checked guards read them, and because they are the two procedures
-whose cost of being got wrong is a package on a public registry that cannot be cleanly
-unpublished.
+This lived in a document that is no longer in the tree. It is kept here because two
+machine-checked guards read it, and because the cost of getting a release wrong is a set
+of published artefacts that cannot be quietly withdrawn.
 
-**The order is forced rather than preferred.** `packaging/npm/package.json` downloads a
-release artefact rather than carrying one, so publishing and then not republishing makes
-`npx tervin` work mechanically while handing the caller an older build. A route that works
-and delivers something old is worse than an absence, because an absence does not pretend.
-
-**That is not hypothetical any more, and v1.1.0 made it worse rather than better.**
-`tervin@1.0.0` was published by hand on 2026-08-24, and v1.1.0 was meant to end the drift:
-`release.yml` builds the three thin-binary packages and publishes them over OIDC. On
-2026-08-28 that step failed — `npm pack --json` printed a shape the builder could not read
-— so the tag shipped every other route and left this one alone. `npx tervin` now fetches
-the 1.0.0 bundle while every other route hands over 1.1.0, three releases apart. The step that stops a *repeat* is mechanical rather than
-remembered: `packaging/npm/check-manifest.js` reads `CHANGELOG.md` and refuses the publish
-while entries sit above the newest version heading, because those entries are this
-project's own statement that the release the package points at is one the tree has moved
-past. It cannot help with a version already up — nothing can, cleanly — so the only fix
-for the gap that exists is to cut a release and run step 2 against it.
+**Two routes carry the product: the `curl` installer and Homebrew.** Both take their bytes
+from the release the tag produced, and both verify a checksum `release.yml` computed rather
+than one somebody typed. There is no third channel to keep in step, and that is the point.
+An npm channel lived here until 2026-08-29 and spent four releases handing callers a build
+every other route had moved past, because a package that names a release artefact is a
+second place the version has to be right. A route that works and delivers something old is
+worse than an absence, because an absence does not pretend.
 
 1. **Cut the release that carries the work.** `packaging/release.sh` builds, tests and
    prints every checksum; tagging is what makes `.github/workflows/release.yml` upload
-   the assets and `SHA256SUMS.txt` beside them. The npm job in that workflow is
-   `needs: build` for this reason — a package pointing at assets that do not exist yet
-   is a broken `npx` for however long the gap lasts.
+   the assets and `SHA256SUMS.txt` beside them.
 2. **Bring the six status notices up to the release that just happened.** This step is
    not optional housekeeping — skipping it turns main red, and not on the commit that
    caused it.
@@ -199,10 +186,9 @@ for the gap that exists is to cut a release and run step 2 against it.
    which is the exact failure `releasedVersion()` reading the cask was built to prevent.
 
    The notice is not the only thing to move. `CHANGELOG.md`'s open section becomes the
-   new version's, and step 3 is blocked until it does:
-   `packaging/npm/check-manifest.js` refuses a publish while entries sit above the newest
-   version heading, on the grounds that those entries are the project's own statement
-   that the tree has moved past the release the package points at.
+   new version's. Entries sitting above the newest version heading are the project's own
+   statement that the tree has moved past the release just cut, and a changelog saying
+   that while six notices say the opposite is the inconsistency this step closes.
 
    Write that paragraph carefully. The word this project uses for a changelog's open
    section is one of the six phrasings `DENIALS` in `docs-consistency.test.ts` treats as
@@ -211,50 +197,6 @@ for the gap that exists is to cut a release and run step 2 against it.
    guard doing its job with no way to tell the two senses apart — so name the mechanism
    instead of the section, the way the sentence above does. This paragraph exists because
    the first draft of this step tripped it.
-3. **Point `packaging/npm/` at that release.** Both files, and seven readings between
-   them: `package.json`'s `version`, and in `manifest.json` the `version`, the tag inside
-   `baseUrl`, each architecture's `file`, and each architecture's `sha256`. The digest is
-   published beside the artefact, so read it rather than typing it:
-
-   ```sh
-   V=0.2.0   # the tag that was just released
-   curl -fsSL "https://github.com/QuintinBotes/tervin/releases/download/v${V}/SHA256SUMS.txt"
-   ```
-
-   Both architectures take the same universal tarball, so both `sha256` fields carry the
-   `Tervin-${V}-macos-universal.tar.gz` line from that file.
-4. **Rehearse.** One command, and the bare spelling *is* the rehearsal:
-
-   ```sh
-   packaging/publish-npm.sh
-   ```
-
-   It runs every check in order and sends nothing.
-5. **Publish.** The same command with the one flag that acts outward:
-
-   ```sh
-   packaging/publish-npm.sh --for-real
-   ```
-
-   It reruns the whole rehearsal first — the real publish is always behind a passing one
-   — and ends with `npm publish --access public`. `--dry-run --for-real` in either order
-   exits 2 and sends nothing, because a line recalled from history with a flag added
-   still reads as the rehearsal it was.
-
-Afterwards, add a GitHub Actions trusted publisher on npmjs.com for repository
-`QuintinBotes/tervin` and workflow `release.yml`, then `gh secret delete NPM_TOKEN`. The
-order is forced: npm will not accept a trusted publisher for a package that does not
-exist, so the first publish is a hand one and every publish after it comes from the
-workflow. **The first publish happened and this step has not been observed to follow it** —
-`tervin@1.0.0` carries no provenance attestation, which is what a token publish looks like
-from outside; whether the publisher was added since is not something this repository can
-see, and `npm/README.md` § The one-time setup is the three steps in full.
-
-`npm/` and `packaging/npm/` are two different channels and the runbook above is
-`packaging/npm/`'s, which is the one on the registry. `release.yml` publishes `npm/` — three
-packages carrying thin binaries — and neither platform package is up yet, so the next tag
-publishes a package shaped nothing like the one a caller has installed.
-
 ### Signing and notarising, once the certificate exists
 
 `.github/workflows/release.yml` carries the whole path and no credential to run it with, so
@@ -307,10 +249,10 @@ either way.
 
 Three 64-character strings that differ nowhere a reader's eye stops, and the way a wrong
 one gets shipped is by pasting the neighbouring line's. So they are recorded by artefact
-name, and `ui/src/design/docs-consistency.test.ts` holds `packaging/npm/manifest.json` to
-the row for the file it says it downloads. A rule asking only whether a digest appears
-*somewhere* would accept the DMG's in the npm manifest, and every other guard on that
-path sees 64 lowercase hex characters and agrees.
+name, and `ui/src/design/docs-consistency.test.ts` holds `Casks/tervin.rb` to the row for
+the file it says it downloads. A rule asking only whether a digest appears *somewhere*
+would accept the source tarball's in the cask, and every other guard on that path sees 64
+lowercase hex characters and agrees.
 
 **A number nobody wrote down observing is configuration.** When you prepare a release,
 download the asset, run `shasum -a 256` over it, and put the artefact's name and what
@@ -320,16 +262,16 @@ came back into this table in the same edit that puts the digest in the manifest.
 | --- | --- | --- | --- |
 | `v1.1.2.tar.gz` | `a2457311e25a84e989b80fa2b389b07192358dbb8e6614b187d5511efc988b38` | 2026-08-29 | `Formula/tervin.rb` |
 | `Tervin_1.1.2_universal.dmg` | `139151f3e74c69aadbfb9ccaafdc0c7f78f9f5a33e2ae9eecc10fe60c55c191d` | 2026-08-29 | `Casks/tervin.rb` |
-| `Tervin-1.1.2-macos-universal.tar.gz` | `254e8ddf23b232b10594ae769bb18fac3cbcff20f277f6776f30a037be1f46f8` | 2026-08-29 | `packaging/install.sh`, `packaging/npm/manifest.json` |
+| `Tervin-1.1.2-macos-universal.tar.gz` | `254e8ddf23b232b10594ae769bb18fac3cbcff20f277f6776f30a037be1f46f8` | 2026-08-29 | `packaging/install.sh` |
 | `v1.1.1.tar.gz` | `e0d41c219fd451138323cb54f9955d8dca732c4ee3d95346762f4c2ce829c55e` | 2026-08-29 | `Formula/tervin.rb` |
 | `Tervin_1.1.1_universal.dmg` | `d1c7696157aaed42e75c3c7d7149f665a3dc518db32741238f620616c0965706` | 2026-08-29 | `Casks/tervin.rb` |
-| `Tervin-1.1.1-macos-universal.tar.gz` | `0aaf2f11ea4a60d884d5eebf5aeda64e589c6c813b45d57ae3c0d278bb868960` | 2026-08-29 | `packaging/install.sh`, `packaging/npm/manifest.json` |
+| `Tervin-1.1.1-macos-universal.tar.gz` | `0aaf2f11ea4a60d884d5eebf5aeda64e589c6c813b45d57ae3c0d278bb868960` | 2026-08-29 | `packaging/install.sh` |
 | `v1.1.0.tar.gz` | `258eb96a9cff8e2528cf8a01cd274e8151698a90dfd69d552585df3c1e08379e` | 2026-08-28 | `Formula/tervin.rb` |
 | `Tervin_1.1.0_universal.dmg` | `a95901f925874591b1c21c57df5a47b3f3e6eaa76ef7abbabb7b4c188d293efc` | 2026-08-28 | `Casks/tervin.rb` |
-| `Tervin-1.1.0-macos-universal.tar.gz` | `ff5a4c6c8642353ac5674610be1ffd10d5bab8c6158ef3c7ea00fe017a818e0c` | 2026-08-28 | `packaging/install.sh`, `packaging/npm/manifest.json` |
+| `Tervin-1.1.0-macos-universal.tar.gz` | `ff5a4c6c8642353ac5674610be1ffd10d5bab8c6158ef3c7ea00fe017a818e0c` | 2026-08-28 | `packaging/install.sh` |
 | `v1.0.2.tar.gz` | `87be5368aff8e69c814fc47aa2a7a1f4a627a6a860f8d6eb931bcd4ccb72b226` | 2026-08-26 | `Formula/tervin.rb` |
 | `Tervin_1.0.2_universal.dmg` | `6f8e48f78d02d885194191de2b10f55e9d9ddc3edf7ef80ae975888fab2884e0` | 2026-08-26 | `Casks/tervin.rb` |
-| `Tervin-1.0.2-macos-universal.tar.gz` | `71cd5775b30e9cc24e25a5ab695706df69bf9dd013bc802402bc4a0831df96b1` | 2026-08-26 | `packaging/install.sh`, `packaging/npm/manifest.json` |
+| `Tervin-1.0.2-macos-universal.tar.gz` | `71cd5775b30e9cc24e25a5ab695706df69bf9dd013bc802402bc4a0831df96b1` | 2026-08-26 | `packaging/install.sh` |
 | `v1.0.1.tar.gz` | `0bef36fba273737f6bbe5cf4984cc5189840a011bcc2aeab3210b2ef03a84083` | 2026-08-25 | superseded |
 | `Tervin_1.0.1_universal.dmg` | `263c4d58404f685154829858c23a833762f1c96796c1f73c582dfc1aaa6915b9` | 2026-08-25 | superseded |
 | `Tervin-1.0.1-macos-universal.tar.gz` | `12f097c92c7bfa5394b6f277e001655d2876bcdc49c20adf8e15080b631d9c2d` | 2026-08-25 | superseded |
@@ -366,7 +308,7 @@ recorded here because two checks two days apart is stronger evidence than one, a
 because a digest that changed between them would have meant a re-uploaded asset.
 
 The 1.0.1 rows were taken the same way the 1.0.0 rows above them were, and the
-distinction between the three is the point of recording them separately. The npm
+distinction between the three is the point of recording them separately. The universal
 tarball's was **recomputed over the downloaded file** — `curl` the asset, `shasum -a 256`
 it, compare — because that digest is the one a caller verifies against and reading it
 from the same page as the download would prove nothing; the archive was also listed to
