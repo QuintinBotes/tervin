@@ -30,6 +30,42 @@ __tervin_report_git() {
   [[ -n "$branch" ]] && __tervin_osc "7373;branch=$(__tervin_b64 "$branch")"
 }
 
+# Is this command one of `PROMPT_COMMAND`'s own entries?
+#
+# **`__tervin_in_prompt` only covers our entry, and it is not the only one.** It is set
+# and cleared inside `__tervin_precmd`, which is one element of an array bash runs in
+# order — so every other prompt hook runs with the guard already cleared, and the DEBUG
+# trap fires for it.
+#
+# systemd 259 is what found this. Its `/etc/profile.d/80-systemd-osc-context.sh` appends
+# `__systemd_osc_context_precmdline` to `PROMPT_COMMAND` for every interactive bash, and a
+# login shell on Ubuntu 26.04 then loses the *next real command entirely*: the trap fires
+# for systemd's function, sets `__tervin_executing`, and the command the user actually
+# typed hits that guard and returns before it is reported. A missing Block rather than a
+# spurious one, which is the worse of the two — it reads as Tervin having seen nothing.
+#
+# Matched against the array rather than by name, because the name is not the point. Any
+# prompt framework that chains onto `PROMPT_COMMAND` — starship, direnv, oh-my-bash — puts
+# a function there, and filtering `__systemd_*` would fix one distribution and leave the
+# rest. `PROMPT_COMMAND` is an array on bash 5.1 and a string before it, so both are read:
+# the string form is split on `;` the way bash itself runs it.
+__tervin_is_prompt_entry() {
+  local entry
+  if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+    for entry in "${PROMPT_COMMAND[@]}"; do
+      [[ -n "$entry" && "$1" == "$entry" ]] && return 0
+    done
+  else
+    local IFS=';'
+    for entry in $PROMPT_COMMAND; do
+      entry="${entry#"${entry%%[![:space:]]*}"}"
+      entry="${entry%"${entry##*[![:space:]]}"}"
+      [[ -n "$entry" && "$1" == "$entry" ]] && return 0
+    done
+  fi
+  return 1
+}
+
 __tervin_preexec() {
   # Ignore everything that is not a real, interactive submission.
   [[ -n "$COMP_LINE" ]] && return 0        # tab completion
@@ -38,6 +74,7 @@ __tervin_preexec() {
   case "$BASH_COMMAND" in
     __tervin_*) return 0 ;;                # our own functions
   esac
+  __tervin_is_prompt_entry "$BASH_COMMAND" && return 0  # somebody else's prompt hook
 
   __tervin_executing=1
   # Prefer the history entry: BASH_COMMAND is only the current simple command,
