@@ -1099,3 +1099,70 @@ jobs:
           echo "  and this key needs write access:"
           echo "    gh repo deploy-key list --repo ${{ github.repository }}"
           exit 1
+
+      - name: Publish the formula and cask to the tap repository as well
+        # **`brew tap quintinbotes/tervin` resolves here, not to the main repository.**
+        # Homebrew expands `owner/name` to `github.com/owner/homebrew-name`, so the short
+        # form — the one anybody types first — reaches `homebrew-tervin`. That repository
+        # held a README telling people to install from it and no formula, so the command
+        # tapped an empty tap and reported nothing found. Only the explicit-URL form in
+        # the main README worked, and nobody types that first.
+        #
+        # A second key rather than the one above: a deploy key is scoped to one repository
+        # by design, and `GITHUB_TOKEN` cannot push across repositories at all. Skipped
+        # with a warning when absent, for the reason the check at the top of this job is
+        # skipped that way — a release that publishes everything else and says the tap did
+        # not move is better than one that fails after the assets are already up.
+        if: env.skip != '1'
+        env:
+          KEY: ${{ secrets.TAP_REPO_DEPLOY_KEY }}
+          V: ${{ needs.build.outputs.version }}
+          TAP_REPO: ${{ github.repository_owner }}/homebrew-${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEY" ]; then
+            echo "::warning::TAP_REPO_DEPLOY_KEY is empty or unset, so ${TAP_REPO} still carries whatever it last carried. Everything else in this release is unaffected, and the explicit-URL tap form keeps working."
+            echo "  ssh-keygen -t ed25519 -N '' -C tervin-release-tap-repo -f /tmp/tap_repo_key"
+            echo "  gh repo deploy-key add /tmp/tap_repo_key.pub --repo ${TAP_REPO} --allow-write"
+            echo "  gh secret set TAP_REPO_DEPLOY_KEY --repo ${{ github.repository }} < /tmp/tap_repo_key"
+            exit 0
+          fi
+
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/tap_repo_key
+          chmod 600 ~/.ssh/tap_repo_key
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/tap_repo_key -o IdentitiesOnly=yes"
+
+          rm -rf /tmp/tap && git clone -q "git@github.com:${TAP_REPO}.git" /tmp/tap
+          mkdir -p /tmp/tap/Formula /tmp/tap/Casks
+          cp Formula/tervin.rb /tmp/tap/Formula/tervin.rb
+          cp Casks/tervin.rb /tmp/tap/Casks/tervin.rb
+
+          # Parsed there rather than trusted from here: these are the files a `brew
+          # install` will actually read, and a tap that does not parse is worse than one
+          # that is out of date, because Homebrew fails on every formula in it.
+          ruby -c /tmp/tap/Formula/tervin.rb
+          ruby -c /tmp/tap/Casks/tervin.rb
+
+          cd /tmp/tap
+          git config user.name "tervin-release"
+          git config user.email "release@tervin.dev"
+          git add Formula/tervin.rb Casks/tervin.rb
+          if git diff --cached --quiet; then
+            echo "tap repository already current for ${V}"
+            exit 0
+          fi
+          git commit \
+            -m "tervin ${V}: update the formula and cask" \
+            -m "Copied from the release that published the assets these checksums describe."
+          for attempt in 1 2 3; do
+            if git push origin HEAD; then
+              echo "${TAP_REPO} updated to ${V}"
+              exit 0
+            fi
+            echo "push rejected; rebasing (attempt ${attempt})"
+            git pull --rebase origin HEAD
+          done
+          echo "::error::could not update ${TAP_REPO} after three attempts."
+          exit 1
