@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tervin — the agent-native terminal workspace</title>
-<meta name="description" content="A terminal that treats coding agents as first-class inhabitants, and never lies to you about what they are doing. v1.0.0, macOS, open source.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cpath d='M39 22h20v84H39l11-42z' fill='%23E5E8E5'/%3E%3Cpath d='M89 22H69v84h20L78 64z' fill='%23AEB5B1'/%3E%3Cpath d='M61 22h6v84h-6z' fill='%2368AEA5'/%3E%3C/svg%3E">
+<meta name="description" content="A terminal that treats coding agents as first-class inhabitants, and never lies to you about what they are doing. v1.1.1, macOS, open source.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cpath d='M38 38 L66 64 L38 90' fill='none' stroke='%23F4F4F6' stroke-width='13' stroke-linecap='square' stroke-linejoin='miter'/%3E%3Crect x='76' y='76' width='20' height='14' fill='%23625CFF'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&amp;family=IBM+Plex+Sans:wght@400;600;700&amp;display=swap" rel="stylesheet">
@@ -16,26 +16,26 @@
    the point: it is the darkest surface under either chrome, because a screenshot of
    terminal output should look the same wherever it is read. */
 :root {
-  --bg:#F2EFE8; --panel:#F8F6F1; --panel2:#EDE9E0;
-  --line:#DCD6C9; --line2:#E6E1D6;
-  --ink:#1B1D1C; --ink2:#313634; --muted:#5F6B66; --dim:#8A928E;
-  --acc:#2F6F67; --accHi:#24544E; --accInk:#F2EFE8;
-  --amBg:#F7EEDC; --amLine:#E4CD9E; --amInk:#6B4E14;
-  --grn:#3F7A3A; --red:#A4504C;
-  --well:#141514; --wellRaised:#1B1D1C; --wellLine:#232624;
-  --wellInk:#E5E8E5; --wellInk2:#AEB5B1; --wellAcc:#68AEA5; --wellAmber:#D5AB68;
+  --bg:#FAFAFC; --panel:#FFFFFF; --panel2:#F2F2F5;
+  --line:#DBDBDD; --line2:#E6E6E9;
+  --ink:#12121A; --ink2:#3B3B48; --muted:#63636E; --dim:#8D8D99;
+  --acc:#4442D0; --accHi:#2E2CA8; --accInk:#FFFFFF;
+  --amBg:#FBF1DC; --amLine:#E4CD9E; --amInk:#6B4E14;
+  --grn:#2F7D4F; --red:#A4504C;
+  --well:#0F0E13; --wellRaised:#17161C; --wellLine:#0D0D10;
+  --wellInk:#F4F4F6; --wellInk2:#C6C6CE; --wellAcc:#8B84FF; --wellAmber:#D5AB68;
   --sans:"IBM Plex Sans",system-ui,-apple-system,sans-serif;
   --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg:#141514; --panel:#1B1D1C; --panel2:#171918;
-    --line:#232624; --line2:#232624;
-    --ink:#E5E8E5; --ink2:#AEB5B1; --muted:#909894; --dim:#5d635f;
-    --acc:#68AEA5; --accHi:#8CC9C1; --accInk:#141514;
-    --amBg:#221F17; --amLine:#4A4030; --amInk:#E0C48F;
-    --grn:#85BC7E; --red:#D77D79;
-    --well:#0E0F0E; --wellLine:#1B1D1C;
+    --bg:#08080A; --panel:#0D0D10; --panel2:#141418;
+    --line:#28282A; --line2:#28282A;
+    --ink:#F4F4F6; --ink2:#C6C6CE; --muted:#8D8D99; --dim:#5F5F69;
+    --acc:#625CFF; --accHi:#8B84FF; --accInk:#08080A;
+    --amBg:#211C14; --amLine:#4A4030; --amInk:#D5AB68;
+    --grn:#4ADE80; --red:#D77D79;
+    --well:#0F0E13; --wellRaised:#17161C; --wellLine:#0D0D10;
   }
 }
 
@@ -183,14 +183,16 @@ footer a:hover { color:var(--ink); }
 
 <section class="notice">
   <h2>In development — read this before installing</h2>
-  <p><strong>v1.0.0 is released, and the installable routes now carry what this page
-  describes.</strong> Tagged 2026-08-24. For the three weeks before it, every route handed
-  you v0.1.0 while this page described a tree nobody could download; that gap is closed.
-  The version number is not a stability promise — local data formats still move.</p>
-  <p><strong><code>npx tervin</code> does not work yet</strong>, and not because anything
-  is broken: the package is not on the registry. npm will not accept a trusted publisher
-  for a package that does not exist, so the first publish is a hand one and it has not
-  been made.</p>
+  <p><strong>v1.1.1 is released, and the installable routes carry what this page
+  describes.</strong> The version number is not a stability promise — local data formats
+  still move, and the SQLite schema gains columns as features land.</p>
+  <p><strong><code>npx tervin</code> is on the registry, and it is four releases
+  behind.</strong> <code>tervin@1.0.0</code> went up by hand on 2026-08-24 and is still the
+  only version there. Two releases have tried to replace it and both died at the same step,
+  reading npm's own output, so every other route moved and this one did not. It carries no
+  provenance attestation, and nobody has run it end to end — that is a reading of the
+  published package rather than an installation. Take <code>curl</code> or the Homebrew
+  formula below.</p>
   <p><strong>Nothing here has been used in anger.</strong> The test suite is substantial
   and the awkward paths are covered deliberately, but a test suite is not a user.</p>
   <p><strong>macOS only, in practice.</strong> The code is written for Unix generally and
@@ -276,7 +278,7 @@ verified against 6.0.20 on 2026-08-27 — so that command fails outright, and th
 it is quarantined. The build is unsigned, so a quarantined launch offers a dialog whose
 highlighted button is <em>Move to Bin</em>, which deletes what you just installed while
 <code>brew list --cask</code> goes on reporting it present. Watched on macOS 26.6.2 with
-v1.0.0. If you have already hit it, the bundle is in your Trash.</p>
+v1.0.2. If you have already hit it, the bundle is in your Trash.</p>
 
 <p>The formula compiles locally, so nothing is downloaded through a quarantining program and
 there is nothing to approve. The cask still installs with <code>brew install --cask
@@ -296,10 +298,10 @@ sets no quarantine flag at all, which is why it is listed first.</p>
     <tr><th>Route</th><th>Delivers</th><th>Gatekeeper</th><th><code>tervin</code> on PATH</th></tr>
   </thead>
   <tbody>
-    <tr><td><code>curl … install.sh | sh</code></td><td>v1.0.0</td><td class="yes">No</td><td class="no">No</td></tr>
-    <tr><td><code>brew install --formula</code></td><td>v1.0.0, compiled from that tag</td><td class="yes">No</td><td class="yes">Yes</td></tr>
-    <tr><td><code>brew install --cask</code></td><td>v1.0.0</td><td class="no">Yes, once</td><td class="no">No</td></tr>
-    <tr><td><code>.dmg</code> from a browser</td><td>v1.0.0</td><td class="no">Yes, once</td><td class="no">No</td></tr>
+    <tr><td><code>curl … install.sh | sh</code></td><td>v1.1.1</td><td class="yes">No</td><td class="no">No</td></tr>
+    <tr><td><code>brew install --formula</code></td><td>v1.1.1, compiled from that tag</td><td class="yes">No</td><td class="yes">Yes</td></tr>
+    <tr><td><code>brew install --cask</code></td><td>v1.1.1</td><td class="no">Yes, once</td><td class="no">No</td></tr>
+    <tr><td><code>.dmg</code> from a browser</td><td>v1.1.1</td><td class="no">Yes, once</td><td class="no">No</td></tr>
     <tr><td><code>npx tervin</code></td><td class="no">Nothing — not on the registry</td><td>—</td><td class="no">No</td></tr>
     <tr><td>Build from source</td><td>Your checkout</td><td class="yes">No</td><td class="no">No</td></tr>
   </tbody>
