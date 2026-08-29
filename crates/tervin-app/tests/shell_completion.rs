@@ -281,6 +281,38 @@ mod completion {
         .ok()?;
         drop(file);
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).ok()?;
+
+        // **Wait for Linux to agree the file can be executed.**
+        //
+        // Writing an executable and running it immediately races every fork in this
+        // process. A child forked while our write descriptor was open holds a copy of it
+        // until it execs, and Linux refuses to exec a file any process has open for
+        // writing — `ETXTBSY`, "Text file busy". The descriptor above is closed and
+        // carries `O_CLOEXEC`, so the window is only fork-to-exec in some other thread,
+        // but this binary starts a shell per test and the window is hit: it took down
+        // `an_undrivable_shell_reaches_the_help_fallback_the_user_turned_on` on Linux CI,
+        // twice, having first been misdiagnosed as a deadline.
+        //
+        // macOS does not enforce this, which is why it has never been seen here.
+        //
+        // **Waiting rather than retrying the assertion, and the difference matters.** The
+        // product is not at fault and must not be re-run to make it look better: it ran
+        // the probe, the exec failed, and it reported the operating system's own reason in
+        // the note. That is the behaviour under test. What is retried is the *fixture*
+        // establishing its precondition — that a file it just wrote is executable — which
+        // is a claim about this machine and not about Tervin.
+        for _ in 0..50 {
+            match std::process::Command::new(&program)
+                .arg("--version")
+                .output()
+            {
+                Err(e) if e.raw_os_error() == Some(26) => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                _ => break,
+            }
+        }
+
         let path = dir.path().display().to_string();
         Some((dir, path))
     }
