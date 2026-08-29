@@ -2,10 +2,10 @@
  * What may and may not cut a release tag.
  *
  * `.github/workflows/tag-on-version-change.yml` cuts the tag `release.yml` builds from and
- * then starts it, and that one tag produces a GitHub release, an npm publish and a Homebrew
- * tap update. An npm version number, once published, is never reusable — `npm unpublish`
- * frees the name, not the number — so every guard below protects something that cannot be
- * undone by fixing the workflow afterwards.
+ * then starts it, and that one tag produces a GitHub release and a Homebrew tap update.
+ * A published release is never truly withdrawn — deleting it frees the tag, not the copies
+ * already downloaded — so every guard below protects something that cannot be undone by
+ * fixing the workflow afterwards.
  *
  * These are assertions about the file rather than about a run. Nobody has watched this
  * workflow fire; `docs/TESTING.md` says so, and a test that parses YAML cannot say
@@ -106,7 +106,7 @@ describe("what may cut a release tag", () => {
   it("the_release_is_dispatched_against_the_tag_and_never_against_a_branch", () => {
     // Every publishing step in release.yml is gated on `github.ref_type == 'tag'`. A run
     // dispatched against `main` builds for the better part of an hour and then skips the
-    // release, the npm publish and the tap — which is what happened while v1.0.2 was
+    // release and the tap — which is what happened while v1.0.2 was
     // stuck, and it is worse than a failure because it reports success.
     const text = autotag();
     expect(text).not.toMatch(/gh workflow run release\.yml --ref (main|"\$\{?GITHUB_REF)/);

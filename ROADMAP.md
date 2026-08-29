@@ -13,7 +13,9 @@ re-run since — so a section here saying work remains is evidence about that af
 not about the tree today. Two of them are already known to have been overtaken: the accent
 migration under W13 counts `BRAND.teal` and `tealBright` as needing a rename and neither
 constant exists any more, and the npm item under W9 describes a hand publish as something
-that has not happened. `CHANGELOG.md`'s open section is the current record of what landed.
+that has not happened — that channel was retired entirely on 2026-08-29, so every npm and
+`npx` mention below is a record of a route the tree no longer has. `CHANGELOG.md`'s open
+section is the current record of what landed.
 
 ## Status
 

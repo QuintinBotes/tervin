@@ -20,7 +20,7 @@ body:
     id: version
     attributes:
       label: Tervin version
-      description: "Settings › About, or `npx tervin --where` shows the cached version."
+      description: "Settings › About, or `tervin --version` in the installed bundle."
     validations:
       required: true
 
@@ -30,7 +30,7 @@ body:
       label: How it was installed
       description: This decides whether macOS quarantined the app, which changes several behaviours.
       options:
-        - npx tervin
+        - curl … install.sh | sh
         - brew install --formula (built from source)
         - brew install --cask (prebuilt)
         - .dmg from GitHub Releases
