@@ -1,8 +1,8 @@
 # Security
 
-> **In development, and that matters here.** Tervin v1.1.2 is released, but nothing here
-> has been used in anger: this threat model has been tested against the suite and against
-> nothing else. Two specifics worth stating plainly:
+> **Tervin v1.1.2 is released, and nothing here has been used in anger.** This threat
+> model has been tested against the suite and against nothing else. Two specifics worth
+> stating plainly:
 >
 > - **Every release build so far is unsigned and unnotarised**, so **the checksum is the
 >   only thing vouching for a binary** — verifying against `SHA256SUMS.txt` is not a

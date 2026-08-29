@@ -3,16 +3,17 @@
 Thanks for looking. This document is short on ceremony and specific about the two
 things that are genuinely unusual here: the honesty rule and the testing standard.
 
-> **In development.** Tervin v1.1.2 is released, and the local data formats it ships are
-> explicitly not stable, so there is still no compatibility to preserve. That makes this
-> the best time to change something badly designed: a pull request that replaces a
-> decision is more welcome now than it will ever be again.
+> **Tervin v1.1.2 is released, and the local data formats it ships are explicitly not
+> stable**, so there is no compatibility to preserve. That makes this the best time to
+> change something badly designed: a pull request that replaces a decision is more
+> welcome now than it will ever be again.
 >
-> The branch is a hundred commits past that tag and no release carries them, so a
-> reviewer reading a claim against an installed Tervin will be reading the wrong build.
-> `CHANGELOG.md`'s open section is the difference. § Releasing below is the order that
-> keeps the two routes that remain — the `curl` installer and Homebrew — from drifting
-> apart the way the retired npm channel did.
+> `main` is ahead of that tag and no release carries the difference, so a reviewer
+> checking a claim against an installed Tervin will be reading the wrong build.
+> `CHANGELOG.md`'s open section is what the two differ by. The count used to be written
+> out here and rotted: it said a hundred while the tree was at fourteen. § Releasing
+> below is the order that keeps the two remaining routes, the `curl` installer and
+> Homebrew, from drifting apart the way the retired npm channel did.
 
 ## Getting set up
 
