@@ -343,8 +343,10 @@ it and no step that would produce one. `pnpm app:build` builds the frontend firs
 
 ## Status
 
-> **v1.1.1 is released and carries what this page describes.** What is below is what is
-> not finished.
+> **v1.1.1 is released, and every route that installs rather than builds delivers v1.1.1.**
+> This tree is ahead of it: `CHANGELOG.md`'s open section is what a download does not have.
+> To run what this page describes, take **Building it yourself** below. This paragraph is
+> deleted by the release that carries that work.
 >
 > **Local data formats are not stable.** Blocks, Threads, prompt history and saved sessions
 > live in a SQLite database that gains columns as features land. Migrations are written and
