@@ -155,6 +155,7 @@ footer {
   border-top:1px solid var(--line); margin-top:72px; padding:28px 0 0;
   font-size:13.5px; color:var(--muted);
 }
+footer .small { font-size:13px; color:var(--muted); margin-top:10px; }
 footer a { color:var(--muted); text-decoration:underline; }
 footer a:hover { color:var(--ink); }
 </style>
@@ -180,27 +181,6 @@ footer a:hover { color:var(--ink); }
     <a class="btn" href="https://github.com/QuintinBotes/tervin/blob/main/CHANGELOG.md">Changelog</a>
   </div>
 </header>
-
-<section class="notice">
-  <h2>In development — read this before installing</h2>
-  <p><strong>v1.1.1 is released, and the installable routes carry what this page
-  describes.</strong> The version number is not a stability promise — local data formats
-  still move, and the SQLite schema gains columns as features land.</p>
-  <p><strong><code>npx tervin</code> is on the registry, and it is four releases
-  behind.</strong> <code>tervin@1.0.0</code> went up by hand on 2026-08-24 and is still the
-  only version there. Two releases have tried to replace it and both died at the same step,
-  reading npm's own output, so every other route moved and this one did not. It carries no
-  provenance attestation, and nobody has run it end to end — that is a reading of the
-  published package rather than an installation. Take <code>curl</code> or the Homebrew
-  formula below.</p>
-  <p><strong>Nothing here has been used in anger.</strong> The test suite is substantial
-  and the awkward paths are covered deliberately, but a test suite is not a user.</p>
-  <p><strong>macOS only, in practice.</strong> The code is written for Unix generally and
-  the PTY layer has no macOS-specific assumptions, but macOS is the only platform anything
-  has been run on. "Should work on Linux" is a guess, not a claim.</p>
-  <p><strong>Local data formats are not stable.</strong> Blocks, Threads, prompt history
-  and saved sessions live in a SQLite database that gains columns as features land.</p>
-</section>
 
 <div class="well" role="img" aria-label="A rendering of Tervin's terminal well: a command that ran, its result, and a permission request awaiting an answer.">
   <div class="well-bar">
@@ -302,7 +282,7 @@ sets no quarantine flag at all, which is why it is listed first.</p>
     <tr><td><code>brew install --formula</code></td><td>v1.1.1, compiled from that tag</td><td class="yes">No</td><td class="yes">Yes</td></tr>
     <tr><td><code>brew install --cask</code></td><td>v1.1.1</td><td class="no">Yes, once</td><td class="no">No</td></tr>
     <tr><td><code>.dmg</code> from a browser</td><td>v1.1.1</td><td class="no">Yes, once</td><td class="no">No</td></tr>
-    <tr><td><code>npx tervin</code></td><td class="no">Nothing — not on the registry</td><td>—</td><td class="no">No</td></tr>
+    <tr><td><code>npx tervin</code></td><td class="no">v1.0.0 — four releases behind</td><td class="yes">No</td><td class="no">No</td></tr>
     <tr><td>Build from source</td><td>Your checkout</td><td class="yes">No</td><td class="no">No</td></tr>
   </tbody>
 </table>
@@ -335,6 +315,11 @@ lockfile and <code>packageManager</code> are what this repository pins.</p>
 <footer>
   <p>MIT licensed. Built in the open at
   <a href="https://github.com/QuintinBotes/tervin">github.com/QuintinBotes/tervin</a>.</p>
+  <p class="small">macOS only in practice, and local data formats are not stable — Blocks,
+  Threads and history live in a SQLite database that gains columns as features land. Nothing
+  here has been used in anger: the suite is substantial, and a test suite is not a user. The
+  <a href="https://github.com/QuintinBotes/tervin#status">status notice</a> in the README is
+  the long version.</p>
 </footer>
 
 </main>
