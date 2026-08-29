@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tervin — the agent-native terminal workspace</title>
-<meta name="description" content="A terminal that treats coding agents as first-class inhabitants, and never lies to you about what they are doing. v1.1.1, macOS, open source.">
+<meta name="description" content="A terminal that treats coding agents as first-class inhabitants, and never lies to you about what they are doing. v1.1.2, macOS, open source.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cpath d='M38 38 L66 64 L38 90' fill='none' stroke='%23F4F4F6' stroke-width='13' stroke-linecap='square' stroke-linejoin='miter'/%3E%3Crect x='76' y='76' width='20' height='14' fill='%23625CFF'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -155,6 +155,7 @@ footer {
   border-top:1px solid var(--line); margin-top:72px; padding:28px 0 0;
   font-size:13.5px; color:var(--muted);
 }
+footer .small { font-size:13px; color:var(--muted); margin-top:10px; }
 footer a { color:var(--muted); text-decoration:underline; }
 footer a:hover { color:var(--ink); }
 </style>
@@ -180,25 +181,6 @@ footer a:hover { color:var(--ink); }
     <a class="btn" href="https://github.com/QuintinBotes/tervin/blob/main/CHANGELOG.md">Changelog</a>
   </div>
 </header>
-
-<section class="notice">
-  <h2>In development — read this before installing</h2>
-  <p><strong>v1.1.1 is released, and the installable routes carry what this page
-  describes.</strong> The version number is not a stability promise — local data formats
-  still move, and the SQLite schema gains columns as features land.</p>
-  <p><strong><code>npx tervin</code> is current, and it gives you the command line.</strong>
-  v1.1.2, run end to end on 2026-08-29: it resolves the right binary for your Mac, opens no
-  window, and arrives without quarantine. There is no application bundle on this route, so no
-  <code>Info.plist</code>, no <code>tervin://</code> and no Touch ID — the command says so
-  itself and names the two routes that give a window. macOS only; there is no Linux build.</p>
-  <p><strong>Nothing here has been used in anger.</strong> The test suite is substantial
-  and the awkward paths are covered deliberately, but a test suite is not a user.</p>
-  <p><strong>macOS only, in practice.</strong> The code is written for Unix generally and
-  the PTY layer has no macOS-specific assumptions, but macOS is the only platform anything
-  has been run on. "Should work on Linux" is a guess, not a claim.</p>
-  <p><strong>Local data formats are not stable.</strong> Blocks, Threads, prompt history
-  and saved sessions live in a SQLite database that gains columns as features land.</p>
-</section>
 
 <div class="well" role="img" aria-label="A rendering of Tervin's terminal well: a command that ran, its result, and a permission request awaiting an answer.">
   <div class="well-bar">
@@ -333,6 +315,11 @@ lockfile and <code>packageManager</code> are what this repository pins.</p>
 <footer>
   <p>MIT licensed. Built in the open at
   <a href="https://github.com/QuintinBotes/tervin">github.com/QuintinBotes/tervin</a>.</p>
+  <p class="small">macOS only in practice, and local data formats are not stable — Blocks,
+  Threads and history live in a SQLite database that gains columns as features land. Nothing
+  here has been used in anger: the suite is substantial, and a test suite is not a user. The
+  <a href="https://github.com/QuintinBotes/tervin#status">status notice</a> in the README is
+  the long version.</p>
 </footer>
 
 </main>
