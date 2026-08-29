@@ -371,7 +371,7 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v1.1.0 is released — the `curl` installer and Homebrew work, and it is the first release
+v1.1.1 is released — the `curl` installer and Homebrew work, and it is the first release
 that carries the chrome, Settings' five pages, the file panel a click opens, the control
 socket's reading verbs and the Linux packaging. Everything the tree described and no
 download had is now in one. The number is not a stability promise: local data formats are

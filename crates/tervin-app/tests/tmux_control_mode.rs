@@ -332,6 +332,26 @@ done
 sleep 30
 "#;
 
+/// Wait for Linux to agree a just-written file can be executed.
+///
+/// `ETXTBSY` is raised while any process holds the file open for writing, and a child
+/// forked by another thread mid-write holds a copy of that descriptor until it execs. The
+/// window is small and this suite starts enough processes to hit it. Returns either way:
+/// a spawn that still fails is the test's to report, not this helper's to hide.
+fn wait_until_executable(program: &std::path::Path) {
+    for _ in 0..50 {
+        match std::process::Command::new(program)
+            .arg("--version")
+            .output()
+        {
+            Err(e) if e.raw_os_error() == Some(26) => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            _ => return,
+        }
+    }
+}
+
 #[test]
 fn a_detach_blocked_on_a_wedged_server_does_not_hold_the_pane_registry_shut() {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -343,6 +363,15 @@ fn a_detach_blocked_on_a_wedged_server_does_not_hold_the_pane_registry_shut() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod +x");
     }
+    // Linux refuses to exec a file any process still holds open for writing — `ETXTBSY`,
+    // and this fixture met it on CI as `Spawn("…/tmux: Text file busy (os error 26)")`.
+    // A child forked by another thread while the write above was open keeps a copy of that
+    // descriptor until it execs, and this suite starts processes constantly. macOS does
+    // not enforce it, which is why it only ever failed there.
+    //
+    // The wait establishes the fixture's precondition — that a file it just wrote can be
+    // run — and nothing about the behaviour under test is retried.
+    wait_until_executable(&fake);
 
     let cc = Arc::new(TmuxCc::new());
     let session = cc

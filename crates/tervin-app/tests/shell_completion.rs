@@ -281,6 +281,38 @@ mod completion {
         .ok()?;
         drop(file);
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).ok()?;
+
+        // **Wait for Linux to agree the file can be executed.**
+        //
+        // Writing an executable and running it immediately races every fork in this
+        // process. A child forked while our write descriptor was open holds a copy of it
+        // until it execs, and Linux refuses to exec a file any process has open for
+        // writing — `ETXTBSY`, "Text file busy". The descriptor above is closed and
+        // carries `O_CLOEXEC`, so the window is only fork-to-exec in some other thread,
+        // but this binary starts a shell per test and the window is hit: it took down
+        // `an_undrivable_shell_reaches_the_help_fallback_the_user_turned_on` on Linux CI,
+        // twice, having first been misdiagnosed as a deadline.
+        //
+        // macOS does not enforce this, which is why it has never been seen here.
+        //
+        // **Waiting rather than retrying the assertion, and the difference matters.** The
+        // product is not at fault and must not be re-run to make it look better: it ran
+        // the probe, the exec failed, and it reported the operating system's own reason in
+        // the note. That is the behaviour under test. What is retried is the *fixture*
+        // establishing its precondition — that a file it just wrote is executable — which
+        // is a claim about this machine and not about Tervin.
+        for _ in 0..50 {
+            match std::process::Command::new(&program)
+                .arg("--version")
+                .output()
+            {
+                Err(e) if e.raw_os_error() == Some(26) => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                _ => break,
+            }
+        }
+
         let path = dir.path().display().to_string();
         Some((dir, path))
     }
@@ -321,10 +353,31 @@ mod completion {
 
         let candidates = &answer.completions.candidates;
         let values: Vec<&str> = candidates.iter().map(|c| c.value.as_str()).collect();
+        // **The message carries the answer's own account of itself, and it has to.**
+        // `fall_back_to_help_within` returns the shell's untouched answer for every reason
+        // it declines to run — the word is not a flag, the command was not found on the
+        // search path, the deadline expired — and every one of those arrives here as an
+        // empty list. Asserting on the list alone reports five different causes as one
+        // sentence, which is what happened: this failed on Linux, was diagnosed as the
+        // interactive help deadline being charged to a test, fixed by threading the
+        // caller's budget through `no_driver_completions_within`, and failed again the
+        // same way. The budget was not the cause, and nothing in the output said so.
+        //
+        // `support` holds the reason and `help_program` holds what ran, so a failure now
+        // distinguishes "never started" from "ran and found nothing" without a rebuild.
         assert_eq!(
             values,
             ["--dry-run", "--drop-all"],
-            "the fallback did not run for the shell it was written for"
+            "the fallback did not run for the shell it was written for.\n               support: {:?}\n  help_program: {:?}\n  probe dir: {}\n  probe is executable: {}",
+            answer.completions.support,
+            answer.completions.help_program,
+            path,
+            std::fs::metadata(std::path::Path::new(&path).join("tervin-help-probe"))
+                .map(|m| {
+                    use std::os::unix::fs::PermissionsExt;
+                    format!("mode {:o}", m.permissions().mode())
+                })
+                .unwrap_or_else(|e| format!("cannot stat: {e}")),
         );
         // Which program was started is the part the menu must be able to say, because
         // "your shell knows these flags" and "Tervin ran this and read them" are

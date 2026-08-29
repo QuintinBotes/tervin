@@ -3,7 +3,11 @@
 Notable changes, newest first. Kept by hand rather than generated from commits: a commit
 log says what changed, and this is for what it means to someone using it.
 
-## Unreleased
+## 1.1.1
+
+Shipped on 2026-08-28, and both entries are the product claiming something it did
+not have. Both were found by running Tervin on Linux for the first time; neither is
+platform-specific.
 
 ### Two places Tervin claimed something it did not have
 
