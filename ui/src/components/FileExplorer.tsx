@@ -193,7 +193,6 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
   const refreshTree = useCallback(() => {
     void load(root, ROOT);
     for (const path of expanded) void load(path, path);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [root, expanded, load]);
 
   /**
