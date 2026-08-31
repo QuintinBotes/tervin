@@ -1501,17 +1501,25 @@ select:focus {
  * Dimmed by opacity rather than by `--tervin-dim`, so it keeps the item's own colour and
  * moves with the selection instead of staying muted under a selected label.
  *
- * 0.85, and it was 0.55. These chords are how the product teaches its own shortcuts, and
- * at 0.55 an unselected one composited to 2.56:1 against the rail at `--text-chip`, which
- * is 10.5px. That is worse than any pair `contrast.test.ts` enumerates, and it was absent
- * from that census because the census reads `color:` declarations and models no opacity
- * at all. 0.85 composites to 4.60:1 and keeps the shift with the selection that the
- * paragraph above is about.
+ * 0.95, and the two numbers before it are both worth keeping. It was 0.55, where an
+ * unselected chord composited to 2.56:1 against the rail at `--text-chip`, which is
+ * 10.5px: worse than any pair `contrast.test.ts` enumerates, and absent from that census
+ * because the census reads `color:` declarations and models no opacity at all.
+ *
+ * Then it was 0.85, and that is the more useful mistake. 0.85 does compose to 4.60:1,
+ * exactly as the note here used to say, and that number is Graphite's. Nobody measured
+ * Paper, where the same 0.85 is 3.92:1 and fails. A fix checked on one chrome is half a
+ * fix, and this one read as finished for a release.
+ *
+ * 0.95 is the most dimming that clears AA on both: Graphite 5.50:1, Paper 4.87:1, and
+ * 0.90 is already 4.33:1 on Paper. The floor is set by the light chrome because its
+ * muted ink starts closer to its own ground. `contrast.composited.test.ts` holds both,
+ * measured as composited against the rail rather than as declared.
  */
 .dock-chord {
   font-family: var(--font-meta);
   font-size: var(--text-chip);
-  opacity: 0.85;
+  opacity: 0.95;
 }
 
 /*
