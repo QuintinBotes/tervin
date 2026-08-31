@@ -3,7 +3,12 @@
 Notable changes, newest first. Kept by hand rather than generated from commits: a commit
 log says what changed, and this is for what it means to someone using it.
 
-## Unreleased
+## 2.0.0
+
+Shipped on 2026-08-31. A major version because a documented install route was removed:
+the npm channel is gone and its packages are unpublished, so `npx tervin` answers `E404`.
+What the release is actually about is smaller and more useful, which is that the interface
+got readable and several documents stopped saying things that were not true.
 
 ### The dark theme was hard to read, and here is why
 
