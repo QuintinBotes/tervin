@@ -5051,8 +5051,23 @@ export function dispatchAction(
 
   switch (action) {
     case "pane.new":
+      s.setSurface("terminal");
+      s.addPane(makePane());
+      return "done";
     case "tab.new":
       s.setSurface("terminal");
+      // A tab, and a pane inside it, because a tab with no pane is not a usable thing:
+      // `addTab` sets `root: null` and it is `addPane` that fills it. This case used to
+      // share the arm above, so the binding labelled "New tab" made a pane in the tab
+      // that was already open, and the one action in the keymap that could produce a tab
+      // never did. `addTab` had no caller in `runAction` at all while `tab.close` closed
+      // a real tab, so the pair was asymmetric in the direction that loses work: ⌘⇧N put
+      // a second pane beside yours and ⌘⇧W closed both.
+      //
+      // The `+` button already branched correctly on `newButtonAction`, and does not
+      // branch here: this is the binding named "New tab" rather than a preference about
+      // what a button means, so it makes a tab whatever that preference says.
+      s.addTab();
       s.addPane(makePane());
       return "done";
     case "pane.split.right":
