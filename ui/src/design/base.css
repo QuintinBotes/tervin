@@ -1366,9 +1366,23 @@ select:focus {
  * Selected is a *fill* here where `.nav-item` used a 2px accent edge, and the swap needs
  * its argument: an edge under a label in a horizontal row is read as an underline and
  * works, but the dock's items sit inside a frame where an edge would fight the frame's
- * own border a pixel away. The fill is `--tervin-panel`, one step up from the page — the
- * same lift every selected row in the product uses. `aria-selected` still carries the
- * state for anything that cannot see a fill.
+ * own border a pixel away. The fill is `--tervin-panel`, one step up from the page, the
+ * same lift every selected row in the product uses.
+ *
+ * **The fill is not what says which surface you are on, and the sentence above used to
+ * imply it was.** `--tervin-panel` on `--tervin-raised` measures 1.02:1, and no surface
+ * token in either chrome reaches the 3:1 that a state indicator wants: `--tervin-overlay`,
+ * the next one up, manages 1.08. So the fill is a lift you can find once you know where
+ * to look and not a mark you can spot. What actually carries the state is the label going
+ * from `--tervin-muted` at 6.03:1 to `--tervin-ink` at 16.73:1, which is a large change
+ * and is doing the work, plus `aria-selected` for anything not reading pixels.
+ *
+ * Left as it is rather than fixed, and the two fixes are named so the next reader does
+ * not re-derive them. An accent edge is what the paragraph above argues against and that
+ * argument still holds. A `font-weight` change is what `.nav-item` uses and it cannot be
+ * copied here: these items are `flex: 0 1 auto` in a row measured to the pixel by
+ * `columns.test.ts`, so bolding the selected label reflows its neighbours as the
+ * selection walks. Either is a design decision rather than a tidy-up.
  */
 .dock-item {
   display: inline-flex;
@@ -1486,11 +1500,18 @@ select:focus {
  *
  * Dimmed by opacity rather than by `--tervin-dim`, so it keeps the item's own colour and
  * moves with the selection instead of staying muted under a selected label.
+ *
+ * 0.85, and it was 0.55. These chords are how the product teaches its own shortcuts, and
+ * at 0.55 an unselected one composited to 2.56:1 against the rail at `--text-chip`, which
+ * is 10.5px. That is worse than any pair `contrast.test.ts` enumerates, and it was absent
+ * from that census because the census reads `color:` declarations and models no opacity
+ * at all. 0.85 composites to 4.60:1 and keeps the shift with the selection that the
+ * paragraph above is about.
  */
 .dock-chord {
   font-family: var(--font-meta);
   font-size: var(--text-chip);
-  opacity: 0.55;
+  opacity: 0.85;
 }
 
 /*
