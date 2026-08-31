@@ -1,6 +1,6 @@
 # Security
 
-> **Tervin v1.1.2 is released, and nothing here has been used in anger.** This threat
+> **Tervin v2.0.0 is released, and nothing here has been used in anger.** This threat
 > model has been tested against the suite and against nothing else. Two specifics worth
 > stating plainly:
 >

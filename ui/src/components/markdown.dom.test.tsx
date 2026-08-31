@@ -23,7 +23,7 @@ import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { FileExplorer } from "./FileExplorer";
 import { MarkdownView, resolveAgainst } from "./MarkdownView";
-import { editorText, typeInEditor } from "./editor.testing";
+import { editorMounted, editorText, typeInEditor } from "./editor.testing";
 
 /**
  * The repository root, found by walking up from wherever vitest was started.
@@ -402,7 +402,9 @@ describe("the two modes a document has", () => {
     // this one comes back in Edit, and the box is the whole point of the case.
     useWorkspace.setState({ markdownFile: path });
     render(<MarkdownView />);
-    await screen.findByTestId("file-editor");
+    // `editorMounted` and not `findByTestId`: the element is the div CodeMirror mounts
+    // *into*, and the view arrives an effect later. `editorText()` below needs the view.
+    await editorMounted(path);
     // Back in Edit rather than Preview: a panel that reopened on the rendering would be
     // hiding the work it had just gone to the trouble of keeping.
     expect(screen.getByTestId("file-mode-edit").getAttribute("aria-pressed")).toBe("true");

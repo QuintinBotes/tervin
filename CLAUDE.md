@@ -371,13 +371,11 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v1.1.2 is released. The `curl` installer and Homebrew work, and it is the first release
-carrying the chrome, Settings' five pages, the file panel a click opens, the control
-socket's reading verbs and the Linux packaging. The number is not a stability promise:
-local data formats are still not stable and the SQLite schema gains columns as features
-land. macOS is the only exercised platform, and Linux and Windows are not claimed. There
-is no compatibility to preserve yet, which makes this the best time to replace a decision
-that is wrong.
+v2.0.0 is released. The major bump is one removal: `npx tervin` was a documented install
+route and it is gone, so `curl`, Homebrew and the `.dmg` are the ways in. The number is
+not a stability promise: local data formats are still not stable and the SQLite schema
+gains columns as features land. macOS is the only exercised platform, and Linux and
+Windows are not claimed.
 
 ## Further reading
 
