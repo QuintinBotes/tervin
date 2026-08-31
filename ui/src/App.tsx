@@ -5254,6 +5254,23 @@ export function dispatchAction(
       // here, consumed here, and closed nothing: the panel stayed on screen with the
       // terminal underneath still muted, because `overlayOpen` counts it.
       s.setWorkspaceDirOpen(false);
+      // The four below had exactly the defect the line above describes, and the comment
+      // it carries is the reason they are worth naming rather than appending quietly:
+      // this has now happened five times, each fix a line, with nothing holding the pair
+      // together. `app.escape.dom.test.tsx` reads the fields out of `overlayOpen` itself
+      // and drives every one of them, so the sixth is a failing test instead.
+      //
+      // The directory jump, reported from the running app: ⌘J opens it, the keyboard
+      // moves into its query field, and Escape did nothing at all. Its own `onKeyDown`
+      // has an Escape arm which cannot fire, because this handler is on `window` in
+      // capture and consumes the key first.
+      s.setDirectoryJump(false);
+      // Command history, which is the same shape: a filter box over a list.
+      s.setCommandHistory(false);
+      // Saved commands, and connections, which have no text field of their own and so
+      // had nothing else Escape could have reached even in principle.
+      s.setSavedCommands(false);
+      s.setConnections(false);
       // First run, and this is the only place it can be answered from the keyboard —
       // this handler runs on `window` in capture, so an Escape branch inside the flow
       // would never be reached. Escape here *is* an answer, unlike the remote-install
