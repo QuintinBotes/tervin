@@ -1178,6 +1178,44 @@ const MAKES_A_SYMLINK = /\bln[ \t]+-[a-z]*s/;
  * named a single file would read. Somebody obeying that header could put the one-line `open`
  * body back and see nothing go red until the next tag regenerated it.
  */
+/**
+ * Every first word the binary answers before a window exists, read out of `cli.rs`.
+ *
+ * `SURFACE` names its members as constants (`&DAEMON`), and each `WordSpec` carries the
+ * literal in a `WORD_` constant, so both are resolved here. The informational flags are
+ * read from their own table by their aliases.
+ *
+ * Read rather than listed, and that is the whole repair. The rule below used to drive
+ * four words somebody had typed into it, so it could only check what it already knew:
+ * `ctl` and `mcp` joined the table, the shim never learned them, and the guard written
+ * to catch exactly that could not. A word added to either table now fails here.
+ */
+function wordsTheBinaryAnswers(): string[] {
+  const cli = read("crates/tervin-app/src/cli.rs");
+
+  const surface = /pub static SURFACE: &\[&WordSpec\] = &\[([^\]]*)\];/.exec(cli);
+  if (!surface) throw new Error("cli.rs no longer declares SURFACE as one list");
+  const words = [...surface[1]!.matchAll(/&([A-Z_]+)/g)].map((match) => {
+    const spec = new RegExp(`pub static ${match[1]}: WordSpec = WordSpec \\{\\s*word: (\\w+),`);
+    const named = spec.exec(cli);
+    if (!named) throw new Error(`cli.rs's SURFACE names ${match[1]}, which declares no word`);
+    const literal = new RegExp(`pub const ${named[1]}: &str = "([^"]+)";`).exec(cli);
+    if (!literal) throw new Error(`cli.rs has no literal for ${named[1]}`);
+    return literal[1]!;
+  });
+
+  const flags = /pub static INFORMATIONAL: &\[FlagWord\] = &\[([\s\S]*?)\n\];/.exec(cli);
+  if (!flags) throw new Error("cli.rs no longer declares INFORMATIONAL as one list");
+  const aliases = [...flags[1]!.matchAll(/aliases: &\[([^\]]*)\]/g)].flatMap((match) =>
+    [...match[1]!.matchAll(/"([^"]+)"/g)].map((alias) => alias[1]!),
+  );
+
+  if (words.length < 3 || aliases.length < 2) {
+    throw new Error("the read of cli.rs found almost nothing, so it is not reading it");
+  }
+  return [...words, ...aliases];
+}
+
 function shimFor(file: string, prefix: string): string {
   const found = /\(bin\/"tervin"\)\.write <<~SH\n([\s\S]*?)\n\s*SH\n/.exec(read(file));
   if (!found) throw new Error(`${file} no longer writes a bin/tervin heredoc`);
@@ -1853,7 +1891,7 @@ describe("the documents say which routes hand you the tervin command", () => {
     ).toEqual([]);
   });
 
-  it("the_shim_answers_a_daemon_subcommand_itself_and_opens_the_app_for_anything_else", () => {
+  it("the_shim_answers_every_word_the_binary_owns_and_opens_the_app_for_anything_else", () => {
     // The claim the README's one **Yes** rests on, driven rather than read. A shim that only
     // ran `open -a … --args` would put `tervin` on PATH and still not run the command every
     // document spells bare: `open` returns as soon as LaunchServices has started the process,
@@ -1892,12 +1930,26 @@ describe("the documents say which routes hand you the tervin command", () => {
         expect(run(["daemon", "start", "--idle-timeout", "10m"])).toBe(
           "inner: daemon start --idle-timeout 10m",
         );
-        // The other two words `main` answers headless, added by spec 30.3. Through
-        // `open` their output would be swallowed exactly the way `daemon status`'s
-        // was, and the formula's install step runs `man` and `completions` against
-        // the inner binary on the strength of this dispatch.
-        expect(run(["man"])).toBe("inner: man");
+        // Every word the binary answers, read out of `cli.rs` rather than typed here.
+        // This used to be four hand-written cases, which is how `ctl` and `mcp` reached
+        // the shim's `open` branch and stayed there: a guard that lists what it checks
+        // can only ever check what somebody remembered. Through `open` their output is
+        // swallowed exactly the way `daemon status`'s was, so `tervin ctl list-panes`
+        // opened a second window and printed nothing.
+        for (const word of wordsTheBinaryAnswers()) {
+          expect(
+            run([word]),
+            `${file}'s shim sends \`${word}\` to \`open\`, so it launches a window ` +
+              `instead of answering. It is a word cli.rs answers before any window ` +
+              `exists, and through \`open\` its output is swallowed and the exit code is ` +
+              `LaunchServices'.`,
+          ).toBe(`inner: ${word}`);
+        }
+        // And with arguments after them, which is the shape every real use has. The
+        // formula's own install step runs `man` and `completions` against the inner
+        // binary on the strength of this dispatch.
         expect(run(["completions", "zsh"])).toBe("inner: completions zsh");
+        expect(run(["ctl", "list-panes"])).toBe("inner: ctl list-panes");
         // Everything else still opens the app, which is the half the shim was written for: a
         // bundle reached through LaunchServices gets its Info.plist, its icon and a normal
         // application lifecycle, and the inner Mach-O run straight does not.
