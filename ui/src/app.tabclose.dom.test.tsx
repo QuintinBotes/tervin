@@ -206,6 +206,11 @@ function closeTabChord(container: HTMLElement): { reachedTarget: boolean } {
   return pressKey(paneInput(container), "w", { meta: true, shift: true });
 }
 
+/** ⌘W, which closes one pane rather than the tab around it. */
+function closePaneChord(container: HTMLElement): { reachedTarget: boolean } {
+  return pressKey(paneInput(container), "w", { meta: true });
+}
+
 beforeAll(() => {
   installBrowserGaps();
   setWindowWidth(1400);
@@ -500,5 +505,84 @@ describe("the last tab", () => {
     expect(useWorkspace.getState().tabs).toHaveLength(1);
     expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1);
     expect(container.textContent).not.toContain("No panes open");
+  });
+});
+
+describe("closing one pane with Command-W", () => {
+  it("asks_before_killing_a_pane_with_a_command_still_running_in_it", async () => {
+    // The defect, and the asymmetry that made it worse than it sounds. ⌘⇧W takes a whole
+    // tab and has always confirmed; ⌘W takes one pane, is the far more frequent press,
+    // and removed it on the keystroke with the PTY closing behind it. So the gesture that
+    // destroys less was the one that destroyed a running build without a word.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+    await emit("block://started", started());
+
+    closePaneChord(container);
+
+    const asked = dialog(container);
+    expect(asked, "Command-W killed a pane with a command running and asked nothing").not.toBeNull();
+    // The command as recorded, for the reason the tab case gives: "something is running"
+    // is not enough to decide with.
+    expect(asked!.textContent).toContain("sleep 30");
+    // And nothing has happened yet. A dialog raised after the pane is gone is a notice.
+    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1);
+  });
+
+  it("answers_the_question_as_a_pane_rather_than_as_the_tab_around_it", async () => {
+    // The half that says the generalised dialog acts on the right unit: it is one
+    // component for two scopes now, so confirming a pane question by closing the tab
+    // would pass every assertion about the dialog merely appearing.
+    //
+    // The scope is proven by the button, and `dialogButton` is what makes that an
+    // assertion rather than a comment: it throws on a label it cannot find, so reading
+    // "Close pane" here fails against a dialog still offering "Close tab".
+    //
+    // The tab going too is not a second scope leaking in. `removePane` drops a tab whose
+    // root it just emptied, so the last pane in a tab takes the tab with it either way,
+    // and `takes_every_pane_in_a_split_with_it` above is where the two gestures genuinely
+    // differ. Asserted as what happens rather than as what would be tidier.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+    await emit("block://started", started());
+    closePaneChord(container);
+
+    await act(async () => {
+      fireEvent.click(dialogButton(container, "Close pane"));
+    });
+
+    expect(useWorkspace.getState().panes).toEqual({});
+    expect(closed).toEqual([`backend-${FIRST_PANE}`]);
+  });
+
+  it("leaves_the_pane_running_when_the_question_is_cancelled", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+    await emit("block://started", started());
+    closePaneChord(container);
+
+    await act(async () => {
+      fireEvent.click(dialogButton(container, "Cancel"));
+    });
+
+    expect(dialog(container)).toBeNull();
+    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1);
+  });
+
+  it("closes_a_quiet_pane_outright_rather_than_asking_about_nothing", async () => {
+    // The ordinary press, unchanged. A confirmation on every ⌘W would be the fix that
+    // makes the product worse than the bug did: the question has to be rare enough that
+    // seeing it means something.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    closePaneChord(container);
+
+    expect(dialog(container)).toBeNull();
+    expect(useWorkspace.getState().panes).toEqual({});
   });
 });

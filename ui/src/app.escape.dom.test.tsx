@@ -81,7 +81,7 @@ const OVERLAYS: { field: string; open: () => void }[] = [
 /**
  * The overlays deliberately not driven above, each with the reason.
  *
- * `markdownFile` and `completionMenu` are not booleans, and `pendingTabClose`,
+ * `markdownFile` and `completionMenu` are not booleans, and `pendingClose`,
  * `remoteIntegrationOffer` and the first-run flow are questions rather than panels:
  * Escape answers each of them, and what that answer *means* is argued at their own call
  * sites in `App.tsx` and asserted in their own files. What this file is about is the
@@ -91,7 +91,7 @@ const OVERLAYS: { field: string; open: () => void }[] = [
 const ARGUED_ELSEWHERE = [
   "markdownFile",
   "completionMenu",
-  "pendingTabClose",
+  "pendingClose",
   "remoteIntegrationOffer",
   "onboardingOpen",
 ];

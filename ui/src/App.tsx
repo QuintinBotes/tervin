@@ -48,7 +48,7 @@ import {
   type FinishedBlock,
   type Pane,
   type Surface,
-  type TabClose,
+  type PendingClose,
   type ThreadView,
 } from "./lib/store";
 import { applyChrome, findChrome } from "./design/themes";
@@ -1143,7 +1143,7 @@ export default function App() {
       {/* Derived, so that a request the user moved into the inspector cannot end up
           with two renderings on screen or none at all. */}
       {approvalSheetOpen(s) && <ApprovalSheet />}
-      {s.pendingTabClose && <TabCloseDialog pending={s.pendingTabClose} />}
+      {s.pendingClose && <CloseDialog pending={s.pendingClose} />}
     </div>
   );
 }
@@ -1174,9 +1174,9 @@ function withChord(keymap: Keymap, label: string, action: string): string {
  * in the pane's own words about why. Neither is a claim that a process exists right now:
  * Tervin has no process table, only the command starts a shell told it about.
  */
-function TabCloseDialog({ pending }: { pending: TabClose }) {
+function CloseDialog({ pending }: { pending: PendingClose }) {
   const s = useWorkspace();
-  const dismiss = () => s.setPendingTabClose(null);
+  const dismiss = () => s.setPendingClose(null);
 
   return (
     <div
@@ -1272,8 +1272,16 @@ function TabCloseDialog({ pending }: { pending: TabClose }) {
           <button className="btn" onClick={dismiss} autoFocus>
             Cancel
           </button>
-          <button className="btn btn-danger" onClick={() => s.closeTab(pending.tabId)}>
-            Close tab
+          <button
+            className="btn btn-danger"
+            data-testid="close-confirm"
+            onClick={() =>
+              pending.scope === "pane" && pending.paneId
+                ? s.removePane(pending.paneId)
+                : s.closeTab(pending.tabId)
+            }
+          >
+            {pending.scope === "pane" ? "Close pane" : "Close tab"}
           </button>
         </div>
       </div>
@@ -4979,9 +4987,51 @@ function requestCloseTab(tabId: string): void {
   }
   // The name on the strip, not the tab's own: a dialog that asked about "Shell" while
   // the tab in front of it read "build" would be asking about a different tab.
-  s.setPendingTabClose({
+  s.setPendingClose({
+    scope: "tab",
     tabId,
+    paneId: null,
     title: tabDisplayTitle(tab, s.panes),
+    running,
+    unobserved,
+  });
+}
+
+/**
+ * Close one pane, asking first when something is running in it or cannot be seen.
+ *
+ * The same question `requestCloseTab` asks, over one pane instead of a tab's worth,
+ * and it exists because ⌘W did not ask it. A pane with `cargo build` in it was removed
+ * on the keystroke, the PTY closed with it, and nothing was said. ⌘⇧W, which takes the
+ * whole tab, has always confirmed, so the gesture that destroys less was the one that
+ * destroyed it silently and it is also the one people press far more often.
+ *
+ * Unobserved counts here for the same reason it counts for a tab: a pane with no shell
+ * integration cannot report that anything is running, and "nothing seen" is not
+ * "nothing there". Saying so is what stops the quiet answer being read as a safe one.
+ */
+function requestClosePane(paneId: string): void {
+  const s = useWorkspace.getState();
+  const pane = s.panes[paneId];
+  if (!pane) return;
+
+  const running = runningInPanes(s, [paneId]).map((r) => r.command);
+  const observability = paneObservability(paneId);
+  const unobserved = observability.kind === "unobserved" ? [observability.reason] : [];
+
+  if (running.length === 0 && unobserved.length === 0) {
+    s.removePane(paneId);
+    return;
+  }
+
+  const tabId = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId))?.id ?? "";
+  s.setPendingClose({
+    scope: "pane",
+    tabId,
+    paneId,
+    // The pane's own name if it has one, then whatever its program last called itself,
+    // and a plain word if neither. A dialog headed "Close ''?" names nothing.
+    title: pane.name ?? pane.oscTitle ?? pane.title ?? "this pane",
     running,
     unobserved,
   });
@@ -5086,7 +5136,10 @@ export function dispatchAction(
     // `held` is what lets a performable binding choose the other trade.
     case "pane.close":
       if (pane) {
-        s.removePane(pane);
+        // Asked rather than done, when there is something to ask about. `requestClosePane`
+        // removes the pane outright when nothing is running and the pane can be seen,
+        // which is the ordinary press and is unchanged.
+        requestClosePane(pane);
         return "done";
       }
       if (!performable) s.pushNotice(t("app.notice.noPaneToClose"));
@@ -5305,7 +5358,7 @@ export function dispatchAction(
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.
-      s.setPendingTabClose(null);
+      s.setPendingClose(null);
       // The same for the remote-install question, and Escape is "not now" rather than
       // "never": a key pressed to get a sheet off the screen is not an answer about a
       // machine, and recording one would be putting words in someone's mouth.
