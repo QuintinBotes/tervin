@@ -10,7 +10,18 @@
 >   refuses to install without it; a manual download is on you. The
 >   release workflow gained a signing path on 2026-08-27 and it stays inert until the
 >   secrets exist, which they do not. See [Why unsigned](#why-unsigned-was-a-decision-and-what-changed).
-> - **No third party has reviewed any of this.** The permission model is documented
+> - **Two Dependabot alerts are open and neither reaches a shipped macOS build.** Checked
+  on 2026-08-31 rather than assumed, because a reader looking at the repository's security
+  tab sees two and this page should say what they are. `extract-zip`, high, unvalidated
+  symlink path traversal: it arrives only through `@wdio/*`, which are `devDependencies`
+  for the end-to-end harness, so it is not in the application, and no patched version
+  exists to move to. `glib` 0.18.5, medium, an unsoundness in two iterator
+  implementations: `cargo tree -i glib --target aarch64-apple-darwin` prints nothing at
+  all, because it arrives through `gtk` and `libappindicator`, which is Tauri's Linux tray
+  path. It would matter to the Linux packaging, which is built and not published.
+  *Closed by* upstream releases in both cases, and worth re-checking at each release
+  rather than trusting this paragraph.
+- **No third party has reviewed any of this.** The permission model is documented
 >   carefully and its limits are stated, but documented carefully is not audited.
 
 ## Reporting a vulnerability
