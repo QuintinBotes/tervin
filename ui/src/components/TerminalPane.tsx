@@ -2915,7 +2915,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             end: { x: match.end, y: lineNumber },
           },
           text: match.text,
-          activate: () => void activateLink(match, paneId, linkActions),
+          activate: () => void activateLink(match, paneId),
           hover: (_e: MouseEvent, _t: string) => undefined,
           leave: () => undefined,
         }));
@@ -5671,8 +5671,24 @@ function ContextMenu({
   if (state.link) {
     items.unshift({
       label: state.link.hint,
-      run: () => void activateLink(state.link!, paneId, actions),
+      run: () => void activateLink(state.link!, paneId),
     });
+    // The way out of Tervin, for the files the panel is the wrong window for. A left
+    // click now opens a path in the panel, which is right for the source files agents
+    // mostly print and wrong for an image or a PDF, and only the reader knows which this
+    // is. Second rather than first: the press with no menu behind it stays the common
+    // one, and this is the deliberate one.
+    const link = state.link;
+    if ((link.kind === "file" || link.kind === "stack-frame") && link.path) {
+      const cwd = s.panes[paneId]?.cwd ?? ".";
+      const absolute = link.path.startsWith("/")
+        ? link.path
+        : `${cwd.replace(/\/$/, "")}/${link.path.replace(/^\.\//, "")}`;
+      items.splice(1, 0, {
+        label: "Open with default application",
+        run: () => void openThroughHost(absolute, actions),
+      });
+    }
   }
 
   if (state.selection) {
@@ -5932,11 +5948,7 @@ function OpenConfirmDialog({
  * different files — and only once `pane://cwd` began updating the store, which is to
  * say the moment the feature started working. One reader is what makes them agree.
  */
-export async function activateLink(
-  match: LinkMatch,
-  paneId: string,
-  actions: LinkActions,
-): Promise<void> {
+export async function activateLink(match: LinkMatch, paneId: string): Promise<void> {
   const cwd = useWorkspace.getState().panes[paneId]?.cwd ?? ".";
   const opener = await import("@tauri-apps/plugin-opener").catch(() => null);
 
@@ -5959,7 +5971,17 @@ export async function activateLink(
       const absolute = match.path.startsWith("/")
         ? match.path
         : `${cwd.replace(/\/$/, "")}/${match.path.replace(/^\.\//, "")}`;
-      await openThroughHost(absolute, actions);
+      // Into Tervin's file panel, which is the answer to the question the click asks:
+      // an agent printed a path and the reader wants to see that file. It used to go to
+      // the system handler, so following a stack frame out of a test run raised whatever
+      // the OS had registered for `.ts` and put the file in front of the reader with
+      // Tervin behind it. The panel is one keystroke from the pane it was clicked in and
+      // is already the surface the file explorer opens into.
+      //
+      // The system handler is still reachable and is now chosen rather than assumed:
+      // `Open with default application` on the same link's context menu. That is where a
+      // `.png` or a `.pdf` should go, and the reader is the one who knows which it is.
+      useWorkspace.getState().setMarkdownFile(absolute);
       return;
     }
 

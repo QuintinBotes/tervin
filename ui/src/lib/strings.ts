@@ -1358,7 +1358,6 @@ export const STRINGS = {
 
   "viewer.link.external": "Opens {url} in your browser",
   "viewer.link.here": "Opens {path} here",
-  "viewer.link.default": "Opens {path} with your default application",
   "viewer.link.anchor": "Moves to that place in this document",
   "viewer.link.noOpener": "{url} could not be opened: this build has no opener.",
 
