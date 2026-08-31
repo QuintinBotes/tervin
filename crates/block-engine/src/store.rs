@@ -22,6 +22,54 @@ use tervin_core::{BlockId, PaneId, SessionId, ThreadId, Timestamp};
 /// Characters of output text kept on a summary row for preview.
 const PREVIEW_CHARS: usize = 2000;
 
+/// The schema this build writes, and the highest one it will open.
+///
+/// One rather than a number counted back through the schema's history. Nothing this
+/// project has ever written to disk records a `user_version` at all, so there is no
+/// earlier number for this one to be distinct from: every database in existence is
+/// either this shape or empty, and numbering from here makes the first version the one
+/// a running build can actually name.
+const SCHEMA_VERSION: i64 = 1;
+
+/// The version a database written before versioning existed is taken to be at.
+///
+/// Also one, and it stops tracking [`SCHEMA_VERSION`] the moment a second version
+/// exists, which is why it is a separate name rather than a reuse of that one.
+///
+/// **Adopting such a file is safe rather than optimistic, and the reason is in the
+/// schema's history.** By the time this number is used, the batch in
+/// [`Store::migrate`] has made it true: `CREATE TABLE IF NOT EXISTS` has supplied every
+/// table, index and trigger the file was missing, and `add_missing_columns` has
+/// supplied the one column that was ever added to a table after that table shipped.
+/// `git blame` over the batch says there is no third case: every other column in this
+/// schema was introduced in the same commit as the table holding it, and nothing has
+/// ever been dropped or renamed, so an installed database can only be *missing* schema
+/// objects and never hold one a fresh database lacks. That is asserted rather than
+/// trusted, in
+/// `the_schema_an_adopted_database_ends_up_with_is_the_one_a_fresh_database_gets`.
+const ADOPTED_VERSION: i64 = 1;
+
+/// Ordered steps that bring an older database forward, oldest first.
+///
+/// Empty, and the shape is what this is for. Most schema changes need no entry: a new
+/// table is one more `CREATE TABLE IF NOT EXISTS` in the batch, and a new column on an
+/// existing table is a row in `ADDED`. A step belongs here when neither of those can
+/// express the change, which in practice means a table that has to be rebuilt, a column
+/// whose stored meaning changed under it, or a backfill that must run once rather than
+/// on every open.
+///
+/// Such a change is written twice, in one commit: into the batch, so a fresh database
+/// is created holding it, and as an entry here, so a database that already exists is
+/// brought to it. [`SCHEMA_VERSION`] rises to the new step's number in the same commit
+/// or the step never runs, and the entries stay in ascending order because they are
+/// applied in slice order. `no_upgrade_step_is_numbered_above_the_schema_version` holds
+/// both halves of that.
+///
+/// A step runs only when the file's recorded version is below its number, so it runs at
+/// most once per database, and it runs in the same transaction as the version stamp so
+/// a failure leaves the file at the version it already had.
+const UPGRADES: &[(i64, &str)] = &[];
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("database error: {0}")]
@@ -36,6 +84,27 @@ pub enum StoreError {
     /// the UI can show the message as guidance rather than as a failure.
     #[error("{0}")]
     Invalid(String),
+    /// A database written by a build newer than this one.
+    ///
+    /// Refused rather than opened, because SQLite will happily read and write a file
+    /// whose schema it does not understand. A build that opened one would insert rows
+    /// with nothing in the columns it cannot see and would prune, rewrite and reindex
+    /// tables against a shape that is not the one on disk, so the newer build would
+    /// come back to a file with holes in it. Nothing here can migrate backwards, so
+    /// stopping before the first write is the whole of what this crate can do about it.
+    ///
+    /// The sentence is composed rather than formatted out of the fields, because
+    /// telling somebody to move a file aside is useless without naming the file and
+    /// only [`Store::open`] has one to name.
+    #[error("{message}")]
+    FutureSchema {
+        /// The `user_version` the file records.
+        found: i64,
+        /// The highest `user_version` this build can read.
+        expected: i64,
+        /// What the person who opened it is shown.
+        message: String,
+    },
 }
 
 type Result<T> = std::result::Result<T, StoreError>;
@@ -47,13 +116,22 @@ pub struct Store {
 
 impl Store {
     /// Open (and migrate) the database at `path`.
+    ///
+    /// Fails with [`StoreError::FutureSchema`] when the file was written by a newer
+    /// Tervin, and writes nothing to it in that case.
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let conn = Connection::open(path)?;
+        let mut conn = Connection::open(path)?;
+        // Before `configure`, not after: switching the journal mode rewrites the
+        // database header, and a file this build has decided it must not write to is
+        // one it must not write to for its own convenience either. `migrate` asks the
+        // same question again, which is not redundant — it is what makes the refusal a
+        // property of migrating rather than of the order of two lines in this function.
+        Self::refuse_a_future_schema(&conn, Some(path))?;
         Self::configure(&conn)?;
-        Self::migrate(&conn)?;
+        Self::migrate(&mut conn, Some(path))?;
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
         })
@@ -61,12 +139,87 @@ impl Store {
 
     /// An ephemeral database, used by tests.
     pub fn open_in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()?;
+        let mut conn = Connection::open_in_memory()?;
         Self::configure(&conn)?;
-        Self::migrate(&conn)?;
+        Self::migrate(&mut conn, None)?;
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
         })
+    }
+
+    /// What `PRAGMA user_version` says, which is 0 for a file nothing has stamped.
+    fn schema_version(conn: &Connection) -> Result<i64> {
+        Ok(conn.pragma_query_value(None, "user_version", |row| row.get(0))?)
+    }
+
+    /// Stop before touching a database a newer build wrote.
+    ///
+    /// `path` is `None` only for an in-memory database, which the process that opens it
+    /// creates empty and so cannot reach this. The branch exists anyway, because a
+    /// guard that one caller skips is not a guard.
+    fn refuse_a_future_schema(conn: &Connection, path: Option<&Path>) -> Result<()> {
+        let found = Self::schema_version(conn)?;
+        if found <= SCHEMA_VERSION {
+            return Ok(());
+        }
+        let message = match path {
+            Some(path) => format!(
+                "This workspace database was written by a newer version of Tervin. It \
+                 records schema version {found}, and this build reads version \
+                 {SCHEMA_VERSION}. Opening it would risk destroying history this build \
+                 cannot see, so nothing was written to it. Update Tervin to the version \
+                 that wrote it, or move {} aside to start a new database.",
+                path.display()
+            ),
+            None => format!(
+                "An in-memory database reports schema version {found}, and this build \
+                 reads version {SCHEMA_VERSION}. Nothing was written to it. An \
+                 in-memory database is created empty by the process that opens it, so \
+                 this is a defect in Tervin rather than something to act on."
+            ),
+        };
+        Err(StoreError::FutureSchema {
+            found,
+            expected: SCHEMA_VERSION,
+            message,
+        })
+    }
+
+    /// Which version the ordered steps have to bring this file forward from.
+    ///
+    /// Must be asked *before* the batch in [`Self::migrate`] runs, because the batch is
+    /// what makes the question unanswerable: afterwards every database holds every
+    /// table, so "did this file already exist" can no longer be asked of it.
+    fn version_to_upgrade_from(conn: &Connection) -> Result<i64> {
+        let stamped = Self::schema_version(conn)?;
+        if stamped > 0 {
+            return Ok(stamped);
+        }
+        // Zero is two different databases wearing one number. One holds tables and
+        // predates versioning, so it is at [`ADOPTED_VERSION`] and every step above
+        // that has to run on it. The other is a file SQLite created a moment ago, and
+        // the batch builds the current shape into it outright, so no step should run at
+        // all: a step is written to bring an *older* file forward and would collide
+        // with what the batch has already created.
+        if Self::holds_a_table(conn)? {
+            Ok(ADOPTED_VERSION)
+        } else {
+            Ok(SCHEMA_VERSION)
+        }
+    }
+
+    /// Whether anything has ever created a table in this database.
+    ///
+    /// `sqlite_%` is SQLite's own reserved prefix — `sqlite_sequence`, `sqlite_stat1` —
+    /// and those appear without this crate having created anything, so a file holding
+    /// only those is still an empty one.
+    fn holds_a_table(conn: &Connection) -> Result<bool> {
+        let tables: i64 = conn.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(tables > 0)
     }
 
     fn configure(conn: &Connection) -> Result<()> {
@@ -79,7 +232,19 @@ impl Store {
         Ok(())
     }
 
-    fn migrate(conn: &Connection) -> Result<()> {
+    /// Bring the database to [`SCHEMA_VERSION`], or refuse it.
+    ///
+    /// Three things in order, and the order is load-bearing. The version is read first,
+    /// because the batch below erases the evidence of what the file used to be. The
+    /// batch then supplies everything a fresh database needs and everything an existing
+    /// one is missing. Only then do the ordered steps run, inside the same transaction
+    /// as the stamp, so a step that fails leaves a file at the version it already had
+    /// rather than one claiming a shape it does not have.
+    fn migrate(conn: &mut Connection, path: Option<&Path>) -> Result<()> {
+        Self::refuse_a_future_schema(conn, path)?;
+        let stamped = Self::schema_version(conn)?;
+        let from = Self::version_to_upgrade_from(conn)?;
+
         conn.execute_batch(
             r#"
             CREATE TABLE IF NOT EXISTS blocks (
@@ -387,6 +552,37 @@ impl Store {
 
         Self::add_missing_columns(conn)?;
         Self::reindex_annotations(conn)?;
+
+        // Nothing left to do once the file already says it is current. `from` equals
+        // `stamped` on that path and every step is numbered at or below
+        // `SCHEMA_VERSION`, so no step could apply — and re-stamping a version that has
+        // not changed would write a header page on every launch for no reason.
+        if stamped == SCHEMA_VERSION {
+            return Ok(());
+        }
+
+        let tx = conn.transaction()?;
+        Self::apply_upgrades(&tx, from, UPGRADES)?;
+        // The stamp is inside the transaction with the steps, so the two cannot
+        // disagree: a version recorded without the step that earns it is a database
+        // that will never be offered that step again.
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Run the steps a database at `from` has not had, in slice order.
+    ///
+    /// `steps` is a parameter rather than [`UPGRADES`] read directly, so the selection
+    /// can be exercised against steps that exist: that slice is empty, and a seam
+    /// nothing has ever run is a seam whose shape nobody knows. See
+    /// `an_ordered_step_runs_on_a_database_behind_it_and_never_on_one_that_is_not`.
+    fn apply_upgrades(conn: &Connection, from: i64, steps: &[(i64, &str)]) -> Result<()> {
+        for (version, sql) in steps {
+            if *version > from {
+                conn.execute_batch(sql)?;
+            }
+        }
         Ok(())
     }
 
@@ -415,7 +611,16 @@ impl Store {
     /// `CREATE TABLE IF NOT EXISTS` above does nothing to a table that already
     /// exists, so a new column never reaches an installed database — the schema
     /// would be right on a fresh machine and wrong on every upgrade. Adding it here
-    /// keeps both cases in step without a version counter to get out of sync.
+    /// keeps both cases in step.
+    ///
+    /// This stays the home for a plain column addition even now that [`UPGRADES`]
+    /// exists, and the reason is that the two answer different questions. A row here is
+    /// checked against the table rather than against a number, so it is correct on a
+    /// database at any version and on one that has never had a version at all. That is
+    /// what makes [`ADOPTED_VERSION`] a true statement rather than a hopeful one: an
+    /// unstamped file is brought to the current shape by this function and the batch
+    /// above, before anything reads the version it is being given. An ordered step is
+    /// for a change this loop cannot express.
     fn add_missing_columns(conn: &Connection) -> Result<()> {
         // (table, column, definition)
         const ADDED: &[(&str, &str, &str)] = &[("threads", "resume_id", "TEXT")];
@@ -4117,15 +4322,20 @@ mod filter_tests {
     }
 }
 
-/// Upgrading a database that already exists.
+/// Upgrading a database that already exists, and refusing one from the future.
 ///
 /// `CREATE TABLE IF NOT EXISTS` is silent about a table it does not create, so a
 /// column added later reaches a fresh install and no installed one. These build a
 /// database with the pre-`resume_id` schema and then open it with the current code,
 /// which is the only way to catch that.
+///
+/// Every one of them uses a real SQLite file under a temporary directory. An in-memory
+/// database is created empty by whoever opens it, so it can say nothing at all about
+/// what happens to a file that was already there.
 #[cfg(test)]
 mod migration_tests {
     use super::*;
+    use std::collections::BTreeMap;
 
     /// The `threads` table exactly as it shipped before `resume_id`.
     const OLD_SCHEMA: &str = r#"
@@ -4136,6 +4346,344 @@ mod migration_tests {
             json       TEXT NOT NULL
         );
     "#;
+
+    /// A Block on disk, so an upgrade can be checked against data rather than against
+    /// an empty file.
+    fn stored_block(store: &Store, command: &str) -> BlockId {
+        let mut block = Block::new(PaneId::new(), SessionId::new(), command, "/proj", "local");
+        block.output.inline = b"the output this Block must still have afterwards\n".to_vec();
+        block.output.total_bytes = block.output.inline.len() as u64;
+        store.upsert_block(&block).unwrap();
+        block.id
+    }
+
+    /// `PRAGMA user_version`, read from outside the `Store` that wrote it.
+    fn stamped_version(path: &Path) -> i64 {
+        Connection::open(path)
+            .unwrap()
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap()
+    }
+
+    /// Write a `user_version` directly, standing in for a build that is not this one.
+    fn stamp(path: &Path, version: i64) {
+        Connection::open(path)
+            .unwrap()
+            .pragma_update(None, "user_version", version)
+            .unwrap();
+    }
+
+    /// The schema as a shape that can be compared: every object by name, and every
+    /// table by its columns.
+    ///
+    /// Names and columns rather than the `sql` text in `sqlite_master`, because
+    /// `ALTER TABLE ADD COLUMN` appends to the stored `CREATE` rather than rewriting
+    /// it, so an adopted database's text differs from a fresh one's by whitespace and
+    /// comments while describing the same table. What a read or a write actually
+    /// depends on is which columns exist, which is what this compares.
+    fn shape(path: &Path) -> BTreeMap<String, Vec<String>> {
+        let conn = Connection::open(path).unwrap();
+        let mut objects = conn
+            .prepare("SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        objects.sort();
+
+        let mut out = BTreeMap::new();
+        for (kind, name) in objects {
+            // Bound rather than interpolated: SQLite takes a parameter for a
+            // table-valued function's argument, and nothing here needs the argument to
+            // become part of the statement.
+            let columns = conn
+                .prepare("SELECT name FROM pragma_table_info(?1) ORDER BY cid")
+                .unwrap()
+                .query_map(params![&name], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            out.insert(format!("{kind} {name}"), columns);
+        }
+        out
+    }
+
+    #[test]
+    fn a_fresh_database_records_the_current_schema_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        drop(Store::open(&path).unwrap());
+
+        // Without this the next build has nothing to compare against, and the whole
+        // scheme is a pragma nobody ever writes.
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn an_existing_versionless_database_is_adopted_rather_than_treated_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+
+        // A database as every installed Tervin left it: the current tables, and no
+        // version stamp at all because nothing wrote one.
+        let id = {
+            let store = Store::open(&path).unwrap();
+            stored_block(&store, "cargo test")
+        };
+        stamp(&path, 0);
+        assert_eq!(stamped_version(&path), 0, "the fixture did not take");
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            stamped_version(&path),
+            SCHEMA_VERSION,
+            "a versionless database was not adopted"
+        );
+        // Adoption has to be a stamp and nothing else. A scheme that treated an
+        // unstamped file as empty would be free to recreate it, and this is the row
+        // that would be gone.
+        assert!(
+            store.get_block(&id).unwrap().is_some(),
+            "adopting the database lost what was in it"
+        );
+        assert_eq!(store.count_blocks().unwrap(), 1);
+    }
+
+    #[test]
+    fn the_schema_an_adopted_database_ends_up_with_is_the_one_a_fresh_database_gets() {
+        // The claim `ADOPTED_VERSION` rests on, checked instead of assumed: after an
+        // open, a database that predates the version stamp is not merely readable, it
+        // is the same shape as one created from nothing. If it were not, the stamp
+        // would be a build asserting a schema the file does not have, which is the
+        // failure this whole scheme exists to prevent rather than cause.
+        let dir = tempfile::tempdir().unwrap();
+
+        let old = dir.path().join("old.db");
+        {
+            let conn = Connection::open(&old).unwrap();
+            conn.execute_batch(OLD_SCHEMA).unwrap();
+        }
+        drop(Store::open(&old).unwrap());
+
+        let fresh = dir.path().join("fresh.db");
+        drop(Store::open(&fresh).unwrap());
+
+        let (old, fresh) = (shape(&old), shape(&fresh));
+        // A `shape` that read nothing would agree with itself, and this comparison
+        // would be two empty maps passing. Named objects rather than a count, so a
+        // future rename fails here rather than sliding under a threshold: `blocks` is
+        // an ordinary table, `blocks_fts` is a virtual one, `runs_refuse_update` is a
+        // trigger, and `blocks_branch` is an index, which is every kind the batch
+        // creates.
+        for object in [
+            "table blocks",
+            "table blocks_fts",
+            "index blocks_branch",
+            "trigger runs_refuse_update",
+        ] {
+            assert!(fresh.contains_key(object), "`shape` did not read {object}");
+        }
+        assert!(
+            fresh["table blocks"].contains(&"artifacts".to_string()),
+            "`shape` read no columns"
+        );
+
+        assert_eq!(
+            old, fresh,
+            "an adopted database is not the shape a fresh one is"
+        );
+    }
+
+    #[test]
+    fn a_database_from_a_newer_build_is_refused_rather_than_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        drop(Store::open(&path).unwrap());
+        stamp(&path, SCHEMA_VERSION + 1);
+
+        // `let Err(..)` rather than `expect_err`, which would need `Store: Debug`.
+        let Err(err) = Store::open(&path) else {
+            panic!("a database from a newer build was opened");
+        };
+        let StoreError::FutureSchema {
+            found,
+            expected,
+            message,
+        } = &err
+        else {
+            panic!("the wrong error came back: {err}");
+        };
+        assert_eq!(*found, SCHEMA_VERSION + 1);
+        assert_eq!(*expected, SCHEMA_VERSION);
+
+        // The three things the sentence has to carry. A refusal that does not say which
+        // file it is about leaves the user nothing to act on, and one that does not say
+        // what to do leaves them with a product that will not start.
+        assert!(
+            message.contains(&format!("schema version {}", SCHEMA_VERSION + 1)),
+            "the message does not say what was found: {message}"
+        );
+        assert!(
+            message.contains(&format!("reads version {SCHEMA_VERSION}")),
+            "the message does not say what was expected: {message}"
+        );
+        assert!(
+            message.contains(&path.display().to_string()),
+            "the message does not name the file: {message}"
+        );
+        assert!(
+            message.contains("Update Tervin"),
+            "the message does not say what to do: {message}"
+        );
+        // The owner's rule, and `ui/src/design/emdash.test.ts` says in its own header
+        // that it cannot reach Rust.
+        assert!(
+            !message.contains('\u{2014}'),
+            "an em dash reached a user-facing string: {message}"
+        );
+    }
+
+    #[test]
+    fn a_refused_database_is_left_exactly_as_it_was() {
+        // Refusing is only worth anything if the refusal happens before the first
+        // write. A build that reported the error after setting the journal mode, or
+        // after running `CREATE TABLE IF NOT EXISTS`, would have already touched a file
+        // it just said it must not touch.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE a_table_this_build_does_not_know (id TEXT PRIMARY KEY);
+                 INSERT INTO a_table_this_build_does_not_know (id) VALUES ('kept');",
+            )
+            .unwrap();
+        }
+        stamp(&path, SCHEMA_VERSION + 7);
+        let before = shape(&path);
+
+        assert!(Store::open(&path).is_err());
+
+        assert_eq!(
+            stamped_version(&path),
+            SCHEMA_VERSION + 7,
+            "the refused database was re-stamped"
+        );
+        assert_eq!(before, shape(&path), "the refused database gained a table");
+        let kept: String = Connection::open(&path)
+            .unwrap()
+            .query_row(
+                "SELECT id FROM a_table_this_build_does_not_know",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, "kept");
+        // The journal mode, and not the presence of a `-wal` file beside the database:
+        // SQLite checkpoints and removes that file when the last connection closes, so
+        // it is gone by the time a test could look for it and its absence proves
+        // nothing. The mode itself is written into the header and persists, which is
+        // exactly why it counts as a write. The fixture above never asked for WAL, so
+        // anything but the default here means `configure` ran on a file that had
+        // already been refused.
+        let mode: String = Connection::open(&path)
+            .unwrap()
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            mode, "delete",
+            "the journal mode was changed on a database that was refused"
+        );
+    }
+
+    #[test]
+    fn reopening_an_up_to_date_database_is_a_no_op() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let id = {
+            let store = Store::open(&path).unwrap();
+            stored_block(&store, "ls")
+        };
+        let before = shape(&path);
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION);
+        assert_eq!(before, shape(&path), "reopening changed the schema");
+        assert!(store.get_block(&id).unwrap().is_some());
+        assert_eq!(store.count_blocks().unwrap(), 1);
+    }
+
+    #[test]
+    fn an_ordered_step_runs_on_a_database_behind_it_and_never_on_one_that_is_not() {
+        // `UPGRADES` is empty, so the selection it feeds is exercised here against
+        // steps that do exist, on a real database. Without this the seam is a loop
+        // nothing has ever run, and whoever adds the first step would be writing its
+        // first test at the same time as the step.
+        const STEPS: &[(i64, &str)] = &[
+            (2, "INSERT INTO marks (mark) VALUES ('two');"),
+            (3, "INSERT INTO marks (mark) VALUES ('three');"),
+        ];
+        fn marks(conn: &Connection) -> Vec<String> {
+            conn.prepare("SELECT mark FROM marks ORDER BY rowid")
+                .unwrap()
+                .query_map([], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let conn = Connection::open(dir.path().join("workspace.db")).unwrap();
+        conn.execute_batch("CREATE TABLE marks (mark TEXT NOT NULL);")
+            .unwrap();
+
+        // A database left at 1 by an older build has had neither, and gets both in
+        // order.
+        Store::apply_upgrades(&conn, 1, STEPS).unwrap();
+        assert_eq!(marks(&conn), ["two", "three"]);
+
+        // The same file once it records 3. A step that ran a second time would apply a
+        // change to a schema that already has it, which is the failure a version
+        // counter exists to prevent.
+        Store::apply_upgrades(&conn, 3, STEPS).unwrap();
+        assert_eq!(marks(&conn), ["two", "three"], "a step ran twice");
+
+        // Partway, which is the case a plain "has it been migrated" flag cannot express
+        // and is the reason the version is a number.
+        conn.execute_batch("DELETE FROM marks;").unwrap();
+        Store::apply_upgrades(&conn, 2, STEPS).unwrap();
+        assert_eq!(marks(&conn), ["three"], "the wrong step was selected");
+    }
+
+    #[test]
+    fn no_upgrade_step_is_numbered_above_the_schema_version() {
+        // Vacuous while `UPGRADES` is empty, and written for the commit that adds the
+        // first entry. A step numbered above `SCHEMA_VERSION` would never run, because
+        // `migrate` returns early on a file already stamped at the current version; one
+        // out of order would run after a later step. Both are silent, and both produce
+        // a database that says it has a shape it does not have.
+        let mut previous = 0;
+        for (version, _) in UPGRADES {
+            assert!(
+                *version > previous,
+                "upgrade step {version} is not after step {previous}"
+            );
+            assert!(
+                *version <= SCHEMA_VERSION,
+                "upgrade step {version} is above SCHEMA_VERSION ({SCHEMA_VERSION}), so it \
+                 would never run"
+            );
+            previous = *version;
+        }
+        assert_eq!(
+            previous.max(SCHEMA_VERSION),
+            SCHEMA_VERSION,
+            "the newest upgrade step and SCHEMA_VERSION have to agree"
+        );
+    }
 
     fn thread_json(id: &str, resume: Option<&str>) -> String {
         let mut thread = tervin_core::thread::Thread::new(
