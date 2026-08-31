@@ -52,6 +52,9 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { nextMarkLine } from "../lib/blocknav";
+import { writeClipboard } from "../lib/clipboard";
+import { t } from "../lib/strings";
+import { formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
 import { describeBehind, linesBehind } from "../lib/viewport";
 import {
@@ -2110,10 +2113,14 @@ export function scrollbackKey(paneId: string, event: KeyboardEvent): boolean {
       // A yank is a copy out of a pane, so it belongs in the list on the same terms as
       // one made with the mouse — the picker's empty state offers "what you copy or paste
       // inside Tervin", and a route that skipped this would be a copy that never appears.
-      // A rejected clipboard permission is not worth a dialog over a yank.
+      // A rejected clipboard permission is not worth a dialog over a yank, and that
+      // argument is unchanged. `writeClipboard` is used for the other half of it: the
+      // async API is refused often enough in this WebView that "best effort" was
+      // frequently no effort, and the synchronous route usually succeeds where it fails.
+      // Staying quiet about a refusal is a decision; not trying the second way was not.
       if (text) {
         noteClipboardText(text);
-        void navigator.clipboard.writeText(text).catch(() => {});
+        void writeClipboard(text);
       }
       return true;
     }
@@ -3054,8 +3061,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // list on the same terms as a paste. Recorded before the write rather than in its
       // `.then`: the clipboard call is best-effort — it is swallowed on refusal, which is
       // a permission fact about the browser and not a fact about what was selected.
+      //
+      // Silent on refusal and still silent, because nobody pressed anything: this fires
+      // on a selection gesture, and a rail notice on every drag would be noise. What it
+      // gains is the synchronous fallback, which is the difference between best effort
+      // and no effort in this WebView.
       noteClipboardText(selection);
-      void navigator.clipboard.writeText(selection).catch(() => {});
+      void writeClipboard(selection);
     });
 
     // ------------------------------------------------------------------- bell
@@ -5627,6 +5639,17 @@ function ContextMenu({
     disabled?: boolean;
     /** Why a row is dim, on the row. A dim row with no reason is an instant reject. */
     note?: string;
+    /**
+     * The key that does the same thing, drawn on the row.
+     *
+     * Asked for from the running app, and the three that have one are the three a reader
+     * arrives already expecting: copy, paste and select all. They are written here rather
+     * than read from the keymap because none of them is *in* the keymap. ⌘C and ⌘V are
+     * deliberately unbound so they fall through to the platform, which is exactly why
+     * they work, and `keymap.ts` argues that. A `keysFor` lookup would answer null for
+     * all three and the rows would carry nothing.
+     */
+    chord?: string;
   }[] = [
     {
       label: "Copy",
@@ -5635,13 +5658,22 @@ function ContextMenu({
       // right-click that opened this did not clear the selection, so a reader who has
       // nothing selected sees a dim Copy and no account of what would make it live.
       note: !state.selection ? "nothing selected" : undefined,
+      chord: formatChord("mod+c"),
       run: () => {
         noteClipboardText(state.selection);
-        void navigator.clipboard.writeText(state.selection);
+        // Answered rather than fired and forgotten. This was
+        // `void navigator.clipboard.writeText(...)` with no rejection handler, and it is
+        // the reported bug: WebKit refuses that call when the gesture has been lost, the
+        // rejection went nowhere, and the menu closed looking exactly as it does on
+        // success. `writeClipboard` tries the synchronous route as well, and says.
+        void writeClipboard(state.selection).then((wrote) => {
+          if (!wrote) s.pushNotice(t("pane.copy.refused"));
+        });
       },
     },
     {
       label: "Paste",
+      chord: formatChord("mod+v"),
       run: () => {
         // The one route that does not raise a `paste` event — it reads the clipboard and
         // hands the text over itself — so it records here or the list quietly misses
@@ -5655,7 +5687,7 @@ function ContextMenu({
         });
       },
     },
-    { label: "Select all", run: () => selectAllInPane(paneId) },
+    { label: "Select all", chord: formatChord("mod+a"), run: () => selectAllInPane(paneId) },
   ];
 
   // Only when the pointer landed on a recognised kind. A "Select word" here would name
@@ -5759,6 +5791,19 @@ function ContextMenu({
               {item.note}
             </span>
           )}
+          {/* After the note, so a dim row's reason is what sits nearest the label: the
+              reason is why the row cannot be pressed and the chord is only how else to
+              press it. Both can be on one row and the reason is the more urgent. */}
+          {item.chord && (
+            // `aria-hidden`, following the dock's own chord: a shortcut drawn on a row is
+            // a pointer-and-eye affordance, and a screen reader announcing "Copy,
+            // Command C" reads out a key the platform already announces. It also keeps
+            // the row's accessible name the label alone, which is what every test and
+            // every rotor looks it up by.
+            <kbd data-testid="pane-menu-chord" aria-hidden="true" style={{ flex: "none" }}>
+              {item.chord}
+            </kbd>
+          )}
         </button>
       ))}
     </div>
@@ -5801,7 +5846,7 @@ function PasteConfirmDialog({
             borderBottom: "1px solid var(--tervin-line)",
           }}
         >
-          <span className="dot dot-amber" />
+          <span className="dot dot-amber" aria-hidden="true" />
           <strong className="title">Paste {paste.lines} lines?</strong>
         </div>
 
@@ -5887,7 +5932,7 @@ function OpenConfirmDialog({
             borderBottom: "1px solid var(--tervin-line)",
           }}
         >
-          <span className="dot dot-amber" />
+          <span className="dot dot-amber" aria-hidden="true" />
           <strong className="title">Open a path outside the project?</strong>
         </div>
 
@@ -5991,7 +6036,12 @@ export async function activateLink(match: LinkMatch, paneId: string): Promise<vo
       // project-specific — so the reference is copied rather than guessed at. Recorded
       // like every other copy out of a pane, and before the write for the same reason.
       noteClipboardText(match.text);
-      await navigator.clipboard.writeText(match.text).catch(() => {});
+      // This one says so, unlike the two above: a reference is copied because somebody
+      // pressed a menu row for it, the row closes on the press, and a press that silently
+      // did nothing is the reported bug in its other form.
+      if (!(await writeClipboard(match.text))) {
+        useWorkspace.getState().pushNotice(t("pane.copy.refused"));
+      }
       return;
   }
 }

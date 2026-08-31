@@ -1273,6 +1273,8 @@ export const STRINGS = {
   "explorer.reading": "Reading…",
   "explorer.symlink": "{path} (symlink)",
 
+  "pane.copy.refused":
+    "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
   "explorer.copyPath": "Copy path",
   "explorer.copyPath.why": "Copy the path to {name}.",
   "explorer.copyPath.done": "Copied {path}.",
