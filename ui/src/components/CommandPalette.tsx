@@ -46,11 +46,11 @@
  * ## No row here submits a command
  *
  * A row fills the focused pane, opens a surface, or opens a pane of its own; pressing
- * Return on a prompt is a separate act by a person. `TESTING.md` 4.5 holds that for the
- * three pickers and it is the rule this file follows too — which is why a workflow row
- * opens the workflow panel with its rendered lines on screen rather than starting the
- * sequence, and why a branch row writes `git switch` and checks nothing out. The
- * palette offers; the surface that shows the commands is where they are agreed to.
+ * Return on a prompt is a separate act by a person. `CLAUDE.md`'s invariants hold that
+ * for every picker and this file follows it too — which is why a workflow row opens the
+ * workflow panel with its rendered lines on screen rather than starting the sequence,
+ * and why a branch row writes `git switch` and checks nothing out. The palette offers;
+ * the surface that shows the commands is where they are agreed to.
  *
  * The third of those is not an exception to the second. "New pane", a terminal profile,
  * a saved arrangement and a connection all open a pane, and what a pane does when it
@@ -475,7 +475,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     /**
      * Put a command line on the focused pane's prompt, unrun.
      *
-     * `TESTING.md` 4.5 for the text — no newline is written here, ever — and the tab
+     * `CLAUDE.md` for the text — no newline is written here, ever — and the tab
      * rows' surface switch for where it lands: a line typed into a pane on a surface
      * nobody is looking at cannot be read before Return is pressed, and reading it
      * first is the whole of what "fills and does not run" is worth.

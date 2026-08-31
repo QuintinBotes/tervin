@@ -43,10 +43,10 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ save: chooseDestination }));
 /**
  * Every word that would turn an export into a claim about a service.
  *
- * `COMPETITIVE-SPEC.md` §5 refuses the account, the server and the hosted share
- * permanently, so a control called Share that hands back a file path is exactly the fake
- * feature parity DESIGN.md lists as an instant reject. Asserted rather than reviewed
- * because the way this regresses is somebody adding a friendlier label years from now.
+ * The account, the server and the hosted share are refused permanently, so a control
+ * called Share that hands back a file path is exactly the fake feature parity DESIGN.md
+ * lists as an instant reject. Asserted rather than reviewed because the way this
+ * regresses is somebody adding a friendlier label years from now.
  */
 const FORBIDDEN = ["share", "link", "publish", "upload", "cloud"];
 

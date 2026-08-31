@@ -10,11 +10,10 @@
  * ## The four that are not here
  *
  * **Log out, Upgrade, Invite a friend, Join our Slack.** Tervin has no account, no
- * login, no telemetry and no paid tier, and `COMPETITIVE-SPEC.md` section 5 refuses the
- * hosted half permanently rather than deferring it. A row implying any of them would be
- * the honesty rule broken in the one place a reader goes looking for what the product
- * *is* — and it would be broken by a menu item, which is the cheapest possible way to
- * claim a capability.
+ * login, no telemetry and no paid tier, and the hosted half is refused permanently rather
+ * than deferred. A row implying any of them would be the honesty rule broken in the one
+ * place a reader goes looking for what the product *is* — and it would be broken by a
+ * menu item, which is the cheapest possible way to claim a capability.
  *
  * There is no community row either, and that is an observation rather than a decision:
  * GitHub Discussions is switched off on this repository, so a *Discussions* row would

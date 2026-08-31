@@ -8,9 +8,9 @@
  * fixing the workflow afterwards.
  *
  * These are assertions about the file rather than about a run. Nobody has watched this
- * workflow fire; `docs/TESTING.md` says so, and a test that parses YAML cannot say
- * otherwise. What it can do is fail when a guard is deleted, which is the failure mode
- * that matters here: each of these conditions looks like boilerplate and is not.
+ * workflow fire, and a test that parses YAML cannot say otherwise. What it can do is
+ * fail when a guard is deleted, which is the failure mode that matters here: each of
+ * these conditions looks like boilerplate and is not.
  */
 
 import { describe, expect, it } from "vitest";

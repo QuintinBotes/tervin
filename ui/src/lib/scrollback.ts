@@ -1,11 +1,11 @@
 /**
  * A cursor over a pane's scrollback, moved by vi's motions.
  *
- * From Alacritty, which `COMPETITIVE-SPEC.md` 2 singles out as the one thing worth
- * taking from it: reading back through output without a mouse. xterm.js has no vi mode,
- * so the cursor, the motions and the selection are Tervin's; the searching is not, and
- * that split is the whole design. `SearchAddon` already does regex, case and whole-word
- * over the buffer, so `/` drives it rather than reimplementing a scan.
+ * From Alacritty, and the one thing worth taking from it: reading back through output
+ * without a mouse. xterm.js has no vi mode, so the cursor, the motions and the selection
+ * are Tervin's; the searching is not, and that split is the whole design. `SearchAddon`
+ * already does regex, case and whole-word over the buffer, so `/` drives it rather than
+ * reimplementing a scan.
  *
  * ## Why this is a pure module
  *

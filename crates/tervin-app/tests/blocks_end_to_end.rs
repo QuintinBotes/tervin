@@ -1191,7 +1191,7 @@ fn a_burst_of_output_is_captured_exactly_and_stops_at_the_completion_mark() {
     // between commands. Both edges are asserted, because each has its own way of
     // going wrong and only one of them was known about.
     //
-    // *Past* the mark, `HANDOFF.md` #10 reports the next prompt's bytes being
+    // *Past* the mark, issue #10 reports the next prompt's bytes being
     // captured as part of the command. Checked here and absent, and absent
     // structurally rather than by luck: `handle_signal`'s `CommandFinished` arm
     // calls `finish_command`, which `take`s the in-flight Block, and every later

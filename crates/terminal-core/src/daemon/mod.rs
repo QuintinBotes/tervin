@@ -22,8 +22,8 @@
 //! is also the record of what fanning out does not settle: the daemon treats the two
 //! identically and takes no view on which of them should assemble the Blocks. Tervin
 //! builds one window, nothing drives two against one pane, and the ownership rule
-//! that would have to come first is unwritten. `COMPETITIVE-SPEC.md` §3.8 has the
-//! decision and what it turns on.
+//! that would have to come first is unwritten. Stopping here was the decision, not
+//! an omission.
 //!
 //! Whether a daemon is running at all is the user's decision — `tervin daemon
 //! start`, never Tervin on their behalf — so a session restored on a machine with

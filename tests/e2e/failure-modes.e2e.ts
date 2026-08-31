@@ -1,13 +1,12 @@
 /**
  * Two ways of breaking Tervin from outside, and what it should say about each.
  *
- * `docs/TESTING.md` §4.8 opens with *"worth doing, because this is where most software
- * is careless"* and lists five. Two of them can be caused deterministically from a
- * test: an agent profile pointing at a binary that is not there, and a pane's shell
- * killed from outside. The other three — a directory that is not a git repository, a
- * very large repository, and revoked network access — need a machine set up
- * differently rather than an action taken, and stay in the manual pass with the reason
- * written beside them.
+ * This is where most software is careless. The manual checklist listed five ways and is
+ * no longer in the tree. Two of them can be caused deterministically from a test: an
+ * agent profile pointing at a binary that is not there, and a pane's shell killed from
+ * outside. The other three — a directory that is not a git repository, a very large
+ * repository, and revoked network access — need a machine set up differently rather
+ * than an action taken, and stay in the manual pass with the reason written beside them.
  *
  * The claim in both cases is the same one, and it is a claim about *words*: Tervin
  * says which binary, and Tervin says the process exited. Failing silently and failing

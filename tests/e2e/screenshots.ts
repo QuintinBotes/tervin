@@ -4,10 +4,9 @@
  * `artifacts/e2e/screenshots/` fills with PNGs on every run, and a directory of pictures
  * produced by a test suite reads as a visual regression suite to anyone who did not write
  * this harness. Nothing reads *these* files back: no assertion opens one, and none of
- * them is a baseline. Saying that in `docs/TESTING.md` is necessary and not sufficient,
- * because the person most likely to be misled is the one running `ls` in this directory
- * after a red run — so the claim travels with the artefacts instead of only with the
- * documentation.
+ * them is a baseline. The guide that used to say so was deleted, and saying it in a guide
+ * was never sufficient anyway: the person most likely to be misled is the one running
+ * `ls` in this directory after a red run, so the claim travels with the artefacts.
  *
  * One scenario does now compare two frames — `appearance.e2e.ts` photographs a region
  * twice and requires the two to be identical — and the note says so rather than leaving a
@@ -124,9 +123,9 @@ how two frames differ. Nothing captured here is passed to it: the frames it comp
 from tests/e2e/baselines/ and from captures held in memory, and there is no stored frame
 to compare one of these against.
 
-docs/TESTING.md says what each lane proves and what it does not, and
-docs/v1/specs/23-e2e-verification.md section 23.7 is the specification the baseline lane
-was built to.
+tests/e2e/baselines/README.md says how these are regenerated and what the baseline lane
+proves. The guide that used to say what each lane proves, and the specification the lane
+was built to, were both deleted: neither is in the tree to point at.
 `;
 
 /** Write the note into `dir`, and return the path written. */

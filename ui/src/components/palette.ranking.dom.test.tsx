@@ -25,7 +25,7 @@
  * **The empty state is an action, and it obeys the picker rule.** The v2 mockup's line
  * is *"No matches. ⌘⏎ runs it in the focused pane."* Its shape is right and both of its
  * particulars are wrong — running it is the one thing a picker may not do
- * (`docs/TESTING.md` §4.5), and ⌘⏎ already sends a prompt to an agent. What is built is
+ * (`CLAUDE.md`), and ⌘⏎ already sends a prompt to an agent. What is built is
  * the shape with the existing mechanism: Return writes what was typed onto the focused
  * pane's prompt. The third test reads the bytes back and asserts there is no newline
  * among them, and that the workspace records no Block — the same pair of claims

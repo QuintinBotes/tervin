@@ -38,11 +38,11 @@
  *
  * ## Export is a file, and it is the one place output is written into a document
  *
- * Warp's notebook has a share-as-a-link half and `COMPETITIVE-SPEC.md` section 5 refuses it
- * permanently, so the control here reads "Export to a file" and what comes back is the
- * path that was written. Exporting is also the one route by which what a run printed ends
- * up inside a document, which is why that is a control of its own, off unless it is
- * turned on, with the sentence saying what output routinely carries beside it.
+ * Warp's notebook has a share-as-a-link half and Tervin refuses it permanently, so the
+ * control here reads "Export to a file" and what comes back is the path that was
+ * written. Exporting is also the one route by which what a run printed ends up inside a
+ * document, which is why that is a control of its own, off unless it is turned on, with
+ * the sentence saying what output routinely carries beside it.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

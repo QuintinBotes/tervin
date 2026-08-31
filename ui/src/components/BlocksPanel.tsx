@@ -1077,8 +1077,7 @@ export const OUTPUT_BOX: CSSProperties = {
  * once when the command ends and never rewritten, so "lines 2 to 4" means the same text
  * after a relaunch as it did when it was written. That is why annotation is offered here
  * and not over a pane's live scrollback, where reflow re-wraps every row and a restored
- * pane is keyed by an id minted per process — the reason is in `docs/COMPETITIVE-SPEC.md`
- * 3.6, and the refusal is deliberate rather than pending.
+ * pane is keyed by an id minted per process. The refusal is deliberate, not pending.
  *
  * Numbers are counted over the text `blockOutput` returned, which is the text below.
  * When that text is not available — the spill file is gone, or the output is longer than
@@ -1363,13 +1362,12 @@ function OutputRegion({
  * decision: the mark on a matched line *is* the hairline this row already draws over an
  * annotated range, rather than a second kind of decoration living somewhere else.
  *
- * There is deliberately no live decoration in the pane. `docs/COMPETITIVE-SPEC.md` 3.6
- * already refuses a note on scrollback no command owns, because a pane has no anchor
- * that survives a reflow or a restore; and a match arrives as an event on a different
- * transport from the bytes it matched, so it cannot be ordered against them — which is
- * why the pane reads `133;B` out of the byte stream in the renderer rather than being
- * told about it. A highlight painted from an event would land wherever the pane had got
- * to by the time it arrived.
+ * There is deliberately no live decoration in the pane. A note on scrollback no command
+ * owns is already refused, because a pane has no anchor that survives a reflow or a
+ * restore; and a match arrives as an event on a different transport from the bytes it
+ * matched, so it cannot be ordered against them — which is why the pane reads `133;B`
+ * out of the byte stream in the renderer rather than being told about it. A highlight
+ * painted from an event would land wherever the pane had got to by the time it arrived.
  */
 function AnnotationLine({
   annotation,

@@ -1568,8 +1568,8 @@ export const blockTagsAll = () => invoke<string[]>("block_tags_all");
  * Annotations on a Block, in the order they appear in its output.
  *
  * Only a Block's output has them. A region of live scrollback has no anchor that
- * survives a reflow or a restore, so there is no pane-scoped call here to reach for —
- * the refusal and its reason are in `docs/COMPETITIVE-SPEC.md` 3.6.
+ * survives a reflow or a restore, so there is no pane-scoped call here to reach for.
+ * The refusal is deliberate, not pending.
  */
 export const annotationList = (blockId: string) =>
   invoke<Annotation[]>("annotation_list", { blockId });
@@ -3767,10 +3767,10 @@ export const notebookPlan = (path: string, cell: number) =>
 /**
  * Where an exported document went, and what went into it.
  *
- * There is no second shape for a hosted destination and there is not going to be:
- * `COMPETITIVE-SPEC.md` section 5 refuses the account, the server and the share link
- * permanently, so an export is a file on this machine and the honest thing a surface can
- * report about one is the path it was written to.
+ * There is no second shape for a hosted destination and there is not going to be: the
+ * account, the server and the share link are refused permanently, so an export is a file
+ * on this machine and the honest thing a surface can report about one is the path it was
+ * written to.
  */
 export interface Export {
   /** The file that was written, absolute, with any `~/` already expanded by the host. */

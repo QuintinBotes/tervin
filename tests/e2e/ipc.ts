@@ -10,7 +10,7 @@
  * Reach for it only when the claim is about state the interface does not show —
  * the project root resolved before the first frame, or a Block row that exists in
  * SQLite whether or not a panel is open. Anything a user can see should be asserted
- * the way a user sees it. See docs/TESTING.md.
+ * the way a user sees it.
  */
 
 interface Stash {

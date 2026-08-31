@@ -6,10 +6,10 @@
  *
  * Completion normally asks the user's own shell, and asking costs nothing but time.
  * `--help` parsing is the exception: turning it on means Tervin executes a binary out
- * of `PATH` to find out what its flags are. `COMPETITIVE-SPEC.md` §3.2 rejected that as
- * a default for exactly that reason, so what is asserted here is the refusal — a fresh
- * profile reads off, nothing is written until the user writes it, and the copy beside
- * the switch states the cost rather than describing the feature.
+ * of `PATH` to find out what its flags are. That was rejected as a default for exactly
+ * that reason, so what is asserted here is the refusal — a fresh profile reads off,
+ * nothing is written until the user writes it, and the copy beside the switch states
+ * the cost rather than describing the feature.
  *
  * The second half is 03.6: a shell there is no driver for is stated on a surface rather
  * than only inside the menu, so a nushell user who never presses ⌘E is still told — and

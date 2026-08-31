@@ -48,8 +48,8 @@ import { ACTION_STATUS, DEFAULT_BINDINGS, formatChord } from "./keymap";
  * one of them is what `formatChord` prints.
  *
  * The trailing lookahead is the one thing the README's copy did not need. A modifier
- * glyph is also how prose abbreviates a *class* of keys, and `docs/COMPETITIVE-SPEC.md`
- * writes "⇧arrows" and "⇧Return" — which without it are read as the chords ⇧A and ⇧R,
+ * glyph is also how prose abbreviates a *class* of keys, and a document since deleted
+ * wrote "⇧arrows" and "⇧Return" — which without it are read as the chords ⇧A and ⇧R,
  * neither of which anybody wrote. Requiring the character after the key to be neither a
  * letter nor a digit reads those as the words they are. It cannot hide a real chord:
  * the interface never prints one with a letter immediately after it.

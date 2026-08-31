@@ -16,7 +16,7 @@
  *   source and never ranks across them, so the sections are the shape of the answer
  *   rather than a decoration on it — and a row has to sit under the heading naming its
  *   own kind, which is asserted by reading rows out of each group's own container.
- * - **A row fills the pane and does not run it.** `TESTING.md` 4.5, asserted on the
+ * - **A row fills the pane and does not run it.** `CLAUDE.md`, asserted on the
  *   bytes: what `writeToPane` sent is the command with no newline after it.
  * - **A source that could not be asked prints its reason.** `sessions` is always
  *   unavailable and `commits` is unavailable outside a repository, and both must read as
@@ -388,7 +388,7 @@ describe("universal search", () => {
     fireEvent.keyDown(box, { key: "Enter" });
 
     // The command, and nothing after it. A trailing newline is the difference between
-    // offering a command and running one, which is what `TESTING.md` 4.5 is about.
+    // offering a command and running one, which is what `CLAUDE.md` is about.
     expect(written()).toEqual(["cargo test -p agent-runtime"]);
     expect(written()[0]).not.toContain("\n");
     expect(written()[0]).not.toContain("\r");

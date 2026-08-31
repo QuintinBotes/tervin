@@ -9093,11 +9093,11 @@ fn plan_notebook_cell(
 // ============================================================ export
 //
 // Spec 06.5 in one sentence: a workflow or notebook exports as a *file*, and there is no
-// service to send it to. `COMPETITIVE-SPEC.md` §5 refuses the hosted half permanently —
-// it needs accounts, seats and somewhere to hold other people's commands — so a control
-// that produced a path and called it sharing would be the fake feature parity DESIGN.md
-// lists as an instant reject. What these two commands do is write a file where the user
-// pointed, and answer with where it went. Nothing leaves the machine.
+// service to send it to. Tervin refuses the hosted half permanently — it needs accounts,
+// seats and somewhere to hold other people's commands — so a control that produced a
+// path and called it sharing would be the fake feature parity DESIGN.md lists as an
+// instant reject. What these two commands do is write a file where the user pointed, and
+// answer with where it went. Nothing leaves the machine.
 //
 // Neither is gated on `.tervin/` consent, and the line is the one `notebook_open` draws:
 // reading a document is reading. Consent gates the routes that put a committed command

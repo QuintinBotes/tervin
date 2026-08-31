@@ -98,7 +98,7 @@ interface Reference {
 /**
  * Every section reference bound to a file name, in one document.
  *
- * Two forms are read. The first is adjacency — `` `docs/TESTING.md` §4 ``, or the same
+ * Two forms are read. The first is adjacency — `` `docs/DESIGN.md` §4 ``, or the same
  * inside a Markdown link — where the file name is the last thing before the `§`. The
  * second is continuation: `§4.1 and §4.7` names one document twice, and only the first
  * of the two is adjacent to it.

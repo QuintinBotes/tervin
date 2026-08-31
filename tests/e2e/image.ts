@@ -1,12 +1,11 @@
 /**
  * Reading a PNG, and saying how two of them differ.
  *
- * Nothing in this repository could read an image before this file existed —
- * `docs/TESTING.md` cited that absence as its evidence that the screenshots are
- * captured and never compared. This is the primitive that the baseline suite is built
- * on, and only that: it knows nothing about baselines, conditions or where a picture
- * lives. `tests/e2e/visual.ts` is what stores a frame and decides one against another;
- * everything here is a function of two buffers.
+ * Nothing in this repository could read an image before this file existed, which was the
+ * evidence that screenshots were captured and never compared. This is the primitive that
+ * the baseline suite is built on, and only that: it knows nothing about baselines,
+ * conditions or where a picture lives. `tests/e2e/visual.ts` is what stores a frame and
+ * decides one against another; everything here is a function of two buffers.
  *
  * It is a module rather than three imports in each scenario because the bounds below are
  * the whole argument. A visual suite that cries wolf gets ignored and then deleted, and a

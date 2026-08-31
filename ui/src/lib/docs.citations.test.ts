@@ -91,9 +91,23 @@ function scanned(): string[] {
  */
 const CITATION = /docs\/([A-Z][A-Z0-9-]*\.md)|`(?:docs\/)?([A-Z][A-Z0-9-]*\.md)`/g;
 
-/** Every document name cited in one file, in order, with repeats kept. */
+/**
+ * Every document name cited in one file, in order, with repeats kept.
+ *
+ * A match immediately preceded by a colon is dropped, because that is `git show
+ * <rev>:<path>` and the path is an argument rather than a citation. The two are opposites:
+ * a citation points at a file a reader is expected to find, and this one names a file the
+ * sentence has just said is *not* in the tree, in the command that gets it back.
+ * `docs/INDICATION.md` does exactly that for the handoff note, and `docs/PERFORMANCE.md`
+ * is the owner-set precedent for the form.
+ *
+ * The rule is a colon with no space, which is git's own syntax. "See: docs/FOO.md" has a
+ * space and is still read as the citation it is.
+ */
 function citationsIn(text: string): string[] {
-  return [...text.matchAll(CITATION)].map((match) => match[1] ?? match[2]!);
+  return [...text.matchAll(CITATION)]
+    .filter((match) => text[match.index - 1] !== ":")
+    .map((match) => match[1] ?? match[2]!);
 }
 
 /**
@@ -129,34 +143,35 @@ const NOT_OURS: Record<string, string> = {
 };
 
 /**
- * Documents that were deleted with their citations left behind, recorded rather than
- * fixed.
+ * Documents deleted with their citations left behind, recorded rather than fixed.
  *
- * Each is the defect this file exists for, and each belongs to a sweep this slice does
- * not own: F14 was the manual-test checklist alone, and its 78 citations needed a
- * judgement per sentence rather than a substitution. Recording them is what stops the
- * assertion below from being written as "some things are broken and that is fine".
+ * **Empty, and that is the point of it existing.** It held three names and 83 citations:
+ * the testing guide, the competitor teardown and the handoff note, all cut on 2026-08-24
+ * in the v1 reorganisation. Each is now either redirected to the document that carries
+ * the claim today, or rewritten to say plainly that nothing records it any more.
+ *
+ * Two things the sweep turned up that the ledger's own reasons had wrong. It said the
+ * handoff note was "folded into docs/INDICATION.md"; it was not folded anywhere, it was
+ * cut, and INDICATION.md quotes one passage of it and says so. And the testing guide had
+ * no §6 at all, so a citation of "§6" was fabricated before the file was ever deleted,
+ * which is the failure mode a dead cross-reference hides best.
  *
  * The set is asserted exactly, so it fails both ways: a fourth deleted document fails
- * immediately, and so does one of these three whose last citation is gone and whose line
- * is still here. A ledger that only ever grows is how a known defect becomes a permanent
- * one.
+ * immediately, and so would a line left here after its last citation went. A ledger that
+ * only ever grows is how a known defect becomes a permanent one.
  */
-const KNOWN_MISSING: Record<string, string> = {
-  "COMPETITIVE-SPEC.md": "the competitor teardown, deleted 2026-08-24",
-  "HANDOFF.md": "the agent handoff note, folded into docs/INDICATION.md",
-  "TESTING.md": "the testing guide, deleted 2026-08-24",
-};
+const KNOWN_MISSING: Record<string, string> = {};
 
 /**
  * The most unresolved citations this tree is allowed to hold.
  *
- * A ceiling rather than an exact count, because the set above is keyed by document and a
- * count keyed by nothing would churn on every comment reflow. What it buys is the case
- * the set alone misses: a new sentence citing one of the three names already recorded.
- * 83 is what the tree held when this was written; lower it when a sweep clears some.
+ * Zero, which makes this assertion currently unable to fail on its own: with the ledger
+ * empty, anything it would catch fails the exact-set assertion above first. It is kept
+ * rather than deleted because it is the only guard the moment a name is ever added back,
+ * and it is the one that catches the case the set cannot: a *new* sentence citing a name
+ * already recorded. Written down as vacuous rather than left looking like a measurement.
  */
-const CEILING = 83;
+const CEILING = 0;
 
 interface Dead {
   readonly file: string;
@@ -221,9 +236,20 @@ describe("a document a citation names", () => {
       "// `docs/DESIGN.md` is real and must resolve.",
       "// docs/lowercase.md is not a document name.",
       "// A path like target/debug/GONE.md is not a citation.",
+      // The git-revision rule, both ways round. The first is the form `docs/INDICATION.md`
+      // uses to hand a reader back a document that was cut, which is an instruction rather
+      // than a dead pointer; the second has a space after the colon and is ordinary prose,
+      // so it stays a citation and stays subject to the rule.
+      "// Run `git show 71111ef^:docs/CUT-AWAY.md` to read it.",
+      "// See: docs/STILL-CITED.md for the argument.",
     ].join("\n");
 
-    expect(citationsIn(probe)).toEqual(["GONE.md", "ALSO-GONE.md", "DESIGN.md"]);
+    expect(citationsIn(probe)).toEqual([
+      "GONE.md",
+      "ALSO-GONE.md",
+      "DESIGN.md",
+      "STILL-CITED.md",
+    ]);
     expect(exists("DESIGN.md", "ui/src/lib/x.ts"), "docs/DESIGN.md did not resolve").toBe(true);
     expect(exists("GONE.md", "ui/src/lib/x.ts"), "a deleted document resolved").toBe(false);
   });

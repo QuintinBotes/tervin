@@ -322,9 +322,9 @@ describe("what the application menu is not", () => {
     const text = (menu.textContent ?? "").toLowerCase();
 
     // Four of Warp's eleven rows. Tervin has no account, no telemetry, no login and no
-    // paid tier, and `COMPETITIVE-SPEC.md` section 5 refuses the hosted half permanently
-    // rather than deferring it — so a row implying one would be a capability claimed by
-    // a menu item, which is the cheapest way there is to break the honesty rule.
+    // paid tier, and the hosted half is refused permanently rather than deferred — so a
+    // row implying one would be a capability claimed by a menu item, which is the
+    // cheapest way there is to break the honesty rule.
     for (const refused of ["log out", "sign in", "sign out", "upgrade to", "invite", "slack"]) {
       expect(text, `the menu offers "${refused}"`).not.toContain(refused);
     }

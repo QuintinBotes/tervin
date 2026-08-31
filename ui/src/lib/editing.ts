@@ -41,7 +41,7 @@
  * several ranges edited at once with only one caret drawn is an invisible modal state,
  * which `ThreadPanel.tsx` already rules out where it decides to show vim's NORMAL
  * indicator. Editing four lines at once is what the editor one pane away is for.
- * `COMPETITIVE-SPEC.md` 3.6 records this as a decision, not a deferral.
+ * This is a decision, not a deferral.
  */
 
 /** The editable state of the composer. */

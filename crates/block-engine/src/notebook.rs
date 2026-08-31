@@ -1,8 +1,8 @@
 //! Notebooks: prose with runnable commands in it, kept as markdown.
 //!
 //! Warp's notebook is a document interleaving prose and commands, with what each run did
-//! kept beside it. This is that, minus the share-as-a-link half `COMPETITIVE-SPEC.md` §5
-//! refuses permanently, and with the one decision the spec leaves open answered below.
+//! kept beside it. This is that, minus the share-as-a-link half Tervin refuses
+//! permanently, and with the format decision answered below.
 //!
 //! ## Why a markdown file rather than a Tervin-shaped container
 //!
