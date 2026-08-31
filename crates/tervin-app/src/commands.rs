@@ -2753,7 +2753,7 @@ fn note_unknown(risk: &mut tervin_core::RiskAssessment, reason: &str) {
     if !risk.reasons.iter().any(|r| r == reason) {
         risk.reasons.push(reason.to_string());
     }
-    let effect = "Unknown — Tervin could not inspect this action.";
+    let effect = "Unknown: Tervin could not inspect this action.";
     if !risk.side_effects.iter().any(|e| e == effect) {
         risk.side_effects.push(effect.to_string());
     }
@@ -6317,7 +6317,7 @@ pub fn read_project_text(
         return Err(CommandError::new(
             "file_too_large",
             format!(
-                "{} is {} bytes; this panel opens at most {} and will not show part of a file as though it were the whole of it. A pane can still open it — `less {}`, or your own editor.",
+                "{} is {} bytes; this panel opens at most {} and will not show part of a file as though it were the whole. A pane can still open it: `less {}`, or your own editor.",
                 target.display(),
                 meta.len(),
                 MAX_TEXT_FILE,
@@ -6333,7 +6333,7 @@ pub fn read_project_text(
         CommandError::new(
             "not_text",
             format!(
-                "{} is not UTF-8 text — the first byte that is not runs at offset {}. A pane can still read it as bytes — `od -c {}` — which is what it is.",
+                "{} is not UTF-8 text; the first byte that is not runs at offset {}. A pane can read it as bytes: `od -c {}`.",
                 target.display(),
                 e.utf8_error().valid_up_to(),
                 target.display()
@@ -6554,7 +6554,7 @@ pub fn write_project_text(
         return Err(CommandError::new(
             "file_too_large",
             format!(
-                "This edit is {} bytes; {} writes at most {}, which is what it can read back. Nothing was written and the edit is still here — shorten it, or copy it out of the panel.",
+                "This edit is {} bytes; {} writes at most {}. Nothing was written and the edit is still here: shorten it, or copy it out of the panel.",
                 text.len(),
                 target.display(),
                 MAX_TEXT_FILE
@@ -6581,7 +6581,7 @@ pub fn write_project_text(
         return Err(CommandError::new(
             "changed_on_disk",
             format!(
-                "{} has changed on disk since it was opened here — {}. Nothing was written.",
+                "{} has changed on disk since it was opened here: {}. Nothing was written.",
                 target.display(),
                 how
             ),
@@ -6883,7 +6883,7 @@ pub fn save_scrollback(
         if state.is_secure_input(&PaneId::from(pane_id.to_string())) {
             return Err(CommandError::new(
                 "scrollback_save",
-                "this pane is reading input it does not echo — a password prompt — so its \
+                "this pane is reading input it does not echo (a password prompt), so its \
                  screen was not saved. The previously saved screen is untouched, and \
                  saving resumes when the prompt is answered.",
             ));
@@ -8884,8 +8884,7 @@ fn save_notebook(
             "too_many_cells",
             format!(
                 "This notebook has {cells} command cells and Tervin keeps at most {}. \
-                 Nothing was written — splitting it into two notebooks keeps every \
-                 command rather than dropping one.",
+                 Nothing was written; split it into two notebooks to keep every command.",
                 block_engine::notebook::MAX_CELLS
             ),
         ));
@@ -8969,7 +8968,7 @@ fn notebook_file(root: &Path, handle: &str) -> Result<PathBuf> {
             "bad_notebook_path",
             format!(
                 "{handle:?} is not a notebook path. {detail} A notebook lives at \
-                 .tervin/notebooks/<name>.md — letters, digits, dots, dashes and \
+                 .tervin/notebooks/<name>.md: letters, digits, dots, dashes and \
                  underscores."
             ),
         ))
@@ -9137,7 +9136,7 @@ const MAX_EXPORT_RUN_OUTPUT: usize = 64 * 1024;
 /// `.tervin/` carries none of this.
 const OUTPUT_DISCLOSURE: &str = "Tervin wrote this section when the file was exported. It \
 is not part of the notebook in .tervin/: the committed document records a reference to \
-each run — the Block's id, its exit code and the time — and never what the run printed, \
+each run (the Block's id, its exit code and the time) and never what the run printed, \
 because command output routinely carries a token, an internal hostname or somebody's home \
 directory. This file carries it, so this file is not the committed one.";
 
@@ -9493,7 +9492,7 @@ fn write_export(destination: &str, text: &[u8]) -> Result<(PathBuf, usize)> {
         return Err(CommandError::new(
             "bad_destination",
             format!(
-                "{} is a directory. Nothing was written — name a file inside it.",
+                "{} is a directory. Nothing was written; name a file inside it.",
                 target.display()
             ),
         ));
@@ -10433,8 +10432,8 @@ fn unanswerable(source: SearchSource, f: &SearchFilters, here: Option<&str>) -> 
             }
             (
                 names,
-                "an event records which runtime said it, in which project, and when — a \
-                 prompt has no branch, no machine, no tag and no exit status",
+                "an event records which runtime said it, in which project, and when; a \
+                 prompt has no branch, machine, tag or exit status",
             )
         }
         SearchSource::Files => {

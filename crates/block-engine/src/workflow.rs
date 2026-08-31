@@ -158,7 +158,7 @@ pub enum WorkflowError {
     NameTooLong,
     #[error("no commands; a workflow needs `command: …` or a `steps:` list")]
     NoCommands,
-    #[error("both `command:` and `steps:`; use one — `command:` is Warp's single-command form and `steps:` is the sequence form")]
+    #[error("both `command:` and `steps:`; use one. `command:` is Warp's single-command form and `steps:` is the sequence form")]
     BothCommandAndSteps,
     #[error("{0} steps, more than the {MAX_STEPS} a workflow may have; run a script from one step instead")]
     TooManySteps(usize),

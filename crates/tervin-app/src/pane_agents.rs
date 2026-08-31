@@ -182,7 +182,7 @@ impl PaneAgents {
                 session,
             );
             event.summary = format!(
-                "{} is running in this pane — Tervin is watching, not driving",
+                "{} is running in this pane; Tervin is watching, not driving",
                 session.identity.display_name
             );
             out.events.push(event);

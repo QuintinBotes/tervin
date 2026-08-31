@@ -327,7 +327,7 @@ describe("always allowing one host", () => {
     expect(written).toEqual(["first", "second"]);
     // Not silent. The clipboard changed with nobody touching it, and this line is also
     // the only route to the control in Settings that takes the answer back.
-    expect(notices(container)).toContain("You chose to always allow this host");
+    expect(notices(container)).toContain("You always allow this host");
 
     // Written where a restart will find it. The store is module state that survives a
     // remount, so the restart is modelled by reading the setting back in rather than by

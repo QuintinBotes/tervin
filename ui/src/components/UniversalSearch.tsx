@@ -706,8 +706,8 @@ export function UniversalSearch() {
             ? null
             : scrollbackBound(scrollback.panes, findChord),
         empty: (query) =>
-          `No line on screen matches “${query}”. A command whose pane has closed is not ` +
-          `here — it is under Blocks, searched by the same query.`,
+          `No line on screen matches “${query}”. A command whose pane has closed is ` +
+          `under Blocks, searched by the same query.`,
         rows: drawn,
       });
     };

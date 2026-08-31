@@ -32,8 +32,10 @@ cask "tervin" do
   desc "Agent-native terminal workspace"
   homepage "https://github.com/QuintinBotes/tervin"
 
-  # Pre-1.0: a minor release may change on-disk formats, so an auto-upgrade should be
-  # a deliberate act until the schema settles.
+  # A release may change on-disk formats, so an auto-upgrade should be a deliberate act
+  # until the schema settles. This said "Pre-1.0" and gave the version as the reason,
+  # which stopped being true at 1.0.0 while the reason itself did not: the schema is what
+  # decides this, not the number in front of it.
   livecheck do
     url :url
     strategy :github_latest

@@ -403,9 +403,13 @@ export function ApprovalSheet() {
             <div id="approval-reason" className="selectable">
               {request.reason}
             </div>
-            {risk.reasons.map((r) => (
-              <div key={r} className="meta">· {r}</div>
-            ))}
+            {/* The request's own reason is drawn above, and Tervin Rules' first finding
+                is frequently the same string, so the section printed one sentence twice. */}
+            {risk.reasons
+              .filter((r) => r !== request.reason)
+              .map((r) => (
+                <div key={r} className="meta">· {r}</div>
+              ))}
           </Section>
 
           {risk.categories.length > 0 && (
@@ -784,7 +788,7 @@ export function ApprovalSheet() {
           }}
         >
           Whatever you choose becomes one row in the Ledger with your name on it. Allowing
-          this never allows <code className="mono">rm -rf /</code> — the rule matched this
+          this never allows <code className="mono">rm -rf /</code>: the rule matched this
           path, not the program.
         </div>
       </div>
@@ -815,7 +819,7 @@ export function ApprovalSheet() {
  */
 function reachSentence(blast: BlastRadius | undefined): string {
   if (blast === undefined) {
-    return "Tervin did not work this out — a radius is read off a command line, and this request is not one.";
+    return "Tervin did not work this out: this request is not a command line.";
   }
   if (blast.named.length === 0) {
     return blast.widenings.length > 0

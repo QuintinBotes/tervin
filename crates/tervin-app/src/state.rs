@@ -2685,7 +2685,7 @@ impl PermissionArbiter for TervinArbiter {
                         let reason = format!(
                             "Held for a person by Tervin Rules: {held_because}. Nobody \
                              answered before this attempt had to be let go, so nothing \
-                             was decided — the request is still waiting in Tervin."
+                             was decided: the request is still waiting in Tervin."
                         );
                         // A row of its own, and not `denied`. Nobody decided this: the
                         // request is still pending and can still be answered, and what

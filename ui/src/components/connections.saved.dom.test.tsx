@@ -143,7 +143,7 @@ describe("Saved connections", () => {
     expect(previewed).toBe("ssh -t prod");
 
     // The row's own control rather than the row element. `.list-row` is the container
-    // and not the button: `rename` and `forget` are siblings of the control that opens
+    // and not the button: `Rename` and `Forget` are siblings of the control that opens
     // the connection, because a button may not contain a button. The open control is
     // the first of them, and it is the one carrying the name and the preview.
     fireEvent.click(row.querySelector("button")!);
@@ -257,7 +257,7 @@ describe("Saved connections", () => {
     const row = [...container.querySelectorAll(".list-row")].find((r) =>
       r.textContent?.includes("Production (eu-west)"),
     )!;
-    const forget = [...row.querySelectorAll("button")].find((b) => b.textContent === "forget")!;
+    const forget = [...row.querySelectorAll("button")].find((b) => b.textContent === "Forget")!;
     fireEvent.click(forget);
 
     await waitFor(() => expect(remove).toHaveBeenCalledWith("cp_1"));

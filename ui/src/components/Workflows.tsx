@@ -203,7 +203,7 @@ export function Workflows() {
       const written = await api.workflowExport(workflow.path, destination);
       // The path the host used, not the one that went in: a `~/` is expanded on that
       // side, and a sentence naming a path nothing wrote to is a sentence that is wrong.
-      setExported(`Written to ${written.path} — ${written.bytes.toLocaleString()} bytes.`);
+      setExported(`Wrote ${written.bytes.toLocaleString()} bytes to ${written.path}.`);
     } catch (e) {
       setExported(describeError(e));
     }
@@ -348,14 +348,12 @@ function ListView({
         {said}
         {/* No control and no chord, and that is the honest answer rather than a missing
             one: Tervin reads `.tervin/` and never writes it, so there is no button here
-            that would create a workflow. What a reader can act on is the path and the
-            format, which is what the sentence names. */}
+            that would create a workflow. What a reader can act on is the path, which is
+            what the sentence names. */}
         <div className="empty" data-testid="workflows-empty">
           This project has no workflows. One is a YAML file you commit to{" "}
-          <code>.tervin/workflows/</code>; Tervin reads that directory and never writes
-          it. Warp's own workflow format is read as written, and a <code>steps:</code>{" "}
-          list is Tervin's addition for a sequence that stops at the first step which does
-          not succeed.
+          <code>.tervin/workflows/</code>. Tervin reads that directory and never writes
+          it.
         </div>
       </>
     );
@@ -377,7 +375,7 @@ function ListView({
             <span className="meta">
               {list.consent.state === "stale"
                 ? "This project's .tervin/ has changed since it was enabled, so nothing in it can be started until it has been read again."
-                : "This project's .tervin/ is not enabled. These files arrived with the repository, and none of them can be started until the command lines in them have been read."}
+                : "This project's .tervin/ is not enabled, so nothing in it can be started until the command lines have been read."}
             </span>
             <div className="row" style={{ gap: "var(--sp-2)" }}>
               <button
@@ -453,9 +451,7 @@ function ListView({
         <span className="meta grow" style={{ textWrap: "pretty" }}>
           A workflow runs in the focused pane, one step at a time. Each step goes through
           Tervin Rules first, and the run stops at the first one that does not succeed.
-          Export writes the file where you point it on this machine — Tervin has no
-          account and no server to keep a copy on, so a workflow travels the way the
-          repository does.
+          Export writes the file where you point it on this machine.
         </span>
       </Footer>
     </>
@@ -545,8 +541,8 @@ function Row({
         // The author's typo, and nothing else in the product would ever tell them: an
         // argument with a carefully written default that no command interpolates.
         <div className="meta tone-amber">
-          Declared under arguments: and mentioned by no command —{" "}
-          {workflow.unused_arguments.join(", ")}
+          {workflow.unused_arguments.join(", ")} declared under arguments: and used by no
+          command.
         </div>
       )}
       {workflow.unrecognised.length > 0 && (
@@ -710,9 +706,8 @@ function PlanView({
 
         {plan.unfilled.length > 0 && (
           <span className="meta tone-amber" data-testid="workflow-plan-unfilled">
-            {plan.unfilled.join(", ")} not filled in — left in the commands rather than
-            removed, so a step will fail at the prompt instead of running with an argument
-            missing.
+            {plan.unfilled.join(", ")} not filled in. They stay in the commands, so a step
+            fails at the prompt instead of running with an argument missing.
           </span>
         )}
 
@@ -738,7 +733,7 @@ function PlanView({
             ? "Each step is put to Tervin Rules, typed at the focused pane's prompt, and sent. The run stops at the first step that does not succeed."
             : inFlight
               ? "Nothing will be submitted while another sequence is still going."
-              : "A sequence stops on the first step that does not succeed, and this pane cannot report what a step did — so nothing will be submitted to it."}
+              : "This pane cannot report what a step did, so nothing will be submitted to it."}
         </span>
         <button className="btn btn-xs" data-testid="workflow-back" onClick={onBack}>
           Back
@@ -824,7 +819,7 @@ function RunView({
         <span className="meta grow">
           {over
             ? "Every step that ran left a Block in this pane, with its output and exit code."
-            : "Cancelling stops the next step being submitted. A step already running in the pane is not killed — Tervin does not control that shell."}
+            : "Cancelling stops the next step being submitted. A step already running in the pane is not killed."}
         </span>
         {over ? (
           <button className="btn btn-xs" data-testid="workflow-run-back" onClick={onBack}>

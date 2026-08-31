@@ -418,7 +418,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                     void startNaming(entry.profile.kind, entry.profile.label, entry.profile.id)
                   }
                 >
-                  rename
+                  Rename
                 </button>
                 <button
                   className="btn btn-xs btn-ghost"
@@ -426,7 +426,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                   disabled={busy}
                   onClick={() => void forget(entry.profile.id)}
                 >
-                  forget
+                  Forget
                 </button>
               </>
             }
@@ -983,7 +983,7 @@ function ArrangementRow({
           title={t("connections.title.forgetArrangement")}
           onClick={onForget}
         >
-          forget
+          Forget
         </button>
       </div>
       <span className="mono meta truncate" style={{ textAlign: "left" }}>

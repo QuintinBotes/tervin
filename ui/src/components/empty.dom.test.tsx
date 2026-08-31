@@ -752,7 +752,7 @@ const SITES: Site[] = [
 
   {
     file: "components/ThreadPanel.tsx",
-    says: "Start a Thread by describing a task in the composer below",
+    says: "Describe a task in the composer below and send it with",
     kind: "list",
     routes: [{ chord: "composer.send" }],
   },
@@ -761,13 +761,13 @@ const SITES: Site[] = [
     says: "Nothing has happened on this Thread yet",
     // `pending` rather than `list`, and the kind carries no route because there is
     // nothing to offer: a Thread exists, it has been asked for something, and the only
-    // honest thing to say is what will appear here when it answers. A chord under this
-    // would be advice about a problem the reader does not have. The scan could not see
-    // this site before, because the timeline drew no element at all for a Thread with no
-    // events — the region was simply blank.
-    // The sentence is copied word for word from `ContextInspector.tsx`, which answers
-    // the same case one column over and on the same screen. Two sentences for one fact
-    // is how they come apart.
+    // honest thing to say is that nothing has come back. A chord under this would be
+    // advice about a problem the reader does not have. The scan could not see this site
+    // before, because the timeline drew no element at all for a Thread with no events:
+    // the region was simply blank.
+    // `ContextInspector.tsx` answers the same case one column over and on the same
+    // screen, opening on this same clause and then naming what will appear. This column
+    // stops at the absence rather than saying the rest of it twice on one screen.
     kind: "pending",
   },
 
@@ -1318,7 +1318,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
   it("the_thread_timeline_offers_the_chord_that_sends_a_prompt", () => {
     const { container } = render(<ThreadPanel />);
     const { text, caps } = routeOf(container);
-    expect(text).toContain("Start a Thread by describing a task");
+    expect(text).toContain("Describe a task in the composer below");
     expect(caps).toEqual([chordFor("composer.send")]);
   });
 

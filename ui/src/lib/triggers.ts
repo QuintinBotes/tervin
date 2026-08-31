@@ -471,7 +471,7 @@ export function runTriggerCommands(
     sayOnce(
       "no_prompt",
       `Trigger “${fired.triggerName}” matched, and the pane it matched in reported no ` +
-        `command boundary — a pane inside \`ssh\`, or one whose shell has no Tervin ` +
+        `command boundary: a pane inside \`ssh\`, or one whose shell has no Tervin ` +
         `integration. Tervin cannot tell whether that pane is at a prompt, so ` +
         `\`${first}\` was not typed into it.`,
     );
@@ -838,7 +838,7 @@ export function startTriggerThreads(
       "no_block",
       `Trigger “${fired.triggerName}” asks to start a Thread with the matched ` +
         `command's output attached, and the pane it matched in reported no command ` +
-        `boundary — a pane inside \`ssh\`, or one whose shell has no Tervin ` +
+        `boundary: a pane inside \`ssh\`, or one whose shell has no Tervin ` +
         `integration. There is no stored output to attach, so no Thread was started.`,
     );
     return { kind: "refused", reason: "no_block" };

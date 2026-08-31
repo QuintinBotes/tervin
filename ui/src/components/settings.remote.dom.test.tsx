@@ -133,7 +133,7 @@ describe("hosts and containers you have answered about", () => {
     });
     const view = await shellSection();
 
-    expect(view.container.textContent).toContain("declined — not offered again");
+    expect(view.container.textContent).toContain("declined, not offered again");
     // Nothing was installed, so there is nothing to take off. A button here would send
     // someone to remove a fence that was never written.
     expect(view.queryByTestId("remote-host-uninstall-api")).toBeNull();

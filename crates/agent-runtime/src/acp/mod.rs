@@ -891,7 +891,7 @@ impl Conn {
                     .collect();
                 match crate::runtime::reason_from_stderr(&said) {
                     Some(reason) if !message.contains(&reason) => Err(RuntimeError::Protocol(
-                        format!("{method}: {message} — the agent said: {reason}"),
+                        format!("{method}: {message}. The agent said: {reason}"),
                     )),
                     _ => Err(RuntimeError::Protocol(format!("{method}: {message}"))),
                 }
@@ -1028,7 +1028,7 @@ impl AgentSession for AcpSession {
             .is_err()
         {
             return Err(RuntimeError::Protocol(
-                "the agent is still working on the previous turn — interrupt it first".into(),
+                "the agent is still working on the previous turn; interrupt it first".into(),
             ));
         }
 
@@ -1182,7 +1182,7 @@ impl AgentSession for AcpSession {
             tervin_can_intercept: true,
             explanation: if asks == 0 {
                 "This agent asks Tervin before acting, and Tervin Rules decide. It has \
-                 not asked yet — the agent chooses which actions need permission."
+                 not asked yet; the agent chooses which actions need permission."
                     .to_string()
             } else {
                 format!(

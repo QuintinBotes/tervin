@@ -26,10 +26,10 @@
  *     is known only to the thing that walks it.
  *
  * The redesign changed the words and not the claims. Where a test below reads differently
- * from the one it replaces, the assertion is on the new vocabulary — `yes` / `no` / `—`
- * in a Stoppable column instead of the host's `GATE_LABEL` phrases in a row — and the
- * claim it makes about the surface is the same one or a stronger one. The host's phrases
- * are still checked, because they are still what the tooltips carry and still the
+ * from the one it replaces, the assertion is on the new vocabulary: `yes` / `no` /
+ * `not asked` in a Stoppable column instead of the host's `GATE_LABEL` phrases in a row,
+ * and the claim it makes about the surface is the same one or a stronger one. The host's
+ * phrases are still checked, because they are still what the tooltips carry and still the
  * vocabulary the row arrived in.
  */
 
@@ -301,7 +301,7 @@ describe("The Ledger surface", () => {
     const cell = cells(rows(container)[0]!)[STOPPABLE]!;
     // Neither "yes" nor "no": no rule asked, which is a third answer and not a weaker
     // version of either.
-    expect(cell.textContent).toBe("—");
+    expect(cell.textContent).toBe("not asked");
     expect(cell.getAttribute("title")).toMatch(/no rule asked/i);
   });
 
@@ -547,8 +547,8 @@ describe("The Ledger surface", () => {
 
   it("filters_couldnt_stop_to_what_tervin_watched_rather_than_to_what_it_never_asked_about", async () => {
     // The chip is the filter for runs Tervin could not have prevented. `ungated` is not
-    // one of those: nothing asked about it, which is a different fact and the one the `—`
-    // in the column already tells.
+    // one of those: nothing asked about it, which is a different fact and the one the
+    // `not asked` in the column already tells.
     const container = await show([
       row({ id: "seen", gate: "observed", seq: 1 }),
       row({ id: "unasked", gate: "ungated", seq: 2 }),

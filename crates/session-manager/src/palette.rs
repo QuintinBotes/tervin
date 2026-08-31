@@ -376,7 +376,7 @@ pub fn read_terminal_file(path: &Path) -> PaletteImport {
     if device_rgb {
         notes.push(
             "This profile stores its colours in the display's own colour space (device \
-             RGB) rather than naming one, so they were read as sRGB — which is how an \
+             RGB) rather than naming one, so they were read as sRGB, which is how an \
              unmanaged colour is shown on a modern Mac. If your display profile is not \
              sRGB they will be close rather than exact."
                 .to_string(),
@@ -516,7 +516,7 @@ fn archived_nscolor(data: &[u8]) -> Result<ArchivedColor, String> {
                 };
                 Err(format!(
                     "is stored in {named}. Tervin's themes are sRGB, and converting \
-                     between colour spaces takes colour management Tervin does not do — \
+                     between colour spaces takes colour management Tervin does not do, \
                      so it was not imported rather than imported as a different colour. \
                      It can be entered by hand in the theme editor."
                 ))
@@ -527,9 +527,9 @@ fn archived_nscolor(data: &[u8]) -> Result<ArchivedColor, String> {
     match space {
         nscolorspace::DEVICE_RGB => Ok(ArchivedColor::DeviceRgb(rgb_components(root, "NSRGB")?)),
         nscolorspace::CALIBRATED_RGB => Err(
-            "is stored in NSCalibratedRGBColorSpace — Apple's Generic RGB, whose 1.8 \
+            "is stored in Apple's Generic RGB (NSCalibratedRGBColorSpace), whose 1.8 \
              gamma sRGB does not have. Tervin's themes are sRGB, and converting between \
-             colour spaces takes colour management Tervin does not do — so it was not \
+             colour spaces takes colour management Tervin does not do, so it was not \
              imported rather than imported as a different colour. It can be entered by \
              hand in the theme editor."
                 .to_string(),
@@ -596,7 +596,7 @@ fn rgb_components(root: &plist::Dictionary, key: &str) -> Result<[f64; 3], Strin
             // The same refusal iTerm2's extended-sRGB components get, for the same
             // reason: clamping hands back a colour the user has never seen.
             return Err(format!(
-                "has a component of {value} — outside the 0 to 1 range, so the colour \
+                "has a component of {value}, outside the 0 to 1 range, so the colour \
                  is outside sRGB. Tervin did not import it rather than clamp it to a \
                  colour you have not chosen."
             ));
@@ -745,7 +745,7 @@ fn iterm2_palette(profile: &plist::Dictionary) -> Result<([String; 16], Vec<Stri
                 return Err(format!(
                     "iTerm2 stores this palette in the {space:?} colour space. Tervin's \
                      themes are sRGB, and converting between colour spaces takes colour \
-                     management Tervin does not do — so these colours were not imported \
+                     management Tervin does not do, so these colours were not imported \
                      rather than imported as different colours. A palette iTerm2 keeps \
                      in sRGB imports exactly; any other can be entered by hand in the \
                      theme editor."
@@ -774,7 +774,7 @@ fn iterm2_palette(profile: &plist::Dictionary) -> Result<([String; 16], Vec<Stri
                 // sRGB and describe a colour outside it. Clamping would hand back a
                 // colour the user has never seen while calling it theirs.
                 return Err(format!(
-                    "iTerm2's `Ansi {index} Color` has a {key} of {value} — outside the \
+                    "iTerm2's `Ansi {index} Color` has a {key} of {value}, outside the \
                      0 to 1 range, so the colour is outside sRGB even though the file \
                      names sRGB. Tervin did not import it rather than clamp it to a \
                      colour you have not chosen."
@@ -1009,7 +1009,7 @@ fn finish(
             // theme or an import, and a bare "colour 9 is missing" would send someone
             // looking in the wrong file.
             let mut reason = format!(
-                "{} has fewer than sixteen ANSI colours in it — {}, so nothing was \
+                "{} has fewer than sixteen ANSI colours in it: {}, so nothing was \
                  imported. A palette missing one colour leaves the terminal drawing that \
                  one from a theme that is not yours.",
                 source.display_name(),

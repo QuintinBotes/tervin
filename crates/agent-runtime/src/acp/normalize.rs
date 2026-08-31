@@ -301,7 +301,7 @@ impl Normalizer {
                     // something the agent stated.
                     out.push(self.event(
                         format!(
-                            "$ {} — {}",
+                            "$ {}: {}",
                             first_line(&command, 80),
                             if is_error {
                                 "reported as failed (exit status not reported by the protocol)"
@@ -519,7 +519,7 @@ impl Normalizer {
             format!("exit {exit_code}")
         };
         out.push(self.event(
-            format!("$ {} — {ending}", first_line(command, 80)),
+            format!("$ {}: {ending}", first_line(command, 80)),
             EventPayload::CommandCompleted {
                 command: command.to_string(),
                 exit_code,

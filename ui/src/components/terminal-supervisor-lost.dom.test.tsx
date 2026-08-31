@@ -290,7 +290,7 @@ describe("A pane whose supervisor went away", () => {
     expect(strip).not.toBeNull();
     const copy = strip?.textContent ?? "";
     expect(copy).toContain("Supervisor unreachable");
-    expect(copy).toContain("is not reported as exited");
+    expect(copy).toContain("nothing is reported as exited");
     // Two actions, in this order. Asking a supervisor whether it still has the session
     // is a question with a factual answer; starting a second shell is not a recovery and
     // the copy has to keep anyone from reading it as one.
@@ -298,7 +298,7 @@ describe("A pane whose supervisor went away", () => {
       (button) => button.textContent,
     );
     expect(buttons).toEqual(["Reattach", "New session"]);
-    expect(copy).toContain("leaves whatever was running where it is");
+    expect(copy).toContain("leaving whatever was running where it is");
   });
 
   it("says_a_fresh_shell_resumes_nothing_without_claiming_the_old_one_ended", async () => {

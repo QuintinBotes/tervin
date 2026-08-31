@@ -77,7 +77,7 @@ export function restoreClaim(owner: PaneOwner | null): string {
         "saying the session above it is live; a pane it cannot hand back starts a fresh " +
         "shell below its old output, under the line saying nothing above is running. " +
         "Each pane says which of the two it is."
-      : "The processes do not — they exited with the app — so each pane starts a fresh " +
+      : "The processes do not; they exited with the app, so each pane starts a fresh " +
         "shell below its old output, and says so.";
   return `${shape} ${processes} ${storage}`;
 }

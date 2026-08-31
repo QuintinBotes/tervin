@@ -371,13 +371,13 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v1.1.2 is released — the `curl` installer and Homebrew work, and it is the first release
-that carries the chrome, Settings' five pages, the file panel a click opens, the control
-socket's reading verbs and the Linux packaging. Everything the tree described and no
-download had is now in one. The number is not a stability promise: local data formats are
-still not stable and the SQLite schema gains columns as features land. macOS is the only
-exercised platform — Linux and Windows are not claimed. There is no compatibility to
-preserve yet, which makes this the best time to replace a decision that is wrong.
+v1.1.2 is released. The `curl` installer and Homebrew work, and it is the first release
+carrying the chrome, Settings' five pages, the file panel a click opens, the control
+socket's reading verbs and the Linux packaging. The number is not a stability promise:
+local data formats are still not stable and the SQLite schema gains columns as features
+land. macOS is the only exercised platform, and Linux and Windows are not claimed. There
+is no compatibility to preserve yet, which makes this the best time to replace a decision
+that is wrong.
 
 ## Further reading
 

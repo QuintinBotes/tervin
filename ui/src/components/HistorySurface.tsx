@@ -928,7 +928,7 @@ function PromptsAbout() {
       >
         <p style={{ margin: 0, fontSize: "var(--text-body)" }}>
           A shell records what you typed. No agent records what you <em>asked</em> in a
-          form you can search — a session ends and the conversation goes with it.
+          form you can search.
         </p>
         <p style={{ marginTop: "var(--sp-4)", fontSize: "var(--text-body)" }}>
           Every Thread's prompts and replies are kept here, searchable by their text,

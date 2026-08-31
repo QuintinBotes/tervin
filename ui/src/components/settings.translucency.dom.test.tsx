@@ -61,10 +61,8 @@ describe("window opacity and background blur", () => {
     expect(row.textContent).toContain("macOSPrivateApi");
     // The half that matters most, because it is the one that could be built: fading
     // the terminal inside an opaque window is easy, looks like opacity in a
-    // screenshot, and shows Tervin's own background rather than the desktop.
-    expect(row.textContent).toContain(
-      "would show Tervin's own background rather than the desktop",
-    );
+    // screenshot, and shows Tervin's background rather than the desktop.
+    expect(row.textContent).toContain("would show Tervin's background, not the desktop");
 
     // And the verdict in the column every control in the panel lines up in, which is
     // what turns three paragraphs of evidence into an answer. "Refused, not missing" is
@@ -73,7 +71,7 @@ describe("window opacity and background blur", () => {
     const column = row.lastElementChild as HTMLElement;
     expect(column.style.width).toBe("200px");
     expect(column.textContent).toContain("Refused, not missing");
-    expect(column.textContent).toContain("compile-time switch this build does not carry");
+    expect(column.textContent).toContain("compile-time switch this build lacks");
 
     // Under the dimming control rather than above it or elsewhere in the section.
     // The claim is about where someone looks, so position is part of it.

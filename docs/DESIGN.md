@@ -80,10 +80,11 @@ property is a legitimate change that is not this one.
 | `--tervin-ink` | `#F4F4F6` | `#12121A` | Primary text |
 | `--tervin-ink-2` | `#C6C6CE` | `#3B3B48` | Secondary body text |
 | `--tervin-muted` | `#8D8D99` | `#63636E` | Labels, metadata |
-| `--tervin-dim` | `#5E5E6A` | `#93939F` | Timestamps, keyboard hints, placeholder text |
+| `--tervin-dim` | `#80808B` | `#6E6E79` | Timestamps, keyboard hints, placeholder text |
 | `--tervin-accent` (`acc`) | `#625CFF` | `#4442D0` | Focus, selection, primary action, the caret in the mark |
-| `--tervin-accent-hi` | `#8B84FF` | `#3534B4` | Hover on the accent |
-| `--tervin-accent-ink` | `#08080A` | `#FAFAFC` | Text drawn *on* the accent |
+| `--tervin-accent-hi` | `#8B84FF` | `#3534B4` | Hover on accent *text*: a link, a file path |
+| `--tervin-accent-fill-hover` | `#5750E8` | `#3534B4` | Hover on an accent *fill*: the primary button |
+| `--tervin-accent-ink` | `#FFFFFF` | `#FAFAFC` | Text drawn *on* the accent |
 | `--tervin-overlay` | `#141418` | `#F7F7FA` | The overlay surface: dialogs, palette, menus |
 | `--tervin-block-hover` | `#101014` | `#F4F4F7` | A hovered Block row |
 | `--tervin-amber-bg` | `#221F17` | `#F7EEDC` | The fill of an amber block |

@@ -353,7 +353,7 @@ impl CodexNormalizer {
                 // failure of the command — it never ran.
                 if status == CommandStatus::Declined {
                     out.push(self.event(
-                        format!("$ {} — declined", first_line(&command, 100)),
+                        format!("$ {}: declined", first_line(&command, 100)),
                         EventPayload::PermissionDenied {
                             request_id: None,
                             action: command,
@@ -377,7 +377,7 @@ impl CodexNormalizer {
                 });
                 out.push(self.event(
                     format!(
-                        "$ {} — {}",
+                        "$ {}: {}",
                         first_line(&command, 80),
                         match exit_code {
                             Some(code) => format!("exit {code}"),

@@ -118,16 +118,31 @@ function pixels(value: string): number {
   return Number(px![1]);
 }
 
-/** Whether a rule body declares `--tervin-accent` (or its hover) in `property`. */
+/**
+ * Every spelling of the accent a rule can reach for.
+ *
+ * Three, not two. `--tervin-accent-fill-hover` joined when a filled control's hover
+ * stopped sharing a token with a link's: accent text lifts and an accent fill under a
+ * light label darkens, so one value could not do both. It belongs here because the
+ * discipline this file enforces is about the *colour*, and a third spelling of it that
+ * the scan did not know would take a rule out of the census while leaving it in the
+ * list below, which is the one failure mode a list-and-scan pair has.
+ *
+ * `--tervin-accent-ink` is deliberately absent: it is the hole in the accent rather
+ * than the accent, and a rule drawing it is not a rule reaching for the colour.
+ */
+const ACCENT = /var\(--tervin-accent(-hi|-fill-hover)?\)/;
+
+/** Whether a rule body declares the accent in `property`. */
 function accentIn(body: string, property: string): boolean {
   const value = declaration(body, property);
-  return value !== null && /var\(--tervin-accent(-hi)?\)/.test(value);
+  return value !== null && ACCENT.test(value);
 }
 
 /** Every rule in the sheet that names the accent anywhere in its body. */
 function accentRules(): string[] {
   return rules()
-    .filter((r) => /var\(--tervin-accent(-hi)?\)/.test(r.body))
+    .filter((r) => ACCENT.test(r.body))
     .map((r) => r.selector);
 }
 

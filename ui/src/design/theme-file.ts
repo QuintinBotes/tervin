@@ -286,7 +286,7 @@ export function paletteFromImportedPalette(
   });
   draft.note =
     `Sixteen ANSI colours from ${imported.source}, ${imported.path}. ` +
-    `The foreground and the cursor are ${base.name}'s — only the sixteen came across, ` +
+    `The foreground and the cursor are ${base.name}'s: only the sixteen came across, ` +
     `and the background is the chrome's under either theme.`;
 
   const built = paletteFromDraft(draft);

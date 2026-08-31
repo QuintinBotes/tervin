@@ -135,7 +135,7 @@ impl TerminalProfile {
         if !self.args.is_empty() && self.program.is_none() {
             return Some(
                 "Arguments need a program to pass them to. Tervin starts your login shell \
-                 with its own arguments, so name the shell — `zsh`, `bash` — and the \
+                 with its own arguments, so name the shell (`zsh`, `bash`) and the \
                  arguments go to that."
                     .to_string(),
             );
@@ -326,7 +326,7 @@ impl TerminalProfileConfig {
                       #\n\
                       # Each profile is one named terminal: a program, its arguments, where it\n\
                       # starts, what it carries in the environment, and what it looks like. These\n\
-                      # are not agent profiles — those are in agents.toml, and they name which\n\
+                      # are not agent profiles: those are in agents.toml, and they name which\n\
                       # agent account runs rather than what a pane is.\n\
                       #\n\
                       # Leave `program` out to use your login shell. Arguments need a program to\n\

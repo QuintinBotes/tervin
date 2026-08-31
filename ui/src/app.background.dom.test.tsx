@@ -577,8 +577,8 @@ describe("a notification a program in a pane asked for", () => {
       body: "23 passed, 1 failed",
     });
 
-    expect(useWorkspace.getState().notices).toContain("Build finished — 23 passed, 1 failed");
-    expect(container.textContent).toContain("Build finished — 23 passed, 1 failed");
+    expect(useWorkspace.getState().notices).toContain("Build finished: 23 passed, 1 failed");
+    expect(container.textContent).toContain("Build finished: 23 passed, 1 failed");
   });
 
   it("does_not_become_a_system_notification_now_that_tervin_can_post_one", async () => {
@@ -606,7 +606,7 @@ describe("a notification a program in a pane asked for", () => {
     expect(invoked).toEqual([]);
     // And it really did arrive, so the empty list above is a handler that stayed local
     // rather than an event nothing was listening for.
-    expect(useWorkspace.getState().notices).toContain("Deploy complete — production");
+    expect(useWorkspace.getState().notices).toContain("Deploy complete: production");
   });
 });
 

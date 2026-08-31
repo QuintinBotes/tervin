@@ -235,15 +235,16 @@ export function ApprovalInbox() {
         )}
         <span className="grow" />
         {/* Said out loud because the order is not the one a queue usually has. A reader
-            who cannot predict where the next row lands stops trusting the list. */}
-        <span className="meta truncate">{t("inbox.order")}</span>
+            who cannot predict where the next row lands stops trusting the list. Drawn
+            only over rows: an ordering rule above an empty queue orders nothing. */}
+        {waiting.length > 0 && <span className="meta truncate">{t("inbox.order")}</span>}
       </div>
 
       {waiting.length === 0 ? (
         <div className="empty">
           <div className="empty-lead">Nothing is waiting on you.</div>
           <div className="empty-way">
-            Every answer you gave is in the Ledger —{" "}
+            Your answers are in the Ledger:{" "}
             <Shortcut action="surface.ledger" otherwise="the Ledger in the dock" />.
           </div>
         </div>

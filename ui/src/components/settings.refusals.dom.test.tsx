@@ -77,7 +77,7 @@ describe("bypassPermissions", () => {
     // named in the session, and turned down if it is set anyway. A row that said only
     // "not offered" would leave a reader thinking an agent could still enter it.
     expect(row.textContent).toContain("removes it");
-    expect(row.textContent).toContain("refuses it by name");
+    expect(row.textContent).toContain("refuses it under every spelling");
     // Under every spelling, which is the fact `names_a_bypass` exists for: an exact match
     // on one identifier would let `bypass_all` straight through.
     expect(row.textContent).toContain("bypass_all");

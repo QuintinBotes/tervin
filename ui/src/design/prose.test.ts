@@ -752,7 +752,7 @@ const NOT_TO_BE_TRIMMED: { file: string; find: RegExp; why: string }[] = [
   },
   {
     file: "components/ApprovalSheet.tsx",
-    find: /Tervin did not work this out — a radius is read off a command line/,
+    find: /Tervin did not work this out: this request is not a command line\./,
     why: "'It reaches' when nothing measured one. An absence nothing measured, said as an absence rather than rounded off to 'nothing' — which is the summary this arm exists to refuse.",
   },
   {
@@ -762,7 +762,7 @@ const NOT_TO_BE_TRIMMED: { file: string; find: RegExp; why: string }[] = [
   },
   {
     file: "components/PlanSurface.tsx",
-    find: /the runtime stopped it — Tervin saw the decision and did not take it/,
+    find: /the runtime stopped it; Tervin only observed/,
     why: "A refusal's authority, and the one arm that must never shorten to 'stopped'. Saying it without saying by whom would present an observation as a gate.",
   },
   {

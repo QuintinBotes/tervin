@@ -367,7 +367,7 @@ export function DebugSurface() {
             title={t("debug.title")}
             line={
               `The last ${MAX_LOG_LINES.toLocaleString()} lines this window has seen, ` +
-              `held in memory — the events themselves are on disk.`
+              `held in memory; the events are on disk.`
             }
           />
         </div>
@@ -1374,7 +1374,7 @@ function DiagnosticLine({
             style={{ flex: "0 1 auto", width: "auto" }}
             // What it does and what it does not. Review is a diff surface: it selects a
             // file, and there is nothing in this product that opens one at a line.
-            title={t("debug.diagnostic.open", { path: d.path!, line: d.line ?? "—" })}
+            title={t("debug.diagnostic.open", { path: d.path!, line: d.line ?? "numbers" })}
             onClick={() => onOpen(d.path!)}
           >
             <PathLabel path={d.path!} />

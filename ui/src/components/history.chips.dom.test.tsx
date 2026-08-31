@@ -253,11 +253,11 @@ describe("the count line", () => {
     await mount();
 
     const line = () => screen.getByTestId("history-count").textContent ?? "";
-    expect(line()).toContain("4 blocks");
+    expect(line()).toContain("4 Blocks");
     expect(line()).toContain("searches command text, output and notes");
 
     fireEvent.click(chip("Failed"));
-    await waitFor(() => expect(line()).toContain("1 of 4 blocks"));
+    await waitFor(() => expect(line()).toContain("1 of 4 Blocks"));
   });
 
   it("says the page is a page when the query came back full", async () => {
@@ -269,7 +269,7 @@ describe("the count line", () => {
     await mount();
 
     const line = screen.getByTestId("history-count").textContent ?? "";
-    expect(line).toContain("300 blocks");
+    expect(line).toContain("300 Blocks");
     expect(line).toContain("the newest 300 matches");
   });
 

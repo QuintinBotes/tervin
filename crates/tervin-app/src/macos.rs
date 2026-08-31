@@ -175,15 +175,13 @@ pub fn status_on(platform: Platform, observed_appearance: Option<&str>) -> Macos
             platform: os,
             not_applicable: Some(format!(
                 "This build is running on {os}. Everything in this section is macOS \
-                 integration — Notification Center, the Dock, the menu bar, the Keychain — \
-                 and none of it exists here to report on. One row is worth naming as it \
-                 goes, because it is a gate and not a convenience: Touch ID before a High \
-                 or Critical approval cannot be offered here. The gate itself is built and \
-                 is not macOS-specific; what is missing is something to ask, and nothing in \
-                 this build asks for a biometric confirmation on {os} — so turning it on \
-                 would refuse every high-risk approval rather than confirm one. Those \
-                 approvals are held by the sheet, which anyone at an unlocked keyboard can \
-                 answer."
+                 integration (Notification Center, the Dock, the menu bar, the Keychain), \
+                 and none of it exists here to report on. One row is a gate rather than a \
+                 convenience: Touch ID before a High or Critical approval cannot be \
+                 offered here. Nothing in this build asks for a biometric confirmation on \
+                 {os}, so turning it on would refuse every high-risk approval rather than \
+                 confirm one. Those approvals are held by the sheet, which anyone at an \
+                 unlocked keyboard can answer."
             )),
             groups: Vec::new(),
         };
@@ -237,9 +235,9 @@ fn notification_rows() -> Vec<MacosRow> {
             "A banner carrying Approve and Deny, answerable without bringing Tervin forward.",
             "Posted when an agent's action is held for your decision, with Approve, Deny and \
              Open thread on the banner; an answer runs the same Rules path and writes the \
-             same audit row as the approval sheet, and approves for this one execution only \
-             — a standing grant is a decision the sheet's risk detail exists for. An action \
-             Tervin could only observe reads \"Action observed\" and \"Acknowledge\", and \
+             same audit row as the approval sheet, and approves for this one execution \
+             only. An action Tervin could only observe reads \"Action observed\" and \
+             \"Acknowledge\", and \
              says on the banner that answering does not undo it. Two limits: only an agent's \
              request is posted, so a command you typed or a trigger fired waits in the sheet \
              as before; and delivery can be observed from the built Tervin.app alone, because \
@@ -258,8 +256,8 @@ fn notification_rows() -> Vec<MacosRow> {
              observed from the built Tervin.app only: macOS gives a process with no \
              application bundle no notification centre at all, which is `tauri dev` and every \
              test binary, and Tervin posts nothing there rather than appearing to. The banner \
-             carries no buttons — reading it is not answering it, and a Thread waiting on you \
-             still needs Tervin brought forward. `docs/MANUAL-TEST.md` §9g holds the walk \
+             carries no buttons: a Thread waiting on you still needs Tervin brought \
+             forward. `docs/MANUAL-TEST.md` §9g holds the walk \
              that observes this from the built app.",
         ),
         MacosRow::caveated(
@@ -283,9 +281,8 @@ fn notification_rows() -> Vec<MacosRow> {
             "A Time Sensitive notification needs the \
              `com.apple.developer.usernotifications.time-sensitive` entitlement, which Apple \
              issues only against a paid Developer provisioning profile, and Tervin is \
-             deliberately unsigned — SECURITY.md carries the reasoning. Nothing Tervin sends \
-             can break through Focus, so a permission waiting on you waits silently until \
-             you look.",
+             unsigned by decision; SECURITY.md says why. Nothing Tervin sends can break \
+             through Focus, so a permission waiting on you waits silently until you look.",
         ),
         MacosRow::absent(
             "notify_focus_filter",
@@ -293,8 +290,8 @@ fn notification_rows() -> Vec<MacosRow> {
             "Do Not Disturb holds Tervin's non-urgent alerts and lets the urgent ones past.",
             "A Focus filter is a `SetFocusFilterIntent` in an App Intents extension, and an \
              extension has to be code-signed alongside the app hosting it; Tervin is \
-             deliberately unsigned — SECURITY.md carries the reasoning. Allow or silence \
-             Tervin as a whole in System Settings under Focus.",
+             unsigned by decision, and SECURITY.md says why. Allow or silence Tervin as a \
+             whole in System Settings under Focus.",
         ),
     ]
 }
@@ -369,9 +366,9 @@ fn dock_rows() -> Vec<MacosRow> {
             "dock_badge",
             "Dock badge",
             "The number of agents waiting on you, on the Dock icon.",
-            "Set from the Deck's own \"Waiting on you\" count — one derivation, so the icon \
-             and the chip in the bar cannot report different numbers — and cleared rather \
-             than left reading zero once the last one is answered. Two limits. It counts \
+            "Set from the Deck's own \"Waiting on you\" count, so the icon and the chip \
+             in the bar cannot report different numbers, and cleared rather than left \
+             reading zero once the last one is answered. Two limits. It counts \
              Threads, so a permission held for a command you typed yourself is not in it; \
              that one waits in the approval sheet, in this window. And the badge itself is \
              observed from the built Tervin.app only: a Dock tile belongs to a running \
@@ -384,12 +381,11 @@ fn dock_rows() -> Vec<MacosRow> {
             "A progress bar on the Dock icon during builds, tests and long agent runs.",
             "Nothing in this build draws one, and what is missing is the denominator rather \
              than the call. `tervin_core::task::TaskProgress` carries a count and its unit \
-             and deliberately no total, because neither producer has one — a directory walk \
-             does not know how many files it will find until it has found them. No agent \
-             runtime reports a completion fraction either, and `block://progress` reports \
-             bytes written so far against no expected size. A bar filled from any of those \
-             would be a picture of a number Tervin does not have, read as a promise about \
-             when the work ends. The count and its unit are in the status rail instead.",
+             and no total, because no producer has one: a directory walk does not know how \
+             many files it will find, no agent runtime reports a completion fraction, and \
+             `block://progress` reports bytes written so far against no expected size. A \
+             bar filled from any of those would be a promise about when the work ends that \
+             Tervin cannot make. The count and its unit are in the status rail instead.",
         ),
         MacosRow::caveated(
             "menu_bar_extra",
@@ -397,15 +393,14 @@ fn dock_rows() -> Vec<MacosRow> {
             "A compact Deck in the menu bar: approve or stop a Thread without switching apps.",
             "A status item lists what is waiting for a decision and which Threads are \
              running, and every answer on it runs the same Rules path and writes the same \
-             audit row as the approval sheet — approving for this one execution and no \
-             wider, and reading \"Acknowledge\" rather than \"Approve\" where Tervin could \
+             audit row as the approval sheet: it approves this one execution and no \
+             wider, and reads \"Acknowledge\" rather than \"Approve\" where Tervin could \
              only have watched the action. Two limits, both deliberate. It lists Threads \
              Tervin started: an agent you ran yourself in a pane is in the Deck and not \
              here, because Tervin holds no session for it and \"Stop\" would not stop it. \
-             And the strip itself has been seen by no test — a status item belongs to a \
-             running application and no binary `cargo test` builds is one, so what the \
-             suite holds is the menu Tervin decided on and the decision an item takes, \
-             while the item appearing in the bar is a check somebody has to make by hand.",
+             And the strip itself has been seen by no test, so what the suite holds is \
+             the menu Tervin decided on and the decision an item takes, while the item \
+             appearing in the bar is a check somebody has to make by hand.",
         ),
         MacosRow::absent(
             "dock_menu",
@@ -413,21 +408,16 @@ fn dock_rows() -> Vec<MacosRow> {
             "Recent projects, a new tab and a new agent profile, from the Dock icon.",
             format!(
                 "Right-clicking the Dock icon offers the entries macOS puts there and nothing \
-                 of Tervin's. Two things are in the way, and neither of them is macOS. \
-                 All three items are carried out by the workspace window and \
-                 by nothing else — opening a project reindexes the files and rebuilds the git \
-                 surface, the Blocks list and the `.tervin/` reading together, and a tab and \
-                 the profile editor exist nowhere but inside the window — and the host has no \
-                 way to ask the window for any of them, so the three items would be three \
-                 items that did nothing, on the one surface you reach for when the window is \
-                 not in front of you. Reaching the menu at all is the second obstacle: a Dock \
-                 menu is `applicationDockMenu:` on the application delegate, that delegate is \
-                 tao's `{delegate}` rather than Tervin's, and {versions} expose no Dock menu \
-                 of any kind — so it would mean adding a method to another crate's private \
-                 class while the application is running, which stops working silently when \
-                 that crate changes. What the Dock icon does carry is the badge: the number \
-                 of agents waiting on you. Answering one without bringing Tervin forward is \
-                 the menu bar extra, in the status bar.",
+                 of Tervin's. Opening a project, opening a tab and adding an agent profile \
+                 are all carried out by the workspace window, and the host has no way to \
+                 ask the window for any of them, so the three items would do nothing on the \
+                 one surface you reach for when the window is not in front of you. The menu \
+                 is out of reach as well: a Dock menu is `applicationDockMenu:` on the \
+                 application delegate, that delegate is tao's `{delegate}` rather than \
+                 Tervin's, and {versions} expose no Dock menu of any kind. What the Dock \
+                 icon does carry is the badge: the number of agents waiting on you. \
+                 Answering one without bringing Tervin forward is the menu bar extra, in \
+                 the status bar.",
                 delegate = TAO_APP_DELEGATE,
                 versions = toolkit_versions(),
             ),
@@ -443,8 +433,7 @@ fn security_rows() -> Vec<MacosRow> {
             "Secrets in the system Keychain, with only a reference on disk.",
             "Tervin holds no secret of its own and writes nothing to the Keychain: each agent \
              authenticates through its own CLI or environment. SSH passphrases stay refused \
-             on purpose — `ssh-agent` with `--apple-use-keychain` already owns them, and a \
-             second copy would only be a second thing worth stealing.",
+             on purpose: `ssh-agent` with `--apple-use-keychain` already owns them.",
         ),
         touch_id_row(),
         MacosRow::caveated(
@@ -453,9 +442,9 @@ fn security_rows() -> Vec<MacosRow> {
             "Hold what Tervin persists while a pane is reading a line it does not echo.",
             "The signal is not macOS's own Secure Input, which Tervin does not read: \
              `IsSecureEventInputEnabled()` is process-global and could not say which pane, \
-             and a gate needs to know which. What is read is the pane's own line discipline \
-             — `ECHO` cleared while `ICANON` is still set, the shape `getpass(3)` uses — and \
-             while a pane is holding one, its screen is refused by the scrollback write and \
+             and a gate needs to know which. What is read is the pane's own line \
+             discipline: `ECHO` cleared while `ICANON` is still set, the shape `getpass(3)` \
+             uses. While a pane holds one, its screen is refused by the scrollback write and \
              left out of a saved workspace, broadcast stops fanning keystrokes into it, and \
              a paste into it is not kept in the paste history. The pane says so on screen for \
              as long as it holds it, because a capture that stopped without saying so would \
@@ -500,11 +489,10 @@ fn touch_id_row() -> MacosRow {
             label: LABEL.into(),
             detail: DETAIL.into(),
             level: CapabilityLevel::partial(
-                "Off until you turn it on below — a biometric prompt nobody asked for is \
-                 hostile, so nothing is asked for by default. Turned on, every surface that \
+                "Off until you turn it on below. Turned on, every surface that \
                  can answer a permission asks first: the approval sheet, the notification \
                  banner and the menu bar extra all run one decision path, and a decision \
-                 that is not confirmed resolves nothing — the action does not run, no audit \
+                 that is not confirmed resolves nothing: the action does not run, no audit \
                  row is written, and the request stays waiting. What no test can see is the \
                  prompt itself, because a fingerprint needs a finger; this Mac reports it \
                  could ask, and that report is the whole of the observation.",
@@ -517,8 +505,7 @@ fn touch_id_row() -> MacosRow {
             level: CapabilityLevel::unsupported(format!(
                 "This Mac reports that it cannot ask for a fingerprint: {why} The gate \
                  itself is built and would refuse every High and Critical approval rather \
-                 than gate one, so it is not offered here — a control that turned a working \
-                 sheet into a wall is worse than no control. Enrol Touch ID in System \
+                 than gate one, so it is not offered here. Enrol Touch ID in System \
                  Settings → Touch ID & Password and this row changes. Until then a \
                  high-risk action is held by the approval sheet alone, which anyone at an \
                  unlocked keyboard can answer."
@@ -540,14 +527,14 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
              Tervin window is holding shells, and closing one used to kill every process \
              in every pane the supervisor daemon was not carrying. \u{2318}Q still quits, \
              and still stops the ssh forwards this window opened on its way out. Three \
-             routes bring it back — the Dock icon, \"Open Tervin\" in the menu bar extra, \
-             and the global hotkey if you have set one — and there are three because each \
-             has a way of not being there: the hotkey is unset on a fresh profile, and \
-             the status item is a logged failure rather than a guarantee. What no test \
-             has seen is the button itself. A close request reaches an application from \
-             the window server, and no binary `cargo test` builds has a connection to \
-             one, so what the suite holds is the rule — \
-             `closing_the_only_window_on_macos_puts_tervin_away_rather_than_ending_it` — \
+             routes bring it back: the Dock icon, \"Open Tervin\" in the menu bar extra, \
+             and the global hotkey if you have set one. Each has a way of not being \
+             there: the hotkey is unset on a fresh profile, and the status item is a \
+             logged failure rather than a guarantee. What no test has seen is the button \
+             itself. A close request reaches an application from the window server, and \
+             no binary `cargo test` builds has a connection to one, so what the suite \
+             holds is the rule, \
+             `closing_the_only_window_on_macos_puts_tervin_away_rather_than_ending_it`, \
              while the red button doing it is a check somebody makes by hand.",
         ),
         MacosRow::caveated(
@@ -567,14 +554,13 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
              the line above it says: right-click a folder in Finder and the entry is under \
              Services, not at the top of that menu. A top-level Finder item is a Finder \
              Sync app extension, and an extension has to be code-signed with the application \
-             hosting it — Tervin is unsigned by decision, and SECURITY.md carries why. The \
+             hosting it; Tervin is unsigned by decision, and SECURITY.md says why. The \
              entry opens one folder as the project root, is offered for folders only because \
              Tervin has nowhere to put a file, and goes through the same checks a \
              `tervin://project/…` link does: a directory outside the open project and your \
              home directory is refused, and the refusal is a line in `TERVIN_LOG` rather \
-             than anything on screen. Nothing has seen the entry itself — a Service belongs \
-             to a registered application bundle and no binary `cargo test` builds is one — \
-             so the menu appearing is a check somebody makes by hand.",
+             than anything on screen. Nothing has seen the entry itself, so the menu \
+             appearing is a check somebody makes by hand.",
         ),
         MacosRow::caveated(
             "url_scheme",
@@ -582,17 +568,16 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
             "A link that opens a project or a Thread.",
             "The built app claims `tervin://` and answers two verbs, both of them nouns: \
              `project` names a directory and `thread` names a conversation already on \
-             record. Everything else is refused by name — another verb, a query or a \
-             fragment, a `..`, a control character, a directory outside the open project and \
-             your home directory — because a link is untrusted input from any web page and \
-             may navigate without running anything. What is not claimed is the click: a \
-             development build registers nothing with LaunchServices, so this works from the \
-             built Tervin.app only and no test in the suite has ever opened a link — \
-             `docs/MANUAL-TEST.md` §9j is the check somebody makes by hand. The two verbs \
-             also do different amounts, and the difference is the one thing worth knowing \
-             before sending somebody a link: `project` changes the directory Tervin is \
-             pointed at, and `thread` opens a conversation already on record without \
-             resuming it — a Thread whose session has ended stays ended.",
+             record. Everything else is refused by name: another verb, a query or a \
+             fragment, a `..`, a control character, a directory outside the open project \
+             and your home directory. A link navigates and runs nothing. What is not \
+             claimed is the click: a development build registers nothing with \
+             LaunchServices, so this works from the built Tervin.app only and no test in \
+             the suite has ever opened a link; `docs/MANUAL-TEST.md` §9j is the check \
+             somebody makes by hand. The two verbs also do different amounts: `project` \
+             changes the directory Tervin is pointed at, and `thread` opens a conversation \
+             already on record without resuming it. A Thread whose session has ended stays \
+             ended.",
         ),
         MacosRow::caveated(
             "applescript",
@@ -600,7 +585,7 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
             "Drive Tervin from osascript: a tab, a workflow's consent surface, three read-only \
              facts.",
             "The built app ships a scripting dictionary with exactly three commands' worth of \
-             surface. `new tab` opens a tab through the same door as `tervin ctl open-tab` — \
+             surface. `new tab` opens a tab through the same door as `tervin ctl open-tab`: \
              the same containment rule, so a directory outside the open project and your home \
              directory is refused, and the same two audit rows, with the actor written as an \
              external tool rather than as you. `run workflow` names a workflow committed in \
@@ -611,20 +596,18 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
              none. One half is not claimed, and it is the outer one: nothing in `cargo test` \
              launches the bundled app, so the dictionary answering `osascript` at all is \
              docs/MANUAL-TEST.md §9n's walk rather than this build's observation. What happens \
-             once the event is in is not in that gap — `ui/src/app.scripting.dom.test.tsx` \
+             once the event is in is not in that gap: `ui/src/app.scripting.dom.test.tsx` \
              drives the window's listener with the payload the host emits and asserts the \
-             named workflow's consent surface opens on it, and the reply still claims only \
-             that the window was asked, because whether a surface appeared is the window's to \
-             know.",
+             named workflow's consent surface opens on it. The reply still claims only \
+             that the window was asked.",
         ),
         MacosRow::absent(
             "shortcuts",
             "Shortcuts.app",
             "Run a saved workflow from Shortcuts or an Automation.",
             "Shortcuts reads App Intents from an extension inside the app bundle, and an \
-             extension has to be code-signed with the app hosting it; Tervin is deliberately \
-             unsigned — SECURITY.md carries the reasoning. Workflows run from the command \
-             palette.",
+             extension has to be code-signed with the app hosting it; Tervin is unsigned by \
+             decision, and SECURITY.md says why. Workflows run from the command palette.",
         ),
         MacosRow::absent(
             "spotlight_quicklook",
@@ -641,14 +624,14 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
             "Screen reader semantics throughout, and motion that follows the system setting.",
             "Reduce Motion is honoured: `prefers-reduced-motion: reduce` collapses every \
              transition and animation in the workspace, pane dimming and the bell included. \
-             The chrome has had its roles-and-labels pass — the command bar, the Deck, a \
+             The chrome has had its roles-and-labels pass: the command bar, the Deck, a \
              Thread's timeline, the status rail and the approval sheet carry landmarks, \
              headings and accessible names, the waiting count is a live region, and the \
              approval sheet is labelled by its own heading and traps Tab inside itself. What \
              is not claimed is VoiceOver: those are assertions about the document, no screen \
              reader has been run against this build, and the terminal grid is drawn rather \
-             than marked up — it is readable only through xterm's accessibility buffer, which \
-             is a switch in Appearance and off by default.",
+             than marked up, readable only through xterm's accessibility buffer, which is a \
+             switch in Appearance and off by default.",
         ),
     ]
 }
@@ -666,7 +649,7 @@ fn system_appearance_row(observed: Option<&str>) -> MacosRow {
             "Follow system appearance",
             format!(
                 "Light and dark follow macOS; this window reports {theme} right now. The \
-                 switch and the pair of themes it chooses between are in Appearance — this \
+                 switch and the pair of themes it chooses between are in Appearance; this \
                  row reports, it does not set."
             ),
         ),
@@ -2340,7 +2323,7 @@ pub mod touch_id {
     /// the bound the notification banners use — because the prompt is a small box.
     pub fn prompt_reason(request: &ApprovalRequest) -> String {
         format!(
-            "approve a {} action — {}",
+            "approve a {} action: {}",
             request.risk.level.label(),
             crate::commands::first_line(&request.action)
         )

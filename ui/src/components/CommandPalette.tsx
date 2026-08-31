@@ -817,7 +817,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
             "This tab takes the name and keeps it, whatever the program in it calls " +
             "itself. Return renames it; Escape closes without renaming. To give the " +
             "name back to the pane, rename the tab in the strip and leave the field " +
-            "empty — this box sends nothing while it is empty.",
+            "empty.",
           placeholder: "New name for this tab",
           answered: (name) => {
             s.setSurface("terminal");
@@ -1571,10 +1571,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
               */}
               The palette covers actions and the chords they are bound to, surfaces,
               layouts, arrangements, tabs, background tasks, agent profiles, this
-              project's workflows and notebooks, command history, aliases, branches, the
-              last {RECENT_COMMITS} commits, SSH hosts, saved connections and every file
-              in the project. There are no help articles: the keyboard reference is the
-              only document Tervin ships.
+              project's workflows, notebooks and every file, command history, aliases,
+              branches, the last {RECENT_COMMITS} commits, SSH hosts and saved
+              connections. There are no help articles: the keyboard reference is the only
+              document Tervin ships.
             </div>
           ) : (
             // The list the input's `aria-controls` names, and the only element between

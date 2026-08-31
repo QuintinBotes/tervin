@@ -172,9 +172,8 @@ const APPROVAL_REFUSAL: &str = "This command requires an approval given in Tervi
 /// Refused whole rather than queued until the prompt closes, for the reason a held
 /// approval is refused above: the socket is synchronous, and text delivered later would
 /// arrive at a line nobody is expecting it on and with nobody still waiting to be told.
-const SECURE_INPUT_REFUSAL: &str = "This pane is reading input it does not echo — a password \
-     prompt — so nothing was sent. Text put at a prompt you cannot read is text you cannot \
-     check before something uses it. Send it again once the prompt is answered.";
+const SECURE_INPUT_REFUSAL: &str = "This pane is reading input it does not echo (a \
+     password prompt), so nothing was sent. Send it again once the prompt is answered.";
 
 /// What an external verb is told when external control is switched off.
 ///
@@ -868,7 +867,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             "The text carries a return. A submit sends one command; the trailing \
              return is Tervin's to append after the rules have answered."
         } else {
-            "The text carries a return, which would run it. Nothing was sent — pass \
+            "The text carries a return, which would run it. Nothing was sent; pass \
              submit: true to route the command through Tervin Rules instead."
         };
         audit(deps, &ctx.actor, text, "denied", reason);
@@ -892,8 +891,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     if let Some(bad) = text.chars().find(|c| c.is_control()) {
         let reason = format!(
             "The text carries a control character (U+{:04X}), which a prompt reads as \
-             an editing command rather than as text — Ctrl-O runs the line in bash and \
-             zsh. Nothing was sent.",
+             an editing command rather than as text. Nothing was sent.",
             bad as u32
         );
         audit(deps, &ctx.actor, text, "denied", &reason);

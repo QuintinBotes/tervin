@@ -685,7 +685,7 @@ export const PARAMETERIZED_ACTIONS: ParameterizedAction[] = [
     label: (arg) => `Send “${arg}”`,
     argHint:
       "The text as it will be sent, every byte visible: literal characters plus \\\\, " +
-      "\\r, \\n, \\t, \\xHH (00–7F) and \\uXXXX. Nothing is appended — a binding meant " +
+      "\\r, \\n, \\t, \\xHH (00-7F) and \\uXXXX. Nothing is appended, so a binding meant " +
       "to press Return ends in \\r.",
     refuseArg: (arg) => {
       const reading = parseSendText(arg);

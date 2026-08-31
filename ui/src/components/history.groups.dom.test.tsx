@@ -132,7 +132,7 @@ describe("what a session heading says", () => {
     // Two rows under it, and two is what it says. There is no denominator: the query
     // answered with a page, so how many commands that session held in total is a number
     // this surface does not have and does not print.
-    expect(heading).toContain("2 blocks");
+    expect(heading).toContain("2 Blocks");
     expect(heading).not.toMatch(/\bof\b/);
   });
 
@@ -204,8 +204,8 @@ describe("where one session ends and the next begins", () => {
     ];
     await mount();
 
-    expect(headings()[0]).toContain("2 blocks");
-    expect(headings()[1]).toContain("1 block");
+    expect(headings()[0]).toContain("2 Blocks");
+    expect(headings()[1]).toContain("1 Block");
   });
 
   it("gives a returned-to pane a second heading rather than one bucket", async () => {

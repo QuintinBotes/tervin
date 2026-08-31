@@ -232,8 +232,13 @@ export function RemoteIntegration({ paneId, onSubmit }: Props) {
     // ran, and the loader it wrote stays inert until a connection carries the marker.
     // The requirement comes from the plan rather than from here, so this notice and
     // the sheet that was consented to say the same thing.
+    // Empty when the plan named no requirement, and the sentence that depends on it
+    // goes with it rather than leaving a "until then" pointing at nothing.
+    const requirement = plan?.marker_requirement
+      ? `${plan.marker_requirement} Blocks will not form here until then. `
+      : "";
     pushNotice(
-      `The install script was submitted at this pane's prompt on ${mine.target}. What it said is in the pane. ${plan?.marker_requirement ?? ""} This pane will go on saying Blocks are not forming until then. Settings → Shell integration lists this ${where}, with Forget and Uninstall.`,
+      `The install script was submitted at this pane's prompt on ${mine.target}. What it said is in the pane. ${requirement}Settings → Shell integration lists this ${where}, with Forget and Uninstall.`,
     );
   }
 
@@ -286,8 +291,8 @@ export function RemoteIntegration({ paneId, onSubmit }: Props) {
             {local && (
               <>
                 {" "}
-                Tervin's hook is already on this machine — that second shell simply did not
-                read it.
+                Tervin's hook is already on this machine; that second shell did not read
+                it.
               </>
             )}
           </div>
@@ -329,10 +334,8 @@ export function RemoteIntegration({ paneId, onSubmit }: Props) {
               has run them has had `pwsh` on it. */}
           {!local && shell === "power_shell" && (
             <div className="meta tone-amber selectable" data-testid="remote-shell-unobserved">
-              Tervin has never watched this one work. The PowerShell script is generated
-              by the same code as the others and has been run by nobody: no machine that
-              has run Tervin's tests had `pwsh` installed. What is below is what it would
-              do.
+              Tervin has never watched this one work: no machine that has run its tests
+              had <code>pwsh</code> installed. What is below is what it would do.
             </div>
           )}
 
@@ -420,9 +423,8 @@ export function RemoteIntegration({ paneId, onSubmit }: Props) {
                   <>
                     Install runs that script in this pane, on the connection you already
                     have. Tervin opens no second connection and asks for no password. It
-                    goes in as one line — the script above, base64-encoded, piped to{" "}
-                    <code>sh</code> — so that no shell between here and that {where} can
-                    read part of it as syntax of its own.
+                    goes in as one line: the script above, base64-encoded, piped to{" "}
+                    <code>sh</code>.
                   </>
                 )}
               </span>

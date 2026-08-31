@@ -164,9 +164,9 @@ function whoRan(actor: LedgerActor): {
  * allow. Collapsing either into the other is the honesty rule failing at the exact point
  * the product makes its central claim.
  *
- * The word carries it and the colour only agrees with the word, which is why `—` has a
- * tone at all: a cell whose meaning was the difference between green and nothing would be
- * a state told by colour alone.
+ * The word carries it and the colour only agrees with the word, which is why `not asked`
+ * has a tone at all: a cell whose meaning was the difference between green and nothing
+ * would be a state told by colour alone.
  */
 function stoppable(run: SealedRun): { word: string; tone: string; why: string } {
   if (gateWasEnforceable(run.gate)) {
@@ -189,7 +189,7 @@ function stoppable(run: SealedRun): { word: string; tone: string; why: string } 
     };
   }
   return {
-    word: "—",
+    word: "not asked",
     tone: "tone-muted",
     why: t("ledger.gate.ungated"),
   };
@@ -260,7 +260,7 @@ function happened(run: SealedRun): { word: string; tone: string } {
 function when(at: string, now: Date): { short: string; full: string } {
   const parsed = new Date(at);
   if (Number.isNaN(parsed.getTime())) {
-    return { short: "—", full: t("ledger.when.unrecorded") };
+    return { short: "unknown", full: t("ledger.when.unrecorded") };
   }
   const short =
     parsed.toDateString() === now.toDateString()
@@ -278,7 +278,7 @@ type FilterId = "all" | "you" | "agents" | "not-you" | "couldnt-stop" | "stopped
  * `Couldn't stop` is `observed` and only `observed`: it is the filter for runs Tervin
  * watched and could not have prevented, which is the one thing on this surface somebody
  * would go looking for. `ungated` is not in it — nothing asked about those, which is a
- * different fact and one the `—` in the column already tells.
+ * different fact and one the `not asked` in the column already tells.
  *
  * `Stopped` holds both ends of the word: a run a gate refused before it started, and one
  * stopped partway by a person or a signal. Somebody filtering for what did not finish
@@ -318,8 +318,8 @@ const FILTERS: readonly {
  * The five columns.
  *
  * The widths are the redesign's, and the four fixed ones hold a vocabulary Tervin writes:
- * a name it formats, `yes`/`no`/`—`, an exit code, a clock. The one column whose content
- * belongs to somebody else — the command — is the fluid one, which is what keeps
+ * a name it formats, `yes`/`no`/`not asked`, an exit code, a clock. The one column whose
+ * content belongs to somebody else — the command — is the fluid one, which is what keeps
  * `docs/COMPONENTS.md`'s rule about fixed widths satisfied: no fixed track here holds
  * text in a face or a language Tervin does not choose.
  *
@@ -808,7 +808,7 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
                   <Cell
                     text={run.intent}
                     className="mono"
-                    why={`${run.intent}\nin ${run.cwd}${run.worktree ? " — its own copy of the repo" : ""}`}
+                    why={`${run.intent}\nin ${run.cwd}${run.worktree ? ", its own copy of the repo" : ""}`}
                   />
                   <Cell text={gate.word} why={gate.why} className={gate.tone} />
                   <Cell

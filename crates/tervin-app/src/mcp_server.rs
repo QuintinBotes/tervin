@@ -100,7 +100,7 @@ pub fn tools() -> Value {
             "description":
                 "What has actually run on this machine, newest first: the command or the \
                  refusal, who asked, how it ended, and whether anything was really \
-                 stopping it. This is Tervin's ledger, not shell history — it includes \
+                 stopping it. This is Tervin's ledger, not shell history: it includes \
                  actions a gate refused, which never ran. It contains no command output, \
                  no file contents and no environment.",
             "inputSchema": {
@@ -205,7 +205,7 @@ pub fn call_tool(store: &Store, name: &str, arguments: &Value) -> Answer {
             let said = match store.verify_ledger() {
                 Ok(block_engine::run::Verification::Intact { checked }) => format!(
                     "Intact. {checked} row(s) checked; every seal agrees with the row \
-                     before it. Tamper-evident, not signed — anything that can write \
+                     before it. Tamper-evident, not signed: anything that can write \
                      Tervin's database can also recompute the chain."
                 ),
                 Ok(block_engine::run::Verification::Broken {

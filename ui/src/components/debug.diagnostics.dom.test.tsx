@@ -311,7 +311,7 @@ describe("the diagnostics dock", () => {
     // It says why in terms that are true for all three ways `exists` comes back false:
     // checked and absent, past the parser's 200-check bound, and never checked at all.
     expect(plain.getAttribute("title")).toBe(
-      "src/lib/gone.ts:3:1 — Tervin has not seen this path on disk, so there is nowhere to send you.",
+      "src/lib/gone.ts:3:1. Tervin has not seen this path on disk, so there is nowhere to go.",
     );
 
     // And the reason is a word on the row rather than only a tooltip, because a tooltip
@@ -334,7 +334,7 @@ describe("the diagnostics dock", () => {
     // The third arm is not in `PARSED` — the output it came from has no diagnostic
     // without a file — so this row is written here, and it is written from
     // `ParsedDiagnostic`'s own nullable `path` rather than invented. A macro expansion is
-    // the case: nowhere to send you *and* nowhere it is, which is not the same fact as a
+    // the case: nowhere to go *and* nowhere it is, which is not the same fact as a
     // path the parser looked for and did not find.
     const withoutAPath: api.Block["parsed"] = {
       ...PARSED,

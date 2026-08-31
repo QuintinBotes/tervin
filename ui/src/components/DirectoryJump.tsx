@@ -244,7 +244,7 @@ export function DirectoryJump() {
                   // Stated, not hidden. A directory that has been deleted is exactly
                   // what someone needs to know before wondering why `cd` failed.
                   <span className="chip" title="This directory no longer exists">
-                    gone — click to forget
+                    gone: click to forget
                   </span>
                 ) : (
                   // One string rather than the two columns this drew, which is the

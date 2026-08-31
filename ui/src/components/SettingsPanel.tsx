@@ -906,8 +906,8 @@ function ChromeChoice() {
             // system is read once before the first paint, so this settles immediately.
             hint={
               system === null
-                ? "the system setting has not been read yet"
-                : `the system is currently ${system}`
+                ? "The system setting has not been read yet."
+                : `The system is currently ${system}.`
             }
           />
           {a.themeSync && (
@@ -918,8 +918,8 @@ function ChromeChoice() {
             // that set 2031 asked to hear about the *well* it draws in, and the well is
             // dark under both chromes, so this control moves nothing it can see.
             <div className="meta" data-testid="chrome-followed">
-              Paper while the system is light, Graphite while it is dark, so the two
-              buttons above are not yours to press while this is on.
+              Paper while the system is light, Graphite while it is dark. The system is
+              choosing, so the buttons above are disabled.
             </div>
           )}
         </>
@@ -1137,11 +1137,16 @@ function AppearanceSection() {
                   </div>
                   <div
                     className="mono"
-                    // A literal rather than a --text-* rung, and clear of the 10.5px
-                    // floor either way: this is a miniature of the terminal, sized so
-                    // the prompt fits the swatch. Pointing it at a rung would couple
-                    // the sample's size to a chrome role it has nothing to do with.
-                    style={{ color: p.foreground, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden" }}
+                    // `--text-chip`, the floor of the scale, because 11 is not a rung on
+                    // it and this is a miniature that has to fit the swatch: the rung
+                    // above would be the one that clips the prompt, and the same token
+                    // draws the measurement in this card's footer.
+                    style={{
+                      color: p.foreground,
+                      fontSize: "var(--text-chip)",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                    }}
                   >
                     <span style={{ color: p.ansi.brightCyan }}>~/proj</span>{" "}
                     <span style={{ color: p.ansi.brightGreen }}>main</span>{" "}
@@ -1554,7 +1559,7 @@ function AppearanceSection() {
         // clipboard and that routinely includes a password or a token. That is the
         // argument for emptying it on the spot rather than at the next launch, and the
         // sentence that survives is the behaviour it argued for.
-        hint={`Kept in memory only — never on disk — capped at ${PASTE_HISTORY_CAP} entries and emptied the moment you switch this off. It is not the system clipboard's history: Tervin cannot read that.`}
+        hint={`In memory only, never on disk, capped at ${PASTE_HISTORY_CAP} entries and emptied the moment you switch this off. Not the system clipboard's history: Tervin cannot read that.`}
       >
         <Toggle
           checked={a.pasteHistory}
@@ -1597,8 +1602,8 @@ function AppearanceSection() {
         />
         <div className="meta" data-testid="reduced-motion-note" style={{ maxWidth: "68ch" }}>
           Motion follows System Settings → Accessibility → Display → Reduce motion. A
-          program drawing its own animation inside the terminal is unaffected: Tervin
-          does not edit its output.
+          program's own animation in the terminal is unaffected: Tervin does not edit its
+          output.
         </div>
       </Field>
 
@@ -2319,9 +2324,8 @@ function CustomBindingsField() {
         tone: "refused",
         text: prefixKind
           ? `${formatChord(keys)} collides with ${rivals.join(" and ")}: a lone chord answers ` +
-            `before a sequence starting with the same chord can begin, so one of the two ` +
-            `would never fire. Nothing was stored — record different keys, or rebind the ` +
-            `other action first.`
+            `before a sequence starting with it can begin, so one of the two would never ` +
+            `fire. Nothing was stored. Record different keys, or rebind the other action first.`
           : `${formatChord(keys)} is already ${rivals.join(" and ")}. Two bindings on the ` +
             `same keys in one scope resolve by list order, which is not something you can ` +
             `see, so nothing was stored. Record different keys, or rebind that action first.`,
@@ -2503,8 +2507,8 @@ function CustomBindingsField() {
                 ? twoChord
                   ? t("settings.binding.pressFirst")
                   : t("settings.binding.pressChord")
-                : `${formatChord(firstChord)} pending — press the second chord. It may be a ` +
-                  `bare key, which is read only while the first is held. Escape cancels.`}
+                : `${formatChord(firstChord)} pending. Press the second chord: it may be a ` +
+                  `bare key, read only while the first is held. Escape cancels.`}
             </div>
           )}
 
@@ -2877,9 +2881,8 @@ function KeysSection() {
           does not answer, the second of which is the invariant that keeps vim, emacs and
           readline usable and is not something the table itself shows. */}
       <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        Only the rows you change are stored, so an action left alone keeps following
-        Tervin's default. A chord Tervin does not answer reaches the program in the pane
-        untouched.
+        Only the rows you change are stored; the rest follow Tervin's defaults. A chord
+        Tervin does not answer reaches the program in the pane untouched.
       </div>
 
       {stored.length > 0 &&
@@ -3134,7 +3137,7 @@ function ShellSection() {
                 {env.supervisor.kind !== "daemon"
                   ? env.supervisor.reason
                   : env.supervisor.lost
-                    ? `${env.supervisor.socket} — unreachable: ${env.supervisor.lost}`
+                    ? `${env.supervisor.socket}, unreachable: ${env.supervisor.lost}`
                     : env.supervisor.socket}
               </span>
             </div>
@@ -3233,12 +3236,13 @@ function ShellSection() {
         />
         <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-1)" }}>
           {/* Every clause here is a bound on what turning the switch on lets Tervin run,
-              so this is the one block in the section a trim leaves alone: shortening it
-              would be narrowing what was promised, not tightening how it was said. */}
+              so a trim may take words and never one of the six: the first word only,
+              `--help` alone, shell-first, no paths, the timeout and byte cap, and the
+              attribution. Dropping any of them narrows what was promised. */}
           When it is on: only the first word of the line, only with --help and no other
-          argument, only when your shell had nothing to offer, and never for a path like
-          ./configure. It is given one second and 128 KB from each of stdout and stderr,
-          then stopped. An answer that came from a program says so, and names it.
+          argument, only when your shell had nothing to offer, never for a path like
+          ./configure. It gets one second and 128 KB each from stdout and stderr, then
+          stops. An answer from a program says so, and names it.
         </div>
       </Field>
     </div>
@@ -3332,7 +3336,7 @@ function RemoteHostsField() {
                   <span className="meta grow">
                     {answer.answer === "installed"
                       ? `install script sent${answer.shell ? ` for ${answer.shell}` : ""}`
-                      : "declined — not offered again"}
+                      : "declined, not offered again"}
                   </span>
                   {answer.answer === "installed" && answer.shell && (
                     <button
@@ -3658,7 +3662,7 @@ function TerminalProfilesSection() {
                 onChange={() => void write(profiles, null)}
               />
               <span className="meta">
-                No default — new panes open your login shell.
+                No default: new panes open your login shell.
               </span>
             </label>
 
@@ -4141,7 +4145,7 @@ function AgentsSection() {
                     }
                     title={
                       d.available
-                        ? `Tervin found ${d.display_name}'s binary where it can run it. That is where it is, not proof that it works — nothing has run it yet.`
+                        ? `Tervin found ${d.display_name}'s binary where it can run it. Nothing has run it, so that is not proof it works.`
                         : `Tervin did not resolve a binary for ${d.display_name}. The note below says which of the reasons it is.`
                     }
                   />
@@ -4565,9 +4569,9 @@ function McpServer() {
           />
           {on && (
             <div className="meta selectable" data-testid="mcp-server-how">
-              Add <code>tervin mcp</code> as an MCP server in your agent's own
-              configuration. Nothing is listening until an agent starts it: there is no
-              socket and no port, only that process's stdin and stdout.
+              Add <code>tervin mcp</code> as an MCP server in your agent's configuration.
+              Nothing listens until an agent starts it: no socket and no port, only that
+              process's stdin and stdout.
             </div>
           )}
         </div>
@@ -4646,9 +4650,9 @@ function ExternalControl() {
             // and a line that named only the absent socket would read as "nothing can
             // reach Tervin" while a script opens tabs.
             <div className="meta tone-red" data-testid="ctl-no-socket">
-              No socket is bound, so the tervin ctl command has nothing to connect to.
-              The two AppleScript verbs still answer. Switch this off to close them, or
-              switch it off and on again to try the socket.
+              No socket is bound, so tervin ctl has nothing to connect to. The two
+              AppleScript verbs still answer. Switch this off to close them, or off and
+              on again to retry the socket.
             </div>
           )}
         </div>
@@ -4935,11 +4939,11 @@ function AddLocalModel() {
           is why the row under Discovered runtimes names the variable rather than leaving
           the reader to guess — which is what this now says instead of explaining. */}
       <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
-        The name and address are written to agents.toml — with <code>/v1</code> added if
-        you leave it off — so the endpoint is still here after a restart. The third field
-        is the name of an environment variable, not a key: its value is read from the
-        environment Tervin was launched in and is never written to disk. If it is not set
-        there, the endpoint&rsquo;s row under Discovered runtimes says so and names it.
+        The name and address are written to agents.toml, with <code>/v1</code> added if
+        you leave it off, so the endpoint survives a restart. The third field is the name
+        of an environment variable, not a key: its value is read from the environment
+        Tervin was launched in and is never written to disk. If it is not set, the
+        endpoint&rsquo;s row under Discovered runtimes says so and names it.
       </div>
       {result && (
         <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
@@ -5136,8 +5140,8 @@ function RulesSection() {
       >
         {unread.rules && (
           <div className="meta tone-amber" data-testid="rules-unread">
-            Tervin could not read its policy rules, so none are listed here. This says
-            nothing about which rules are in force — the engine has its own copy.{" "}
+            Tervin could not read its policy rules, so none are listed. This says nothing
+            about which rules are in force: the engine has its own copy.{" "}
             {unread.rules}
           </div>
         )}
@@ -5719,9 +5723,9 @@ function MacosCapabilityRow({
           gated, and the switch beside this is how that stops. */}
       {touchId?.on && !usable && (
         <div className="meta tone-amber" style={{ maxWidth: "76ch" }} data-testid="macos-touch-id-stranded">
-          This is on, and this Mac cannot ask — so every High and Critical approval is
-          being refused rather than confirmed. Nothing has run and no request has been
-          lost; turn this off to answer them in the approval sheet again.
+          This is on and this Mac cannot ask, so every High and Critical approval is
+          refused, not confirmed. Nothing ran and no request was lost. Turn this off to
+          answer them in the approval sheet again.
         </div>
       )}
       {/* Verbatim, both of them. A note is the caveat on a claim and a reason is the whole
@@ -5791,14 +5795,14 @@ function AboutSection() {
         <div className="meta col" style={{ gap: "var(--sp-0)" }}>
           <span>Workspace database, Blocks, events, and audit log are stored locally.</span>
           <span>No telemetry. No cloud sync. No account.</span>
-          {/* The exceptions, named rather than implied. Four, and the Rust test above
-              fails when a fifth appears. */}
+          {/* The count and the record, not the list. `onboarding.privacyEnumerated` in
+              `strings.ts` is the long form and names all four; two copies of one
+              enumeration is how the pair ends up disagreeing, which it already had. The
+              Rust test above is what fails when a fifth appears. */}
           <span>
-            Tervin itself reaches the network in four places, all listed in SECURITY.md: a
-            model endpoint you configured, an SSH host when you open a saved connection,
-            that host again when you ask whether it is reachable, and GitHub&rsquo;s releases
-            API when you ask for an update check — which is off until the switch below is
-            turned on. An agent you run is a separate program and talks to its own provider.
+            Tervin itself reaches the network in four places, all listed in SECURITY.md,
+            and the update check below is off until you turn it on. An agent you run is a
+            separate program and talks to its own provider.
           </span>
           <span className="mono selectable">{s.environment?.home}/.local/share/tervin</span>
         </div>
@@ -6133,9 +6137,11 @@ function Toggle({
         />
         <span>{label}</span>
       </label>
+      {/* The hint stands as its own sentence. The `--sp-2` gap on the wrapper is what
+          separates it from the label, so nothing has to be punctuated in front of it. */}
       {hint && (
         <span className="meta" id={hintId}>
-          — {hint}
+          {hint}
         </span>
       )}
     </div>

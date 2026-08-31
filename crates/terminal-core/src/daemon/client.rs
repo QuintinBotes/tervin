@@ -146,7 +146,7 @@ pub enum ClientError {
     /// stops there.
     #[error(
         "this daemon speaks protocol {daemon} and this build speaks {client}; the running \
-         daemon is not stopped automatically, because the panes it owns end with it — run \
+         daemon is not stopped automatically, because the panes it owns end with it; run \
          `tervin daemon stop` when you are ready to lose them"
     )]
     VersionSkew { daemon: u32, client: u32 },

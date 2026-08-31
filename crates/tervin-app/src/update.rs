@@ -276,10 +276,7 @@ pub fn report(
         } else {
             // A checkout built ahead of the tag is the everyday case in this
             // repository; saying "up to date" would be true and misleading at once.
-            format!(
-                "You run v{current}, which is ahead of the latest release v{latest} — \
-                 this build is newer than anything the releases page offers."
-            )
+            format!("You run v{current}, which is ahead of the latest release v{latest}.")
         };
         (sentence, Vec::new())
     } else {

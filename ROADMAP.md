@@ -29,8 +29,8 @@ section is the current record of what landed.
 | W6 | Human loop | **blast radius + the inbox's honesty done**; the fleet surface waits on W13 |
 | W7 | MCP server | **done** — `tervin mcp`, read-only, off by default, every answer in the Ledger |
 | W8 | Rendering | **measured, and the premise moved** — the latency floor is in the Rust pump, not the renderer |
-| W9 | Release — cut 1.0.2 | **done, and overtaken** — v1.0.2 was already published and the documents had not caught up. They have not caught up again: `npx tervin` was hand-published at 1.0.0 on 2026-08-24 and the tree is a hundred commits past the tag |
-| W10 | Distribution — macOS story | **done** — ad-hoc signing verified and wired, cask expiry stated, a stale "this route fails" corrected |
+| W9 | Release, cut 1.0.2 | **done, and twice overtaken**. v1.1.2 is the released version. The npm channel this row tracked was retired on 2026-08-29 and its packages unpublished, so `npx tervin` answers `E404`. `CHANGELOG.md`'s open section is what `main` carries beyond the tag; a count written here rots, and the one that was here said a hundred while the tree was at fourteen |
+| W10 | Distribution, macOS story | **done**. Ad-hoc signing verified and wired, and a stale "this route fails" corrected. The cask expiry stated here was wrong and is corrected below: Homebrew disables unsigned casks in its own repository, not in a third-party tap |
 | W11 | Platform seam + Linux | **seam done and honest**, and `packaging/linux/` now builds a `.deb`, an `.rpm` and an AppImage; none is published and Linux itself still cannot be claimed from this machine |
 | W12 | Windows native | not started |
 | W13 | Redesign | **palette, type, the new surfaces, the `#625CFF` accent, the second well, the chevron-and-caret mark and Settings' five-page nav are in**; the caution colours were not re-surveyed after the anchor |
@@ -567,9 +567,11 @@ It does **nothing** for Gatekeeper, and the workflow says so. It also does not r
 already contains the linker-signed bundle by the time the step runs. What it covers is the
 tarball — the `curl` and `npx` routes, which are the two the README recommends.
 
-**The cask's expiry is stated.** Homebrew stops shipping unsigned casks on 1 September
-2026, which is days away. The README now says the route is expected to stop working then
-and names the two that will not.
+**The cask's expiry was stated, and the expiry is not real.** Homebrew disables
+Gatekeeper-failing casks in its own repository on 1 September 2026, and this repository is
+its own tap: Homebrew's maintainers say they do not check signing status on third-party
+taps. The README said the route was expected to stop working and now says what is
+actually true, which is that it survives the date and still meets the dialog.
 
 **A stale claim was corrected, and it was understating.** The README told readers the
 public formula route's first build line "is still the one that fails" on `npm ci`. That
@@ -587,15 +589,17 @@ tag carries (`Formula/tervin.rb:32`, `README.md:822`).
 What is left:
 
 - **Make `brew install --formula tervin` the single headline command**, and demote the
-  Cask to a fallback with its September 2026 warning. The reasoning is the whole macOS
+  Cask to a fallback. The reasoning is the whole macOS
   strategy and it is worth restating: `com.apple.quarantine` is applied by the
   *downloading application*, not the kernel — `curl` and `brew` do not set it, browsers
   do. A formula-compiled binary and a `curl`-installed bundle both launch with no
   Gatekeeper dialog, unsigned. A browser-downloaded `.dmg` is the only ugly route.
 - **Ad-hoc sign the `.app` in CI.** `release.yml:185` already *checks* for a Developer ID
   and correctly reports its absence; ad-hoc signing is the step that is missing.
-- Homebrew stops shipping unsigned casks on **1 September 2026**, which is the date that
-  makes this ordering urgent rather than tidy.
+- Homebrew disables unsigned casks in **its own repository** on 1 September 2026. That
+  was read here as a deadline for this tap and it is not one, so the ordering is tidy
+  rather than urgent. What still argues for it is the dialog, which the cask route cannot
+  avoid now that `--no-quarantine` is gone.
 
 Threshold that changes it: a website "Download for Mac" button aimed at non-technical
 users. At that point the $99 Developer ID and notarization in CI stop being avoidable,

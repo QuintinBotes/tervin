@@ -391,7 +391,7 @@ impl LocalModelRuntime {
             plan_mode: cannot_act(),
             resume: CapabilityLevel::unsupported(
                 "The conversation lives in Tervin, not on the server, so there is no \
-                 session to resume — reopening the Thread keeps its history.",
+                 session to resume; reopening the Thread keeps its history.",
             ),
             tool_events: cannot_act(),
             file_edits: cannot_act(),
@@ -703,7 +703,7 @@ impl AgentRuntime for LocalModelRuntime {
                         0 => {}
                         1 => notes.push(format!(
                             "Port {port} is {}'s documented default, and that is the whole \
-                             of the reason to think so — nothing in the reply confirmed it.",
+                             of the reason to think so; nothing in the reply confirmed it.",
                             candidates[0]
                         )),
                         _ => notes.push(format!(
@@ -921,7 +921,7 @@ impl AgentSession for LocalSession {
             .is_err()
         {
             return Err(RuntimeError::Protocol(
-                "the model is still answering — interrupt it first".into(),
+                "the model is still answering; interrupt it first".into(),
             ));
         }
         self.shared.cancelled.store(false, Ordering::SeqCst);
@@ -1049,7 +1049,7 @@ impl AgentSession for LocalSession {
             mode: "none".into(),
             // Not a gate, and not a gap: there is no action to intercept.
             tervin_can_intercept: false,
-            explanation: "This runtime only answers — it cannot run commands or change \
+            explanation: "This runtime only answers: it cannot run commands or change \
                           files, so there is nothing to approve."
                 .into(),
             denials: Vec::new(),

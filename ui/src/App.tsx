@@ -691,7 +691,7 @@ export default function App() {
         // notification: a process asking for one is not the same as the person
         // wanting one, and the request can arrive from a remote host.
         store().pushNotice(
-          [p.title, p.body].filter(Boolean).join(" — ") || "A program sent a notification.",
+          [p.title, p.body].filter(Boolean).join(": ") || "A program sent a notification.",
         );
       }),
       // A trigger matched a line of output, and the three things that can follow. All
@@ -1317,7 +1317,7 @@ function TerminalSurface({ visible }: { visible: boolean }) {
               states spec 20.13 puts a route on. */}
           No panes open.{" "}
           <Shortcut action="pane.new" otherwise="New pane in the command palette" /> opens
-          a shell.
+          one.
         </div>
       )}
       {s.tabs.map((tab) => {
@@ -2475,7 +2475,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
       <button className="searchfield" data-testid="search-field" onClick={() => s.setPalette(true)}>
         <SearchGlyph />
         <span className="grow truncate dim" style={{ textAlign: "left" }}>
-          Search or run anything
+          Search commands
         </span>
         {paletteChord && <kbd>{paletteChord}</kbd>}
       </button>
@@ -3451,8 +3451,8 @@ function RecordingNote() {
 
   const note = altScreen
     ? running
-      ? `${running} owns the grid — not recording`
-      : "a program owns the grid — not recording"
+      ? `${running} owns the grid: not recording`
+      : "a program owns the grid: not recording"
     : noBlocks
       ? "not forming runs"
       : "recording every line";
@@ -4285,7 +4285,7 @@ export function StatusRail() {
         <span
           className="truncate tone-amber"
           data-testid="rail-key-prefix"
-          title={`${formatChord(s.pendingKeyPrefix)} starts a two-chord sequence. The next chord completes it; Escape lets go of it; any other key goes to the program in the pane.`}
+          title={`${formatChord(s.pendingKeyPrefix)} starts a two-chord sequence. The next chord completes it; Escape cancels. Any other key goes to the pane.`}
         >
           {formatChord(s.pendingKeyPrefix)} pending
         </span>
@@ -4537,7 +4537,7 @@ function RailThreadLink() {
       // word and the reader in a terminal pane is looking at the agent, not at Tervin's
       // record of it. No claim about control: an agent started in a pane is one Tervin
       // watches, and the panel it opens says so where there is room to.
-      title={`${thread.runtimeId} is running in this pane. Tervin's record of it — prompts, replies, file changes — is “${thread.title}”. This opens it, and offers the way back.`}
+      title={`${thread.runtimeId} is running in this pane. This opens Tervin's record of it, “${thread.title}”.`}
     >
       Open the Thread
     </button>
@@ -5076,7 +5076,7 @@ export function dispatchAction(
       if (!tab) {
         if (!performable) {
           s.pushNotice(
-            `There is no tab ${arg ?? ""} to go to — the strip has ${s.tabs.length}.`,
+            `No tab ${arg ?? ""} to go to; the strip has ${s.tabs.length}.`,
           );
         }
         return "held";
@@ -5498,12 +5498,13 @@ export async function chooseProject(s: ReturnType<typeof useWorkspace.getState>)
 /**
  * What a person calls this project: the last segment of its root.
  *
- * `—` for no project, which is the one case a name cannot be taken from. Deliberately
- * not `shortenPath`: that answers "where is this" and the identity button asks "which
- * project is this", and the middle of a path answers neither inside 170 pixels.
+ * "no project" when there is no root, which is the one case a name cannot be taken from.
+ * Deliberately not `shortenPath`: that answers "where is this" and the identity button
+ * asks "which project is this", and the middle of a path answers neither inside 170
+ * pixels.
  */
 export function projectName(root: string | null | undefined): string {
-  if (!root) return "—";
+  if (!root) return "no project";
   const parts = root.split("/").filter(Boolean);
   return parts[parts.length - 1] ?? root;
 }

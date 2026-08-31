@@ -149,7 +149,7 @@ export function CommandHistory() {
                 // The branch follows what was actually asked for, not what the toggle says.
                 thisProject && project ? (
                   `No command you ran in ${project} matches “${query}”. ` +
-                  `“${project} only” below is on — switch it off to search every project.`
+                  `Switch off “${project} only” below to search every project.`
                 ) : (
                   `No command you have run matches “${query}”.`
                 )

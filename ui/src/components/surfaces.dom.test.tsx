@@ -2073,7 +2073,7 @@ describe("agent profiles in Settings", () => {
     const { container } = agentsSection([keyed({ secrets_from_env: [] })]);
 
     expect(container.textContent).toContain("written to agents.toml");
-    expect(container.textContent).toContain("still here after a restart");
+    expect(container.textContent).toContain("survives a restart");
     expect(container.textContent).toContain("the name of an environment variable, not a");
     expect(container.textContent).toContain("never written to disk");
     // The masked field is the claim in widget form: it says a secret is being taken
@@ -2261,7 +2261,7 @@ describe("the completion menu's three ways of having nothing", () => {
     // "could not complete this line" wrapper, which would report a standing fact about
     // this machine as something that went wrong while they were typing.
     const reason =
-      "Tervin has no completion driver for this shell — it drives zsh, bash and fish. " +
+      "Tervin has no completion driver for this shell: it drives zsh, bash and fish. " +
       "Path and command history still complete.";
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [],
@@ -2317,7 +2317,7 @@ describe("the completion menu's three ways of having nothing", () => {
     await waitFor(() => {
       const footer = container.querySelector('[data-testid="completion-source"]')?.textContent;
       expect(footer).toContain("/usr/local/bin/mytool --help");
-      expect(footer).toContain("No completions came from your shell for this line");
+      expect(footer).toContain("No completions came from your shell");
       // The claim that stays true either way, and the one this menu is not allowed to
       // stop making: reading a program's help is not running the half-typed line.
       expect(footer).toContain("The command on the prompt was not run");
@@ -2610,7 +2610,7 @@ describe("the project's committed .tervin/ directory", () => {
     expect(said).toContain("1 Thread a trigger here starts");
     expect(said).toContain("with nobody present");
     // The gate is described as what it is rather than as reassurance.
-    expect(said).toContain("allows the rest without asking");
+    expect(said).toContain("allow the rest without asking");
     expect(said).toContain("leaves this machine");
   });
 

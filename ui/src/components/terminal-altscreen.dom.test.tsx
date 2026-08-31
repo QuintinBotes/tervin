@@ -107,9 +107,9 @@ describe("a program taking the grid, and what the workspace says about it", () =
     await grid(paneId, CLAIMS_THE_GRID, true);
 
     expect(document.querySelector('[data-testid="alt-screen-paused"]')?.textContent).toBe(
-      "Recording is paused — this program owns the grid",
+      "Recording is paused: this program owns the grid",
     );
-    expect(note()).toBe("a program owns the grid — not recording");
+    expect(note()).toBe("a program owns the grid: not recording");
   });
 
   it("names_the_command_the_shell_reported_and_never_the_program_on_the_screen", async () => {
@@ -128,7 +128,7 @@ describe("a program taking the grid, and what the workspace says about it", () =
 
     await grid(paneId, CLAIMS_THE_GRID, true);
 
-    expect(note()).toBe("less CHANGELOG.md owns the grid — not recording");
+    expect(note()).toBe("less CHANGELOG.md owns the grid: not recording");
     expect(document.querySelector('[data-testid="alt-screen-command"]')?.textContent).toBe(
       "less CHANGELOG.md",
     );
@@ -250,7 +250,7 @@ describe("a program taking the grid, and what the workspace says about it", () =
     await grid(paneId, CLAIMS_THE_GRID, true);
 
     const refusing = mark();
-    expect(refusing.textContent).toBe("a program owns the grid — not recording");
+    expect(refusing.textContent).toBe("a program owns the grid: not recording");
     expect(refusing.style.textTransform).toBe("uppercase");
     // `0.08em`: CSSOM normalises the leading zero the source omits.
     expect(refusing.style.letterSpacing).toBe("0.08em");

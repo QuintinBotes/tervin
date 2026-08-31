@@ -445,7 +445,7 @@ describe("what Settings may promise about reopening the last session", () => {
 
   it("says the processes end with the window when the window owns them", () => {
     const said = restoreClaim("window");
-    expect(said).toContain("The processes do not — they exited with the app");
+    expect(said).toContain("The processes do not; they exited with the app");
     expect(said).toContain("each pane starts a fresh shell below its old output, and says so");
     // Nothing about coming back running, in the case where nothing does.
     expect(said).not.toContain("comes back running");

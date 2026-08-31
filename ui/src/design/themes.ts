@@ -110,8 +110,21 @@ export interface ChromeTokens {
   dim: string;
   /** Focus, primary action, and the brand seam. */
   acc: string;
-  /** Hover state on the accent. */
+  /** Hover state on accent *text*: a link, a file path, an accent-coloured label. */
   accHi: string;
+  /**
+   * Hover state on an accent *fill*: the primary button, and anything else the accent
+   * paints rather than writes.
+   *
+   * Split from `accHi`, which served both until a primary button's label went white.
+   * The two roles want opposite directions under a dark chrome. Accent text on a
+   * near-black surface gets more readable by lifting, which is what `accHi` does. An
+   * accent fill carrying a light label gets more readable by darkening, and lifting it
+   * took the label to 3.07:1. Under Paper both roles already darkened, which is why one
+   * token had held: the divergence is Graphite's alone, and a token that is only wrong
+   * on one chrome is still a token that is wrong.
+   */
+  accFill: string;
   /** Text drawn *on* the accent, which is the opposite of `ink`. */
   accInk: string;
   /** Overlay surface: palette, modals, menus. */
@@ -282,8 +295,23 @@ export const BRAND = {
   /** Terminal output and secondary body text. */
   ink2: "#C6C6CE",
   muted: "#8D8D99",
-  /** Timestamps, keyboard hints, placeholders. */
-  dim: "#5E5E6A",
+  /**
+   * Timestamps, keyboard hints, placeholders.
+   *
+   * `#5E5E6A` for one release, and it was the least readable colour in the product. It
+   * measured 2.87:1 on `overlay` through 3.13:1 on `bg`, which is under AA and under the
+   * 3:1 large-text bar on four of the five chrome surfaces, and it is drawn at
+   * `--text-chip`, the 10.5px floor. A key cap, a badge count and every timestamp were
+   * set in it. `#80808B` takes the worst surface to 4.71:1 and the rest to 4.86 through
+   * 5.12, so the token clears AA everywhere it is drawn.
+   *
+   * It stays a step below `muted`, which is the point of having both: 4.97:1 against
+   * muted's 5.92:1 on `panel`. The step is smaller than it was, and that is the cost.
+   * Three levels of quiet ink cannot all be quiet when the quietest one has to be
+   * legible at ten and a half pixels, and of the two ways to resolve that, moving the
+   * colour is the one that does not require auditing every call site for size.
+   */
+  dim: "#80808B",
   /**
    * The brand accent, and it is violet rather than the indigo it was.
    *
@@ -399,9 +427,24 @@ export const CHROMES: ChromeTheme[] = [
       dim: BRAND.dim,
       acc: BRAND.accent,
       accHi: BRAND.accentHi,
-      // The app background rather than white: text on the accent is a *hole* in the
-      // accent, and under a dark chrome the hole is the colour the chrome sits on.
-      accInk: BRAND.ink950,
+      // One step *down* from the accent, where `accHi` is one step up. White on the
+      // resting fill is 4.67:1 and on this 5.65:1, so the label clears AA through the
+      // whole interaction rather than only at rest.
+      accFill: "#5750E8",
+      // White, and it is the one place under this chrome where text is not a hole in
+      // the surface behind it.
+      //
+      // `ink950` was the reading, and it is the prettier one: text on the accent is a
+      // hole in the accent, and under a dark chrome the hole is the colour the chrome
+      // sits on. It measured 4.28:1. That is a primary button's own label, at
+      // `--text-control`, on the loudest control the product draws, and it is under AA.
+      //
+      // The violet caps what any label can reach: white is 4.67:1 against it and
+      // `#FAFAFC`, which is what Paper uses for the same slot, is 4.48:1 and misses. So
+      // this is pure white rather than the near-white the palette prefers elsewhere,
+      // because the two hundredths matter and nothing else clears the bar without
+      // moving the accent.
+      accInk: "#FFFFFF",
       overlay: BRAND.ink800,
       // One step above the panel it sits on and one below `overlay`, so a hovered row
       // lifts without becoming a card.
@@ -455,7 +498,19 @@ export const CHROMES: ChromeTheme[] = [
       ink: "#12121A",
       ink2: "#3B3B48",
       muted: "#63636E",
-      dim: "#93939F",
+      // Graphite's `dim` problem, in the other direction and with less room to solve it.
+      //
+      // `#93939F` measured 2.77:1 through 3.04:1, so Paper's quietest ink failed by the
+      // same margin the dark chrome's did. `#6E6E79` takes the worst surface to 4.59:1.
+      //
+      // The band here is narrower than Graphite's and worth naming: `muted` is 5.40:1 on
+      // this chrome, so a `dim` at 4.59 sits 0.81 below it where Graphite's sits 0.95
+      // below. Two quiet inks that close together are nearly one, and the alternative
+      // was to darken `muted` as well to reopen the gap. That was not taken: `muted` is
+      // the most-drawn ink in the chrome after `ink2`, moving it re-measures the whole
+      // census, and a light page has less headroom to spend than a dark one. The gap is
+      // smaller and both are legible, which is the trade in the right direction.
+      dim: "#6E6E79",
       // Graphite's accent taken down for a light page, by the same per-channel ratios
       // that produced `#4C58D0` from the indigo it replaces. Moved because the brand has
       // one hue and a chrome does not get its own: leaving this at `#4C58D0` while
@@ -467,6 +522,11 @@ export const CHROMES: ChromeTheme[] = [
       // The accent 76% of the way to black, which is the direction hover moves under a
       // light chrome — the same relationship the fused light themes derived.
       accHi: "#3534B4",
+      // The same value as the text hover, and here that is not a shortcut. Under a light
+      // chrome both roles darken, so the split that Graphite needs collapses to one
+      // colour. Written out rather than aliased to `accHi`, because the two are equal by
+      // coincidence and either may move on its own.
+      accFill: "#3534B4",
       accInk: "#FAFAFC",
       // Between `panel` and `panel2`, which under a light chrome is a step down.
       overlay: "#F7F7FA",
@@ -1132,6 +1192,7 @@ export const CHROME_REQUIRED = keysOf<RequiredKeys<ChromeTokens>>({
   dim: true,
   acc: true,
   accHi: true,
+  accFill: true,
   accInk: true,
   overlay: true,
   blockHover: true,
@@ -1409,6 +1470,7 @@ export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documen
   set("--tervin-dim", t.dim);
   set("--tervin-accent", t.acc);
   set("--tervin-accent-hi", t.accHi);
+  set("--tervin-accent-fill-hover", t.accFill);
   set("--tervin-accent-ink", t.accInk);
   set("--tervin-overlay", t.overlay);
   set("--tervin-block-hover", t.blockHover);

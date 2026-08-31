@@ -1005,9 +1005,12 @@ describe("the chrome's text at the size it is drawn", () => {
       why:
         "`accent-ink` is text drawn *on* the accent — the label of a filled primary " +
         "button, and the only place it appears. Measuring it on a panel would report " +
-        "the token's own definition as a fault.",
+        "the token's own definition as a fault. The second surface is the hover, and " +
+        "it is `accent-fill-hover` rather than `accent-hi` because those parted: a " +
+        "fill under a light label darkens where accent text lifts, and while one token " +
+        "did both this pair measured 3.07:1.",
       inks: ["--tervin-accent-ink"],
-      surfaces: ["--tervin-accent", "--tervin-accent-hi"],
+      surfaces: ["--tervin-accent", "--tervin-accent-fill-hover"],
     },
     {
       name: "the amber block",
@@ -1143,7 +1146,7 @@ describe("the chrome's text at the size it is drawn", () => {
     "--tervin-ink": { graphite: 16.73, paper: 16.97 },
     "--tervin-ink-2": { graphite: 10.82, paper: 10.04 },
     "--tervin-muted": { graphite: 5.6, paper: 5.4 },
-    "--tervin-dim": { graphite: 2.87, paper: 2.77 },
+    "--tervin-dim": { graphite: 4.71, paper: 4.59 },
     // The violet's cost, and the only entry in this table that went *down* far enough to
     // change which side of a threshold it is on. `#6E7BFF` measured 5.20 under Graphite;
     // `#625CFF` measures 3.93, because the hue is reached by taking the green channel
@@ -1163,7 +1166,7 @@ describe("the chrome's text at the size it is drawn", () => {
     // A primary button's label, drawn as the hole in the accent's fill. It moves with the
     // accent under both chromes and in opposite directions: 5.66 to 4.28 under Graphite,
     // 5.57 to 6.86 under Paper.
-    "--tervin-accent-ink": { graphite: 4.28, paper: 6.86 },
+    "--tervin-accent-ink": { graphite: 4.67, paper: 6.86 },
     // The three that are the same under both chromes by construction: the well's
     // interior is one pinned set, and the surface that produces the worst of them is
     // `--tervin-well-raised`, which is that set's own. Whichever well is under it, the bar
@@ -1302,7 +1305,6 @@ describe("the chrome's text at the size it is drawn", () => {
     "--tervin-accent on --tervin-overlay under graphite = 3.93",
     "--tervin-accent on --tervin-panel under graphite = 4.15",
     "--tervin-accent on --tervin-raised under graphite = 4.23",
-    "--tervin-accent-ink on --tervin-accent under graphite = 4.28",
     "--tervin-well-accent on --tervin-well under graphite = 4.11",
     "--tervin-well-accent on --tervin-well under paper = 4.23",
     "--tervin-well-accent on --tervin-well-alt under graphite = 4.36",
@@ -1314,16 +1316,6 @@ describe("the chrome's text at the size it is drawn", () => {
     "--tervin-amber on --tervin-overlay under paper = 2.91",
     "--tervin-amber on --tervin-panel under paper = 3.11",
     "--tervin-amber on --tervin-raised under paper = 2.83",
-    "--tervin-dim on --tervin-bg under graphite = 3.13",
-    "--tervin-dim on --tervin-bg under paper = 2.91",
-    "--tervin-dim on --tervin-block-hover under graphite = 2.97",
-    "--tervin-dim on --tervin-block-hover under paper = 2.77",
-    "--tervin-dim on --tervin-overlay under graphite = 2.87",
-    "--tervin-dim on --tervin-overlay under paper = 2.84",
-    "--tervin-dim on --tervin-panel under graphite = 3.04",
-    "--tervin-dim on --tervin-panel under paper = 3.04",
-    "--tervin-dim on --tervin-raised under graphite = 3.09",
-    "--tervin-dim on --tervin-raised under paper = 2.77",
   ];
 
   it("only_the_chrome_text_pairs_named_here_fall_below_the_ratio_their_size_requires", () => {
@@ -1420,12 +1412,18 @@ describe("the chrome's text at the size it is drawn", () => {
     expect(DECLARED.size).toBeGreaterThan(50);
     expect(TEXT_COLOURS.size).toBe(14);
     for (const chrome of CHROMES) {
-      // 30, not 29, since `applyChrome` began writing the alt-screen well — and 57
-      // pairs, not 54, because that well is a third surface the well's three inks are
-      // drawn on. Both counts move together when a token arrives, which is what makes
-      // them worth pinning: a property added and left out of a family would show here
-      // as one number moving and the other not.
-      expect(PROPERTIES.get(chrome.id)!.size).toBe(30);
+      // 31, not 29, since `applyChrome` began writing the alt-screen well and then
+      // `accent-fill-hover` — and 57 pairs, not 54, because that well is a third surface
+      // the well's three inks are drawn on. Both counts move together when a token
+      // arrives, which is what makes them worth pinning: a property added and left out
+      // of a family would show here as one number moving and the other not.
+      //
+      // `accent-fill-hover` is the exception that proves it, and it is worth a line so
+      // the next reader is not confused by a property arriving with no pair behind it.
+      // It moved the property count and not the pair count, because it did not join a
+      // family: it *replaced* `accent-hi` as the accent family's second surface when a
+      // filled button's hover stopped lifting. One surface out, one in.
+      expect(PROPERTIES.get(chrome.id)!.size).toBe(31);
       expect(familyPairs(chrome)).toHaveLength(57);
     }
   });

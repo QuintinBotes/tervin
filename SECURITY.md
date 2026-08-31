@@ -1,8 +1,8 @@
 # Security
 
-> **In development, and that matters here.** Tervin v1.1.2 is released, but nothing here
-> has been used in anger: this threat model has been tested against the suite and against
-> nothing else. Two specifics worth stating plainly:
+> **Tervin v1.1.2 is released, and nothing here has been used in anger.** This threat
+> model has been tested against the suite and against nothing else. Two specifics worth
+> stating plainly:
 >
 > - **Every release build so far is unsigned and unnotarised**, so **the checksum is the
 >   only thing vouching for a binary** — verifying against `SHA256SUMS.txt` is not a
@@ -10,7 +10,18 @@
 >   refuses to install without it; a manual download is on you. The
 >   release workflow gained a signing path on 2026-08-27 and it stays inert until the
 >   secrets exist, which they do not. See [Why unsigned](#why-unsigned-was-a-decision-and-what-changed).
-> - **No third party has reviewed any of this.** The permission model is documented
+> - **Two Dependabot alerts are open and neither reaches a shipped macOS build.** Checked
+  on 2026-08-31 rather than assumed, because a reader looking at the repository's security
+  tab sees two and this page should say what they are. `extract-zip`, high, unvalidated
+  symlink path traversal: it arrives only through `@wdio/*`, which are `devDependencies`
+  for the end-to-end harness, so it is not in the application, and no patched version
+  exists to move to. `glib` 0.18.5, medium, an unsoundness in two iterator
+  implementations: `cargo tree -i glib --target aarch64-apple-darwin` prints nothing at
+  all, because it arrives through `gtk` and `libappindicator`, which is Tauri's Linux tray
+  path. It would matter to the Linux packaging, which is built and not published.
+  *Closed by* upstream releases in both cases, and worth re-checking at each release
+  rather than trusting this paragraph.
+- **No third party has reviewed any of this.** The permission model is documented
 >   carefully and its limits are stated, but documented carefully is not audited.
 
 ## Reporting a vulnerability
@@ -737,11 +748,19 @@ the worst way to install this. **What it costs** is $99 a year, forever, tied to
 person's Apple ID: a recurring bill and a single point of failure for an open-source
 project.
 
-**What tipped it** is two things that argument did not account for. Homebrew stops
-shipping unsigned casks on **1 September 2026**, so that route was not going to be worse,
-it was going to stop existing. And "verify the checksum instead" is a boundary made of
-somebody choosing to run one more command — the people who skip it are exactly the people
-a signature protects.
+**What tipped it** is that "verify the checksum instead" is a boundary made of somebody
+choosing to run one more command, and the people who skip it are exactly the people a
+signature protects.
+
+A second reason was given here and it was wrong, which is worth leaving on the record
+rather than quietly deleting. It read: Homebrew stops shipping unsigned casks on
+**1 September 2026**, so that route was not going to be worse, it was going to stop
+existing. The date is real and the conclusion does not follow. Homebrew disables
+Gatekeeper-failing casks in its **own** repository; Tervin's cask is in this repository's
+tap, and Homebrew's maintainers say plainly that they do not check signing status on
+third-party taps. So the cask route survives the date. What it still cannot avoid is the
+dialog, since `--no-quarantine` was removed in Homebrew 6, and that was always the
+stronger half of the argument.
 
 **What replaces it until a signed release exists.** The checksum, and it is stronger than
 people assume: every release publishes `SHA256SUMS.txt`, the installer verifies against it

@@ -576,7 +576,7 @@ export function describeStepRun(run: StepRun): string {
       return (
         `${run.name} stopped waiting at ${where}: no Block for it arrived within ` +
         `${count(Math.round(outcome.afterMs / 60000), "minute")}. It may still be running ` +
-        `in the pane — nothing was killed, and nothing further was submitted.${rest}`
+        `in the pane. Nothing was killed, and nothing further was submitted.${rest}`
       );
     case "interrupted":
       return (
@@ -587,7 +587,7 @@ export function describeStepRun(run: StepRun): string {
     case "not_one_line":
       return (
         `${run.name} stopped before ${where}: it is ${count(outcome.lines, "command line")}, ` +
-        `and the program in this pane has not turned bracketed paste on — so they would ` +
+        `and the program in this pane has not turned bracketed paste on, so they would ` +
         `arrive as ${count(outcome.lines, "separate command")} rather than as one step. ` +
         `Nothing was submitted for it.${rest}`
       );
@@ -806,7 +806,7 @@ async function drive(
           kind: "refused",
           reason:
             `The program in this pane has not turned bracketed paste on, and ` +
-            `${place(run, at)} is ${count(one.lines, "command line")} — they would arrive ` +
+            `${place(run, at)} is ${count(one.lines, "command line")}. They would arrive ` +
             `at its prompt as ${count(one.lines, "separate command")}, and a sequence ` +
             `cannot stop at a failure it has already typed past.`,
         });

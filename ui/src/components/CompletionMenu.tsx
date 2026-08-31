@@ -309,8 +309,8 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
               // shell Tervin has no driver for, the shell was never asked, and the two
               // are not the same fact about the user's setup.
               <>
-                No completions came from your shell for this line, so Tervin ran{" "}
-                <code className="mono">{ranHelp} --help</code> and read its flags — you
+                No completions came from your shell, so Tervin ran{" "}
+                <code className="mono">{ranHelp} --help</code> and read its flags. You
                 turned that on in Settings. The command on the prompt was not run.
               </>
             ) : (
@@ -672,11 +672,10 @@ function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: 
   if (subject.line === null) {
     return (
       <>
-        Tervin cannot read this pane's command line, so there is nothing to complete. It
-        reads the row the shell reported its prompt on, and this pane's shell has not
-        reported one — shell integration is not loaded in it, which is the usual state
-        of a pane opened on <code>ssh</code> or on a shell Tervin was told not to
-        inject. A command spanning more than one row reads the same way.
+        Tervin cannot read this pane's command line, so there is nothing to complete.
+        Shell integration is not loaded in it, which is usual for a pane opened on{" "}
+        <code>ssh</code> or on a shell Tervin was told not to inject. A command spanning
+        more than one row reads the same way.
       </>
     );
   }

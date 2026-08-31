@@ -175,7 +175,7 @@ function gateWords(authority: Refusal["authority"]): string {
     case "tervin_policy":
       return "a standing Tervin rule stopped it, with nobody asked";
     case "provider_native":
-      return "the runtime stopped it — Tervin saw the decision and did not take it";
+      return "the runtime stopped it; Tervin only observed";
     case "unknown":
       return "who stopped it was not recorded";
   }
@@ -1053,9 +1053,9 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
   const provenance = [
     proposedBy,
     placement?.kind === "isolated"
-      ? `${placement.worktree.branch} · its own copy of the repo at HEAD — it cannot see your uncommitted work`
+      ? `${placement.worktree.branch} · its own copy of the repo; it cannot see your uncommitted work`
       : placement?.kind === "shared"
-        ? "your project directory — it edits the files you are looking at"
+        ? "your project directory; it edits the files you are looking at"
         : "where its edits land was not recorded for this Thread",
   ].join(" · ");
 

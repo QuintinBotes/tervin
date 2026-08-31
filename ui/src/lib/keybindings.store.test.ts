@@ -387,7 +387,7 @@ describe("per-binding fall-through", () => {
 
     const press = pressKey(input, "9", { meta: true, alt: true });
     expect(press.reachedTarget).toBe(false);
-    expect(useWorkspace.getState().notices.at(-1) ?? "").toContain("no tab 9");
+    expect(useWorkspace.getState().notices.at(-1) ?? "").toContain("No tab 9 to go to");
   });
 
   it("a_stock_no_op_still_consumes_its_chord_rather_than_leaking_it_to_the_pane", async () => {

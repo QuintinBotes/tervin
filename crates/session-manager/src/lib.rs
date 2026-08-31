@@ -280,7 +280,7 @@ const KNOWN_SHELLS: &[(&str, &str, &[&str], IntegrationLevel, &str)] = &[
         &["-l"],
         IntegrationLevel::Observed,
         "Prompt boundaries, the exact command, exit status, duration and working directory. \
-         Loaded with --init-file, which bash reads only when it is not a login shell — so Tervin \
+         Loaded with --init-file, which bash reads only when it is not a login shell, so Tervin \
          runs your login files itself, from /etc/profile onwards, before the hook. `shopt \
          login_shell` therefore answers false and ~/.bash_logout does not run.",
     ),
@@ -321,8 +321,8 @@ const KNOWN_SHELLS: &[(&str, &str, &[&str], IntegrationLevel, &str)] = &[
         IntegrationLevel::Unverified,
         "The hook loads after your own profile, and by its construction a Block should carry the \
          exact command, exit status and working directory, appearing when its command finishes \
-         rather than while it runs — PowerShell has no pre-execution hook. Nothing has run it: no \
-         machine testing Tervin has had PowerShell installed.",
+         rather than while it runs. Nothing has run it: no machine testing Tervin has had \
+         PowerShell installed.",
     ),
     // /bin/sh on macOS is bash, which starts in POSIX mode under that name and
     // reads $ENV instead of --init-file. Observed in

@@ -83,7 +83,7 @@ describe("choosing the chrome", () => {
       true,
     );
     expect(view.getByTestId("chrome-followed").textContent).toContain(
-      "not yours to press while this is on",
+      "The system is choosing, so the buttons above are disabled",
     );
     expect(inForce()).toBe(PAPER_CHROME_ID);
   });
@@ -94,12 +94,12 @@ describe("choosing the chrome", () => {
     // "Follow the system" is a promise about something the user cannot watch Tervin
     // doing. Naming the observation is what makes it checkable at a glance — and it is
     // how someone whose machine is on Auto can tell sync from a theme they mis-clicked.
-    expect(light.container.textContent).toContain("the system is currently light");
+    expect(light.container.textContent).toContain("The system is currently light");
     cleanup();
 
     useWorkspace.setState({ systemAppearance: "dark" });
     expect(render(<SettingsPanel />).container.textContent).toContain(
-      "the system is currently dark",
+      "The system is currently dark",
     );
   });
 

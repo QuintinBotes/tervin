@@ -157,7 +157,7 @@ describe("what the tmux side does on its own", () => {
     });
     const s = useWorkspace.getState();
     expect(s.tabs).toHaveLength(2); // no tab was invented for it
-    expect(s.notices.join(" ")).toMatch(/detach and attach again/);
+    expect(s.notices.join(" ")).toMatch(/Detach and attach again/);
   });
 });
 

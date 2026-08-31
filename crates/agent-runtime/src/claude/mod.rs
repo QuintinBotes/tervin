@@ -221,8 +221,8 @@ impl ClaudeCodeRuntime {
         Capabilities {
             tier: Tier::Structured,
             plan_mode: CapabilityLevel::partial(
-                "Two routes, each with a condition. `ExitPlanMode` — the runtime \
-                 proposing a plan itself — is only in a session's tool list when the \
+                "Two routes, each with a condition. `ExitPlanMode` (the runtime \
+                 proposing a plan itself) is only in a session's tool list when the \
                  session was started in plan mode, so a Thread started any other way \
                  never offers it. Otherwise Tervin recognises a file the agent writes \
                  into its plans directory and shows that markdown as the plan, which \
@@ -233,7 +233,7 @@ impl ClaudeCodeRuntime {
             file_edits: CapabilityLevel::Supported,
             native_permission_bridge: CapabilityLevel::partial(
                 "Tervin installs a PreToolUse hook, so Tervin Rules can refuse an action \
-                 before it runs — and only refuse: Tervin never approves on the runtime's \
+                 before it runs, and only refuse: Tervin never approves on the runtime's \
                  behalf. The gate is confirmed per session, and it cannot block if Tervin \
                  becomes unreachable.",
             ),
@@ -269,8 +269,7 @@ impl ClaudeCodeRuntime {
             concurrent_turns: CapabilityLevel::unsupported(
                 "A session is one conversation: a prompt sent while the agent is working \
                  is written onto the same input stream, not run alongside it. Start a \
-                 second Thread to work on two things at once — Threads are separate \
-                 processes and do not share a session.",
+                 second Thread to work on two things at once.",
             ),
             interrupt: CapabilityLevel::Supported,
         }
@@ -832,7 +831,7 @@ impl AgentSession for ClaudeSession {
             (
                 true,
                 "Tervin Rules gate this session through a PreToolUse hook: a refusal \
-                 stops the action before it runs. Tervin only ever adds a refusal — it \
+                 stops the action before it runs. Tervin only ever adds a refusal; it \
                  never approves on the runtime\'s behalf, so Claude Code\'s own checks \
                  still apply. If Tervin becomes unreachable the hook cannot block, and \
                  actions would proceed unchecked."
@@ -1190,7 +1189,7 @@ fn account_hint(config: &LaunchConfig) -> Option<String> {
         .map(|home| tervin_core::paths::abbreviate(&home.join(".claude")))
         .unwrap_or_else(|| "~/.claude".to_string());
     Some(format!(
-        "the default account in {default_dir} — this profile sets no CLAUDE_CONFIG_DIR, \
+        "the default account in {default_dir}: this profile sets no CLAUDE_CONFIG_DIR, \
          so it does not use whichever account your shell aliases select"
     ))
 }

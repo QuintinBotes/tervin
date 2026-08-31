@@ -194,7 +194,7 @@ impl RemotePlan {
                    nothing changes in the session you are in.";
         match self.entry {
             RemoteEntry::Login => format!(
-                "{now} The hook also stays inert until a connection carries `{marker}` — \
+                "{now} The hook also stays inert until a connection carries `{marker}`; \
                  `TERM_PROGRAM` does not cross an ssh hop, so that variable is the only thing \
                  telling the far side it is inside Tervin. An SSH pane Tervin opens sends it \
                  (Connections → SSH, and saved connections). A hand-typed `ssh` does not, \
@@ -279,7 +279,7 @@ impl RemotePlan {
 #
 # Writes:  {script_path}
 # Appends: {rc_path}
-#          — one fenced block, and a copy of the file first at <file>{BACKUP_SUFFIX}
+#          one fenced block, and a copy of the file first at <file>{BACKUP_SUFFIX}
 #
 # Nothing else on this host is read, changed, or sent anywhere. The uninstall text
 # Tervin shows beside this one removes exactly what this adds.
@@ -333,11 +333,11 @@ printf 'tervin: hook at %s, loaded from %s\\n' \"$tervin_script\" \"$tervin_rc\"
 
         format!(
             "\
-# Tervin shell integration for {name} — remove.
+# Remove Tervin shell integration for {name}.
 #
 # Deletes: {script_path}
 # Edits:   {rc_path}
-#          — only the lines between Tervin's two markers, inclusive
+#          only the lines between Tervin's two markers, inclusive
 #
 # The copy taken at install is left where it is: it is the user's file, not
 # Tervin's, and deleting a backup is not an uninstall.
@@ -417,7 +417,7 @@ printf 'tervin: hook at %s\\n' \"$tervin_rc\"
 
         format!(
             "\
-# Tervin shell integration for {name} — remove.
+# Remove Tervin shell integration for {name}.
 #
 # Deletes: {rc_path}
 #

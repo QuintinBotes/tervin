@@ -222,7 +222,7 @@ describe("the composer's draft", () => {
     expect(said).toContain("composer");
     // What it is, before what is in it. Nothing was distilled; the record was copied,
     // and the line saying so is what stops the counts reading as a summary.
-    expect(said).toContain("rather than summarised");
+    expect(said).toContain("copied from this Thread's record, not summarised");
     expect(said).toContain(SUMMARY);
     // The honest half, kept: preparing a handoff sends nothing anywhere.
     expect(said).toContain("Nothing has been shared yet");
