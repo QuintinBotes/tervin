@@ -167,7 +167,15 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "tab.move.next", label: "Move tab later", keys: "mod+alt+right", when: "global" },
 
   // Overlays.
-  { id: "palette.open", label: "Command palette", keys: "mod+k", when: "global" },
+  // ⌘P and not ⌘K, which is what this was and which did not work where people stand.
+  // ⌘K is `terminal.clear` in a pane, that is the macOS terminal convention every other
+  // one of them keeps, and the terminal is Tervin's default surface. So the palette's
+  // advertised chord was one that cleared the screen from the place it was read most,
+  // while the top bar drew a ⌘K cap beside the words "Command palette". An action cannot
+  // hold two chords here: overrides are stored against the action id and `keysFor` takes
+  // the first match, so a second entry would make a rebind ambiguous and unputbackable.
+  // ⌘P is free, is what Warp uses for the same surface, and resolves in every context.
+  { id: "palette.open", label: "Command palette", keys: "mod+p", when: "global" },
   { id: "search.open", label: "Find in terminal", keys: "mod+f", when: "global" },
   // ⇧⌘F, which is how every editor with two kinds of search spells the wider one: ⌘F
   // above searches the buffer in front of you and this searches everything that was

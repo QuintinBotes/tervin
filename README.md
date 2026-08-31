@@ -94,7 +94,7 @@ The rail, the command palette and the layout modes read one list, so a surface c
 
 | | |
 | --- | --- |
-| ⌘K | Command palette |
+| ⌘P | Command palette |
 | ⇧⌘F | Search Blocks, prompts, files, commits and live panes at once |
 | ⌘J | Jump to a directory |
 | ⌘B | Toggle the context inspector |

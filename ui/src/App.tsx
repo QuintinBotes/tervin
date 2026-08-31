@@ -5295,7 +5295,7 @@ export function dispatchAction(
       // Only when first run is the thing on screen, though, and that is not the same
       // question as "is first run up". `Keymap.resolve` falls back to the `global`
       // bindings from the `overlay` context, so every chord still fires while the flow
-      // is drawn: ⌘K puts the palette over it, ⌘, and ⌘J mount *behind* its scrim and
+      // is drawn: ⌘P puts the palette over it, ⌘, and ⌘J mount *behind* its scrim and
       // hold the keyboard where nobody can see them. Without this guard the Escape that
       // dismisses one of those spends the profile's one first run, and the only way back
       // in is a button in Settings the user has not reached yet. Asked through

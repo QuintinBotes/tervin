@@ -781,7 +781,7 @@ Keyboard first:
 
 | Key | Action |
 |---|---|
-| `⌘K` | Command palette |
+| `⌘P` | Command palette |
 | `⌘B` | Context inspector |
 | `⇧⌘E` | Toggle file explorer |
 | `⇧⌘P` | Agent profile |
