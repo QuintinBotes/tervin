@@ -314,7 +314,7 @@ impl Reading {
             return Some(format!(
                 "{source} declares a `{kind}`{named}, which gives this layout node \
                  types of its own. Expanding those is running zellij's layout engine, \
-                 and Tervin reads the file rather than running zellij — so a layout \
+                 and Tervin reads the file rather than running zellij, so a layout \
                  that names its own nodes is refused rather than guessed at. Start a \
                  session with it and import `zellij action dump-layout` instead: the \
                  layout a session dumps has every template already expanded. Nothing \
@@ -329,7 +329,7 @@ impl Reading {
         match node.name().value() {
             "tab" | "pane" | "cwd" | "default_tab_template" => {}
             "swap_tiled_layout" | "swap_floating_layout" => self.note(
-                "This layout carries swap layouts — the alternative arrangements zellij \
+                "This layout carries swap layouts, the alternative arrangements zellij \
                  switches between as the number of panes changes. Tervin imported the \
                  arrangement the layout draws and none of the alternatives.",
             ),

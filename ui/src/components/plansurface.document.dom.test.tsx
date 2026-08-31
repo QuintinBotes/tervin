@@ -707,15 +707,16 @@ describe("the header names who is working and where its edits land", () => {
     // copy rule about naming agents held at the one place a name enters this surface —
     // "Claude Code", never `claude-code`.
     //
-    // "at HEAD" is a fact rather than a flourish: `git worktree add -b <branch> <path>`
-    // with no start point branches from HEAD, so the agent's tree holds the last commit
-    // and none of the working tree beside it.
+    // The third fact is the consequence rather than the mechanism: `git worktree add -b
+    // <branch> <path>` with no start point branches from HEAD, so the agent's tree holds
+    // the last commit and none of the working tree beside it. What the line owes a reader
+    // is what that costs them, and "it cannot see your uncommitted work" is that.
     show(withRefusals());
     const { container } = render(<PlanSurface narrow={false} />);
     const line = container.querySelector(".surface-line")!;
 
     expect(line.textContent).toBe(
-      "Claude Code · tervin/pty-reflow · its own copy of the repo at HEAD — it cannot " +
+      "Claude Code · tervin/pty-reflow · its own copy of the repo; it cannot " +
         "see your uncommitted work",
     );
   });
@@ -809,7 +810,7 @@ describe("a refusal kept on the record", () => {
 
     expect(container.textContent).toContain("Tervin Rules stopped it");
     expect(container.textContent).toContain(
-      "the runtime stopped it — Tervin saw the decision and did not take it",
+      "the runtime stopped it; Tervin only observed",
     );
   });
 

@@ -480,7 +480,7 @@ export interface ApprovalRequest {
 export function wideningSentence(widening: Widening): string {
   switch (widening.kind) {
     case "unparsed":
-      return "Part of this line could not be read — quotes do not balance — so any path in it is not in the list below.";
+      return "Part of this line could not be read, because quotes do not balance, so any path in it is not in the list below.";
     case "glob":
       return `\`${widening.text}\` is expanded by the shell, so what it names is decided after Tervin has looked.`;
     case "substitution":

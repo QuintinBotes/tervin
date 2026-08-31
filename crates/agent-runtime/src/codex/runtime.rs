@@ -576,7 +576,7 @@ impl AgentSession for CodexHandle {
         if self.inner.state.lock().running {
             return Err(RuntimeError::Unsupported {
                 runtime: "codex".to_string(),
-                feature: "a second turn while one is running — `codex exec` runs one at a time"
+                feature: "a second turn while one is running: `codex exec` runs one at a time"
                     .to_string(),
             });
         }
@@ -586,7 +586,7 @@ impl AgentSession for CodexHandle {
         let resume = self.inner.state.lock().thread_id.clone();
         let resume = resume.ok_or_else(|| RuntimeError::Unsupported {
             runtime: "codex".to_string(),
-            feature: "continuing a session Codex never gave an id for — start a new Thread"
+            feature: "continuing a session Codex never gave an id for; start a new Thread"
                 .to_string(),
         })?;
 
@@ -605,7 +605,7 @@ impl AgentSession for CodexHandle {
     async fn set_permission_mode(&self, _mode: &str) -> Result<()> {
         Err(RuntimeError::Unsupported {
             runtime: "codex".to_string(),
-            feature: "changing the permission mode mid-session — the sandbox and approval policy are fixed when the turn starts and cannot be changed"
+            feature: "changing the permission mode mid-session: the sandbox and approval policy are fixed when the turn starts and cannot be changed"
                 .to_string(),
         })
     }
@@ -641,7 +641,7 @@ impl AgentSession for CodexHandle {
             // The honest statement, and the same one the capability carries. A user
             // reading this needs to know Tervin is not the thing deciding.
             explanation:
-                "Codex's own sandbox decides what runs. `codex exec` has no approval request to answer, so Tervin Rules cannot gate this session — and Tervin does not pass the flags that would disable Codex's sandbox."
+                "Codex's own sandbox decides what runs. `codex exec` has no approval request to answer, so Tervin Rules cannot gate this session. Tervin does not pass the flags that would disable Codex's sandbox."
                     .to_string(),
             denials: Vec::new(),
         }

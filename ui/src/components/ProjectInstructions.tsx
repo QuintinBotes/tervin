@@ -151,7 +151,7 @@ export function ProjectInstructions() {
         <div className="empty-row" data-testid="instructions-empty">
           No instruction files here.{" "}
           {discovered.truncated
-            ? "The nested search was capped, so there may be some deeper in the tree — an AGENTS.md at the project root is what most agents read."
+            ? "The nested search was capped; there may be others deeper in the tree. Most agents read an AGENTS.md at the project root."
             : "An AGENTS.md you commit at the project root is read by most agents, including Claude Code and Codex; Tervin lists what is there and writes none of it."}
         </div>
       ) : (
@@ -201,7 +201,7 @@ export function ProjectInstructions() {
           <div className="panel-header">
             <span className="label">MCP servers</span>
             <span className="meta truncate">
-              Configured in other tools' files. Names only — Tervin does not read a
+              Configured in other tools' files. Names only: Tervin does not read a
               server's command or environment.
             </span>
           </div>

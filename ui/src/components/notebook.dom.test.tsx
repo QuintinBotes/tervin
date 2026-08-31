@@ -331,7 +331,7 @@ describe("notebooks", () => {
     // The reference exists here and is not in the file, and the panel says exactly that
     // rather than writing into a committed document on its own.
     expect((await findByTestId("notebook-unsaved-run")).textContent).toContain(
-      "not in the file until you save",
+      "Not in the file until you save",
     );
 
     fireEvent.click(getByTestId("notebook-save"));
@@ -408,7 +408,10 @@ describe("notebooks", () => {
     // It ran, and when, and what it exited with: all of that is in the file.
     expect(recorded.textContent).toContain("succeeded");
     expect(recorded.textContent).toContain("exit 0");
-    expect(recorded.textContent).toContain("2026-08-01T08:00:00Z");
+    // The stamp is drawn in this machine's own format, so the expected string is derived
+    // from the value the file carried rather than written out: hardcoding one renders the
+    // assertion a statement about the runner's time zone instead of about the panel.
+    expect(recorded.textContent).toContain(new Date("2026-08-01T08:00:00Z").toLocaleString());
     // And what is missing is named as missing, without picking a reason for it.
     expect(recorded.textContent).toContain("not in this machine's history");
     expect(recorded.textContent).toContain("another machine");

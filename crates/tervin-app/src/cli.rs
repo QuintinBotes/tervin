@@ -275,7 +275,7 @@ pub static CTL: WordSpec = WordSpec {
                 value: "<thread-id>",
                 required: true,
             }],
-            sentence: "print one Thread and its timeline as JSON — what it did, what it \
+            sentence: "print one Thread and its timeline as JSON: what it did, what it \
                        reached, and what was refused; prompts and agent replies are \
                        reported as withheld unless the disclosure settings say otherwise",
         },

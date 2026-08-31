@@ -90,7 +90,7 @@ export function UnicodePicker() {
               if (hit !== undefined) accept(hit);
             }
           }}
-          placeholder="Search by name — arrow, dash, lambda — or paste a character"
+          placeholder="Search by name (arrow, dash, lambda) or paste a character"
           aria-label="Search characters"
           spellCheck={false}
           style={{
@@ -106,8 +106,8 @@ export function UnicodePicker() {
         <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
           {hits.length === 0 ? (
             <div className="empty" data-testid="unicode-picker-empty">
-              No character here is named “{query}”. The table is a curated few hundred —
-              the system character viewer (⌃⌘Space) has every character there is.
+              No character here is named “{query}”. This table is a curated few hundred;
+              the system viewer (⌃⌘Space) has them all.
             </div>
           ) : (
             hits.map((entry, i) => (

@@ -398,7 +398,7 @@ describe("the meta numerals these surfaces redraw in place", () => {
     await waitFor(() => expect(view.container.textContent).toContain("running"));
 
     const header = Array.from(view.container.querySelectorAll<HTMLElement>(".meta")).find(
-      (el) => /\d+ blocks? · \d+ running/.test(el.textContent ?? ""),
+      (el) => /\d+ Blocks? · \d+ running/.test(el.textContent ?? ""),
     );
     expect(header, "History's header no longer names the two counts").toBeTruthy();
     expect(

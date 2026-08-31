@@ -333,7 +333,7 @@ describe("the reasoning a runtime actually sends", () => {
     // here is unchanged: neither the words nor the measure came, and each is named.
     const note = getByTestId("thread-reasoning-note").textContent ?? "";
     expect(note).toContain("No reasoning in this Thread");
-    expect(note).toContain("neither the text nor a count of it");
+    expect(note).toContain("neither the text nor a count has arrived");
     expect(note).not.toContain("This runtime reports");
   });
 });

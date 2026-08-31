@@ -132,7 +132,7 @@ impl McpConfig {
         self.enabled()
             .map(|(name, _)| crate::runtime::McpServerState {
                 name: name.clone(),
-                status: "declared — the protocol does not report connection state".to_string(),
+                status: "declared; the protocol does not report connection state".to_string(),
             })
             .collect()
     }
@@ -144,7 +144,7 @@ impl McpConfig {
   "//1": "This is the same `mcpServers` format every MCP client uses, so an existing",
   "//2": "configuration can be pasted in unchanged.",
   "//3": "",
-  "//4": "These are NOT passed to Claude Code, which reads its own configuration —",
+  "//4": "These are NOT passed to Claude Code, which reads its own configuration:",
   "//5": "adding servers it did not ask for would change an agent's tools silently.",
   "mcpServers": {}
 }

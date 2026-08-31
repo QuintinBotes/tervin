@@ -692,7 +692,7 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
             level: RiskLevel::Critical,
             categories: &[RiskCategory::Database, RiskCategory::Destructive],
             reason: if delete_without_where {
-                "Deletes every row from a table — the statement has no WHERE clause.".to_string()
+                "Deletes every row from a table: the statement has no WHERE clause.".to_string()
             } else {
                 "Drops or truncates database objects.".to_string()
             },

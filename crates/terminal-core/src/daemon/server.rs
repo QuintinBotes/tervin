@@ -388,7 +388,7 @@ impl Supervisor {
                     client.refuse_and_close(format!(
                         "this daemon speaks protocol {PROTOCOL_VERSION} and this client speaks \
                          {protocol}; the daemon will not stop itself, because the panes it owns \
-                         end with it — run `tervin daemon stop` when you are ready to lose them"
+                         end with it; run `tervin daemon stop` when you are ready to lose them"
                     ));
                     return false;
                 }
@@ -908,7 +908,7 @@ fn unlock(file: &File) -> std::io::Result<()> {
 /// a screen nothing will take it out of.
 const ALTERNATE_SCREEN_REPLAY: &str =
     "a full-screen program is drawing this pane, and the daemon keeps its bytes rather than \
-     its screen — nothing was replayed, because a screen cannot be rebuilt from an arbitrary \
+     its screen; nothing was replayed, because a screen cannot be rebuilt from an arbitrary \
      part of the output that drew it";
 
 /// One pane's recent output, kept so a client attaching later is not shown a pane

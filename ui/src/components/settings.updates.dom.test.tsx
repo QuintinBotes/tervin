@@ -85,7 +85,7 @@ describe("the update check in Settings › About", () => {
     // rule while the Rust side keeps the actual gate.
     const button = view.getByTestId("about-check-now") as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    expect(button.title).toContain("nothing is asked of GitHub");
+    expect(button.title).toContain("GitHub is asked nothing");
     fireEvent.click(button);
     expect(spy).not.toHaveBeenCalled();
 

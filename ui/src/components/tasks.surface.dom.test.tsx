@@ -707,13 +707,13 @@ describe("the Tasks surface: sequences that can be run again", () => {
     await openTasks();
 
     const row = within(sequences()[0]!);
-    expect(row.text("tasks-sequence-state")).toBe("stale — bytes changed");
+    expect(row.text("tasks-sequence-state")).toBe("stale, bytes changed");
     expect(row.one("tasks-run")).toBeNull();
     expect(row.text("tasks-run-note")).toContain("Read the new lines and consent again");
     // The claim the copy is careful about: `WorkspaceConsent` is one answer over the
     // whole of `.tervin/`, so "this file changed" is narrower than anything the host
     // said and the sentence must not make it.
-    expect(row.text("tasks-run-note")).toContain("Something in this project's .tervin/");
+    expect(row.text("tasks-run-note")).toContain("This project's .tervin/ changed");
     expect(api.workflowPlan).not.toHaveBeenCalled();
   });
 

@@ -484,7 +484,7 @@ describe("answering the offer", () => {
     // marker. The requirement comes from the backend, so this notice and the sheet
     // that was consented to cannot say different things.
     expect(notice).toContain(PLAN.marker_requirement);
-    expect(notice).toContain("go on saying Blocks are not forming");
+    expect(notice).toContain("Blocks will not form here until then");
     // Beside the pane's own sentence rather than instead of it: whether Blocks form
     // there is settled by a prompt mark arriving, and none has.
     expect(useWorkspace.getState().notices).toContain(

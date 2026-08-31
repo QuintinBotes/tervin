@@ -258,7 +258,7 @@ impl UndrivableShell {
     /// timestamp, a line, or a count would be a different string every keystroke and the
     /// de-duplication would silently stop working.
     pub fn notice(&self) -> String {
-        format!("Completion: {} — {}", self.shell, self.reason)
+        format!("Completion: {}. {}", self.shell, self.reason)
     }
 }
 
@@ -271,7 +271,7 @@ impl UndrivableShell {
 /// and `CommandHistory` never needed a shell and are unaffected, so the second clause
 /// is the honest report that one kind of completion is missing rather than that
 /// completion is.
-const NO_DRIVER: &str = "Tervin has no completion driver for this shell — it drives zsh, \
+const NO_DRIVER: &str = "Tervin has no completion driver for this shell: it drives zsh, \
                          bash and fish. Path and command history still complete.";
 
 #[derive(Debug, thiserror::Error)]
@@ -1506,7 +1506,7 @@ mod tests {
             .expect_err("nushell has no driver");
         assert_eq!(
             undrivable.notice(),
-            "Completion: nushell — Tervin has no completion driver for this shell — \
+            "Completion: nushell. Tervin has no completion driver for this shell: \
              it drives zsh, bash and fish. Path and command history still complete."
         );
     }

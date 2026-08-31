@@ -493,15 +493,14 @@ export function BlocksPanel({
             // row of chips in another file is the way it comes back.
             <div className="empty">
               No Blocks match this filter. Clear the search box above, or turn off the
-              chips beside it — any one of them can be the one holding this list empty.
+              chips beside it; any one of them can be holding this list empty.
             </div>
           ) : (
             <div className="empty">
               No Blocks yet.{" "}
               <Shortcut action="pane.new" otherwise="New pane in the command palette" />{" "}
-              opens a shell, and a Block is created for each command you run in it. That
-              needs shell integration — Settings → Shell integration shows the one line
-              it adds and why.
+              opens a shell, and each command you run in it becomes a Block. That needs
+              shell integration: Settings → Shell integration shows the one line it adds.
             </div>
           ))
         ) : (

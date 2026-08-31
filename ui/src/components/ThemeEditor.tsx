@@ -230,9 +230,9 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         setMessage(null);
         setDraft((d) => ({ ...d, ansi: { ...ansi } }));
         setMessage(
-          `Sixteen colours generated from ${picked} — the image's own hues where it ` +
-            `has them, raised only as far as legibility on the well requires. The ` +
-            `foreground and cursor are unchanged. Nothing is saved until you save it.`,
+          `Sixteen colours generated from ${picked}, raised where the well needs the ` +
+            `contrast. The foreground and cursor are unchanged. Nothing is saved until ` +
+            `you save it.`,
         );
       } catch (e) {
         setMessage(describeError(e));
@@ -664,7 +664,7 @@ function ContrastReport({ palette }: { palette: TerminalPalette | null }) {
           }}
         >
           <div style={{ fontSize: "var(--text-secondary)" }}>
-            This is a warning, not a block — the palette saves either way.
+            A warning, not a block: the palette saves either way.
           </div>
           <ul
             className="col"

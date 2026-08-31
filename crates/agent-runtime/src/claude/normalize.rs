@@ -1155,7 +1155,7 @@ impl Normalizer {
                     };
                     out.push(self.event(
                         format!(
-                            "$ {} — {}",
+                            "$ {}: {}",
                             first_line(&cmd, 80),
                             if interrupted {
                                 "interrupted"
@@ -1498,8 +1498,8 @@ impl Normalizer {
             "This is a sign-in problem, not a Tervin failure: the agent started and \
              answered, but the credentials it used are no longer valid.\n\n\
              This Thread ran as {}.\n\n\
-             Either pick a profile for the account you actually use — Settings › Agents \
-             lists the ones Tervin found from your shell aliases — or sign that account \
+             Either pick a profile for the account you actually use (Settings › Agents \
+             lists the ones Tervin found from your shell aliases) or sign that account \
              in by running `claude` then `/login` in a pane. Start a new Thread once it \
              succeeds.",
             account

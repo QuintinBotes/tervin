@@ -128,7 +128,7 @@ impl RiskAssessment {
             level: RiskLevel::Moderate,
             categories: Vec::new(),
             reasons: vec![reason.into()],
-            side_effects: vec!["Unknown — Tervin could not inspect this action.".to_string()],
+            side_effects: vec!["Unknown: Tervin could not inspect this action.".to_string()],
             matched_rule: None,
             enforceable: false,
         }

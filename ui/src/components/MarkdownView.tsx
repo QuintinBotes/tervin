@@ -1647,7 +1647,7 @@ function Inline({ node, onFollow }: { node: MdInline; onFollow: (target: MdTarge
       // is what a reader needs, which is that something is missing and what it was.
       return (
         <span data-testid="markdown-image" className="meta" title={node.source}>
-          [image not loaded{node.alt ? `: ${node.alt}` : ""} — {node.source}]
+          [image not loaded{node.alt ? `: ${node.alt}` : ""}, {node.source}]
         </span>
       );
 
@@ -1669,7 +1669,7 @@ function Inline({ node, onFollow }: { node: MdInline; onFollow: (target: MdTarge
           // the workspace, so nothing in a document may navigate it.
           onClick={() => onFollow(node.target)}
           title={describeTarget(node.target)}
-          aria-label={`${label} — ${describeTarget(node.target)}`}
+          aria-label={`${label}, ${describeTarget(node.target)}`}
           style={{
             display: "inline",
             padding: 0,

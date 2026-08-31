@@ -102,7 +102,7 @@ export const STRINGS = {
     "A trigger is matching output faster than Tervin reports matches. Some matches were not shown.",
 
   "app.rail.agents": "Threads working, and Threads stopped waiting on you. The Agents surface lists them.",
-  "app.rail.tasks": "Background work Tervin started. The Deck lists it, including what has finished.",
+  "app.rail.tasks": "Background work Tervin started, including what has finished.",
   "app.rail.mode": "The mode this session reports being in. It listed no description for it.",
   "app.rail.back": "Goes back to the surface, the Thread and the pane you came from.",
   "app.rail.decisions": "{n, plural, one {# decision} other {# decisions}}",
@@ -293,7 +293,7 @@ export const STRINGS = {
   "workspace.reach.layout":
     "Listed here, and not adopted: Connections → Launch configurations offers the ones stored on this machine. Enabling does not add this one to it.",
   "workspace.reach.triggers":
-    "These are matching this project's output now. Enabling covers only the two actions that leave the pane — running a command, and starting a Thread with the matched command's output attached. A command a trigger runs still goes to Tervin Rules, exactly as one you typed does.",
+    "These are matching this project's output now. Enabling covers only the two actions that leave the pane: running a command, and starting a Thread with the matched command's output attached. A command a trigger runs still goes to Tervin Rules, like one you typed.",
 
   "workspace.stale":
     "These files have changed since you enabled them on {when}, so that answer no longer covers what is above. Nothing from here runs or starts until it has been read again.",
@@ -305,7 +305,7 @@ export const STRINGS = {
     "{n, plural, one {# Thread} other {# Threads}} a trigger here starts",
   "workspace.unattended.and": ", and ",
   "workspace.unattended.rules":
-    ". A trigger fires when a pattern matches this project's output, with nobody present. A command it runs is put to Tervin Rules like any other — which stops what a rule names and what the classifier calls risky, and allows the rest without asking.",
+    ". A trigger fires when a pattern matches this project's output, with nobody present. A command it runs is put to Tervin Rules like any other: they stop what a rule names and what the classifier calls risky, and allow the rest without asking.",
   "workspace.unattended.output":
     " A Thread that also asks to attach the matched command's output sends that output to whichever agent runs it; that is the one thing in this directory that leaves this machine.",
   "workspace.decision.lines": "these {n, plural, one {# command line} other {# command lines}}",
@@ -321,7 +321,7 @@ export const STRINGS = {
 
   "keymap.scope.global": "Everywhere",
   "keymap.scope.global.hint":
-    "In force wherever the keyboard is, including inside a pane — so a chord in this scope is one the terminal never receives.",
+    "In force wherever the keyboard is, including inside a pane. A chord here never reaches the terminal.",
   "keymap.scope.terminal": "In a terminal pane",
   "keymap.scope.terminal.hint":
     "Matched before the global bindings while a pane has focus, so a binding here shadows a global one of the same shape rather than colliding with it.",
@@ -336,7 +336,7 @@ export const STRINGS = {
   "keymap.none.searchPrev":
     "Nothing dispatches it. ⇧Enter steps backwards inside the search overlay.",
   "keymap.none.agentApprove":
-    "Nothing dispatches it. A pending request is answered where it is shown — the approval sheet, or, once you have moved it there, the inspector's thread card or the queue on the Agents surface — and answering it is several decisions, not one: deny, run an edited command, or approve once, for this workspace, or for this task. A chord would have to pick one of them without saying which.",
+    "Nothing dispatches it. A request is answered where it is shown: the approval sheet, the inspector's Thread card, or the queue on the Agents surface. Answering is several decisions, not one (deny, edit and run, approve once, for this workspace, or for this task), and a chord would have to pick one without saying which.",
   "keymap.none.agentMode":
     "Nothing dispatches it, and there is no agent mode to cycle: a Thread runs under an agent profile, which ⇧⌘P opens.",
   "keymap.component.composerSend":
@@ -369,13 +369,13 @@ export const STRINGS = {
   "disclosure.note.expert":
     "No explanatory text, and no confirmation that is not safety-bearing. Safety confirmations stay: no level in Tervin removes one.",
   "disclosure.readsToday":
-    "One surface reads the level: in Guided, a Block carries one sentence under the command where Tervin's own classifier has one to give, and none where it does not. Nothing else changes yet — Expert removes no text, and no level removes a safety confirmation.",
+    "One surface reads the level: in Guided, a Block carries one sentence under the command where Tervin's classifier has one, and none where it does not. Nothing else changes yet. Expert removes no text, and no level removes a safety confirmation.",
 
   /* ------------------------------------------------------------------ the Ledger */
 
   "ledger.title": "Everything that ran",
   "ledger.unread":
-    "The ledger could not be read, which says nothing about what ran — only that this window could not ask. {detail}",
+    "The ledger could not be read: this window could not ask, which says nothing about what ran. {detail}",
   "ledger.reading": "Reading the ledger…",
 
   // Who ran it. `You` is not a username: a person is the default actor, the ledger is
@@ -458,18 +458,18 @@ export const STRINGS = {
   "history.list.prompts": "Prompts",
   "history.title": "Everything you've run",
   // One sentence, which is what `SurfaceHeader` takes and what `prose.test.ts` counts.
-  // The clause after the dash is the claim: a shell's history is the text you typed, and
-  // this is the text plus what came back out of it.
+  // The second clause is the claim: a shell's history is the text you typed, and this is
+  // the text plus what came back out of it.
   "history.line":
-    "Grouped by the session it happened in — a shell keeps what you typed, this keeps what came back.",
+    "Grouped by the session it happened in: a shell keeps what you typed; this keeps what came back.",
   "history.controls.label": "Search and narrow history",
   // "No matches" before "Nothing captured yet": `blocks` is the answer to the last query
   // rather than the archive, and a filter matching nothing once made a machine holding a
   // year of history report that it had never captured a command.
   "history.count.noMatches": "No matches",
   "history.count.nothingCaptured": "Nothing captured yet",
-  "history.count.blocks": "{n, plural, one {# block} other {# blocks}}",
-  "history.count.shownOf": "{shown} of {matched} blocks",
+  "history.count.blocks": "{n, plural, one {# Block} other {# Blocks}}",
+  "history.count.shownOf": "{shown} of {matched} Blocks",
   "history.count.running": "{n} running",
   // Said beside the count because it is the one thing about this list a shell cannot do,
   // and because it is what the box above actually asks for.
@@ -483,7 +483,7 @@ export const STRINGS = {
   // see. Promising older matches that do not exist would be the same defect pointed the
   // other way.
   "history.count.capped":
-    "the newest {n} matches — the query stops there, so there may be older ones it does not hold",
+    "the newest {n} matches; the query stops there, so there may be older ones beyond it",
 
   // The four narrowings that carry counts. Each one filters the rows already in hand
   // rather than re-running the query, which is what makes its number exactly the number
@@ -501,7 +501,7 @@ export const STRINGS = {
   "history.filter.bookmarked.hint": "The commands you kept on purpose",
   "history.filter.thisProject": "This project",
   "history.filter.thisProject.hint": "Only commands run in the project that is currently open",
-  "history.filter.tag": "Show only blocks tagged {name}",
+  "history.filter.tag": "Show only Blocks tagged {name}",
   "history.filter.host": "Host",
   "history.filter.host.hint":
     "Only commands recorded on one machine. A Block whose host was never reported is listed as unknown and cannot be chosen here.",
@@ -567,7 +567,7 @@ export const STRINGS = {
   // looking for a capture setting that is not involved.
   "block.truncated.shell": "output truncated at the capture limit",
   "block.truncated.agent":
-    "excerpt only — the runtime reports a bounded sample, not the full log",
+    "excerpt only: a bounded sample from the runtime, not the full log",
   "block.host.recorded": "Recorded on {host}",
   "block.host.unknown":
     "No host was recorded for this Block. Tervin does not know which machine it ran on, and does not assume this one.",
@@ -629,7 +629,7 @@ export const STRINGS = {
   "approval.notConfirmed.reEvaluate":
     "The edited command was not run. Nothing was decided about the original either, and the agent is still waiting.",
   "approval.notConfirmed.unknown":
-    "This request is no longer pending — something else answered it. Nothing was decided here.",
+    "No longer pending: something else answered it. Nothing was decided here.",
   // "Press the same answer again", not "Press Approve again": there is no Approve on this
   // sheet. The three controls that grant read "Allow once", "Allow for this task" and
   // "Allow for this workspace", and on an observed action all three read "Acknowledge" —
@@ -650,7 +650,7 @@ export const STRINGS = {
   "approval.held": "It is held on your answer. Refusing actually refuses.",
   "approval.observed": "Tervin could not have stopped this, and answering does not undo it.",
   "approval.action.label": "the line that will run",
-  "approval.action.claim": "as it will run — a variable shows as the variable, never its value",
+  "approval.action.claim": "as it will run: a variable shows as itself, never its value",
   "approval.section.why": "Why you are being asked",
   "approval.section.affects": "What it affects",
   "approval.section.sideEffects": "Expected side effects",
@@ -661,14 +661,14 @@ export const STRINGS = {
     "Answering still records your decision and creates any grant you choose, but cannot stop the action that was already let go.",
   "approval.cannotStop.lead": "Tervin cannot stop this action.",
   "approval.cannotStop.rest":
-    "The agent's own runtime runs it and decides its own permissions. Tervin classified it and recorded it, and can stop the whole Thread — but refusing here does not stop this one. This is not a sandbox.",
+    "The agent's own runtime runs it and decides its own permissions. Tervin classified and recorded it, and can stop the whole Thread, but refusing here does not stop this one. This is not a sandbox.",
   "approval.matchedRule": "Matched rule: {rule}",
   "approval.deciding": "Recording your decision…",
   // "instead of here" went: the sheet the sentence is written on is the here it named.
   "approval.defer.held":
     "Nothing is decided. The request stays pending and the action stays blocked; you answer it in {where}.",
   "approval.defer.observed":
-    "Nothing is decided. The request stays pending and moves to {where} — Tervin could not have stopped this action either way.",
+    "Nothing is decided. The request stays pending and moves to {where}. Tervin could not have stopped this action either way.",
   "approval.defer.label": "Answer in {where}",
   "approval.edit.why":
     "The edited line is re-checked against Tervin Rules. A workflow or notebook step then runs it. An agent's own runtime has no way to be handed a different command, and the sheet will say the edit was not run.",
@@ -756,17 +756,17 @@ export const STRINGS = {
   "deck.plan": "Plan",
   "deck.plan.why": "Open this Thread's plan",
   "deck.forget": "Forget",
-  "deck.forget.why": "Forget “{title}” — its timeline goes, the Blocks it produced stay",
+  "deck.forget.why": "Forget “{title}”: the timeline goes, its Blocks stay",
 
   /* ------------------------------------------------------------------ the Thread panel */
 
   "thread.profile.shadowed":
-    "Two profiles are saved under the id \"{id}\", and everything that resolves a profile takes the first one — so this row cannot be selected or started. Give one of them a different id.",
+    "Two profiles are saved under the id \"{id}\", and everything that resolves a profile takes the first, so this row cannot be selected or started. Give one a different id.",
   "thread.profile.shadowedIn":
-    "Two profiles are saved under the id \"{id}\", and everything that resolves a profile takes the first one — so this row cannot be selected or started. Give one of them a different id in {path}.",
+    "Two profiles are saved under the id \"{id}\", and everything that resolves a profile takes the first, so this row cannot be selected or started. Give one a different id in {path}.",
 
   "thread.fill.multiline":
-    "The text is several lines, and a pane runs every line a newline ends — so nothing was filled and nothing ran. A pane takes one command; anything with a line break in it, a briefing included, goes to an agent instead — ⌘I switches the route back.",
+    "The text is several lines, and a pane runs every line a newline ends, so nothing was filled and nothing ran. Send it to an agent instead: ⌘I flips the route.",
   "thread.fill.noPane": "No pane is focused, so there is nowhere to fill.",
   "thread.fill.noShell":
     "The focused pane has no shell this window can reach, so nothing was filled.",
@@ -811,7 +811,7 @@ export const STRINGS = {
 
   "thread.profile.label": "Agent profile",
   "thread.profile.why": "Which agent and account to use",
-  "thread.profile.shadowedTag": " — a second profile under this id",
+  "thread.profile.shadowedTag": " · second profile under this id",
   "thread.profile.sensitive": "This profile uses a work or shared account",
   "thread.profile.badge": "{badge} account",
   // The word a profile wears when it declares itself sensitive and names no badge of
@@ -821,7 +821,7 @@ export const STRINGS = {
 
   "thread.share": "Share the project directory",
   "thread.share.why":
-    "A Thread gets a git worktree of its own by default, which is what keeps two agents out of each other's files. Sharing gives it the directory you are working in: the one reason to is work in progress that is not committed, and is therefore in no worktree.",
+    "A Thread gets a git worktree of its own by default, which keeps agents out of each other's files. Sharing points it at the directory you are working in, where uncommitted work lives.",
   "thread.appliesToNext": " Applies to the next Thread, not the one running.",
 
   "thread.vim.why": "Escape for normal mode, i to insert",
@@ -834,13 +834,13 @@ export const STRINGS = {
   "thread.reasoning.measured":
     "No reasoning text in this Thread yet. A count of it has arrived, and is shown above the composer while a turn is running.",
   "thread.reasoning.absent":
-    "No reasoning in this Thread — neither the text nor a count of it has arrived.",
+    "No reasoning in this Thread: neither the text nor a count has arrived.",
   "thread.reasoning.meter": "Reasoning · ",
   "thread.reasoning.tokens": "~{n} tokens",
 
   "thread.composer.terminal":
     "Write one line. ⌘⏎ types it at the pane's prompt; nothing runs until you press Return there.",
-  "thread.composer.reply": "Reply to the agent…  @ attaches a file",
+  "thread.composer.reply": "Reply to the agent… @ attaches a file",
   "thread.composer.start": "Describe a task. @ attaches a file, ⌘⏎ sends.",
   "thread.composer.label": "Prompt",
   "thread.attachments.clear": "Clear",
@@ -940,7 +940,7 @@ export const STRINGS = {
     "None of this says the next agent will be stopped as well; the briefing asks it not to retry them without asking you.",
   "thread.briefing.omissions": "Left out: {list}.",
   "thread.briefing.carried":
-    " {n, plural, one {One refusal} other {# refusals}} in it came from {who}, before this Thread — the record moved with the work.",
+    " {n, plural, one {One refusal} other {# refusals}} in it came from {who}, before this Thread.",
   "thread.briefing.carriedAgents": "{n} agents that held it earlier",
 
   "thread.handoff": "Hand off",
@@ -948,7 +948,7 @@ export const STRINGS = {
   "thread.handoff.why":
     "Copy this Thread's record into the composer as a briefing for another agent. Nothing is sent.",
   "thread.handoff.notice":
-    "A briefing for the next agent is in the composer below — it {summary}, copied from this Thread's own record rather than summarised.{carried} The composer now starts a new Thread rather than continuing this one. Nothing has been shared yet.",
+    "A briefing for the next agent is in the composer below. It {summary}, copied from this Thread's record, not summarised.{carried} The composer now starts a new Thread rather than continuing this one. Nothing has been shared yet.",
 
   "thread.hook.failed": "failed (exit {code})",
   "thread.hook.failedWith": "failed (exit {code}): {message}",
@@ -969,7 +969,7 @@ export const STRINGS = {
   "thread.event.observed": "Tervin observed this action but could not prevent it.",
 
   "thread.attachment.selection": "selection · {n} chars",
-  "thread.attachment.block": "block · {command}",
+  "thread.attachment.block": "Block · {command}",
 
   "thread.observed.chip": "in a pane",
   "thread.observed.chip.why": "Tervin did not start this session",
@@ -989,7 +989,7 @@ export const STRINGS = {
   "debug.counts": "{n, plural, one {# line} other {# lines}}",
   "debug.counts.hidden": " · {n} hidden by filter",
 
-  "debug.source.thread": "thread",
+  "debug.source.thread": "Thread",
   "debug.source.thread.hint":
     "Only the agent event stream, including the events Tervin recorded and could not read",
   "debug.source.adapter": "adapter",
@@ -1022,8 +1022,8 @@ export const STRINGS = {
   "debug.diagnostic.open":
     "Open {path} in Review. Review shows the file's diff, not line {line}.",
   "debug.diagnostic.noRoute":
-    "{where} — Tervin has not seen this path on disk, so there is nowhere to send you.",
-  "debug.diagnostic.from": "{message} — from {command}",
+    "{where}. Tervin has not seen this path on disk, so there is nowhere to go.",
+  "debug.diagnostic.from": "{message}, from {command}",
   "debug.diagnostic.route.opens": "The parser saw this file on disk when the command finished.",
   "debug.diagnostic.route.dead":
     "A route that does not resolve is not the same fact as one that does.",
@@ -1043,13 +1043,13 @@ export const STRINGS = {
   "onboarding.importScope":
     "What Tervin found on this machine, with a box beside each thing it can bring across.",
   "onboarding.nothingChangedYet":
-    "Nothing has been changed yet. Uncheck anything you would rather keep separate — nothing is written until you press Apply and continue.",
+    "Nothing has been changed yet. Uncheck what you would rather keep separate; nothing is written until you press Apply and continue.",
   "onboarding.notCarriedAcross":
     "Your shell, your prompt and your SSH hosts are read from their own files whenever they are used, so there is nothing to copy.",
   "onboarding.privacy":
-    "Tervin sends nothing you did not attach — not your scrollback, not your files, not your environment. An agent turn carries the prompt you typed and what you chose to put with it, and nothing else.",
+    "Tervin sends nothing you did not attach: not your scrollback, not your files, not your environment. An agent turn carries your prompt and what you attached, and nothing else.",
   "onboarding.privacyEnumerated":
-    "Tervin opens a network connection in four places, all listed in SECURITY.md: a model endpoint you configured, which is an address on this machine unless you changed it; an SSH host when you open a saved connection, told one thing — that the pane is Tervin; that host again when you ask whether it is reachable, which sends nothing; and GitHub's releases API when you ask for an update check, which ships off and asks nothing until you turn it on in Settings. An agent you run is a separate program and talks to its own provider. A test fails when a fifth place appears.",
+    "Tervin opens a network connection in four places, all listed in SECURITY.md: a model endpoint you configured, which is an address on this machine unless you changed it; an SSH host when you open a saved connection, told only that the pane is Tervin; that host again when you ask whether it is reachable, which sends nothing; and GitHub's releases API for an update check, which is off until you turn it on in Settings. An agent you run is a separate program and talks to its own provider. A test fails when a fifth place appears.",
 
   "onboarding.row.shell": "Shell integration",
   "onboarding.row.project": "Project",
@@ -1075,7 +1075,7 @@ export const STRINGS = {
   "onboarding.survey.running":
     "Looking at this machine: Tervin runs a program per agent it knows about to ask whether that agent is installed.",
   "onboarding.survey.failed":
-    "Tervin could not look at this machine: {reason}. Nothing was found and nothing is claimed — this is not the same as a machine with nothing on it.",
+    "Tervin could not look at this machine: {reason}. Nothing was found and nothing is claimed; that is not the same as an empty machine.",
   "onboarding.survey.retry": "Look again",
   "onboarding.survey.empty":
     "Tervin found none of the things it knows how to bring across: no agent installs, no SSH configuration, no VS Code, no terminal with a palette in a file. That is what it looked for, not everything that is here.",
@@ -1139,7 +1139,7 @@ export const STRINGS = {
     "Kept apart, one profile each, so an account cannot answer for the other.",
   "onboarding.section.ssh": "SSH hosts",
   "onboarding.section.ssh.note":
-    "Read from the configuration file when you open a connection, and not contacted. There is nothing to bring across — Tervin uses the file itself.",
+    "Read from the configuration file when you open a connection, and not contacted. Nothing to bring across: Tervin uses the file itself.",
   "onboarding.section.sessions": "Sessions you can attach to",
   "onboarding.section.vscode": "VS Code",
   "onboarding.section.palettes": "Terminal colours",
@@ -1157,9 +1157,9 @@ export const STRINGS = {
   "palette.placeholder": "Actions, layouts, agents, workflows, history, aliases…",
   "palette.results": "Results",
   "palette.detach": "Detach this pane to its own window",
-  "palette.detach.reason": "Refused — Tervin builds a single window.",
+  "palette.detach.reason": "Refused: Tervin builds one window.",
   "palette.detach.sentence":
-    "Refused: Tervin builds a single window, so there is nowhere for a detached pane to go. Detach pane to new tab — ⌥⌘T — moves it into a tab of this one.",
+    "Refused: Tervin builds one window, so there is nowhere for a detached pane to go. Detach pane to new tab (⌥⌘T) moves it into a tab of this one.",
   "palette.workflows": "Workflows: committed sequences of commands",
   "palette.notebooks": "Notebooks: committed prose and commands",
   "palette.pasteHistory": "Paste history: copied and pasted in Tervin",
@@ -1222,7 +1222,7 @@ export const STRINGS = {
   // The second hand-rolled plural: `set.length > 0 ? "are" : "is"`, counted off the
   // number of filters named in `{named}` rather than off a separate flag.
   "search.scrollback.filtered":
-    "Not searched, because a pane holds text and nothing about where it came from — no branch, no machine, no exit status, no agent. {named} {n, plural, one {is} other {are}} set. Clear it to search the open panes again.",
+    "Not searched: a pane holds text and nothing about where it came from (no branch, no machine, no exit status, no agent). {named} {n, plural, one {is} other {are}} set. Clear it to search the open panes again.",
 
   "search.scrollback.heading": "Scrollback across panes",
   "search.scrollback.none":
@@ -1345,11 +1345,11 @@ export const STRINGS = {
     "Parsed as {name}, chosen by this file's name. The colour is that parse and nothing else was checked.",
 
   "viewer.footer.editor":
-    "Nothing is written until you press Save, and an edit you have not saved is kept while you look at other files and while this panel is closed — it comes back when the file does. The colour is a parse: the file's name chooses one grammar from a fixed table, a name that is in no entry is not coloured at all, and nothing here checks whether the file compiles.",
+    "Nothing is written until you press Save. An unsaved edit is kept while you look at other files and while this panel is closed, and comes back when the file does. The colour is a parse: the file's name chooses one grammar from a fixed table, a name in no entry is not coloured, and nothing here checks whether the file compiles.",
   "viewer.footer.rendered.edit": "your unsaved edit",
   "viewer.footer.rendered.file": "the file's own text",
   "viewer.footer.rendered":
-    "Rendered from {from}. HTML in a document is shown as written rather than drawn, images are named rather than fetched, and a link opens through Tervin — in your browser, in your editor, or here — never in this window.",
+    "Rendered from {from}. HTML is shown as written rather than drawn, images are named rather than fetched, and a link opens through Tervin (in your browser, in your editor, or here) and never in this window.",
   "viewer.footer.plain":
     "Nothing is coloured by language: which language a file is in would be a guess from its name, and Tervin does not colour a guess.",
   "viewer.footer.noEditor":
@@ -1405,7 +1405,7 @@ export const STRINGS = {
   "review.empty.worktree":
     "No uncommitted changes in {branch}. Work that agent has committed to the branch is not shown here.",
   "review.empty.agentsHaveChanges":
-    "No uncommitted changes in your project directory. {n, plural, one {# agent has changes in its own copy of the repo} other {# agents have changes in copies of the repo of their own}} — choose one above to review them. Tervin never commits on your behalf.",
+    "No uncommitted changes in your project directory. {n, plural, one {# agent has changes in its own copy of the repo} other {# agents have changes in copies of their own}}. Choose one above to review them. Tervin never commits on your behalf.",
   "review.empty.project":
     "No uncommitted changes in your project directory. An agent edits its own copy of the repo unless it was started with the project directory shared, so its changes appear here only when that copy is chosen above. Tervin never commits on your behalf.",
 
@@ -1456,14 +1456,14 @@ export const STRINGS = {
 
   "settings.acp.unconfirmed": "Tervin could not confirm the command runs.",
   "settings.binding.noChord":
-    "Record a chord or a sequence first — the binding has nothing to fire on.",
+    "Record a chord or sequence first: the binding has nothing to fire on.",
   "settings.binding.pressChord": "Press the chord. Escape cancels.",
   "settings.binding.pressFirst": "Press the first chord of the sequence. Escape cancels.",
   "settings.composer.emacs": "Emacs / readline",
   "settings.composer.emacs.note":
     "Unrecognised keys still reach the platform, so dead keys and IME input keep working.",
   "settings.composer.emacs.why":
-    "C-a, C-e, C-k, C-u, C-w, C-y, M-b, M-f — what your shell already does.",
+    "C-a, C-e, C-k, C-u, C-w, C-y, M-b, M-f: what your shell does.",
   "settings.composer.native": "Native",
   "settings.composer.native.note": "No bindings are claimed. Pick a mode if your hands expect one.",
   "settings.composer.native.why": "Exactly what every other text field on this system does.",
@@ -1497,7 +1497,7 @@ export const STRINGS = {
   "settings.renderer.none": "No pane has attached a renderer yet, so there is nothing to report.",
   "settings.renderer.webgl.why": "The fastest, and the one that can take the window down with it.",
   "settings.title.checkNow": "Ask GitHub for the latest release.",
-  "settings.title.checkNowOff": "Off until the switch above is on — nothing is asked of GitHub.",
+  "settings.title.checkNowOff": "Off until the switch above is on. GitHub is asked nothing.",
   "settings.title.newPane": "Split the focused pane instead of opening a tab",
   "settings.title.newTab": "A new tab, with a shell in it",
   "settings.title.useAsDefault": "Use as the default",
@@ -1546,7 +1546,7 @@ export const STRINGS = {
     "Attach in control mode: a tab per tmux window, a split per pane. The note above says what that covers.",
   "connections.title.check": "Check whether this host answers on its SSH port",
   "connections.title.connectTime":
-    "Time to establish a TCP connection to the SSH port — not SSH round-trip time, which SSH does not report",
+    "Time to open a TCP connection to the SSH port, not SSH round-trip time, which SSH does not report",
   "connections.title.detach":
     "Detach this window's control-mode connection. The session and everything in it keeps running under tmux.",
   "connections.title.forgetArrangement": "Forget this arrangement. Nothing open is affected.",
@@ -1555,7 +1555,7 @@ export const STRINGS = {
   "connections.title.launchArrangement": "Open this arrangement beside what is already open",
   "connections.title.name": "Give this connection a name of your own, kept by Tervin",
   "connections.title.noAnswer":
-    "Nothing answered. Firewalled, asleep or gone — indistinguishable from here",
+    "No answer. Firewalled, asleep or gone: indistinguishable from here",
   "connections.title.refused": "The host answered but nothing is listening on that port",
   "connections.title.rename": "Change this connection's name",
   "connections.title.unresolved": "The hostname did not resolve",
@@ -1695,7 +1695,7 @@ export const STRINGS = {
   "settings.section.hosts":
     "The SSH connections Tervin has been told about, edited here and switched from ⌘K.",
   "settings.section.triggers":
-    "What starts without being typed — and every one of them still goes through Tervin Rules.",
+    "What starts without being typed; every one still goes through Tervin Rules.",
   "settings.section.rules":
     "How risk is classified, what the policy answers, and the append-only record of both.",
   "settings.section.macos": "What Tervin does natively on this machine, and what it does not.",
@@ -1717,7 +1717,7 @@ export const STRINGS = {
   // record, and `retention_does_not_touch_the_ledger` in `block-engine/src/store.rs` is
   // the test that says it does not.
   "settings.retention.hint":
-    "Prunes agent transcripts and saved output at launch; zero switches the prune off. The ledger is exempt — the database refuses to delete a sealed run.",
+    "Prunes agent transcripts and saved output at launch; zero switches it off. The ledger is exempt: the database refuses to delete a sealed run.",
   "settings.retention.never": "Never prunes",
   "settings.retention.days": "{n, plural, one {# day} other {# days}}",
   "settings.retention.unread":
@@ -1735,7 +1735,7 @@ export const STRINGS = {
   "settings.updateConsent.hint":
     "Off, nothing is sent; on, pressing Check now sends one request naming only Tervin and its version.",
   "settings.updates.hint":
-    "A check asks GitHub's releases API for the latest version and compares it against this build. Nothing is ever downloaded for you — the answer is a sentence and the command to run.",
+    "A check compares this build against the latest version on GitHub's releases API. Nothing is ever downloaded for you: the answer is a sentence and the command to run.",
   "settings.aboutKeyboard.hint":
     "The chords in force; the Keyboard section has every action and is where they are changed.",
   "settings.signature.refused":
@@ -1749,26 +1749,26 @@ export const STRINGS = {
   "settings.policyRules.hint":
     "Tervin owns approvals, whichever agent is acting. An approval is keyed to the exact action: approving `rm -rf build` never approves `rm -rf /`.",
   "settings.clipboard.hint":
-    "A program in a pane can ask for the system clipboard with OSC 52, and over SSH that program is on another machine. Ask names the host and the first line in the notice rail. There is deliberately no Allow here — a blanket answer would cover every pane and every host at once; an always-allow is answered about one named machine, below. The host is whatever the shell reported through OSC 7, so an ssh session with no shell integration on the far side is remembered as this machine rather than as itself.",
+    "A program in a pane can ask for the clipboard with OSC 52, and over SSH that program is on another machine. Ask names the host and the first line in the notice rail. There is deliberately no Allow here: it would cover every pane and host at once. An always-allow is answered about one named machine, below. The host is whatever the shell reported through OSC 7, so an ssh session with no shell integration is remembered as this machine rather than itself.",
   "settings.acpAgent.hint":
     "Any agent speaking the Agent Client Protocol gets a real permission gate here, because it asks Tervin before it acts. Give the command that starts it in ACP mode.",
   "settings.modelEndpoint.hint":
-    "Anything speaking the OpenAI dialect, at an address Tervin does not already probe. A model answers questions and carries context between agents — it cannot run commands or edit files.",
+    "Anything speaking the OpenAI dialect at an address Tervin does not already probe. A model answers questions and carries context between agents; it cannot run commands or edit files.",
   "settings.unclassified.hint":
-    "Anything a runtime sent that no adapter could model is kept rather than dropped and counted here — the stored message is what Tervin saw, not what it made of it.",
+    "Anything a runtime sent that no adapter could model is kept and counted here, not dropped. The stored message is what Tervin saw, not what it made of it.",
   "settings.externalControl.hint":
-    "Off by default. On, Tervin serves a local socket for the tervin ctl command — list panes, read a Block, put text at a prompt, ask for a tab — and answers the two AppleScript verbs the built app declares, new tab and run workflow; off, there is no socket and both verbs refuse in words naming this switch. Text put at a prompt does not run. A command sent with --submit passes Tervin Rules as its own external actor, is refused rather than left waiting if it would need an approval, and lands in the audit log either way. The dictionary's three read-only properties — pane count, project root, version — answer either way and cannot act. Anything running as your user can reach the socket while it is on.",
+    "Off by default. On, Tervin serves a local socket for tervin ctl (list panes, read a Block, put text at a prompt, ask for a tab) and answers two AppleScript verbs, new tab and run workflow; off, there is no socket and both verbs refuse in words naming this switch. Text put at a prompt does not run. A command sent with --submit passes Tervin Rules as an external actor, is refused rather than left waiting if it needs an approval, and lands in the audit log either way. The dictionary's three read-only properties (pane count, project root, version) answer either way and cannot act. Anything running as your user can reach the socket while it is on.",
   "settings.mcpServer.hint":
-    "Off by default. On, an agent running `tervin mcp` can read what has run on this machine and check that the ledger's seals still agree. It is read-only: no tool here does anything, so there is nothing to approve and no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
+    "Off by default. On, an agent running `tervin mcp` can read what has run on this machine and check that the ledger's seals still agree. It is read-only: nothing to approve, and no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.completion.hint": "What Tervin could not ask your shell for.",
   "settings.mcpSessions.hint":
     "Servers a session reported while it was running, with the status it reported. Not read from mcp.json: a server configured and never started is not on the bridge.",
   "settings.adapters.hint":
-    "One row per runtime, and the MCP support its adapter declares — a claim by the adapter rather than an observation.",
+    "One row per runtime, and the MCP support its adapter declares: a claim by the adapter, not an observation.",
   "settings.bypass.refused":
     "Deliberately absent. A one-click way to disable every check cannot be reconciled with telling you your actions are reviewable.",
   "settings.bypass.why":
-    "Tervin removes it from any agent's mode list, says so in that session, and refuses it by name under every spelling — bypass-permissions and bypass_all alike.",
+    "Tervin removes it from any agent's mode list, says so in that session, and refuses it under every spelling: bypass-permissions, bypass_all.",
   "settings.discoveredRuntimes.hint":
     "Every agent Tervin recognises, whether or not it has a deep adapter.",
   "settings.foundAgents.hint":
@@ -1780,7 +1780,7 @@ export const STRINGS = {
   "settings.terminalProfileForm.hint":
     "Leave the program empty to use your login shell; arguments need a program to pass them to.",
   "settings.terminalProfiles.hint":
-    "One profile per named terminal — program, arguments, directory, environment and appearance; a theme set here paints that pane only and leaves the window chrome alone.",
+    "One profile per named terminal: program, arguments, directory, environment, appearance. A theme set here paints that pane only and leaves the window chrome alone.",
   "settings.remoteHosts.hint":
     "Where Tervin's hook does not reach, the pane offers to install it and shows the exact text first. Nothing here was contacted to build this list: it is what you answered, not what those machines report.",
   "settings.helpCompletion.hint":
@@ -1788,7 +1788,7 @@ export const STRINGS = {
   "settings.aliases.hint":
     "Read from your shell so an alias is expanded before its risk is classified, and you see what will actually run.",
   "settings.supervisor.hint":
-    "Which process owns the pseudo-terminals behind your panes: this window, unless a daemon is already listening when Tervin starts — Tervin never starts one itself. A daemon keeps panes running past a window that crashes, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited, because nothing observed it exit.",
+    "Which process owns your panes' pseudo-terminals: this window, unless a daemon is already listening when Tervin starts. Tervin never starts one. A daemon keeps panes running past a crashed window, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited: nothing observed it exit.",
   "settings.shellIntegration.hint":
     "Optional: with it, every command becomes a Block carrying its exact text, exit status, duration and working directory. Tervin appends one fenced line and backs the file up first.",
   "settings.orphanBindings.hint":
@@ -1817,9 +1817,9 @@ export const STRINGS = {
   "settings.scrollOnInput.hint":
     "A keystroke returns the viewport to the live end; output never drags the view along.",
   "settings.translucency.refused":
-    "Refused, not missing — it needs a compile-time switch this build does not carry.",
+    "Refused, not missing: it needs a compile-time switch this build lacks.",
   "settings.translucency.why":
-    "Both need a transparent window, which on macOS is a private API Tauri compiles in build-wide behind macOSPrivateApi — and the stand-in, fading the terminal inside an opaque window, would show Tervin's own background rather than the desktop.",
+    "Both need a transparent window, which on macOS is a private API Tauri compiles in build-wide behind macOSPrivateApi. The stand-in, fading the terminal inside an opaque window, would show Tervin's background, not the desktop.",
   "settings.terminalFont.hint":
     "powerlevel10k and starship glyphs need a Nerd Font; without one, prompts show boxes.",
   "settings.onboarding.hint":
@@ -1827,7 +1827,7 @@ export const STRINGS = {
   "settings.disclosure.hint":
     "No level removes a safety confirmation or changes what an agent is allowed to do.",
   "settings.chrome.hint":
-    "The same layout and type on a different token set — the well stays dark under both, so the colours a program prints do not move.",
+    "The same layout and type on a different token set. The well stays dark under both, so a program's colours do not move.",
   "triggers.project.hint":
     "Committed to the repository in .tervin/triggers.toml and read from it. Tervin does not write .tervin/, so they are listed here and changed there. They match this project's output already, because matching runs nothing; what waits for the answer about that directory is the command a trigger runs and the Thread it starts.",
   "triggers.editing.hint": "Nothing here is in force until the set is saved.",
@@ -1835,14 +1835,14 @@ export const STRINGS = {
     "A regular expression over the output of every open pane, matched one line at a time. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below.",
   "connections.serial.hint": "Devices for embedded work.",
   "connections.layouts.hint":
-    "Named pane arrangements you can open again. A command saved with a pane is typed at that pane's prompt when it opens — pressing Return is yours.",
+    "Named pane arrangements you can reopen. A command saved with a pane is typed at that pane's prompt when it opens. Pressing Return is yours.",
   "connections.wsl.hint": "Windows Subsystem for Linux distributions.",
   "connections.multiplexers.hint":
     "Existing sessions. Attaching reuses the session rather than starting a new one.",
   "connections.shells.hint":
     "Your installed shells. Tervin runs them as login shells, so your prompt, aliases and plugins are untouched.",
   "connections.saved.hint":
-    "Your own names for the connections you use. The name is Tervin's — naming a host here does not change ~/.ssh/config, and nothing secret is stored.",
+    "Your own names for the connections you use. The name is Tervin's: it does not change ~/.ssh/config, and nothing secret is stored.",
   "palette.text.hint": "What the well is read through when a program names no colour at all.",
   "palette.ansi.hint":
     "Programs pick a slot, not a colour, so these sixteen decide what ls, git and a prompt framework look like.",
@@ -1894,7 +1894,7 @@ export const STRINGS = {
   // Why the two controls below the plan can or cannot act. Every arm names a control on
   // this screen rather than a round trip through the file.
   "plan.guidance.ended":
-    "This Thread has ended, so nothing can be sent back to it. The plan can still be run — edit it here and start a new Thread with it.",
+    "This Thread has ended, so nothing can be sent back to it. The plan can still be run: edit it here and start a new Thread.",
   "plan.guidance.waiting.document":
     "The agent is waiting. Approve it, or edit the plan above and send the revision back.",
   "plan.guidance.waiting.steps":
@@ -1931,7 +1931,7 @@ export const STRINGS = {
   // gave. Every word maps onto a fact the host reported.
   "tasks.state.runsNothing": "listed, runs nothing",
   "tasks.state.consented": "consented",
-  "tasks.state.stale": "stale — bytes changed",
+  "tasks.state.stale": "stale, bytes changed",
   "tasks.state.notEnabled": "listed, not enabled",
 
   "tasks.notEnabled.stale":
@@ -1964,9 +1964,9 @@ export const STRINGS = {
   // order the arms are tested in is at `consentLine`; each of these is one state
   // somebody else established.
   "tasks.consent.noCommandLine":
-    "This file carries no command line — nothing to run and nothing to consent to.",
+    "This file carries no command line: nothing to run, nothing to consent to.",
   "tasks.consent.stale":
-    "Something in this project's .tervin/ changed after you consented. Read the new lines and consent again — Open Project directory, above.",
+    "This project's .tervin/ changed after you consented. Read the new lines and consent again: Open Project directory, above.",
   "tasks.consent.unasked":
     "This project's .tervin/ has not been enabled, so nothing here can be started. Open Project directory, above.",
   "tasks.consent.notRead":
@@ -1979,7 +1979,7 @@ export const STRINGS = {
   "tasks.consent.reading":
     "The commands are being read. Nothing can be started before they are on screen.",
   "tasks.consent.unobserved":
-    "A sequence stops on the first step that does not succeed, and the focused pane cannot report what a step did — so nothing will be submitted to it.",
+    "A sequence stops at the first step that does not succeed, and the focused pane cannot report what a step did, so nothing is submitted to it.",
   "tasks.consent.ready":
     "These are the file's own lines, holes and all. Each is put to Tervin Rules, typed at the focused pane's prompt and sent, and the run stops at the first step that does not succeed.",
 
@@ -2161,11 +2161,15 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "deck.forget.why",
   "deck.interrupted.why",
   "deck.heading.unread",
-  // The Thread panel: every refusal the composer can give, what each route writes, and
+  // The Thread panel: the refusals the composer can give, what each route writes, and
   // the four sentences about a directory an agent is about to be pointed at.
+  //
+  // `thread.fill.multiline` was flagged here and is not any more. It was cut down to the
+  // promise ("a pane runs every line a newline ends, so nothing was filled and nothing
+  // ran") and the way out, so there is no longer a clause a translator could drop
+  // without losing the whole of it.
   "thread.profile.shadowed",
   "thread.profile.shadowedIn",
-  "thread.fill.multiline",
   "thread.fill.noPane",
   "thread.fill.noShell",
   "thread.turnLimit.unstated",

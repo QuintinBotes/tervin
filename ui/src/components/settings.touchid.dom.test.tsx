@@ -167,7 +167,7 @@ describe("requiring Touch ID for high-risk approvals", () => {
     // approve anything high-risk and unable to do anything about it.
     expect(box.disabled).toBe(false);
     expect(view.getByTestId("macos-touch-id-stranded").textContent).toContain(
-      "being refused rather than confirmed",
+      "refused, not confirmed",
     );
 
     fireEvent.click(box);

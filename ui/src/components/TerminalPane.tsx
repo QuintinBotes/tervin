@@ -3267,9 +3267,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // outlives every strip and banner around it.
         term.writeln(
           pane?.supervisorLost
-            ? "\r\n\x1b[90m[starting a new session — whatever was running above is not " +
-                "resumed, and may still be running where this window cannot see it]\x1b[0m"
-            : "\r\n\x1b[90m[starting a new session — the one above has ended and is not resumed]\x1b[0m",
+            ? "\r\n\x1b[90m[starting a new session: whatever was running above is not " +
+                "resumed and may still be running where this window cannot see it]\x1b[0m"
+            : "\r\n\x1b[90m[starting a new session: the one above has ended and is not resumed]\x1b[0m",
         );
       }
 
@@ -5104,7 +5104,7 @@ function SecureInputStrip({ announce }: { announce: boolean }) {
  * `BROADCAST_SECURE_INPUT_NOTICE` — is about a different subject and says so differently.
  */
 export const SECURE_INPUT_LABEL =
-  "Reading input it does not echo — screen not saved, broadcast held, paste not kept";
+  "Reading input it does not echo: screen not saved, broadcast held, paste not kept";
 
 /**
  * What vi-mode scrollback is doing, and how to get out of it.
@@ -5322,7 +5322,7 @@ function AltScreenStrip({ command }: { command: string | null }) {
           </span>
         )}
         <span style={{ marginLeft: "auto", flex: "none" }} data-testid="alt-screen-paused">
-          Recording is paused — this program owns the grid
+          Recording is paused: this program owns the grid
         </span>
       </div>
       <div
@@ -5552,9 +5552,9 @@ function SupervisorLostStrip({
             ? "Whatever was running here is not resumed, and may still be running where " +
               "this window cannot see it."
             : `${reason} Nothing above is updating. The session may still be running where ` +
-              "this window cannot see it, so it is not reported as exited. Reattach asks a " +
-              "supervisor for it again; New session starts a fresh shell here and leaves " +
-              "whatever was running where it is."}
+              "this window cannot see it, so nothing is reported as exited. Reattach asks a " +
+              "supervisor for it; New session starts a fresh shell, leaving whatever was " +
+              "running where it is."}
         </span>
       </div>
       {/* Withdrawn rather than disabled while a spawn is in flight. A greyed button with

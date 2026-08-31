@@ -49,6 +49,7 @@ import {
   setWindowWidth,
 } from "../app.harness";
 import { ONBOARDING_KEY, overlayOpen, useWorkspace } from "../lib/store";
+import { DISCLOSURE_READS_TODAY } from "../lib/disclosure";
 import {
   doneCount,
   DIALOG_WIDTH,
@@ -709,7 +710,7 @@ describe("while first run is up", () => {
     // The host's own words, and the distinction that matters said out loud: an empty
     // screen here would be a claim about somebody's machine that Tervin never made.
     expect(failed!.textContent).toContain("the host did not answer");
-    expect(failed!.textContent).toContain("not the same as a machine with nothing on it");
+    expect(failed!.textContent).toContain("not the same as an empty machine");
     // Into the dialog and not onto the notice rail, which is drawn underneath this
     // overlay: a sentence pushed there while the flow is up is one nobody can read.
     expect(
@@ -1025,7 +1026,7 @@ describe("what first run does not claim", () => {
     // than left to be inferred from a missing checkbox.
     expect(row.textContent).toContain(NOT_CARRIED_ACROSS);
     expect(row.textContent).toContain("no tab-width setting to put it in");
-    expect(row.textContent).toContain("There is nothing to bring across");
+    expect(row.textContent).toContain("Nothing to bring across");
     // And none of the three has a box beside it, which is what the sentences are
     // explaining: a control that applied nothing would be worse than the explanation.
     expect(row.querySelector("[data-testid='onboarding-choice-ssh:build-box']")).toBeNull();
@@ -1107,7 +1108,7 @@ describe("what first run does not claim", () => {
     // `no_request_leaves_before_consent` in crates/tervin-app/tests/update_check.rs is
     // the test that makes this sentence true rather than hopeful.
     expect(PRIVACY_ENUMERATED).toContain("releases API");
-    expect(PRIVACY_ENUMERATED).toContain("asks nothing until you turn it on");
+    expect(PRIVACY_ENUMERATED).toContain("is off until you turn it on in Settings");
     // And the part a reader would otherwise fill in wrongly: the agent's own connection
     // is the agent's, not Tervin's, and Tervin cannot speak for it.
     expect(PRIVACY_ENUMERATED).toContain("talks to its own provider");
@@ -1129,14 +1130,15 @@ describe("what first run does not claim", () => {
     const note = view.querySelector("[data-testid='onboarding-disclosure-note']");
     expect(note?.textContent).toContain("Standard");
     expect(note?.textContent).toContain("Settings → Appearance");
-    // And the same sentence Settings carries, from the same module. A first-run screen
-    // is the worst place in the product to describe behaviour it does not have: it is
-    // read once, by somebody with nothing to check it against. Spec 19.4's constraint
-    // is what this half is holding — `disclosure.safety.dom.test.tsx` is where the
-    // static guarantee behind it lives.
-    expect(view.querySelector("[data-testid='onboarding-reads-today']")?.textContent).toContain(
-      "no level removes a safety confirmation",
-    );
+    // And nothing else. The sentence spelling out what each level does, and what none of
+    // them takes away, was drawn here as a second line; it is now only in Settings,
+    // beside the control that sets the level, which is the one screen a reader can act on
+    // it from. Asserted as an absence rather than left to chance, because a screen read
+    // once by somebody with nothing to check it against is the worst place in the product
+    // to describe behaviour. `settings.disclosure.dom.test.tsx` holds that sentence where
+    // it now lives, and `disclosure.safety.dom.test.tsx` the static guarantee behind it.
+    expect(view.querySelector("[data-testid='onboarding-reads-today']")).toBeNull();
+    expect(view.textContent).not.toContain(DISCLOSURE_READS_TODAY);
   });
 });
 

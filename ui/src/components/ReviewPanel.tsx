@@ -885,8 +885,8 @@ function PaneElsewhere() {
           describes that directory" — is what *outside it* already says, and a reader who
           has this line at all is a reader who noticed the two halves disagreeing. */}
       Showing <span className="mono">{root}</span>, the open project. The focused pane is
-      at <span className="mono">{paneCwd}</span>, outside it — open that as a project to
-      review it here.
+      at <span className="mono">{paneCwd}</span>, outside it. Open that as a project to
+      review it.
     </div>
   );
 }
@@ -1014,9 +1014,9 @@ function Attribution({ mode, claim }: { mode: api.DiffMode; claim: api.PathAttri
           {/* Both causes in one clause rather than one sentence each. Which of the two it
               was is not a thing this surface can tell, and the reason the pair is named at
               all is that either one makes an absence look like a finding. */}
-          No agent reported changing this file. A change made inside an agent&rsquo;s own
-          copy of the repo, or through a shell command, leaves no record here — Tervin
-          does not guess an author.
+          No agent reported changing this file. Edits in an agent&rsquo;s own copy of the
+          repo, or from a shell command, leave no record here. Tervin does not guess an
+          author.
         </div>
       )}
     </div>

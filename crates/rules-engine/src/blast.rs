@@ -132,8 +132,8 @@ impl Widening {
     /// The sentence a surface shows. One per variant, and never assembled from parts.
     pub fn sentence(&self) -> String {
         match self {
-            Self::Unparsed => "Part of this line could not be read — quotes do not balance \
-                               — so any path in it is not in the list below."
+            Self::Unparsed => "Part of this line could not be read: quotes do not \
+                               balance, so any path in it is not in the list below."
                 .to_string(),
             Self::Glob { text } => format!(
                 "`{text}` is expanded by the shell, so what it names is decided after \

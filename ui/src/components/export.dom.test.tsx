@@ -273,7 +273,7 @@ describe("exporting to a file", () => {
     fireEvent.click(workflows.getByTestId("workflow-export"));
 
     const said = await workflows.findByTestId("workflows-export-result");
-    const namedYaml = /Written to (\S+) —/.exec(said.textContent ?? "")?.[1];
+    const namedYaml = /Wrote \S+ bytes to (\S+)\./.exec(said.textContent ?? "")?.[1];
     expect(namedYaml, said.textContent ?? "").toBe(yaml);
     expect(existsSync(namedYaml!)).toBe(true);
     expect(readFileSync(namedYaml!, "utf8")).toBe(RELEASE_YAML);
@@ -287,7 +287,7 @@ describe("exporting to a file", () => {
     fireEvent.click(notebook.getByTestId("notebook-export"));
 
     const alsoSaid = await notebook.findByTestId("notebook-export-result");
-    const namedMarkdown = /Written to (\S+) —/.exec(alsoSaid.textContent ?? "")?.[1];
+    const namedMarkdown = /Wrote \S+ bytes to (\S+)\./.exec(alsoSaid.textContent ?? "")?.[1];
     expect(namedMarkdown, alsoSaid.textContent ?? "").toBe(markdown);
     expect(existsSync(namedMarkdown!)).toBe(true);
     expect(readFileSync(namedMarkdown!, "utf8")).toBe(DATABASE_MD);

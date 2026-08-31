@@ -261,7 +261,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                 {/* "are hidden", flatly, and it is the one of the two that may be flat:
                     the toggle beside it is off, so they are being withheld whether or
                     not this directory has any. */}
-                Dot-files are hidden — <strong>Dotfiles</strong> above lists them.{" "}
+                Dotfiles are hidden. <strong>Dotfiles</strong> above lists them.{" "}
               </>
             )}
             {!showIgnored && (
@@ -269,7 +269,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                 {/* "may be" rather than "are": outside a repository the host marks
                     nothing ignored, and this hedge is exactly where an empty non-repo
                     directory would otherwise promise a reveal that cannot happen. */}
-                Ignored entries may be withheld — <strong>Ignored</strong> above lists
+                Ignored entries may be withheld. <strong>Ignored</strong> above lists
                 them.{" "}
               </>
             )}

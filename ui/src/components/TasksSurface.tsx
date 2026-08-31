@@ -677,16 +677,16 @@ function Sequences({
         ) : (
           "the open project"
         )}
-        . Tervin reads them and runs none of them — you consent to every line before any
-        is sent. Background work below is this session&rsquo;s own and the only thing here
+        . Tervin reads them and runs none of them. You consent to every line before any is
+        sent. Background work below is this session&rsquo;s own and the only thing here
         Tervin started.{" "}
         {/* Said because the word means two things in this product and a reader arriving
             from the Plan surface has just used the other one. Their six steps went to an
             agent, so what they are looking for is one Thread on Agents — and a surface
             called Tasks that lists neither is a surface that looks broken rather than one
             that is about something else. */}
-        <strong>A plan&rsquo;s steps are not listed here</strong> — those run inside a
-        Thread, on Agents.
+        <strong>A plan&rsquo;s steps are not listed here</strong>: they run in a Thread,
+        on Agents.
       </div>
 
       {problem && (

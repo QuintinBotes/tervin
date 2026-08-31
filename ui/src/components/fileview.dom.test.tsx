@@ -104,7 +104,7 @@ const CAP = maxTextFile();
  * this codebase does not give. Asserted against the Rust source first so that a rewording
  * there fails here rather than leaving this file testing a sentence nothing says.
  */
-const NOT_IN_PART = "will not show part of a file as though it were the whole of it";
+const NOT_IN_PART = "will not show part of a file as though it were the whole";
 
 /** A directory this file owns, cleaned up whatever the cases do. */
 let scratch: string;
@@ -141,7 +141,7 @@ function hostRead(path: string): api.TextFile {
       // somewhere this panel is not.
       message:
         `${path} is ${meta.size} bytes; this panel opens at most ${CAP} and ${NOT_IN_PART}. ` +
-        `A pane can still open it — \`less ${path}\`, or your own editor.`,
+        `A pane can still open it: \`less ${path}\`, or your own editor.`,
     };
   }
   const bytes = readFileSync(path);
@@ -152,8 +152,8 @@ function hostRead(path: string): api.TextFile {
     throw {
       code: "not_text",
       message:
-        `${path} is not UTF-8 text — the first byte that is not runs at offset ${validUpTo(bytes)}. ` +
-        `A pane can still read it as bytes — \`od -c ${path}\` — which is what it is.`,
+        `${path} is not UTF-8 text; the first byte that is not runs at offset ${validUpTo(bytes)}. ` +
+        `A pane can read it as bytes: \`od -c ${path}\`.`,
     };
   }
 }
@@ -192,8 +192,8 @@ function hostWrite(path: string, expected: string, text: string): api.WrittenFil
     throw {
       code: "file_too_large",
       message:
-        `This edit is ${size} bytes; ${path} writes at most ${CAP}, which is what it can read back. ` +
-        `Nothing was written and the edit is still here — shorten it, or copy it out of the panel.`,
+        `This edit is ${size} bytes; ${path} writes at most ${CAP}. ` +
+        `Nothing was written and the edit is still here: shorten it, or copy it out of the panel.`,
     };
   }
   const onDisk = readFileSync(path);
@@ -204,7 +204,7 @@ function hostWrite(path: string, expected: string, text: string): api.WrittenFil
         : `${onDisk.length} bytes now, ${Buffer.byteLength(expected)} when it was opened`;
     throw {
       code: "changed_on_disk",
-      message: `${path} has changed on disk since it was opened here — ${how}. Nothing was written.`,
+      message: `${path} has changed on disk since it was opened here: ${how}. Nothing was written.`,
     };
   }
   writeFileSync(path, text);

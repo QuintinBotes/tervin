@@ -137,8 +137,7 @@ export function PromptHistory() {
               <>
                 No agent prompts recorded yet.{" "}
                 <Shortcut action="thread.new" otherwise="New Thread on the Agents surface" />{" "}
-                starts a Thread; its prompts and replies are kept here and searchable —
-                which is the part a shell's history cannot do.
+                starts a Thread; its prompts and replies are kept here and searchable.
               </>
             )}
           </div>
@@ -325,8 +324,8 @@ export function PromptHistory() {
           <span className="meta" style={{ textWrap: "pretty" }}>
             {/* The asymmetry is deliberate and worth stating: people assume a retention
                 setting applies to everything. */}
-            Commands and their output are never deleted — only agent transcripts, which
-            are large and stop being useful quickly.
+            This covers agent transcripts only. Commands and their output are never
+            deleted.
           </span>
         </div>
       )}

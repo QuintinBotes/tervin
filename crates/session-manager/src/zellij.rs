@@ -73,13 +73,13 @@ pub fn capability_for(zellij: &Located) -> CapabilityLevel {
         Located::OnPath(_) | Located::OnLoginPath(_) => CapabilityLevel::partial(
             "Listing, attach and four actions, exercised against zellij 0.44.3: sessions \
              come from `zellij list-sessions --no-formatting`; attaching opens the \
-             session in a pane running your own zellij binary — your config and \
+             session in a pane running your own zellij binary: your config and \
              keybindings as they already are; and in a pane Tervin opened that way, the \
              command palette offers new tab, new pane, rename tab and go to tab, each of \
              which runs `zellij action` against that session and is refused if Tervin \
              Rules denies it. Those rows come from the pane's own launch details, so a \
              session you attached to by typing `zellij attach` yourself does not have \
-             them — open it from the list above instead. Not the tmux mapping: zellij has \
+             them; open it from the list above instead. Not the tmux mapping: zellij has \
              no control-mode equivalent, no machine-readable protocol that streams pane \
              output and layout events the way `tmux -C` does, so windows cannot become \
              native tabs until zellij ships one.",

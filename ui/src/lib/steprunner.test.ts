@@ -531,7 +531,7 @@ describe("running a sequence of steps in a pane", () => {
     expect(writes).toEqual(["cargo test\r"]);
     const sentence = describeStepRun(useWorkspace.getState().stepRun!);
     expect(sentence).toContain("may still be running in the pane");
-    expect(sentence).toContain("nothing was killed");
+    expect(sentence).toContain("Nothing was killed");
   });
 
   it("a_step_that_finishes_as_it_is_submitted_is_not_missed", async () => {

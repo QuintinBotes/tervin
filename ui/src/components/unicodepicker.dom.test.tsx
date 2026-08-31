@@ -195,6 +195,6 @@ describe("inserting a character", () => {
     // A curated table saying "not here" has to say where "everything" lives, or the
     // absence reads as the product being broken rather than the list being chosen.
     expect(empty?.textContent).toContain("curated");
-    expect(empty?.textContent).toContain("character viewer");
+    expect(empty?.textContent).toContain("system viewer");
   });
 });

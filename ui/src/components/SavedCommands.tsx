@@ -163,10 +163,9 @@ export function SavedCommands() {
               <>Nothing saved matches “{query}”.</>
             ) : (
               <>
-                Nothing saved yet. <strong>Save a command</strong> below writes one: a
-                command with the parts that change named —{" "}
-                <code>{"deploy {{env:staging}}"}</code> — so you fill in the one thing
-                rather than retyping the line.
+                Nothing saved yet. <strong>Save a command</strong> below writes one, with
+                the parts that change named:{" "}
+                <code>{"deploy {{env:staging}}"}</code>.
               </>
             )}
           </div>
@@ -360,8 +359,8 @@ function FillForm({
             // Stated rather than silently emptied. An unfilled hole stays visible in the
             // command so it fails loudly instead of running with an argument missing.
             <span className="meta tone-amber">
-              {unfilled.map((p) => p.name).join(", ")} not filled in — left in the command
-              rather than removed, so it will not run with an argument missing.
+              {unfilled.map((p) => p.name).join(", ")} not filled in. They stay in the
+              command, so it will not run with an argument missing.
             </span>
           )}
         </div>
@@ -432,7 +431,7 @@ function NewForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
         </label>
         <label className="col" style={{ gap: 4 }}>
           <span className="meta">
-            Command — name the parts that change with <code>{"{{like_this}}"}</code>, or{" "}
+            Command. Name the parts that change: <code>{"{{like_this}}"}</code> or{" "}
             <code>{"{{like_this:default}}"}</code>
           </span>
           <textarea
@@ -450,7 +449,7 @@ function NewForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
         </label>
         <span className="meta">
           {unique.length === 0
-            ? "No parts to fill in — this will go straight into the pane."
+            ? "No parts to fill in; it goes straight into the pane."
             : `You will be asked for: ${unique.join(", ")}`}
         </span>
       </div>

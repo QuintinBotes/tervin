@@ -238,7 +238,7 @@ fn webview_rendering_level(platform: Platform) -> CapabilityLevel {
             "The window is a WKWebView and Tervin configures nothing about how it draws.",
         ),
         Platform::Windows => CapabilityLevel::unsupported(
-            "The application does not start here — see the pseudo-terminal row — so \
+            "The application does not start here (see the pseudo-terminal row), so \
              nothing draws a window to have a renderer at all. WebView2 is what Tauri \
              would use, and it has none of the question below.",
         ),
@@ -246,8 +246,8 @@ fn webview_rendering_level(platform: Platform) -> CapabilityLevel {
         // sentence is the same and `observed` is what appends the platform's own name.
         other => observed(
             other,
-            "The window is WebKitGTK. Its DMA-BUF renderer draws nothing at all — a blank \
-             window rather than a slow one — on a machine running NVIDIA's proprietary \
+            "The window is WebKitGTK. Its DMA-BUF renderer draws nothing at all (a blank \
+             window rather than a slow one) on a machine running NVIDIA's proprietary \
              driver, so at startup Tervin looks for that driver's own files under /proc \
              and /sys and sets WEBKIT_DISABLE_DMABUF_RENDERER=1 when it finds one. A value \
              you set yourself is never overwritten, in either direction.",
@@ -408,9 +408,8 @@ pub fn support_on(platform: Platform) -> Support {
         } else {
             Some(format!(
                 "Nothing has been run on {}. Everything below is what the code does, not \
-                 what anybody has watched it do — and the difference is the only reason \
-                 this page exists. Treat a working feature as a pleasant surprise rather \
-                 than as a promise.",
+                 what anybody has watched it do. Treat a working feature as a pleasant \
+                 surprise rather than as a promise.",
                 platform.name()
             ))
         },

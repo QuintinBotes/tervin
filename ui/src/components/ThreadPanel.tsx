@@ -991,8 +991,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           // instruction with no subject, and `says_something_rather_than_apologising`
           // counts the two halves for exactly this reason.
           <div className="empty">
-            No Thread open. Start a Thread by describing a task in the composer below and
-            sending it with <Shortcut action="composer.send" otherwise="the Send button" />.
+            No Thread open. Describe a task in the composer below and send it with{" "}
+            <Shortcut action="composer.send" otherwise="the Send button" />.
           </div>
         ) : grouped.length === 0 ? (
           // Reachable on every launch: `upsertThread` inserts with `events: []`, and
@@ -1002,10 +1002,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           // `openStoredThread` is fetching, and for a Thread that never emits. The
           // inspector answers the same case one column over in the same words, and the
           // two must not come apart.
-          <div className="empty">
-            Nothing has happened on this Thread yet. Every file it reads, command it runs
-            and permission it asks for is drawn here as it happens.
-          </div>
+          <div className="empty">Nothing has happened on this Thread yet.</div>
         ) : (
           <>
             {grouped.map(({ event, count }) => (
@@ -1053,7 +1050,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                     ? t("thread.perms.tervin")
                     : t("thread.perms.provider")}
                 </strong>
-                {" — "}
+                {": "}
                 {perms.explanation}
               </span>
             </div>

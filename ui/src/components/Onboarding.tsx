@@ -71,7 +71,7 @@ import {
   type OnboardingSelection,
   type SurveyState,
 } from "../lib/store";
-import { DISCLOSURE_NAMES, DISCLOSURE_READS_TODAY } from "../lib/disclosure";
+import { DISCLOSURE_NAMES } from "../lib/disclosure";
 import { t } from "../lib/strings";
 import { tierLabel } from "../lib/threadstate";
 
@@ -634,22 +634,15 @@ export function Onboarding() {
 
           {/* The level, which is deliberately not a fifth row: it is a preference with a
               safe default rather than a setup step, and it is already answered. What is
-              on screen is where it lives and what reads it, so a reader who wants it
-              knows where to go and is not told the product does more with it than it
-              does. */}
+              on screen is where it lives, so a reader who wants it knows where to go and
+              is not told the product does more with it than it does. */}
           <div className="col" style={{ gap: "var(--sp-2)" }}>
-            {/* No third clause about what the level affects: `DISCLOSURE_READS_TODAY`
-                is the next line on screen and answers that in full, including the half
-                this one could not say — that no level removes a safety confirmation. */}
+            {/* One line, where there were two. `DISCLOSURE_READS_TODAY` spelled out what
+                each level does and what none of them does, over a screen carrying no
+                control that sets one; it is still drawn in Settings, beside the control,
+                which is the only place a reader can act on it. */}
             <div className="meta" data-testid="onboarding-disclosure-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
               {t("onboarding.disclosure.note", { level: DISCLOSURE_NAMES[s.disclosure] })}
-            </div>
-            <div
-              className="meta"
-              data-testid="onboarding-reads-today"
-              style={{ maxWidth: "68ch", textWrap: "pretty" }}
-            >
-              {DISCLOSURE_READS_TODAY}
             </div>
           </div>
 

@@ -91,7 +91,7 @@ describe("The queue of decisions waiting on you", () => {
     // nothing, and the sentence under it already says it in words.
     expect(container.querySelector('[data-testid="approval-inbox-count"]')).toBeNull();
     expect(container.textContent).toContain("Nothing is waiting on you.");
-    expect(container.textContent).toContain("Every answer you gave is in the Ledger");
+    expect(container.textContent).toContain("Your answers are in the Ledger");
   });
 
   it("counts_decisions_rather_than_agents", () => {

@@ -50,6 +50,7 @@ import { save as chooseDestination } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
 import { parseMarkdown, type MdTarget } from "../lib/markdown";
 import { describeError, errorCode, useWorkspace } from "../lib/store";
+import { formatRunDuration } from "../lib/runrecord";
 import {
   describeStepRun,
   livePorts,
@@ -197,7 +198,7 @@ export function Notebook() {
       const written = await api.notebookExport(current.path, destination, includeOutput);
       // The path the host used, not the one that went in: a `~/` is expanded on that
       // side, and a sentence naming a path nothing wrote to is a sentence that is wrong.
-      let said = `Written to ${written.path} — ${written.bytes.toLocaleString()} bytes.`;
+      let said = `Wrote ${written.bytes.toLocaleString()} bytes to ${written.path}.`;
       if (includeOutput) {
         // The counts are said rather than implied, because "with output" and "there was
         // no output to put in it" produce the same file and are not the same fact.
@@ -742,10 +743,10 @@ function ReadView({
         </div>
         <span className="meta" style={{ textWrap: "pretty" }}>
           Export writes the markdown where you point it on this machine. Nothing is sent
-          anywhere — Tervin has no account and no server to keep a copy on.
+          anywhere.
           {withOutput
-            ? " The notebook in .tervin/ keeps a reference to each run and never what it printed, because it is committed and output routinely carries a token, an internal hostname or a home directory. This puts that output in the exported file, which says so where that section starts."
-            : " What each run printed stays in the Blocks history and is not in the file, which is what the committed notebook holds too."}
+            ? " This puts what each run printed into the exported file. Output routinely carries a token, a hostname or a home directory; the committed notebook never holds it."
+            : " What each run printed stays in the Blocks history and is not in the file."}
           {open.dirty
             ? " The export is the file on disk, so nothing unsaved here is in it."
             : ""}
@@ -755,8 +756,8 @@ function ReadView({
       <Footer>
         <span className="meta grow" style={{ textWrap: "pretty" }}>
           {open.dirty
-            ? "Not written yet. Saving records the prose and a reference to each run — the Block's id, its exit code and the time. Never its output."
-            : "A cell is put to Tervin Rules, typed at the focused pane's prompt, and sent. What it prints stays in the Blocks history; the file keeps a reference to it."}
+            ? "Not written yet. Saving records the prose and a reference to each run: its Block id, exit code and time. Never its output."
+            : "A cell is put to Tervin Rules, typed at the focused pane's prompt, and sent. What it prints stays in the Blocks history."}
         </span>
         <button className="btn btn-xs" data-testid="notebook-edit" onClick={onEdit}>
           Edit
@@ -865,13 +866,25 @@ function CellView({
           data-testid="notebook-unsaved-run"
           style={{ textWrap: "pretty" }}
         >
-          Ran here just now — {reference.status}
-          {reference.exit_code === null ? "" : ` · exit ${reference.exit_code}`}. This is
-          not in the file until you save.
+          Ran just now: {reference.status}
+          {reference.exit_code === null ? "" : ` · exit ${reference.exit_code}`}. Not in
+          the file until you save.
         </div>
       ))}
     </div>
   );
+}
+
+/**
+ * A recorded stamp in the machine's own format, as the Block row draws it.
+ *
+ * Returned as written when it will not parse: a notebook arrives with `git clone`, so
+ * this string was produced by a build and a machine that are not necessarily this one,
+ * and "Invalid Date" claims to have read something Tervin could not.
+ */
+function stamp(at: string): string {
+  const parsed = new Date(at);
+  return Number.isNaN(parsed.getTime()) ? at : parsed.toLocaleString();
 }
 
 /** What one recorded run resolved to. Two outcomes, and two different sentences. */
@@ -889,7 +902,7 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
         <span className="meta">
           Recorded here: {evidence.status ?? "ran"}
           {evidence.exit_code === null ? "" : ` · exit ${evidence.exit_code}`}
-          {evidence.at ? ` · ${evidence.at}` : ""}
+          {evidence.at ? ` · ${stamp(evidence.at)}` : ""}
         </span>
         {/* Neither "aged out" nor "never run". The first picks one of two reasons Tervin
             cannot tell apart — history retention dropped it, or the reference arrived
@@ -911,8 +924,8 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
       <span className="meta">
         {evidence.status}
         {evidence.exit_code === null ? "" : ` · exit ${evidence.exit_code}`} ·{" "}
-        {evidence.started_at}
-        {evidence.duration_ms === null ? "" : ` · ${evidence.duration_ms} ms`}
+        {stamp(evidence.started_at)}
+        {evidence.duration_ms === null ? "" : ` · ${formatRunDuration(evidence.duration_ms)}`}
       </span>
       {/* The command the Block ran, which is not the cell's text once either has been
           edited. Shown so the two can be compared rather than assumed equal. */}

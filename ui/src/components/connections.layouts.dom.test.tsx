@@ -274,7 +274,7 @@ describe("launching a saved arrangement", () => {
 
   it("does_not_offer_the_saved_session_as_an_arrangement", async () => {
     // Both live in the `workspaces` table. Offering the last session here would make
-    // "forget" delete it, which is not what that button says it does.
+    // "Forget" delete it, which is not what that button says it does.
     listing([]);
     const { container } = render(<ConnectionsPanel />);
     await waitFor(() => expect(api.workspaceList).toHaveBeenCalled());
@@ -290,7 +290,7 @@ describe("launching a saved arrangement", () => {
 
     const { container } = render(<ConnectionsPanel />);
     await waitFor(() => expect(container.textContent).toContain("API service"));
-    fireEvent.click(buttonNamed(container, "forget"));
+    fireEvent.click(buttonNamed(container, "Forget"));
 
     await waitFor(() => expect(forget).toHaveBeenCalledWith("layout:api"));
     await waitFor(() => expect(container.textContent).not.toContain("API service"));

@@ -516,9 +516,9 @@ function TriggerEditor({
 
       <label className="col" style={{ gap: "var(--sp-0)" }}>
         <span className="meta">
-          Pattern — matched against one line at a time with escape sequences already off,
-          so <code className="mono">^</code> and <code className="mono">$</code> are the
-          ends of the line as it was read.
+          Pattern. Matched one line at a time, escape sequences already stripped, so{" "}
+          <code className="mono">^</code> and <code className="mono">$</code> are the ends
+          of the line.
         </span>
         <input
           className="mono"
@@ -542,9 +542,8 @@ function TriggerEditor({
 
       <label className="col" style={{ gap: "var(--sp-0)" }}>
         <span className="meta">
-          Sample output — paste what a pane printed. Nothing is attached to anything: this
-          text is scanned by the engine a pane runs, with no pane, no file and no process
-          behind it.
+          Sample output. Paste what a pane printed: this text is scanned by the engine a
+          pane runs, with no pane, no file and no process behind it.
         </span>
         <textarea
           className="mono"
@@ -631,10 +630,10 @@ function TriggerEditor({
               a reader has to know. Every other clause here is a bound on what gets run
               and stays whole. */}
           <span className="meta" style={{ maxWidth: "68ch" }}>
-            Waits for the command the match happened in to finish. Then put to Tervin Rules
-            as an unattended actor, and typed at the prompt only if a rule or a person
-            allows it. A trigger already running something does not start it again, and a
-            match in a pane that reports no command boundaries is refused by name.
+            Waits for the matched command to finish, then puts it to Tervin Rules as an
+            unattended actor: typed at the prompt only if a rule or a person allows it. A
+            trigger already running something does not start it again, and a match in a
+            pane with no command boundaries is refused by name.
           </span>
           {runs?.action === "run" && (
             <input
@@ -669,8 +668,8 @@ function TriggerEditor({
           {/* It waits because the output it attaches does not exist until the command
               ends. That is the reason for the wait rather than a fact about the Thread. */}
           <span className="meta" style={{ maxWidth: "68ch" }}>
-            Waits for the command the match happened in to finish, then starts one Thread
-            with your prompt and that command's output attached.
+            Waits for the matched command to finish, then starts one Thread with your
+            prompt and that command's output attached.
           </span>
           {thread?.action === "start_thread" && (
             <>
@@ -812,8 +811,7 @@ function ProjectTriggers({
           <div className="empty-row" data-testid="triggers-project-empty">
             This project has no committed triggers. They are a{" "}
             <code>.tervin/triggers.toml</code> in the repository, which Tervin reads and
-            never writes — <strong>Open the project directory</strong> below shows where
-            it goes.
+            never writes. <strong>Open the project directory</strong> shows where it goes.
           </div>
         ) : (
           triggers.map((trigger) => (
@@ -886,8 +884,8 @@ function ProjectTriggerRow({
                 a refusal rather than a smaller version of the same thing — and a row
                 that simply left the clause off would read as the ordinary case. */}
             {action.attach_output
-              ? " — with the matched command's output attached"
-              : " — no output attached, so nothing is started"}
+              ? " (matched command's output attached)"
+              : " (no output attached, so nothing starts)"}
           </code>
         ) : null,
       )}

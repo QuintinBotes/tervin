@@ -137,12 +137,12 @@ describe("the pane supervisor in Settings", () => {
 
   it("states_both_what_a_daemon_survives_and_what_it_does_not", async () => {
     // Said where the capability is named, and both halves or neither: a daemon keeps
-    // panes running past a window that crashes, and a daemon that stops while Tervin is
+    // panes running past a crashed window, and a daemon that stops while Tervin is
     // open still leaves nothing claiming those panes ended. The line that has to survive
     // every rewrite of this hint is the last one, because it is the claim Tervin is not
     // making: nothing observed those sessions end.
     //
-    // The hint was five sentences and is two. What went is description a pane or the CLI
+    // The hint was five sentences and is three. What went is description a pane or the CLI
     // makes for itself at the moment it means something — how a restore replays, the
     // offer a pane draws when its supervisor goes, and `tervin daemon status`. What is
     // asserted here is what a reader cannot find out any other way, so the assertions
@@ -154,9 +154,9 @@ describe("the pane supervisor in Settings", () => {
     const copy = (await shellSection()).container.textContent ?? "";
 
     // What a daemon survives.
-    expect(copy).toContain("keeps panes running past a window that crashes");
+    expect(copy).toContain("keeps panes running past a crashed window");
     // And what Tervin will not do on its own, which is why one has to be started by hand.
-    expect(copy).toContain("Tervin never starts one itself");
+    expect(copy).toContain("Tervin never starts one");
     // The restore is per pane, decided on that pane's own evidence — never one claim
     // about all of them.
     expect(copy).toContain("each pane says on its own evidence");
@@ -221,7 +221,7 @@ describe("what Reopen last session promises, given who owns the panes", () => {
 
     const copy = (await appearanceSection()).container.textContent ?? "";
 
-    expect(copy).toContain("The processes do not — they exited with the app");
+    expect(copy).toContain("The processes do not; they exited with the app");
     expect(copy).not.toContain("comes back running");
   });
 
@@ -250,7 +250,7 @@ describe("what Reopen last session promises, given who owns the panes", () => {
     // that would be wrong to make from an absent answer is the stronger one.
     const copy = (await appearanceSection()).container.textContent ?? "";
 
-    expect(copy).toContain("The processes do not — they exited with the app");
+    expect(copy).toContain("The processes do not; they exited with the app");
     expect(copy).not.toContain("comes back running");
   });
 });

@@ -680,8 +680,8 @@ impl Shell {
             Self::Nushell => NestedReach::Lost(
                 "tervin.nu guards on $env.TERVIN_NU_LOADED, and in nushell $env is the \
                  environment, so a second nushell inherits the guard and returns without \
-                 loading. Blocks still form there — nushell draws its own prompt marks — \
-                 with whatever the prompt rendered in place of the submitted command.",
+                 loading. Blocks still form there, with whatever the prompt rendered in \
+                 place of the submitted command.",
             ),
         }
     }
@@ -700,9 +700,9 @@ pub fn nushell_slot_taken(existing: Option<&str>) -> Option<String> {
     }
     Some(format!(
         "NU_VENDOR_AUTOLOAD_DIR is already set to {existing}. nushell reads it as one directory \
-         rather than a list, so Tervin will not take it over. Blocks still form — nushell reports \
-         prompt boundaries itself — but without the exact command text. Install the hook from \
-         Settings to add it to nushell's own autoload directory instead."
+         rather than a list, so Tervin will not take it over. Blocks still form, but without the \
+         exact command text. Install the hook from Settings to add it to nushell's own autoload \
+         directory instead."
     ))
 }
 

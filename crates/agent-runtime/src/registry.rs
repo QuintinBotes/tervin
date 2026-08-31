@@ -97,7 +97,7 @@ pub const GENERIC_AGENTS: [GenericAgent; 4] = [
         display_name: "Aider",
         binary: "aider",
         note: "Runs as a managed pane. Aider commits its own work, so Tervin sees \
-               changes through Git rather than being told about them — the Review \
+               changes through Git rather than being told about them. The Review \
                surface still works, attributed to the commit rather than to a tool \
                call.",
     },

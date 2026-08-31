@@ -680,7 +680,7 @@ fn candidates_from_codex() -> Vec<ImportCandidate> {
             sensitive: false,
         },
         source: format!(
-            "{path} (structured JSONL; Tervin reads it but cannot gate it — Codex's own sandbox decides)"
+            "{path} (structured JSONL; Tervin reads it but cannot gate it: Codex's own sandbox decides)"
         ),
     }]
 }

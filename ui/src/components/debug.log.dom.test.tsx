@@ -308,12 +308,12 @@ describe("the log the Debug surface draws", () => {
 
     // One source has spoken, so there is nothing to choose between and the chip is
     // absent rather than offering a filter that selects everything.
-    expect(word("thread"), "a source chip was drawn over one source").toBeNull();
+    expect(word("Thread"), "a source chip was drawn over one source").toBeNull();
 
     await aPaneWithASession();
     await emit("pane://exited", { paneId: "backend-1", exitCode: 0 });
 
-    expect(word("thread")).not.toBeNull();
+    expect(word("Thread")).not.toBeNull();
     expect(word("pty")).not.toBeNull();
     // And the source nothing has fed is not offered. `adapter` has no call site yet —
     // `ThreadInfo.diagnostics` is re-sent on every poll and turning it into lines that
@@ -631,7 +631,7 @@ describe("the header the Debug surface opens with", () => {
 
     const line = head.querySelector(".surface-line")!.textContent!;
     expect(line).toContain(MAX_LOG_LINES.toLocaleString());
-    expect(line).toContain("the events themselves are on disk");
+    expect(line).toContain("the events are on disk");
     // One sentence. Two is the tell that the surface is not clear, and the header is
     // where that rule is easiest to break without anybody noticing.
     expect(line.split(". ").length, "the surface header grew a second sentence").toBe(1);

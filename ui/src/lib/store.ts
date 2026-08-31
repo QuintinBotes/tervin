@@ -614,9 +614,8 @@ export function describeBroadcast(
  */
 const BROADCAST_NOTICE =
   "Broadcast is on: what you type in this tab goes to every pane it covers at once. " +
-  "Nothing gates it — Tervin Rules classify commands a shell reports, not keystrokes — " +
-  "and a paste you confirm once is sent to all of them. Panes opened from now on do not " +
-  "join; switch it off and on again to include them.";
+  "Nothing gates it, and a paste you confirm once is sent to all of them. New panes do " +
+  "not join; switch it off and on again to include them.";
 
 /**
  * What the rail says while a broadcast is holding for a password prompt.
@@ -632,9 +631,9 @@ const BROADCAST_NOTICE =
  * mark, where it stays true as panes come and go.
  */
 export const BROADCAST_SECURE_INPUT_NOTICE =
-  "Broadcast is holding: a pane in this tab is reading input it does not echo — a " +
-  "password prompt — so nothing you type is being sent to the others. It resumes when " +
-  "that prompt is answered.";
+  "Broadcast is holding: a pane in this tab is reading input it does not echo (a " +
+  "password prompt), so nothing you type reaches the others. It resumes when that " +
+  "prompt is answered.";
 
 /**
  * The broadcast that survives a change to the pane tree.
@@ -6978,8 +6977,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       void writeSystemClipboard(request.text).then((written) => {
         get().pushNotice(
           written
-            ? `A program on ${where} wrote to the clipboard. You chose to always allow this host — Settings → Tervin Rules undoes that.`
-            : `A program on ${where} asked to write ${request.bytes} bytes to the clipboard, and you had allowed this host — but the system refused the write, so the clipboard is unchanged. A webview cannot write to it while its window is not focused.`,
+            ? `A program on ${where} wrote to the clipboard. You always allow this host; Settings → Tervin Rules undoes that.`
+            : `A program on ${where} asked to write ${request.bytes} bytes to the clipboard. You allow this host, but the system refused the write, so the clipboard is unchanged. The window must be focused for a write to land.`,
         );
       });
       return;
@@ -8021,7 +8020,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // in the queue after failing is indistinguishable from one that never left. Said
       // once, naming the text, so what was lost can be identified rather than guessed.
       get().pushNotice(
-        `A held prompt was not sent: ${describeError(e)} — “${summarise(next.text, 60)}”`,
+        `Held prompt not sent: ${describeError(e)} (“${summarise(next.text, 60)}”)`,
       );
     } finally {
       releasing.delete(threadId);
@@ -8305,8 +8304,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       case "windowAdd":
         // A stated limit rather than a silent one: stage one builds tabs at attach.
         get().pushNotice(
-          `tmux added a window to ${session}. It is not shown here — detach and ` +
-            "attach again to see it as a tab.",
+          `tmux added a window to ${session}, not shown here. Detach and attach again ` +
+            "to see it as a tab.",
         );
         break;
       case "ended": {

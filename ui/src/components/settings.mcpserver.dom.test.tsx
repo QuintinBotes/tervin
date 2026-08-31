@@ -90,7 +90,7 @@ describe("Serving the Ledger over MCP", () => {
       expect(container.querySelector('[data-testid="mcp-server-how"]')).not.toBeNull(),
     );
     const said = container.querySelector('[data-testid="mcp-server-how"]')?.textContent ?? "";
-    expect(said).toContain("Nothing is listening");
+    expect(said).toContain("Nothing listens until an agent starts it");
     expect(said).toContain("no socket and no port");
   });
 
