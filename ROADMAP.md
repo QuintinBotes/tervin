@@ -29,8 +29,8 @@ section is the current record of what landed.
 | W6 | Human loop | **blast radius + the inbox's honesty done**; the fleet surface waits on W13 |
 | W7 | MCP server | **done** — `tervin mcp`, read-only, off by default, every answer in the Ledger |
 | W8 | Rendering | **measured, and the premise moved** — the latency floor is in the Rust pump, not the renderer |
-| W9 | Release — cut 1.0.2 | **done, and overtaken** — v1.0.2 was already published and the documents had not caught up. They have not caught up again: `npx tervin` was hand-published at 1.0.0 on 2026-08-24 and the tree is a hundred commits past the tag |
-| W10 | Distribution — macOS story | **done** — ad-hoc signing verified and wired, cask expiry stated, a stale "this route fails" corrected |
+| W9 | Release, cut 1.0.2 | **done, and twice overtaken**. v1.1.2 is the released version. The npm channel this row tracked was retired on 2026-08-29 and its packages unpublished, so `npx tervin` answers `E404`. `CHANGELOG.md`'s open section is what `main` carries beyond the tag; a count written here rots, and the one that was here said a hundred while the tree was at fourteen |
+| W10 | Distribution, macOS story | **done**. Ad-hoc signing verified and wired, and a stale "this route fails" corrected. The cask expiry stated here was wrong and is corrected below: Homebrew disables unsigned casks in its own repository, not in a third-party tap |
 | W11 | Platform seam + Linux | **seam done and honest**, and `packaging/linux/` now builds a `.deb`, an `.rpm` and an AppImage; none is published and Linux itself still cannot be claimed from this machine |
 | W12 | Windows native | not started |
 | W13 | Redesign | **palette, type, the new surfaces, the `#625CFF` accent, the second well, the chevron-and-caret mark and Settings' five-page nav are in**; the caution colours were not re-surveyed after the anchor |
