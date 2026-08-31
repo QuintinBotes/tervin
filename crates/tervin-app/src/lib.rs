@@ -584,7 +584,7 @@ fn reopen_has_visible_windows(_event: &tauri::RunEvent) -> Option<bool> {
 /// web page writing into the workspace. It does not raise the window either, so a page
 /// that guesses at paths cannot use the guesses to make Tervin flash. What the user sees
 /// is nothing at all, which is what "the link did not work" should look like; `TERVIN_LOG`
-/// has the reason, and `docs/MANUAL-TEST.md` §9j is how it gets read.
+/// has the reason.
 fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) {
     let app = app.clone();
     let state = Arc::clone(state);
@@ -657,8 +657,7 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
 /// would be somebody to tell — but a service provider reports a failure by writing to an
 /// out-parameter before it returns, and by then nothing has been decided: the deciding is
 /// off this thread on purpose. What could be shown instead is a notice chosen before the
-/// answer is known, which is worse than silence. Settings › macOS states it, and
-/// docs/MANUAL-TEST.md §9k is where somebody reads the log.
+/// answer is known, which is worse than silence. Settings › macOS states it.
 ///
 /// A refusal to install is logged and nothing else, for the reason
 /// [`install_approval_banner`] gives: a process with no application bundle is the
@@ -1211,6 +1210,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::workflow_export,
             commands::notebook_export,
             commands::open_path,
+            commands::reveal_path,
             commands::theme_export,
             commands::theme_import,
             commands::theme_import_terminal,

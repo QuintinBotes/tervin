@@ -28,7 +28,7 @@
  * `vitest.config.ts` — so a background arriving from a class is invisible here. That is
  * why the third test measures *inline* colour tokens and `design/well.test.ts` measures
  * the `.well-strip` rules out of `base.css` directly. Neither composites anything, so
- * nothing here shows the well *looking* like a recess; `docs/MANUAL-TEST.md` carries that.
+ * nothing here shows the well *looking* like a recess, and nobody has looked.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

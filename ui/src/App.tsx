@@ -48,7 +48,7 @@ import {
   type FinishedBlock,
   type Pane,
   type Surface,
-  type TabClose,
+  type PendingClose,
   type ThreadView,
 } from "./lib/store";
 import { applyChrome, findChrome } from "./design/themes";
@@ -806,6 +806,42 @@ export default function App() {
     };
   }, []);
 
+  /**
+   * Re-read the repository when the window comes back.
+   *
+   * The chrome's branch and its count of changes were refreshed at startup, on
+   * `block://finished`, and from the Git panel, and nothing else. Every one of those is
+   * a command that ran *in Tervin*, so a repository that moved any other way left the
+   * top bar and the status rail asserting a branch the user was no longer on: switch to
+   * `main` in another terminal, come back, and the chrome still names the branch you
+   * left and the changes it had. It is a wrong answer rather than a missing one, which
+   * is the kind this product is least allowed to give.
+   *
+   * Focus is the signal because it is the moment the claim starts being read again. Both
+   * listeners are needed and neither is the other: `focus` is the window regaining the
+   * keyboard, `visibilitychange` is it being unhidden, and on macOS the close button
+   * hides a window rather than destroying it, so coming back from that fires only the
+   * second. Moving between panes does not fire either, which is why no throttle is
+   * needed here: `focusin` is the event that goes off inside the window, and this is
+   * deliberately not that.
+   *
+   * What this still does not catch is the repository moving while the window is in front
+   * of you, which is an agent running `git checkout` in a pane it did not open a Block
+   * for. Watching `.git/HEAD` is the answer to that one and is not this change.
+   */
+  useEffect(() => {
+    const reread = () => void useWorkspace.getState().refreshGit();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") reread();
+    };
+    window.addEventListener("focus", reread);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", reread);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
   // Rebuilt when the user's overrides or authored bindings change and not otherwise.
   // `keymapFor` caches on the pair themselves, so the palette and the reference sheet
   // resolve against this same instance; the memo is what keeps this component from
@@ -1107,7 +1143,7 @@ export default function App() {
       {/* Derived, so that a request the user moved into the inspector cannot end up
           with two renderings on screen or none at all. */}
       {approvalSheetOpen(s) && <ApprovalSheet />}
-      {s.pendingTabClose && <TabCloseDialog pending={s.pendingTabClose} />}
+      {s.pendingClose && <CloseDialog pending={s.pendingClose} />}
     </div>
   );
 }
@@ -1138,9 +1174,9 @@ function withChord(keymap: Keymap, label: string, action: string): string {
  * in the pane's own words about why. Neither is a claim that a process exists right now:
  * Tervin has no process table, only the command starts a shell told it about.
  */
-function TabCloseDialog({ pending }: { pending: TabClose }) {
+function CloseDialog({ pending }: { pending: PendingClose }) {
   const s = useWorkspace();
-  const dismiss = () => s.setPendingTabClose(null);
+  const dismiss = () => s.setPendingClose(null);
 
   return (
     <div
@@ -1163,7 +1199,7 @@ function TabCloseDialog({ pending }: { pending: TabClose }) {
             borderBottom: "1px solid var(--tervin-line)",
           }}
         >
-          <span className="dot dot-amber" />
+          <span className="dot dot-amber" aria-hidden="true" />
           <strong className="title">Close “{pending.title}”?</strong>
         </div>
 
@@ -1236,8 +1272,16 @@ function TabCloseDialog({ pending }: { pending: TabClose }) {
           <button className="btn" onClick={dismiss} autoFocus>
             Cancel
           </button>
-          <button className="btn btn-danger" onClick={() => s.closeTab(pending.tabId)}>
-            Close tab
+          <button
+            className="btn btn-danger"
+            data-testid="close-confirm"
+            onClick={() =>
+              pending.scope === "pane" && pending.paneId
+                ? s.removePane(pending.paneId)
+                : s.closeTab(pending.tabId)
+            }
+          >
+            {pending.scope === "pane" ? "Close pane" : "Close tab"}
           </button>
         </div>
       </div>
@@ -2221,7 +2265,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
               control that is a state rather than a name. */}
           {changed > 0 && (
             <span className="row" style={{ gap: 3 }}>
-              <span className="dot dot-amber" />
+              <span className="dot dot-amber" aria-hidden="true" />
               <span className="mono tabular tone-amber">{changed}</span>
             </span>
           )}
@@ -2305,7 +2349,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
               only while something is actually waiting, and a thing that moves forever
               in the corner of the eye is the interface asking to be noticed rather
               than saying something. */}
-          <span className="dot dot-amber" />
+          <span className="dot dot-amber" aria-hidden="true" />
           {waitingPhrase(waitingCount)}
           {/* Where to go, on the control that says you need to. The chip and the dock's
               Agents item are the same destination, and this is the one that is in front
@@ -4710,7 +4754,7 @@ function ClipboardRequestRow({ request }: { request: ClipboardRequest }) {
         flexWrap: "wrap",
       }}
     >
-      <span className="dot dot-amber" />
+      <span className="dot dot-amber" aria-hidden="true" />
       <span
         className="col grow"
         style={{ textWrap: "pretty", minWidth: 240, gap: "var(--sp-1)" }}
@@ -4770,11 +4814,11 @@ function ClipboardRequestRow({ request }: { request: ClipboardRequest }) {
  * A quarter of the window: enough for about six rows at the rail's own line height, which
  * is more than Tervin raises at once outside a genuine pile-up, and a bound low enough
  * that the terminal is always the larger half of what is on screen. Past it the rail
- * scrolls, which is what `docs/MANUAL-TEST.md` section 4j already tells a tester to do.
+ * scrolls.
  */
 const NOTICE_RAIL_MAX_HEIGHT = "25vh";
 
-function Notices() {
+export function Notices() {
   const s = useWorkspace();
   const empty = s.notices.length === 0 && s.clipboardRequests.length === 0;
   return (
@@ -4808,29 +4852,113 @@ function Notices() {
         <ClipboardRequestRow key={request.id} request={request} />
       ))}
       {s.notices.map((notice, i) => (
-        <div
-          key={notice}
-          data-testid="notice"
-          className="row"
-          style={{
-            padding: "var(--sp-2) var(--sp-6)",
-            background: "var(--tervin-block-hover)",
-            fontSize: "var(--text-meta)",
-          }}
-        >
-          <span className="dot dot-amber" />
-          <span className="grow selectable" style={{ textWrap: "pretty" }}>
-            {notice}
-          </span>
-          <button
-            className="btn btn-xs btn-ghost"
-            data-testid="notice-dismiss"
-            onClick={() => s.dismissNotice(i)}
-          >
-            Dismiss
-          </button>
-        </div>
+        <NoticeRow key={notice} notice={notice} index={i} />
       ))}
+    </div>
+  );
+}
+
+/**
+ * A reading speed, in words per minute.
+ *
+ * 200 is the usual figure for prose on a screen and is deliberately on the slow side of
+ * the range quoted for it, because a notice is read cold: nobody is expecting the
+ * sentence and it is often about something that just went wrong.
+ */
+const NOTICE_WORDS_PER_MINUTE = 200;
+
+/**
+ * The least time any notice stays, however short it is.
+ *
+ * "Copied." is two words and would otherwise be given about half a second, which reads
+ * as a flicker rather than as an answer. Five seconds is long enough to notice something
+ * appeared, look at it, and finish it.
+ */
+const NOTICE_MIN_DWELL_MS = 5_000;
+
+/** How long this sentence is worth, at the speed above and never under the floor. */
+function dwellFor(text: string): number {
+  const words = text.trim().split(/\s+/).length;
+  return Math.max(NOTICE_MIN_DWELL_MS, Math.round((words / NOTICE_WORDS_PER_MINUTE) * 60_000));
+}
+
+/**
+ * One notice, which takes itself away once it has been on screen long enough to read.
+ *
+ * **`clearNotice` and not `dismissNotice`, and the difference is the whole care in this
+ * component.** A dismissal is the user saying they have read a sentence, and the store
+ * remembers it in `dismissedNotices` so the backend does not raise it again. A timeout is
+ * not that. Nobody has said anything, so nothing is remembered and the same sentence may
+ * be raised again the moment it is true again. Using the wrong one here would mean a
+ * notice that expired unread could never be shown to that user a second time.
+ *
+ * Two things stop the sentence disappearing unread, and both are the same worry:
+ *
+ * - **The pointer.** Hovering restarts the clock, so a notice being read is not taken
+ *   away mid-sentence, and one being read slowly is never taken away at all.
+ * - **A window nobody is looking at.** The clock does not run while the document is
+ *   hidden, and starts over when it comes back. A notice raised while you were in another
+ *   application is the one most worth keeping, and a timer that ran in the background
+ *   would be certain to have eaten exactly that one.
+ *
+ * The dwell is derived from the sentence rather than fixed, because these are sentences
+ * and not toasts: the rail carries everything from "Copied." to a two-line account of why
+ * a path was refused, and one number cannot be right for both.
+ *
+ * Dismiss stays. It is the control that says the user has read this, and it is the only
+ * route that records that.
+ */
+function NoticeRow({ notice, index }: { notice: string; index: number }) {
+  const [reading, setReading] = useState(false);
+
+  useEffect(() => {
+    if (reading) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      timer = setTimeout(() => useWorkspace.getState().clearNotice(notice), dwellFor(notice));
+    };
+    const again = () => {
+      clearTimeout(timer);
+      start();
+    };
+    start();
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", again);
+    };
+    // `reading` is a dependency on purpose: leaving the pointer restarts the clock from
+    // the top rather than resuming a remainder nobody can see.
+  }, [notice, reading]);
+
+  return (
+    <div
+      data-testid="notice"
+      className="row"
+      // Focus as well as hover, so the clock also stops for a reader moving through the
+      // rail with the keyboard, who has no pointer to hold still.
+      onMouseEnter={() => setReading(true)}
+      onMouseLeave={() => setReading(false)}
+      onFocusCapture={() => setReading(true)}
+      onBlurCapture={() => setReading(false)}
+      style={{
+        padding: "var(--sp-2) var(--sp-6)",
+        background: "var(--tervin-block-hover)",
+        fontSize: "var(--text-meta)",
+      }}
+    >
+      <span className="dot dot-amber" aria-hidden="true" />
+      <span className="grow selectable" style={{ textWrap: "pretty" }}>
+        {notice}
+      </span>
+      <button
+        className="btn btn-xs btn-ghost"
+        data-testid="notice-dismiss"
+        onClick={() => useWorkspace.getState().dismissNotice(index)}
+      >
+        Dismiss
+      </button>
     </div>
   );
 }
@@ -4943,9 +5071,51 @@ function requestCloseTab(tabId: string): void {
   }
   // The name on the strip, not the tab's own: a dialog that asked about "Shell" while
   // the tab in front of it read "build" would be asking about a different tab.
-  s.setPendingTabClose({
+  s.setPendingClose({
+    scope: "tab",
     tabId,
+    paneId: null,
     title: tabDisplayTitle(tab, s.panes),
+    running,
+    unobserved,
+  });
+}
+
+/**
+ * Close one pane, asking first when something is running in it or cannot be seen.
+ *
+ * The same question `requestCloseTab` asks, over one pane instead of a tab's worth,
+ * and it exists because ⌘W did not ask it. A pane with `cargo build` in it was removed
+ * on the keystroke, the PTY closed with it, and nothing was said. ⌘⇧W, which takes the
+ * whole tab, has always confirmed, so the gesture that destroys less was the one that
+ * destroyed it silently and it is also the one people press far more often.
+ *
+ * Unobserved counts here for the same reason it counts for a tab: a pane with no shell
+ * integration cannot report that anything is running, and "nothing seen" is not
+ * "nothing there". Saying so is what stops the quiet answer being read as a safe one.
+ */
+function requestClosePane(paneId: string): void {
+  const s = useWorkspace.getState();
+  const pane = s.panes[paneId];
+  if (!pane) return;
+
+  const running = runningInPanes(s, [paneId]).map((r) => r.command);
+  const observability = paneObservability(paneId);
+  const unobserved = observability.kind === "unobserved" ? [observability.reason] : [];
+
+  if (running.length === 0 && unobserved.length === 0) {
+    s.removePane(paneId);
+    return;
+  }
+
+  const tabId = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId))?.id ?? "";
+  s.setPendingClose({
+    scope: "pane",
+    tabId,
+    paneId,
+    // The pane's own name if it has one, then whatever its program last called itself,
+    // and a plain word if neither. A dialog headed "Close ''?" names nothing.
+    title: pane.name ?? pane.oscTitle ?? pane.title ?? "this pane",
     running,
     unobserved,
   });
@@ -5015,8 +5185,23 @@ export function dispatchAction(
 
   switch (action) {
     case "pane.new":
+      s.setSurface("terminal");
+      s.addPane(makePane());
+      return "done";
     case "tab.new":
       s.setSurface("terminal");
+      // A tab, and a pane inside it, because a tab with no pane is not a usable thing:
+      // `addTab` sets `root: null` and it is `addPane` that fills it. This case used to
+      // share the arm above, so the binding labelled "New tab" made a pane in the tab
+      // that was already open, and the one action in the keymap that could produce a tab
+      // never did. `addTab` had no caller in `runAction` at all while `tab.close` closed
+      // a real tab, so the pair was asymmetric in the direction that loses work: ⌘⇧N put
+      // a second pane beside yours and ⌘⇧W closed both.
+      //
+      // The `+` button already branched correctly on `newButtonAction`, and does not
+      // branch here: this is the binding named "New tab" rather than a preference about
+      // what a button means, so it makes a tab whatever that preference says.
+      s.addTab();
       s.addPane(makePane());
       return "done";
     case "pane.split.right":
@@ -5035,7 +5220,10 @@ export function dispatchAction(
     // `held` is what lets a performable binding choose the other trade.
     case "pane.close":
       if (pane) {
-        s.removePane(pane);
+        // Asked rather than done, when there is something to ask about. `requestClosePane`
+        // removes the pane outright when nothing is running and the pane can be seen,
+        // which is the ordinary press and is unchanged.
+        requestClosePane(pane);
         return "done";
       }
       if (!performable) s.pushNotice(t("app.notice.noPaneToClose"));
@@ -5218,6 +5406,23 @@ export function dispatchAction(
       // here, consumed here, and closed nothing: the panel stayed on screen with the
       // terminal underneath still muted, because `overlayOpen` counts it.
       s.setWorkspaceDirOpen(false);
+      // The four below had exactly the defect the line above describes, and the comment
+      // it carries is the reason they are worth naming rather than appending quietly:
+      // this has now happened five times, each fix a line, with nothing holding the pair
+      // together. `app.escape.dom.test.tsx` reads the fields out of `overlayOpen` itself
+      // and drives every one of them, so the sixth is a failing test instead.
+      //
+      // The directory jump, reported from the running app: ⌘J opens it, the keyboard
+      // moves into its query field, and Escape did nothing at all. Its own `onKeyDown`
+      // has an Escape arm which cannot fire, because this handler is on `window` in
+      // capture and consumes the key first.
+      s.setDirectoryJump(false);
+      // Command history, which is the same shape: a filter box over a list.
+      s.setCommandHistory(false);
+      // Saved commands, and connections, which have no text field of their own and so
+      // had nothing else Escape could have reached even in principle.
+      s.setSavedCommands(false);
+      s.setConnections(false);
       // First run, and this is the only place it can be answered from the keyboard —
       // this handler runs on `window` in capture, so an Escape branch inside the flow
       // would never be reached. Escape here *is* an answer, unlike the remote-install
@@ -5227,7 +5432,7 @@ export function dispatchAction(
       // Only when first run is the thing on screen, though, and that is not the same
       // question as "is first run up". `Keymap.resolve` falls back to the `global`
       // bindings from the `overlay` context, so every chord still fires while the flow
-      // is drawn: ⌘K puts the palette over it, ⌘, and ⌘J mount *behind* its scrim and
+      // is drawn: ⌘P puts the palette over it, ⌘, and ⌘J mount *behind* its scrim and
       // hold the keyboard where nobody can see them. Without this guard the Escape that
       // dismisses one of those spends the profile's one first run, and the only way back
       // in is a button in Settings the user has not reached yet. Asked through
@@ -5237,7 +5442,7 @@ export function dispatchAction(
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.
-      s.setPendingTabClose(null);
+      s.setPendingClose(null);
       // The same for the remote-install question, and Escape is "not now" rather than
       // "never": a key pressed to get a sheet off the screen is not an answer about a
       // machine, and recording one would be putting words in someone's mouth.

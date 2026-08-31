@@ -986,10 +986,9 @@ fn a_login_bash_pane_still_reads_the_startup_files_the_flag_it_lost_would_have()
 
 #[test]
 fn a_bash_pane_the_user_asked_tervin_to_stay_out_of_still_starts() {
-    // `--norc` is how someone asks for a shell with no hook in it, and it is what
-    // MANUAL-TEST hands a reader as that escape hatch. Injecting in front of it
-    // produced `bash --init-file W -i --norc`, and bash stops accepting long
-    // options once it has seen a short one — so the pane did not open a shell
+    // `--norc` is how someone asks for a shell with no hook in it. Injecting in
+    // front of it produced `bash --init-file W -i --norc`, and bash stops accepting
+    // long options once it has seen a short one — so the pane did not open a shell
     // without integration, it printed `--: invalid option` and a usage dump and
     // died. Measured against 3.2.57 and 5.3.15.
     //

@@ -320,9 +320,9 @@ function versionDisagreement(source: Reader): string | null {
  * README's status notice: the blockquote under its `status` anchor, flattened.
  *
  * The rules below read this rather than the whole file because both of them are about one
- * paragraph, and the phrase they look for is one `docs/MANUAL-TEST.md` §11 and `CHANGELOG.md`
- * also use — as a record of what somebody observed on a date, which is a different claim and
- * must not satisfy or trip a rule about what the README tells a reader today.
+ * paragraph, and the phrase they look for is one `CHANGELOG.md` also uses — as a record
+ * of what somebody observed on a date, which is a different claim and must not satisfy
+ * or trip a rule about what the README tells a reader today.
  */
 function statusNotice(source: Reader): string {
   const text = source("README.md").split("\n");
@@ -342,8 +342,8 @@ function statusNotice(source: Reader): string {
  * no release carries.
  *
  * An absent section returns none rather than throwing. That is the state a release produces:
- * the heading is renamed to the version that shipped it — `docs/MANUAL-TEST.md` §11 and
- * `ui/src/lib/docs.changelog.test.ts` both describe that move — and the rule below has to
+ * the heading is renamed to the version that shipped it, a move
+ * `ui/src/lib/docs.changelog.test.ts` describes, and the rule below has to
  * read "nothing pending" from it rather than an error.
  */
 function unreleasedEntries(source: Reader): string[] {
@@ -400,9 +400,9 @@ function routesAreBehind(source: Reader): string[] {
  * The sentence, as a shape rather than as a marker.
  *
  * Pinning the wording is deliberate and is the same trade [`DENIALS`] makes: the phrase is
- * already the project's, used in `docs/MANUAL-TEST.md` §11 and in `CHANGELOG.md`, and a rule
- * that accepted any sentence mentioning a version would be satisfied by the notice's first
- * paragraph, which says the release exists and not what it delivers. The verb is open because
+ * already the project's, used in `CHANGELOG.md`, and a rule that accepted any sentence
+ * mentioning a version would be satisfied by the notice's first paragraph, which says
+ * the release exists and not what it delivers. The verb is open because
  * that is the word a rewrite changes; the claim is not.
  */
 const DELIVERS =
@@ -1232,7 +1232,7 @@ const SAYS_WHERE_THE_CLI_IS = [
 function whereTheCliIsMessage(silent: string[]): string {
   return (
     `These files never say where the \`tervin\` command is: ${silent.join(", ")}.\n\n` +
-    `README.md, CLAUDE.md, docs/MANUAL-TEST.md §10d and docs/TESTING.md all tell a reader ` +
+    `README.md and CLAUDE.md both tell a reader ` +
     `to run \`tervin daemon start\`, and \`Formula/tervin.rb\` is the only packaging in this ` +
     `repository that writes a \`bin/tervin\`. A cask declares no \`binary\` stanza and ` +
     `install.sh moves a bundle and makes no symlink — so on four of the five routes the ` +
@@ -1650,10 +1650,7 @@ describe("the tap comes before the install that needs it", () => {
   /**
    * Everywhere the Homebrew route is *offered*, which is not everywhere it is named.
    *
-   * `docs/MANUAL-TEST.md` §11 spells both commands out in the row recording what was
-   * observed of that route and never taps, because it is evidence rather than an
-   * instruction; holding it to this rule would fail it for reporting accurately. The three
-   * here each tell somebody to run the pair: the README, the release notes
+   * The three here each tell somebody to run the pair: the README, the release notes
    * `.github/workflows/release.yml` writes, and the checklist `setup-distribution.sh`
    * prints.
    */
@@ -1726,9 +1723,7 @@ describe("the tap comes before the install that needs it", () => {
 describe("no route is offered that a fresh clone cannot take", () => {
   /**
    * The same three documents the tap rule reads, for the same reason: these are where the
-   * routes are *offered*. `docs/MANUAL-TEST.md` the table records what `cargo install` did when
-   * somebody ran it and is evidence rather than an instruction, so holding it to this rule
-   * would fail it for keeping the finding that removed the row.
+   * routes are *offered*.
    */
   const OFFERS_A_ROUTE = [
     "README.md",

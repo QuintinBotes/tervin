@@ -30,8 +30,7 @@
  * **What this cannot say.** Nothing renders. jsdom is not involved and nothing here is
  * a measurement of painted pixels — these are claims about which declaration exists and
  * what the stylesheet gives it. Whether the result *looks* like the reference build is
- * a screenshot's claim; see the note in `docs/MANUAL-TEST.md` §10g, which records that
- * spec 20.8's screenshot half was not performed, and why it could not be.
+ * a screenshot's claim, and spec 20.8's screenshot half was never performed.
  *
  * Node rather than jsdom, for the reason `components.test.ts` gives at the same import:
  * under the jsdom transform `new URL("./", import.meta.url)` misresolves and this file
@@ -507,8 +506,8 @@ describe("the accent as a fill", () => {
     // it holds all of them to is a colour distance. A distance is not a rendering: a
     // 1.1px band on a 135° diagonal inside a 26px chip is a different perceptual case
     // from a full-width rule between two panels, and nothing in this repository draws
-    // the control to find out. `docs/MANUAL-TEST.md` § 9a carries the box for it, and
-    // until somebody ticks it the claim here is about the values and not about the chip.
+    // the control to find out. Nobody has looked, so the claim here is about the values
+    // and not about the chip.
     //
     // **One seam is under the floor, and it is enumerated rather than excused by moving
     // the floor.** The redesign lifted Graphite's ordinary well off `#050506` so that the

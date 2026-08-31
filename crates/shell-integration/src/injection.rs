@@ -829,9 +829,8 @@ mod tests {
         // bash stops accepting long options once it has seen a short one, so
         // `bash --init-file W -i --norc` does not start a shell without the hook —
         // it prints `--: invalid option` and a usage dump and exits. `--norc` is
-        // exactly how someone asks for a pane Tervin does not touch, and
-        // MANUAL-TEST hands it to a reader as that escape hatch, so the flag has to
-        // survive in a launch that still runs.
+        // exactly how someone asks for a pane Tervin does not touch, so the flag
+        // has to survive in a launch that still runs.
         let dir = tmp();
         let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
         let args = injection.apply_args(&["--norc".to_string()]);

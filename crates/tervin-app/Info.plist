@@ -13,8 +13,8 @@
   claimed here and refused there, or accepted there and unclaimed here, fails the suite.
 
   Registration happens when LaunchServices sees the built .app: `tauri dev` bundles
-  nothing, so a `tervin://` link does not reach a development build at all. That is
-  docs/MANUAL-TEST.md §9j's first step and the reason it starts with a build.
+  nothing, so a `tervin://` link does not reach a development build at all. Checking
+  one by hand therefore starts with a build.
 
   NSServices is slice 18.5b's, and it is the same grant said a second way: the Service
   hands its folder to the same `commands::navigation_for` a link goes through, so a

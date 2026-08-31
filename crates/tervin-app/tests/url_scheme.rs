@@ -30,8 +30,8 @@
 //!
 //! **What none of it proves.** No `.app` was built and no link was ever opened: nothing
 //! here registers a scheme with LaunchServices, and a test binary is not an application
-//! bundle. `docs/MANUAL-TEST.md` §9j carries that half and has not been run. The window
-//! is not exercised here either, and deliberately: what it does when it hears
+//! bundle, and nobody has opened one by hand. The window is not exercised here
+//! either, and deliberately: what it does when it hears
 //! `link://opened` — the four refreshes for a project, the Thread loaded out of the event
 //! store for a Thread — is `ui/src/app.link.dom.test.tsx`'s, on the side of the IPC
 //! boundary where the store lives.

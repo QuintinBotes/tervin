@@ -49,8 +49,8 @@ export const appBinaryPath =
  * A value put in the app's environment so a pane has something to prove it strips.
  *
  * `terminal-core` removes the variables that mark a process as living inside an agent
- * session before it spawns a pane's shell, and `MANUAL-TEST.md` §1 asks you to check
- * that by hand *"even when Tervin itself was launched from inside an agent session"*.
+ * session before it spawns a pane's shell, and it has to do that even when Tervin
+ * itself was launched from inside an agent session.
  * A run that never had the variable in the first place would satisfy the assertion by
  * accident, so the harness sets one — the whole point of the check is that the parent
  * has it and the child does not. `terminal-pane.e2e.ts` reads it back out of the

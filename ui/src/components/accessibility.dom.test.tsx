@@ -699,11 +699,13 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
   ["KeyReference", "the keyboard reference", () => useWorkspace.setState({ referenceOpen: true })],
   ["SearchOverlay", "find in pane", () => useWorkspace.setState({ searchOpen: true })],
   [
-    "TabCloseDialog",
+    "CloseDialog",
     "the close-a-tab question",
     () =>
       useWorkspace.setState({
-        pendingTabClose: {
+        pendingClose: {
+          scope: "tab",
+          paneId: null,
           tabId: useWorkspace.getState().tabs[0]?.id ?? "tab_1",
           title: "build",
           running: ["cargo test --workspace"],

@@ -853,7 +853,7 @@ describe("zone 3's other column, the file explorer", () => {
     expect(marks[0]!.getAttribute("aria-hidden")).toBeNull();
   });
 
-  it("says_what_a_refresh_dropped_and_what_it_still_will_not_do", async () => {
+  it("says_what_a_refresh_re_read_and_what_it_still_will_not_do", async () => {
     vi.spyOn(api, "fsListDir").mockResolvedValue(LISTING);
     await mountApp();
     act(() => useWorkspace.getState().setAppearance({ explorerVisible: true }));
@@ -869,17 +869,27 @@ describe("zone 3's other column, the file explorer", () => {
     // an unchanged directory draws exactly what was there before — so a press that worked
     // and a press that did nothing looked identical. The second sentence is the one worth
     // the space: a refresh button is where somebody asks why they had to press it.
+    //
+    // The wording moved with the behaviour. It said "Refresh dropped the cache", which was
+    // wrong twice over: there is no cache, `load` always calls `fs_list_dir`, and what the
+    // button had actually been doing was collapsing the tree, which is why it was reported
+    // as not working. It now re-reads every open directory and leaves them open.
     await waitFor(() =>
       expect(useWorkspace.getState().notices).toContainEqual(
-        expect.stringContaining("Refresh dropped the cache"),
+        expect.stringContaining("Re-read every open directory"),
       ),
     );
     // Found rather than taken by index: this harness leaves the host's own calls
     // unstubbed, so the rail already holds a sentence about something else.
     const said = useWorkspace
       .getState()
-      .notices.find((n) => n.startsWith("Refresh dropped the cache"))!;
-    expect(said).toContain("no file watching and no auto-reveal");
+      .notices.find((n) => n.startsWith("Re-read every open directory"))!;
+    // Still says what it will not do, which is the half worth keeping: there is no
+    // watcher, and the tree is a moment stale until something asks it again. What
+    // changed is that "something" now includes the window regaining focus, so the
+    // sentence names that rather than leaving a reader to press the button to find out.
+    expect(said).toContain("No watcher");
+    expect(said).toContain("re-reads on focus");
   });
 });
 

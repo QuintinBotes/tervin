@@ -61,7 +61,7 @@ export function GitPanel() {
               gap: "var(--sp-2)",
             }}
           >
-            <span className="dot dot-amber" />
+            <span className="dot dot-amber" aria-hidden="true" />
             <span className="meta">
               {git.operation_in_progress}. Committing now means something different
               from a normal commit.

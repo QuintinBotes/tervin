@@ -3121,6 +3121,10 @@ function ShellSection() {
               data-testid="pane-supervisor"
               style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
             >
+              {/* Three tones and each has its word in the two columns beside it: the
+                  name column separates "Daemon" from "This window", and a supervisor
+                  that went says `unreachable:` in the line after the socket. The dot is
+                  the colour on those rather than the only place they are said. */}
               <span
                 className={`dot ${
                   env.supervisor.kind === "daemon" && !env.supervisor.lost
@@ -3129,6 +3133,7 @@ function ShellSection() {
                       ? "dot-amber"
                       : "dot-muted"
                 }`}
+                aria-hidden="true"
               />
               <span style={{ width: SHELL_COLUMN, flex: "none" }}>
                 {env.supervisor.kind === "daemon" ? "Daemon" : "This window"}
@@ -3318,6 +3323,7 @@ function RemoteHostsField() {
                 <div className="row" style={{ gap: "var(--sp-2)" }}>
                   <span
                     className={`dot ${answer.answer === "installed" ? "dot-green" : "dot-muted"}`}
+                    aria-hidden="true"
                   />
                   <code className="mono truncate selectable" style={{ width: 180 }}>
                     {answer.target}
@@ -3703,8 +3709,8 @@ function TerminalProfilesSection() {
                 {/* The one indent in this panel that is not a sum, and the reason is that
                     nothing here can compute it: this row is led by a native radio, whose box
                     the user agent draws. `--field-detail-indent` is the derived form and it
-                    is used on the two rows led by a `.dot`, where the terms exist. A tester
-                    answers this one — `docs/MANUAL-TEST.md` §10m. */}
+                    is used on the two rows led by a `.dot`, where the terms exist. Nobody
+                    has measured this one. */}
                 {(p.theme_id || p.font_family || p.font_size) && (
                   <div className="meta" style={{ paddingLeft: RADIO_DETAIL_INDENT, marginTop: "var(--sp-0)" }}>
                     {[
@@ -3865,7 +3871,7 @@ function TerminalProfilesSection() {
                 nothing to pass them to, and a user does not care which side said it. */}
             {problem && (
               <div className="row" data-testid="terminal-profile-problem" style={{ gap: "var(--sp-2)" }}>
-                <span className="dot dot-amber" />
+                <span className="dot dot-amber" aria-hidden="true" />
                 <span className="grow selectable">{problem}</span>
               </div>
             )}
@@ -4461,7 +4467,7 @@ function BridgeSection() {
               data-testid="completion-support"
               style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
             >
-              <span className="dot dot-muted" />
+              <span className="dot dot-muted" aria-hidden="true" />
               {/* The same column the shell-integration rows put a shell name in, which is
                   what `UndrivableShell` in `api.ts` says this half is drawn in: the two
                   halves arrive apart because they are drawn apart. */}
@@ -4762,7 +4768,7 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
       style={{ padding: "var(--sp-2)", gap: "var(--sp-1)" }}
     >
       <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span className="dot dot-muted" />
+        <span className="dot dot-muted" aria-hidden="true" />
         <span className="truncate" title={row.runtime_name} style={{ width: NAME_COLUMN, flex: "none" }}>
           {row.runtime_name}
         </span>
@@ -5122,7 +5128,7 @@ function RulesSection() {
                 className="row"
                 style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}
               >
-                <span className="dot dot-amber" />
+                <span className="dot dot-amber" aria-hidden="true" />
                 <code className="mono grow truncate selectable">{describeHost(host)}</code>
                 <span className="meta">writes without asking</span>
                 <button className="btn btn-xs" onClick={() => s.forgetClipboardHost(host)}>

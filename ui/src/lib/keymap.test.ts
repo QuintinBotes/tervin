@@ -163,16 +163,41 @@ describe("Keymap", () => {
   it("resolves a global binding", () => {
     onApple();
     const map = new Keymap();
-    expect(map.resolve(key("k", { meta: true }), "global")).toBe("palette.open");
+    expect(map.resolve(key("p", { meta: true }), "global")).toBe("palette.open");
   });
 
   it("lets a context binding shadow a global one", () => {
-    // ⌘K clears the terminal when a pane has focus, and opens the palette
-    // everywhere else. Both are real bindings; context decides.
+    // Built rather than taken from the defaults, and that is the point of the rewrite.
+    // ⌘K used to be this example: `terminal.clear` in a pane and `palette.open`
+    // everywhere else. Moving the palette to ⌘P left the shipped keymap with no chord
+    // bound twice at all, so a test reading the defaults would now be asserting that
+    // nothing shadows anything, which is a fact about today's bindings rather than
+    // about resolution. The mechanism is what has to keep working, so the pair is
+    // constructed here and cannot be taken away by a binding decision.
     onApple();
-    const map = new Keymap();
-    expect(map.resolve(key("k", { meta: true }), "terminal")).toBe("terminal.clear");
-    expect(map.resolve(key("k", { meta: true }), "composer")).toBe("palette.open");
+    const map = new Keymap([
+      { id: "test.global", label: "Global", keys: "mod+k", when: "global" },
+      { id: "test.terminal", label: "In a pane", keys: "mod+k", when: "terminal" },
+    ]);
+    expect(map.resolve(key("k", { meta: true }), "terminal")).toBe("test.terminal");
+    expect(map.resolve(key("k", { meta: true }), "composer")).toBe("test.global");
+  });
+
+  it("no_shipped_chord_is_bound_in_two_contexts_at_once", () => {
+    // The fact the test above stopped depending on, asserted on its own so that it is
+    // recorded rather than merely true. ⌘K was the only doubly bound chord in the
+    // product and the palette moving to ⌘P retired it. If a second one appears, that is
+    // a decision worth making deliberately: a chord that does one thing in a pane and
+    // another everywhere else is the arrangement that made ⌘K advertise a palette it
+    // could not open.
+    const seen = new Map<string, string>();
+    const twice: string[] = [];
+    for (const binding of DEFAULT_BINDINGS) {
+      const held = seen.get(binding.keys);
+      if (held !== undefined) twice.push(`${binding.keys}: ${held} and ${binding.id}`);
+      else seen.set(binding.keys, binding.id);
+    }
+    expect(twice).toEqual([]);
   });
 
   it("only applies an overlay binding while an overlay is open", () => {
@@ -287,23 +312,48 @@ describe("Keymap", () => {
 
   it("exposes the chord for an action so menus can show a hint", () => {
     onApple();
-    expect(new Keymap().keysFor("palette.open")).toBe("⌘K");
+    expect(new Keymap().keysFor("palette.open")).toBe("⌘P");
     expect(new Keymap().keysFor("nope")).toBeNull();
   });
 
-  it("lists a context's bindings without the globals that context has taken", () => {
+  it("drops_a_global_whose_chord_the_context_has_taken", () => {
     // What the hint bar draws, and the reason it asks rather than filtering the table
-    // itself: ⌘K in a pane is Clear terminal, and `resolve` agrees below. A list built
-    // by hand would carry Command palette on the same chord — an instruction, printed
-    // where a user is most likely to trust it, to press a key that does something else.
+    // itself: a list built by hand would print both bindings on one chord, which is an
+    // instruction to press a key that does something else, in the place a user is most
+    // likely to trust it.
+    //
+    // Constructed rather than read off the defaults, for the reason given at
+    // `lets_a_context_binding_shadow_a_global_one`: ⌘K was the product's only doubly
+    // bound chord and the palette moving to ⌘P retired it, so the shipped keymap can no
+    // longer demonstrate a shadow. What must keep working is `activeIn`, not the fact
+    // that some particular pair of bindings collide this month.
+    onApple();
+    const shadowed = new Keymap([
+      { id: "test.global", label: "Global", keys: "mod+k", when: "global" },
+      { id: "test.terminal", label: "In a pane", keys: "mod+k", when: "terminal" },
+      { id: "test.untaken", label: "Untaken", keys: "mod+8", when: "global" },
+    ]);
+    const shadowedIds = shadowed.activeIn("terminal").map((b) => b.id);
+    expect(shadowedIds).toContain("test.terminal");
+    expect(shadowedIds).not.toContain("test.global");
+    // The global nothing took is still there, which is what makes the absence above a
+    // shadow rather than the whole global list being dropped.
+    expect(shadowedIds).toContain("test.untaken");
+  });
+
+  it("lists a context's own bindings ahead of the globals it kept", () => {
     onApple();
     const map = new Keymap();
     const inPane = map.activeIn("terminal");
     const ids = inPane.map((b) => b.id);
 
     expect(ids).toContain("terminal.clear");
-    expect(ids).not.toContain("palette.open");
     expect(map.resolve(key("k", { meta: true }), "terminal")).toBe("terminal.clear");
+    // ⌘P is no longer taken by anything in a pane, so the palette is one of the globals
+    // this list keeps. That is the whole point of moving it: the chord the hint bar
+    // prints beside Command palette is one that opens the palette from a pane.
+    expect(ids).toContain("palette.open");
+    expect(map.resolve(key("p", { meta: true }), "terminal")).toBe("palette.open");
 
     // The globals that nothing in the pane has taken are still there, which is what
     // makes the absence above a shadow rather than the whole global list being dropped.
@@ -540,7 +590,11 @@ describe("mergeBindings", () => {
   it("an_override_that_collides_with_another_binding_is_reported_as_a_conflict", () => {
     // Not refused here: `conflicts()` is what settings shows, and refusing silently
     // inside the merge would hide the collision from the person who caused it.
-    const { bindings } = mergeBindings({ "search.open": "mod+k" });
+    // ⌘P rather than ⌘K, which is what this was: the palette moved there, and ⌘K is now
+    // `terminal.clear` alone. A collision is same keys *in the same context*, so an
+    // override onto ⌘K would no longer be one, and the test would have gone quiet while
+    // still looking like it asserted something.
+    const { bindings } = mergeBindings({ "search.open": "mod+p" });
     const conflicts = new Keymap(bindings).conflicts();
 
     expect(conflicts).toHaveLength(1);

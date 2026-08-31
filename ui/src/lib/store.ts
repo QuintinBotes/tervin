@@ -907,11 +907,22 @@ export function describeHost(host: string): string {
  * something Tervin saw: a command started in this tab and no end for it. `unobserved`
  * is the absence of a way to see at all, which is not the same as seeing nothing.
  */
-export interface TabClose {
+export interface PendingClose {
+  /**
+   * Which unit the question is about, and it decides what confirming destroys.
+   *
+   * This was a tab-only question, and ⌘W closed a pane with a running command without
+   * asking anything at all. The asymmetry ran the wrong way: ⌘⇧W takes a whole tab and
+   * confirmed, while ⌘W takes one pane, is the far more frequent press, and did not.
+   * A build killed silently by the smaller gesture is the worse of the two.
+   */
+  scope: "tab" | "pane";
   tabId: string;
-  /** The tab's title as it read when the question was asked. */
+  /** The pane the question is about when `scope` is `pane`, and null when it is a tab. */
+  paneId: string | null;
+  /** The tab's or pane's title as it read when the question was asked. */
   title: string;
-  /** Commands seen start in this tab and not seen end, oldest first. */
+  /** Commands seen start here and not seen end, oldest first. */
   running: string[];
   /** Once per distinct reason a pane here cannot be observed, in that pane's own words. */
   unobserved: string[];
@@ -971,7 +982,7 @@ export const ONBOARDING_KEY = "onboarding";
 /**
  * What the completion menu was opened about.
  *
- * A snapshot, for the same reason `TabClose` is one: the answer is inserted into a
+ * A snapshot, for the same reason `PendingClose` is one: the answer is inserted into a
  * command line, and a line that changed between the question and the answer would
  * take a suffix computed against text that is no longer there.
  *
@@ -1773,7 +1784,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.completionMenu !== null ||
     state.referenceOpen ||
     state.profileMenuOpen ||
-    state.pendingTabClose !== null ||
+    state.pendingClose !== null ||
     // The sheet, not the request. The guard exists because a dialog is holding the
     // keyboard; a request being answered in the inspector instead has no dialog, and
     // muting the terminal for it would leave someone unable to type with nothing on
@@ -2114,7 +2125,7 @@ interface WorkspaceState {
    * The command line the completion menu is open for, or null while it is closed.
    *
    * The subject rather than a boolean, and held here rather than in `App`, for the
-   * reason `pendingTabClose` is: the chord that opens it arrives at the window key
+   * reason `pendingClose` is: the chord that opens it arrives at the window key
    * handler, which has nothing but the store. It carries the line because the menu
    * answers a question about a *moment* — what was on the prompt's row when the key
    * was pressed. Re-reading the screen later would let a late-arriving byte change
@@ -2136,7 +2147,7 @@ interface WorkspaceState {
   /**
    * The agent-profile menu in the top bar.
    *
-   * Held here rather than in `TopBar`, for the reason `pendingTabClose` is: ⇧⌘P opens
+   * Held here rather than in `TopBar`, for the reason `pendingClose` is: ⇧⌘P opens
    * it, and `runAction` is called by the window key handler with nothing but the store.
    * While it was component state the chord opened Settings instead, on the Appearance
    * section, under a key cap drawn inside the menu it never opened.
@@ -2157,7 +2168,7 @@ interface WorkspaceState {
    * React's tree: the ✕ in the strip and `runAction`, which the window key handler
    * calls with nothing but the store.
    */
-  pendingTabClose: TabClose | null;
+  pendingClose: PendingClose | null;
   /**
    * The panes a keystroke is fanned out to, or null when input goes only where it is
    * typed. Null at launch and after every restart — see {@link Broadcast}.
@@ -2311,7 +2322,7 @@ interface WorkspaceState {
   /**
    * The remote-install question currently on screen, or null.
    *
-   * In the store rather than in the pane's own state for the reason `pendingTabClose`
+   * In the store rather than in the pane's own state for the reason `pendingClose`
    * is: it is a question, `overlayOpen` has to see it, and the keyboard has to be taken
    * off the terminal while it is up.
    */
@@ -3154,7 +3165,7 @@ interface WorkspaceActions {
    */
   moveTab: (tabId: string, toIndex: number) => void;
   /** Raise or dismiss the close question. Null dismisses; the tab stays. */
-  setPendingTabClose: (pending: TabClose | null) => void;
+  setPendingClose: (pending: PendingClose | null) => void;
   /** Split the focused pane, returning the id the new pane should use. */
   splitFocusedPane: (direction: SplitDirection, newPane: Pane) => void;
   resizeFocusedSplit: (splitId: string, dividerIndex: number, delta: number) => void;
@@ -4917,7 +4928,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   tabs: [],
   panes: {},
   activeTabId: null,
-  pendingTabClose: null,
+  pendingClose: null,
   broadcast: null,
 
   appearance: DEFAULT_APPEARANCE,
@@ -5675,10 +5686,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         // A question about a tab that has just gone cannot be answered, and leaving it
         // set would keep `overlayOpen` true with nothing on screen — the terminal would
         // give up the keyboard to a dialog nobody can see.
-        pendingTabClose:
-          s.pendingTabClose && !tabs.some((t) => t.id === s.pendingTabClose!.tabId)
+        pendingClose:
+          s.pendingClose && !tabs.some((t) => t.id === s.pendingClose!.tabId)
             ? null
-            : s.pendingTabClose,
+            : s.pendingClose,
         // And for the same reason exactly, one field further on. The install sheet is
         // drawn by the `TerminalPane` whose id the offer names and by no other, so
         // closing that pane unmounts the only thing that could answer it while
@@ -5762,7 +5773,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         panes,
         runningBlocks,
         // Whatever raised the question, it has been answered by the tab going away.
-        pendingTabClose: s.pendingTabClose?.tabId === tabId ? null : s.pendingTabClose,
+        pendingClose: s.pendingClose?.tabId === tabId ? null : s.pendingClose,
         // Every member went with the tab, since a broadcast covers one tab.
         broadcast: survivingBroadcast(s.broadcast, tabs),
         // The same fallback `removePane` uses: keep the selection when it survived, take
@@ -5792,7 +5803,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return { tabs };
     }),
 
-  setPendingTabClose: (pendingTabClose) => set({ pendingTabClose }),
+  setPendingClose: (pendingClose) => set({ pendingClose }),
 
   setActiveTab: (activeTabId) =>
     set((s) => {

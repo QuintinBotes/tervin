@@ -133,10 +133,17 @@ function openPicker(container: HTMLElement): HTMLInputElement {
   return input;
 }
 
-/** An entry in the pane's context menu, by the label a user reads. */
+/**
+ * An entry in the pane's context menu, by the label a user reads.
+ *
+ * The label rather than the whole of the row's text: Copy, Paste and Select all each
+ * draw their key beside the label now, so `textContent` is "Copy" plus the key. It is
+ * `aria-hidden`, following the dock's own, so the accessible name is still the label
+ * alone and that is what this looks the row up by.
+ */
 function menuItem(container: HTMLElement, label: string): HTMLButtonElement {
   const found = [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
-    (item) => item.textContent === label,
+    (item) => (item.querySelector(".grow")?.textContent ?? item.textContent) === label,
   );
   if (!found) throw new Error(`the context menu has no ${label} item`);
   return found;

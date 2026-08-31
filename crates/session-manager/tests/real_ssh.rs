@@ -27,8 +27,8 @@
 //! `blocks_over_ssh.rs` says of itself. `RemoteForward` and `DynamicForward` are
 //! parsed and displayed but not proven here: a remote forward needs a listener on
 //! the far side asking back in, and a SOCKS proxy needs a client that speaks it —
-//! both are ssh's own machinery, unmodified by anything Tervin does, and the boxes
-//! for exercising them against a real foreign host are in `docs/MANUAL-TEST.md`.
+//! both are ssh's own machinery, unmodified by anything Tervin does, and nobody
+//! has exercised them against a real foreign host.
 
 use session_manager::ssh::forward_args;
 use session_manager::sshd_fixture::{SshdFixture, ALIAS};

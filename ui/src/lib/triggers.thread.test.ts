@@ -272,7 +272,7 @@ describe("a trigger that asks to start a Thread with the output attached", () =>
   });
 
   it("still_sees_a_block_that_closes_in_the_same_turn_as_the_line_that_matched", async () => {
-    // The `^FAILED \(` case, which is the pattern `docs/MANUAL-TEST.md` §4g asks for: the
+    // The `^FAILED \(` case, and the reason it is the interesting one: the
     // line it matches is the *last* line `python3 -m unittest` prints, and
     // `finish_command` flushes the trigger scanner before closing the Block — so
     // `trigger://fired` and that Block's `block://finished` are one thread spawn and one

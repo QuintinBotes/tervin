@@ -1,9 +1,9 @@
 /**
  * The permission gate, end to end, in the assembled application.
  *
- * This is `docs/MANUAL-TEST.md` §8 — *"the most important section. Tervin's central
- * claim is that it can stop an agent, and this failed open on every single call
- * until recently"* — turned into something a machine can run on every commit.
+ * Tervin's central claim is that it can stop an agent, and it failed open on every
+ * single call until recently. This is that claim turned into something a machine
+ * can run on every commit.
  *
  * Nothing here is mocked. A real agent process speaks the Agent Client Protocol
  * over a real pipe to the real adapter; the real rules engine decides; a real

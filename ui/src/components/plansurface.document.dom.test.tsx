@@ -273,7 +273,7 @@ describe("a plan the agent wrote as a document", () => {
     //
     // jsdom has no drag model, so what this can assert is the call: that the component
     // puts the index on the transfer. Whether WebKit then starts a drag is a claim about
-    // a real window, and `docs/MANUAL-TEST.md` carries it.
+    // a real window, and nobody has made it.
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);

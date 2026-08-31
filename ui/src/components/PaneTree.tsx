@@ -213,7 +213,7 @@ function PaneLeaf({
           data-testid="pane-exited"
           style={{ borderTop: "1px solid var(--tervin-line)" }}
         >
-          <span className="dot dot-muted" />
+          <span className="dot dot-muted" aria-hidden="true" />
           <span className="meta">
             {closeChord ? `Process exited. ${closeChord} closes this pane.` : "Process exited."}
           </span>

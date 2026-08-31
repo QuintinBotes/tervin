@@ -533,7 +533,7 @@ describe("leaving first run", () => {
     saved = [];
 
     // The real sequence, and the reason the guard is not just "is the flow up": every
-    // `global` binding still resolves while first run is drawn, so ⌘K mounts the palette
+    // `global` binding still resolves while first run is drawn, so ⌘P mounts the palette
     // over it and ⌘, mounts Settings *behind* its scrim. The Escape that follows is an
     // answer about the palette and about nothing else.
     act(() => {

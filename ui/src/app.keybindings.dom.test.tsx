@@ -43,8 +43,8 @@
  * synthetic keydown *and* appending the character to the focused element, so every
  * keystroke it sends arrives twice — see the header of `tests/e2e/pane.ts`. A
  * Ctrl-A-reaches-the-shell assertion made through `browser.keys` would be measuring
- * the plugin. What is left is the manual pass, and `docs/MANUAL-TEST.md` keeps it:
- * open `vim` and confirm Ctrl-W still works.
+ * the plugin. What is left is a manual pass nobody has run: open `vim` and confirm
+ * Ctrl-W still works.
  */
 
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
@@ -84,7 +84,7 @@ afterEach(cleanup);
  * A set of overrides in the shape a real one takes.
  *
  * Two actions moved and one deliberately unbound, which is every kind of entry
- * `BindingOverrides` has. `palette.open` off ⌘K is the rebinding this spec exists to
+ * `BindingOverrides` has. `palette.open` off ⌘P is the rebinding this spec exists to
  * make possible; `pane.new` is here because its effect is visible in the store, which
  * is what lets the last assertion below prove the set is actually in force.
  */
@@ -199,7 +199,7 @@ function composerInput(container: HTMLElement): Element {
  * touched yet.
  *
  * A mount per binding, which is the expensive way and the only honest one: these
- * actions have effects. ⌘W removes the pane the next press would be aimed at, ⌘K
+ * actions have effects. ⌘W removes the pane the next press would be aimed at, ⌘P
  * opens an overlay that changes which context the next press resolves in, ⇧⌘W closes
  * the tab. Sharing one workspace across every press would let one press decide
  * another's answer, and the suite would be measuring its own order.
@@ -709,10 +709,11 @@ describe("the bar that names the bindings in force", () => {
     // there. Listing it would be a printed instruction to press a key that does
     // something else — the same defect as a literal chord written beside a control.
     //
-    // The shipped case is ⌘K, and `keymap.test.ts` asserts that one straight against
-    // `activeIn`. The shadow here is made with an override instead — Select all owns
-    // ⌘A in a pane, and New pane is moved onto it — so it has to be computed from the
-    // bindings in force rather than from anything written down about ⌘K. It also puts
+    // No shipped chord is bound in two contexts any more — ⌘K was the last one and the
+    // palette moving to ⌘P retired it, which `keymap.test.ts` asserts. So the shadow
+    // here is made with an override: Select all owns ⌘A in a pane and New pane is moved
+    // onto it, which means it has to be computed from the bindings in force rather than
+    // from anything written down about a default. It also puts
     // the shadowed binding at the front of the global table, where the bar's own
     // truncation cannot be what hid it.
     withBindings({ "pane.new": "mod+a" });

@@ -512,7 +512,11 @@ function ThreadCard({
       }}
     >
       <div className="row" style={{ gap: "var(--sp-2)", alignItems: "center" }}>
-        {status && <span className={`dot dot-${status.tone}`} />}
+        {/* Hidden rather than named, and the row it is on is why the answer is not the
+            one `BlockRow` above got: `status.label` is drawn a row further down, on the
+            same `status` this dot is drawn from, so a listener already has the word.
+            Naming it here would say the state twice on one card. */}
+        {status && <span className={`dot dot-${status.tone}`} aria-hidden="true" />}
         {/*
           The agent, not the task. A Thread's name in this product *is* its task
           sentence — `task_title` is the only name it has — so putting it here as well

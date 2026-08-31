@@ -24,8 +24,8 @@
  * holding a reader's place: jsdom performs no layout, so all three of the numbers
  * `atLiveEnd` reads are zero there and a reading taken from the element would be vacuous.
  * That test therefore proves the surface does not move a view it was told is held; it
- * cannot prove the browser's own numbers say it is. `docs/MANUAL-TEST.md` §6c carries the
- * half that needs a screen.
+ * cannot prove the browser's own numbers say it is, and nobody has looked at a
+ * screen to find out.
  *
  * The redesign splits a line into an event name and a message, so the assertions below
  * read those two cells rather than one string. That is the same claim in the shape the

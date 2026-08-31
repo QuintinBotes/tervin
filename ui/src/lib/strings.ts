@@ -1263,13 +1263,18 @@ export const STRINGS = {
   "explorer.ignored.show.why": "Show gitignored entries",
   "explorer.ignored.hide.why": "Hide gitignored entries",
   "explorer.ignored.mark": "ignored",
+  "explorer.reveal": "Reveal",
+  "explorer.reveal.why": "Show {name} in Finder",
+  "explorer.reveal.outside": "{reason} Press again to reveal it anyway.",
   "explorer.refresh": "Refresh",
-  "explorer.refresh.why": "Re-read this directory from disk",
+  "explorer.refresh.why": "Re-read every open directory",
   "explorer.refresh.notice":
-    "Refresh dropped the cache. There is no file watching and no auto-reveal.",
+    "Re-read every open directory. No watcher, so it also re-reads on focus.",
   "explorer.reading": "Reading…",
   "explorer.symlink": "{path} (symlink)",
 
+  "pane.copy.refused":
+    "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
   "explorer.copyPath": "Copy path",
   "explorer.copyPath.why": "Copy the path to {name}.",
   "explorer.copyPath.done": "Copied {path}.",
@@ -1358,7 +1363,6 @@ export const STRINGS = {
 
   "viewer.link.external": "Opens {url} in your browser",
   "viewer.link.here": "Opens {path} here",
-  "viewer.link.default": "Opens {path} with your default application",
   "viewer.link.anchor": "Moves to that place in this document",
   "viewer.link.noOpener": "{url} could not be opened: this build has no opener.",
 

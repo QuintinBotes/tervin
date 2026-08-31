@@ -73,15 +73,22 @@ describe("the context a keystroke is resolved in", () => {
     expect(useWorkspace.getState().paletteOpen).toBe(false);
   });
 
-  it("resolves the same chord globally when it came from outside a pane", async () => {
+  it("resolves a global chord as global when it came from outside a pane", async () => {
     // The other half. Without it the test above would still pass on a build where
-    // every key resolved as `terminal`, which would silently disable the palette.
+    // every key resolved as `terminal`, which would silently disable every global
+    // binding.
+    //
+    // ⌘P and not ⌘K. This pair used to be one chord resolving two ways, which made the
+    // point compactly; the palette moved off ⌘K because the terminal is the default
+    // surface and ⌘K clears there, so ⌘K outside a pane is now bound to nothing and
+    // cannot show that a global binding resolved. What is under test is the target
+    // decision, which ⌘P asks just as well from the other side.
     const { container } = await mountApp();
     // Prove the pane exists, so this is a decision about the target rather than
     // about a workspace that happens to have no terminal in it.
     paneInput(container);
 
-    const { reachedTarget } = pressKey(document.body, "k", { meta: true });
+    const { reachedTarget } = pressKey(document.body, "p", { meta: true });
 
     expect(reachedTarget).toBe(false);
     expect(useWorkspace.getState().paletteOpen).toBe(true);
@@ -90,7 +97,7 @@ describe("the context a keystroke is resolved in", () => {
   it("treats the pane's own textarea as a terminal rather than as a composer", async () => {
     // `inTerminal` is checked before `tagName === "TEXTAREA"`, and it has to be:
     // every keystroke in a terminal arrives at a textarea. Reversed, the terminal
-    // would resolve as `composer` and ⌘K would open the palette from inside vim.
+    // would resolve as `composer` and ⌘K would clear the screen from inside vim.
     const { container } = await mountApp();
     const input = paneInput(container);
     expect(input.tagName).toBe("TEXTAREA");
@@ -133,7 +140,7 @@ describe("keys the workspace refuses to consume", () => {
   });
 
   it("does not fire a binding for a chord carrying an extra modifier", async () => {
-    // ⇧⌘K is bound to nothing. ⌘K is bound to two things, and a resolver that
+    // ⇧⌘K is bound to nothing. ⌘K is Clear terminal in a pane, and a resolver that
     // ignored the extra modifier would clear the terminal here — so this is the
     // ordinary case of a keystroke Tervin has no opinion about, which is most of
     // them, and every one of them has to reach the program in the pane.

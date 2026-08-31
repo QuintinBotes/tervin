@@ -257,7 +257,7 @@ EOF
 # recognise, so handing it any of the three opens a window and blocks the terminal instead of
 # reporting an unknown subcommand. Said right under the path it is about, because that path
 # is what a reader has just been handed. The release that carries these words deletes this
-# branch, and docs/MANUAL-TEST.md §11 is where the observation is written down.
+# branch.
 if [ "$V" = "0.1.0" ]; then
   cat <<'EOF'
 

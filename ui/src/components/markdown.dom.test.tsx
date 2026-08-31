@@ -234,36 +234,35 @@ describe("following a link", () => {
     expect(openPath).not.toHaveBeenCalled();
   });
 
-  it("hands a file it cannot render to the host, which decides about the project root", async () => {
-    const openPath = vi
-      .spyOn(api, "openPath")
-      .mockResolvedValue({ kind: "opened", path: "/repo/LICENSE" });
+  it("opens_a_file_it_does_not_render_in_the_panel_rather_than_in_another_application", async () => {
+    // The behaviour this replaced: anything that was not `.md` went to the system
+    // handler, so two links in one paragraph had two destinations and the extension was
+    // the only thing saying which. Now the panel takes every path, and `fs_read_text` is
+    // the one thing deciding what it will not show.
+    const openPath = vi.spyOn(api, "openPath");
     const { container } = await open("/repo/docs/index.md", DOC);
 
     const links = [...container.querySelectorAll('[data-testid="markdown-link"]')];
     fireEvent.click(links.find((el) => el.textContent === "the licence")!);
 
-    await waitFor(() => expect(openPath).toHaveBeenCalledWith("/repo/docs/LICENSE", false));
-    // The panel stays where it is: the document did not change.
-    expect(useWorkspace.getState().markdownFile).toBe("/repo/docs/index.md");
+    await waitFor(() =>
+      expect(useWorkspace.getState().markdownFile).toBe("/repo/docs/LICENSE"),
+    );
+    // And it did not also leave for another application, which is the half a reader is
+    // owed: "it opened here" and "it opened only here" are two different facts.
+    expect(openPath).not.toHaveBeenCalled();
   });
 
-  it("says so on the rail when the host will not open a path without being asked", async () => {
-    vi.spyOn(api, "openPath").mockResolvedValue({
-      kind: "needs_confirmation",
-      path: "/etc/hosts",
-      reason: "/etc/hosts is outside the open project.",
-    });
+  it("keeps_the_file_it_followed_to_in_the_panel_s_own_tab_set", async () => {
+    // Following a link is an open, so it carries a tab. Without one the panel would be
+    // showing a document its own close could not account for.
+    await open("/repo/docs/index.md", DOC);
     const { container } = await open("/repo/docs/index.md", DOC);
 
     const links = [...container.querySelectorAll('[data-testid="markdown-link"]')];
     fireEvent.click(links.find((el) => el.textContent === "the licence")!);
 
-    await waitFor(() => {
-      const notices = useWorkspace.getState().notices.join(" ");
-      expect(notices).toContain("outside the open project");
-      expect(notices).toContain("Not opened");
-    });
+    await waitFor(() => expect(useWorkspace.getState().openFiles).toContain("/repo/docs/LICENSE"));
   });
 
   it("sends an external URL to the system browser and nowhere near this window", async () => {
@@ -303,10 +302,10 @@ describe("the document the testbed commits", () => {
   /**
    * `docs/RENDERING.md` as `scripts/testbed.sh` writes it.
    *
-   * The manual pass in `docs/MANUAL-TEST.md` §3b is a list of claims about this one
-   * file, and a fixture that quietly stopped carrying a `javascript:` link would make
-   * every box on that list tickable while proving nothing. Read out of the script
-   * rather than copied here, so the two cannot drift.
+   * A pass by hand is a list of claims about this one file, and a fixture that
+   * quietly stopped carrying a `javascript:` link would make every one of them
+   * tickable while proving nothing. Read out of the script rather than copied
+   * here, so the two cannot drift.
    */
   const fixture = (() => {
     const script = readFileSync(join(repoRoot(), "scripts", "testbed.sh"), "utf8");

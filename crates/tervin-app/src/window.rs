@@ -15,7 +15,7 @@
 //!  1. [`close_intent`] decides, and is pure, because nothing else about this can be
 //!     tested — a `cargo test` binary is not an application, has no window server
 //!     connection, and cannot be sent a close request. The rule is the claim; whether
-//!     the button then does it is `docs/MANUAL-TEST.md`.
+//!     the button then does it is unobserved.
 //!  2. [`hide`] emits [`HIDDEN_EVENT`] *before* it hides, because the webview's
 //!     `pagehide` listener — which is what flushes the session to SQLite — does not fire
 //!     for a window that is merely hidden. Without that emit, hiding would silently

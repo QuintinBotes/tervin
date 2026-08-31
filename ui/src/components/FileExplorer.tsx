@@ -70,7 +70,7 @@
  * occasionally.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
@@ -114,6 +114,14 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
   const [children, setChildren] = useState<Record<string, api.DirEntry[]>>({});
   const [loading, setLoading] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
+  /**
+   * A path the host declined to reveal without being asked twice.
+   *
+   * A ref and not state, because nothing renders from it: the only reader is the callback
+   * below, which is memoised on an empty dependency list the way `load` is, so a state
+   * value would be the one it captured on mount rather than the one the last press wrote.
+   */
+  const pendingReveal = useRef<string | null>(null);
 
   const load = useCallback(
     async (path: string | null, key: string) => {
@@ -137,6 +145,81 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+
+  /**
+   * Show a path in Finder, asking again when the host says it is outside the project.
+   *
+   * The confirmation is the host's and not this panel's: `reveal_path` measures the path
+   * against the project root, and `needs_confirmation` carries its own sentence back.
+   * Answered on a second press rather than in a dialog, because a reveal is a smaller
+   * action than an open and the reason is already on the rail by then. The panel does not
+   * write its own version of that sentence, for the reason the rest of this file gives:
+   * the host is the side that knows where the root is.
+   */
+  const reveal = useCallback(
+    async (path: string) => {
+      try {
+        // Confirmed only for the exact path the host last refused. Pressing a different
+        // row clears it, so an answer cannot be carried from one file to another.
+        const outcome = await api.revealPath(path, pendingReveal.current === path);
+        if (outcome.kind === "needs_confirmation") {
+          s.pushNotice(t("explorer.reveal.outside", { reason: outcome.reason }));
+          pendingReveal.current = path;
+          return;
+        }
+        pendingReveal.current = null;
+      } catch (e) {
+        s.pushNotice(describeError(e));
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  /**
+   * Re-read the root and every directory that is currently open.
+   *
+   * The refresh button used to `setChildren({})` and `setExpanded(new Set())` and then
+   * load the root alone, which is why it was reported as not working: an agent writes
+   * `src/new.ts`, you press Refresh to see it, and the button closes `src/` and lists
+   * the root. The one new file is now behind a folder you have to open again, and from
+   * the outside the button did nothing except lose your place.
+   *
+   * So nothing is cleared. Every open directory is re-read where it stands, `load`
+   * replaces each list as its answer arrives, and the expansion and the selection are
+   * left alone. `load` never cached, so this was only ever about which directories were
+   * asked about.
+   */
+  const refreshTree = useCallback(() => {
+    void load(root, ROOT);
+    for (const path of expanded) void load(path, path);
+  }, [root, expanded, load]);
+
+  /**
+   * Re-read the tree when the window comes back.
+   *
+   * The other half of the same report: the panel did not update while an agent was
+   * writing files. There is no directory watcher, and `docs/ACCESSIBILITY.md` and this
+   * file's own header both record that as deliberate, because a tree that moves while
+   * you are reading it is worse than one that is a moment stale. Focus is the compromise
+   * that costs neither: nobody is reading the tree at the moment the window regains it,
+   * and that is exactly when it has most likely gone stale.
+   *
+   * Both events, for the reason `App.tsx` gives at its own pair: on macOS the close
+   * button hides a window rather than destroying it, so returning from the commonest way
+   * of putting the application away fires `visibilitychange` and no `focus`.
+   */
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshTree();
+    };
+    window.addEventListener("focus", refreshTree);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", refreshTree);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refreshTree]);
 
   // The root, and again whenever the project changes — which since spec 36 is any `cd`
   // in the focused pane that leaves the project, not only *Open a different project*.
@@ -220,15 +303,10 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
           className="btn btn-xs btn-ghost"
           title={t("explorer.refresh.why")}
           onClick={() => {
-            setChildren({});
-            setExpanded(new Set());
-            // `root`, not `null`. `null` means "the project root" to `fs_list_dir`, and
-            // this panel has followed the *focused pane* since spec 36 — so a refresh in
-            // a pane that had `cd`-ed out of the project silently replaced the tree with
-            // the project's, under a header still naming where the pane is. The effect
-            // that first loads the tree already passes `root` and says why; this was the
-            // one call site left behind.
-            void load(root, ROOT);
+            // Nothing is cleared first. Collapsing the tree and listing the root was the
+            // whole of why this button read as broken: the file you pressed it to see is
+            // usually inside a folder you had already opened.
+            refreshTree();
             // Said rather than left to be inferred from rows that did not visibly move.
             // The second sentence is the one worth the space: the two things a reader
             // expects a file tree to do are exactly the two this one refuses, and a
@@ -405,6 +483,31 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                   {t("explorer.copyPath")}
                 </button>
               )}
+              {/*
+                Where the file is, rather than what is in it. Asked for from the running
+                app, and it is the one question the panel could not answer: a path was
+                copyable and openable and there was no way to go and look at it beside
+                its neighbours.
+
+                On directories as well as files, which `Copy path` is not: "show me this
+                folder" is the commoner half of the request, and a reveal of a directory
+                selects it in its parent rather than opening it, which is the answer.
+              */}
+              <button
+                className="btn btn-xs btn-ghost tree-row-action"
+                data-testid="explorer-reveal"
+                title={t("explorer.reveal.why", { name: entry.name })}
+                onClick={(e) => {
+                  // Instead of the row's open, not as well as it, exactly as Copy path is.
+                  e.stopPropagation();
+                  void reveal(entry.path);
+                  setSelected(entry.path);
+                }}
+                // Return here would otherwise bubble to the row and open the file too.
+                onKeyDown={(e) => e.stopPropagation()}
+              >
+                {t("explorer.reveal")}
+              </button>
               {loading.has(entry.path) && <span className="meta">…</span>}
             </div>
           ))

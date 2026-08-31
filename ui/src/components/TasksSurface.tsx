@@ -1659,7 +1659,11 @@ function TaskRow({ task, now }: { task: api.Task; now: number }) {
         alignItems: "baseline",
       }}
     >
-      <span className={`dot dot-${tone}`} style={{ flex: "0 0 5px", alignSelf: "center" }} />
+      <span
+        className={`dot dot-${tone}`}
+        aria-hidden="true"
+        style={{ flex: "0 0 5px", alignSelf: "center" }}
+      />
       <div className="col grow" style={{ minWidth: 0, gap: "var(--sp-0)" }}>
         <span className="truncate" title={task.title} data-testid="tasks-title">
           {task.title}

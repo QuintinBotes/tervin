@@ -149,7 +149,17 @@ describe("the explorer's lazy tree", () => {
     expect(readsOf("/repo/src")).toBe(1);
   });
 
-  it("refresh_forgets_what_was_open_and_reads_the_root_again", async () => {
+  it("refresh_re_reads_every_open_directory_and_keeps_them_open", async () => {
+    // This asserted the opposite and the opposite was the bug, reported from the running
+    // app as "refresh does not work". Refresh used to clear the children, collapse
+    // everything and list the root: so an agent writes `src/new.ts`, you press Refresh to
+    // see it, and the button closes `src` and shows you the root. The file you pressed it
+    // for is now behind a folder you have to open again, and from the outside the control
+    // did nothing except lose your place.
+    //
+    // The old note said it "drops the cache rather than redrawing it". There is no cache
+    // to drop: `load` always calls `fs_list_dir`. What refresh decides is only *which*
+    // directories get asked about, and the answer is every one that is open.
     render(<FileExplorer />);
     await screen.findByText("src");
 
@@ -158,11 +168,113 @@ describe("the explorer's lazy tree", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
 
-    // Refresh is the one control that says the tree may have gone stale, so it drops
-    // the cache rather than redrawing it; the children come back only by asking again.
     await screen.findByText("src");
-    expect(screen.queryByText("main.rs")).toBeNull();
-    expect(row("src").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByText("main.rs"), "refresh collapsed the tree").toBeTruthy();
+    expect(row("src").getAttribute("aria-expanded")).toBe("true");
+    // Both were asked again, which is the half that makes this a refresh rather than a
+    // control that leaves the tree alone: the root, and the open directory inside it.
     expect(readsOf(null)).toBe(2);
+    expect(readsOf("/repo/src")).toBe(2);
+  });
+});
+
+describe("keeping up with files written while you were not looking", () => {
+  it("shows_a_file_an_agent_added_inside_an_open_folder_after_a_refresh", async () => {
+    // The report, end to end: an agent writes into a folder you have open, you press
+    // Refresh, and the file is there. Before this the button collapsed the tree and
+    // listed the root, so the one file you pressed it for was behind a folder you then
+    // had to open again.
+    render(<FileExplorer />);
+    await screen.findByText("src");
+    fireEvent.click(screen.getByText("src"));
+    await screen.findByText("main.rs");
+
+    // The agent writes, which the panel has no way of knowing about.
+    TREE["/repo/src"] = [...TREE["/repo/src"]!, entry("/repo/src/written.rs")];
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      expect(await screen.findByText("written.rs")).toBeTruthy();
+      // And the folder it is in is still open, which is the half that was broken.
+      expect(row("src").getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      TREE["/repo/src"] = TREE["/repo/src"]!.filter((e) => e.name !== "written.rs");
+    }
+  });
+
+  it("re_reads_the_tree_when_the_window_comes_back", async () => {
+    // The other half of the same report: the panel did not update at all while an agent
+    // was writing. There is still no directory watcher, deliberately, because a tree that
+    // moves while you read it is worse than one a moment stale. Focus costs neither:
+    // nobody is reading it at the moment the window regains it.
+    render(<FileExplorer />);
+    await screen.findByText("src");
+    const before = listDir.mock.calls.length;
+
+    window.dispatchEvent(new Event("focus"));
+
+    await screen.findByText("src");
+    expect(listDir.mock.calls.length).toBeGreaterThan(before);
+  });
+});
+
+describe("finding a file on disk", () => {
+  it("reveals_a_path_in_finder_without_opening_it", async () => {
+    // The request, and the distinction that makes it worth a second control: this asks
+    // the host to *show* the file, and must not hand it to whatever application owns the
+    // extension. Both are asserted, because a reveal that also opened would look right.
+    const reveal = vi
+      .spyOn(api, "revealPath")
+      .mockResolvedValue({ kind: "opened", path: "/repo/README.md" });
+    const open = vi.spyOn(api, "openPath");
+    render(<FileExplorer />);
+    await screen.findByText("README.md");
+
+    const row = screen.getByText("README.md").closest('[role="treeitem"]')!;
+    fireEvent.click(row.querySelector('[data-testid="explorer-reveal"]')!);
+
+    expect(reveal).toHaveBeenCalledWith("/repo/README.md", false);
+    expect(open, "revealing also handed the file to another application").not.toHaveBeenCalled();
+  });
+
+  it("does_not_open_the_file_as_well_when_the_reveal_control_is_pressed", async () => {
+    // The row's own click opens a file in the panel. This control sits inside that row,
+    // so without `stopPropagation` pressing it would reveal the file *and* open it, which
+    // is the defect `Copy path` beside it already had to solve.
+    vi.spyOn(api, "revealPath").mockResolvedValue({ kind: "opened", path: "/repo/README.md" });
+    useWorkspace.setState({ markdownFile: null });
+    render(<FileExplorer />);
+    await screen.findByText("README.md");
+
+    const row = screen.getByText("README.md").closest('[role="treeitem"]')!;
+    fireEvent.click(row.querySelector('[data-testid="explorer-reveal"]')!);
+
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+  });
+
+  it("asks_again_rather_than_revealing_a_path_outside_the_project_on_the_first_press", async () => {
+    // The host owns that decision and carries its own sentence back, for the reason the
+    // rest of this panel gives: the project root is known there and not here. A second
+    // press is the answer, and it is confirmed for that exact path.
+    const reveal = vi
+      .spyOn(api, "revealPath")
+      .mockResolvedValueOnce({
+        kind: "needs_confirmation",
+        path: "/etc/hosts",
+        reason: "/etc/hosts is outside the open project.",
+      })
+      .mockResolvedValueOnce({ kind: "opened", path: "/etc/hosts" });
+    render(<FileExplorer />);
+    await screen.findByText("README.md");
+
+    const row = screen.getByText("README.md").closest('[role="treeitem"]')!;
+    const button = row.querySelector('[data-testid="explorer-reveal"]')!;
+    fireEvent.click(button);
+    await vi.waitFor(() =>
+      expect(useWorkspace.getState().notices.join(" ")).toContain("outside the open project"),
+    );
+    expect(reveal).toHaveBeenLastCalledWith("/repo/README.md", false);
+
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(reveal).toHaveBeenLastCalledWith("/repo/README.md", true));
   });
 });

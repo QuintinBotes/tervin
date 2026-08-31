@@ -1,15 +1,14 @@
 /**
  * A pane is a terminal, and it is *your* terminal.
  *
- * This is `docs/MANUAL-TEST.md` §1, which opens with "nothing else matters if this is
- * wrong", and the two boxes in it that a machine can settle. Both are claims about
- * bytes rather than about pixels, so both are asserted from the Block the shell
- * produced: the command text a Block carries is the shell's own report of the line it
- * was handed, and the output is what it printed. A screen scrape would say only what
- * xterm drew, which here is a canvas.
+ * Nothing else matters if this is wrong, and there are two claims in it a machine can
+ * settle. Both are about bytes rather than about pixels, so both are asserted from the
+ * Block the shell produced: the command text a Block carries is the shell's own report
+ * of the line it was handed, and the output is what it printed. A screen scrape would
+ * say only what xterm drew, which here is a canvas.
  *
- * The rest of §1 — glyphs, `vim` redrawing on resize, a divider that can be
- * grabbed — stays manual, and the document says so next to each box.
+ * The rest — glyphs, `vim` redrawing on resize, a divider that can be grabbed — is
+ * unchecked: nobody has run it by hand.
  *
  * Local only: every command runs in the throwaway profile's fixture repository.
  */

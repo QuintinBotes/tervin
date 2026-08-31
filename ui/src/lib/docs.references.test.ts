@@ -1,13 +1,12 @@
 /**
  * A section reference in the documentation names a section that exists.
  *
- * Spec 05's verification line sent the reader to `docs/MANUAL-TEST.md` §4.7 for the
- * appearance pass. That file runs §1 to §11 and its §4 is Git: the three items named
- * beside the reference — all themes legible, a theme switch while a TUI runs, the tab
- * strip on four sides — are `docs/TESTING.md` §4.7, a different document. Nothing
- * caught it, because a wrong cross-reference reads exactly like a right one until
- * somebody follows it, and the person following it is usually the person who most
- * needs it to work.
+ * Spec 05's verification line sent the reader to one checklist's §4.7 for the
+ * appearance pass. That checklist ran §1 to §11 and its §4 was Git: the three items
+ * named beside the reference — all themes legible, a theme switch while a TUI runs,
+ * the tab strip on four sides — were another document's §4.7. Nothing caught it,
+ * because a wrong cross-reference reads exactly like a right one until somebody
+ * follows it, and the person following it is usually the one who most needs it to work.
  *
  * So this reads every `FILE.md §N` in the repository's Markdown and resolves it. What
  * it can check is a reference written *adjacent* to the file it names, which is the
@@ -70,8 +69,8 @@ function sections(text: string): Set<string> {
 /**
  * Where a named document actually is, or null.
  *
- * References name documents the way a person would — `MANUAL-TEST.md` from inside
- * `docs/`, `docs/MANUAL-TEST.md` from a spec — so the name is tried against the
+ * References name documents the way a person would — `DESIGN.md` from inside
+ * `docs/`, `docs/DESIGN.md` from a spec — so the name is tried against the
  * referring file's own directory first and then against the three places this
  * repository keeps documentation. Resolution order is deliberate: a name that exists
  * in two of them means the closer one.
@@ -147,24 +146,14 @@ function unresolved(ref: Reference): string | null {
 /**
  * References that name a section their target does not have.
  *
- * Seven of these are the mistake spec 05 made and this file was written for: `§4.1`,
- * `§4.3`, `§4.5`, `§4.6` and `§4.7` are sections of `docs/TESTING.md`, whose §4 is the
- * manual checklist, and they are written as sections of `docs/MANUAL-TEST.md`, whose §4
- * is Git. The other three name a number their target never had: `SECURITY.md` numbers no
- * sections at all, and `COMPETITIVE-SPEC.md` runs §3.1 to §3.10 with no §3.12.
+ * Empty, and asserted as an exact set rather than as a subset, so it fails both ways:
+ * a new bad reference fails immediately, and so does a fixed one whose line is still
+ * here. A ledger that only ever grows is how a known defect becomes a permanent one.
  *
- * They are recorded rather than fixed because each belongs to a spec this slice does
- * not own, and a sweep of them is the documentation truth pass, spec 12. The list is
- * asserted to be *exactly* the broken set, so it fails both ways: a new bad reference
- * fails immediately, and so does a fixed one whose line is still here. A ledger that
- * only ever grows is how a known defect becomes a permanent one.
- *
- * **What this cannot catch**, and one case is live: a reference that resolves and is
- * still wrong. `23-e2e-verification.md` cites `docs/MANUAL-TEST.md` §4 meaning the
- * manual checklist, which is `TESTING.md` §4; the manual pass does have a §4, and it is
- * Git. Nothing here can tell a reader landing in the wrong section from one landing in
- * the right one, so this file proves the reference *lands*, never that it lands where
- * the sentence around it says.
+ * **What this cannot catch**: a reference that resolves and is still wrong. Nothing
+ * here can tell a reader landing in the wrong section from one landing in the right
+ * one, so this file proves the reference *lands*, never that it lands where the
+ * sentence around it says.
  */
 const KNOWN_WRONG: string[] = [];
 

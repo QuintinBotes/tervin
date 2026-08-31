@@ -4,7 +4,7 @@
  * Where a relative path in terminal output actually points.
  *
  * `ls` prints `widget.py`, you click it, and the pane's directory decides which file
- * opens. That directory moves — `pane://cwd` reports every `cd` — so a link resolved
+ * opens in Tervin's file panel. That directory moves — `pane://cwd` reports every `cd` — so a link resolved
  * against a value read once at mount opens a file the pane left behind. It was not
  * theoretical: the xterm link provider is built in a mount-only effect and captured
  * the spawn directory, while the context menu received the current one as a prop, so
@@ -23,9 +23,6 @@ function widgetLink() {
   if (!link) throw new Error("`widget.py` is no longer recognised as a file link");
   return link;
 }
-
-/** What `activateLink` needs from the component; neither is exercised here. */
-const actions = { confirm: () => {}, notice: () => {} };
 
 const PANE = "pane_links";
 
@@ -48,36 +45,59 @@ beforeEach(() => {
 
 describe("Opening a relative path from a pane", () => {
   it("resolves_it_against_the_directory_the_pane_is_in_now", async () => {
-    const openPath = vi.spyOn(api, "openPath").mockResolvedValue({ kind: "opened", path: "/opened" });
-
     // The shell reports a `cd`, exactly as the pane's own listener does.
     useWorkspace.getState().setPaneCwd(PANE, "/fixture/widget-service/src");
-    await activateLink(widgetLink(), PANE, actions);
+    await activateLink(widgetLink(), PANE);
 
     // Not /fixture/widget-service/widget.py, which is where the pane started and is
     // either a different file or none at all.
-    expect(openPath).toHaveBeenCalledWith("/fixture/widget-service/src/widget.py", false);
+    expect(useWorkspace.getState().markdownFile).toBe("/fixture/widget-service/src/widget.py");
   });
 
   it("resolves_it_the_same_way_however_the_link_was_activated", async () => {
     // The claim that failed. A click and a context-menu Open are two call sites, and
     // they used to be handed the directory separately.
-    const openPath = vi.spyOn(api, "openPath").mockResolvedValue({ kind: "opened", path: "/opened" });
     useWorkspace.getState().setPaneCwd(PANE, "/fixture/widget-service/src");
 
-    await activateLink(widgetLink(), PANE, actions);
-    await activateLink(widgetLink(), PANE, actions);
+    await activateLink(widgetLink(), PANE);
+    const first = useWorkspace.getState().markdownFile;
+    useWorkspace.getState().setMarkdownFile(null);
+    await activateLink(widgetLink(), PANE);
 
-    const paths = openPath.mock.calls.map((call) => call[0]);
-    expect(new Set(paths).size).toBe(1);
+    expect(useWorkspace.getState().markdownFile).toBe(first);
   });
 
   it("leaves_an_absolute_path_alone", async () => {
-    const openPath = vi.spyOn(api, "openPath").mockResolvedValue({ kind: "opened", path: "/opened" });
     const absolute = findLinks("see /etc/hosts for details").find((l) => l.kind === "file");
 
-    await activateLink(absolute!, PANE, actions);
+    await activateLink(absolute!, PANE);
 
-    expect(openPath).toHaveBeenCalledWith("/etc/hosts", false);
+    expect(useWorkspace.getState().markdownFile).toBe("/etc/hosts");
+  });
+
+  it("opens_the_file_in_tervin_rather_than_handing_it_to_the_system", async () => {
+    // The claim the change is about, and the reason it is asserted on `api` rather than
+    // only on the store: "it opened in the panel" and "it did not also leave for another
+    // application" are two facts, and the second is the one a reader is owed. A path
+    // clicked in a pane used to reach `open_path`, so following a stack frame out of a
+    // test run raised whatever the OS had registered and put Tervin behind it.
+    const openPath = vi.spyOn(api, "openPath");
+    useWorkspace.getState().setPaneCwd(PANE, "/fixture/widget-service/src");
+
+    await activateLink(widgetLink(), PANE);
+
+    expect(useWorkspace.getState().markdownFile).toBe("/fixture/widget-service/src/widget.py");
+    expect(openPath).not.toHaveBeenCalled();
+  });
+
+  it("puts_the_file_in_the_panel_s_own_tab_set_so_it_can_be_closed", async () => {
+    // `setMarkdownFile` is the file explorer's opener and carries `openFiles` with it.
+    // A link that set the selection without the tab would put a file on screen that the
+    // panel's own close could not account for.
+    await activateLink(widgetLink(), PANE);
+
+    expect(useWorkspace.getState().openFiles).toContain(
+      "/fixture/widget-service/widget.py",
+    );
   });
 });

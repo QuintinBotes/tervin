@@ -202,6 +202,12 @@
 //! - [`open_path`] — outside the project *and* the home directory is a question for
 //!   the user rather than a refusal, because the path was printed by a command they
 //!   ran. See [`decide_and_open`].
+//! - [`reveal_path`] — the same path, the same question and the same
+//!   [`decide_and_open`], over a strictly smaller action: Finder is asked to select the
+//!   item in its directory, so nothing is executed and no handler is chosen from an
+//!   extension. It is a separate entry rather than a clause on the one above because
+//!   the audit is a list of commands and not of decisions, and a reader counting the
+//!   ways a path reaches the host has to find both.
 //! - [`theme_import`] — the file the user chose in the open dialog, which is anywhere
 //!   they keep files; confining it to the project would leave a theme importable only
 //!   from inside a checkout. What comes back is not the file: the text is returned only
@@ -1049,7 +1055,7 @@ use crate::window::MAIN_WINDOW;
 /// `tests/notification_policy.rs`; whether anything is delivered is
 /// [`crate::macos::notify::post`], which does nothing at all in a process with no
 /// application bundle — every test binary and the binary `tauri dev` runs. The rule is
-/// the half a test can assert, and `docs/MANUAL-TEST.md` carries the half it cannot.
+/// the half a test can assert; nobody has seen the other half.
 ///
 /// Called from the thread that persists the finished Block rather than from the PTY
 /// pump: `is_focused` crosses to the main thread and waits for an answer, and the pump
@@ -6238,10 +6244,10 @@ pub struct TextFile {
 /// The largest file [`fs_read_text`] will read and [`fs_write_text`] will write.
 ///
 /// **A mebibyte was a viewer's number and this is an editor.** It was chosen when the
-/// panel rendered markdown — the largest document in this repository is
-/// `docs/MANUAL-TEST.md` at about 120 KB — and it survived into a coding environment
-/// where the largest file in the tree is `crates/tervin-app/src/commands.rs` at about
-/// 651 KB. That is within a factor of 1.6 of the old cap: one crate's ordinary growth
+/// panel rendered markdown — the largest document in this repository was then about
+/// 120 KB — and it survived into a coding environment where the largest file in the
+/// tree is `crates/tervin-app/src/commands.rs` at about 651 KB. That is within a
+/// factor of 1.6 of the old cap: one crate's ordinary growth
 /// would have taken the file this panel is most likely to be pointed at out of reach,
 /// and the failure would have arrived as a refusal to open a source file somebody was
 /// looking at in the explorer.
@@ -9565,6 +9571,42 @@ pub fn open_path(
 fn open_with_default_application(path: &Path) -> Result<()> {
     tauri_plugin_opener::open_path(path, None::<&str>)
         .map_err(|e| CommandError::new("open_failed", e))
+}
+
+/// Show a path in Finder rather than opening it.
+///
+/// The same decision [`open_path`] makes and a strictly smaller action, which is the
+/// argument for it existing beside that one. Revealing puts a window on a directory
+/// listing with the item selected: nothing is executed, no handler is chosen by
+/// extension, and a file the user cannot read is a file Finder declines to show. So the
+/// answer to "outside the project" is the same question, asked the same way, and a
+/// confirmation is honest here for the same reason.
+///
+/// `reveal_item_in_dir` rather than opening the parent directory. Opening the parent
+/// gives a window with nothing selected, and on a directory of four hundred files that
+/// is not the same answer to "where is this".
+#[tauri::command]
+pub fn reveal_path(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    confirmed: bool,
+) -> Result<OpenOutcome> {
+    decide_and_open(
+        &path,
+        &state.project_root(),
+        dirs::home_dir().as_deref(),
+        confirmed,
+        reveal_in_file_manager,
+    )
+}
+
+/// Select a path in the platform's file manager.
+///
+/// A parameter to [`decide_and_open`] for the reason [`open_with_default_application`] is
+/// one: called for real from a test it would put a Finder window on the machine running
+/// `cargo test`.
+fn reveal_in_file_manager(path: &Path) -> Result<()> {
+    tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| CommandError::new("reveal_failed", e))
 }
 
 /// Resolve `requested`, decide whether it may be opened without asking, and open it.

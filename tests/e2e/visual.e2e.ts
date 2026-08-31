@@ -897,8 +897,8 @@ describe("The pictures committed beside this suite", () => {
   });
 
   it("asking_for_the_width_no_picture_is_stored_at_reports_what_the_window_actually_became", async () => {
-    // The third width `docs/MANUAL-TEST.md` §10q and `app.density.dom.test.tsx` are
-    // written against, asked for on every run precisely because it is the one this suite
+    // The third width `app.density.dom.test.tsx` is written against, asked for on every
+    // run precisely because it is the one this suite
     // does not store a picture at. A width nobody asks for is an absence that has to be
     // remembered; a width asked for and answered is one in the log.
     //

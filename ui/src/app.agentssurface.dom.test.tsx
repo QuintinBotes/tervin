@@ -23,8 +23,8 @@
  * answer Plan and Tasks reached when the redesign made them one column.
  *
  * **What this cannot say.** jsdom lays nothing out, so "the header is above the queue" is
- * document order rather than a measured y. The pixels are `docs/MANUAL-TEST.md` and spec
- * 22's screenshots; what is checked here is the tree those pixels are drawn from.
+ * document order rather than a measured y. The pixels are spec 22's screenshots; what
+ * is checked here is the tree those pixels are drawn from.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

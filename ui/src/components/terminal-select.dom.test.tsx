@@ -381,6 +381,11 @@ describe("the Copy item in the pane menu", () => {
     expect(copy.disabled).toBe(false);
     // The other half. A row that always carries an explanation is a row nobody reads,
     // which is how a real one gets missed.
-    expect(copy.textContent).toBe("Copy");
+    //
+    // Read from the note element rather than off the row's whole text, which now also
+    // holds the chord. Asserting the text exactly said "no note" and "no chord" in one
+    // breath, and the second was never the claim.
+    expect(copy.querySelector('[data-testid="pane-menu-note"]')).toBeNull();
+    expect(copy.textContent).not.toContain("nothing selected");
   });
 });

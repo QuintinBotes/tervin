@@ -598,8 +598,8 @@ describe("The widths a picture is stored at", () => {
   });
 
   it("do_not_include_the_third_width_the_design_pass_names", () => {
-    // 2560 is a 27" display and is one of the three sizes `app.density.dom.test.tsx` and
-    // `docs/MANUAL-TEST.md` §10q are written against. It is not stored, and it was
+    // 2560 is a 27" display and is one of the three sizes `app.density.dom.test.tsx` is
+    // written against. It is not stored, and it was
     // expected to be unstorable — a window cannot be wider than the display — which turned
     // out to be wrong: `set_window_rect` grants the viewport and the snapshot comes back
     // whole. Six pictures were taken there, looked at, and deleted, because both bands at

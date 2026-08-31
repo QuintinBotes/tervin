@@ -1327,23 +1327,15 @@ export async function followTarget(
     }
 
     case "path": {
-      const resolved = resolveAgainst(documentPath, target.path);
-      if (isMarkdownPath(resolved)) {
-        ports.open(resolved);
-        return;
-      }
-      try {
-        const outcome = await api.openPath(resolved, false);
-        if (outcome.kind === "needs_confirmation") {
-          // Not opened, and the host's own sentence says why. The viewer does not
-          // put up its own confirmation: a link in a document is a weaker request
-          // than a path somebody clicked in their own terminal output, and "outside
-          // the project" is the answer rather than a question to press through.
-          ports.notice(`${outcome.reason} Not opened.`);
-        }
-      } catch (e) {
-        ports.notice(describeError(e));
-      }
+      // Every path, not only the markdown ones. This arm used to hand anything that was
+      // not `.md` to the system handler, so following a link to a `.ts` file left Tervin
+      // for whatever the OS had registered, while the link beside it to a `.md` opened
+      // in the panel. One link in a document, two destinations, decided by an extension
+      // the reader cannot see. The panel reads every text file and `fs_read_text` is the
+      // one thing deciding what it will not show: too large, not text, outside the
+      // project, each refused in the panel with its own reason. That answer belongs in
+      // Tervin rather than in a foreign application that has already opened.
+      ports.open(resolveAgainst(documentPath, target.path));
       return;
     }
   }
@@ -1696,9 +1688,7 @@ function describeTarget(target: MdTarget): string {
     case "external":
       return t("viewer.link.external", { url: target.url });
     case "path":
-      return t(isMarkdownPath(target.path) ? "viewer.link.here" : "viewer.link.default", {
-        path: target.path,
-      });
+      return t("viewer.link.here", { path: target.path });
     case "anchor":
       return t("viewer.link.anchor");
     case "refused":

@@ -18,9 +18,8 @@
  * and asserts on what was asked of it; the thing under test there is the *decision* to
  * play, which is Tervin's, not the oscillator, which is the platform's.
  *
- * What is not covered here, and is written down in `docs/MANUAL-TEST.md` instead: what
- * the pulse looks like, and whether the tone is audible. jsdom composites nothing and
- * makes no sound.
+ * What is not covered here, and unchecked by hand: what the pulse looks like, and
+ * whether the tone is audible. jsdom composites nothing and makes no sound.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

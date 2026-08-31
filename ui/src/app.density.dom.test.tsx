@@ -22,7 +22,7 @@
  * them asked for, and whether a component drew itself differently because of the chrome.
  * So the claims here are about declarations, and every one of them is written to fail on
  * a declaration that could not be honoured at the width in question. The pixels are
- * `docs/MANUAL-TEST.md` §10q and spec 22's screenshots.
+ * spec 22's screenshots.
  *
  * **The failure this found and did not fix is asserted in `design/columns.test.ts`**, in
  * the direction it fails: at 720 the file explorer and a vertical tab strip each take

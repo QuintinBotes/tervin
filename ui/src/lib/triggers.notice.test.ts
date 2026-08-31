@@ -96,10 +96,10 @@ describe("a trigger that asked to say so", () => {
   });
 
   it("gathers_a_burst_onto_one_row_instead_of_one_row_per_matched_line", async () => {
-    // `cc -Wall` over three thousand warnings, which `docs/MANUAL-TEST.md` §4j walks. The
-    // host caps *reporting* at a thousand a second and the rail used to accumulate every
-    // one of them: a store write and a `notices.includes` scan of a list that only grows,
-    // then a DOM row that could only be dismissed by hand.
+    // `cc -Wall` over three thousand warnings. The host caps *reporting* at a thousand a
+    // second and the rail used to accumulate every one of them: a store write and a
+    // `notices.includes` scan of a list that only grows, then a DOM row that could only
+    // be dismissed by hand.
     for (let i = 0; i < 3000; i++) {
       reportTriggerMatch(fired({ line: i, text: `warning: unused variable ${i}` }), ports());
     }

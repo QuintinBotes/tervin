@@ -203,11 +203,12 @@ export function ApprovalSheet() {
           borderColor: "var(--tervin-accent)",
           borderWidth: 1.5,
           maxHeight: "80vh",
-          // Overrides `.overlay-surface`'s `hidden`: this sheet has no inner scroll
-          // container, so the card itself is what scrolls when a request carries a long
-          // command and every reason behind it. `border-radius` still clips a scroll
-          // box, so the corner is unaffected.
-          overflow: "auto",
+          // `.overlay-surface`'s `hidden` stands, and the body below is the scroll box.
+          // The card used to scroll as one piece, and on a request carrying a long
+          // command and every reason behind it that put the decisions past the bottom
+          // edge at 1440x900: the two buttons answering the question were reachable
+          // only by a scroll nothing advertised. This is the surface where a wrong
+          // answer costs the most, so the answers do not move off it.
         }}
       >
         {/*
@@ -231,7 +232,7 @@ export function ApprovalSheet() {
             flexWrap: "wrap",
           }}
         >
-          <span className={`dot dot-${tone}`} />
+          <span className={`dot dot-${tone}`} aria-hidden="true" />
           {/* The level, still in its own tone. Amber and red are a third and fourth hue
               in a design that rations colour to two, and they stay: `design/contrast.test.ts`
               measures both, four levels cannot be told apart in one accent, and the word
@@ -257,7 +258,16 @@ export function ApprovalSheet() {
           )}
         </div>
 
-        <div style={{ padding: "0 var(--sp-8) var(--sp-7)" }}>
+        <div
+          style={{
+            padding: "0 var(--sp-8) var(--sp-7)",
+            // The scroll container the card stopped being. `min-height: 0` is what makes
+            // it one: a flex item's floor is its own content, so without it the body
+            // refuses to shrink and pushes the decisions back off the screen.
+            overflow: "auto",
+            minHeight: 0,
+          }}
+        >
           {/* The title and the one line under it. `.title` rather than a size written
               here: `design/overlays.test.ts` pins every dialog heading to that role, and
               the reason is that the three confirmations used to draw theirs at 14px in
@@ -540,7 +550,7 @@ export function ApprovalSheet() {
               }}
             >
               <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
-                <span className="dot dot-amber" style={{ marginTop: 5 }} />
+                <span className="dot dot-amber" aria-hidden="true" style={{ marginTop: 5 }} />
                 {/* Every clause here is a claim and every clause stays. Two words moved:
                     "block" is "stop", which is the word the chip above and the Stoppable
                     row already use, and the sentence no longer names a "Deny" button —
@@ -581,7 +591,7 @@ export function ApprovalSheet() {
               }}
             >
               <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
-                <span className="dot dot-amber" style={{ marginTop: 5 }} />
+                <span className="dot dot-amber" aria-hidden="true" style={{ marginTop: 5 }} />
                 <div className="meta selectable">{notConfirmed}</div>
               </div>
             </div>

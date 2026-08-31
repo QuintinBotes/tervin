@@ -94,7 +94,7 @@ The rail, the command palette and the layout modes read one list, so a surface c
 
 | | |
 | --- | --- |
-| ⌘K | Command palette |
+| ⌘P | Command palette |
 | ⇧⌘F | Search Blocks, prompts, files, commits and live panes at once |
 | ⌘J | Jump to a directory |
 | ⌘B | Toggle the context inspector |
@@ -158,7 +158,7 @@ pnpm exec vitest run     # the UI suite
 
 ## Status
 
-> **v2.0.0 is released**, and every install route delivers it.
+> **v2.0.0 is released.** Every route that installs rather than builds delivers v2.0.0, and this tree is ahead of it: the newest changelog entries are not in that build. Building it yourself runs the code in your checkout.
 >
 > **Local data formats are not stable.** Blocks, Threads and prompt history live in a SQLite database that gains columns as features land. Do not treat it as an archive.
 >

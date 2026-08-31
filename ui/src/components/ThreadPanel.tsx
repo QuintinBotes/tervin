@@ -867,7 +867,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         )}
         {thread && status ? (
           <>
-            <span className={`dot dot-${status.tone}`} />
+            <span className={`dot dot-${status.tone}`} aria-hidden="true" />
             <span className="col grow truncate" style={{ minWidth: 0 }}>
               {/* The heading for everything below it, and the Deck's rows are the
                   other place the rotor can land on a Thread by name. A role and a
@@ -1034,6 +1034,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             <div className="meta row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
               <span
                 className={`dot ${perms.tervin_can_intercept ? "dot-teal" : "dot-amber"}`}
+                aria-hidden="true"
                 // Optical centring on the first line, not a spacing rung — which is why
                 // it is 5 and not one of the `--sp-` values. The row is
                 // `align-items: flex-start`, because the explanation beside it wraps to
@@ -1988,7 +1989,10 @@ function SubagentLine({ progress }: { progress: Record<string, unknown> }) {
 
   return (
     <div className="meta row" style={{ gap: "var(--sp-2)", alignItems: "center" }}>
-      <span className="dot dot-teal" />
+      {/* One tone, always. The line is drawn only while a subagent is working, so the
+          dot distinguishes nothing from anything — what says the work is live is the
+          row's own presence, and the counts beside it are what a reader is here for. */}
+      <span className="dot dot-teal" aria-hidden="true" />
       <span>
         <strong>{kind}</strong> {t("thread.subagent.noun")}
       </span>
@@ -2029,7 +2033,7 @@ function ReasoningLine({ progress }: { progress: Record<string, unknown> }) {
       style={{ gap: "var(--sp-2)", alignItems: "center" }}
       data-testid="thread-reasoning-meter"
     >
-      <span className="dot dot-teal" />
+      <span className="dot dot-teal" aria-hidden="true" />
       <span>
         {t("thread.reasoning.meter")}
         <span className="tabular">
@@ -2431,7 +2435,7 @@ function PreparedBriefing({
             // one key is one row drawn. The list is fixed for the life of a prepared
             // briefing, so position is a stable identity here.
             <div key={i} className="row" style={{ gap: "var(--sp-2)" }}>
-              <span className="dot dot-amber" style={{ flex: "none" }} />
+              <span className="dot dot-amber" aria-hidden="true" style={{ flex: "none" }} />
               <span
                 className="mono truncate"
                 data-testid="briefing-refusal-action"
@@ -2591,7 +2595,7 @@ function HookRuns({ runs }: { runs: api.HookRun[] }) {
           className="row"
           style={{ gap: "var(--sp-2)" }}
         >
-          <span className="dot dot-amber" />
+          <span className="dot dot-amber" aria-hidden="true" />
           <span className="mono">{run.name}</span>
           <span className="tone-amber truncate grow" title={run.message ?? undefined}>
             {run.message

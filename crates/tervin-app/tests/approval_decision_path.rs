@@ -28,8 +28,8 @@
 //! What is *not* asserted here, said plainly rather than implied: nothing in this file
 //! posts a notification or draws a menu bar item, and nothing here presses a button on a
 //! real banner. A process with no application bundle has no notification centre, so the
-//! delegate that would call [`answer_from_banner`] cannot run in a test binary at all —
-//! `docs/MANUAL-TEST.md` §8 carries that half. What is asserted is everything from the
+//! delegate that would call [`answer_from_banner`] cannot run in a test binary at all,
+//! and nobody has pressed one by hand. What is asserted is everything from the
 //! action identifier inwards, which is where a decision is made.
 
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -15,8 +15,8 @@
  * the string Tauri emits (`Theme` serialises through its `Display`, which writes
  * "light" and "dark"), not a shape invented for the test.
  *
- * What this cannot reach: that macOS emits the event at all. That is `MANUAL-TEST.md`
- * §9c, and it is the reason this feature has a manual pass rather than only a suite.
+ * What this cannot reach: that macOS emits the event at all. Nobody has changed the
+ * system setting and watched.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

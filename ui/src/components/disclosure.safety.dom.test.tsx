@@ -71,7 +71,7 @@ const DECISION_PATHS = [
   "answerClipboardRequest",
   "answerRemoteIntegration",
   "answerWorkspaceDir",
-  "setPendingTabClose",
+  "setPendingClose",
 ];
 
 /**
@@ -122,7 +122,7 @@ const CONFIRMATIONS: Confirmation[] = [
   },
   {
     file: "App.tsx",
-    scopes: ["TabCloseDialog", "ClipboardRequestRow"],
+    scopes: ["CloseDialog", "ClipboardRequestRow"],
     asks: "whether to close a tab with running work, and whether a program may read or write the clipboard",
   },
   {
