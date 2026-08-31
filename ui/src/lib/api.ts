@@ -3830,6 +3830,17 @@ export const openPath = (path: string, confirmed = false) =>
   invoke<OpenOutcome>("open_path", { path, confirmed });
 
 /**
+ * Show a path in Finder, with the item selected.
+ *
+ * The same host-side decision `openPath` makes, over a strictly smaller action: a reveal
+ * puts a window on a directory listing and selects the item, so nothing is executed and
+ * no handler is chosen from an extension. It is asked the same way and answers the same
+ * `OpenOutcome`, including `needs_confirmation` for a path outside the project.
+ */
+export const revealPath = (path: string, confirmed = false) =>
+  invoke<OpenOutcome>("reveal_path", { path, confirmed });
+
+/**
  * Write a theme to a file under Tervin's config directory, and answer with the path.
  *
  * The path is returned rather than known here because `config_dir` is

@@ -1263,10 +1263,13 @@ export const STRINGS = {
   "explorer.ignored.show.why": "Show gitignored entries",
   "explorer.ignored.hide.why": "Hide gitignored entries",
   "explorer.ignored.mark": "ignored",
+  "explorer.reveal": "Reveal",
+  "explorer.reveal.why": "Show {name} in Finder",
+  "explorer.reveal.outside": "{reason} Press again to reveal it anyway.",
   "explorer.refresh": "Refresh",
-  "explorer.refresh.why": "Re-read this directory from disk",
+  "explorer.refresh.why": "Re-read every open directory",
   "explorer.refresh.notice":
-    "Refresh dropped the cache. There is no file watching and no auto-reveal.",
+    "Re-read every open directory. No watcher, so it also re-reads on focus.",
   "explorer.reading": "Reading…",
   "explorer.symlink": "{path} (symlink)",
 

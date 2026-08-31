@@ -1211,6 +1211,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::workflow_export,
             commands::notebook_export,
             commands::open_path,
+            commands::reveal_path,
             commands::theme_export,
             commands::theme_import,
             commands::theme_import_terminal,
