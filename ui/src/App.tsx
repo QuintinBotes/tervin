@@ -4818,7 +4818,7 @@ function ClipboardRequestRow({ request }: { request: ClipboardRequest }) {
  */
 const NOTICE_RAIL_MAX_HEIGHT = "25vh";
 
-function Notices() {
+export function Notices() {
   const s = useWorkspace();
   const empty = s.notices.length === 0 && s.clipboardRequests.length === 0;
   return (
@@ -4852,29 +4852,113 @@ function Notices() {
         <ClipboardRequestRow key={request.id} request={request} />
       ))}
       {s.notices.map((notice, i) => (
-        <div
-          key={notice}
-          data-testid="notice"
-          className="row"
-          style={{
-            padding: "var(--sp-2) var(--sp-6)",
-            background: "var(--tervin-block-hover)",
-            fontSize: "var(--text-meta)",
-          }}
-        >
-          <span className="dot dot-amber" aria-hidden="true" />
-          <span className="grow selectable" style={{ textWrap: "pretty" }}>
-            {notice}
-          </span>
-          <button
-            className="btn btn-xs btn-ghost"
-            data-testid="notice-dismiss"
-            onClick={() => s.dismissNotice(i)}
-          >
-            Dismiss
-          </button>
-        </div>
+        <NoticeRow key={notice} notice={notice} index={i} />
       ))}
+    </div>
+  );
+}
+
+/**
+ * A reading speed, in words per minute.
+ *
+ * 200 is the usual figure for prose on a screen and is deliberately on the slow side of
+ * the range quoted for it, because a notice is read cold: nobody is expecting the
+ * sentence and it is often about something that just went wrong.
+ */
+const NOTICE_WORDS_PER_MINUTE = 200;
+
+/**
+ * The least time any notice stays, however short it is.
+ *
+ * "Copied." is two words and would otherwise be given about half a second, which reads
+ * as a flicker rather than as an answer. Five seconds is long enough to notice something
+ * appeared, look at it, and finish it.
+ */
+const NOTICE_MIN_DWELL_MS = 5_000;
+
+/** How long this sentence is worth, at the speed above and never under the floor. */
+function dwellFor(text: string): number {
+  const words = text.trim().split(/\s+/).length;
+  return Math.max(NOTICE_MIN_DWELL_MS, Math.round((words / NOTICE_WORDS_PER_MINUTE) * 60_000));
+}
+
+/**
+ * One notice, which takes itself away once it has been on screen long enough to read.
+ *
+ * **`clearNotice` and not `dismissNotice`, and the difference is the whole care in this
+ * component.** A dismissal is the user saying they have read a sentence, and the store
+ * remembers it in `dismissedNotices` so the backend does not raise it again. A timeout is
+ * not that. Nobody has said anything, so nothing is remembered and the same sentence may
+ * be raised again the moment it is true again. Using the wrong one here would mean a
+ * notice that expired unread could never be shown to that user a second time.
+ *
+ * Two things stop the sentence disappearing unread, and both are the same worry:
+ *
+ * - **The pointer.** Hovering restarts the clock, so a notice being read is not taken
+ *   away mid-sentence, and one being read slowly is never taken away at all.
+ * - **A window nobody is looking at.** The clock does not run while the document is
+ *   hidden, and starts over when it comes back. A notice raised while you were in another
+ *   application is the one most worth keeping, and a timer that ran in the background
+ *   would be certain to have eaten exactly that one.
+ *
+ * The dwell is derived from the sentence rather than fixed, because these are sentences
+ * and not toasts: the rail carries everything from "Copied." to a two-line account of why
+ * a path was refused, and one number cannot be right for both.
+ *
+ * Dismiss stays. It is the control that says the user has read this, and it is the only
+ * route that records that.
+ */
+function NoticeRow({ notice, index }: { notice: string; index: number }) {
+  const [reading, setReading] = useState(false);
+
+  useEffect(() => {
+    if (reading) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      timer = setTimeout(() => useWorkspace.getState().clearNotice(notice), dwellFor(notice));
+    };
+    const again = () => {
+      clearTimeout(timer);
+      start();
+    };
+    start();
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", again);
+    };
+    // `reading` is a dependency on purpose: leaving the pointer restarts the clock from
+    // the top rather than resuming a remainder nobody can see.
+  }, [notice, reading]);
+
+  return (
+    <div
+      data-testid="notice"
+      className="row"
+      // Focus as well as hover, so the clock also stops for a reader moving through the
+      // rail with the keyboard, who has no pointer to hold still.
+      onMouseEnter={() => setReading(true)}
+      onMouseLeave={() => setReading(false)}
+      onFocusCapture={() => setReading(true)}
+      onBlurCapture={() => setReading(false)}
+      style={{
+        padding: "var(--sp-2) var(--sp-6)",
+        background: "var(--tervin-block-hover)",
+        fontSize: "var(--text-meta)",
+      }}
+    >
+      <span className="dot dot-amber" aria-hidden="true" />
+      <span className="grow selectable" style={{ textWrap: "pretty" }}>
+        {notice}
+      </span>
+      <button
+        className="btn btn-xs btn-ghost"
+        data-testid="notice-dismiss"
+        onClick={() => useWorkspace.getState().dismissNotice(index)}
+      >
+        Dismiss
+      </button>
     </div>
   );
 }
