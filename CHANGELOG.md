@@ -4,6 +4,36 @@ Notable changes, newest first. Kept by hand rather than generated from commits: 
 log says what changed, and this is for what it means to someone using it. Releases before
 1.0.0 are in [CHANGELOG-0.x.md](CHANGELOG-0.x.md).
 
+## 2.1.1
+
+Shipped on 2026-08-31. One fix, and a documentation sweep that closes the last of the
+citations pointing at documents deleted a week earlier.
+
+### `tervin --version` answers instead of opening a window
+
+- **It opened the workspace and sat there**, on a binary Homebrew had just put on
+  `PATH`. So did `tervin --help`. Neither was a decision: an unrecognised first word
+  falls through to starting the app, and a flag nobody had taught it was simply
+  unrecognised.
+- **The rule is unchanged.** An unrecognised first word still opens the workspace;
+  these two stop being unrecognised. `tervin --wrong` still falls through.
+- **`--help` renders from the same tables the manual does**, so a word added to the CLI
+  surface appears in the summary without anybody remembering. Plain text and not roff,
+  which is why it exists beside `tervin man`.
+
+### The last three deleted documents lose their citations
+
+- **83 citations** of the testing guide, the competitor teardown and the handoff note,
+  all cut on 2026-08-24. Most redirected to the document that carries the claim today;
+  where nothing does, the sentence says so.
+- **Two of the recorded reasons were wrong.** The handoff note was cut rather than
+  folded into `docs/INDICATION.md`, and the testing guide had no §6 at all, so a
+  citation reading "§6 says in as many words" was fabricated before the file was ever
+  deleted.
+- **The scanner stopped reading `git show <rev>:path` as a citation**, which is the
+  opposite of one: a command that hands back a document the sentence has just said is
+  gone.
+
 ## 2.1.0
 
 Shipped on 2026-08-31. A minor version: nothing was removed and nothing broke. What it is
