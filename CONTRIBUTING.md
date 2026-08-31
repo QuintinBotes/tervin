@@ -3,7 +3,7 @@
 Thanks for looking. This document is short on ceremony and specific about the two
 things that are genuinely unusual here: the honesty rule and the testing standard.
 
-> **Tervin v2.0.0 is released, and the local data formats it ships are explicitly not
+> **Tervin v2.1.0 is released, and the local data formats it ships are explicitly not
 > stable**, so there is no compatibility to preserve. That makes this the best time to
 > change something badly designed: a pull request that replaces a decision is more
 > welcome now than it will ever be again.
@@ -261,6 +261,9 @@ came back into this table in the same edit that puts the digest in the manifest.
 
 | Artefact, as the file is named where it is downloaded | sha256 | Recorded | Pinned in |
 | --- | --- | --- | --- |
+| `v2.1.0.tar.gz` | `49a312903dd930290ea5dc0bd9fde0a6b8579578fe0ac015d78b13835ecb1b14` | 2026-08-31 | `Formula/tervin.rb` |
+| `Tervin_2.1.0_universal.dmg` | `5d63619e9e4ec292225966956188939f41258c26397d22304e3cd372c3d0158a` | 2026-08-31 | `Casks/tervin.rb` |
+| `Tervin-2.1.0-macos-universal.tar.gz` | `7531361ab837ee179b5b72075dbb225b845cc56f3cb08536432fcb7881bc622b` | 2026-08-31 | `packaging/install.sh` |
 | `v2.0.0.tar.gz` | `50d3ca306abab75a6add7d14e06da043291bf7b2edfa64fe79ec67d4c6917aec` | 2026-08-31 | `Formula/tervin.rb` |
 | `Tervin_2.0.0_universal.dmg` | `8dc4ec046b3c16563ab69900e4436f503f9137b7b23b5421435e9c01a79c7414` | 2026-08-31 | `Casks/tervin.rb` |
 | `Tervin-2.0.0-macos-universal.tar.gz` | `9d11edd2829d3842815f3c64bcd17a2de31566329aac16a57b277386c639c980` | 2026-08-31 | `packaging/install.sh` |

@@ -32,11 +32,11 @@ Every route, best first:
 
 | Route | Delivers | Gatekeeper prompt? | `tervin` on `PATH`? | Notes |
 | --- | --- | --- | --- | --- |
-| `curl … install.sh \| sh` | **v2.0.0** | **No** | No, the installer prints the in-bundle path | Verifies the checksum and refuses to install without it. Never uses `sudo`. |
-| `brew install --formula tervin` | **v2.0.0**, compiled from that tag | **No** | **Yes**, the formula writes a `bin/tervin` shim | Nothing is downloaded as a binary, so nothing is quarantined. |
+| `curl … install.sh \| sh` | **v2.1.0** | **No** | No, the installer prints the in-bundle path | Verifies the checksum and refuses to install without it. Never uses `sudo`. |
+| `brew install --formula tervin` | **v2.1.0**, compiled from that tag | **No** | **Yes**, the formula writes a `bin/tervin` shim | Nothing is downloaded as a binary, so nothing is quarantined. |
 | Build from source | Your checkout | **No** | No, the binary is `target/release/tervin` | See Building it yourself. |
-| `brew install --cask tervin` | **v2.0.0** | Yes, once | No, the cask ships the `.app` and declares no `binary` | Homebrew quarantines cask downloads and `--no-quarantine` was removed in Homebrew 6. Approve in System Settings, or use the formula. |
-| `.dmg` from a browser | **v2.0.0** | Yes, once | No, you drag the bundle across | A browser sets quarantine, so macOS shows the unidentified-developer dialog. |
+| `brew install --cask tervin` | **v2.1.0** | Yes, once | No, the cask ships the `.app` and declares no `binary` | Homebrew quarantines cask downloads and `--no-quarantine` was removed in Homebrew 6. Approve in System Settings, or use the formula. |
+| `.dmg` from a browser | **v2.1.0** | Yes, once | No, you drag the bundle across | A browser sets quarantine, so macOS shows the unidentified-developer dialog. |
 
 The `tervin` command is the in-bundle binary, `/Applications/Tervin.app/Contents/MacOS/tervin`. Only the formula puts a shim on `PATH`; nothing writes to `/usr/local/bin` or edits a shell rc file. Make your own link if you want the short form:
 
@@ -158,7 +158,7 @@ pnpm exec vitest run     # the UI suite
 
 ## Status
 
-> **v2.0.0 is released.** Every route that installs rather than builds delivers v2.0.0, and this tree is ahead of it: the newest changelog entries are not in that build. Building it yourself runs the code in your checkout.
+> **v2.1.0 is released**, and every install route delivers it.
 >
 > **Local data formats are not stable.** Blocks, Threads and prompt history live in a SQLite database that gains columns as features land. Do not treat it as an archive.
 >
