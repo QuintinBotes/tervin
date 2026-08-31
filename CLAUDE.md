@@ -371,8 +371,8 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v2.0.0 is released. The major bump is one removal: `npx tervin` was a documented install
-route and it is gone, so `curl`, Homebrew and the `.dmg` are the ways in. The number is
+v2.1.0 is released. `curl`, Homebrew and the `.dmg` are the ways in; the npm channel was
+removed at 2.0.0 and `npx tervin` answers `E404`. The number is
 not a stability promise: local data formats are still not stable and the SQLite schema
 gains columns as features land. macOS is the only exercised platform, and Linux and
 Windows are not claimed.
