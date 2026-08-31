@@ -18,7 +18,14 @@ uuid.workspace = true
 chrono.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
-block-engine = { version = "1.0.0", path = "../block-engine" }
+# Through the workspace like the other nine, and it was the one exception.
+# `{ version = "1.0.0", path = ... }` resolved for the whole 1.x line because a caret
+# requirement accepts any compatible minor, and stopped resolving the moment the
+# workspace version became 2.0.0: cargo reported "candidate versions found which
+# didn't match: 2.0.0". Nothing had caught it because no major bump had been
+# attempted before. A path dependency inside one workspace needs no version at all,
+# and a version here is a second place for the number to live.
+block-engine.workspace = true
 toml = "1.1.4"
 shell-words.workspace = true
 dirs = "6.0.0"
