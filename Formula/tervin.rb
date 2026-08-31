@@ -77,17 +77,21 @@ class Tervin < Formula
     # Info.plist, its icon and a normal application lifecycle, and the inner Mach-O run
     # straight leaves the web view without them.
     #
-    # `daemon`, `man` and `completions` are the whole CLI surface: the three first words
-    # `main` answers before any window exists, each declared in the one table in
-    # crates/tervin-app/src/cli.rs that also renders tervin(1) and the completion
-    # scripts. This case list is necessarily a copy of that table's first words — a shim
-    # cannot ask the binary which words it owns without running it — so the repository's
-    # docs-consistency suite drives this heredoc with each of the three and fails the
-    # copy that falls behind.
+    # Every word `main` answers before any window exists, plus the two informational
+    # flags. They are declared in the one table in crates/tervin-app/src/cli.rs that also
+    # renders tervin(1) and the completion scripts, and this case list is necessarily a
+    # copy of it: a shim cannot ask the binary which words it owns without running it.
+    #
+    # The copy fell behind, which is why this now reads as a list rather than a sentence.
+    # It said "daemon, man and completions are the whole CLI surface" and named three,
+    # while the table had grown `ctl` and `mcp`. Both went to `open` instead, so
+    # `tervin ctl list-panes` through Homebrew launched a second window and printed
+    # nothing. The guard that was supposed to catch it drove the same three by hand, so
+    # it could only ever check what it already knew; it reads the table now.
     (bin/"tervin").write <<~SH
       #!/bin/sh
       case "${1:-}" in
-        daemon|man|completions) exec "#{prefix}/Tervin.app/Contents/MacOS/tervin" "$@" ;;
+        daemon|ctl|mcp|man|completions|--version|-V|--help|-h) exec "#{prefix}/Tervin.app/Contents/MacOS/tervin" "$@" ;;
         *) exec open -a "#{prefix}/Tervin.app" --args "$@" ;;
       esac
     SH
