@@ -5,6 +5,78 @@ log says what changed, and this is for what it means to someone using it.
 
 ## Unreleased
 
+### The dark theme was hard to read, and here is why
+
+- **`--tervin-dim` measured 2.87:1.** It draws every timestamp, key cap, badge count,
+  placeholder and run subline, at 10.5px, and on four of Graphite's five surfaces it was
+  under even the 3:1 large-text bar. `#5E5E6A` becomes `#80808B`, worst surface 4.71:1;
+  Paper's `#93939F` becomes `#6E6E79`, worst surface 4.59:1. Both stay a step below
+  `muted`, and the Paper step is narrower than it was, which is written where the value is.
+- **A primary button's own label was 4.28:1 on its own fill.** The violet caps what any
+  label can reach: white is 4.67:1 and the near-white Paper uses for the same slot is
+  4.48:1 and misses, so Graphite's `accent-ink` is now pure white.
+- **That fix broke the hover**, which is the part worth reading. One token served both a
+  link's hover and a filled button's, and those want opposite directions once the label is
+  light: accent text on a near-black page gets more readable by lifting, and an accent fill
+  under a white label by darkening. Lifted, the label read 3.07:1. `accent-hi` keeps the
+  text role; a new `accent-fill-hover` takes the fill and darkens. Paper already darkened
+  for both, which is why one token had held.
+- **The dock chords composited to 2.56:1** through `opacity: 0.55`, at 10.5px. They are how
+  the product teaches its own shortcuts. Now 4.60:1.
+- **The dock's selected fill is 1.02:1 and stays.** No surface token in either chrome
+  reaches 3:1 here. The state is carried by the label going from muted to ink and by
+  `aria-selected`, and the stylesheet's comment used to imply the fill did it. Both
+  candidate fixes are named where the code is, because both are decisions.
+- Ten entries left `contrast.test.ts`'s `BELOW_AA` list.
+
+### No em dash reaches a reader
+
+- **269 removed from user-facing text**, 126 in `ui/src` across 31 files and 143 in
+  `crates/` across 34. Comments keep theirs, because no user reads a comment.
+- **The prose came down with them.** `strings.ts` went 11,219 words to 10,962 over its
+  1,186 values, and the Rust strings that changed went 2,595 to 2,108, a 19% cut. Most of
+  it came from one rule: a sentence explaining why a design decision was made belongs in
+  `docs/` and not beside the control.
+- **Safety promises were reworded and never dropped.** One did go missing and the tests
+  caught it: the Bridge hint lost the clause promising that a refused AppleScript verb
+  names the switch you have to turn on, which is the whole job of `ctl::SWITCHED_OFF` and
+  is quoted verbatim in a Rust test's own doc comment. Restored word for word.
+- **The handoff briefing used the character as a parse marker**, not as punctuation.
+  Writer and reader moved together. A briefing written by an older build and pasted into
+  this one parses its refusal lines differently, which is the only format this changes.
+- `ui/src/design/emdash.test.ts` keeps them out, and walks the TypeScript AST rather than
+  searching text: `glyphs.test.ts` records that the last hand-written scan here reported
+  comments as rendered text. Rust is not covered and the file says so.
+
+### Four documents predicted a route would die, and it does not
+
+- **Homebrew disables Gatekeeper-failing casks in its own repository on 2026-09-01, not in
+  a third-party tap.** Tervin's cask is in this repository's tap, and Homebrew's
+  maintainers state that signing is not checked there. `README.md`, `ROADMAP.md` and
+  `site/index.html` said the route stops working. `SECURITY.md` had it as one of the two
+  things that tipped the decision to buy a Developer ID, so the correction is left on the
+  record rather than deleted: what survives is the stronger half, that a checksum is a
+  boundary made of somebody choosing to run one more command.
+- **The installer printed "Tervin is pre-1.0"** after every successful install. It was
+  written for 0.1.0 and had been false since 1.0.0. What it meant is a risk that survives
+  any version, so that is what it prints. It also told non-Mac users that Linux and
+  Windows builds are "planned", where the README calls Linux deferred and Windows out of
+  scope.
+- **Five documents opened by calling a released product "In development".** Each now opens
+  on what its own notice is about. Every true caveat is kept verbatim: unstable data
+  formats, macOS only, unsigned, nothing used in anger.
+- `CONTRIBUTING.md` said the branch was a hundred commits past the tag. It was fourteen. A
+  count written into prose rots, so it names the changelog's open section instead.
+- The notice written beside every captured screenshot listed "all seven surfaces" and
+  named Tasks, which is not one of them, while omitting Ledger.
+
+### Two open advisories, and neither is in a shipped build
+
+- Checked rather than assumed. `extract-zip` arrives only through the end-to-end harness's
+  `devDependencies` and has no patched version; the vulnerable `glib` arrives through
+  Tauri's Linux tray path and is absent from the macOS graph entirely. Both are recorded
+  under `SECURITY.md`'s Known gaps with what closes them.
+
 ### npm is not a route any more
 
 - **The channel is gone from the tree and from the registry.** `release.yml` loses its `npm`
