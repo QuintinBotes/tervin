@@ -1,12 +1,11 @@
 //! Reading a program's own `--help`, for people who have asked Tervin to.
 //!
-//! This is the approach `COMPETITIVE-SPEC.md` §3.2 rejected as a default, and the
-//! reason is not that it works badly: it works well enough that Warp ships it. The
-//! reason is what it costs. Learning that `mytool` takes `--dry-run` means *running
-//! `mytool`*, and Tervin has no way to know what that program does before it does it.
-//! fish parses man pages instead precisely to avoid this. So it is off, it stays off
-//! until someone turns it on, and the setting says what turning it on means rather
-//! than describing a feature.
+//! This is the approach Tervin rejected as a default, and the reason is not that it
+//! works badly: it works well enough that Warp ships it. The reason is what it costs.
+//! Learning that `mytool` takes `--dry-run` means *running `mytool`*, and Tervin has no
+//! way to know what that program does before it does it. fish parses man pages instead
+//! precisely to avoid this. So it is off, it stays off until someone turns it on, and
+//! the setting says what turning it on means rather than describing a feature.
 //!
 //! Everything here is therefore built around one question — *did anything execute?* —
 //! and the answer has to be readable from the outside:

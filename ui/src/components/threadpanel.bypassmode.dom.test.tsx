@@ -4,9 +4,8 @@
  * The mode a runtime may report and the window still will not offer.
  *
  * `bypassPermissions` turns every permission check off at once. `README.md` records
- * that it is deliberately absent from the offered modes and `COMPETITIVE-SPEC.md` §5
- * lists it under what Tervin refuses to build, because a one-click way to stop
- * reviewing actions cannot be reconciled with telling someone their actions are
+ * that it is deliberately absent from the offered modes, because a one-click way to
+ * stop reviewing actions cannot be reconciled with telling someone their actions are
  * reviewable. The Claude adapter simply never lists one; the ACP adapter takes it out
  * of what an agent reports over the wire, which is proved against a real agent in
  * `crates/agent-runtime/tests/acp_session.rs`.

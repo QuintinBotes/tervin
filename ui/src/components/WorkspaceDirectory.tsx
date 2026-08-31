@@ -1,10 +1,10 @@
 /**
  * What this project's `.tervin/` holds, and the one decision it asks for.
  *
- * `COMPETITIVE-SPEC.md` section 5 refuses Warp Drive's synced half permanently and offers the
- * local answer instead: a `.tervin/` directory committed to the repository, so "everyone
- * working on this repo should have these commands" needs no account and arrives for
- * review in the same pull request as the code. This is the surface for that directory.
+ * Warp Drive's synced half is refused permanently and the local answer offered instead: a
+ * `.tervin/` directory committed to the repository, so "everyone working on this repo
+ * should have these commands" needs no account and arrives for review in the same pull
+ * request as the code. This is the surface for that directory.
  *
  * ## Nothing here runs anything
  *
@@ -376,10 +376,10 @@ const ALREADY_ACTIVE = {
  * puts a green *enabled* on every row in it — which is true of the consent and not of the
  * reach: `commands::saved_commands` reads the local store and makes no row for a
  * committed `commands.toml`, and Connections → Launch configurations offers the layouts
- * this machine has saved and not the ones in `.tervin/layouts/`. Both refusals are
- * written down in COMPETITIVE-SPEC.md, which is a document the person reading this panel
- * is not holding; a user who enables the directory and then goes looking for "Tail a
- * service" in Saved commands has to find out here rather than there.
+ * this machine has saved and not the ones in `.tervin/layouts/`. Neither refusal is
+ * written down anywhere the person reading this panel will meet it; a user who enables
+ * the directory and then goes looking for "Tail a service" in Saved commands has to
+ * find out here.
  *
  * Nothing for a workflow: it is run from the Workflows panel, which is where the row's
  * own listing came from, and a sentence saying so would be restating the panel.

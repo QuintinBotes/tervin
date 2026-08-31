@@ -13,7 +13,7 @@
  * process per character. So they are read once when the palette opens and ranked
  * locally, and the first test types five characters and counts the reads.
  *
- * **A row fills the pane and does not run it.** `TESTING.md` 4.5 is the rule for the
+ * **A row fills the pane and does not run it.** `CLAUDE.md` is the rule for the
  * three pickers and `tests/e2e/pickers.e2e.ts` asserts it there by pressing Return in
  * the terminal afterwards. Here it is asserted on the bytes: what `writeToPane` sent
  * carries the command and no newline, so `git switch` and `git show` are offered rather

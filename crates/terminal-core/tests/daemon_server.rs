@@ -12,8 +12,8 @@
 //!
 //! The last one in the file is not about a feature. It holds two connections on one
 //! live pane at the same moment and asserts the daemon prefers neither of them, which
-//! is the decision `COMPETITIVE-SPEC.md` §3.8 records about a second window: the
-//! fan-out works, and nothing decides who would own the pane if it were used.
+//! is all that is settled about a second window: the fan-out works, and nothing
+//! decides who would own the pane if it were used.
 
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -731,12 +731,11 @@ fn a_second_daemon_refuses_to_take_over_a_live_socket() {
 
 /// The half of stage 3 that exists, and the half that does not.
 ///
-/// `COMPETITIVE-SPEC.md` §3.8 stage 3 is a second window on one pane. This is the
-/// part of it the socket already does, said properly: two connections subscribed to
-/// one live pane **at the same moment**, rather than one after the other, which is
-/// what every other multi-client test in this workspace actually does — each of them
-/// drops the first connection and waits for the daemon to notice before the second
-/// one attaches.
+/// Stage 3 is a second window on one pane. This is the part of it the socket already
+/// does, said properly: two connections subscribed to one live pane **at the same
+/// moment**, rather than one after the other, which is what every other multi-client
+/// test in this workspace actually does — each of them drops the first connection and
+/// waits for the daemon to notice before the second one attaches.
 ///
 /// It is also the record of what the fan-out does not settle. The daemon treats the
 /// two connections symmetrically: both are sent the same bytes, and a keystroke from

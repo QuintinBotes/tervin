@@ -5,7 +5,7 @@
  *
  * The exit condition for this slice is one sentence — "typing a workflow name in the
  * palette offers to run it" — and the whole of the work is in what *offers* means. Every
- * other row in every picker fills the pane and stops there (`TESTING.md` 4.5), and a
+ * other row in every picker fills the pane and stops there (`CLAUDE.md`), and a
  * palette row that submitted a three-step sequence on Return would be the most dangerous
  * control in the product: reachable by fuzzy match from two characters, with no screen in
  * between showing what the three lines are.

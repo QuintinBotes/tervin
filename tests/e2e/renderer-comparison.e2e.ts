@@ -1,9 +1,9 @@
 /**
- * Tervin's row in the renderer comparison `COMPETITIVE-SPEC.md` §3.7 asks for.
+ * Tervin's row in the renderer comparison.
  *
- * §3.7 says "xterm.js in a WebView will not match Ghostty on latency or memory. Do not
- * pretend otherwise", and instructs Tervin to publish a measured comparison *including
- * the cases where Tervin loses*. `scripts/renderer-comparison.sh` measures every other
+ * The decision behind it: xterm.js in a WebView will not match Ghostty on latency or
+ * memory, do not pretend otherwise, and publish a measured comparison *including the
+ * cases where Tervin loses*. `scripts/renderer-comparison.sh` measures every other
  * terminal on the machine. This measures Tervin, through a real window, a real pane and
  * a real pseudo-terminal, using the runner that script generates — so the two halves of
  * the published table are the same instrument pointed at different terminals.

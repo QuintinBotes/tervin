@@ -58,7 +58,7 @@ export function workspaceDb(profileHome: string): string {
   if (process.platform !== "darwin") {
     throw new Error(
       `The desktop end-to-end lane runs on macOS only; this is ${process.platform}. ` +
-        `See docs/TESTING.md — there is no headless lane yet.`,
+        `There is no headless lane.`,
     );
   }
   return path.join(

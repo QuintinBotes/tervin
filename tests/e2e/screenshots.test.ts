@@ -177,9 +177,21 @@ describe("The screenshot directory", () => {
 
     const text = fs.readFileSync(writeCaptureNotice(dir), "utf8");
 
-    expect(text).toContain("docs/v1/specs/23-e2e-verification.md");
-    expect(text).toContain("23.7");
-    expect(text).toContain("docs/TESTING.md");
+    // Both documents this used to require are deleted, and `docs/v1/` with them, so the
+    // notice pointed a reader at two files that are not there. What replaces them is the
+    // one pointer that resolves plus a sentence saying the other two are gone, which is
+    // the honest shape: a notice that quietly dropped them would read as though nothing
+    // had ever explained what the lane proves.
+    //
+    // `docs/TESTING` without the extension, deliberately: the citation scanner in
+    // `docs.citations.test.ts` reads any shouty `docs/` path ending in the markdown
+    // extension, so spelling the full path here to assert its absence would itself be a
+    // dead citation. The shorter prefix asserts strictly more and cites nothing. Writing
+    // the first version of this comment created exactly that, which is the whole reason
+    // the scanner is worth having.
+    expect(text).not.toContain("docs/v1/");
+    expect(text).not.toContain("docs/TESTING");
+    expect(text).toContain("were both deleted");
     // How to regenerate, which is what a person holding a red visual run next needs and
     // is deliberately not a single command. See tests/e2e/baselines/README.md.
     expect(text).toContain("tests/e2e/baselines/README.md");

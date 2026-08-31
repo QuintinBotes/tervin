@@ -36,12 +36,12 @@
  *
  * ## Export is a file, and the copy says so
  *
- * Warp Drive's other half is a share link, and `COMPETITIVE-SPEC.md` section 5 refuses it
- * permanently: it needs an account, a server and somebody to run them. So the control
- * here reads "Export to a file", what comes back is the path that was written, and the
- * footer says there is nowhere else for it to go. A button labelled Share that produced a
- * file path would be the fake feature parity DESIGN.md lists as an instant reject, which
- * is why `export.dom.test.tsx` asserts the words rather than trusting them.
+ * Warp Drive's other half is a share link, and Tervin refuses it permanently: it needs
+ * an account, a server and somebody to run them. So the control here reads "Export to a
+ * file", what comes back is the path that was written, and the footer says there is
+ * nowhere else for it to go. A button labelled Share that produced a file path would be
+ * the fake feature parity DESIGN.md lists as an instant reject, which is why
+ * `export.dom.test.tsx` asserts the words rather than trusting them.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";

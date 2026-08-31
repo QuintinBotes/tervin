@@ -70,9 +70,8 @@
 //! decides which attached window should — so two of them in two processes would each
 //! record the same command into one database. That much is read out of the code
 //! rather than watched happening; what is asserted here is only the symmetry it
-//! follows from. Settling ownership is the first thing stage 3 of
-//! `COMPETITIVE-SPEC.md` §3.8 needs, and it is why "the transport already fans out"
-//! is not most of the work — see that section for what is and is not built.
+//! follows from. Settling ownership is the first thing a second window needs, and
+//! it is why "the transport already fans out" is not most of the work.
 //!
 //! ### What this does not do yet
 //!

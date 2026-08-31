@@ -5,9 +5,9 @@
  * A trigger is a regular expression over output and a list of things to do when it
  * matches. One of those is safe where the bytes already are — a note on the Block, which
  * `crates/tervin-app`'s `trigger_capture` writes. The other three are here, and two of
- * them are not safe: section 3.5 of `COMPETITIVE-SPEC.md` says what has to happen for
- * them instead: *"gate it behind Tervin Rules like anything else that runs, and never let
- * a trigger execute a command without either a rule or a confirmation."*
+ * them are not safe. The rule for those: *"gate it behind Tervin Rules like anything
+ * else that runs, and never let a trigger execute a command without either a rule or a
+ * confirmation."*
  *
  * ## Why this is in the renderer and not beside the match
  *

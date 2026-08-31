@@ -2804,7 +2804,7 @@ mod tests {
 
         // And the start does not pre-empt the counts: the first real progress report
         // still lands with what the subagent had actually done by then.
-        let later = n.ingest(&task_progress(10, 157251, "Reading docs/TESTING.md"));
+        let later = n.ingest(&task_progress(10, 157251, "Reading docs/ARCHITECTURE.md"));
         assert!(later.iter().any(|e| matches!(
             &e.payload,
             EventPayload::SubagentProgress { tool_uses: 10, .. }
@@ -2835,7 +2835,7 @@ mod tests {
         );
         all.extend(returned);
 
-        all.extend(n.ingest(&task_progress(12, 40_000, "Reading docs/TESTING.md")));
+        all.extend(n.ingest(&task_progress(12, 40_000, "Reading docs/ARCHITECTURE.md")));
         all.extend(n.ingest(&task_progress(33, 137_677, "Reading CONTRIBUTING.md")));
 
         let finished_at_notification = n.ingest(&task_notification(id, "completed"));

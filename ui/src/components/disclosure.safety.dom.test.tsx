@@ -5,8 +5,8 @@
  *
  * Spec 19.4 asks for a test of exactly this claim, and says why: *"a level that quietly
  * disables checks is `bypassPermissions` under another name, which the product refuses"*.
- * `README.md` and `COMPETITIVE-SPEC.md` §5 make the same refusal in prose. Prose does not
- * fail a build.
+ * `README.md`'s "The one promise" makes the same refusal in prose. Prose does not fail
+ * a build.
  *
  * The strongest testable form of the claim is static and negative: **no safety-bearing
  * confirmation reads the disclosure level at all.** A confirmation that never sees the

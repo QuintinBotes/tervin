@@ -299,7 +299,7 @@ export const BASELINE_WIDTHS: readonly BaselineWidth[] = [
  * `BASELINE_WIDTHS` at all.
  *
  * The claim this suite makes about how Tervin looks at 2560 is none, and that is written
- * here, in `docs/TESTING.md` and in `tests/e2e/baselines/README.md`.
+ * here and in `tests/e2e/baselines/README.md`.
  */
 export const WIDEST_WIDTH_THE_DESIGN_PASS_NAMES = 2560;
 
@@ -1391,9 +1391,8 @@ export const APP_ROOT = "#root";
 /**
  * How a surface is pointed at.
  *
- * A `data-testid`, because `docs/TESTING.md` forbids a scenario from selecting by class
- * and is right to: a class is paint, and a stylesheet tidy that renames one has no way
- * of knowing a measurement depended on it.
+ * A `data-testid`, because a scenario may not select by class: a class is paint, and a
+ * stylesheet tidy that renames one has no way of knowing a measurement depended on it.
  */
 export interface SurfaceRef {
   /** A `[data-testid="…"]` selector. The first match is the one measured. */

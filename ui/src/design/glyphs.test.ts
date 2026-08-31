@@ -320,7 +320,7 @@ const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   "”": { bundled: true, note: "Closing quote, the same seven." },
   "…": { bundled: true, note: "Ellipsis for truncation and for in-progress labels." },
   "−": { bundled: true, note: "Minus sign, not a hyphen, on removed-line counts in ReviewPanel so it aligns with the plus beside it." },
-  "§": { bundled: true, note: "Section sign. Written once and drawn never — a citation of COMPETITIVE-SPEC.md in a comment in ThreadPanel.tsx. Listed because the scan does not read comments out, and because it is bundled either way." },
+  "§": { bundled: true, note: "Section sign. Drawn never: every one of them is a comment citing a section of a document, and there are over a hundred. The note used to say \"written once\" and name the single comment it came from, which stopped being true long before anyone looked. Listed because the scan does not read comments out, and because it is bundled either way." },
   "↑": { bundled: true, note: "Ahead-of-upstream count and a keyboard hint. One of only two arrows Plex has." },
   "↓": { bundled: true, note: "Behind-upstream count and a keyboard hint." },
 

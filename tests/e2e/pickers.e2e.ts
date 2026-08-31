@@ -1,12 +1,12 @@
 /**
  * The three pickers fill the pane, and none of them runs anything.
  *
- * `docs/TESTING.md` §4.5: *"In all three: **Enter fills the pane and does not run.**
- * Verify by pressing Enter and confirming nothing executed until you pressed Return
- * again."* It is the rule the directory picker, the history picker and the saved
- * commands all state in their own footers, and it matters most for the last of them —
- * a saved command is often the destructive kind, and seeing the filled-in line before
- * sending it is the whole safeguard.
+ * In all three: **Enter fills the pane and does not run.** Verify by pressing Enter and
+ * confirming nothing executed until you pressed Return again. It is the rule the
+ * directory picker, the history picker and the saved commands all state in their own
+ * footers, and it matters most for the last of them — a saved command is often the
+ * destructive kind, and seeing the filled-in line before sending it is the whole
+ * safeguard.
  *
  * ## How "it filled the pane" is asserted
  *

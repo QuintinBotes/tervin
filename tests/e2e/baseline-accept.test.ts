@@ -16,8 +16,8 @@
  *
  * What this file cannot reach is the exit criterion §23.7.5 states, which is a sentence
  * about the whole loop: a changed radius token turns `pnpm e2e` red, this command accepts
- * the surface, and the next run is green. That needs the application, and it is recorded in
- * `docs/TESTING.md` with what was run and what it printed.
+ * the surface, and the next run is green. That needs the application, and no document now
+ * records what was run.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";

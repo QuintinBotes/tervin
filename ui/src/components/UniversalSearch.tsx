@@ -49,7 +49,7 @@
  *
  * ## Nothing here runs anything
  *
- * `TESTING.md` 4.5 is the rule for every picker and it holds here: a Block row writes its
+ * `CLAUDE.md` is the rule for every picker and it holds here: a Block row writes its
  * command on the focused pane's prompt unrun, a file row writes its path, a commit row
  * writes `git show`. A prompt row opens the Thread it belongs to and a scrollback row
  * opens the pane the line is in, scrolled to it — which is opening a place, the other

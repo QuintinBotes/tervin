@@ -4255,9 +4255,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // Named for the surface rather than for anything in it, and for one reader: the
       // visual harness. `tests/e2e/appearance.e2e.ts` measures the colour this rectangle
       // is painted out of a rendered frame, and the only other way to point at it is
-      // `.terminal-surface` — a class, which `docs/TESTING.md` forbids a scenario from
-      // selecting by, and rightly: a class is paint and can be renamed by a stylesheet
-      // tidy that has no idea a test depends on it.
+      // `.terminal-surface` — a class, which a scenario must not select by: a class is
+      // paint and can be renamed by a stylesheet tidy that has no idea a test depends
+      // on it.
       data-testid="pane-well"
       // Which of the chrome's two wells this pane is on, as an attribute rather than as a
       // colour: `.terminal-surface[data-alt-screen]` in `base.css` redefines

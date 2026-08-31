@@ -1,10 +1,10 @@
 # Every asynchronous transition, and what says it happened
 
-`docs/HANDOFF.md` named one bug class as the recurring one, and recorded that it was
-fixed six separate times without ever being addressed. **That document is no longer in
-the tree** — it was cut in `71111ef`, *Cut the documentation to what describes the
-product*, and `git show 71111ef^:docs/HANDOFF.md` is where it still is. The passage is
-quoted here rather than linked because the argument this whole file rests on is in it:
+The handoff note named one bug class as the recurring one, and recorded that it was
+fixed six separate times without ever being addressed. **That note is no longer in the
+tree**: it was cut in `71111ef`, *Cut the documentation to what describes the product*,
+and `git show 71111ef^:docs/HANDOFF.md` is where it still is. The passage is quoted
+here rather than linked because the argument this whole file rests on is in it:
 
 > **The app does something and does not say so.** A plan proposed with no indication. A
 > button that appears dead because the agent already moved on. A message queued silently
@@ -92,8 +92,8 @@ what the readership check below matches on, and it can be run.
 
 A sixth mechanism has no grep and is the one that found the largest gap in §6: read the
 `serde` structs in `crates/tervin-app/src/commands.rs` against the interfaces in
-`ui/src/lib/api.ts` and ask, of each field, which component draws it. `HANDOFF.md`
-recorded that all 63 Tauri commands are called *"but check new fields, not just
+`ui/src/lib/api.ts` and ask, of each field, which component draws it. The handoff note
+recorded all 63 Tauri commands as called *"but check new fields, not just
 commands"* — the six-in-one-day bugs were fields plumbed and never set, or set and never
 read. **63 was the count then and `generate_handler!` registers 151 now**, which changes
 nothing about the mechanism and a good deal about the size of it: `ipc.registered.test.ts`
@@ -498,8 +498,8 @@ so the next sweep does not "fix" them.
 ## Further reading
 
 - [`DESIGN.md`](./DESIGN.md) — the instant rejects this list enforces one of
-- `docs/HANDOFF.md` — the bug class, and the six times it was fixed one at a time. Cut
-  from the tree in `71111ef`; read it with `git show 71111ef^:docs/HANDOFF.md`
+- The handoff note, cut from the tree in `71111ef`: the bug class, and the six times it
+  was fixed one at a time. The header has the command to read it
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — why the store is the only place a transition can be observed from
 - `ui/src/components/indication.dom.test.tsx` — the evidence for every "fixed here" this
   sweep wrote. It is no longer the only such file, and saying so is cheaper than a reader

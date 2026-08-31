@@ -69,8 +69,8 @@
  *   right, and the field that is wrong carries no version at all.
  * - **A published toolchain version says both things.** The declared MSRV and what anything
  *   was actually run on are two different claims and both are legitimate; publishing one
- *   and calling it the other is how "Rust 1.82+" came to stand alone while `docs/TESTING.md`
- *   recorded 1.97.1 four files away.
+ *   and calling it the other is how "Rust 1.82+" came to stand alone while 1.97.1 was
+ *   recorded four files away.
  * - **What an install route delivers is said until a release changes the answer.** Every rule
  *   above is about a route's *mechanism*, and the mechanism was never what was wrong: each one
  *   works, and each one hands over the first public build. The paragraph that says so is the
@@ -716,8 +716,8 @@ const PNPM_SUBCOMMANDS = new Set([
   "list",
   "outdated",
   "config",
-  // pnpm's own advisory check, which docs/TESTING.md's supply-chain section runs as
-  // `pnpm audit --prod`. It sits with `outdated` and `why` rather than with the scripts:
+  // pnpm's own advisory check, which CI runs as `pnpm audit --prod`. It sits with
+  // `outdated` and `why` rather than with the scripts:
   // there is no `audit` in package.json and there should not be, since wrapping a built-in
   // in a script of the same name is how a flag gets pinned somewhere nobody reads.
   "audit",
@@ -738,9 +738,8 @@ function scriptCalls(text: string, manager: string): { call: string; script: str
  *
  * Fenced blocks only, and inline code spans deliberately not. A span is where a document
  * *discusses* a command, and one of the things it discusses is a command that does not
- * exist — `docs/TESTING.md` §6 says in as many words that `pnpm e2e:headless` is not a
- * script, so that nobody goes looking for it. A rule that read spans would ban the
- * sentence written to save someone the search.
+ * exist: `pnpm e2e:headless` is not a script, and a sentence saying so saves someone the
+ * search. No document carries one now, and a rule reading spans would ban the next.
  */
 function commandText(file: string): string[] {
   const text = lines(file);
@@ -941,10 +940,9 @@ function tapOrderMessage(offences: Offence[]): string {
  * text this rule exists to keep out. In this repository's own documents a `--git` install is
  * this project by construction; nothing else is fetched from a git remote with cargo.
  *
- * `docs/TESTING.md`'s `cargo install --locked cargo-audit cargo-deny` is deliberately not
- * matched. That installs an auditor from crates.io and has nothing to do with the route:
- * banning every `cargo install` would ban the supply-chain section for a reason belonging
- * to the frontend.
+ * CI's `cargo install --locked cargo-audit cargo-deny` is deliberately not matched. That
+ * installs an auditor from crates.io and has nothing to do with the route: banning every
+ * `cargo install` would ban the supply-chain step for a reason belonging to the frontend.
  */
 const CARGO_INSTALL_TERVIN = /cargo install\b[^\n]*?(?:--git\b|\btervin(?:-app)?\b)/i;
 
@@ -2102,16 +2100,16 @@ describe("a published toolchain version says which of the two claims it is", () 
   });
 
   it("a_document_that_states_an_msrv_also_states_what_it_was_verified_on", () => {
-    // "Rust 1.82+" stood alone in three files while docs/TESTING.md recorded a verification
-    // against 1.97.1. Neither was wrong; publishing one of them as if it were the other is
-    // what made them contradict. Both, or the reader cannot tell which they are reading.
+    // "Rust 1.82+" stood alone in three files while the testing guide recorded a
+    // verification against 1.97.1. Neither was wrong; publishing one as if it were the
+    // other is what made them contradict. Both, or the reader cannot tell which is which.
     for (const file of STATES_A_TOOLCHAIN) {
       expect(
         toolchainSentence(file),
         `${file} publishes the declared MSRV and never says what anything was actually run ` +
           `on. Those are two claims and both are legitimate: write "builds with Rust ` +
           `${declaredMsrv()}, the MSRV Cargo.toml declares; verified on <version>". ` +
-          `docs/TESTING.md §1 records the versions each half was verified against.`,
+          `CONTRIBUTING.md's "Getting set up" is where those versions are recorded.`,
       ).toMatch(/verified/i);
     }
   });
@@ -2122,8 +2120,8 @@ describe("the completions bullet and the code that ships it", () => {
   const SETTINGS = "ui/src/components/SettingsPanel.tsx";
 
   it("the_undrivable_shell_notice_has_callers_outside_its_own_test", () => {
-    // docs/HANDOFF.md recorded this as §3.2's unmet half: the completions were sourced from
-    // the user's shell and the saying-so was not there. It is there now — one caller per
+    // A handoff note since deleted recorded this as the completions work's unmet half: the
+    // shell was sourced and the saying-so was not there. It is there now — one caller per
     // completion request, one from `commands::environment` for the user who never opens the
     // menu — and README.md's incomplete-list bullet was rewritten on the strength of it. If
     // this ever goes back to having no production caller, that bullet is overclaiming.
@@ -2150,7 +2148,7 @@ describe("the completions bullet and the code that ships it", () => {
     expect(
       readme,
       `README.md still calls the CLI-completion design question open. ⌘E asks the user's ` +
-        `own shell, which is approach 3 in docs/COMPETITIVE-SPEC.md §3.2, and the driver ` +
+        `own shell, which is the approach that was chosen, and the driver ` +
         `ships. Name what is actually absent — a curated spec corpus of the kind Warp ` +
         `carries — or say nothing.`,
     ).not.toMatch(/design question is open/i);
@@ -2302,9 +2300,9 @@ describe("the rules catch the contradiction coming back", () => {
     ].join("\n");
     expect(cargoInstallOffersIn(spelled, true, "README.md")).toHaveLength(1);
 
-    // docs/TESTING.md's supply-chain line, which installs an auditor from crates.io. It is
-    // the false positive a blanket `cargo install` rule would produce, and it is not this
-    // route: no `--git`, no tervin.
+    // CI's supply-chain line, which installs an auditor from crates.io. It is the false
+    // positive a blanket `cargo install` rule would produce, and it is not this route:
+    // no `--git`, no tervin.
     expect(
       CARGO_INSTALL_TERVIN.test("cargo install --locked cargo-audit cargo-deny   # once"),
     ).toBe(false);

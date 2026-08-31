@@ -319,11 +319,11 @@ impl SessionMode {
     ///
     /// A bypass-equivalent mode turns every permission check off at once, and a
     /// product that tells you your actions are reviewable cannot also hand you one
-    /// click that stops reviewing them. `README.md` states the refusal and
-    /// `COMPETITIVE-SPEC.md` §5 lists it under what Tervin will not build; the
-    /// Claude adapter enforces it by simply not listing one. This lives beside the
-    /// type rather than in an adapter because it is the product's rule, not one
-    /// adapter's — an agent that reports its modes over a wire gets the same answer.
+    /// click that stops reviewing them. `README.md` states the refusal, which is
+    /// permanent; the Claude adapter enforces it by simply not listing one. This
+    /// lives beside the type rather than in an adapter because it is the product's
+    /// rule, not one adapter's — an agent that reports its modes over a wire gets
+    /// the same answer.
     ///
     /// The name is checked as well as the id: an agent chooses both, and a mode
     /// named "Bypass permissions" makes the offer the product declines regardless of

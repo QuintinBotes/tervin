@@ -8,7 +8,7 @@
  * What these cannot claim: that WebdriverIO turns a rejected `onComplete` into a
  * non-zero exit. That is the other half of the guard and only a real run shows it; it
  * was verified by running the suite with its one skippable suite forced to skip, and
- * `docs/TESTING.md` records the control.
+ * nothing records that run now.
  */
 import fs from "node:fs";
 import os from "node:os";

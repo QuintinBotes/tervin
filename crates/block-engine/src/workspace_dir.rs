@@ -1,11 +1,11 @@
 //! `.tervin/`: what a repository can tell Tervin about itself.
 //!
 //! Warp Drive keeps workflows, notebooks and saved commands on a server and syncs them
-//! to a team. `COMPETITIVE-SPEC.md` §5 refuses that half permanently — it needs
-//! accounts, seats and somewhere to hold other people's commands — and offers the local
-//! answer instead: a `.tervin/` directory committed to the repository. It covers the
-//! real need ("everyone working on this repo should have these") with no backend, and
-//! it arrives for review in the same pull request as the code it describes.
+//! to a team. Tervin refuses that half permanently — it needs accounts, seats and
+//! somewhere to hold other people's commands — and offers the local answer instead: a
+//! `.tervin/` directory committed to the repository. It covers the real need ("everyone
+//! working on this repo should have these") with no backend, and it arrives for review
+//! in the same pull request as the code it describes.
 //!
 //! ```text
 //! .tervin/

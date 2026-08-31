@@ -1,12 +1,11 @@
 /**
  * What survives quitting Tervin, and what a restored pane says about itself.
  *
- * `docs/TESTING.md` §4.2 ends with *"then quit and relaunch. The Blocks are still
- * there. This is the one that proves persistence rather than in-memory state"*, and
- * §4.3 asks for the layout, the directories and the recent output to come back, with
- * each restored pane saying *"restored from your last session; nothing above is
- * running"* — because a restored screen is otherwise indistinguishable from a live
- * one, and someone will believe a command is still running.
+ * Quit and relaunch, and the Blocks are still there: that is the one thing that proves
+ * persistence rather than in-memory state. The layout, the directories and the recent
+ * output come back too, with each restored pane saying *"restored from your last
+ * session; nothing above is running"* — because a restored screen is otherwise
+ * indistinguishable from a live one, and someone will believe a command is running.
  *
  * None of that can be claimed without actually restarting the application, so this
  * spec does: it stops the process the run is driving, starts another against the same

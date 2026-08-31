@@ -2047,14 +2047,14 @@ function ReasoningLine({ progress }: { progress: Record<string, unknown> }) {
 /**
  * Whether a mode turns every permission check off at once.
  *
- * The product declines to offer one — `README.md` states the refusal, and
- * `COMPETITIVE-SPEC.md` §5 lists it under what Tervin will not build — so this is
- * the last of three places the same rule is applied: `SessionMode::is_bypass` in
- * `crates/agent-runtime/src/runtime.rs` is what takes it out of the set an ACP agent
- * reports, `parseDisclosure` in `lib/disclosure.ts` says so when the word turns up as
- * a stored disclosure level, and this keeps the control off the screen if metadata
- * ever reaches the window carrying one anyway. All three test a case-insensitive
- * `bypass` prefix, so the two sides of the IPC boundary agree on what the word means.
+ * The product declines to offer one — `README.md`'s "The one promise" states the
+ * refusal — so this is the last of three places the same rule is applied:
+ * `SessionMode::is_bypass` in `crates/agent-runtime/src/runtime.rs` is what takes it out
+ * of the set an ACP agent reports, `parseDisclosure` in `lib/disclosure.ts` says so when
+ * the word turns up as a stored disclosure level, and this keeps the control off the
+ * screen if metadata ever reaches the window carrying one anyway. All three test a
+ * case-insensitive `bypass` prefix, so the two sides of the IPC boundary agree on what
+ * the word means.
  *
  * Both halves are checked because an agent chooses both: a mode named "Bypass
  * permissions" makes the offer whatever its id is.

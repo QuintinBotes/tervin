@@ -89,7 +89,7 @@ function counts(file: string): Record<string, Half> {
 /**
  * The Rust total, summed here independently of the script.
  *
- * Deliberately the arithmetic `docs/TESTING.md`'s numbers were produced by — `grep '^test
+ * Deliberately the arithmetic the published numbers were produced by — `grep '^test
  * result:' | awk '{p+=$4}'` — rather than a second call into the script, so the assertion
  * is a comparison of two answers instead of a restatement of one.
  */
@@ -361,9 +361,9 @@ function stepContaining(marker: RegExp): string[] {
 
 describe("what CI does with the count", () => {
   it("the_rust_suite_runs_with_no_fail_fast_so_its_total_is_of_a_whole_run", () => {
-    // `docs/TESTING.md`: without it, one red binary left four unexecuted and reported 729
-    // tests where the truth was 746. A count read off a fail-fast run is wrong by
-    // construction, so the flag is part of the gate rather than a nicety beside it.
+    // `CLAUDE.md` has the rule. Without it one red binary left four unexecuted and
+    // reported 729 tests where the truth was 746. A count read off a fail-fast run is
+    // wrong by construction, so the flag is part of the gate not a nicety beside it.
     const invocations = workflowCommands()
       .map((line) => line.trim())
       .filter((line) => /cargo test\b/.test(line));

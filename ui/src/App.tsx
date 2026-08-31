@@ -2149,7 +2149,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
       // visual harness: `tests/e2e/appearance.e2e.ts` crops this band out of a frame and
       // compares two of them. Every control in this bar already has a testid and the bar
       // itself had none, so the region a picture is taken of could only be selected by
-      // class — which `docs/TESTING.md` forbids, and rightly: `.zone-bar` is paint.
+      // class — which a scenario must not do: `.zone-bar` is paint.
       data-testid="zone-topbar"
       data-tauri-drag-region
       // A `<header>` here is the banner landmark, and naming it is what puts it in
@@ -3672,10 +3672,10 @@ function useKeyContext(): KeyContext {
 /**
  * The bindings in force where the keyboard currently is.
  *
- * From zellij by way of `docs/COMPETITIVE-SPEC.md` 3.6, and the reason it can exist at
- * all is that the keymap is data with context scoping: the bar asks the same object the
- * key handler resolves against, in the same context, so it cannot name a chord that
- * would not fire. Actions `ACTION_STATUS` marks as reaching nothing are left out —
+ * From zellij, and the reason it can exist at all is that the keymap is data with
+ * context scoping: the bar asks the same object the key handler resolves against, in
+ * the same context, so it cannot name a chord that would not fire. Actions
+ * `ACTION_STATUS` marks as reaching nothing are left out —
  * `keymap.ts` has the argument, and a row here would be the same fake parity in the
  * place a user is most likely to trust it.
  *
