@@ -806,6 +806,42 @@ export default function App() {
     };
   }, []);
 
+  /**
+   * Re-read the repository when the window comes back.
+   *
+   * The chrome's branch and its count of changes were refreshed at startup, on
+   * `block://finished`, and from the Git panel, and nothing else. Every one of those is
+   * a command that ran *in Tervin*, so a repository that moved any other way left the
+   * top bar and the status rail asserting a branch the user was no longer on: switch to
+   * `main` in another terminal, come back, and the chrome still names the branch you
+   * left and the changes it had. It is a wrong answer rather than a missing one, which
+   * is the kind this product is least allowed to give.
+   *
+   * Focus is the signal because it is the moment the claim starts being read again. Both
+   * listeners are needed and neither is the other: `focus` is the window regaining the
+   * keyboard, `visibilitychange` is it being unhidden, and on macOS the close button
+   * hides a window rather than destroying it, so coming back from that fires only the
+   * second. Moving between panes does not fire either, which is why no throttle is
+   * needed here: `focusin` is the event that goes off inside the window, and this is
+   * deliberately not that.
+   *
+   * What this still does not catch is the repository moving while the window is in front
+   * of you, which is an agent running `git checkout` in a pane it did not open a Block
+   * for. Watching `.git/HEAD` is the answer to that one and is not this change.
+   */
+  useEffect(() => {
+    const reread = () => void useWorkspace.getState().refreshGit();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") reread();
+    };
+    window.addEventListener("focus", reread);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", reread);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
   // Rebuilt when the user's overrides or authored bindings change and not otherwise.
   // `keymapFor` caches on the pair themselves, so the palette and the reference sheet
   // resolve against this same instance; the memo is what keeps this component from
