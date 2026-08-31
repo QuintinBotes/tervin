@@ -16,15 +16,15 @@
 //!
 //! The far side is this machine wearing a different port. A genuinely foreign
 //! host — its own sshd build, its own login chain, real latency — and a real
-//! container remain unproven, and `docs/MANUAL-TEST.md` §"Installing the hook
-//! on a remote host" is where those boxes still sit. One consequence is dealt
-//! with below rather than hidden: a loopback hop's true hostname is this
-//! machine's own, which `terminal_core`'s `remote_host` correctly folds into
-//! "local", so an unmodified run could never show a remote name in a Block no
-//! matter how well the transport worked. The scratch `.zshrc` therefore names
-//! the far side the way a foreign host's own `$HOST` would have — which makes
-//! the host assertion mean *the name the remote hook reported crossed the
-//! connection*, and impossible to satisfy from anything local.
+//! container remain unproven, and nobody has installed the hook on one by
+//! hand. One consequence is dealt with below rather than hidden: a loopback
+//! hop's true hostname is this machine's own, which `terminal_core`'s
+//! `remote_host` correctly folds into "local", so an unmodified run could
+//! never show a remote name in a Block no matter how well the transport
+//! worked. The scratch `.zshrc` therefore names the far side the way a foreign
+//! host's own `$HOST` would have — which makes the host assertion mean *the
+//! name the remote hook reported crossed the connection*, and impossible to
+//! satisfy from anything local.
 
 use block_engine::{BlockBuilder, BlockEvent, BlockStatus};
 use session_manager::sshd_fixture::{SshdFixture, ALIAS};

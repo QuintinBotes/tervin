@@ -302,10 +302,10 @@ describe("the document the testbed commits", () => {
   /**
    * `docs/RENDERING.md` as `scripts/testbed.sh` writes it.
    *
-   * The manual pass in `docs/MANUAL-TEST.md` §3b is a list of claims about this one
-   * file, and a fixture that quietly stopped carrying a `javascript:` link would make
-   * every box on that list tickable while proving nothing. Read out of the script
-   * rather than copied here, so the two cannot drift.
+   * A pass by hand is a list of claims about this one file, and a fixture that
+   * quietly stopped carrying a `javascript:` link would make every one of them
+   * tickable while proving nothing. Read out of the script rather than copied
+   * here, so the two cannot drift.
    */
   const fixture = (() => {
     const script = readFileSync(join(repoRoot(), "scripts", "testbed.sh"), "utf8");

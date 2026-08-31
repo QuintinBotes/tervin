@@ -546,8 +546,7 @@ mod macos_capabilities {
                     CapabilityLevel::Supported,
                     "row `{}` is Supported, and nothing in this process was able to post a \
                      notification to earn it. A capability is upgraded by an observation, and \
-                     the only observation of this one is the manual check in \
-                     docs/MANUAL-TEST.md",
+                     nothing has observed this one.",
                     row.id
                 ),
                 // A bundled process running the suite. Then delivery is observable here and

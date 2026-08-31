@@ -9,8 +9,8 @@
  * is this repository. `AppState::new` then falls back to `default_project_root()`,
  * which walks up from the process working directory to the outermost enclosing
  * repository (crates/tervin-app/src/state.rs), lands on the Tervin checkout, and
- * starts a file index over it. That is what `docs/MANUAL-TEST.md` tells you never to
- * point test material at, and it makes every result depend on the state of the
+ * starts a file index over it. That is what test material must never be pointed at,
+ * and it makes every result depend on the state of the
  * developer's working tree.
  *
  * The lever is the row, not the picker. `AppState::new` prefers

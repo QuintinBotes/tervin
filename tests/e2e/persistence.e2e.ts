@@ -341,8 +341,7 @@ describe("A restart", () => {
  * being left to that flush. What that path may *not* do — close a pane on the way out —
  * is asserted in `ui/src/components/terminal-restore-copy.dom.test.tsx`, which delivers
  * both events to a real pane and checks nothing was ended. Quitting from the menu with a
- * build running stays in `docs/MANUAL-TEST.md` §10d, where it is now a confirmation of a
- * stated outcome rather than an open question.
+ * build running is not covered here, and nobody has confirmed it by hand.
  *
  * ## Why the daemon is started here rather than by the app
  *

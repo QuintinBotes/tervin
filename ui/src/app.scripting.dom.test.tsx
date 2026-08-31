@@ -18,8 +18,8 @@
  * nothing was submitted to reach them.
  *
  * The Apple event itself is out of reach from here and from `cargo test` alike: it
- * needs a bundle with `NSAppleScriptEnabled`, which `docs/MANUAL-TEST.md` §9n walks on
- * the built app.
+ * needs a bundle with `NSAppleScriptEnabled`, and nobody has driven the built app
+ * from a script.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

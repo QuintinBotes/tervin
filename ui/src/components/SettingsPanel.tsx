@@ -3709,8 +3709,8 @@ function TerminalProfilesSection() {
                 {/* The one indent in this panel that is not a sum, and the reason is that
                     nothing here can compute it: this row is led by a native radio, whose box
                     the user agent draws. `--field-detail-indent` is the derived form and it
-                    is used on the two rows led by a `.dot`, where the terms exist. A tester
-                    answers this one — `docs/MANUAL-TEST.md` §10m. */}
+                    is used on the two rows led by a `.dot`, where the terms exist. Nobody
+                    has measured this one. */}
                 {(p.theme_id || p.font_family || p.font_size) && (
                   <div className="meta" style={{ paddingLeft: RADIO_DETAIL_INDENT, marginTop: "var(--sp-0)" }}>
                     {[

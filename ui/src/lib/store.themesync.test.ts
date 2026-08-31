@@ -19,7 +19,7 @@
  * - **Nothing here toggles macOS's appearance.** `tauri://theme-changed` is a real
  *   event from a real window, and jsdom has neither. What arrives at
  *   `observeSystemAppearance` is what App.tsx passes it; that the event is subscribed to
- *   at all is `App.tsx`'s wiring, and that it fires is `docs/MANUAL-TEST.md` §9c.
+ *   at all is `App.tsx`'s wiring, and nobody has watched it fire.
  * - **Nothing here proves a program was told.** `colorSchemeSet` is stubbed, so what is
  *   asserted is that the host is called with the right answer. That the call reaches a
  *   running program's input is `crates/tervin-app/tests/system_color_scheme.rs`, over a

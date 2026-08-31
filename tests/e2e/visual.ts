@@ -270,8 +270,8 @@ export const BASELINE_WIDTHS: readonly BaselineWidth[] = [
 /**
  * The third width the design pass names, and the one nothing here photographs.
  *
- * 2560 is a 27" display, and it is one of the three sizes `ui/src/app.density.dom.test.
- * tsx` and `docs/MANUAL-TEST.md` §10q are written against.
+ * 2560 is a 27" display, and it is one of the three sizes
+ * `ui/src/app.density.dom.test.tsx` is written against.
  *
  * **It was expected to be impossible here and is not**, which is worth writing down
  * because the opposite was assumed. This machine reports a 1728x1117 CSS-pixel display,

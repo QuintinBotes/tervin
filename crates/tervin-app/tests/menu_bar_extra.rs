@@ -20,8 +20,8 @@
 //! main thread, which is exactly why the menu is a model first and AppKit objects second
 //! — the model carries every decision and is what is asserted, and `crate::menu_bar_menu`
 //! turns it into objects and decides nothing. Nothing here has seen an item appear in the
-//! menu bar; `docs/MANUAL-TEST.md` §9m is that half — the item drawn, pressed with the
-//! window hidden, and the audit row read back afterwards — and it has not been run.
+//! menu bar, and nobody has drawn one by hand, pressed it with the window hidden and
+//! read the audit row back afterwards.
 //!
 //! Nor does anything here call `crate::handle_menu_bar_item`, which is the four lines
 //! between an answer and the window hearing about it. It needs a `tauri::AppHandle`, and

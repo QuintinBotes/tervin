@@ -12,7 +12,7 @@
 //! [`macos::notify::should_notify_long_command`]: over thirty seconds, and only while
 //! Tervin was not the window in front of you. The three numbers below are the spec's,
 //! and each one is a different mistake if it is wrong. Whether a banner then appears on
-//! the screen of a built `Tervin.app` is `docs/MANUAL-TEST.md`, and there is nothing in
+//! the screen of a built `Tervin.app` is unobserved, and there is nothing in
 //! `cargo test` that can stand in for it.
 //!
 //! Named `notification_policy` inside, because cargo's `--` filter matches test paths

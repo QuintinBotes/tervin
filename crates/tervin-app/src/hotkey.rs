@@ -23,8 +23,8 @@
 //! acceptance does *not* prove is that the chord will arrive: a combination the window
 //! server keeps for itself can be accepted here and then swallowed before any
 //! application sees it, and nothing on this side of the boundary can observe that. So
-//! the copy says "registered with the system", never "working", and pressing it is a
-//! numbered step in `docs/MANUAL-TEST.md` rather than something a test claims.
+//! the copy says "registered with the system", never "working", and nobody has
+//! pressed one to find out.
 
 use crate::state::AppState;
 use parking_lot::Mutex;

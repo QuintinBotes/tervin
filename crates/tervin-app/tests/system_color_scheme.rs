@@ -17,8 +17,8 @@
 //!
 //! What is *not* asserted here, said plainly rather than implied: nothing in this file
 //! toggles macOS's appearance. `window.theme()` and `tauri://theme-changed` need a real
-//! window and a real system setting, and neither exists in a `cargo test` process. That
-//! half is `docs/MANUAL-TEST.md` §9c, and the last test below is what keeps the one
+//! window and a real system setting, and neither exists in a `cargo test` process.
+//! Nobody has toggled it by hand. The last test below is what keeps the one
 //! configuration change it depends on from being undone by accident.
 
 use std::sync::{Arc, Mutex, MutexGuard};

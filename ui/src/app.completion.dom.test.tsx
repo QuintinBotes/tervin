@@ -20,7 +20,7 @@
  * What is not claimed here: that a shell answers these lines this way. That is
  * `crates/shell-integration/tests/shell_completion.rs`, against a real zsh on a real pty,
  * and the constant below is what it saw. Nor that any of this lays out — jsdom lays
- * nothing out, so `docs/MANUAL-TEST.md` §1e carries the half a real window has to answer.
+ * nothing out, and nobody has answered that half in a real window.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

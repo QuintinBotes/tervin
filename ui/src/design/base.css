@@ -986,10 +986,9 @@ select:focus {
  * not-allowed`, which is the only pointer-side answer it has, and the `title` that
  * carries the reason on `Notebook`'s four buttons and `RemoteIntegration`'s Install.
  * `docs/INDICATION.md` §5 records that a tooltip on a disabled control may never open
- * and that this has not been checked in the shipped WebKit webview — `MANUAL-TEST.md`
- * §10c is the one hover that settles it. Foreclosing that question in the direction
- * that removes the sentence, before anyone has looked, is not a trade this slice is
- * entitled to make.
+ * and that this has not been checked in the shipped WebKit webview. Foreclosing that
+ * question in the direction that removes the sentence, before anyone has looked, is
+ * not a trade this slice is entitled to make.
  */
 :disabled {
   opacity: 0.45;

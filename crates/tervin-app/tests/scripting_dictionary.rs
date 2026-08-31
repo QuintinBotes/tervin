@@ -18,8 +18,8 @@
 //!
 //! **What none of it proves.** No `.app` was built and no Apple event was ever
 //! delivered: a test binary is not an application bundle, so `NSAppleScriptEnabled`
-//! is declared nowhere `osascript` can see. `docs/MANUAL-TEST.md` §9n carries that
-//! half. What *is* proven against something real is the deciding half of
+//! is declared nowhere `osascript` can see, and nobody has scripted a built app.
+//! What *is* proven against something real is the deciding half of
 //! `run workflow`: `workflow_named` runs against a real temporary project with real
 //! workflow files on disk, because the refusals — no `.tervin/`, no such name, two
 //! files claiming one name — are the honest form of the verb and each has words a

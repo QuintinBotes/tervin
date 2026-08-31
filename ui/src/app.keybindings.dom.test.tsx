@@ -43,8 +43,8 @@
  * synthetic keydown *and* appending the character to the focused element, so every
  * keystroke it sends arrives twice — see the header of `tests/e2e/pane.ts`. A
  * Ctrl-A-reaches-the-shell assertion made through `browser.keys` would be measuring
- * the plugin. What is left is the manual pass, and `docs/MANUAL-TEST.md` keeps it:
- * open `vim` and confirm Ctrl-W still works.
+ * the plugin. What is left is a manual pass nobody has run: open `vim` and confirm
+ * Ctrl-W still works.
  */
 
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";

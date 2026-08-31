@@ -24,9 +24,8 @@
  * What is *not* checked here, and must not be read out of a green run: whether the
  * first frame is drawn in Geist. jsdom has no font stack, no headless browser is
  * wired up in this project, and `document.fonts` in the test environment is not the
- * WebView's. That half is a screenshot with the network off. It now has somewhere to
- * be recorded — `docs/MANUAL-TEST.md` section 10b — and at the time of writing it has
- * not been run, which is the honest status rather than an omission.
+ * WebView's. That half is a screenshot with the network off, and nobody has taken it,
+ * which is the honest status rather than an omission.
  *
  * Nor is coverage checked here. "Every family named is bundled" says nothing about
  * whether a bundled family has the characters a surface asks it to draw, and a

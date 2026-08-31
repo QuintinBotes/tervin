@@ -219,10 +219,9 @@ pub fn status_on(platform: Platform, observed_appearance: Option<&str>) -> Macos
 /// caveat is the same for all three — [`notify::post`] refuses to call into Notification
 /// Center from a process with no application bundle, so delivery is observable from the
 /// built `Tervin.app` and from nothing a test or `tauri dev` can run. That is the
-/// honesty rule as written: `Supported` is earned by an observation, and the only
-/// observation available is the manual one `docs/MANUAL-TEST.md` records — which is why,
-/// after slice 29.4, each note ends by naming its section: §8b for the approval banner,
-/// §9g for the two reports.
+/// honesty rule as written: `Supported` is earned by an observation, and nobody has
+/// made the one that would earn it — which is why each note ends by saying so rather
+/// than by leaving the level unexplained.
 ///
 /// The other two are stated absences, each for its own reason rather than the module's,
 /// and both would still be absent if every banner in the group worked: they are gated
@@ -244,8 +243,7 @@ fn notification_rows() -> Vec<MacosRow> {
              macOS gives a process with no application bundle no notification centre at all, \
              which is `pnpm app` and every test binary. What a test can hold is the decision \
              itself, and it does: the audit row a button writes is compared against the \
-             sheet's, field by field. `docs/MANUAL-TEST.md` §8b holds the walk that \
-             observes this from the built app.",
+             sheet's, field by field. Nobody has observed one from the built app.",
         ),
         MacosRow::caveated(
             "notify_thread_end",
@@ -257,8 +255,7 @@ fn notification_rows() -> Vec<MacosRow> {
              application bundle no notification centre at all, which is `tauri dev` and every \
              test binary, and Tervin posts nothing there rather than appearing to. The banner \
              carries no buttons: a Thread waiting on you still needs Tervin brought \
-             forward. `docs/MANUAL-TEST.md` §9g holds the walk \
-             that observes this from the built app.",
+             forward. Nobody has observed one from the built app.",
         ),
         MacosRow::caveated(
             "notify_long_command",
@@ -271,8 +268,7 @@ fn notification_rows() -> Vec<MacosRow> {
              with no application bundle no notification centre at all, which is `tauri dev` \
              and every test binary. Whether a banner then appears is decided by your Focus \
              and per-app notification settings, which Tervin does not read. \
-             `docs/MANUAL-TEST.md` §9g holds the walk that observes this from the built \
-             app.",
+             Nobody has observed one from the built app.",
         ),
         MacosRow::absent(
             "notify_time_sensitive",
@@ -478,7 +474,7 @@ fn security_rows() -> Vec<MacosRow> {
 /// held, that a verdict short of confirmation resolves nothing and writes no audit row,
 /// that the request is still pending afterwards — and the prompt itself is not: a
 /// fingerprint needs a finger, so no `cargo test` binary has ever seen one of these
-/// appear. `docs/MANUAL-TEST.md` carries that half.
+/// appear, and nobody has by hand.
 fn touch_id_row() -> MacosRow {
     const LABEL: &str = "Touch ID for high-risk approvals";
     const DETAIL: &str = "A fingerprint before a High or Critical action proceeds.";
@@ -573,8 +569,8 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
              and your home directory. A link navigates and runs nothing. What is not \
              claimed is the click: a development build registers nothing with \
              LaunchServices, so this works from the built Tervin.app only and no test in \
-             the suite has ever opened a link; `docs/MANUAL-TEST.md` §9j is the check \
-             somebody makes by hand. The two verbs also do different amounts: `project` \
+             the suite has ever opened a link, and nobody has opened one by hand. \
+             The two verbs also do different amounts: `project` \
              changes the directory Tervin is pointed at, and `thread` opens a conversation \
              already on record without resuming it. A Thread whose session has ended stays \
              ended.",
@@ -594,8 +590,8 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
              name that matches no workflow, or two, is an AppleScript error rather than a \
              guess. `pane count`, `project root` and `version` read state and can change \
              none. One half is not claimed, and it is the outer one: nothing in `cargo test` \
-             launches the bundled app, so the dictionary answering `osascript` at all is \
-             docs/MANUAL-TEST.md §9n's walk rather than this build's observation. What happens \
+             launches the bundled app, so nobody has seen the dictionary answer \
+             `osascript` at all. What happens \
              once the event is in is not in that gap: `ui/src/app.scripting.dom.test.tsx` \
              drives the window's listener with the payload the host emits and asserts the \
              named workflow's consent surface opens on it. The reply still claims only \
@@ -1376,7 +1372,7 @@ pub mod menu_bar {
 /// build, where `[profile.release]` sets `panic = "abort"`, so not making the call is
 /// the only guard that holds everywhere. The consequence is that delivery is observable
 /// from the assembled `Tervin.app` and nowhere else, which is why both rows above are
-/// `Partial` and why `docs/MANUAL-TEST.md` carries the check no test can make.
+/// `Partial` and why the check no test can make has not been made.
 pub mod notify {
     use serde::{Deserialize, Serialize};
 
@@ -1487,8 +1483,7 @@ pub mod notify {
     /// can be observed from a test binary: `post` below refuses to do anything in a
     /// process with no bundle, so a test that drove the real thing would assert only
     /// that nothing happened. `tests/notification_policy.rs` asserts the policy where
-    /// the delivery cannot be asserted at all, and `docs/MANUAL-TEST.md` carries the
-    /// other half.
+    /// the delivery cannot be asserted at all; nobody has watched the other half.
     ///
     /// `duration_ms` is an `Option` because a Block's is. A command whose end was never
     /// seen has no duration, and an unknown duration is not a long one — guessing it was
@@ -1685,8 +1680,8 @@ pub mod notify {
         /// The whole of what the delegate does with an identifier, as a pure function,
         /// because the delegate itself cannot run anywhere the suite can reach it — a
         /// process with no application bundle has no notification centre to receive a
-        /// response from. So this is asserted directly, and
-        /// `docs/MANUAL-TEST.md` carries the half that needs a person and a banner.
+        /// response from. So this is asserted directly, and the half that needs a
+        /// person and a banner is unobserved.
         pub fn action_for(identifier: &str) -> BannerAction {
             match identifier {
                 APPROVE => BannerAction::Decide(ApprovalOutcome::Approve {
@@ -2987,7 +2982,7 @@ pub mod services {
             // its bundle, which LaunchServices reads when it registers the app, so the
             // call would buy nothing and would make every launch wait on a system-wide
             // rescan. What to do when a fresh build's entry has not appeared yet is
-            // `pbs -flush`, in docs/MANUAL-TEST.md §9k.
+            // `pbs -flush`.
             Installed::Ready
         }
 
@@ -3242,7 +3237,7 @@ pub mod scripting {
     /// else — the consent surface it opens lists every line before any is sent, and
     /// `ui/src/app.scripting.dom.test.tsx` drives this payload into it. What is still
     /// unproven by any test binary is the link before this one: whether an Apple event
-    /// reaches the process at all, which needs a bundle and is docs/MANUAL-TEST.md §9n.
+    /// reaches the process at all, which needs a bundle and is unobserved.
     pub const RUN_WORKFLOW_EVENT: &str = "scripting://run-workflow";
 
     /// Open a tab, or say why not. `Ok` claims only "handed to the window" — the
@@ -3707,23 +3702,19 @@ mod tests {
         assert_eq!(macos_status(None).on_macos, cfg!(target_os = "macos"));
     }
 
-    /// A `Partial` in this group is upgraded by a person running the built app through
-    /// a written walk, and slice 29.4 exists because the notes said everything about
-    /// why the level was `Partial` and nothing about where that walk is written. The
-    /// sentence naming the section is the deliverable, so it is held here: a note that
-    /// stops naming its walk has gone back to telling the owner only that somebody
-    /// should observe something, somewhere.
+    /// A `Partial` in this group is upgraded by an observation, and the note has to say
+    /// nobody has made it. Slice 29.4 pointed each note at a written walk instead; the
+    /// walk went with the checklist it lived in, so the absence is what a note owes the
+    /// reader now. One that stops saying it has gone back to telling the owner only that
+    /// somebody should observe something, somewhere.
     #[test]
-    fn each_partly_notification_row_names_the_manual_walk_that_upgrades_it() {
-        // The banner that asks a question is walked beside the gate it answers; the two
-        // that report are walked together. Keyed by id rather than swept, because which
-        // section is named is the claim — three rows all citing §9g would pass a sweep
-        // for "some section" while sending the owner to a walk with no Approve button
-        // in it.
-        for (id, section) in [
-            ("notify_approval", "§8b"),
-            ("notify_thread_end", "§9g"),
-            ("notify_long_command", "§9g"),
+    fn each_partly_notification_row_says_the_observation_has_not_been_made() {
+        // Keyed by id rather than swept: the claim is about these three rows, and a
+        // sweep for "some row says it" passes while two of them say nothing.
+        for id in [
+            "notify_approval",
+            "notify_thread_end",
+            "notify_long_command",
         ] {
             let status = status_on(Platform::Macos, None);
             let row = status
@@ -3735,14 +3726,14 @@ mod tests {
             let CapabilityLevel::Partial { note } = &row.level else {
                 panic!(
                     "row `{id}` is no longer `Partial`, so this test's claim is stale: \
-                     if the level moved on an observation, move the walk's name into \
-                     whatever text the new level carries, or retire it with the level"
+                     if the level moved on an observation, say so in whatever text the \
+                     new level carries, or retire this row with the level"
                 );
             };
             assert!(
-                note.contains("docs/MANUAL-TEST.md") && note.contains(section),
-                "row `{id}` does not name `docs/MANUAL-TEST.md` {section}, the walk \
-                 that would upgrade it: {note}"
+                note.contains("Nobody has observed"),
+                "row `{id}` does not say the observation that would upgrade it is \
+                 missing: {note}"
             );
         }
     }

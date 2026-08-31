@@ -2272,7 +2272,7 @@ fn default_project_root() -> PathBuf {
 /// `execute`, and no `rm` is ever seen. Every command an ACP agent asked Tervin to
 /// run therefore passed the gate, while the timeline beside it showed the High-risk
 /// assessment the adapter had computed from the command itself. That is the failing
-/// open that `docs/MANUAL-TEST.md` §8 exists to catch.
+/// open this list closes.
 const SHELL_TOOLS: [&str; 2] = ["Bash", "execute"];
 
 fn is_shell_tool(tool_name: &str) -> bool {

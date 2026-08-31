@@ -13,8 +13,7 @@
  * than the thing under test: what is on the far side is an operating system taking a
  * chord, and it cannot be asked in a test process with no window server.
  * `crates/tervin-app/tests/global_hotkey.rs` checks that every accelerator this field
- * can send parses on the host; `docs/MANUAL-TEST.md` §9f is the part where somebody
- * presses the key.
+ * can send parses on the host; nobody has pressed the key.
  */
 
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";

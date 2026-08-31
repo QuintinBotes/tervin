@@ -4814,7 +4814,7 @@ function ClipboardRequestRow({ request }: { request: ClipboardRequest }) {
  * A quarter of the window: enough for about six rows at the rail's own line height, which
  * is more than Tervin raises at once outside a genuine pile-up, and a bound low enough
  * that the terminal is always the larger half of what is on screen. Past it the rail
- * scrolls, which is what `docs/MANUAL-TEST.md` section 4j already tells a tester to do.
+ * scrolls.
  */
 const NOTICE_RAIL_MAX_HEIGHT = "25vh";
 

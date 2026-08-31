@@ -13,7 +13,7 @@
 //!
 //! What it does not cover, said plainly: registration. Taking a chord needs a window
 //! server and a login session, so nothing here presses a key or observes a window.
-//! `docs/MANUAL-TEST.md` §9f is that half.
+//! Nobody has pressed one by hand.
 
 use tervin_app::hotkey::{chosen, to_shortcut, HOTKEY_KEY};
 

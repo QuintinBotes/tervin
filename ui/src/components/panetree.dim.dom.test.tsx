@@ -10,8 +10,8 @@
  * than mocked.
  *
  * What jsdom cannot answer, said plainly rather than dressed up. It composites nothing,
- * so no assertion here shows a pane *looking* dimmer — `docs/MANUAL-TEST.md` carries
- * that check, and the reduced-motion half of it. It also performs no layout, so
+ * so no assertion here shows a pane *looking* dimmer, and nobody has checked that
+ * or the reduced-motion half of it. It also performs no layout, so
  * `elementFromPoint` cannot hit-test and the claim about the mouse is made against the
  * property that decides the hit rather than against a click that landed. The property
  * is the whole mechanism: with `pointer-events` anything but `none`, a dimmed pane

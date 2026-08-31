@@ -27,7 +27,7 @@
  * So the events are constructed and dispatched in the page. Everything downstream of
  * the dispatch is real — the same handler, the same capture, the same layout, the same
  * store, the same flex basis — and the arithmetic under test is exactly the part that
- * was wrong. What is *not* covered, and what stays in `docs/MANUAL-TEST.md`:
+ * was wrong. What is *not* covered, and what nobody has checked by hand:
  *
  *   - that macOS delivers `pointerdown` for a trackpad press at all (WebKit has since
  *     Safari 13; unobserved here),
@@ -288,8 +288,8 @@ describe("resizing the file explorer's column", () => {
     expect(after.width).toBeLessThan(240);
 
     // And the width the drag settled on is the one that was stored, which is the value
-    // a relaunch reads back. That it survives the relaunch is `docs/MANUAL-TEST.md` §3:
-    // only `persistence.e2e.ts` restarts the application, and it runs last.
+    // a relaunch reads back. That it survives the relaunch is not asserted here: only
+    // `persistence.e2e.ts` restarts the application, and it runs last.
     const stored = await browser.execute(() =>
       document.querySelector('[data-testid="explorer-column"]')!.getBoundingClientRect().width,
     );
