@@ -232,7 +232,7 @@ export function ApprovalSheet() {
             flexWrap: "wrap",
           }}
         >
-          <span className={`dot dot-${tone}`} />
+          <span className={`dot dot-${tone}`} aria-hidden="true" />
           {/* The level, still in its own tone. Amber and red are a third and fourth hue
               in a design that rations colour to two, and they stay: `design/contrast.test.ts`
               measures both, four levels cannot be told apart in one accent, and the word
@@ -550,7 +550,7 @@ export function ApprovalSheet() {
               }}
             >
               <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
-                <span className="dot dot-amber" style={{ marginTop: 5 }} />
+                <span className="dot dot-amber" aria-hidden="true" style={{ marginTop: 5 }} />
                 {/* Every clause here is a claim and every clause stays. Two words moved:
                     "block" is "stop", which is the word the chip above and the Stoppable
                     row already use, and the sentence no longer names a "Deny" button —
@@ -591,7 +591,7 @@ export function ApprovalSheet() {
               }}
             >
               <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
-                <span className="dot dot-amber" style={{ marginTop: 5 }} />
+                <span className="dot dot-amber" aria-hidden="true" style={{ marginTop: 5 }} />
                 <div className="meta selectable">{notConfirmed}</div>
               </div>
             </div>

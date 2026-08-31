@@ -386,7 +386,7 @@ export function BackgroundWork() {
               gap: "var(--sp-2)",
             }}
           >
-            <span className={`dot dot-${tone}`} />
+            <span className={`dot dot-${tone}`} aria-hidden="true" />
             <span
               className="truncate"
               style={{ width: TASK_TITLE_WIDTH, flex: "none" }}
@@ -1072,7 +1072,7 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                     row.id === s.activeThreadId ? "var(--tervin-raised)" : "transparent",
                 }}
               >
-                <span className={`dot dot-${status.tone}`} />
+                <span className={`dot dot-${status.tone}`} aria-hidden="true" />
                 {/* The identity of the row, and the only part of it that is fluid. A
                     title here is a sentence somebody or some agent wrote — "Preserve the
                     scroll region across the alternate-screen switch" — and it used to be

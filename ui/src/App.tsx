@@ -1199,7 +1199,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
             borderBottom: "1px solid var(--tervin-line)",
           }}
         >
-          <span className="dot dot-amber" />
+          <span className="dot dot-amber" aria-hidden="true" />
           <strong className="title">Close “{pending.title}”?</strong>
         </div>
 
@@ -2265,7 +2265,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
               control that is a state rather than a name. */}
           {changed > 0 && (
             <span className="row" style={{ gap: 3 }}>
-              <span className="dot dot-amber" />
+              <span className="dot dot-amber" aria-hidden="true" />
               <span className="mono tabular tone-amber">{changed}</span>
             </span>
           )}
@@ -2349,7 +2349,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
               only while something is actually waiting, and a thing that moves forever
               in the corner of the eye is the interface asking to be noticed rather
               than saying something. */}
-          <span className="dot dot-amber" />
+          <span className="dot dot-amber" aria-hidden="true" />
           {waitingPhrase(waitingCount)}
           {/* Where to go, on the control that says you need to. The chip and the dock's
               Agents item are the same destination, and this is the one that is in front
@@ -4754,7 +4754,7 @@ function ClipboardRequestRow({ request }: { request: ClipboardRequest }) {
         flexWrap: "wrap",
       }}
     >
-      <span className="dot dot-amber" />
+      <span className="dot dot-amber" aria-hidden="true" />
       <span
         className="col grow"
         style={{ textWrap: "pretty", minWidth: 240, gap: "var(--sp-1)" }}
@@ -4862,7 +4862,7 @@ function Notices() {
             fontSize: "var(--text-meta)",
           }}
         >
-          <span className="dot dot-amber" />
+          <span className="dot dot-amber" aria-hidden="true" />
           <span className="grow selectable" style={{ textWrap: "pretty" }}>
             {notice}
           </span>
