@@ -365,6 +365,96 @@ pub static MCP: WordSpec = WordSpec {
 /// Every word the binary answers before the app starts. The one list.
 pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MCP, &MAN, &COMPLETIONS];
 
+/// A flag that answers and exits instead of opening the workspace.
+pub struct FlagWord {
+    /// Every spelling, longest first, because the first is what the usage prints.
+    pub aliases: &'static [&'static str],
+    pub sentence: &'static str,
+}
+
+/// The two conventional flags, and the one list of them.
+///
+/// Not `WordSpec`s: a word here takes verbs and is a position, and these are neither.
+/// They are separate for a plainer reason too. Every word in `SURFACE` is something only
+/// this product has, so a reader has to be told it exists; `--version` and `--help` are
+/// what a person types at a binary they have never seen, and the answer has to be the one
+/// they expect rather than a window.
+///
+/// Both used to open the workspace. `run_subcommand` answered `None` for anything it did
+/// not recognise and the last fallthrough in `main` starts the app, so `tervin --version`
+/// on a binary Homebrew had just put on `PATH` opened a window and sat there. The
+/// documented meaning of an unrecognised first word is still "open the workspace", and
+/// these two stop being unrecognised rather than changing that rule.
+///
+/// One list, read by [`run_subcommand`] and by [`man_page`], for the reason `SURFACE` is
+/// one list: a flag the binary answers and the manual does not mention is a flag nobody
+/// finds, and two tables would disagree the first time one of them moved.
+pub static INFORMATIONAL: &[FlagWord] = &[
+    FlagWord {
+        aliases: &["--version", "-V"],
+        sentence: "print the version this binary was built at, and exit",
+    },
+    FlagWord {
+        aliases: &["--help", "-h"],
+        sentence: "print this summary and exit; `tervin man` is the full page",
+    },
+];
+
+/// The summary `--help` prints: what the binary is, then one line per word.
+///
+/// Rendered from the same two tables the manual is, rather than written out, so a word
+/// added to `SURFACE` appears here without anybody remembering to add it. Plain text and
+/// not roff, which is the whole reason this exists beside `man`: `tervin man` emits a
+/// page for `man` to format, and printing that at somebody who typed `--help` would
+/// answer a reasonable question with markup.
+pub fn overview() -> String {
+    let width = SURFACE
+        .iter()
+        .map(|word| word.word.len())
+        .chain(INFORMATIONAL.iter().map(|flag| flag.aliases[0].len()))
+        .max()
+        .unwrap_or(0);
+
+    // Where a sentence starts: "usage: " or its blank, "tervin ", the widest word, and
+    // two spaces. Computed rather than written, so the columns cannot drift apart when a
+    // longer word joins either table.
+    let column = "usage: tervin ".len() + width + 2;
+
+    let mut text = String::from("tervin: agent-native terminal workspace\n\n");
+    text.push_str(&format!(
+        "usage: tervin {:<width$}  open the workspace\n",
+        "",
+        width = width
+    ));
+
+    let row = |name: &str, sentence: &str| {
+        format!(
+            "       tervin {name:<width$}  {}\n",
+            wrap(first_clause(sentence), USAGE_WIDTH, column, column)
+        )
+    };
+    for word in SURFACE {
+        text.push_str(&row(word.word, word.sentence));
+    }
+    text.push('\n');
+    for flag in INFORMATIONAL {
+        text.push_str(&row(flag.aliases[0], flag.sentence));
+    }
+    text
+}
+
+/// The part of a table sentence that fits on one line beside a word.
+///
+/// The table's sentences are written for the manual, where a clause after a semicolon or
+/// a comma is worth the space. Here they sit in a column and the first clause is the part
+/// that tells a reader whether this is the word they want.
+fn first_clause(sentence: &str) -> &str {
+    sentence
+        .split_once(';')
+        .map_or(sentence, |(head, _)| head)
+        .trim()
+}
+
 // -------------------------------------------------------------------- the dispatch
 
 /// Handle `tervin man` and `tervin completions <shell>`, or hand the arguments back.
@@ -377,6 +467,23 @@ pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MCP, &MAN, &COMPLETIONS];
 /// to be a typo for one it does than something to carry on past.
 pub fn run_subcommand(args: &[String]) -> Option<i32> {
     let (first, rest) = args.split_first()?;
+
+    // The two conventional flags, before the words and before anything opens a window.
+    // Answered whatever follows them: `tervin --version --wrong` is somebody asking the
+    // version, and refusing it over a second argument would be a usage error about a
+    // question that has already been answered.
+    if let Some(flag) = INFORMATIONAL
+        .iter()
+        .find(|flag| flag.aliases.contains(&first.as_str()))
+    {
+        if flag.aliases[0] == "--version" {
+            println!("tervin {}", env!("CARGO_PKG_VERSION"));
+        } else {
+            print!("{}", overview());
+        }
+        return Some(EXIT_OK);
+    }
+
     match first.as_str() {
         WORD_MAN => Some(if rest.is_empty() {
             print!("{}", man_page());
@@ -625,6 +732,9 @@ pub fn man_page() -> String {
     page.push_str(".SH NAME\ntervin \\- agent\\-native terminal workspace\n");
 
     page.push_str(".SH SYNOPSIS\n.nf\n\\fBtervin\\fR\n");
+    for flag in INFORMATIONAL {
+        page.push_str(&format!("\\fBtervin {}\\fR\n", flag.aliases[0]));
+    }
     for word in SURFACE {
         if word.verbs.is_empty() {
             page.push_str(&format!("\\fBtervin {}\\fR\n", word.word));
@@ -1041,8 +1151,72 @@ mod tests {
         // Not ours: `daemon` belongs to `daemon.rs` and anything unknown opens the
         // workspace, which is the documented meaning of an unrecognised first word.
         assert_eq!(run_subcommand(&words(&["daemon", "status"])), None);
-        assert_eq!(run_subcommand(&words(&["--version"])), None);
         assert_eq!(run_subcommand(&[]), None);
+        // `--version` was in this list and is the reason `INFORMATIONAL` exists. It was
+        // never a decision that it should open a window, only the fallthrough for a word
+        // nothing recognised, and on a binary Homebrew had just put on `PATH` that is
+        // what `tervin --version` did.
+        assert_eq!(run_subcommand(&words(&["--version"])), Some(EXIT_OK));
+        assert_eq!(run_subcommand(&words(&["--wrong"])), None);
+    }
+
+    #[test]
+    fn every_spelling_of_an_informational_flag_is_answered_rather_than_opening_a_window() {
+        let words =
+            |args: &[&str]| -> Vec<String> { args.iter().map(|a| (*a).to_string()).collect() };
+        // Every alias in the table, so a spelling added there without a dispatch arm
+        // fails here rather than opening the workspace on the one gesture that was
+        // supposed to avoid it.
+        for flag in INFORMATIONAL {
+            for alias in flag.aliases {
+                assert_eq!(
+                    run_subcommand(&words(&[alias])),
+                    Some(EXIT_OK),
+                    "`tervin {alias}` did not answer"
+                );
+                // And with something after it. Somebody typing a second argument has
+                // still asked the question, and a usage error about an answered question
+                // is the wrong reply.
+                assert_eq!(
+                    run_subcommand(&words(&[alias, "extra"])),
+                    Some(EXIT_OK),
+                    "`tervin {alias} extra` did not answer"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_help_summary_names_every_word_and_every_flag_from_the_tables() {
+        // The reason `overview` renders rather than being written out: a word added to
+        // `SURFACE` has to appear in the summary without anybody remembering, which is
+        // the same rule the manual is under.
+        let text = overview();
+        for word in SURFACE {
+            assert!(
+                text.contains(word.word),
+                "the summary omits `{}`",
+                word.word
+            );
+        }
+        for flag in INFORMATIONAL {
+            assert!(
+                text.contains(flag.aliases[0]),
+                "the summary omits `{}`",
+                flag.aliases[0]
+            );
+        }
+        // Plain text and not roff, which is the whole reason it exists beside `man`.
+        assert!(!text.contains("\\fB"), "the summary is emitting roff");
+        assert!(!text.contains(".TH"), "the summary is emitting roff");
+    }
+
+    #[test]
+    fn the_version_printed_is_the_one_the_crate_was_built_at() {
+        // Read from the same place the manual's `.TH` line reads it, so the two cannot
+        // disagree about which build a person is holding.
+        assert!(man_page().contains(env!("CARGO_PKG_VERSION")));
+        assert!(!env!("CARGO_PKG_VERSION").is_empty());
     }
 
     #[test]
