@@ -317,15 +317,35 @@ describe("the card every dialog opens on", () => {
     expect(box.style.boxShadow).toBe("");
   });
 
-  it("scrolls_the_approval_sheet_at_the_card_because_it_has_no_inner_container", () => {
-    // `.overlay-surface` is `overflow: hidden`, which is right for every other dialog:
-    // each has an inner `.grow` that scrolls, and hiding at the card is what makes the
-    // 10px corner cut the list inside it. The sheet has no such child — a long command
-    // with every reason behind it grows the card — so it overrides to `auto` and the
-    // corner still clips, because a border radius clips a scroll box too. Written down
-    // because the override looks like drift and is the opposite of it.
+  it("keeps_the_approval_sheet_s_decisions_on_screen_by_scrolling_only_its_body", () => {
+    // The rule this replaced, and why it was wrong. `.overlay-surface` is
+    // `overflow: hidden` and every other dialog has an inner `.grow` that scrolls; the
+    // sheet had no such child and overrode the card to `auto` instead, so the whole card
+    // scrolled as one piece. On a request carrying a long command and every reason behind
+    // it, that put "Allow once" and "Don't run it" past the bottom edge at 1440x900:
+    // the two controls answering the question were reachable only by a scroll nothing
+    // advertised, on the surface where a wrong answer costs the most.
+    //
+    // So the card is back to hiding, and the body between the kicker and the decisions is
+    // the scroll box. Both halves are asserted, because either one alone is satisfied by
+    // the broken arrangement: a card that hides with nothing scrolling inside it simply
+    // clips the decisions instead of pushing them off.
     const { container } = mount(<ApprovalSheet />, "graphite");
-    expect(card(container).style.overflow).toBe("auto");
+    expect(card(container).style.overflow).toBe("");
+
+    const scrollers = [...card(container).children].filter(
+      (el) => (el as HTMLElement).style.overflow === "auto",
+    );
+    expect(scrollers, "the sheet's body is the one scroll box inside the card").toHaveLength(1);
+    // `min-height: 0` is what lets it shrink: a flex item's floor is its own content, so
+    // without it the body refuses to give way and pushes the decisions back off screen.
+    expect((scrollers[0] as HTMLElement).style.minHeight).toBe("0px");
+
+    // And the decisions are a sibling of that box rather than inside it, which is the
+    // claim the reader actually cares about: they do not move when the body scrolls.
+    const decisions = card(container).querySelector('[data-testid="approval-approve-workspace"]');
+    expect(decisions, "the sheet drew no decisions to check").toBeTruthy();
+    expect(scrollers[0]!.contains(decisions!)).toBe(false);
   });
 });
 
