@@ -51,7 +51,7 @@ Verify a download before opening it:
 shasum -a 256 -c SHA256SUMS.txt
 ```
 
-The cask stops working on 1 September 2026, when Homebrew stops shipping unsigned casks. Prefer the installer or the formula.
+On 1 September 2026 Homebrew removes unsigned casks from its own repository. This tap is not that repository, and Homebrew does not check signing on third-party taps, so the cask keeps working. What it cannot avoid is the Gatekeeper dialog, because `--no-quarantine` was removed in Homebrew 6. Prefer the installer or the formula.
 
 ## What it is
 

@@ -737,11 +737,19 @@ the worst way to install this. **What it costs** is $99 a year, forever, tied to
 person's Apple ID: a recurring bill and a single point of failure for an open-source
 project.
 
-**What tipped it** is two things that argument did not account for. Homebrew stops
-shipping unsigned casks on **1 September 2026**, so that route was not going to be worse,
-it was going to stop existing. And "verify the checksum instead" is a boundary made of
-somebody choosing to run one more command — the people who skip it are exactly the people
-a signature protects.
+**What tipped it** is that "verify the checksum instead" is a boundary made of somebody
+choosing to run one more command, and the people who skip it are exactly the people a
+signature protects.
+
+A second reason was given here and it was wrong, which is worth leaving on the record
+rather than quietly deleting. It read: Homebrew stops shipping unsigned casks on
+**1 September 2026**, so that route was not going to be worse, it was going to stop
+existing. The date is real and the conclusion does not follow. Homebrew disables
+Gatekeeper-failing casks in its **own** repository; Tervin's cask is in this repository's
+tap, and Homebrew's maintainers say plainly that they do not check signing status on
+third-party taps. So the cask route survives the date. What it still cannot avoid is the
+dialog, since `--no-quarantine` was removed in Homebrew 6, and that was always the
+stronger half of the argument.
 
 **What replaces it until a signed release exists.** The checksum, and it is stronger than
 people assume: every release publishes `SHA256SUMS.txt`, the installer verifies against it

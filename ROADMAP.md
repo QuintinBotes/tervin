@@ -567,9 +567,11 @@ It does **nothing** for Gatekeeper, and the workflow says so. It also does not r
 already contains the linker-signed bundle by the time the step runs. What it covers is the
 tarball — the `curl` and `npx` routes, which are the two the README recommends.
 
-**The cask's expiry is stated.** Homebrew stops shipping unsigned casks on 1 September
-2026, which is days away. The README now says the route is expected to stop working then
-and names the two that will not.
+**The cask's expiry was stated, and the expiry is not real.** Homebrew disables
+Gatekeeper-failing casks in its own repository on 1 September 2026, and this repository is
+its own tap: Homebrew's maintainers say they do not check signing status on third-party
+taps. The README said the route was expected to stop working and now says what is
+actually true, which is that it survives the date and still meets the dialog.
 
 **A stale claim was corrected, and it was understating.** The README told readers the
 public formula route's first build line "is still the one that fails" on `npm ci`. That
@@ -587,15 +589,17 @@ tag carries (`Formula/tervin.rb:32`, `README.md:822`).
 What is left:
 
 - **Make `brew install --formula tervin` the single headline command**, and demote the
-  Cask to a fallback with its September 2026 warning. The reasoning is the whole macOS
+  Cask to a fallback. The reasoning is the whole macOS
   strategy and it is worth restating: `com.apple.quarantine` is applied by the
   *downloading application*, not the kernel — `curl` and `brew` do not set it, browsers
   do. A formula-compiled binary and a `curl`-installed bundle both launch with no
   Gatekeeper dialog, unsigned. A browser-downloaded `.dmg` is the only ugly route.
 - **Ad-hoc sign the `.app` in CI.** `release.yml:185` already *checks* for a Developer ID
   and correctly reports its absence; ad-hoc signing is the step that is missing.
-- Homebrew stops shipping unsigned casks on **1 September 2026**, which is the date that
-  makes this ordering urgent rather than tidy.
+- Homebrew disables unsigned casks in **its own repository** on 1 September 2026. That
+  was read here as a deadline for this tap and it is not one, so the ordering is tidy
+  rather than urgent. What still argues for it is the dialog, which the cask route cannot
+  avoid now that `--no-quarantine` is gone.
 
 Threshold that changes it: a website "Download for Mac" button aimed at non-technical
 users. At that point the $99 Developer ID and notarization in CI stop being avoidable,
