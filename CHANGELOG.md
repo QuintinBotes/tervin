@@ -4,6 +4,109 @@ Notable changes, newest first. Kept by hand rather than generated from commits: 
 log says what changed, and this is for what it means to someone using it. Releases before
 1.0.0 are in [CHANGELOG-0.x.md](CHANGELOG-0.x.md).
 
+## 2.1.0
+
+Shipped on 2026-08-31. A minor version: nothing was removed and nothing broke. What it is
+about is a product that had stopped agreeing with itself in eleven small places, most of
+them found by using it rather than by reading it.
+
+### A file an agent prints opens in Tervin
+
+- **Clicking a path used to leave.** Both routes to one ended at the system handler, so
+  following a stack frame out of a test run raised whatever the OS had registered for
+  `.ts` and put the file in front of you with Tervin behind it.
+- **The document viewer was inconsistent with itself**: it opened a link in the panel when
+  the destination ended in `.md` and handed it to the system otherwise. Two links in one
+  paragraph, two destinations, and the only thing deciding was an extension you cannot see.
+- **`Open with default application`** is on the same link's context menu, second, so the
+  press with no menu behind it stays the common one. That is where a `.png` should go, and
+  only the reader knows which this is.
+
+### The file explorer keeps up, and can show you where a file is
+
+- **Refresh cleared the tree and listed the root**, so an agent writes `src/new.ts`, you
+  press Refresh to see it, and the button closes `src`. It now re-reads the root and every
+  open directory where they stand.
+- **It re-reads when the window comes back.** There is still no directory watcher, on
+  purpose: a tree that moves while you are reading it is worse than one a moment stale.
+- **Reveal** shows a file in Finder with the item selected. Outside the project is the
+  same question `open_path` asks, answered on a second press.
+
+### Copy in the pane menu copies
+
+- **It did not, and said nothing.** The call was `void navigator.clipboard.writeText(x)`
+  with no rejection handler, so WebKit's refusal went nowhere and the menu closed looking
+  exactly as it does on success. Command-C worked because it is deliberately unbound and
+  falls through to the platform.
+- **There is a synchronous fallback now**, and the write answers whether it happened. Eight
+  other sites wrote the same call with `.catch(() => {})`; four of them now go through the
+  one helper.
+- **The menu draws its keys.** Copy, Paste and Select all, written out because none of the
+  three is in the keymap: Command-C and Command-V are unbound on purpose.
+
+### The command palette moved to Command-P
+
+- **Command-K clears the terminal**, which is what every other macOS terminal does, and the
+  terminal is Tervin's default surface. So the top bar advertised a chord that did
+  something else wherever you were most likely to press it.
+- **A rebind survives**, because an override is stored against the action id and not the
+  keys. Command-K was also the product's only doubly bound chord, and a new test records
+  that there is now none.
+
+### Notices take themselves away
+
+- **After long enough to read**, derived from the sentence at 200 words per minute with a
+  five second floor, because the rail carries both "Copied." and a two-line refusal.
+- **Not while you are reading it**, and not while the window is hidden. A notice raised
+  while you were in another application is the one most worth keeping.
+- **Not recorded as read.** Dismiss remembers a sentence so the backend does not raise it
+  again; a clock running out is nobody saying anything, so nothing is remembered.
+
+### The workspace database says which schema it holds
+
+- **`PRAGMA user_version`**, where there was none. A database written by a newer Tervin is
+  now refused with what was found, what was expected and what to do, and nothing is written
+  to it, not even the journal mode.
+- **An existing database is adopted rather than treated as empty**, which was established
+  from the schema's history rather than assumed: it can only be missing objects, never hold
+  one a fresh database lacks.
+
+### Ten defects that had a report behind them
+
+- **The approval sheet's two answers were below the fold** at 1440x900 on a request
+  carrying a long command. The card scrolled as one piece; now the body scrolls and the
+  decisions do not move.
+- **Escape did not close four overlays** it had taken the keyboard from: the directory
+  jump, command history, saved commands and connections. The key was consumed and nothing
+  closed.
+- **The chrome named a branch you had left.** Nothing re-read the repository unless a
+  command ran in Tervin, so switching branches anywhere else left the top bar wrong.
+- **New tab made a pane.** Command-Shift-N shared an arm with Command-T, so the one action
+  that could produce a tab never did, while Command-Shift-W closed a real one.
+- **Command-W killed a pane with a build running in it** and asked nothing, while
+  Command-Shift-W, which takes the whole tab, always confirmed.
+- **A dock chord composited to 3.92:1 on Paper.** The previous fix measured Graphite only
+  and read as finished. The census that would have caught it now exists.
+
+### Two censuses and a lint
+
+- **Contrast that is not what the stylesheet says.** Every `opacity` in `base.css`
+  measured as composited, non-text boundaries against WCAG 1.4.11, and `color-mix` in a
+  colour refused outright. Completeness is checked against the stylesheet, so the next one
+  cannot be outside the census the way the dock chord was.
+- **Every status dot declares itself.** An AST walk, which is what beats the two source
+  scans `ACCESSIBILITY.md` records as abandoned: it cannot match a comment and cannot miss
+  a ternary. All 28 were decorative and none was the sole statement of a state.
+- **A document a comment cites is a document this repository has.** 78 citations of a
+  checklist deleted in August survived, most written as evidence for observations nobody
+  had made.
+
+### Documents
+
+- **`CHANGELOG.md` 27,854 words to 12,824**, with pre-1.0 history moved to
+  `CHANGELOG-0.x.md`. `ARCHITECTURE.md` 25,229 to 17,240, `DESIGN.md` 12,846 to 9,128,
+  `SECURITY.md` 11,219 to 9,395. What went is the retelling; every fact and caveat stayed.
+
 ## 2.0.0
 
 Shipped on 2026-08-31. A major version because a documented install route was removed:
