@@ -599,7 +599,7 @@ fn absorb(
 }
 
 /// Lowercase hex, for a digest that ends up in a database row and in a diff.
-fn hex(bytes: impl AsRef<[u8]>) -> String {
+pub(crate) fn hex(bytes: impl AsRef<[u8]>) -> String {
     use std::fmt::Write;
     let bytes = bytes.as_ref();
     let mut out = String::with_capacity(bytes.len() * 2);
