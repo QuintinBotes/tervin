@@ -74,6 +74,47 @@ Two later instructions from the owner are decisions too: the terminal well may c
 renderer if that is what reaching the mockup look takes (section 9), and the tech stack
 may change anywhere a change is faster and measurably better (section 13).
 
+### 2.1 Decisions 23 to 36, taken so that implementation asks nothing
+
+| # | Decision |
+|---|---|
+| 23 | **Branching.** The explorer-search work was committed on its own (`0921e82`). Each phase is a branch off `main`, `v3-phase-<n>`, merged to `main` when the phase is green. |
+| 24 | **Spec lifecycle has five states**: draft, clarifying, approved, executing, done. Done means every Task under it is done or cancelled and, where criteria exist, every criterion is met. Forge's implementing is executing; validated and closed collapse into done. |
+| 25 | **Approval promotes.** A Task under an unapproved Spec is `backlog`; approval moves every Task under it to `ready_for_agent`; a Task with no Spec starts at `ready_for_agent`; `ready` is reached only by hand and shows as "Held". Each move is a `task_transitions` row with the approval as actor. |
+| 26 | **Worktrees branch from the project's base branch at its current tip**, after a fetch when a remote exists. The modal shows "from main at <sha>". The branch name is editable. |
+| 27 | **Approve and merge squashes by default, per project**: one commit titled with the Task, carrying the Spec id, a trace link and the agent as co-author. Project setting offers squash, merge commit, or rebase. |
+| 28 | **Send back reopens** (`in_progress`, note sent as the next prompt when the Thread is alive; otherwise `ready_for_agent` with the note attached). **Reject cancels** and keeps the worktree until archived. **Approve and merge deletes** the worktree and branch after the merge lands. Every verdict is a Ledger row. |
+| 29 | **Secrets are environment variable names only.** Every secret field takes a name; Tervin resolves it through the login shell at the moment of use; Test connection reads it live; absent says "not set in your environment". Tervin writes no secret to disk. No Keychain; see the signing constraint in SECURITY.md. |
+| 30 | **The container image comes from `.tervin/Dockerfile`**, read under the no-write guard, built by a "Build image" button that fills a pane with the `docker build` line and never runs it. The image name becomes the default once a build has been observed to succeed. One example Dockerfile ships in `docs/`, never written into a project. |
+| 31 | **GitHub: token first, App as well.** Two rows in Integrations; whichever is configured and observed working is used, and the PR tab says which. |
+| 32 | **Trackers: pull to Backlog on demand, push status always for linked Tasks.** Issues appear in Launchpad; Dispatch links a Task; every status change and verdict is pushed as a comment and a transition where the tracker allows; the card shows the tracker key. Nothing pulls or pushes without a link. |
+| 33 | **The daemon's HTTP listener binds loopback only**, port shown in Settings. Sign-in callbacks work; SCIM from a hosted provider cannot reach it and the Team screen says so beside the endpoint. Partial until a provisioning call is observed. |
+| 34 | **Prices live in `prices.toml`** with an as-of date; the estimate's hover names the date; a test fails when the file is older than ninety days; local models are priced zero with the basis "local, no metered cost". |
+| 35 | **Four dependencies, pinned**: `lucide-react` for icons, `dagre` for the graph layout, `sqlite-vec` statically linked through its Rust crate. Charts, drag and drop and the timeline are hand-rolled SVG on `drag.ts`. |
+| 36 | **3.0.0 when phase 8 lands.** Until then the six status notices say "3.0.0 in progress, builds as 2.2.0". |
+
+### 2.2 Defaults the owner accepted without a question
+
+1. Task key `<PREFIX>-<n>`; prefix per project, default the first four letters of the repository name in capitals; `n` per project.
+2. Port range 4000 to 4999, configurable; the allocator confirms the port is free at launch.
+3. Deleting a Task with a live Thread is refused: "Stop the agent first".
+4. Email is SMTP: host, port, user in Settings; password as an environment variable name.
+5. Slack is an incoming webhook, one way.
+6. Desktop notifications use the existing notification path.
+7. The embedding model is chosen in Settings from the endpoint's list; none chosen means full-text only, and the Knowledge panel says so.
+8. The index walks gitignore-aware through `file-index`, text files up to 1MB, skipping SECURITY.md's credential-file list.
+9. Insights retention is the history retention window.
+10. Single-agent mode has no plan gate; the plan shows in the Task's Plan tab.
+11. With one identity the signed-in identity is admin; the other roles are enforced only on sign-in identities.
+12. The launch prompt names: the task title and key, the spec path, the role path, the criteria, the notes file path, the branch, the port. Nothing else, ever.
+13. Docker present and no image set: the segment says "No image set in Settings".
+14. CI stays: `ci.yml` and Dependabot.
+15. Spec slug is the kebab of the title, unique by numeric suffix.
+16. A note is required for Send back and Reject, optional for Approve.
+17. Board automation rules are authored in Settings, each shown as a sentence, loop guard ten actions per rule per minute.
+18. Task kind and priority keep Forge's sets, each a pill.
+19. Graph clusters per Spec are dagre compound nodes.
+
 ## 3. Product boundary
 
 A personal agentic development environment for one developer running several coding
@@ -91,7 +132,7 @@ Forge is Python 3.14, FastAPI, Postgres. None of it runs. What is translated:
 | Forge | Tervin home | What comes over |
 |---|---|---|
 | `forge_contracts.enums.TaskStatus` and `forge_board/workflow.py` | `crates/work-engine/src/task.rs` | The eight statuses and `TASK_STATUS_TRANSITIONS`, the legal-transition table, verbatim. `can_transition` is the only way a status changes. |
-| `forge_contracts.enums.SpecStatus`, `dtos.SpecManifest`, `OpenQuestion`, `ADR`, `RequirementTrace`, `CheckResult`, `ValidationReport` | `crates/work-engine/src/spec.rs` and `crates/block-engine/src/spec_file.rs` | The lifecycle draft, clarifying, approved, implementing, validated, closed; the manifest fields; traceability rows; validation checks. |
+| `forge_contracts.enums.SpecStatus`, `dtos.SpecManifest`, `OpenQuestion`, `ADR`, `RequirementTrace`, `CheckResult`, `ValidationReport` | `crates/work-engine/src/spec.rs` and `crates/block-engine/src/spec_file.rs` | The lifecycle, folded to five states per decision 24; the manifest fields; traceability rows; validation checks. |
 | `forge_contracts.enums.ApprovalGate` (spec, plan, pr) and `forge_approval` | `crates/work-engine/src/gates.rs` on top of `rules-engine` | Gate types as Tervin Rules approval kinds. Deploy and incident gates do not exist here because nothing deploys. |
 | `forge_contracts.enums.ExecutionMode`, `SubAgentPolicy`, `HandoffRules`, `forge_coordinator` | `crates/work-engine/src/coordinator.rs` | Single-agent and supervised multi-agent modes, the plan gate, dispatch by role under policy. |
 | `forge_board/automation/*` | `crates/work-engine/src/automation.rs` on top of `block-engine`'s triggers | Rules with conditions, actions, a loop guard and a snapshot. |
@@ -113,7 +154,7 @@ pub struct SpecId(String);          // the frontmatter id, ULID
 pub struct TaskId(String);
 pub struct RoleId(String);
 
-pub enum SpecStatus { Draft, Clarifying, Approved, Implementing, Validated, Closed }
+pub enum SpecStatus { Draft, Clarifying, Approved, Executing, Done }   // decision 24
 pub enum TaskStatus { Backlog, Ready, ReadyForAgent, InProgress, InReview, Blocked, Done, Cancelled }
 pub enum ExecutionMode { SingleAgent, SupervisedMultiAgent }
 pub enum Isolation { Worktree, Container, Gvisor }
@@ -247,9 +288,10 @@ unchanged.
 
 `SURFACES` in `App.tsx` becomes twelve entries with a `tab: boolean` flag on five. The
 palette, the rail and the tab row all read it. `keymap.ts` binds `surface.*` on ⌘1 to
-⌘5 for the tab five in tab order, then ⌘6 to ⌘9 and ⌘0 in rail order for the next five,
-and the last two are palette-only with the reason stated in `ACTION_STATUS`. Settings
-becomes a surface and keeps ⌘, as a second chord. The comments in `SURFACES` that record
+⌘5 for the tab five in tab order (Terminal, Board, Agents, Specs, Settings), then ⌘6 to
+⌘9 and ⌘0 in rail order for Overview, Runs, Insights, Review and Ledger, and ⇧⌘8 and
+⇧⌘9 for History and Debug, so every surface keeps a chord and the defect CLAUDE.md
+records for History cannot recur. Settings keeps ⌘, as a second chord. The comments in `SURFACES` that record
 why History and Tasks were where they were are kept, because they are history.
 
 ### 7.2 The chrome system
