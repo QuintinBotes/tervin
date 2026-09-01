@@ -1273,19 +1273,61 @@ export const STRINGS = {
   "explorer.reading": "Reading…",
   "explorer.symlink": "{path} (symlink)",
 
+  /* The search field. Two sources, named separately and never merged: a fuzzy path score
+     and a substring hit in a file's text are not comparable numbers, and `search_all`
+     already refuses to rank across sources for that reason. */
+  "explorer.search.placeholder": "Search files",
+  "explorer.search.label": "Search files by name, and open files by content",
+  "explorer.search.clear": "Clear",
+  "explorer.search.clear.why": "Clear the search and show the tree again",
+  "explorer.search.searching": "Searching…",
+  "explorer.search.paths": "Paths",
+  "explorer.search.content": "In open files",
+  /* What was searched, not merely that nothing was found. The index knows how many
+     files it walked, and a bare "no matches" hides the difference between a file that
+     is not there and a file the walk never reached. */
+  /* `count` carries the separator and `n` only picks the plural: `t` interpolates with
+     `String(value)`, so a `#` would print 24318 where a reader needs 24,318. */
+  "explorer.search.paths.none":
+    "No path matches, in {count} {n, plural, one {file} other {files}} indexed.",
+  "explorer.search.paths.unindexed":
+    "No path matches. The file index has not been built for this directory.",
+  /* Said whenever the walk was capped, match or no match: a result list from a
+     truncated index is a partial answer and may not present itself as a whole one. */
+  "explorer.search.truncated":
+    "The index was capped at {count} entries and did not reach every file. Rebuild it from Tasks.",
+  "explorer.search.content.none":
+    "No text matches, in {n, plural, one {# open file} other {# open files}}.",
+  "explorer.search.content.empty":
+    "No files are open, so there is no text to search. Opening a file adds it here.",
+  /* A file the panel would not read is named rather than dropped: a content search that
+     silently skipped the one file the answer was in is a search that lied about its
+     scope. `fs_read_text` returns the reason as a sentence and it is shown verbatim. */
+  "explorer.search.content.refused": "{name} was not searched. {reason}",
+  "explorer.search.content.line": "line {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {# more match in this file} other {# more matches in this file}}",
+
   "pane.copy.refused":
     "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
   "explorer.copyPath": "Copy path",
+  /* The row menu. Replaced two buttons that sat in the row and spent about 130px of a
+     column that floors at 180. */
+  "explorer.menu.label": "Actions for {name}",
+  "explorer.menu.open": "Open",
+  "explorer.menu.insert": "Insert path in terminal",
+  "explorer.menu.insert.nopane": "No pane is open, so there is nowhere to write the path.",
   "explorer.copyPath.why": "Copy the path to {name}.",
   "explorer.copyPath.done": "Copied {path}.",
   "explorer.copyPath.refused":
     "The clipboard refused the write, so nothing was copied. The path is in this row's tooltip.",
   "explorer.footer.click":
     "A click opens the file in a panel: markdown rendered, anything else as its own text, editable where Tervin can write it.",
-  "explorer.footer.writes":
-    "types the shell-quoted path into the focused pane, and runs nothing.",
-  "explorer.footer.writes.agents":
-    "types the shell-quoted path at the terminal's focused pane and takes you there, and runs nothing.",
+  /* The two labelled controls that used to sit in every row are a menu now. The footer
+     has to name the gesture, because a menu nobody right-clicks for is a menu that is
+     not there — and the keyboard half is named too, since it is the one nobody guesses. */
+  "explorer.footer.menu":
+    "Right-click a row, or press Shift-F10, for open, copy, insert and reveal. Insert writes at the prompt and runs nothing.",
 
   /* ------------------------------------------------------------------ the file viewer */
 
@@ -2257,12 +2299,13 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "keys.unbound",
   "keys.unreadable",
   "keys.footer",
-  // The file panel: what Refresh does not do, what Copy path copies, and the two panes
-  // it can fail to reach.
+  // The file panel: what Refresh does not do, and the gesture that reaches the row menu
+  // — a sentence a translation cannot drop, because a menu nobody right-clicks for is a
+  // menu that is not there.
   "explorer.refresh.notice",
   "explorer.footer.click",
-  "explorer.footer.writes",
-  "explorer.footer.writes.agents",
+  "explorer.footer.menu",
+  "explorer.menu.insert.nopane",
   // The viewer: when a write happens, that an unsaved edit cannot be recovered, and the
   // three footers. "Nothing is coloured by language" is a refusal with its reason
   // attached — a translation that kept only the first half would read as "not yet".

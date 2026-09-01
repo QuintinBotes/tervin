@@ -553,47 +553,49 @@ describe("the file explorer's route into the viewer", () => {
     });
   });
 
-  it("offers the path control on every file, not only on the ones it renders", async () => {
-    // The claim is unchanged and the control it is about has swapped places with the
-    // click: whether Tervin can *show* a file is the host's answer, established by
-    // reading, so neither control may be withheld on a guess from an extension.
+  it("offers the path menu on every file, not only on the ones it renders", async () => {
+    // The claim is unchanged and only the affordance moved: whether Tervin can *show* a
+    // file is the host's answer, established by reading, so the menu may not be withheld
+    // on a guess from an extension. Every file row gets the same one.
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    const controls = screen.getAllByTestId("explorer-type-path");
-    expect(controls.map((c) => c.getAttribute("title"))).toEqual([
-      "Copy the path to README.md.",
-      "Copy the path to Cargo.toml.",
-    ]);
+    for (const name of ["README.md", "Cargo.toml"]) {
+      fireEvent.contextMenu(screen.getByText(name).closest(".tree-row")!);
+      expect(screen.getByTestId("explorer-menu").getAttribute("aria-label")).toBe(
+        `Actions for ${name}`,
+      );
+      expect(screen.getByTestId("explorer-menu-copy")).not.toBeNull();
+    }
   });
 
-  it("copies the path when the path control is pressed, and opens nothing", async () => {
+  it("copies the path from the menu, and opens nothing", async () => {
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    fireEvent.click(screen.getAllByTestId("explorer-type-path")[0]!);
-    // The clipboard, not a pane. The control used to write the shell-quoted path at a
-    // prompt; "Type path" named the mechanism rather than the thing anybody wanted from a
-    // file row, so it copies now and reaches no shell at all.
+    fireEvent.contextMenu(screen.getByText("README.md").closest(".tree-row")!);
+    fireEvent.click(screen.getByTestId("explorer-menu-copy"));
+    // The clipboard, not a pane. Copying and inserting at a prompt are two rows on the
+    // menu now, and this is the one that reaches no shell at all.
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/README.md"));
     expect(writeToPane).not.toHaveBeenCalled();
-    // Instead of the row's own action, not as well as it. The two swapped roles and the
-    // separation is what did not change: one press does one thing.
+    // Instead of the row's own action, not as well as it. `contextmenu` raises no
+    // `click`, so the row's open never ran — one gesture does one thing.
     expect(useWorkspace.getState().markdownFile).toBeNull();
   });
 
-  it("opens nothing either when the path control is reached with the keyboard", async () => {
+  it("opens nothing either when the menu is reached with the keyboard", async () => {
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    // Return on the button fires a keydown that bubbles to the row. Unstopped, the row's
-    // handler runs too — so pressing the path control with the keyboard would open the
-    // file behind the path it typed. The `stopPropagation` on the button is what this
-    // asserts, and it is asserted the same way round as before the two swapped roles:
-    // the *row's* action must not have run. jsdom does not synthesise a click from a
-    // keydown, so what the button itself does on Return is the browser's and not
-    // observable here.
-    fireEvent.keyDown(screen.getAllByTestId("explorer-type-path")[0]!, { key: "Enter" });
+    // Shift-F10 on the row is one key away from Return on the same row, which opens the
+    // file. The opener stops the event for exactly that reason, and this is the assertion
+    // that the two did not collapse: summoning the menu must leave the file shut.
+    fireEvent.keyDown(screen.getByText("README.md").closest(".tree-row")!, {
+      key: "F10",
+      shiftKey: true,
+    });
+    expect(screen.getByTestId("explorer-menu")).not.toBeNull();
     expect(useWorkspace.getState().markdownFile).toBeNull();
   });
 

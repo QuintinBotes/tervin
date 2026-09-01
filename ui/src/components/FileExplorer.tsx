@@ -21,46 +21,79 @@
  * and it was the *only* thing a click could do, on a tree whose whole subject is files
  * you want to look at.
  *
- * ## The path is still reachable, and it has to be
+ * ## Everything else is on a menu the right button opens
  *
- * Every file keeps a second control, labelled `Copy path`, which does what the click used
- * to. It is not a convenience: it is the only route to a file the panel **refuses** —
- * over the size cap, or not UTF-8 — so a click that opened files with no way left to
- * insert a path would leave exactly those files unreachable from here. It writes without
- * a carriage return, nothing runs, and where no pane can be reached it says so in words
- * rather than failing quietly.
+ * A file's path, an insert at the prompt and a reveal in Finder all live on a row menu,
+ * summoned with `contextmenu` or with Shift-F10 on the focused row.
  *
- * The two controls swapped roles rather than one replacing the other, and that is what
- * keeps the row honest: the press with the larger target is now the press with the
- * smaller consequence. Opening a panel is undone by closing it; typing into a prompt is
- * undone by finding the prompt and deleting a line you did not write.
+ * They were two labelled buttons in the row itself, and the reason they moved is width:
+ * the column floors at 180px, *Copy path* and *Reveal* together spent about 130 of it,
+ * and the filename — the only thing a tree row exists to show — was truncated to make
+ * room for controls pressed once a session.
  *
- * ## Why the second control is a control
+ * The argument those buttons were built on ruled out the two obvious alternatives, and
+ * it was right about both: a double-click begins with a single click, so it fires the
+ * row's own handler on the way past; Return on the row is the keyboard twin of the click
+ * and dispatches the same handler. **Neither objection reaches `contextmenu`**, which is
+ * a separate event that raises no `click` at all. The row's open is untouched, and one
+ * gesture still does one thing.
  *
- * The obvious alternatives both take the click back, which is the one thing this row may
- * not do. A double-click begins with a single click, so it would fire the row's own
- * handler on the way past — twice, since both presses of the pair fire. Return on the
- * row is the keyboard twin of the click and dispatches the same handler, so binding it
- * here would collapse the same two acts from the other side. What is left is a second
- * affordance that is visibly a second affordance: labelled, beside the name, reached by
- * pointer or by Tab, and with `.tree-row-action` holding its space so no name reflows
- * under a moving cursor.
+ * **The keyboard route had to be built rather than inherited, and it is now better than
+ * what it replaced.** `ACCESSIBILITY.md` recorded the old buttons as the one keyboard
+ * claim on that page resting on reading a stylesheet instead of running something: they
+ * were `visibility: hidden` until `:hover` or `:focus-within`, so Tab reached them only
+ * because the row's own button revealed them first, and jsdom computes neither
+ * pseudo-class. Shift-F10 and the `ContextMenu` key are the WAI-ARIA bindings, depend on
+ * no cascade, and are asserted in `explorer.marks.dom.test.tsx`.
  *
- * Neither is ever disabled or withheld. Whether Tervin can show a file is the host's
- * answer rather than this panel's — `fs_read_text` establishes the size and the encoding
- * by reading — so greying a row out here would be a guess from an extension, and the
- * guess is wrong for the `.log` that is plain text and the `.txt` that is a gigabyte.
- * Pressing always gets an answer, and a refusal naming its reason is one.
+ * `Open` is on the menu even though the row's click already opens. A menu listing only
+ * the secondary acts asks the reader to know which act is primary before they can find
+ * anything, and not having to know that is what a menu is for.
  *
- * ## Drawn on two surfaces
+ * ## Search asks the index, and never the tree
  *
- * The terminal keeps its explorer and Agents gains one, from this component rather than
- * from a second written to match. `where` is the whole difference and it decides two
- * things: which `data-testid` the column carries — both surfaces are in the DOM at once,
- * because unmounting the terminal would close its shells — and whether `Copy path` has to
- * say that it will take you to the pane it types into. From Agents that pane is off
- * screen, and a control that wrote a line somewhere the reader cannot see would be
- * exactly the silent write this panel just stopped making.
+ * The field above the rows does not filter what is drawn. It cannot: the tree is lazy,
+ * so at the moment somebody types it usually holds the root and two directories they
+ * happened to open, and a filter over that would answer "nothing here" for a file that
+ * is plainly in the repository. That is the honesty rule failing at the exact keystroke
+ * the reader asked for help, which is worse than having no search.
+ *
+ * So a non-empty query replaces the tree with results from `path_complete`, over the
+ * file index that walked the whole project — and the empty query puts the tree back
+ * with its expansion intact, because `expanded` is never cleared.
+ *
+ * **The index is bounded and says so.** It caps entries, depth and wall-clock time, so a
+ * file the walk never reached is routine rather than exceptional. Every result list
+ * therefore carries what was searched — `path_index_status` supplies the count — and a
+ * capped walk is named whether or not anything matched. "No matches" is a claim this
+ * panel is not entitled to make; "no matches in the 24,318 files this walk reached" is.
+ *
+ * **Nothing here honours the Dotfiles and Ignored controls.** Those decide what a
+ * *listing* of one directory shows, and a search is the other question: somebody typing
+ * a name is asking whether the file exists, not whether git tracks it. The index's own
+ * gitignore handling still applies, because that is where the walk happened.
+ *
+ * ## Content search is the open files, and only those
+ *
+ * The second section searches the text of the files in `openFiles` — the ones already
+ * opened in the panel — by reading each through `fs_read_text` and matching lines.
+ *
+ * Bounded to those on purpose. Searching the project's *text* is a different feature
+ * with a different cost: it needs a content index or a ripgrep subprocess, it has to
+ * decide about binary files and huge ones, and it is not something to grow into a file
+ * tree by accident. What this is instead is the question a reader actually has with four
+ * files open — "which of these mentioned that" — answered from bytes the app has already
+ * been given permission to read.
+ *
+ * A file `fs_read_text` refuses — over the size cap, or not UTF-8 — is **named** rather
+ * than skipped. A content search that silently dropped the one file the answer was in
+ * would be lying about its own scope, and the host already returns the reason as a
+ * sentence.
+ *
+ * The two sections are never merged into one ranked list. A fuzzy path score and a
+ * substring hit in a file's text are not comparable numbers, and `search_all` refuses
+ * the same merge for the same reason: ordering them together would be a claim about
+ * relevance that nobody computed.
  *
  * ## What it deliberately does not do
  *
@@ -75,6 +108,7 @@ import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
+import { writeToPane } from "./TerminalPane";
 
 
 interface Node {
@@ -84,6 +118,126 @@ interface Node {
 
 /** Which surface this tree is drawn on. See "Drawn on two surfaces" above. */
 export type ExplorerSurface = "terminal" | "agents";
+
+/**
+ * How long a keystroke waits before the search runs.
+ *
+ * Every query is one IPC round trip for paths and one `fs_read_text` per open file, and
+ * a burst of them is wasted rather than merely early: only the last query's answer is
+ * ever drawn. 90ms is under the ~100ms at which a person reads a response as caused by
+ * what they typed, so the field still feels immediate while a word typed at a normal
+ * 200ms-per-character costs one search instead of five.
+ *
+ * Deliberately not zero even though the path index is an in-memory snapshot that touches
+ * no filesystem. The content half reads real files, and it is the half that would be
+ * re-run per keystroke without this.
+ */
+const SEARCH_DEBOUNCE_MS = 90;
+
+/**
+ * How many path results are asked for.
+ *
+ * The panel is one narrow scrolling column and nobody reads the fortieth fuzzy match;
+ * past that the list is answering a different question ("what is in this repository")
+ * that the tree below already answers better. `path_complete` ranks before it truncates,
+ * so this drops the worst matches rather than an arbitrary slice.
+ */
+const PATH_RESULT_LIMIT = 40;
+
+/**
+ * How many matching lines are kept per open file.
+ *
+ * A query like `import` matches a hundred lines in one file and would bury the other
+ * three files' results under it. Five is enough to see whether this is the file you
+ * meant; the count of what is not shown is drawn beneath them, so the truncation is
+ * visible rather than silent.
+ */
+const CONTENT_MATCHES_PER_FILE = 5;
+
+/**
+ * How much of a matching line is kept.
+ *
+ * A minified file is one line several megabytes long, and putting it in a React tree
+ * costs the window. Trimmed at both ends of what is stored, not merely hidden with CSS.
+ */
+const CONTENT_LINE_CAP = 240;
+
+/** One matching line in one open file. */
+interface TextHit {
+  /** 1-based, as an editor counts. */
+  line: number;
+  text: string;
+}
+
+/** What one open file answered. */
+interface FileMatches {
+  path: string;
+  /** Capped at {@link CONTENT_MATCHES_PER_FILE}. */
+  hits: TextHit[];
+  /**
+   * Every line that matched, including the ones not kept.
+   *
+   * Counted rather than derived from `hits.length`, so the row beneath them can say how
+   * many are not shown. A cap that hides its own size is a result list quietly claiming
+   * to be complete.
+   */
+  total: number;
+}
+
+/** An open file the panel could not read, with the host's own reason. */
+interface Refusal {
+  path: string;
+  reason: string;
+}
+
+/** Which row a menu is open for, and where it was summoned. */
+interface RowMenuState {
+  x: number;
+  y: number;
+  path: string;
+  name: string;
+  isDir: boolean;
+}
+
+/**
+ * The window of a long line to keep, centred on the match.
+ *
+ * A minified bundle is one line several megabytes long. Slicing from the start would
+ * reliably cut the match off, so the kept window is centred on where the match actually
+ * is and the elision is marked at whichever end lost text.
+ */
+function around(line: string, at: number): string {
+  if (line.length <= CONTENT_LINE_CAP) return line;
+  const start = Math.max(0, at - Math.floor(CONTENT_LINE_CAP / 3));
+  const end = start + CONTENT_LINE_CAP;
+  return `${start > 0 ? "…" : ""}${line.slice(start, end)}${end < line.length ? "…" : ""}`;
+}
+
+/**
+ * Every line of one file that contains the query, capped, plus how many there were.
+ *
+ * Case-insensitive and a plain substring: not a regex, because a query typed into a
+ * search box is a string somebody means literally, and `.` or `(` from a filename would
+ * otherwise silently change what is matched.
+ */
+function matchesIn(text: string, needle: string): { hits: TextHit[]; total: number } {
+  const lower = needle.toLowerCase();
+  const hits: TextHit[] = [];
+  let total = 0;
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    const at = line.toLowerCase().indexOf(lower);
+    if (at === -1) continue;
+    total += 1;
+    // Counting continues past the cap: `total` is the honest number and the loop cannot
+    // stop early without giving it up.
+    if (hits.length < CONTENT_MATCHES_PER_FILE) {
+      hits.push({ line: i + 1, text: around(line, at) });
+    }
+  }
+  return { hits, total };
+}
 
 export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface } = {}) {
   const s = useWorkspace();
@@ -122,6 +276,198 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
    * value would be the one it captured on mount rather than the one the last press wrote.
    */
   const pendingReveal = useRef<string | null>(null);
+
+  /**
+   * The open row menu, or `null`.
+   *
+   * Coordinates rather than an anchor element: the menu is `position: fixed` and the row
+   * under it scrolls, so a menu that tracked its row would slide off the panel while
+   * open. Pinned where it was summoned, which is what every platform menu does.
+   */
+  const [menu, setMenu] = useState<RowMenuState | null>(null);
+
+  /**
+   * Open the menu for a row, from a pointer or from the keyboard.
+   *
+   * The keyboard route passes the row's own rectangle, because Shift-F10 has no pointer
+   * position and a menu at 0,0 is a menu somewhere else on the screen.
+   */
+  const openMenu = useCallback((at: RowMenuState) => {
+    setSelected(at.path);
+    setMenu(at);
+  }, []);
+
+  // Closed by anything that moves the window or the rows under it. A menu pinned to a
+  // coordinate is wrong the moment either changes, and a stale menu still acts on the
+  // row it was opened for — so it goes rather than follows.
+  useEffect(() => {
+    if (menu === null) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        // Stopped here rather than allowed to continue: Escape closing a menu and Escape
+        // reaching the shell are different acts, and the pane is one keypress away.
+        e.preventDefault();
+        e.stopPropagation();
+        setMenu(null);
+      }
+    };
+    window.addEventListener("resize", close);
+    window.addEventListener("blur", close);
+    // Capture, so a click that lands on another control closes this before that control
+    // runs — the ordering every platform menu has.
+    window.addEventListener("mousedown", close, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("resize", close);
+      window.removeEventListener("blur", close);
+      window.removeEventListener("mousedown", close, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [menu]);
+
+  /**
+   * The keyboard opener, shared by every row on both lists.
+   *
+   * Shift-F10 is the WAI-ARIA binding and `ContextMenu` is the key some keyboards carry;
+   * both are what a screen-reader user reaches for. This is the half that makes replacing
+   * two visible buttons with a menu an even trade rather than a loss — see the header.
+   */
+  const menuKeyDown = useCallback(
+    (e: React.KeyboardEvent, path: string, name: string, isDir: boolean) => {
+      if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return false;
+      e.preventDefault();
+      e.stopPropagation();
+      const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      openMenu({ x: box.left + box.width / 2, y: box.bottom, path, name, isDir });
+      return true;
+    },
+    [openMenu],
+  );
+
+  // ------------------------------------------------------------------ search
+
+  const [query, setQuery] = useState("");
+  const [pathHits, setPathHits] = useState<api.Completion[]>([]);
+  const [fileHits, setFileHits] = useState<FileMatches[]>([]);
+  const [refusals, setRefusals] = useState<Refusal[]>([]);
+  const [index, setIndex] = useState<api.IndexStatus | null>(null);
+  const [searching, setSearching] = useState(false);
+  /**
+   * A search that failed, shown where the results would be.
+   *
+   * Not pushed to the notice rail: the rail is for things that happened once, and a
+   * search re-runs on every keystroke — a failing index would write a line per character.
+   * Shown in place and replaced by the next answer.
+   */
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const openFiles = s.openFiles;
+  /**
+   * A stable identity for the open set.
+   *
+   * `openFiles` is rebuilt by zustand on every store write, so depending on the array
+   * would re-run the search whenever anything anywhere changed. The joined string only
+   * changes when the set does.
+   */
+  const openKey = openFiles.join("\n");
+  const trimmed = query.trim();
+  const isSearch = trimmed !== "";
+
+  useEffect(() => {
+    if (trimmed === "") {
+      setPathHits([]);
+      setFileHits([]);
+      setRefusals([]);
+      setIndex(null);
+      setFailure(null);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    /**
+     * Which answers may still be drawn.
+     *
+     * Two searches can be in flight when typing outruns the round trip, and they do not
+     * necessarily come back in order. The flag is cleared by cleanup before the next
+     * effect runs, so only the newest query's answer reaches state and an older one that
+     * lands late is dropped rather than overwriting it.
+     */
+    let live = true;
+    const handle = setTimeout(() => {
+      void (async () => {
+        try {
+          const paths = await api.pathComplete(trimmed, "any", root, PATH_RESULT_LIMIT);
+          if (!live) return;
+          setPathHits(paths);
+          // Asked per search rather than cached: a rebuild can land between two
+          // keystrokes, and a stale count is exactly the kind of number this panel is
+          // not allowed to print beside a result list.
+          const status = await api.pathIndexStatus();
+          if (!live) return;
+          setIndex(status);
+
+          // The open files, read in parallel. Each is already inside the project and
+          // already subject to `fs_read_text`'s own size and encoding limits, so this
+          // adds no reach — it reads what the panel would read if you clicked the row.
+          const answers = await Promise.all(
+            openFiles.map(async (path) => {
+              try {
+                const file = await api.fsReadText(path);
+                return { path, file, reason: null as string | null };
+              } catch (e) {
+                return { path, file: null, reason: describeError(e) };
+              }
+            }),
+          );
+          if (!live) return;
+
+          const found: FileMatches[] = [];
+          const refused: Refusal[] = [];
+          for (const answer of answers) {
+            if (answer.file === null) {
+              refused.push({ path: answer.path, reason: answer.reason ?? "" });
+              continue;
+            }
+            const { hits, total } = matchesIn(answer.file.text, trimmed);
+            if (total > 0) found.push({ path: answer.path, hits, total });
+          }
+          setFileHits(found);
+          setRefusals(refused);
+          setFailure(null);
+        } catch (e) {
+          if (!live) return;
+          // The path half failed, which is the half that decides whether there is a
+          // result list at all. Said rather than drawn as an empty one: "no matches" and
+          // "the index could not be asked" are different answers.
+          setPathHits([]);
+          setFileHits([]);
+          setRefusals([]);
+          setIndex(null);
+          setFailure(describeError(e));
+        } finally {
+          if (live) setSearching(false);
+        }
+      })();
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      live = false;
+      clearTimeout(handle);
+    };
+    // `openFiles` is covered by `openKey`; depending on the array itself would re-run
+    // this on every unrelated store write.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trimmed, openKey, root]);
+
+  /** Open a result. The same act as clicking a file in the tree, and deliberately so. */
+  const openHit = useCallback(
+    (path: string) => {
+      setSelected(path);
+      s.setMarkdownFile(path);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const load = useCallback(
     async (path: string | null, key: string) => {
@@ -321,8 +667,76 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
         </button>
       </div>
 
+      {/* Its own row rather than a control in the header. The header is already five
+          items wide at a column that floors at 180px, and a field that shares a line with
+          four buttons is a field nobody can type a path into. */}
+      <div
+        className="row"
+        style={{
+          gap: "var(--sp-3)",
+          padding: "var(--sp-3) var(--sp-6)",
+          borderBottom: "1px solid var(--tervin-line)",
+          flex: "none",
+        }}
+      >
+        <input
+          data-testid={`explorer-search-${where}`}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            // Escape clears the field and stops there. This is an inline control and not
+            // an overlay, so `overlayOpen()` does not cover it — without the stop the key
+            // would carry on to the focused pane, where Escape is a real keystroke that
+            // `vim` and every readline binding depend on. Clearing a search box and
+            // leaving insert mode are not the same act and must not be one press.
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              setQuery("");
+            }
+          }}
+          placeholder={t("explorer.search.placeholder")}
+          aria-label={t("explorer.search.label")}
+          spellCheck={false}
+          className="grow mono"
+          style={{
+            border: "none",
+            borderRadius: 0,
+            padding: 0,
+            minWidth: 0,
+            fontSize: "var(--text-meta)",
+            background: "transparent",
+          }}
+        />
+        {isSearch && (
+          <button
+            className="btn btn-xs btn-ghost"
+            data-testid={`explorer-search-clear-${where}`}
+            title={t("explorer.search.clear.why")}
+            onClick={() => setQuery("")}
+          >
+            {t("explorer.search.clear")}
+          </button>
+        )}
+      </div>
+
       <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
-        {loading.has(ROOT) && rows.length === 0 ? (
+        {isSearch ? (
+          <SearchResults
+            failure={failure}
+            searching={searching}
+            index={index}
+            pathHits={pathHits}
+            fileHits={fileHits}
+            refusals={refusals}
+            openCount={openFiles.length}
+            selected={selected}
+            onOpen={openHit}
+            onMenu={openMenu}
+            onMenuKey={menuKeyDown}
+            root={root}
+          />
+        ) : loading.has(ROOT) && rows.length === 0 ? (
           <div className="meta" style={{ padding: "var(--sp-5) var(--sp-6)" }}>
             {t("explorer.reading")}
           </div>
@@ -364,7 +778,18 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
               tabIndex={0}
               className="tree-row"
               onClick={() => toggle(entry)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                openMenu({
+                  x: e.clientX,
+                  y: e.clientY,
+                  path: entry.path,
+                  name: entry.name,
+                  isDir: entry.is_dir,
+                });
+              }}
               onKeyDown={(e) => {
+                if (menuKeyDown(e, entry.path, entry.name, entry.is_dir)) return;
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
                   toggle(entry);
@@ -450,69 +875,24 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                   {t("explorer.ignored.mark")}
                 </span>
               )}
-              {!entry.is_dir && (
-                // Labelled, because this and clicking the row do two different things
-                // and neither should be guessed at. On every file rather than on the
-                // ones the panel would refuse: this panel cannot tell which those are
-                // — that is the host's answer, established by reading — so withholding
-                // it would be a guess from an extension, and the guess is wrong for the
-                // `.log` that is plain text and the `.txt` that is a gigabyte.
-                <button
-                  className="btn btn-xs btn-ghost tree-row-action"
-                  data-testid="explorer-type-path"
-                  title={t(
-                    "explorer.copyPath.why",
-                    { name: entry.name },
-                  )}
-                  onClick={(e) => {
-                    // The row's own handler opens the file; this control is instead of
-                    // that, not as well as it.
-                    e.stopPropagation();
-                    // Selected only after the write, unlike the row's open. The tooltip
-                    // and the footer claim a path was typed, and a row that marks itself
-                    // over a write that never happened is the interface agreeing with a
-                    // claim nothing carried out.
-                    copyPath(entry.path);
-                    setSelected(entry.path);
-                  }}
-                  // And the same for the keyboard, which is the half that is easy to
-                  // miss: Return on this button also fires a keydown that bubbles to
-                  // the row, so without this it would type the path *and* open the file.
-                  onKeyDown={(e) => e.stopPropagation()}
-                >
-                  {t("explorer.copyPath")}
-                </button>
-              )}
-              {/*
-                Where the file is, rather than what is in it. Asked for from the running
-                app, and it is the one question the panel could not answer: a path was
-                copyable and openable and there was no way to go and look at it beside
-                its neighbours.
-
-                On directories as well as files, which `Copy path` is not: "show me this
-                folder" is the commoner half of the request, and a reveal of a directory
-                selects it in its parent rather than opening it, which is the answer.
-              */}
-              <button
-                className="btn btn-xs btn-ghost tree-row-action"
-                data-testid="explorer-reveal"
-                title={t("explorer.reveal.why", { name: entry.name })}
-                onClick={(e) => {
-                  // Instead of the row's open, not as well as it, exactly as Copy path is.
-                  e.stopPropagation();
-                  void reveal(entry.path);
-                  setSelected(entry.path);
-                }}
-                // Return here would otherwise bubble to the row and open the file too.
-                onKeyDown={(e) => e.stopPropagation()}
-              >
-                {t("explorer.reveal")}
-              </button>
               {loading.has(entry.path) && <span className="meta">…</span>}
             </div>
           ))
         )}
       </div>
+
+      {menu && (
+        <RowMenu
+          state={menu}
+          onOpen={(path) => {
+            setSelected(path);
+            s.setMarkdownFile(path);
+          }}
+          onReveal={(path) => void reveal(path)}
+          onClose={() => setMenu(null)}
+          where={where}
+        />
+      )}
 
       <div
         className="meta"
@@ -557,8 +937,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
             Drawn from `where` on the Agents surface, where the pane is not on screen. A
             control that wrote a line somewhere the reader cannot see would be the silent
             write this panel exists to have stopped making. */}
-        {t("explorer.footer.click")} <strong>{t("explorer.copyPath")}</strong>{" "}
-        {t(where === "agents" ? "explorer.footer.writes.agents" : "explorer.footer.writes")}
+        {t("explorer.footer.click")} {t("explorer.footer.menu")}
       </div>
     </div>
   );
@@ -599,6 +978,448 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
  * A heavier stroke than `TreeMark`'s 1.25: this is a third of the area at the same
  * scale, and at 1.25 it reads as a hairline rather than as a control you can press.
  */
+/**
+ * The row menu: everything a row can do that is not opening it.
+ *
+ * This replaced two labelled buttons that sat in the row itself, and the trade is about
+ * width rather than taste. The column floors at 180px and *Copy path* and *Reveal*
+ * together spent about 130 of it, so the filename — the only thing the row exists to
+ * show — was truncated to make space for two controls that are pressed rarely.
+ *
+ * The argument the buttons were built on ruled out a double-click and Return, because
+ * both begin with the row's own primary act and would fire it on the way past. Neither
+ * objection reaches `contextmenu`: it is a separate event that does not raise `click` at
+ * all, so the row's open is untouched and nothing is collapsed into one press.
+ *
+ * **The keyboard route is not lost, and this is the part that had to be built rather
+ * than assumed.** `ACCESSIBILITY.md` used to record the old buttons as its one keyboard
+ * claim resting on reading a stylesheet rather than running anything: they were
+ * `visibility: hidden` until `:hover` or `:focus-within`, and Tab reached them only
+ * because the row's own button revealed them first. That is now a menu opened by
+ * Shift-F10 or the `ContextMenu` key on the focused row, which is the WAI-ARIA binding,
+ * is testable in jsdom, and does not depend on a cascade.
+ *
+ * `Open` is on the menu even though the row's click already does it. A menu whose rows
+ * are only the secondary acts asks the reader to know which act is primary before they
+ * can find anything, and the point of a menu is that it does not require that.
+ */
+function RowMenu({
+  state,
+  onOpen,
+  onReveal,
+  onClose,
+  where,
+}: {
+  state: RowMenuState;
+  onOpen: (path: string) => void;
+  onReveal: (path: string) => void;
+  onClose: () => void;
+  where: ExplorerSurface;
+}) {
+  const s = useWorkspace();
+  const items: { label: string; testid: string; run: () => void }[] = [];
+
+  // Directories are not opened in the panel — there is nothing to render — so the row
+  // that would do nothing is absent rather than present and dim. Expanding one is what
+  // the click already does.
+  if (!state.isDir) {
+    items.push({
+      label: t("explorer.menu.open"),
+      testid: "explorer-menu-open",
+      run: () => onOpen(state.path),
+    });
+  }
+  items.push(
+    {
+      label: t("explorer.copyPath"),
+      testid: "explorer-menu-copy",
+      run: () => copyPath(state.path),
+    },
+    {
+      // The path as a shell would need it, which is not the path a clipboard should
+      // carry: `copyPath` deliberately writes the raw one because most destinations are
+      // not shells. This is the other half, and it is the act the row's click used to
+      // perform before opening replaced it.
+      label: t("explorer.menu.insert"),
+      testid: "explorer-menu-insert",
+      run: () => {
+        // The focused pane of the focused tab, resolved the way `DirectoryJump` resolves
+        // it: the store holds it per tab, not globally.
+        const st = useWorkspace.getState();
+        const pane = st.tabs.find((tab) => tab.id === st.activeTabId)?.activePaneId ?? null;
+        if (pane === null) {
+          s.pushNotice(t("explorer.menu.insert.nopane"));
+          return;
+        }
+        // No carriage return, and nothing runs. The picker rule: a path arrives at the
+        // prompt where it can be read before it is submitted.
+        writeToPane(pane, quoteForShell(state.path));
+        if (where === "agents") s.setSurface("terminal");
+      },
+    },
+    {
+      label: t("explorer.reveal"),
+      testid: "explorer-menu-reveal",
+      run: () => onReveal(state.path),
+    },
+  );
+
+  return (
+    <div
+      className="overlay-surface"
+      role="menu"
+      aria-label={t("explorer.menu.label", { name: state.name })}
+      data-testid="explorer-menu"
+      // The window-level listener that closes this is on `mousedown` in capture, so a
+      // press inside the menu would close it before the button's own click ran.
+      onMouseDown={(e) => e.stopPropagation()}
+      style={{
+        position: "fixed",
+        // Nudged inside the viewport so a menu summoned near an edge stays reachable.
+        // Same arithmetic as the terminal's menu, against this one's own width and rows.
+        left: Math.min(state.x, window.innerWidth - 220),
+        top: Math.min(state.y, window.innerHeight - items.length * 26 - 16),
+        minWidth: 200,
+        padding: "var(--sp-1) 0",
+        zIndex: 300,
+      }}
+    >
+      {items.map((item) => (
+        <button
+          key={item.testid}
+          role="menuitem"
+          data-testid={item.testid}
+          onClick={() => {
+            item.run();
+            onClose();
+          }}
+          className="row truncate"
+          style={{
+            width: "100%",
+            // The shell rung, read rather than written: `design/components.test.ts`
+            // fails on a literal in this range.
+            height: "var(--h-26)",
+            padding: "0 var(--sp-6)",
+            gap: "var(--sp-2)",
+            fontSize: "var(--text-control)",
+            color: "var(--tervin-ink)",
+            textAlign: "left",
+          }}
+        >
+          <span className="grow truncate">{item.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The matched characters of a fuzzy hit, marked.
+ *
+ * `path_complete` returns the indices it scored on, so the highlight is the matcher's own
+ * answer rather than a second one written here. A UI that re-derived the spans would
+ * eventually disagree with the ranking beside it, and the disagreement would be invisible.
+ */
+function Highlight({ text, positions }: { text: string; positions: number[] }) {
+  if (positions.length === 0) return <>{text}</>;
+  const marked = new Set(positions);
+  const parts: React.ReactNode[] = [];
+  let run = "";
+  let runMarked = marked.has(0);
+  for (let i = 0; i < text.length; i++) {
+    const isMarked = marked.has(i);
+    if (isMarked !== runMarked && run !== "") {
+      parts.push(
+        runMarked ? (
+          <strong key={parts.length} style={{ color: "var(--tervin-ink)" }}>
+            {run}
+          </strong>
+        ) : (
+          <span key={parts.length}>{run}</span>
+        ),
+      );
+      run = "";
+    }
+    runMarked = isMarked;
+    run += text[i];
+  }
+  if (run !== "") {
+    parts.push(
+      runMarked ? (
+        <strong key={parts.length} style={{ color: "var(--tervin-ink)" }}>
+          {run}
+        </strong>
+      ) : (
+        <span key={parts.length}>{run}</span>
+      ),
+    );
+  }
+  return <>{parts}</>;
+}
+
+/** A path shown against the open root, so a narrow column spends its width on the tail. */
+function relativise(path: string, root: string | null): string {
+  if (root && path.startsWith(root + "/")) return path.slice(root.length + 1);
+  return path;
+}
+
+/** A section heading inside the results. */
+function ResultHeading({ label }: { label: string }) {
+  return (
+    <div
+      className="meta"
+      style={{
+        padding: "var(--sp-4) var(--sp-6) var(--sp-2)",
+        textTransform: "uppercase",
+        letterSpacing: "0.06em",
+        color: "var(--tervin-dim)",
+      }}
+    >
+      {label}
+    </div>
+  );
+}
+
+/**
+ * What a query found, in two sections that are never merged.
+ *
+ * See this file's header for why the sections stay apart and why each one states what it
+ * searched. The rule this component exists to keep is that **no line here says "nothing
+ * found" without saying where it looked**: an index that capped its walk and an open set
+ * with no files in it are both routine, and both produce an empty list that means
+ * something other than "the thing is not there".
+ */
+function SearchResults({
+  failure,
+  searching,
+  index,
+  pathHits,
+  fileHits,
+  refusals,
+  openCount,
+  selected,
+  onOpen,
+  onMenu,
+  onMenuKey,
+  root,
+}: {
+  failure: string | null;
+  searching: boolean;
+  index: api.IndexStatus | null;
+  pathHits: api.Completion[];
+  fileHits: FileMatches[];
+  refusals: Refusal[];
+  openCount: number;
+  selected: string | null;
+  onOpen: (path: string) => void;
+  onMenu: (at: RowMenuState) => void;
+  onMenuKey: (e: React.KeyboardEvent, path: string, name: string, isDir: boolean) => boolean;
+  root: string | null;
+}) {
+  if (failure !== null) {
+    return (
+      <div className="empty" data-testid="explorer-search-failed">
+        {failure}
+      </div>
+    );
+  }
+  // Only while there is nothing to show. Once a list is up, re-running on the next
+  // keystroke must not blank it: a result list that flickers to "Searching…" between
+  // characters is unreadable, and the answer it replaces is nearly always still right.
+  if (searching && pathHits.length === 0 && fileHits.length === 0 && index === null) {
+    return (
+      <div className="meta" style={{ padding: "var(--sp-5) var(--sp-6)" }}>
+        {t("explorer.search.searching")}
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="explorer-search-results">
+      <ResultHeading label={t("explorer.search.paths")} />
+      {pathHits.length === 0 ? (
+        <div className="meta" style={{ padding: "0 var(--sp-6) var(--sp-4)" }}>
+          {index === null
+            ? t("explorer.search.paths.unindexed")
+            : t("explorer.search.paths.none", {
+                  n: index.files,
+                  count: index.files.toLocaleString(),
+                })}
+        </div>
+      ) : (
+        pathHits.map((hit) => (
+          <div
+            key={hit.path}
+            role="option"
+            aria-selected={selected === hit.path}
+            tabIndex={0}
+            className="tree-row"
+            data-testid="explorer-search-path"
+            onClick={() => onOpen(hit.path)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              onMenu({
+                x: e.clientX,
+                y: e.clientY,
+                path: hit.path,
+                name: basename(hit.path),
+                isDir: hit.is_dir,
+              });
+            }}
+            onKeyDown={(e) => {
+              if (onMenuKey(e, hit.path, basename(hit.path), hit.is_dir)) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onOpen(hit.path);
+              }
+            }}
+            title={hit.path}
+            style={{ paddingLeft: "calc(var(--sp-6) - 2px)", cursor: "pointer" }}
+          >
+            <TreeMark isDir={hit.is_dir} open={false} />
+            <span
+              className="mono truncate grow"
+              style={{
+                fontSize: "var(--text-meta)",
+                color: hit.is_dir ? "var(--tervin-ink)" : "var(--tervin-ink-2)",
+              }}
+            >
+              <Highlight
+                text={relativise(hit.path, root)}
+                // The scores index the absolute path the host matched on; the row draws
+                // the relative one, so the marks shift by exactly what was trimmed.
+                positions={hit.positions
+                  .map((at) => at - (hit.path.length - relativise(hit.path, root).length))
+                  .filter((at) => at >= 0)}
+              />
+            </span>
+          </div>
+        ))
+      )}
+      {/* Drawn whether or not anything matched: a capped walk qualifies every answer
+          above it, including a full-looking list of forty. */}
+      {index?.truncated === true && (
+        <div
+          className="meta"
+          data-testid="explorer-search-truncated"
+          style={{ padding: "0 var(--sp-6) var(--sp-4)", color: "var(--tervin-dim)" }}
+        >
+          {t("explorer.search.truncated", {
+            count: (index.files + index.directories).toLocaleString(),
+          })}
+        </div>
+      )}
+
+      <ResultHeading label={t("explorer.search.content")} />
+      {openCount === 0 ? (
+        <div className="meta" style={{ padding: "0 var(--sp-6) var(--sp-4)" }}>
+          {t("explorer.search.content.empty")}
+        </div>
+      ) : fileHits.length === 0 ? (
+        <div className="meta" style={{ padding: "0 var(--sp-6) var(--sp-4)" }}>
+          {t("explorer.search.content.none", { n: openCount })}
+        </div>
+      ) : (
+        fileHits.map((file) => (
+          <div key={file.path} data-testid="explorer-search-file">
+            <div
+              className="tree-row"
+              role="option"
+              aria-selected={selected === file.path}
+              tabIndex={0}
+              onClick={() => onOpen(file.path)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onMenu({
+                  x: e.clientX,
+                  y: e.clientY,
+                  path: file.path,
+                  name: basename(file.path),
+                  isDir: false,
+                });
+              }}
+              onKeyDown={(e) => {
+                if (onMenuKey(e, file.path, basename(file.path), false)) return;
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onOpen(file.path);
+                }
+              }}
+              title={file.path}
+              style={{ paddingLeft: "calc(var(--sp-6) - 2px)", cursor: "pointer" }}
+            >
+              <TreeMark isDir={false} open={false} />
+              <span
+                className="mono truncate grow"
+                style={{ fontSize: "var(--text-meta)", color: "var(--tervin-ink)" }}
+              >
+                {relativise(file.path, root)}
+              </span>
+            </div>
+            {file.hits.map((hit) => (
+              <div
+                key={hit.line}
+                data-testid="explorer-search-line"
+                className="row"
+                style={{
+                  gap: "var(--sp-3)",
+                  padding: "0 var(--sp-6) 0 calc(var(--sp-6) + var(--sp-4))",
+                  alignItems: "baseline",
+                }}
+              >
+                <span
+                  className="mono"
+                  style={{
+                    fontSize: "var(--text-meta)",
+                    color: "var(--tervin-dim)",
+                    flex: "none",
+                  }}
+                  aria-label={t("explorer.search.content.line", { line: hit.line })}
+                >
+                  {hit.line}
+                </span>
+                <span
+                  className="mono truncate grow"
+                  style={{ fontSize: "var(--text-meta)", color: "var(--tervin-ink-2)" }}
+                >
+                  {hit.text}
+                </span>
+              </div>
+            ))}
+            {file.total > file.hits.length && (
+              <div
+                className="meta"
+                data-testid="explorer-search-more"
+                style={{
+                  padding: "0 var(--sp-6) var(--sp-3) calc(var(--sp-6) + var(--sp-4))",
+                  color: "var(--tervin-dim)",
+                }}
+              >
+                {t("explorer.search.content.more", { n: file.total - file.hits.length })}
+              </div>
+            )}
+          </div>
+        ))
+      )}
+      {/* Named, never dropped. A content search that skipped the one file the answer was
+          in, and said nothing, would be claiming a scope it did not have. */}
+      {refusals.map((refusal) => (
+        <div
+          key={refusal.path}
+          className="meta"
+          data-testid="explorer-search-refused"
+          style={{ padding: "0 var(--sp-6) var(--sp-3)", color: "var(--tervin-dim)" }}
+        >
+          {t("explorer.search.content.refused", {
+            name: relativise(refusal.path, root),
+            reason: refusal.reason,
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Chevron({ open }: { open: boolean }) {
   return (
     <svg

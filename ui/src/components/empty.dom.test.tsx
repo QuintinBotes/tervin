@@ -495,6 +495,21 @@ const SITES: Site[] = [
   },
 
   {
+    // The search failing, which is not the same as the search finding nothing. `says` is
+    // null because the sentence is the host's own — a failing `path_complete` or a
+    // failing `path_index_status` carries its reason back, and writing a replacement
+    // here would mean the panel guessing at what went wrong.
+    //
+    // No route: there is nothing for a reader to press. Retrying is typing another
+    // character, which they are already doing.
+    file: "components/FileExplorer.tsx",
+    says: null,
+    kind: "unavailable",
+    because:
+      "the sentence is whatever the host said the search failed with, through describeError",
+  },
+
+  {
     file: "components/GitPanel.tsx",
     says: "This project is not a git repository.",
     kind: "unavailable",

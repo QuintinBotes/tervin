@@ -697,7 +697,7 @@ describe("the explorer's one-click contract, after the second route arrived", ()
     expect(writeToPane).not.toHaveBeenCalled();
   });
 
-  it("copies the path from its own control, and opens nothing", async () => {
+  it("copies the path from the row menu, and opens nothing", async () => {
     render(<FileExplorer />);
     await screen.findByText("main.rs");
 
@@ -705,10 +705,8 @@ describe("the explorer's one-click contract, after the second route arrived", ()
       value: { writeText },
       configurable: true,
     });
-    const control = screen
-      .getAllByTestId("explorer-type-path")
-      .find((c) => c.getAttribute("title")!.includes("main.rs"))!;
-    fireEvent.click(control);
+    fireEvent.contextMenu(screen.getByText("main.rs").closest(".tree-row")!);
+    fireEvent.click(screen.getByTestId("explorer-menu-copy"));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/main.rs"));
     expect(writeToPane).not.toHaveBeenCalled();
@@ -716,12 +714,14 @@ describe("the explorer's one-click contract, after the second route arrived", ()
   });
 
   it("leaves the reader where they are, because copying moves nothing", async () => {
-    // The inverse of what this asserted. The control wrote at a prompt, both callers could
-    // be pressed from somewhere the panes were not on screen, and a line typed where nobody
-    // is looking is a silent write — so it switched surface on success. Copying puts nothing
-    // anywhere a reader has to be taken to see, so the switch is gone and its absence is
-    // the claim: a control that moved you for a clipboard write would be moving you for
-    // nothing.
+    // Copying puts nothing anywhere a reader has to be taken to see, so the surface must
+    // not change. Its absence is the claim: a control that moved you for a clipboard
+    // write would be moving you for nothing.
+    //
+    // The menu's *Insert path* row is the one that does move you, and deliberately — it
+    // writes at a prompt that is off screen from here, and a line typed where nobody is
+    // looking is a silent write. The two rows differ on exactly this, which is why the
+    // claim is worth keeping now that they sit next to each other.
     useWorkspace.getState().setSurface("agents");
     render(<FileExplorer where="agents" />);
     await screen.findByText("main.rs");
@@ -730,11 +730,8 @@ describe("the explorer's one-click contract, after the second route arrived", ()
       value: { writeText },
       configurable: true,
     });
-    fireEvent.click(
-      screen
-        .getAllByTestId("explorer-type-path")
-        .find((c) => c.getAttribute("title")!.includes("main.rs"))!,
-    );
+    fireEvent.contextMenu(screen.getByText("main.rs").closest(".tree-row")!);
+    fireEvent.click(screen.getByTestId("explorer-menu-copy"));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/main.rs"));
     expect(useWorkspace.getState().surface).toBe("agents");
@@ -750,10 +747,12 @@ describe("the explorer's one-click contract, after the second route arrived", ()
     // failed to keep.
     expect(footer).toContain("A click opens the file in a panel");
     expect(footer).toContain("markdown rendered, anything else as its own text");
-    // And the guarantee, which moved with the behaviour rather than being deleted with
-    // it: the footer still says a path is typed and nothing runs, about the control that
-    // now does the typing.
-    expect(footer).toContain("types the shell-quoted path");
+    // And the gesture that reaches everything else. Named because a menu nobody
+    // right-clicks for is a menu that is not there, and the keyboard half is named
+    // because it is the one nobody guesses.
+    expect(footer).toContain("Right-click a row");
+    expect(footer).toContain("Shift-F10");
+    // The guarantee moved with the behaviour rather than being deleted with it.
     expect(footer).toContain("runs nothing");
   });
 });

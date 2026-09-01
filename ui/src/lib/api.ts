@@ -4427,6 +4427,22 @@ export interface IndexStatus {
  * Explicit rather than watched, per the command's own note: a filesystem watcher on a
  * large tree costs more than it saves.
  */
+/**
+ * What the file index currently holds, without rebuilding it.
+ *
+ * Read by the explorer's search so a result list can say what it searched. "No matches"
+ * and "no matches in the 24,318 files this walk reached" are different claims, and only
+ * the second is one the index can support: the walk caps entries, depth and wall-clock
+ * time, so a file the search never saw is a routine outcome rather than an error. The
+ * caller shows `truncated` whenever it is set, match or no match, because a list drawn
+ * from a partial index may not present itself as a whole answer.
+ *
+ * Cheap: it reads the immutable snapshot completion already reads and touches no
+ * filesystem, which is why the explorer can ask on every query rather than caching a
+ * number that goes stale the moment a rebuild lands.
+ */
+export const pathIndexStatus = () => invoke<IndexStatus>("path_index_status");
+
 export const pathIndexRebuild = () => invoke<IndexStatus>("path_index_rebuild");
 
 export const pathComplete = (
