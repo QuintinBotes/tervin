@@ -1035,24 +1035,6 @@ separable pieces with a named shape each, each weeks rather than days, and none 
   group a process may catch. Windows' equivalent ends a Job Object, a different guarantee, and the
   honest place for that difference is the sentence on `kill`.
 
-### The one decision a Linux build takes for you, and where it says so
-
-`tervin-app/src/linux.rs`. macOS hands Tauri a `WKWebView` with nothing to configure; Linux hands it
-WebKitGTK, whose DMA-BUF renderer draws **a blank window**, not a slow one, on a machine running
-NVIDIA's proprietary driver, and a person looking at an empty window has no way to guess that
-`WEBKIT_DISABLE_DMABUF_RENDERER=1` is the fix. So Tervin looks, at the top of `run` and before any
-thread exists to race the write, for `/proc/driver/nvidia/version` and `/sys/module/nvidia/version`,
-files the proprietary module creates and `nouveau` does not. It is in Rust rather than in each
-package's launcher because four launchers are four copies of one decision, none covering `cargo
-run`.
-
-Two things about it are the honesty rule rather than the feature. **A value you set is never
-overwritten**, in either direction, and *"the user already answered"* is the first branch rather
-than the last. And `Nvidia` has three arms: a container with neither `/proc` nor `/sys` mounted
-answers "no marker" to every question, and reporting that as *no NVIDIA here* would state a hardware
-fact nothing established, so `Unreadable` changes nothing and names the variable in the log, the
-distinction `binaries::Located` draws between `Unproven` and `NotInstalled`. The `webview_rendering`
-row in `platform/mod.rs` says that out loud, and it is `Partial` on Linux because nobody has run it.
 
 ## Tervin as an MCP server, and the page it had to argue with
 
