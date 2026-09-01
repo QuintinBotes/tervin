@@ -162,7 +162,7 @@ pnpm exec vitest run     # the UI suite
 >
 > **Local data formats are not stable.** Blocks, Threads and prompt history live in a SQLite database that gains columns as features land. Do not treat it as an archive.
 >
-> **macOS only, in practice.** "Should work on Linux" is not a claim, it is a guess. Linux is deferred rather than merely unexercised: it was removed from the road to 1.0 on 2026-08-16. The tree compiles there and CI runs the suite there, and `packaging/linux/` builds a `.deb`, an `.rpm` and an AppImage. Nobody has opened a window, installed one of those packages or driven a pane on Linux, nothing is published, and `Platform::exercised` is still false.
+> **macOS only, and now only macOS is built.** "Should work on Linux" is not a claim, it is a guess. Linux is deferred rather than merely unexercised: it was removed from the road to 1.0 on 2026-08-16, and on 2026-09-01 what was left of it went with it — the two CI jobs, `packaging/linux/`, and the one Rust module a Linux build needed. Nobody has opened a window, installed one of those packages or driven a pane on Linux, nothing was ever published, and `Platform::exercised` is still false. A lane that compiles a product nobody runs buys a claim rather than a check, which is why it is gone rather than kept warm. `Platform` still names Linux and Windows, because rounding an unknown OS to the nearest one is how a build comes to believe something false about itself.
 >
 > **Every build is unsigned and unnotarised**, so a checksum is the only thing vouching for a binary.
 >
@@ -174,7 +174,7 @@ Deliberately incomplete, and tracked rather than hidden:
 - **A Thread does not survive the window.** Only the pseudo-terminals move into the daemon.
 - **Flag completions for a command your shell does not know.** ⌘E asks your shell; there is no curated corpus.
 - **An SSH latency number.** SSH exposes none, so Tervin shows none.
-- **Linux and Windows.** Not claimed. Linux stands where the notice above says. Windows is out of scope for v1.0 and has the trait boundaries and nothing else.
+- **Linux and Windows.** Not claimed, and no longer built either. Linux stands where the notice above says. Windows is out of scope for v1.0 and has the trait boundaries and nothing else.
 
 ## Licence
 

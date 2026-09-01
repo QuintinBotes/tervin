@@ -31,7 +31,6 @@ pub mod ctl;
 pub mod disclosure;
 pub mod hotkey;
 pub mod ledger;
-pub mod linux;
 pub mod macos;
 pub mod mcp_server;
 pub mod onboarding;
@@ -863,12 +862,6 @@ pub fn run() -> anyhow::Result<()> {
         )
         .with_target(false)
         .init();
-
-    // Before anything else in this function, and the order is the whole of it: this
-    // writes one process environment variable that WebKitGTK reads when Tauri builds the
-    // first window, and it has to happen while this is still the only thread. On macOS it
-    // returns without touching anything.
-    linux::prepare_rendering();
 
     // Who owns the panes, decided here and nowhere else.
     //

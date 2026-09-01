@@ -15,9 +15,10 @@
 > it is not in the application, and no patched version exists to move to. `glib` 0.18.5,
 > medium, an unsoundness in two iterator implementations:
 > `cargo tree -i glib --target aarch64-apple-darwin` prints nothing at all, because it
-> arrives through `gtk` and `libappindicator`, Tauri's Linux tray path. It would matter to
-> the Linux packaging, which is built and not published. *Closed by* upstream releases in
-> both cases, worth re-checking at each release rather than trusting this paragraph.
+> arrives through `gtk` and `libappindicator`, Tauri's Linux tray path. It compiles on no
+> platform Tervin now builds for at all: the Linux packaging was removed on 2026-09-01.
+> *Closed by* upstream releases in both cases, worth re-checking at each release rather than
+> trusting this paragraph.
 > - **No third party has reviewed any of this.** The permission model is documented carefully
 > and its limits are stated, but documented carefully is not audited.
 
@@ -670,10 +671,11 @@ model and the local attack surface, not by more tests.
 a path Tervin does not mediate, through a command that spawns another process for instance, is
 limited by your OS. *Closed by* an actual sandbox, which is a different product. In the meantime,
 use the OS mechanisms you would use for any untrusted program.
-- **Linux is deferred, and separately, Linux is untested.** It left the v1.0 order by decision on
-2026-08-16. The code is written for Unix generally, nobody has exercised it there, and untested is
-not supported either way, so neither half can be read as permission to promote the other.
- *Closed by* a Linux runner in CI and someone using what it produces, in that order.
+- **Linux is not built, not tested and not claimed.** It left the v1.0 order by decision on
+2026-08-16, and on 2026-09-01 the CI jobs, the packaging and the platform module went with it. The
+code is written for Unix generally and some of it would very likely run, which is exactly the
+sentence this entry exists to refuse: nobody has exercised it, so nothing here may be read as
+permission to promote it. *Closed by* nothing planned.
 - **Nothing inspects a published `.app` for the WebDriver plugin.** The three tests in
 `crates/tervin-app/tests/e2e_feature_off_by_default.rs` and the release workflow's re-check read
 the *source* and the resolved dependency graph, so "the bundle you downloaded contains no HTTP
