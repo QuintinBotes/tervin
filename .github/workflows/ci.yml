@@ -133,7 +133,7 @@ jobs:
 
       # The supply-chain lane. It lives at the end of this job, after the suite, because
       # it answers a different question: not "is this commit correct" but "is anything in
-      # the 611 crates under it now known to be dangerous". Both of those go red without
+      # the 604 crates under it now known to be dangerous". Both of those go red without
       # a diff here, and putting them last means a code failure is reported without
       # waiting on a tool install.
       - name: Install the supply-chain tools
