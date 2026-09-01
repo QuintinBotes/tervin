@@ -4,6 +4,35 @@ Notable changes, newest first. Kept by hand rather than generated from commits: 
 log says what changed, and this is for what it means to someone using it. Releases before
 1.0.0 are in [CHANGELOG-0.x.md](CHANGELOG-0.x.md).
 
+## 2.2.0
+
+Shipped on 2026-09-01. A file dragged into the window used to replace the workspace with
+itself; now it writes its path at your prompt.
+
+### A dropped file writes its path instead of taking the window
+
+- **It opened the file and there was no way back.** `dragDropEnabled` was off, so the
+  webview handled the drop itself and its default for a file is to navigate to it. The
+  workspace became a viewer for whatever was dropped — no back button, no reload item, and
+  ⌘W hides the window rather than ending it, so the key you reach for left the dead view
+  exactly where it was with every pane still running behind it. Quitting was the only exit.
+- **Drop a file on a pane and its path arrives at the cursor**, shell-quoted, with no
+  carriage return — the same rule every picker follows, so you read the line before you run
+  it. Several files arrive as several arguments. This is what makes dragging a file onto a
+  pane running an agent CLI do the obvious thing.
+- **The agent composer takes one too**, quoted on the terminal route and bare on the agent
+  route. It writes into the draft and sends nothing.
+- **Three layers now refuse a navigation the workspace did not ask for**, the outermost of
+  them in Rust, so it holds even on a launch where the frontend never finished loading.
+
+### Reordering tabs and plan steps is a pointer gesture
+
+- **No visible change, and it is not a tidy-up.** The paths a drop carries only exist if
+  the window takes the operating system's drag handler, and taking it means no HTML5 drag
+  inside the window works at all. The two gestures that were using one had to move.
+- **A press is still a click** until it has travelled far enough not to be one, so
+  selecting a tab does not begin to move it.
+
 ## 2.1.1
 
 Shipped on 2026-08-31. One fix, and a documentation sweep that closes the last of the

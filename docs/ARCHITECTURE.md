@@ -3,7 +3,7 @@
 This document is about *why*. The code says what it does; this says which decisions were
 load-bearing and what the alternatives cost.
 
-> **Tervin v2.1.1 is released**, the `curl` installer and Homebrew work, and local data
+> **Tervin v2.2.0 is released**, the `curl` installer and Homebrew work, and local data
 > formats are not stable. This document describes the code as it stands, including the
 > parts that are deliberately incomplete.
 > See the [status notice](../README.md#status) in the README.
