@@ -54,6 +54,7 @@ import {
 import { applyChrome, findChrome } from "./design/themes";
 import { disclosureRailLabel, disclosureRailTitle } from "./lib/disclosure";
 import { containTab } from "./lib/focustrap";
+import { beginReorderDrag } from "./lib/reorder";
 import { t } from "./lib/strings";
 import { threadStatus, tierLabel, tierRung } from "./lib/threadstate";
 import { lineFromEvent } from "./lib/logfeed";
@@ -2535,25 +2536,6 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
  * over another application's text field cannot paste anything into it. Nothing reads the
  * payload back — see the drag handler for why it is written at all.
  */
-const TAB_DRAG_TYPE = "application/x-tervin-tab";
-
-/**
- * Which half of a tab the pointer is over.
- *
- * The axis follows the strip rather than the screen: a left or right strip stacks its
- * tabs top to bottom, so the question there is whether the pointer is above the tab's
- * middle, not whether it is left of it. Reading the wrong axis puts the insertion line on
- * an edge the drop will not use, and it does so only in the two arrangements a hand test
- * on a top strip never reaches.
- */
-function onLeadingHalf(
-  clientX: number,
-  clientY: number,
-  box: DOMRect,
-  vertical: boolean,
-): boolean {
-  return vertical ? clientY < box.top + box.height / 2 : clientX < box.left + box.width / 2;
-}
 
 /**
  * Where a tab dropped against `target` ends up.
@@ -2627,6 +2609,20 @@ export function TabStrip({
   // `drop` is. Nothing outside this window can start one of these drags, so a ref is not
   // a shortcut around a case that exists.
   const dragging = useRef<string | null>(null);
+  // The strip itself, because the item under the pointer is found by asking this
+  // element's tabs for their boxes — see `lib/reorder.ts` for why that is not
+  // `elementFromPoint`.
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  // Whether the press that is ending was a drag. A `click` still fires after one, and
+  // acting on it would select whichever tab the pointer was released over rather than
+  // the one that was pressed. Cleared on the next press, not in the click handler
+  // alone: a drag that ends outside the strip produces no click at all, and a flag left
+  // standing would swallow the next real one.
+  const dragged = useRef(false);
+  // The live gesture's cancellation, so a tab unmounted mid-drag does not leave
+  // listeners on `window` reordering a strip nobody is touching.
+  const cancelDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelDrag.current?.(), []);
   // The tab being renamed, and what has been typed into it so far. Held here rather than
   // in the store because it is not workspace state: an abandoned rename should leave no
   // trace, and nothing outside this strip can act on a half-typed name.
@@ -2749,6 +2745,7 @@ export function TabStrip({
 
   return (
     <div
+      ref={stripRef}
       className={vertical ? "col" : "row"}
       role="tablist"
       aria-orientation={vertical ? "vertical" : "horizontal"}
@@ -2938,66 +2935,60 @@ export function TabStrip({
             // not have worked; the tab has no id in the DOM to find it by, so it gets one.
             data-tab={tab.id}
             aria-selected={selected}
-            onClick={() => (onSelectTab ? onSelectTab(tab.id) : s.setActiveTab(tab.id))}
-            draggable
-            onDragStart={(e) => {
-              dragging.current = tab.id;
-              // Written but never read back — the drop reads `dragging` above. It is
-              // written because Gecko refuses to begin a drag whose payload is empty,
-              // and read defensively because a synthetic drag event carries no
-              // `DataTransfer` at all.
-              e.dataTransfer?.setData(TAB_DRAG_TYPE, tab.id);
-              if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+            onClick={() => {
+              // A drag that ended over another tab still produces a click, and acting on
+              // it would move the user to whichever tab they dropped onto rather than
+              // leaving them where the reorder put things.
+              if (dragged.current) return;
+              if (onSelectTab) onSelectTab(tab.id);
+              else s.setActiveTab(tab.id);
             }}
-            onDragOver={(e) => {
-              // A drag that did not start in this strip is not a tab move. Left alone,
-              // it keeps the browser's own default, which is to refuse the drop.
-              if (!dragging.current) return;
-              // `dragover` defaults to rejecting the drop, so this is what makes the
-              // strip a drop target at all rather than a cosmetic preventDefault.
-              e.preventDefault();
-              const before = onLeadingHalf(
-                e.clientX,
-                e.clientY,
-                e.currentTarget.getBoundingClientRect(),
+            // Pointer events rather than the HTML5 drag model, and not by preference:
+            // `dragDropEnabled` is true so that a file dragged from Finder arrives with a
+            // real path, and with it on nothing in this window receives a `dragover` at
+            // all. `lib/reorder.ts` carries that argument in full. The arithmetic below —
+            // `dropIndex`, and which half of a tab the pointer is over — did not change.
+            onPointerDown={(e) => {
+              // Left button only, and never a ⌃-click: that is the context menu on macOS
+              // and must not begin a gesture that ends in a reorder.
+              if (e.button !== 0 || e.ctrlKey) return;
+              dragged.current = false;
+              cancelDrag.current?.();
+              cancelDrag.current = beginReorderDrag({
+                origin: { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId },
+                handle: e.currentTarget,
+                container: stripRef.current ?? e.currentTarget,
+                attribute: "data-tab",
                 vertical,
-              );
-              // Guarded: `dragover` fires continuously while the pointer is still, and
-              // an unconditional write would rerender the whole strip per event.
-              setDropAt((at) =>
-                at?.tabId === tab.id && at.before === before ? at : { tabId: tab.id, before },
-              );
-            }}
-            onDragLeave={() => setDropAt((at) => (at?.tabId === tab.id ? null : at))}
-            onDrop={(e) => {
-              const from = s.tabs.findIndex((t) => t.id === dragging.current);
-              // The drop consumes the drag. `dragend` clears this too, and has to: a drag
-              // released outside the strip never produces a drop.
-              dragging.current = null;
-              setDropAt(null);
-              if (from === -1) return;
-              e.preventDefault();
-              const before = onLeadingHalf(
-                e.clientX,
-                e.clientY,
-                e.currentTarget.getBoundingClientRect(),
-                vertical,
-              );
-              s.moveTab(
-                s.tabs[from]!.id,
-                dropIndex(
-                  from,
-                  s.tabs.findIndex((t) => t.id === tab.id),
-                  before,
-                ),
-              );
-            }}
-            // Cleared here as well as on drop, because a drag abandoned outside the strip
-            // ends with no drop at all and would otherwise leave the line drawn on a tab
-            // nothing is being dragged towards.
-            onDragEnd={() => {
-              dragging.current = null;
-              setDropAt(null);
+                onStart: () => {
+                  dragging.current = tab.id;
+                  dragged.current = true;
+                },
+                onOver: (point) =>
+                  setDropAt(point === null ? null : { tabId: point.id, before: point.before }),
+                onDrop: (point) => {
+                  const from = s.tabs.findIndex((t) => t.id === dragging.current);
+                  // The drop consumes the drag, whatever it turns out to have been aimed
+                  // at.
+                  dragging.current = null;
+                  setDropAt(null);
+                  if (from === -1) return;
+                  s.moveTab(
+                    s.tabs[from]!.id,
+                    dropIndex(
+                      from,
+                      s.tabs.findIndex((t) => t.id === point.id),
+                      point.before,
+                    ),
+                  );
+                },
+                // Every other ending — a click, Escape, a release over the strip's own
+                // padding — leaves the order alone and takes the insertion line down.
+                onCancel: () => {
+                  dragging.current = null;
+                  setDropAt(null);
+                },
+              });
             }}
             // The single click underneath still runs, and should: double-clicking a
             // background tab moves to it and then renames it, which is the order the

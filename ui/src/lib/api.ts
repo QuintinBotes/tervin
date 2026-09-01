@@ -4781,6 +4781,46 @@ function releasable(unlisten: UnlistenFn, event: string): UnlistenFn {
  * a wall of unhandled promise rejections that buried the actual cause. Now it is
  * logged once, in words, and the app keeps running with that one feed dead.
  */
+/**
+ * What the operating system says about a file being dragged over the window.
+ *
+ * The one place the real paths exist. WebKit hands the *page* a filename and no location
+ * — measured, with a real Finder drag, and written down in `lib/filedrop.ts` — while wry
+ * reads `NSFilenamesPboardType` on the way past and Tauri forwards it here. `position` is
+ * in **physical** pixels, which is why every caller divides by `devicePixelRatio` before
+ * asking the document about it.
+ */
+export type FileDragEvent =
+  | { type: "enter"; paths: string[]; position: { x: number; y: number } }
+  | { type: "over"; position: { x: number; y: number } }
+  | { type: "drop"; paths: string[]; position: { x: number; y: number } }
+  | { type: "leave" };
+
+/**
+ * Subscribe to that, for the window this code is running in.
+ *
+ * `getCurrentWebview().onDragDropEvent` rather than {@link on}, because these events are
+ * addressed to a webview rather than broadcast, and the targeted subscription is the one
+ * the Tauri API documents for them. The failure mode and the shape of the answer are
+ * otherwise the same as {@link on}: it never rejects, and a dead feed costs that feature
+ * and nothing else.
+ */
+export function onFileDrag(handler: (event: FileDragEvent) => void): Promise<UnlistenFn> {
+  return import("@tauri-apps/api/webview")
+    .then((mod) => mod.getCurrentWebview().onDragDropEvent((e) => handler(e.payload as FileDragEvent)))
+    .then(
+      (unlisten) => releasable(unlisten, "tauri://drag-drop"),
+      (error: unknown) => {
+        uiLog(
+          "error",
+          "Could not subscribe to file drags",
+          `${String(error)}\n\nIf this mentions an ACL, the window capability file is missing a permission.`,
+        );
+        return () => {};
+      },
+    );
+}
+
 export function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
   return listen<T>(event, (e) => handler(e.payload)).then(
     (unlisten) => releasable(unlisten, event),

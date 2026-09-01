@@ -53,6 +53,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { nextMarkLine } from "../lib/blocknav";
 import { writeClipboard } from "../lib/clipboard";
+import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
 import { t } from "../lib/strings";
 import { formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
@@ -2617,6 +2618,25 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [pasteConfirm, setPasteConfirm] = useState<PasteConfirm | null>(null);
   const [openConfirm, setOpenConfirm] = useState<OpenConfirm | null>(null);
+
+  // A file dragged in from Finder fills this pane with its path and does not run it — the
+  // same rule as every picker in this product, and for the same reason: what makes a drop
+  // safe is reading the line at your prompt before pressing Return. `writeToPane` is the
+  // one door that goes through, and it appends no carriage return.
+  //
+  // Registered against the element rather than written as React drag props, because with
+  // `dragDropEnabled` on the page never receives a drag event at all. The paths come from
+  // the operating system — the only place they exist, which `lib/filedrop.ts` measures and
+  // explains — and `main.tsx` asks this registry which element the pointer was over.
+  useEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    return registerFileDropTarget(surface, (paths) => {
+      // The trailing space is for the next argument: a path dropped onto `claude ` is
+      // usually not the end of the line.
+      writeToPane(paneId, `${shellLineForPaths(paths)} `);
+    });
+  }, [paneId]);
   // Both members are stable for the life of the component — a `useState` setter and a
   // store action — so the mount-only effect below can capture this object safely.
   const linkActions: LinkActions = { confirm: setOpenConfirm, notice: pushNotice };

@@ -22,6 +22,7 @@ import {
   type ThreadView,
 } from "../lib/store";
 import { containsPane } from "../lib/panes";
+import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
 import {
   applyEmacs,
   applyVimNormal,
@@ -233,6 +234,54 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     setRoute(next);
     setPathQuery(null);
   }, []);
+
+  /**
+   * A file dropped on the composer writes its path into the draft and sends nothing.
+   *
+   * Registered against the element rather than written as React drag props, because with
+   * `dragDropEnabled` on the page receives no drag events at all: the paths come from the
+   * operating system, which is the only place they exist — `lib/filedrop.ts` measures that
+   * and says why — and `main.tsx` asks the registry which element the pointer was over.
+   */
+  useEffect(() => {
+    const field = inputRef.current;
+    if (!field) return;
+    return registerFileDropTarget(field, (paths) => {
+      // Quoted on the terminal route, because that draft becomes a shell line and
+      // `/Users/q/My Notes.md` written bare there is two arguments. Bare on the agent
+      // route, because that draft is prose a runtime reads, where a shell's quotes are not
+      // punctuation the reader knows.
+      //
+      // Not `@path` on either. `@` is the composer's *completion* vocabulary, resolved
+      // against a pane's directory by `api.atPathQuery`, and an absolute path holding a
+      // space is not something that grammar can carry — writing one would be inventing a
+      // spelling the picker beside it cannot read back.
+      const insert = route === "terminal" ? shellLineForPaths(paths) : paths.join(" ");
+      // Read out of the element rather than out of the render that registered this
+      // handler: the draft moves on every keystroke, and a closure over it would insert
+      // into whatever the text was when this effect last ran.
+      const current = field.value;
+      const at = field.selectionStart ?? current.length;
+      const through = field.selectionEnd ?? at;
+      const before = current.slice(0, at);
+      const after = current.slice(through);
+      // A separator only where one is missing: a drop onto an empty draft, or just after
+      // a space, must not open with one.
+      const lead = before.length > 0 && !/\s$/.test(before) ? " " : "";
+      const next = `${before}${lead}${insert} ${after}`;
+      const cursor = before.length + lead.length + insert.length + 1;
+      setPrompt(next);
+      syncPathQuery(next, cursor);
+      // After the controlled re-render, or the caret is set in the old text and the new
+      // value moves it straight back to the end.
+      requestAnimationFrame(() => {
+        field.focus();
+        field.setSelectionRange(cursor, cursor);
+      });
+    });
+    // `showComposer` because the element this registers does not exist without it, and a
+    // ref populating is not something an effect is re-run for.
+  }, [route, showComposer, setPrompt, syncPathQuery]);
 
   /** Replace the `@…` span with the chosen path. */
   const acceptPath = useCallback(

@@ -28,6 +28,57 @@ import * as api from "../lib/api";
 import { useWorkspace, type ThreadView } from "../lib/store";
 import { PlanSurface, forgetPlanRevisions } from "./PlanSurface";
 
+/**
+ * Give the step rows a geometry, since jsdom measures everything as zero.
+ *
+ * The reorder gesture finds the row under the pointer by asking the rows for their
+ * boxes — `lib/reorder.ts` explains why that is not `elementFromPoint`, which jsdom does
+ * not implement at all — so a row with no box is a row nothing can be dropped onto.
+ */
+function layOutSteps(rows: Element[]): void {
+  rows.forEach((row, i) => {
+    const top = i * ROW_HEIGHT;
+    row.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: top,
+        left: 0,
+        top,
+        width: 300,
+        height: ROW_HEIGHT,
+        right: 300,
+        bottom: top + ROW_HEIGHT,
+        toJSON: () => ({}),
+      }) as DOMRect;
+  });
+}
+
+/** Tall enough that a move between two rows clears the gesture's own threshold. */
+const ROW_HEIGHT = 40;
+
+/**
+ * Drag the row at `from` onto the row at `to` and let go.
+ *
+ * Pointer events rather than `fireEvent.dragStart`: `dragDropEnabled` is true so that a
+ * file dragged from Finder arrives with a real path, and with it on nothing in this
+ * window receives a `dragover`. The gesture is `lib/reorder.ts` now.
+ */
+function dragStep(rows: Element[], from: number, to: number): void {
+  layOutSteps(rows);
+  const at = (i: number) => ({ clientX: 10, clientY: i * ROW_HEIGHT + ROW_HEIGHT / 2 });
+  rows[from]!.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      pointerId: 1,
+      ...at(from),
+    }),
+  );
+  window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, ...at(to) }));
+  window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, ...at(to) }));
+}
+
 const PLAN_PATH = "/Users/q/.claude/plans/plan-a-performance-review.md";
 const PLAN_MD = "## Verification\n\nRun `python3 -m unittest -v`.\n\n## Open question\n\n3a.";
 /** A plan that numbered its own work, which is the only kind steps can be taken from. */
@@ -282,17 +333,13 @@ describe("a plan the agent wrote as a document", () => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
 
-    const rows = container.querySelectorAll('[draggable="true"]');
+    const rows = Array.from(container.querySelectorAll("[data-step]"));
     expect(rows.length).toBe(3);
 
-    const set = vi.fn();
-    fireEvent.dragStart(rows[1]!, {
-      dataTransfer: { setData: set, effectAllowed: "" },
-    });
-    expect(set, "no data was put on the transfer, so WebKit starts no drag").toHaveBeenCalledWith(
-      "text/plain",
-      "1",
-    );
+    // Each row names its own index, which is what the pointer gesture reads back off
+    // whatever is under the pointer when the drag ends. It replaced a `dataTransfer`
+    // payload that WebKit needed and that nothing in this window receives any more.
+    expect(rows.map((row) => row.getAttribute("data-step"))).toEqual(["0", "1", "2"]);
   });
 
   it("keeps_a_route_to_the_file_open_after_the_steps_have_been_taken_out", () => {
@@ -322,10 +369,9 @@ describe("a plan the agent wrote as a document", () => {
 
     // And it is live rather than merely present: a reorder has to enable it, or the
     // control is drawn over a disabled state that says the file already matches.
-    const rows = () => Array.from(container.querySelectorAll('[draggable="true"]'));
+    const rows = () => Array.from(container.querySelectorAll("[data-step]"));
     act(() => {
-      fireEvent.dragStart(rows()[2]!, { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
-      fireEvent.drop(rows()[0]!, { dataTransfer: { getData: () => "2", dropEffect: "" } });
+      dragStep(rows(), 2, 0);
     });
     const save = container.querySelector<HTMLButtonElement>('[data-testid="plan-save-file"]');
     expect(save!.disabled, "a reorder left the save control disabled").toBe(false);
@@ -375,10 +421,9 @@ describe("a plan the agent wrote as a document", () => {
     expect(container.querySelector('[data-testid="plan-document"]')).toBeNull();
 
     // Move something, so the return trip has a change to carry.
-    const rows = () => Array.from(container.querySelectorAll('[draggable="true"]'));
+    const rows = () => Array.from(container.querySelectorAll("[data-step]"));
     act(() => {
-      fireEvent.dragStart(rows()[2]!, { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
-      fireEvent.drop(rows()[0]!, { dataTransfer: { getData: () => "2", dropEffect: "" } });
+      dragStep(rows(), 2, 0);
     });
 
     act(() => {
@@ -406,7 +451,7 @@ describe("a plan the agent wrote as a document", () => {
     act(() => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
-    expect(container.querySelectorAll('[draggable="true"]').length).toBe(3);
+    expect(container.querySelectorAll('[data-step]').length).toBe(3);
 
     // Skip one first, so the assertion also covers the half that makes this hard: the
     // document is rewritten from the *unskipped* steps, so reading it straight back
@@ -425,7 +470,7 @@ describe("a plan the agent wrote as a document", () => {
       });
     });
 
-    const rows = Array.from(container.querySelectorAll('[draggable="true"]')).map(
+    const rows = Array.from(container.querySelectorAll('[data-step]')).map(
       (r) => (r.textContent ?? "").replace(/Skip|Include/g, "").trim(),
     );
     expect(rows.some((row) => row.includes("Write the number down")), rows.join(" | ")).toBe(
@@ -481,14 +526,14 @@ describe("a plan the agent wrote as a document", () => {
     )!;
     const typed = `${editor.value.trimEnd()}\n4. Write the number down\n`;
     act(() => fireEvent.change(editor, { target: { value: typed } }));
-    expect(first.container.querySelectorAll('[draggable="true"]').length).toBe(4);
+    expect(first.container.querySelectorAll('[data-step]').length).toBe(4);
 
     // Away, and back — which is what switching surfaces does to this component.
     first.unmount();
     const again = render(<PlanSurface narrow={false} />);
 
     expect(
-      again.container.querySelectorAll('[draggable="true"]').length,
+      again.container.querySelectorAll('[data-step]').length,
       "the steps were lost between two clicks",
     ).toBe(4);
     expect(
@@ -507,14 +552,13 @@ describe("a plan the agent wrote as a document", () => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
 
-    const rows = () => Array.from(container.querySelectorAll('[draggable="true"]'));
+    const rows = () => Array.from(container.querySelectorAll('[data-step]'));
     const order = () => rows().map((r) => (r.textContent ?? "").replace(/Skip|Include/g, "").trim());
     expect(order()[0]).toContain("Read the failing test");
 
     // Third onto the first.
     act(() => {
-      fireEvent.dragStart(rows()[2]!, { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
-      fireEvent.drop(rows()[0]!, { dataTransfer: { getData: () => "2", dropEffect: "" } });
+      dragStep(rows(), 2, 0);
     });
 
     expect(order()[0]).toContain("Re-run the suite");
@@ -532,10 +576,9 @@ describe("a plan the agent wrote as a document", () => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
 
-    const rows = () => Array.from(container.querySelectorAll('[draggable="true"]'));
+    const rows = () => Array.from(container.querySelectorAll("[data-step]"));
     act(() => {
-      fireEvent.dragStart(rows()[2]!, { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
-      fireEvent.drop(rows()[0]!, { dataTransfer: { getData: () => "2", dropEffect: "" } });
+      dragStep(rows(), 2, 0);
     });
 
     // Back to the document, which now leads with the step that was moved to the top.
@@ -564,7 +607,7 @@ describe("a plan the agent wrote as a document", () => {
     act(() => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
-    expect(container.querySelectorAll('[draggable="true"]').length).toBe(3);
+    expect(container.querySelectorAll('[data-step]').length).toBe(3);
 
     // The same plan, a new object — which is what any unrelated store write produces.
     act(() => {
@@ -574,7 +617,7 @@ describe("a plan the agent wrote as a document", () => {
     });
 
     expect(
-      container.querySelectorAll('[draggable="true"]').length,
+      container.querySelectorAll('[data-step]').length,
       "the extraction was thrown away by a re-render rather than by a new plan",
     ).toBe(3);
   });

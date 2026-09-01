@@ -6,13 +6,18 @@
  * stack, nothing to report. That is the worst failure mode this app has, because
  * it turns a one-line bug into an unfalsifiable "it doesn't work".
  *
- * So three things are installed before the app mounts:
+ * So four things are installed before the app mounts:
  *
  *  1. An error boundary, so a render crash shows the error instead of nothing.
  *  2. Global `error` and `unhandledrejection` handlers, for failures outside
  *     React's reach.
  *  3. A watchdog for the case where nothing paints at all — which catches a
  *     bundle that never even evaluated.
+ *  4. The drag guard, which is here rather than in a component for the same
+ *     reason as the other three: the failure it prevents replaces the whole
+ *     window with a file viewer that has no route back, and a guard that only
+ *     exists once React has mounted is absent for exactly the launch where the
+ *     tree failed to. See `lib/filedrop.ts`.
  */
 
 import React from "react";
@@ -24,7 +29,13 @@ import App from "./App";
 import "./design/fonts.css";
 import "./design/base.css";
 import { clearRendererAttempt } from "./lib/renderer";
-import { uiLog } from "./lib/api";
+import {
+  clearFileDropPreview,
+  dropFilesAt,
+  installDropGuard,
+  previewFileDropAt,
+} from "./lib/filedrop";
+import { onFileDrag, uiLog } from "./lib/api";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root is missing from index.html");
@@ -212,6 +223,40 @@ function report(title: string, detail: string): void {
   }
   showFatal(title, detail);
 }
+
+// Never removed, because it is only ever wanted: the window it protects lives as long as
+// the process, and the handle is returned for the tests, which do have a lifetime.
+//
+installDropGuard();
+
+/**
+ * Route the operating system's own view of a drag to whatever is under the pointer.
+ *
+ * Here rather than in a component because it is one subscription for the whole window and
+ * has no React state of its own: the hover mark is an attribute written straight to the
+ * DOM, which is what keeps a per-frame gesture from re-rendering the workspace.
+ *
+ * The division is not incidental. `position` arrives in **physical** pixels and every
+ * question the document can answer — a bounding box, a hit test — is in CSS pixels, so on
+ * a Retina display an undivided coordinate lands at twice the distance from the origin and
+ * misses every target on screen.
+ */
+void onFileDrag((event) => {
+  if (event.type === "leave") {
+    clearFileDropPreview();
+    return;
+  }
+  // `|| 1` rather than `?? 1`: a ratio of 0 is as unusable as one that is missing, and
+  // dividing by it would put every drop at infinity.
+  const ratio = window.devicePixelRatio || 1;
+  const x = event.position.x / ratio;
+  const y = event.position.y / ratio;
+  if (event.type === "drop") {
+    dropFilesAt(event.paths, x, y);
+    return;
+  }
+  previewFileDropAt(x, y);
+});
 
 window.addEventListener("error", (event) => {
   // Resource load failures arrive here too and are not fatal on their own.

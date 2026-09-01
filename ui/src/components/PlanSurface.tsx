@@ -36,6 +36,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { deckGroup, threadStatus } from "../lib/threadstate";
+import { beginReorderDrag } from "../lib/reorder";
 import { Shortcut } from "./Shortcut";
 import { RunRow, SurfaceHeader } from "./Surface";
 import { applyStepsToMarkdown, stepsFromMarkdown } from "../lib/plansteps";
@@ -382,6 +383,13 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
    */
   const [wasTakenOut, setWasTakenOut] = useState<boolean | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
+  // The list element, because the row under the pointer is found by asking these rows
+  // for their boxes — `lib/reorder.ts` says why that is not `elementFromPoint`.
+  const stepsRef = useRef<HTMLDivElement | null>(null);
+  // The live gesture's cancellation. This list re-keys its rows as it reorders, so a row
+  // really can be unmounted in the middle of its own drag.
+  const cancelDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelDrag.current?.(), []);
   const [busy, setBusy] = useState(false);
 
   /**
@@ -1283,44 +1291,52 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
             options are never selected announces a control that answers nothing. The label
             is the one `TwoColumn` used to supply. */}
         {steps.length > 0 && (
-          <div role="list" aria-label={t("plan.steps.label")} style={{ flex: "none", minWidth: 0 }}>
+          <div
+            ref={stepsRef}
+            role="list"
+            aria-label={t("plan.steps.label")}
+            style={{ flex: "none", minWidth: 0 }}
+          >
             {steps.map((step, i) => (
               <div
                 key={`${step.index}-${i}`}
                 role="listitem"
-                draggable
-                onDragStart={(e) => {
-                  // **WebKit does not start a drag without this.** The HTML5 drag model
-                  // says a `dragstart` that sets no data on the `DataTransfer` may be
-                  // cancelled, and WebKit takes that literally where Chrome does not — so
-                  // the row was `draggable`, the handler ran, and no drag ever began.
-                  // Reported as "reordering steps is not doing anything, order remains
-                  // the same", and invisible to every test in this repository: jsdom
-                  // dispatches whatever it is told to and has no drag model at all.
-                  //
-                  // The index is the payload because it is what a drop needs. `dragging`
-                  // carries it within this component; the transfer is what makes the
-                  // gesture real to the engine.
-                  e.dataTransfer.setData("text/plain", String(i));
-                  e.dataTransfer.effectAllowed = "move";
-                  setDragging(i);
-                }}
-                onDragEnd={() => setDragging(null)}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  // `dragging` first, because it is this component's own state and is
-                  // right whenever the drag started here. The transfer is the fallback
-                  // for a drag whose start was handled by a remount — the row's key
-                  // changes as the list reorders, so a fast second drag can arrive with
-                  // the state already cleared.
-                  const from =
-                    dragging ?? Number.parseInt(e.dataTransfer.getData("text/plain"), 10);
-                  if (Number.isInteger(from)) reorder(from, i);
-                  setDragging(null);
+                // Named so the pointer gesture can find which row it is over. The
+                // index as written, which is what `reorder` takes.
+                data-step={i}
+                // Pointer events rather than the HTML5 drag model. `dragDropEnabled` is
+                // now true so that a file dragged from Finder arrives with a real path,
+                // and with it on nothing in this window receives a `dragover` at all —
+                // the row would be `draggable`, the handler would run, and no drag would
+                // ever begin. That is the same symptom this block was once fixed for, in
+                // a different cause, and it is invisible to every test here for the same
+                // reason it was then: jsdom dispatches what it is told and has no drag
+                // model at all. `lib/reorder.ts` carries the argument.
+                onPointerDown={(e) => {
+                  if (e.button !== 0 || e.ctrlKey) return;
+                  cancelDrag.current?.();
+                  cancelDrag.current = beginReorderDrag({
+                    origin: { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId },
+                    handle: e.currentTarget,
+                    container: stepsRef.current ?? e.currentTarget,
+                    attribute: "data-step",
+                    // A plan is a column, so the halves run top and bottom.
+                    vertical: true,
+                    onStart: () => setDragging(i),
+                    // Nothing is drawn while the pointer moves: the dragged row already
+                    // dims, and a second mark on a list this short reads as two claims
+                    // about one gesture.
+                    onOver: () => {},
+                    onDrop: (point) => {
+                      const to = Number.parseInt(point.id, 10);
+                      // `i` rather than `dragging`, because this closure was made by the
+                      // row that was pressed and is right even after a remount cleared
+                      // the state.
+                      if (Number.isInteger(to) && to !== i) reorder(i, to);
+                      setDragging(null);
+                    },
+                    onCancel: () => setDragging(null),
+                  });
                 }}
                 className="run-row"
                 style={{

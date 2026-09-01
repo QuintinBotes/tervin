@@ -158,7 +158,11 @@ pnpm exec vitest run     # the UI suite
 
 ## Status
 
-> **v2.1.1 is released**, and every install route delivers it.
+> **v2.1.1 is released.** A 2.2.0 release is being cut from this tree, and until it publishes
+> every route that installs rather than builds delivers v2.1.1 — the `curl` installer and the
+> cask download that release's artefacts, and the formula compiles that tag's own source. Each
+> works exactly as its row describes and hands over a build older than this file. For the code
+> in your checkout, see Building it yourself.
 >
 > **Local data formats are not stable.** Blocks, Threads and prompt history live in a SQLite database that gains columns as features land. Do not treat it as an archive.
 >

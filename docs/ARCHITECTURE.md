@@ -1511,16 +1511,116 @@ offer, so the sequence is refused with nothing submitted rather than degraded in
 The two shells then *name* that one command differently, zsh's `preexec` receiving the whole buffer
 and bash's DEBUG trap the first line, measured in `crates/shell-integration/tests/real_shells.rs`.
 
-### The window does not take the operating system's drag handler
+### The window takes the operating system's drag handler, and what that cost
 
-`dragDropEnabled` is **false** in `tauri.conf.json`, the one window option whose default this
-product overrides. With it on, wry installs the platform's own drag-and-drop handler on the webview
-and that handler sees a drag before the page does: `dragstart` fires, `dragover` never does, and
-every HTML5 drag inside the window silently does nothing, which is why **reordering tabs** and
-**reordering the steps of a plan** had never worked despite both being written correctly. What
-turning it off costs is the thing nothing here uses: a file dragged from Finder no longer raises a
-`tauri://drag-drop` event, and **no code in this repository listens for one.** If attachments ever
-grow a drop target, this line has to be weighed again.
+`dragDropEnabled` is **true**. It was false for most of this product's life, and both the
+setting and the paragraph that justified it were changed by one bug report: *"when I drop a
+file into the terminal it opens the file and I can't close it again."*
+
+**The original reasoning was sound and its accounting was not.** With the OS handler on,
+wry installs the platform's drag destination on the webview and it sees a drag before the
+page does: `dragstart` fires, `dragover` never does, and every HTML5 drag inside the window
+silently does nothing — which is why **reordering tabs** and **reordering the steps of a
+plan** had never worked despite both being written correctly. That much was right, and it
+is still true. The mechanism is `wry-0.55.1/src/wkwebview/drag_drop.rs`, and it is not
+unconditional *there* — wry falls through to WebKit when the listener returns false — but
+`tauri-runtime-wry-2.11.4/src/lib.rs:4897` ends its listener in a hardcoded `true`, so
+there is no arrangement of this setting under which both the OS handler and an in-page
+drag work. One or the other.
+
+What was wrong was the sentence about the cost: "a file dragged from Finder no longer
+raises a `tauri://drag-drop` event, and **no code in this repository listens for one**."
+That describes a feature politely declining to exist. What actually happened is that
+**WKWebView handled the drop itself, and its default for a dropped file is to navigate to
+it** — so the single webview left the workspace and became a viewer for the file, with no
+back button, no reload item, and a ⌘W that `window.rs` deliberately makes *hide* the window
+rather than end the process. Every pane was still running and unreachable. Quitting and
+relaunching was the only way out.
+
+**An absent handler is not the absence of behaviour.** The platform has a default, the
+default is what runs, and "nothing listens for this event" says nothing whatever about what
+happens when the event fires. The setting had been weighed for what it withheld and never
+for what it let through.
+
+#### Three layers, at three distances
+
+They answer different failures and none is a repeat of another.
+
+`window::navigation_allowed` refuses any navigation that is not `tauri:`, `ipc:`, `about:`
+or a loopback `http(s)` host. It is the only one that survives the frontend bundle failing
+to evaluate at all — precisely the launch `main.tsx`'s watchdog exists for, where a drop
+would brick a window that has not yet drawn the button offering to reload it. Attaching a
+navigation handler requires building the window from a builder rather than letting Tauri's
+startup do it, which is why the window config carries `"create": false` and why
+`window::build_main` is the first statement in `setup`: four callers reach for the window by
+label during startup and would find nothing before it runs.
+
+`installDropGuard` in `ui/src/lib/filedrop.ts` cancels the webview's own handling of a drag
+in the **capture** phase — capture rather than bubble because a bubble-phase guard is
+reached only if nothing on the way up called `stopPropagation`, and a component that grew
+such a handler would restore the navigation silently, from a file that never mentions
+drops. With the OS handler on it sits idle, because the page receives no drag events at
+all. It is kept because it is the thing that makes `dragDropEnabled: false` a safe setting
+to return to, and it costs one function.
+
+The OS handler itself is where the paths come from, and it is the reason the setting moved.
+
+#### Why the page could not be the source
+
+The first attempt kept the setting off and read the path from the page's `DataTransfer`,
+on the theory that WebKit exposes a `file://` URL. It does not. A real Finder drag into a
+running build produced exactly this:
+
+```text
+types: Files
+files: Employment_Agreement.pdf
+text/uri-list: (empty)
+public.file-url: (empty)
+text/plain: (empty)
+```
+
+A name, and no location anywhere. That is not a gap to route around: a filename written at
+a prompt names a file in whatever directory the pane happens to be sitting in, which is
+silently the *wrong* file rather than none — so `filedrop.ts` refuses a payload it cannot
+resolve, and refusing it is what left the feature with nothing to insert. wry reads the
+real paths from `NSFilenamesPboardType` on the way past and Tauri forwards them as
+`tauri://drag-drop`. That is the only place they exist.
+
+#### What routing costs without the API that would have done it
+
+A `tauri://drag-drop` carries a position in **physical** pixels and no element, so
+`filedrop.ts` keeps a registry of drop targets and asks which one contains the point;
+`main.tsx` divides by `devicePixelRatio` first, because every question the document can
+answer is in CSS pixels and on a Retina display an undivided coordinate misses everything
+on screen. Not `document.elementFromPoint`, which is the obvious spelling: jsdom does not
+implement it — it *throws* rather than returning null — so every test of this routing would
+have had to be deleted or mocked into meaninglessness. Rect containment over a handful of
+registered elements is testable; `elementFromPoint` is consulted where it exists as a veto
+only, so an overlay covering a pane does not let a drop reach the pane behind it. The hover
+mark is an attribute written straight to the DOM rather than React state, for the reason
+scrollback is: it changes every frame of a drag.
+
+A pane writes the dropped paths shell-quoted with **no carriage return**, which is the
+picker rule; the composer quotes on the terminal route and not on the agent one, and writes
+neither an `@` nor a send.
+
+#### What that cost the two gestures that were using the drag model
+
+The tab strip and the plan surface were both reordered by HTML5 drag, and both had to
+move to pointer events. `ui/src/lib/reorder.ts` is the gesture they now share: a press
+becomes a drag only after `REORDER_THRESHOLD_PX` of travel, so a click stays a click; the
+listeners are on `window` with the pointer captured as well, for the reasons `drag.ts`
+gives about the divider; and the item under the pointer is found by asking the container's
+own items for their boxes rather than by `document.elementFromPoint`, which jsdom does not
+implement and which *throws* rather than returning null. The arithmetic did not move —
+`dropIndex` and the choice of axis are where they were.
+
+**Their tests could not have told anyone this was needed, and still cannot.**
+`app.tabreorder.dom.test.tsx` and `plansurface.document.dom.test.tsx` drive the gesture in
+jsdom, which has no native drag layer to be intercepted, so they passed in both worlds:
+before this change they were green while the gesture they name was dead in the product.
+They are green now for the opposite reason, and the difference between those two states is
+not something this repository can observe. The instrument is a person dragging a tab.
 
 ## Testing standard
 
