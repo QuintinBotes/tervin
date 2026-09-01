@@ -36,7 +36,7 @@ without updating it has not finished. No exceptions and no excuses.
 
 ## 2. The decision log
 
-Twenty-two decisions taken by grilling, then fourteen more and nineteen accepted defaults
+Twenty-two decisions taken by grilling, then fifteen more and nineteen accepted defaults
 so that the implementing session asks nothing. This is the contract.
 
 | # | Decision |
@@ -77,6 +77,7 @@ so that the implementing session asks nothing. This is the contract.
 | 34 | **Prices live in `prices.toml`** with an as-of date named on hover; a test fails when the file is older than ninety days; local models are priced zero. |
 | 35 | **Four dependencies, pinned**: `lucide-react`, `dagre`, `sqlite-vec` through its Rust crate. Charts, drag and drop and the timeline are hand-rolled SVG on `drag.ts`. |
 | 36 | **3.0.0 when phase 8 lands.** Until then the status notices say "3.0.0 in progress, builds as 2.2.0". |
+| 37 | **The terminal well: decorations first, measured; then one xterm instance per finished Block as the second prototype; both shown running; a Rust-owned grid only if both fail the look, as its own phase.** xterm.js moves to 6.0 first and the ladder becomes webgl then dom. libghostty is not an option until it publishes a surface API. Section 11. |
 
 **Accepted defaults.** Task key `<PREFIX>-<n>` with the prefix per project, default the
 first four letters of the repository name in capitals. Port range 4000 to 4999,
@@ -329,13 +330,47 @@ In `git-service`, each on a real temporary repository in its tests:
 ## 11. The terminal well
 
 The mockups draw each command as a glass card with an accent bar, a header row and a
-collapsible body, paths in cyan, inside a rounded glass panel. The renderer decision
-waits on `docs/research/2026-09-01-terminal-renderer-options.md`, which compares xterm
-decorations, libghostty as a native view, and a Rust-owned grid against primary sources.
-The owner has said the renderer may change if the look needs it. Whichever route wins,
-the requirement is measured: sixty frames a second of `yes` output with twelve panes
-open, and the number written into `docs/PERFORMANCE.md`. This section is replaced by the
-note's recommendation the moment it lands.
+collapsible body, paths in cyan, inside a rounded glass panel.
+`docs/research/2026-09-01-terminal-renderer-options.md` compared three routes against
+primary sources and the owner decided (decision 37): **decorations first, measured, with
+the two-instance variant as the second prototype, and a Rust-owned grid only if both
+fail the look.**
+
+What the note established, and what the work therefore is:
+
+- **xterm.js decorations reach every painted element** with the API already in use, and
+  every invariant survives. The well is a glass panel in the chrome around the terminal;
+  the card background is one bottom-layer `backgroundColor` decoration per row in a flat
+  colour; the accent bar, avatar, label, summary, duration and pill are DOM inside one
+  decoration element per Block hosted by a React portal; cyan paths are
+  `foregroundColor` decorations per span driven by the link provider's own matcher. What
+  decorations cannot do is layout: the header sits over the command's own prompt line,
+  a collapsed Block keeps its rows' height behind a curtain, and the tint is flat. This
+  is **form A**.
+- **One xterm instance per finished Block**, with the live shell in the last one, gets
+  an inserted header and a true collapse without a grid rewrite, at a cost in mount time
+  and in everything that spans a pane: vi-mode scrollback, search, the replay on
+  reattach, and a TUI that opens mid-Block. This is **form B by another means** and is
+  the second prototype.
+- **A Rust-owned grid** (`wezterm-term` as a git dependency, or `alacritty_terminal`
+  0.26 with `OscScanner` kept beside it) is the only route where layout is Tervin's own,
+  and it is a new terminal: two invariants, the seven addons, the fallback ladder and 51
+  UI test files. It is built only if both prototypes fail, as its own phase.
+- **libghostty is not embeddable by third parties today**; its header says so, only the
+  VT parser is published, it would own the PTY, and blur cannot reach a native view.
+  Revisited only when a versioned surface API exists.
+- **xterm.js 6.0 removed the canvas renderer.** The ladder becomes `webgl` then `dom`,
+  and the upgrade lands before decorations multiply, because two pinned addons are
+  already built from the 6.0 commit.
+
+The measurements, each written into `docs/PERFORMANCE.md` on the harness it already
+uses: the blur's frame cost over a WebGL canvas under a streaming build; per-row
+decorations at 500 Blocks of 20 rows, with what `handles.marks`' bound becomes; whether
+a translucent tint can sit behind glyphs with `allowTransparency`; selection, copy,
+search and IME behaviour under an overlaid header; per-instance mount cost and the four
+pane-spanning features under form B; reflow churn of path decorations; and sixty frames
+a second of `yes` output at twelve panes for whichever form is chosen. Both forms are
+shown to the owner running, and the owner chooses.
 
 ## 12. Deletions
 
@@ -404,6 +439,6 @@ its states. Every new capability declaration says why when it is not Supported.
 
 ## 17. Open questions a prototype answers
 
-The renderer route and its frame rate; whether `backdrop-filter` composites over WebGL
-in WKWebView; the graph and timeline latency at fifty live Threads; whether LM Studio's
-embedding endpoint indexes a 5,000-file repo unnoticed in the background.
+The seven measurements of section 11, which decide between form A and form B; the
+graph and timeline latency at fifty live Threads; whether LM Studio's embedding endpoint
+indexes a 5,000-file repo unnoticed in the background. No decision is open.

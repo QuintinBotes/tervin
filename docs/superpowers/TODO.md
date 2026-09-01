@@ -5,7 +5,7 @@ exceptions.** A session that ends without updating it has not finished. States: 
 `in progress`, `done <commit>`, `blocked <why>`. Numbers refer to sections of
 `specs/2026-09-01-tervin-v3-glow-design.md`.
 
-Last updated: 2026-09-01, by the planning session, after the spec was simplified around the design system, the surfaces and `tervin-work`.
+Last updated: 2026-09-01, by the planning session, after decision 37 on the terminal well. No decision is open.
 
 ## Phase 1: deletions and the private repo (spec 12)
 
@@ -33,7 +33,12 @@ Last updated: 2026-09-01, by the planning session, after the spec was simplified
 - [ ] The mark: `Mark.tsx` from `assets/tervin-mark.svg`; app icons regenerated. open.
 - [ ] Every existing surface re-composed from the Glow components, one folder each under `ui/src/surfaces/`. open.
 - [ ] `TasksSurface` retired: background tasks stay in the Deck, `.tervin/` workflows move to Board automation. open.
-- [ ] Terminal well renderer prototype per the research note; frame rate measured and written to PERFORMANCE.md. open.
+- [ ] xterm.js to 6.0; `renderer.ts` ladder becomes webgl then dom; addons re-pinned. open.
+- [ ] Terminal well form A: per-row bottom decorations, portal-hosted header per Block, cyan path decorations, glass panel around the well. open.
+- [ ] Form A measurements into PERFORMANCE.md: blur frame cost under a streaming build; 10,000 per-row decorations and the `handles.marks` bound; translucent tint under glyphs; selection, copy, search and IME under the overlaid header; reflow churn; 60 fps of `yes` at twelve panes. open.
+- [ ] Terminal well form B: one xterm instance per finished Block, live shell in the last; measured for mount cost, vi-mode scrollback, search, reattach replay, mid-Block TUI. open.
+- [ ] Both forms shown to the owner running; the owner chooses; the choice and its numbers recorded in DESIGN.md and PERFORMANCE.md. open.
+- [ ] Rust-owned grid: only if both forms fail the look; then its own phase, planned separately. open.
 - [ ] Code-split surfaces with `React.lazy`; bundle evaluation measured before and after. open.
 
 ## Phase 3: the work model and the board (spec 7, 8, worktree tier of 9)
