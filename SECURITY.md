@@ -1,6 +1,6 @@
 # Security
 
-> **Tervin v2.1.1 is released, and nothing here has been used in anger.** This threat model
+> **Tervin v2.2.0 is released, and nothing here has been used in anger.** This threat model
 > has been tested against the suite and against nothing else. Three specifics:
 >
 > - **Every release build so far is unsigned and unnotarised**, so **the checksum is the only

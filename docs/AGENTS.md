@@ -2,7 +2,7 @@
 
 A practical guide to the part that is genuinely different from other terminals.
 
-> **Tervin v2.1.1 is released**, the `curl` installer and Homebrew work, and local data
+> **Tervin v2.2.0 is released**, the `curl` installer and Homebrew work, and local data
 > formats are not stable. This document describes the code as it stands, including the
 > parts that are deliberately incomplete.
 > See the [status notice](../README.md#status) in the README.
