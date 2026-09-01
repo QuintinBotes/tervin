@@ -5,7 +5,9 @@ exceptions.** A session that ends without updating it has not finished. States: 
 `in progress`, `done <commit>`, `blocked <why>`. Numbers refer to sections of
 `specs/2026-09-01-tervin-v3-glow-design.md`.
 
-Last updated: 2026-09-01, by the planning session, after decision 37 on the terminal well. No decision is open.
+Last updated: 2026-09-02, by the implementing session, after the Claude Design output arrived. No decision is open.
+
+**The pixel authority arrived on 2026-09-02** under `specs/assets/claude-design/`: `Components.dc.html` is the component sheet of design update 3 section 1, `Tervin.dc.html` is the five-surface redesign with the launch modal, palette, dock and toasts, `tervin-logo.png` is the wordmark it draws, and `support.js` is the canvas runtime the two files render through (generated, not a design). Per spec section 1 those two files now win on pixels; the specification wins on facts. The Nocturne bundle in the same project is a different design system and is not imported.
 
 ## Phase 1: deletions and the private repo (spec 12)
 

@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0A0B0F;--panel:rgba(23,25,34,0.82);--bd:rgba(255,255,255,0.09);--well:#0D0E14;--wellalt:#050506;--ink:#F2F3F7;--ink2:#B8BAC6;--mut:#7C7E8C;--cy:#22D3EE;--vi:#8B5CF6;--gr:#4ADE80;--am:#F5B860;--rd:#F0716B;--grad:linear-gradient(135deg,#22D3EE 0%,#8B5CF6 100%);--shcy:0 0 24px rgba(34,211,238,0.35);--shvi:0 0 24px rgba(139,92,246,0.35);--sham:0 0 18px rgba(245,184,96,0.30);--e1:0 1px 2px rgba(0,0,0,0.4);--e2:0 4px 12px rgba(0,0,0,0.5);--e3:0 24px 64px rgba(0,0,0,0.6);--mono:'Geist Mono',ui-monospace,Menlo,monospace;--glass:blur(20px) saturate(1.2)}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#0A0B0F;color:#F2F3F7;font-family:'Geist',system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit;margin:0}
+button{cursor:pointer;background:none;border:none;padding:0;text-align:left}
+input,textarea{background:transparent;border:none;outline:none}
+a{color:#22D3EE;text-decoration:none}a:hover{color:#8B5CF6}
+:focus{outline:none}:focus-visible{outline:2px solid #8B5CF6;outline-offset:2px;border-radius:4px}
+::selection{background:rgba(139,92,246,0.35)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.10);border-radius:8px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-track{background:transparent}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.42}}
+@keyframes dash{to{stroke-dashoffset:-28}}
+@keyframes toastin{from{transform:translate(-50%,12px);opacity:0}to{transform:translate(-50%,0);opacity:1}}
+@keyframes modalin{from{transform:scale(.96);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+@keyframes slidein{from{transform:translateX(8px);opacity:0}to{transform:translateX(0);opacity:1}}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+</style>
+</helmet>
+
+<div style="width:100vw;height:100vh;min-width:1280px;min-height:760px;background:#0A0B0F;display:grid;grid-template-rows:56px 1fr;overflow:hidden;position:relative;font-size:14px;line-height:1.45">
+
+<header style="height:56px;display:flex;align-items:center;gap:12px;padding:0 14px 0 16px;border-bottom:1px solid var(--bd);position:relative;z-index:40">
+<div style="display:flex;gap:8px;align-items:center;flex:none">
+<span style="width:12px;height:12px;border-radius:50%;background:#FF5F57"></span>
+<span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E"></span>
+<span style="width:12px;height:12px;border-radius:50%;background:#28C840"></span>
+</div>
+<div style="display:flex;align-items:center;gap:8px;flex:none;margin-left:6px">
+<svg width="30" height="30" viewBox="0 0 44 44" style="display:block">
+<defs>
+<linearGradient id="tg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22D3EE"></stop><stop offset="1" stop-color="#8B5CF6"></stop></linearGradient>
+<linearGradient id="xA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4C7BF0"></stop><stop offset="1" stop-color="#2A3FC4"></stop></linearGradient>
+<linearGradient id="xB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6E9BFF"></stop><stop offset="1" stop-color="#4055D8"></stop></linearGradient>
+<linearGradient id="xC" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7CA8FF"></stop><stop offset="1" stop-color="#3B3FBF"></stop></linearGradient>
+<linearGradient id="xD" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3D63DC"></stop><stop offset="1" stop-color="#241C7A"></stop></linearGradient>
+<linearGradient id="gCy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22D3EE" stop-opacity="0.45"></stop><stop offset="1" stop-color="#22D3EE" stop-opacity="0"></stop></linearGradient>
+<linearGradient id="gGr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4ADE80" stop-opacity="0.42"></stop><stop offset="1" stop-color="#4ADE80" stop-opacity="0"></stop></linearGradient>
+<linearGradient id="gAm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5B860" stop-opacity="0.42"></stop><stop offset="1" stop-color="#F5B860" stop-opacity="0"></stop></linearGradient>
+<linearGradient id="gVi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8B5CF6" stop-opacity="0.42"></stop><stop offset="1" stop-color="#8B5CF6" stop-opacity="0"></stop></linearGradient>
+<linearGradient id="gNe" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B8BAC6" stop-opacity="0.3"></stop><stop offset="1" stop-color="#B8BAC6" stop-opacity="0"></stop></linearGradient>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#8B5CF6"></path></marker>
+<marker id="ahc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#22D3EE"></path></marker>
+</defs>
+</svg>
+<img src="assets/tervin-logo.png" alt="Tervin" style="height:34px;width:auto;display:block;object-fit:contain;object-position:left center;max-width:160px;mix-blend-mode:lighten">
+</div>
+
+<button onClick="{{ openPalette }}" style="height:44px;width:480px;margin:0 auto;border:1px solid var(--bd);border-radius:8px;background:rgba(255,255,255,0.02);display:flex;align-items:center;gap:10px;padding:0 12px;color:var(--mut);font-size:13px;flex:none"><span style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;border:1px solid var(--bd);border-radius:5px;padding:3px 6px;color:var(--ink2)">⌘K</span><span style="flex:1">Search commands</span></button>
+
+<div style="display:flex;align-items:center;gap:10px;margin-left:auto;flex:none">
+<button onClick="{{ cycleDefault }}" title="Default agent and model for a new launch" style="height:28px;display:flex;align-items:center;gap:7px;border:1px solid var(--bd);border-radius:6px;padding:0 9px;font-size:12px;color:var(--ink2);white-space:nowrap"><span style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--mut)">{{ defaultTag }}</span>{{ defaultModel }}</button>
+<div style="height:28px;display:flex;align-items:center;gap:6px;border:1px solid var(--bd);border-radius:6px;padding:0 9px;font-family:var(--mono);font-size:11.5px;color:var(--ink2)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="4" cy="4" r="1.8"></circle><circle cx="4" cy="12" r="1.8"></circle><circle cx="12" cy="5.5" r="1.8"></circle><path d="M4 5.8v4.4M5.8 4H9a3 3 0 0 1 3 3v.2"></path></svg>main<span title="Working tree dirty" style="color:var(--am)">[!?]</span></div>
+<sc-if value="{{ tokensLive }}" hint-placeholder-val="{{ true }}"><svg width="40" height="20" viewBox="0 0 40 20" style="display:block;flex:none"><path d="{{ topSpark }}" fill="none" stroke="url(#tg)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></path></svg></sc-if>
+<span title="{{ daemonLabel }}" style="width:8px;height:8px;border-radius:50%;flex:none;background:{{ daemonColor }}"></span>
+<button onClick="{{ toggleBell }}" title="Notifications" style="position:relative;width:28px;height:28px;display:grid;place-items:center;color:var(--ink2);flex:none"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6.6a4 4 0 0 1 8 0c0 3 1 3.9 1 3.9H3s1-.9 1-3.9Z"></path><path d="M6.4 12.8a1.7 1.7 0 0 0 3.2 0"></path></svg><sc-if value="{{ hasNotifs }}" hint-placeholder-val="{{ true }}"><span style="position:absolute;top:-3px;right:-4px;min-width:15px;height:15px;border-radius:8px;background:var(--am);color:#0A0B0F;font-family:var(--mono);font-size:10.5px;display:grid;place-items:center;padding:0 4px;box-shadow:var(--sham)">{{ notifCount }}</span></sc-if></button>
+<div style="display:flex;align-items:center;gap:8px"><span style="width:28px;height:28px;border-radius:50%;background:rgba(139,92,246,0.18);border:1px solid rgba(139,92,246,.4);display:grid;place-items:center;font-size:11px;font-weight:600;color:var(--vi);flex:none">Q</span><div style="line-height:1.2"><div style="font-size:12px;font-weight:500;white-space:nowrap">Quintin Botes</div><div style="font-family:var(--mono);font-size:10.5px;color:var(--mut)">tervin</div></div></div>
+</div>
+<sc-if value="{{ bellOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;top:52px;right:130px;width:340px;z-index:50;border:1px solid var(--bd);border-radius:12px;background:rgba(13,14,20,0.98);backdrop-filter:var(--glass);box-shadow:var(--e3);overflow:hidden;animation:fadein 140ms ease-out">
+<div style="height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--bd)"><span style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Notifications</span><span style="margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--mut)">desktop only</span></div>
+<sc-for list="{{ notifList }}" as="nl" hint-placeholder-count="2"><button onClick="{{ nl.go }}" style="width:100%;display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,0.04)"><span style="width:6px;height:6px;border-radius:50%;flex:none;margin-top:6px;background:{{ nl.color }}"></span><div style="min-width:0"><div style="font-size:12.5px">{{ nl.text }}</div><div style="font-size:10.5px;color:var(--mut);margin-top:2px">{{ nl.when }}</div></div></button></sc-for>
+<sc-if value="{{ noNotifs }}" hint-placeholder-val="{{ false }}"><div style="padding:24px;text-align:center;font-size:12.5px;color:var(--mut)">Nothing new.</div></sc-if>
+</div>
+</sc-if>
+</header>
+
+<div style="display:grid;min-height:0;grid-template-columns:{{ railW }} 1fr">
+<aside style="border-right:1px solid var(--bd);display:flex;flex-direction:column;min-height:0;overflow:hidden">
+<div style="flex:1;overflow-y:auto;overflow-x:hidden;padding-top:6px">
+<sc-for list="{{ railItems }}" as="r" hint-placeholder-count="12">
+<button onClick="{{ r.go }}" title="{{ r.title }}" style="position:relative;width:100%;height:48px;display:flex;align-items:center;gap:12px;margin-bottom:4px;transition:color 200ms,background 200ms;color:{{ r.color }};padding-left:{{ r.pad }};background:{{ r.bgc }}">
+<span style="position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:0 2px 2px 0;transition:background 200ms ease-in-out;background:{{ r.bar }}"></span>
+<span style="width:24px;height:24px;display:grid;place-items:center;flex:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ r.icon }}"></path></svg></span>
+<sc-if value="{{ railExpanded }}" hint-placeholder-val="{{ false }}"><span style="font-size:12.5px;font-weight:500;white-space:nowrap">{{ r.label }}</span><sc-if value="{{ r.badge }}" hint-placeholder-val="{{ false }}"><span style="margin-left:auto;margin-right:12px;height:20px;display:inline-grid;place-items:center;min-width:20px;padding:0 6px;border-radius:6px;font-family:var(--mono);font-size:10.5px;color:var(--am);border:1px solid rgba(245,184,96,.4)">{{ r.badgeN }}</span></sc-if></sc-if>
+</button>
+</sc-for>
+</div>
+<div style="flex:none;border-top:1px solid var(--bd);padding:8px"><button onClick="{{ toggleRail }}" title="{{ railTitle }}" style="width:100%;height:32px;display:flex;align-items:center;justify-content:center;color:var(--mut);border:1px solid var(--bd);border-radius:8px"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="transition:transform 200ms;transform:{{ chevronRot }}"><path d="M6 3l5 5-5 5"></path></svg></button></div>
+</aside>
+
+<div style="min-width:0;min-height:0;display:grid;grid-template-columns:{{ mainCols }}">
+<main style="min-width:0;min-height:0;overflow:hidden;position:relative">
+
+<sc-if value="{{ isBoard }}" hint-placeholder-val="{{ true }}">
+<div style="height:100%;overflow:auto;padding:20px 20px 24px">
+<div style="display:flex;align-items:center;gap:10px;margin-bottom:16px">
+<h1 style="margin:0;font-size:22px;font-weight:600;letter-spacing:-0.02em">Board</h1>
+<sc-if value="{{ dockClosed }}" hint-placeholder-val="{{ false }}"><button onClick="{{ toggleDock }}" style="margin-left:auto;flex:none;height:28px;border-radius:6px;padding:0 12px;font-size:12px;font-weight:500;color:var(--ink2);border:1px solid var(--bd)">Show orchestration graph</button></sc-if>
+</div>
+<sc-if value="{{ boardEmpty }}" hint-placeholder-val="{{ false }}">
+<div style="max-width:540px;padding:40px 0">
+<div style="font-size:17px;font-weight:600;margin-bottom:10px">Nothing on the board yet</div>
+<p style="margin:0 0 8px;font-size:14px;color:var(--ink2)">A Task is one piece of delegated work: a spec you wrote, an agent you picked, and a branch it runs on. Tervin records the plan, the files read, the commands and their exit codes, and the tests, so you can tell later what the agent actually did.</p>
+<p style="margin:0 0 20px;font-size:14px;color:var(--ink2)">Specs live in <span style="font-family:var(--mono);font-size:12.5px;color:var(--cy)">.tervin/specs/</span> in your project. Write one, approve it, then add a Task under it.</p>
+<button onClick="{{ addSpec }}" style="height:36px;padding:0 16px;border-radius:8px;font-size:13px;font-weight:500;color:var(--cy);border:1px solid rgba(34,211,238,.45)">Add spec</button>
+</div>
+</sc-if>
+<sc-if value="{{ boardFilled }}" hint-placeholder-val="{{ true }}">
+<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px">
+<sc-for list="{{ statChips }}" as="s" hint-placeholder-count="5">
+<div style="height:96px;min-width:240px;flex:1;border:1px solid var(--bd);border-radius:12px;background:var(--panel);backdrop-filter:var(--glass);box-shadow:var(--e1);padding:14px 16px;display:flex;align-items:center;gap:14px">
+<span style="width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;background:{{ s.badgeBg }};box-shadow:{{ s.glow }};color:{{ s.color }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="{{ s.icon }}"></path></svg></span>
+<div style="min-width:0"><div style="font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-0.02em">{{ s.value }}</div><div style="font-size:12px;color:var(--mut);white-space:nowrap">{{ s.label }}</div></div>
+<svg width="60" height="24" viewBox="0 0 60 24" style="margin-left:auto;flex:none;display:block"><path d="{{ s.sparkFill }}" stroke="none" fill="{{ s.grad }}"></path><path d="{{ s.spark }}" fill="none" stroke="{{ s.color }}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+</div>
+</sc-for>
+</div>
+<div style="display:flex;gap:16px;align-items:flex-start">
+<sc-for list="{{ columns }}" as="c" hint-placeholder-count="3">
+<div onDragOver="{{ c.over }}" onDragLeave="{{ c.leave }}" onDrop="{{ c.drop }}" style="width:{{ colW }};flex:none;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:12px;transition:background 160ms,box-shadow 160ms;background:{{ c.bg }};box-shadow:{{ c.ring }}">
+<div style="min-height:44px;display:flex;align-items:center;gap:9px;padding:0 4px"><span style="font-size:17px;font-weight:600">{{ c.title }}</span><span style="height:24px;min-width:24px;border-radius:6px;display:grid;place-items:center;padding:0 7px;font-family:var(--mono);font-size:11.5px;color:var(--ink2);border:1px solid var(--bd)">{{ c.count }}</span><sc-if value="{{ c.refused }}" hint-placeholder-val="{{ false }}"><span style="margin-left:auto;font-size:11px;color:var(--mut);text-align:right;line-height:1.3;max-width:150px">{{ c.refusedWhy }}</span></sc-if></div>
+<sc-for list="{{ c.cards }}" as="cd" hint-placeholder-count="3">
+<div draggable="{{ true }}" onDragStart="{{ cd.dragStart }}" onDragEnd="{{ cd.dragEnd }}" tabindex="0" style="border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px;cursor:grab;position:relative;background:var(--panel);backdrop-filter:var(--glass);transition:box-shadow 180ms,border-color 180ms;border:{{ cd.border }};box-shadow:{{ cd.shadow }};opacity:{{ cd.opacity }}">
+<div style="display:flex;align-items:center;gap:8px;min-width:0">
+<span title="{{ cd.roleLabel }}" style="width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:600;background:{{ cd.tileBg }};color:{{ cd.roleColor }}">{{ cd.roleLetter }}</span>
+<span style="flex:none;height:20px;display:inline-grid;place-items:center;padding:0 6px;border-radius:6px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--mut);border:1px solid var(--bd)">{{ cd.key }}</span>
+<span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1">{{ cd.title }}</span>
+<button onClick="{{ cd.kebab }}" aria-label="Task actions" style="width:24px;height:24px;flex:none;display:grid;place-items:center;border-radius:6px;color:var(--mut)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3.5" r="1.3"></circle><circle cx="8" cy="8" r="1.3"></circle><circle cx="8" cy="12.5" r="1.3"></circle></svg></button>
+</div>
+<div style="font-size:12px;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{{ cd.desc }}</div>
+<sc-if value="{{ cd.hasCriteria }}" hint-placeholder-val="{{ true }}">
+<div><div style="display:flex;justify-content:flex-end;margin-bottom:4px"><span title="{{ cd.criteriaTitle }}" style="font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--mut)">{{ cd.pctLabel }}</span></div><div style="height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden"><span style="display:block;height:100%;border-radius:3px;background:var(--grad);transition:width 300ms ease-out;width:{{ cd.pct }}"></span></div></div>
+</sc-if>
+<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+<span aria-label="{{ cd.statusAria }}" style="flex:none;height:20px;display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:0 8px;font-size:11.5px;font-weight:500;transition:color 240ms ease-in-out;color:{{ cd.stateColor }};background:{{ cd.stateFill }};border:1px solid {{ cd.stateBorder }}"><span style="width:6px;height:6px;border-radius:50%;background:{{ cd.stateColor }};animation:{{ cd.dotAnim }}"></span>{{ cd.statusLower }}</span>
+<span style="margin-left:auto;min-width:0;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--mut);text-align:right;line-height:1.6">{{ cd.meta }}</span>
+</div>
+<sc-if value="{{ cd.deadline }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px;color:var(--am)">{{ cd.deadlineText }}</div></sc-if>
+<sc-if value="{{ cd.overlap }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:7px;border:1px solid rgba(245,184,96,.28);border-radius:6px;padding:6px 8px;background:rgba(245,184,96,0.05)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--am)" stroke-width="1.8" style="flex:none"><path d="M12 3 2 20h20L12 3ZM12 9v5M12 17v.2"></path></svg><span style="font-size:11.5px;color:var(--am)">{{ cd.overlapText }}</span></div></sc-if>
+<sc-if value="{{ cd.ports }}" hint-placeholder-val="{{ false }}"><div style="font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--mut)">{{ cd.portsText }}</div></sc-if>
+<sc-if value="{{ cd.menuOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;top:46px;right:10px;width:240px;z-index:25;border:1px solid var(--bd);border-radius:10px;background:rgba(13,14,20,0.97);backdrop-filter:var(--glass);box-shadow:var(--e3);overflow:hidden;animation:fadein 140ms ease-out">
+<sc-for list="{{ cd.menu }}" as="mi" hint-placeholder-count="6"><button onClick="{{ mi.run }}" style="width:100%;min-height:32px;display:flex;align-items:center;gap:8px;padding:6px 11px;font-size:12.5px;border-top:{{ mi.sep }};color:{{ mi.color }};opacity:{{ mi.opacity }};cursor:{{ mi.cursor }}">{{ mi.label }}<span style="margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--mut)">{{ mi.key }}</span></button></sc-for>
+<sc-if value="{{ cd.menuReason }}" hint-placeholder-val="{{ false }}"><div style="padding:8px 11px;border-top:1px solid rgba(255,255,255,0.05);font-size:11.5px;color:var(--am);line-height:1.35">{{ cd.menuReasonText }}</div></sc-if>
+</div>
+</sc-if>
+</div>
+</sc-for>
+<button onClick="{{ c.add }}" style="height:36px;width:100%;border-radius:8px;border:1px dashed rgba(255,255,255,0.16);color:var(--mut);font-size:12.5px;display:flex;align-items:center;justify-content:center;transition:border-color 160ms,color 160ms">{{ c.addLabel }}</button>
+</div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isTerminal }}" hint-placeholder-val="{{ false }}">
+<div style="height:100%;display:grid;min-height:0;grid-template-columns:280px 1fr">
+<section style="border-right:1px solid var(--bd);display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden">
+<div style="height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;border-bottom:1px solid var(--bd)">
+<span style="font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)">Threads</span>
+<span style="font-family:var(--mono);font-size:11px;color:var(--mut);border:1px solid var(--bd);border-radius:6px;padding:1px 6px">{{ threadCount }}</span>
+<button onClick="{{ toggleThreadsEmpty }}" title="Toggle the empty state" style="margin-left:auto;width:28px;height:28px;display:grid;place-items:center;border-radius:6px;color:var(--ink2);border:1px solid var(--bd)"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10M3 8h10"></path></svg></button>
+</div>
+<div style="flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px">
+<sc-for list="{{ threadCards }}" as="th" hint-placeholder-count="6">
+<div onClick="{{ th.select }}" tabindex="0" role="button" aria-label="{{ th.aria }}" style="min-height:88px;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:9px;cursor:pointer;background:var(--panel);backdrop-filter:var(--glass);transition:box-shadow 200ms,border-color 200ms;border:{{ th.border }};box-shadow:{{ th.shadow }}">
+<div style="display:flex;align-items:center;gap:8px;min-width:0">
+<span style="width:24px;height:24px;border-radius:7px;flex:none;display:grid;place-items:center;background:{{ th.roleColor }};color:#0A0B0F"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ th.roleIcon }}"></path></svg></span>
+<span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">{{ th.name }}</span>
+<span aria-label="{{ th.status }}" style="margin-left:auto;flex:none;height:20px;display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:0 7px;font-family:var(--mono);font-size:10.5px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;color:{{ th.stateColor }};border:1px solid {{ th.stateBorder }};box-shadow:{{ th.stateGlow }}"><span style="width:6px;height:6px;border-radius:50%;flex:none;background:{{ th.stateColor }};animation:{{ th.dotAnim }}"></span>{{ th.status }}</span>
+</div>
+<div style="font-size:12px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ th.action }}</div>
+<div style="display:flex;align-items:center;gap:8px">
+<sc-if value="{{ th.tokens }}" hint-placeholder-val="{{ true }}"><svg width="44" height="16" viewBox="0 0 44 16" style="display:block;flex:none;opacity:.6"><path d="{{ th.spark }}" fill="none" stroke="{{ th.stateColor }}" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"></path></svg></sc-if>
+<sc-if value="{{ th.noTokens }}" hint-placeholder-val="{{ false }}"><span style="font-size:11px;color:var(--mut)">no tokens reported</span></sc-if>
+<span style="margin-left:auto;flex:none;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--ink2)">{{ th.elapsed }}</span>
+<span style="flex:none;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--mut)">{{ th.rate }}</span>
+</div>
+<sc-if value="{{ th.deadline }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px;color:var(--am)">{{ th.deadlineText }}</div></sc-if>
+</div>
+</sc-for>
+<sc-if value="{{ noThreads }}" hint-placeholder-val="{{ false }}">
+<div style="padding:48px 12px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px">
+<div style="font-size:15px;font-weight:600">No agents running</div>
+<div style="font-size:12px;color:var(--mut)">Start one from the Board or type a command below</div>
+<button onClick="{{ toggleThreadsEmpty }}" style="margin-top:6px;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--cy);color:var(--cy);font-size:12.5px;font-weight:500">New Thread</button>
+</div>
+</sc-if>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;background:var(--well)">
+<div style="height:36px;flex:none;display:flex;align-items:stretch;border-bottom:1px solid var(--bd);background:rgba(10,11,15,0.6);overflow:hidden">
+<sc-for list="{{ termTabs }}" as="tb" hint-placeholder-count="3">
+<button onClick="{{ tb.go }}" style="max-width:160px;min-width:0;height:36px;display:flex;align-items:center;gap:7px;padding:0 12px;border-right:1px solid var(--bd);font-size:12.5px;position:relative;color:{{ tb.color }};background:{{ tb.bg }}">
+<span style="font-family:var(--mono);font-size:10.5px;color:{{ tb.glyphColor }};flex:none">{{ tb.glyph }}</span>
+<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">{{ tb.label }}</span>
+<span style="position:absolute;left:0;right:0;bottom:0;height:2px;background:{{ tb.bar }}"></span>
+</button>
+</sc-for>
+<button onClick="{{ newTermTab }}" title="New shell tab" style="width:36px;height:36px;display:grid;place-items:center;color:var(--mut);flex:none"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10M3 8h10"></path></svg></button>
+</div>
+
+<div style="flex:1;overflow-y:auto;padding:14px 16px 18px;font-family:var(--mono);line-height:1.5;min-height:0;font-size:14px">
+<div style="display:flex;gap:8px;flex-wrap:wrap;color:var(--mut)"><span style="color:var(--cy)">tervin-dev</span><span>on</span><span style="color:var(--vi)">⑂ main</span><span style="color:var(--am)">[!?]</span></div>
+<div style="margin:2px 0 12px;display:flex;gap:8px"><span style="color:var(--vi)">❯</span><span>pnpm exec vitest run ui/src/design</span></div>
+<sc-for list="{{ blocks }}" as="bk" hint-placeholder-count="3">
+<div style="margin-bottom:12px;border-radius:10px;overflow:hidden;background:rgba(18,19,26,0.55);backdrop-filter:var(--glass);display:flex;border:{{ bk.border }};box-shadow:{{ bk.shadow }}">
+<span style="width:3px;flex:none;background:{{ bk.accent }};animation:{{ bk.barAnim }}"></span>
+<div style="flex:1;min-width:0">
+<button onClick="{{ bk.toggle }}" style="width:100%;min-height:34px;display:flex;align-items:center;gap:9px;padding:8px 12px;border-bottom:{{ bk.headBd }}">
+<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="var(--mut)" stroke-width="1.8" style="flex:none;transition:transform 160ms;transform:{{ bk.chev }}"><path d="M6 3l5 5-5 5"></path></svg>
+<span style="width:18px;height:18px;border-radius:5px;flex:none;display:grid;place-items:center;background:{{ bk.roleColor }};color:#0A0B0F"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ bk.roleIcon }}"></path></svg></span>
+<span style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;flex:none;color:{{ bk.roleColor }}">{{ bk.role }}</span>
+<span style="font-size:12.5px;font-family:var(--mono);color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">{{ bk.summary }}</span>
+<span style="margin-left:auto;flex:none;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--mut)">{{ bk.duration }}</span>
+<span style="flex:none;height:20px;display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:0 7px;font-family:var(--mono);font-size:10.5px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:{{ bk.stateColor }};border:1px solid {{ bk.stateBorder }};box-shadow:{{ bk.stateGlow }}"><span style="width:6px;height:6px;border-radius:50%;background:{{ bk.stateColor }};animation:{{ bk.dotAnim }}"></span>{{ bk.status }}</span>
+</button>
+<sc-if value="{{ bk.open }}" hint-placeholder-val="{{ true }}">
+<div style="padding:10px 12px 12px 14px;display:flex;flex-direction:column">
+<sc-for list="{{ bk.lines }}" as="ln" hint-placeholder-count="6">
+<div style="display:flex;gap:10px;padding:1px 6px;border-radius:3px;white-space:pre-wrap;word-break:break-word;color:{{ ln.color }};background:{{ ln.bg }};animation:{{ ln.anim }}"><span style="flex:none;color:var(--mut);font-size:11.5px;font-variant-numeric:tabular-nums;padding-top:1px">{{ ln.ts }}</span><span style="min-width:0">{{ ln.text }}</span></div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</div>
+</sc-for>
+<div style="display:flex;gap:8px;flex-wrap:wrap;color:var(--mut)"><span style="color:var(--cy)">tervin-dev</span><span>on</span><span style="color:var(--vi)">⑂ main</span><span style="color:var(--am)">[!?]</span></div>
+<div style="margin-top:2px;display:flex;gap:8px;align-items:center"><span style="color:var(--vi)">❯</span><span style="display:inline-block;width:8px;height:17px;background:var(--cy);animation:pulse 1.2s steps(1,end) infinite"></span></div>
+</div>
+
+<div style="flex:none;padding:10px 12px;border-top:1px solid var(--bd);background:rgba(10,11,15,0.5);position:relative">
+<sc-if value="{{ mentionOpen }}" hint-placeholder-val="{{ true }}">
+<div style="position:absolute;bottom:calc(100% + 6px);left:12px;width:320px;border:1px solid rgba(139,92,246,.35);border-radius:10px;background:rgba(13,14,20,0.97);backdrop-filter:var(--glass);box-shadow:var(--e3);overflow:hidden;z-index:20;animation:fadein 140ms ease-out">
+<div style="padding:7px 11px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);border-bottom:1px solid var(--bd)">Address a live Thread</div>
+<sc-for list="{{ mentionList }}" as="m" hint-placeholder-count="4">
+<button onClick="{{ m.pick }}" style="width:100%;height:36px;display:flex;align-items:center;gap:9px;padding:0 11px;background:{{ m.bg }}">
+<span style="width:18px;height:18px;border-radius:5px;flex:none;display:grid;place-items:center;background:{{ m.color }};color:#0A0B0F"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ m.icon }}"></path></svg></span>
+<span style="font-family:var(--mono);font-size:12.5px">{{ m.handle }}</span>
+<span style="margin-left:auto;font-size:11.5px;color:var(--mut)">{{ m.detail }}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+<div style="height:44px;display:flex;align-items:center;gap:10px;border:1px solid var(--bd);border-radius:8px;padding:0 6px 0 10px;background:rgba(255,255,255,0.02)">
+<div style="flex:none;height:28px;display:flex;border:1px solid var(--bd);border-radius:6px;overflow:hidden">
+<sc-for list="{{ routes }}" as="rt" hint-placeholder-count="2"><button onClick="{{ rt.pick }}" aria-pressed="{{ rt.on }}" style="height:26px;padding:0 10px;font-size:11.5px;font-weight:500;display:grid;place-items:center;transition:all 160ms;color:{{ rt.color }};background:{{ rt.bg }}">{{ rt.label }}</button></sc-for>
+</div>
+<input value="{{ composer }}" onChange="{{ onComposer }}" onKeyDown="{{ onComposerKey }}" placeholder="{{ composerPlaceholder }}" aria-label="Composer" style="flex:1;min-width:0;font-size:13.5px;font-family:var(--mono)">
+<sc-if value="{{ modelInline }}" hint-placeholder-val="{{ false }}"><button onClick="{{ cycleThreadModel }}" title="Model for this Thread" style="flex:none;height:28px;display:flex;align-items:center;gap:6px;border:1px solid var(--bd);border-radius:6px;padding:0 8px;font-size:11.5px;color:var(--ink2);white-space:nowrap"><span style="width:6px;height:6px;border-radius:50%;background:var(--vi)"></span>{{ threadModel }}</button></sc-if>
+<button onClick="{{ sendComposer }}" title="{{ sendTitle }}" style="flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:6px;color:#0A0B0F;background:{{ sendBg }};box-shadow:{{ sendGlow }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{ sendIcon }}"></path></svg></button>
+</div>
+</div>
+
+<div onMouseEnter="{{ showShare }}" onMouseLeave="{{ hideShare }}" style="height:28px;flex:none;display:flex;align-items:center;gap:16px;padding:0 12px;border-top:1px solid var(--bd);font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--mut);background:rgba(10,11,15,0.7)">
+<span>node v22.11.0</span><span>pnpm 10.32.1</span>
+<span style="display:flex;align-items:center;gap:5px;color:var(--ink2)"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="5.5" width="11" height="8" rx="1.5"></rect><path d="M5.5 5.5v-3h5v3"></path></svg>{{ activeIso }}</span>
+<span style="margin-left:auto">CPU <span style="color:var(--cy)">{{ cpuText }}</span></span>
+<span>RAM <span style="color:var(--vi)">{{ ramText }}</span></span>
+</div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ isOther }}" hint-placeholder-val="{{ false }}">
+<div style="height:100%;overflow-y:auto;padding:20px 20px 28px">
+<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><h1 style="margin:0;font-size:22px;font-weight:600;letter-spacing:-0.02em">{{ surfTitle }}</h1></div>
+<p style="margin:0 0 18px;font-size:13px;color:var(--ink2);max-width:820px">{{ surfBlurb }}</p>
+<sc-for list="{{ surfPanels }}" as="pn" hint-placeholder-count="3">
+<div style="max-width:1120px;border:1px solid {{ pn.border }};border-radius:12px;background:{{ pn.bg }};padding:14px 16px;margin-bottom:12px">
+<div style="display:flex;align-items:center;gap:9px;margin-bottom:12px"><span style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:{{ pn.titleColor }}">{{ pn.title }}</span><sc-if value="{{ pn.hasCount }}" hint-placeholder-val="{{ false }}"><span style="height:20px;display:inline-grid;place-items:center;min-width:20px;padding:0 6px;border-radius:6px;font-family:var(--mono);font-size:10.5px;color:{{ pn.titleColor }};border:1px solid {{ pn.border }}">{{ pn.count }}</span></sc-if><sc-if value="{{ pn.hasAction }}" hint-placeholder-val="{{ false }}"><button onClick="{{ pn.act }}" style="margin-left:auto;height:28px;padding:0 11px;border-radius:6px;font-size:11.5px;font-weight:500;color:{{ pn.actColor }};border:1px solid {{ pn.actBorder }}">{{ pn.actLabel }}</button></sc-if></div>
+<sc-if value="{{ pn.empty }}" hint-placeholder-val="{{ false }}"><div style="font-size:13px;color:var(--mut);padding:8px 0">{{ pn.emptyText }}</div></sc-if>
+<div style="display:flex;flex-direction:column;gap:8px">
+<sc-for list="{{ pn.rows }}" as="rw" hint-placeholder-count="3">
+<div style="display:flex;align-items:center;gap:12px;border:1px solid {{ rw.border }};border-radius:10px;padding:10px 12px;background:{{ rw.bg }};box-shadow:{{ rw.glow }}">
+<sc-if value="{{ rw.hasIcon }}" hint-placeholder-val="{{ false }}"><span style="width:24px;height:24px;border-radius:7px;flex:none;display:grid;place-items:center;background:{{ rw.iconBg }};color:#0A0B0F"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ rw.icon }}"></path></svg></span></sc-if>
+<sc-if value="{{ rw.hasTag }}" hint-placeholder-val="{{ false }}"><span style="flex:none;height:20px;display:inline-grid;place-items:center;padding:0 7px;border-radius:6px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:{{ rw.tagColor }};border:1px solid {{ rw.tagBorder }}">{{ rw.tag }}</span></sc-if>
+<div style="min-width:0;flex:1">
+<div style="font-size:13px;font-weight:{{ rw.weight }};font-family:{{ rw.font }};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ rw.main }}</div>
+<sc-if value="{{ rw.hasSub }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px;color:var(--ink2);margin-top:2px">{{ rw.sub }}</div></sc-if>
+<sc-if value="{{ rw.hasNote }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px;color:{{ rw.noteColor }};margin-top:3px">{{ rw.note }}</div></sc-if>
+</div>
+<sc-if value="{{ rw.hasBar }}" hint-placeholder-val="{{ false }}"><div style="flex:none;width:120px"><div style="height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden"><span style="display:block;height:100%;border-radius:3px;background:{{ rw.barColor }};width:{{ rw.barPct }}"></span></div></div></sc-if>
+<sc-if value="{{ rw.hasSpark }}" hint-placeholder-val="{{ false }}"><svg width="80" height="24" viewBox="0 0 80 24" style="flex:none;display:block"><path d="{{ rw.sparkFill }}" stroke="none" fill="{{ rw.sparkGrad }}"></path><path d="{{ rw.spark }}" fill="none" stroke="{{ rw.sparkColor }}" stroke-width="1.4" stroke-linejoin="round"></path></svg></sc-if>
+<sc-if value="{{ rw.hasMeta }}" hint-placeholder-val="{{ false }}"><span style="flex:none;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:{{ rw.metaColor }};text-align:right;white-space:nowrap">{{ rw.meta }}</span></sc-if>
+<sc-if value="{{ rw.hasPill }}" hint-placeholder-val="{{ false }}"><span style="flex:none;height:20px;display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:0 7px;font-family:var(--mono);font-size:10.5px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;color:{{ rw.pillColor }};border:1px solid {{ rw.pillBorder }};box-shadow:{{ rw.pillGlow }}"><span style="width:6px;height:6px;border-radius:50%;background:{{ rw.pillColor }};animation:{{ rw.pillAnim }}"></span>{{ rw.pill }}</span></sc-if>
+<sc-for list="{{ rw.buttons }}" as="bt" hint-placeholder-count="0"><button onClick="{{ bt.run }}" style="flex:none;height:32px;padding:0 13px;border-radius:8px;font-size:12.5px;font-weight:500;color:{{ bt.color }};border:1px solid {{ bt.border }}">{{ bt.label }}</button></sc-for>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+
+</main>
+
+<sc-if value="{{ dockOpen }}" hint-placeholder-val="{{ true }}">
+<aside style="border-left:1px solid var(--bd);display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;background:rgba(13,14,20,0.5);backdrop-filter:var(--glass)">
+<div style="height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;border-bottom:1px solid var(--bd)">
+<span style="font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2);white-space:nowrap">Orchestration graph</span>
+<sc-if value="{{ graphLive }}" hint-placeholder-val="{{ true }}"><span style="flex:none;height:20px;display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:0 7px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--cy);border:1px solid rgba(34,211,238,.4);box-shadow:var(--shcy)"><span style="width:6px;height:6px;border-radius:50%;background:var(--cy);animation:pulse 1.4s ease-in-out infinite"></span>Live</span></sc-if>
+<button onClick="{{ toggleDock }}" title="Collapse dock" style="margin-left:auto;width:24px;height:24px;display:grid;place-items:center;color:var(--mut);flex:none"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+</div>
+<div style="flex:none;height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--bd)">
+<div style="height:28px;display:flex;border:1px solid var(--bd);border-radius:6px;overflow:hidden;flex:none"><sc-for list="{{ graphViews }}" as="gv" hint-placeholder-count="2"><button onClick="{{ gv.pick }}" style="height:26px;padding:0 10px;font-size:11.5px;font-weight:500;color:{{ gv.color }};background:{{ gv.bg }}">{{ gv.label }}</button></sc-for></div>
+<span style="font-size:12px;color:var(--ink2);margin-left:4px">Auto-follow</span>
+<button onClick="{{ toggleFollow }}" role="switch" aria-checked="{{ autoFollow }}" aria-label="Auto-follow" style="width:34px;height:18px;border-radius:9px;position:relative;flex:none;transition:background 180ms;background:{{ followTrack }}"><span style="position:absolute;top:2px;width:14px;height:14px;border-radius:50%;transition:left 180ms;left:{{ followX }};background:{{ followThumb }};box-shadow:{{ followGlow }}"></span></button>
+<button onClick="{{ resetView }}" style="margin-left:auto;height:28px;padding:0 9px;border:1px solid var(--bd);border-radius:6px;font-size:11.5px;color:var(--ink2)">Reset view</button>
+</div>
+<div onMouseDown="{{ graphDown }}" onWheel="{{ graphWheel }}" style="flex:1;min-height:0;position:relative;overflow:hidden;cursor:{{ graphCursor }};background-image:radial-gradient(circle,rgba(255,255,255,.045) 1px,transparent 1px);background-size:22px 22px">
+<sc-if value="{{ graphEmpty }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;display:grid;place-items:center;font-size:13px;color:var(--mut)">No agents running</div></sc-if>
+<svg width="100%" height="100%" style="position:absolute;inset:0;display:block">
+<g transform="{{ graphTransform }}">
+<sc-for list="{{ clusters }}" as="cl" hint-placeholder-count="2"><g><rect x="{{ cl.x }}" y="{{ cl.y }}" width="{{ cl.w }}" height="{{ cl.h }}" rx="12" fill="rgba(255,255,255,0.018)" stroke="rgba(255,255,255,0.09)" stroke-width="1" stroke-dasharray="3 4"></rect><text x="{{ cl.lx }}" y="{{ cl.ly }}" font-size="10" font-family="Geist Mono, monospace" letter-spacing="0.06em" fill="#7C7E8C">{{ cl.label }}</text></g></sc-for>
+<sc-for list="{{ graphEdges }}" as="e" hint-placeholder-count="4"><g><path d="{{ e.d }}" fill="none" stroke="{{ e.stroke }}" stroke-width="2" stroke-linecap="round" marker-end="{{ e.marker }}" style="opacity:{{ e.opacity }};stroke-dasharray:{{ e.dash }};animation:{{ e.anim }}"></path><text x="{{ e.lx }}" y="{{ e.ly }}" text-anchor="middle" font-size="9.5" font-family="Geist Mono, monospace" letter-spacing="0.06em" fill="{{ e.stroke }}" opacity="0.9">{{ e.label }}</text></g></sc-for>
+<sc-for list="{{ graphNodes }}" as="n" hint-placeholder-count="5"><g style="cursor:pointer" onClick="{{ n.click }}"><circle cx="{{ n.cx }}" cy="{{ n.cy }}" r="{{ n.r }}" fill="{{ n.fill }}" stroke="{{ n.stroke }}" stroke-width="{{ n.sw }}" style="filter:{{ n.filter }}"></circle><text x="{{ n.cx }}" y="{{ n.ty }}" text-anchor="middle" font-size="11" font-weight="500" font-family="Geist Mono, monospace" letter-spacing="0.06em" fill="#F2F3F7">{{ n.tag }}</text><text x="{{ n.cx }}" y="{{ n.ly }}" text-anchor="middle" font-size="12" font-weight="{{ n.weight }}" font-family="Geist, sans-serif" fill="#F2F3F7">{{ n.role }}</text><text x="{{ n.cx }}" y="{{ n.sy }}" text-anchor="middle" font-size="10.5" font-family="Geist, sans-serif" fill="#7C7E8C">{{ n.caption }}</text></g></sc-for>
+</g>
+</svg>
+</div>
+<div style="flex:none;border-top:1px solid var(--bd);padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:center;gap:8px"><span style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)">Timeline</span><span style="margin-left:auto;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--mut)">{{ tlReadout }}</span></div>
+<div onMouseDown="{{ scrubDown }}" style="height:48px;position:relative;cursor:ew-resize;display:flex;align-items:center">
+<div style="position:absolute;left:0;right:0;height:3px;border-radius:2px;background:rgba(255,255,255,.08)"></div>
+<div style="position:absolute;left:0;height:3px;border-radius:2px;background:var(--grad);width:{{ tlPct }}"></div>
+<sc-for list="{{ tlEvents }}" as="ev" hint-placeholder-count="9"><span title="{{ ev.title }}" style="position:absolute;border-radius:50%;transform:translateX(-50%);border:2px solid #0A0B0F;left:{{ ev.x }};width:{{ ev.size }};height:{{ ev.size }};background:{{ ev.color }};box-shadow:{{ ev.glow }}"></span></sc-for>
+<div style="position:absolute;top:4px;bottom:16px;width:2px;border-radius:2px;transform:translateX(-50%);left:{{ tlPct }};background:var(--ink);box-shadow:0 0 10px rgba(242,243,247,.5)"><span style="position:absolute;top:-4px;left:50%;transform:translateX(-50%);width:9px;height:9px;border-radius:2px;background:var(--ink)"></span></div>
+<div style="position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--mut);pointer-events:none"><sc-for list="{{ tlTicks }}" as="tk" hint-placeholder-count="6"><span>{{ tk.label }}</span></sc-for></div>
+</div>
+<div style="display:flex;align-items:center;gap:8px">
+<button onClick="{{ togglePlay }}" aria-label="{{ playLabel }}" style="width:32px;height:32px;border-radius:8px;display:grid;place-items:center;border:1px solid var(--bd);color:var(--ink)"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="{{ playIcon }}"></path></svg></button>
+<button onClick="{{ cycleSpeed }}" style="height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--bd);font-family:var(--mono);font-size:11.5px;color:var(--ink2)">{{ speed }}</button>
+<span style="margin-left:auto;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--ink2)">{{ tlStamp }}</span>
+<button onClick="{{ goLive }}" style="height:28px;display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:0 9px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:{{ liveColor }};border:1px solid {{ liveBorder }};box-shadow:{{ liveGlow }}"><span style="width:6px;height:6px;border-radius:50%;background:{{ liveColor }}"></span>{{ liveLabel }}</button>
+</div>
+</div>
+</aside>
+</sc-if>
+</div>
+</div>
+
+<sc-if value="{{ modalOpen }}" hint-placeholder-val="{{ false }}">
+<div onClick="{{ closeModal }}" style="position:fixed;inset:0;z-index:60;background:rgba(6,6,9,0.55);display:grid;place-items:center;animation:fadein 180ms ease-out">
+<div onClick="{{ stop }}" role="dialog" aria-modal="true" aria-label="Start agent run" style="width:560px;max-height:88vh;overflow-y:auto;border-radius:16px;padding:20px;background:rgba(15,16,23,0.97);backdrop-filter:var(--glass);border:1px solid rgba(139,92,246,.35);box-shadow:var(--e3);animation:modalin 180ms ease-out">
+<div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:18px">
+<span style="width:36px;height:36px;border-radius:10px;flex:none;display:grid;place-items:center;border:1px solid rgba(139,92,246,.4);color:var(--vi)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c3.5 2 5.5 5.5 5.5 9.5L12 18l-5.5-5.5C6.5 8.5 8.5 5 12 3ZM9.5 17.5 8 21l4-1.6 4 1.6-1.5-3.5"></path></svg></span>
+<div style="flex:1;min-width:0"><div style="font-size:16px;font-weight:600">Start agent run</div><div style="margin-top:6px;height:20px;display:inline-flex;align-items:center;border-radius:6px;padding:0 8px;font-size:11.5px;color:var(--cy);border:1px solid rgba(34,211,238,.35)">{{ modalTask }}</div></div>
+<button onClick="{{ closeModal }}" aria-label="Close" style="width:24px;height:24px;flex:none;display:grid;place-items:center;border-radius:6px;color:var(--mut)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+</div>
+<div style="display:flex;flex-direction:column;gap:14px">
+<div>
+<div style="font-size:12.5px;font-weight:500;color:var(--ink2);margin-bottom:6px">Model</div>
+<div style="position:relative">
+<button onClick="{{ toggleModelList }}" style="width:100%;height:44px;border-radius:8px;padding:0 12px;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,0.02);transition:border-color 160ms;border:{{ modelBorder }}"><span style="width:22px;height:22px;border-radius:6px;flex:none;display:grid;place-items:center;font-family:var(--mono);font-size:10px;font-weight:500;color:#0A0B0F;background:{{ modelColor }}">{{ modelInitial }}</span><span style="font-size:13.5px;color:{{ modelNameColor }}">{{ modelName }}</span><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="var(--mut)" stroke-width="1.6" style="margin-left:auto;transition:transform 160ms;transform:{{ modelChev }}"><path d="M4 6l4 4 4-4"></path></svg></button>
+<sc-if value="{{ modelListOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:5;max-height:300px;overflow-y:auto;border:1px solid rgba(139,92,246,.35);border-radius:8px;background:rgba(13,14,20,0.98);box-shadow:var(--e3);animation:fadein 140ms ease-out">
+<sc-for list="{{ modelOptions }}" as="mo" hint-placeholder-count="6"><div><sc-if value="{{ mo.isGroup }}" hint-placeholder-val="{{ false }}"><div style="padding:8px 12px 5px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);border-top:{{ mo.sep }}">{{ mo.group }}</div></sc-if><button onClick="{{ mo.pick }}" style="width:100%;min-height:40px;display:flex;align-items:center;gap:10px;padding:6px 12px;background:{{ mo.bg }};opacity:{{ mo.opacity }};cursor:{{ mo.cursor }}"><span style="width:22px;height:22px;border-radius:6px;flex:none;display:grid;place-items:center;font-family:var(--mono);font-size:10px;font-weight:500;color:#0A0B0F;background:{{ mo.color }}">{{ mo.initial }}</span><span style="font-size:13px">{{ mo.name }}</span><span style="margin-left:auto;font-size:11.5px;text-align:right;color:{{ mo.noteColor }}">{{ mo.note }}</span></button></div></sc-for>
+</div>
+</sc-if>
+</div>
+<sc-if value="{{ runtimeLine }}" hint-placeholder-val="{{ false }}"><div style="margin-top:6px;font-family:var(--mono);font-size:11px;color:var(--mut)">{{ runtimeLineText }}</div></sc-if>
+<sc-if value="{{ conversational }}" hint-placeholder-val="{{ false }}"><div style="margin-top:6px;font-size:11.5px;color:var(--am)">Conversational: this runtime writes no files.</div></sc-if>
+</div>
+<div>
+<div style="font-size:12.5px;font-weight:500;color:var(--ink2);margin-bottom:6px">Agent role</div>
+<div style="display:flex;gap:6px"><sc-for list="{{ roleOptions }}" as="ro" hint-placeholder-count="5"><button onClick="{{ ro.pick }}" style="flex:1;height:44px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;transition:all 160ms;border:{{ ro.border }};background:{{ ro.bg }}"><span style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:{{ ro.color }}"><span style="width:12px;height:12px;border-radius:4px;flex:none;background:{{ ro.swatch }}"></span>{{ ro.label }}</span><span style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--mut)">{{ ro.mode }}</span></button></sc-for></div>
+</div>
+<div>
+<div style="font-size:12.5px;font-weight:500;color:var(--ink2);margin-bottom:6px">Isolation</div>
+<div style="height:36px;display:flex;border:1px solid var(--bd);border-radius:8px;overflow:hidden"><sc-for list="{{ isoOptions }}" as="io" hint-placeholder-count="3"><button onClick="{{ io.pick }}" style="flex:1;min-width:0;padding:0 4px;font-size:{{ io.size }};font-weight:500;display:grid;place-items:center;text-align:center;line-height:1.2;transition:all 160ms;color:{{ io.color }};background:{{ io.bg }};cursor:{{ io.cursor }};opacity:{{ io.opacity }}">{{ io.label }}</button></sc-for></div>
+<div style="margin-top:8px;height:36px;display:flex;align-items:center;gap:9px;border:1px solid var(--bd);border-radius:8px;padding:0 11px"><span style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);flex:none">Branch</span><input value="{{ branchName }}" onChange="{{ onBranch }}" aria-label="Branch name" style="flex:1;min-width:0;font-family:var(--mono);font-size:12.5px;color:var(--cy)"><span style="flex:none;font-family:var(--mono);font-size:11px;color:var(--mut);white-space:nowrap">from main at 4f2c1a0</span></div>
+<sc-if value="{{ showMounts }}" hint-placeholder-val="{{ false }}"><div style="margin-top:6px;font-family:var(--mono);font-size:11px;color:var(--mut)">{{ mountsText }}</div></sc-if>
+</div>
+<div style="height:44px;display:flex;align-items:center;gap:10px;border:1px solid var(--bd);border-radius:8px;padding:0 12px"><span style="font-size:13px">Require approval before merge</span><button onClick="{{ toggleVerdict }}" role="switch" aria-checked="{{ requireVerdict }}" aria-label="Require approval before merge" style="margin-left:auto;flex:none;width:40px;height:22px;border-radius:11px;position:relative;transition:background 180ms;background:{{ vTrack }}"><span style="position:absolute;top:3px;width:16px;height:16px;border-radius:50%;transition:left 180ms;left:{{ vX }};background:{{ vThumb }};box-shadow:{{ vGlow }}"></span></button></div>
+<div style="display:flex;align-items:center;padding-top:12px;border-top:1px solid var(--bd)"><span title="{{ costBasis }}" style="font-size:12.5px;color:var(--ink2)">{{ costLabel }}</span><span style="margin-left:auto;font-family:var(--mono);font-size:14px;font-variant-numeric:tabular-nums;color:{{ costColor }}">{{ costValue }}</span></div>
+<sc-if value="{{ modalError }}" hint-placeholder-val="{{ false }}"><div style="min-height:36px;display:flex;align-items:center;gap:9px;border:1px solid rgba(240,113,107,.45);border-radius:8px;padding:8px 11px;background:rgba(240,113,107,0.07);animation:fadein 160ms ease-out"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="var(--rd)" stroke-width="1.6" style="flex:none"><circle cx="8" cy="8" r="6"></circle><path d="M8 5v3.5M8 10.8v.2"></path></svg><span style="font-size:12.5px;color:var(--ink)">{{ modalErrorText }}</span></div></sc-if>
+<div style="display:flex;justify-content:flex-end;gap:12px;align-items:center">
+<sc-if value="{{ launchBlocked }}" hint-placeholder-val="{{ true }}"><span style="margin-right:auto;font-size:11.5px;color:var(--mut)">{{ launchReason }}</span></sc-if>
+<button onClick="{{ closeModal }}" style="height:36px;padding:0 16px;border-radius:8px;font-size:13px;font-weight:500;color:var(--ink2);border:1px solid var(--bd)">Cancel</button>
+<button onClick="{{ launch }}" style="height:44px;padding:0 22px;border-radius:8px;font-size:13.5px;font-weight:600;display:flex;align-items:center;transition:all 160ms;color:{{ launchColor }};background:{{ launchBg }};box-shadow:{{ launchGlow }};cursor:{{ launchCursor }}">Launch agent</button>
+</div>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ paletteOpen }}" hint-placeholder-val="{{ false }}">
+<div onClick="{{ closePalette }}" style="position:fixed;inset:0;z-index:70;background:rgba(6,6,9,0.55);display:flex;justify-content:center;padding-top:14vh;animation:fadein 140ms ease-out">
+<div onClick="{{ stop }}" role="dialog" aria-label="Command palette" style="width:600px;max-height:60vh;display:flex;flex-direction:column;border-radius:14px;overflow:hidden;background:rgba(13,14,20,0.98);backdrop-filter:var(--glass);border:1px solid rgba(139,92,246,.32);box-shadow:var(--e3);animation:modalin 160ms ease-out">
+<div style="height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--bd)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="var(--mut)" stroke-width="1.6" style="flex:none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg><input value="{{ paletteQuery }}" onChange="{{ onPaletteQuery }}" onKeyDown="{{ onPaletteKey }}" placeholder="Search commands, surfaces and Threads" aria-label="Command palette" autofocus="{{ true }}" style="flex:1;min-width:0;font-size:14px"><span style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--mut);border:1px solid var(--bd);border-radius:5px;padding:2px 6px;flex:none">esc</span></div>
+<div style="flex:1;overflow-y:auto;padding:6px"><sc-for list="{{ paletteItems }}" as="pi" hint-placeholder-count="8"><button onClick="{{ pi.run }}" style="width:100%;height:40px;display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:8px;background:{{ pi.bg }}"><span style="width:6px;height:6px;border-radius:50%;flex:none;background:{{ pi.dot }}"></span><span style="font-size:13.5px;color:{{ pi.color }}">{{ pi.label }}</span><span style="margin-left:auto;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--mut)">{{ pi.hint }}</span></button></sc-for><sc-if value="{{ paletteEmpty }}" hint-placeholder-val="{{ false }}"><div style="padding:32px;text-align:center;color:var(--mut);font-size:13px">Nothing matches. Every surface in the rail is searchable here.</div></sc-if></div>
+</div>
+</div>
+</sc-if>
+
+<div style="position:fixed;left:50%;bottom:28px;z-index:80;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;transform:translateX(-50%)">
+<sc-for list="{{ toasts }}" as="to" hint-placeholder-count="0"><div style="pointer-events:auto;min-height:44px;display:flex;align-items:center;gap:12px;border-radius:10px;padding:0 8px 0 14px;background:rgba(18,19,26,0.96);backdrop-filter:var(--glass);box-shadow:var(--e3);animation:toastin 240ms ease-out;border:1px solid {{ to.border }}"><span style="width:6px;height:6px;border-radius:50%;flex:none;background:{{ to.color }}"></span><span style="font-size:13px;white-space:nowrap">{{ to.text }}</span><button onClick="{{ to.action }}" style="height:28px;padding:0 11px;border-radius:6px;font-size:12px;font-weight:500;flex:none;color:{{ to.color }};border:1px solid {{ to.border }}">{{ to.actionLabel }}</button></div></sc-for>
+</div>
+
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:900}}">
+const ROLES = {
+  planner: { label: "Planner", color: "#5B8DEF", mode: "plan", icon: "M9 3h6v4H9zM3 17h6v4H3zM15 17h6v4h-6zM12 7v4M6 17v-3h12v3" },
+  coder: { label: "Coder", color: "#22D3EE", mode: "auto", icon: "M9 7l-4 5 4 5M15 7l4 5-4 5" },
+  tester: { label: "Tester", color: "#4ADE80", mode: "auto", icon: "M9 3h6M10 3v6l-4.6 9.2A1.5 1.5 0 0 0 6.7 21h10.6a1.5 1.5 0 0 0 1.3-2.8L14 9V3" },
+  reviewer: { label: "Reviewer", color: "#8B5CF6", mode: "ask", icon: "M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6zM9 12l2 2 4-4" },
+  custom: { label: "Custom", color: "#B8BAC6", mode: "ask", icon: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" },
+};
+const ST = {
+  running: { label: "Running", color: "#22D3EE", glow: "0 0 24px rgba(34,211,238,0.35)" },
+  waiting: { label: "Waiting on you", color: "#F5B860", glow: "0 0 18px rgba(245,184,96,0.30)" },
+  done: { label: "Done", color: "#4ADE80", glow: "" },
+  failed: { label: "Failed", color: "#F0716B", glow: "" },
+  paused: { label: "Paused", color: "#7C7E8C", glow: "" },
+  clarifying: { label: "Clarifying", color: "#F5B860", glow: "" },
+  ready: { label: "Ready", color: "#7C7E8C", glow: "" },
+};
+const DEADLINE = { acp: "ACP agent, waits indefinitely for your answer", hook: "Claude Code hook, waits about 3.5 seconds then fails open" };
+const MODELS = [
+  { id: "opus", name: "Claude Opus 4.5", group: "Anthropic", initial: "A", color: "#D97757", runtime: "Claude Code 2.1", path: "/opt/homebrew/bin/claude", ok: true, price: 2.4 },
+  { id: "sonnet", name: "Claude Sonnet 4.6", group: "Anthropic", initial: "A", color: "#D97757", runtime: "Claude Code 2.1", path: "/opt/homebrew/bin/claude", ok: true, price: 0.62 },
+  { id: "gpt", name: "GPT-5.2", group: "OpenAI", initial: "O", color: "#6EE7B7", runtime: "Codex CLI", ok: false, why: "codex not found on PATH", price: 0.88 },
+  { id: "gemini", name: "Gemini 3 Pro", group: "Google", initial: "G", color: "#8AB4F8", runtime: "Gemini CLI 0.9", path: "/opt/homebrew/bin/gemini", ok: true, price: 0.54 },
+  { id: "qwen", name: "qwen3-coder 30b", group: "Local", initial: "L", color: "#B8BAC6", runtime: "LM Studio", path: "http://127.0.0.1:1234", ok: true, price: 0, conversational: true },
+];
+const ISO = [
+  { id: "worktree", label: "Worktree", ok: true },
+  { id: "container", label: "Container", ok: true },
+  { id: "gvisor", label: "gVisor", ok: false, why: "runsc runtime not reported by docker" },
+];
+const RAIL = [
+  { id: "overview", label: "Overview", icon: "M4 13h7V4H4zM13 20h7v-9h-7zM4 20h7v-5H4zM13 9h7V4h-7z" },
+  { id: "board", label: "Board", icon: "M4 4h6v16H4zM14 4h6v9h-6z" },
+  { id: "terminal", label: "Terminal", icon: "M4 5h16v14H4zM7.5 9.5l2.5 2.5-2.5 2.5M13 15h4" },
+  { id: "agents", label: "Agents", icon: "M9 11a3.2 3.2 0 1 0 0-6.4A3.2 3.2 0 0 0 9 11Zm-6 8.4c0-3 2.7-4.6 6-4.6s6 1.6 6 4.6M17 8.6a2.6 2.6 0 1 0 0-5.2M18.2 14.6c2 .5 3.3 1.8 3.3 3.8" },
+  { id: "specs", label: "Specs", icon: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4" },
+  { id: "review", label: "Review", icon: "M6 3h8l4 4v14H6zM14 3v4h4M9 11.5l1.8 1.8 3.7-3.8" },
+  { id: "runs", label: "Runs", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM10 8.5l5 3.5-5 3.5z" },
+  { id: "insights", label: "Insights", icon: "M4 20V9M9.5 20V4M15 20v-7M20.5 20v-11" },
+  { id: "ledger", label: "Ledger", icon: "M5 4h11l3 3v13H5zM8 9h8M8 13h8M8 17h5" },
+  { id: "settings", label: "Settings", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.5 12c0-.4 0-.8-.1-1.2l2-1.5-2-3.4-2.3 1a7.5 7.5 0 0 0-2.1-1.2L14.6 3H9.4l-.4 2.7a7.5 7.5 0 0 0-2.1 1.2l-2.3-1-2 3.4 2 1.5a7.5 7.5 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7.5 7.5 0 0 0 2.1 1.2l.4 2.7h5.2l.4-2.7a7.5 7.5 0 0 0 2.1-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z" },
+];
+const DEEP = [
+  { id: "history", label: "History" },
+  { id: "debug", label: "Debug" },
+];
+const TABS = ["overview", "board", "terminal", "agents", "specs", "review", "runs", "insights", "ledger", "settings"];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const fmtDur = (s) => { s = Math.max(0, Math.floor(s)); const m = Math.floor(s / 60); return m > 0 ? m + "m " + String(s % 60).padStart(2, "0") + "s" : s + "s"; };
+const lineP = (a, w, h) => { if (!a || a.length < 2) return ""; const st = w / (a.length - 1); return a.map((v, i) => (i ? "L" : "M") + (i * st).toFixed(1) + " " + (h - 1 - v * (h - 2)).toFixed(1)).join(" "); };
+const areaP = (a, w, h) => { const l = lineP(a, w, h); return l ? l + " L" + w + " " + h + " L0 " + h + " Z" : ""; };
+const seedA = (n, b) => Array.from({ length: n }, (_, i) => clamp(b + Math.sin(i * 0.7) * 0.2 + (i % 3) * 0.06, 0.06, 0.94));
+const GRAD = { "#22D3EE": "url(#gCy)", "#4ADE80": "url(#gGr)", "#F5B860": "url(#gAm)", "#8B5CF6": "url(#gVi)", "#B8BAC6": "url(#gNe)" };
+
+class Component extends DCLogic {
+  state = {
+    surface: "board", railExpanded: false, dock: true, tick: 0, boardEmpty: false, compact: false,
+    bell: false, palette: null, paletteQuery: "", paletteSel: 0, modal: null, toasts: [],
+    graph: { tx: 8, ty: 6, k: 0.86, dragging: false }, view: "threads",
+    timeline: { pos: 1, playing: false, speed: "1x", live: true },
+    dragCard: null, dragOver: null, kebab: null,
+    threadsEmpty: false, activeThread: "t1", activeTab: "tab1", route: "Agent", composer: "@gemini-cli ", mention: true,
+    threadModel: "Sonnet 4.6", share: false,
+    termTabs: [
+      { id: "tab1", label: "tervin-dev", glyph: "[!?]", dirty: true },
+      { id: "tab2", label: "rules-engine", glyph: "[✓]", dirty: false },
+      { id: "tab3", label: "ui-dist", glyph: "[!]", dirty: true },
+    ],
+    blocks: [
+      { id: "b1", role: "tester", summary: "cargo test -p rules-engine", status: "done", duration: "12.4s", open: false, lines: [
+        { ts: "10:41:52", text: "running 74 tests" },
+        { ts: "10:42:04", text: "test result: ok. 74 passed, 0 failed, 0 ignored", color: "#4ADE80" },
+      ] },
+      { id: "b2", role: "coder", summary: "apply patch, crates/rules-engine/src/classify.rs", status: "done", duration: "3.1s", open: true, lines: [
+        { ts: "10:42:11", text: "crates/rules-engine/src/classify.rs", color: "#22D3EE" },
+        { ts: "10:42:11", text: "+    Risk::High => self.gate.defer(cmd, reason),", color: "#4ADE80", bg: "rgba(74,222,128,0.14)" },
+        { ts: "10:42:11", text: "+    Risk::Critical => self.gate.deny(cmd, reason),", color: "#4ADE80", bg: "rgba(74,222,128,0.14)" },
+        { ts: "10:42:11", text: "-    _ => self.gate.allow(cmd),", color: "#F0716B", bg: "rgba(240,113,107,0.14)" },
+        { ts: "10:42:12", text: "3 insertions, 1 deletion" },
+      ] },
+      { id: "b3", role: "coder", summary: "pnpm exec vitest run ui/src/design", status: "running", duration: "running", open: true, lines: [
+        { ts: "10:42:31", text: "RUN  v4.1.11 /Users/quintin/Projects/tervin" },
+        { ts: "10:42:33", text: " ok  ui/src/design/tokens.test.ts, 41 tests", color: "#4ADE80" },
+        { ts: "10:42:36", text: " ok  ui/src/design/type-floor.test.ts, 19 tests", color: "#4ADE80" },
+        { ts: "10:42:39", text: " .. ui/src/design/chrome.test.ts, exactly_two_chromes_ship", color: "#F5B860", fresh: true },
+      ] },
+    ],
+    threads: [
+      { id: "t1", name: "Claude Code", tag: "CC", role: "coder", status: "running", action: "Editing crates/rules-engine/src/classify.rs", t: 134, cost: 0.41, rate: 1842, task: "k1", iso: "Worktree", tokens: true, deadline: null, spark: seedA(22, 0.55) },
+      { id: "t2", name: "Codex CLI", tag: "CDX", role: "tester", status: "running", action: "cargo test -p terminal-core, 148 of 212 done", t: 63, cost: null, rate: 812, task: "k2", iso: "Container", tokens: true, deadline: null, spark: seedA(22, 0.4) },
+      { id: "t3", name: "Gemini CLI", tag: "ACP", role: "reviewer", status: "waiting", action: "Asked to run rm -rf ui-dist, classified High", t: 45, cost: 0.08, rate: 0, task: "k1", iso: "Worktree", tokens: true, deadline: "acp", spark: seedA(22, 0.28) },
+      { id: "t4", name: "Claude Code", tag: "CC", role: "planner", status: "waiting", action: "Asked to write .tervin/policy.yaml, classified High", t: 3, cost: 0.66, rate: 0, task: "k3", iso: "Container", tokens: true, deadline: "hook", spark: seedA(22, 0.62) },
+      { id: "t5", name: "qwen3-coder 30b", tag: "LM", role: "coder", status: "done", action: "Answered in the Thread, wrote no files", t: 171, cost: null, rate: 0, task: "k4", iso: "Worktree", tokens: false, deadline: null, spark: [] },
+      { id: "t6", name: "Codex CLI", tag: "CDX", role: "tester", status: "failed", action: "wdio tauri service timed out after 120s", t: 192, cost: null, rate: 0, task: "k2", iso: "Container", tokens: true, deadline: null, spark: seedA(22, 0.2) },
+    ],
+    cards: [
+      { id: "k1", key: "AUTH-101", title: "Glow chrome tokens", desc: "A cyan to violet token set gated behind its own selector, validated by the suite the shipped chromes face.", col: "progress", role: "coder", rt: "CC", spec: "clarifying", crit: 2, critN: 5, status: "waiting", deadline: "acp", files: 6, tests: "18 passed, 0 failed", cost: 0.41, t: 134, overlap: "3 files also changed by Reviewer on AUTH-107", port: 3001 },
+      { id: "k2", key: "AUTH-102", title: "Alt-screen well floor", desc: "Assert 050506 is strictly the darkest colour either chrome writes, measured through relativeLuminance.", col: "progress", role: "tester", rt: "CDX", spec: "approved", crit: 3, critN: 4, status: "running", files: 2, tests: "148 passed, 1 failed", cost: null, t: 63, port: 3002 },
+      { id: "k3", key: "AUTH-103", title: "Policy gate for worktree writes", desc: "Classify a write to .tervin/policy.yaml as High and defer it to you before it lands.", col: "progress", role: "planner", rt: "CC", spec: "approved", crit: 0, critN: 0, status: "waiting", deadline: "hook", files: 1, tests: "", cost: 0.66, t: 3 },
+      { id: "k4", key: "AUTH-104", title: "Context bundle format v2", desc: "Carry task, plan, files, commands, tests and refusals, and state what the bundle left out.", col: "review", role: "coder", rt: "LM", spec: "approved", crit: 4, critN: 4, status: "done", files: 9, tests: "42 passed, 0 failed", cost: null, t: 171 },
+      { id: "k5", key: "AUTH-105", title: "SSE latency budget at 50 agents", held: true, desc: "Measure graph and timeline update latency under concurrent runs, publish a number or say there is none.", col: "backlog", role: "tester", rt: "CDX", spec: "clarifying", crit: 0, critN: 3, status: "clarifying", files: 0, tests: "", cost: null, t: 0 },
+      { id: "k6", key: "AUTH-106", title: "Approval banner from Notification Center", desc: "Answer a High risk gate without focusing the window. Touch ID sits in front of Critical.", col: "backlog", role: "reviewer", rt: "CC", spec: "approved", crit: 1, critN: 4, status: "ready", files: 0, tests: "", cost: null, t: 0 },
+      { id: "k7", key: "AUTH-107", title: "Ledger chain verifier", desc: "Recompute the hash chain and report what the check proves and what it does not.", col: "review", role: "reviewer", rt: "ACP", spec: "approved", crit: 3, critN: 3, status: "waiting", deadline: "acp", files: 4, tests: "23 passed, 1 failed", cost: 0.19, t: 402 },
+    ],
+  };
+
+  componentDidMount() {
+    this._t = setInterval(() => this.setState((s) => {
+      const threads = s.threads.map((t) => t.status !== "running" ? t : ({ ...t, t: t.t + 1, rate: Math.max(90, Math.round(t.rate + (Math.random() - 0.5) * 180)), spark: t.spark.slice(1).concat([clamp(t.spark[t.spark.length - 1] + (Math.random() - 0.5) * 0.34, 0.06, 0.94)]) }));
+      let tl = s.timeline;
+      if (tl.playing) { const p = tl.pos + 0.006 * parseFloat(tl.speed); tl = p >= 1 ? { ...tl, pos: 1, playing: false, live: true } : { ...tl, pos: p }; }
+      return { threads, tick: s.tick + 1, timeline: tl };
+    }), 1000);
+    window.addEventListener("keydown", this._k = (e) => this._key(e));
+    window.addEventListener("mousemove", this._mm = (e) => this._move(e));
+    window.addEventListener("mouseup", this._mu = () => { this._scrub = null; if (this.state.graph.dragging) this.setState((p) => ({ graph: { ...p.graph, dragging: false } })); });
+  }
+  componentWillUnmount() { clearInterval(this._t); window.removeEventListener("keydown", this._k); window.removeEventListener("mousemove", this._mm); window.removeEventListener("mouseup", this._mu); }
+  _key(e) {
+    const meta = e.metaKey || e.ctrlKey;
+    if (meta && e.key.toLowerCase() === "k") { e.preventDefault(); this.setState({ palette: true, paletteQuery: "", paletteSel: 0 }); return; }
+    if (meta && e.key === ",") { e.preventDefault(); this._go("settings"); return; }
+    if (meta && /^[1-9]$/.test(e.key)) { e.preventDefault(); const n = parseInt(e.key, 10); this._go(n <= 5 ? TABS[n - 1] : (RAIL[n - 1] || {}).id); return; }
+    if (e.key === "Escape") this.setState({ palette: null, modal: null, bell: false, kebab: null });
+  }
+  _move(e) {
+    if (this.state.graph.dragging) this.setState((p) => ({ graph: { ...p.graph, tx: p.graph.tx + e.movementX, ty: p.graph.ty + e.movementY } }));
+    if (this._scrub) { const r = this._scrub.getBoundingClientRect(); const pos = clamp((e.clientX - r.left) / r.width, 0, 1); this.setState((p) => ({ timeline: { ...p.timeline, pos, live: pos > 0.995, playing: false } })); }
+  }
+  _go(id) { if (id) this.setState({ surface: id, bell: false, kebab: null }); }
+  _toast(text, color, label, act) {
+    const id = "z" + Math.random().toString(36).slice(2);
+    this.setState((s) => ({ toasts: s.toasts.concat([{ id, text, color, actionLabel: label || "OK", action: act || (() => {}) }]) }));
+    setTimeout(() => this.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 4000);
+  }
+
+  renderVals() {
+    const s = this.state, V = {};
+    const pill = (st) => ({ stateColor: st.color, stateBorder: st.color + "59", stateGlow: st.glow || "none", dotAnim: st.glow ? "pulse 1.6s ease-in-out infinite" : "none" });
+    V.stop = (e) => e.stopPropagation();
+    const pending = s.threads.filter((t) => t.status === "waiting");
+
+    V.railW = s.railExpanded ? "220px" : "64px";
+    V.railExpanded = s.railExpanded;
+    V.railTitle = s.railExpanded ? "Collapse the rail" : "Expand the rail";
+    V.chevronRot = s.railExpanded ? "rotate(180deg)" : "rotate(0deg)";
+    V.toggleRail = () => this.setState({ railExpanded: !s.railExpanded });
+    V.railItems = RAIL.map((r, i) => ({ label: r.label, icon: r.icon, title: r.label + ", Command " + (i + 1), go: () => this._go(r.id), color: s.surface === r.id ? "var(--ink)" : "var(--mut)", pad: s.railExpanded ? "18px" : "20px", bar: s.surface === r.id ? "var(--grad)" : "transparent", bgc: s.surface === r.id ? "rgba(139,92,246,0.07)" : "transparent", badge: r.id === "agents" && pending.length > 0, badgeN: String(pending.length) }));
+
+    V.defaultTag = "CC"; V.defaultModel = "Sonnet 4.6";
+    V.cycleDefault = () => this._toast("Default agent and model apply to the next launch", "#8B5CF6", "Change");
+    V.tokensLive = s.threads.some((t) => t.status === "running" && t.tokens);
+    V.topSpark = lineP(seedA(14, 0.5).map((v, i) => clamp(v + Math.sin((s.tick + i) * 0.6) * 0.18, 0.05, 0.95)), 40, 20);
+    V.daemonColor = "#4ADE80"; V.daemonLabel = "Daemon connected";
+    V.bellOpen = s.bell; V.toggleBell = () => this.setState({ bell: !s.bell });
+    const notifs = pending.map((t) => ({ text: ROLES[t.role].label + " is waiting for approval", when: DEADLINE[t.deadline], color: "#F5B860", go: () => this._go("agents") }));
+    V.notifList = notifs; V.notifCount = String(notifs.length); V.hasNotifs = notifs.length > 0; V.noNotifs = notifs.length === 0;
+
+    V.isBoard = s.surface === "board";
+    V.isTerminal = s.surface === "terminal";
+    V.isOther = s.surface !== "board" && s.surface !== "terminal";
+
+    // ---- Terminal surface ----
+    const shown = s.threadsEmpty ? [] : s.threads;
+    V.threadCount = String(shown.length);
+    V.noThreads = shown.length === 0;
+    V.toggleThreadsEmpty = () => this.setState({ threadsEmpty: !s.threadsEmpty });
+    V.threadCards = shown.map((t) => {
+      const st = ST[t.status], role = ROLES[t.role], sel = s.activeThread === t.id;
+      const active = t.status === "running" || t.status === "waiting";
+      return { ...pill(st), name: t.name, tag: t.tag, roleColor: role.color, roleIcon: role.icon,
+        status: st.label, action: t.action, aria: t.name + ", " + st.label + ", " + t.action,
+        elapsed: fmtDur(t.t), rate: t.rate ? t.rate.toLocaleString() + " tok/s" : (t.cost != null ? "$" + t.cost.toFixed(2) : ""),
+        tokens: t.tokens && t.spark.length > 1, noTokens: !t.tokens,
+        spark: lineP(t.spark, 44, 16),
+        deadline: !!t.deadline, deadlineText: DEADLINE[t.deadline],
+        border: sel ? "1.5px solid " + st.color + "99" : "1px solid var(--bd)",
+        shadow: sel ? "0 0 22px " + st.color + "40" : active ? st.glow || "var(--e1)" : "var(--e1)",
+        select: () => this.setState({ activeThread: t.id }) };
+    });
+    V.termTabs = s.termTabs.map((tb) => { const on = s.activeTab === tb.id; return { label: tb.label, glyph: tb.glyph,
+      go: () => this.setState({ activeTab: tb.id }), color: on ? "var(--ink)" : "var(--mut)",
+      glyphColor: tb.dirty ? "var(--am)" : "var(--mut)", bg: on ? "var(--well)" : "transparent",
+      bar: on ? "var(--grad)" : "transparent" }; });
+    V.newTermTab = () => this._toast("New shell tab, no agent attached", "#22D3EE");
+    V.blocks = s.blocks.map((b) => {
+      const st = ST[b.status], role = ROLES[b.role];
+      return { ...pill(st), role: role.label, roleColor: role.color, roleIcon: role.icon,
+        summary: b.summary, status: st.label, duration: b.duration, open: b.open,
+        accent: st.color, barAnim: b.status === "running" ? "pulse 1.2s ease-in-out infinite" : "none",
+        border: b.status === "running" ? "1px solid rgba(34,211,238,.28)" : "1px solid var(--bd)",
+        shadow: b.status === "running" ? "var(--shcy)" : "none",
+        headBd: b.open ? "1px solid var(--bd)" : "none",
+        chev: b.open ? "rotate(90deg)" : "rotate(0deg)",
+        toggle: () => this.setState({ blocks: s.blocks.map((x) => x.id === b.id ? { ...x, open: !x.open } : x) }),
+        lines: b.lines.map((l, i) => ({ ts: l.ts, text: l.text, color: l.color || "var(--ink2)", bg: l.bg || "transparent",
+          anim: l.fresh && i === b.lines.length - 1 ? "slidein 200ms ease-out" : "none" })) };
+    });
+    V.routes = ["Agent", "Terminal"].map((l) => { const on = s.route === l; return { label: l, on,
+      color: on ? "#0A0B0F" : "var(--mut)", bg: on ? "var(--grad)" : "transparent",
+      pick: () => this.setState({ route: l }) }; });
+    V.composer = s.composer;
+    V.composerPlaceholder = s.route === "Agent" ? "Message the Thread. Type @ to address another one." : "Fills the prompt. Press Enter in the well to run it.";
+    V.onComposer = (e) => this.setState({ composer: e.target.value, mention: s.route === "Agent" && /@[\w-]*$/.test(e.target.value) });
+    V.onComposerKey = (e) => { if (e.key === "Enter") V.sendComposer(); };
+    V.mentionOpen = s.mention && s.route === "Agent";
+    V.mentionList = s.threads.filter((t) => t.status === "running" || t.status === "waiting").map((t) => ({
+      handle: "@" + t.name.toLowerCase().replace(/\s+/g, "-"), detail: ROLES[t.role].label + ", " + ST[t.status].label,
+      color: ROLES[t.role].color, icon: ROLES[t.role].icon, bg: "transparent",
+      pick: () => this.setState({ composer: s.composer.replace(/@[\w-]*$/, "@" + t.name.toLowerCase().replace(/\s+/g, "-") + " "), mention: false }) }));
+    const activeThread = s.threads.find((t) => t.id === s.activeThread) || s.threads[0];
+    V.modelInline = s.route === "Agent" && activeThread && activeThread.tag === "CC";
+    V.threadModel = s.threadModel;
+    V.cycleThreadModel = () => { const o = ["Sonnet 4.6", "Opus 4.5", "Haiku 4.5"]; this.setState({ threadModel: o[(o.indexOf(s.threadModel) + 1) % 3] }); };
+    const turnRunning = s.blocks.some((b) => b.status === "running");
+    V.sendIcon = turnRunning ? "M5 5h6v6H5z" : "M3 8h9M8 4l4 4-4 4";
+    V.sendTitle = turnRunning ? "Stop" : "Send";
+    V.sendBg = turnRunning ? "#F0716B" : "var(--grad)";
+    V.sendGlow = turnRunning ? "none" : "var(--shvi)";
+    V.sendComposer = () => {
+      if (turnRunning) { this.setState({ blocks: s.blocks.map((b) => b.status === "running" ? { ...b, status: "failed", duration: "interrupted" } : b) }); this._toast("Interrupted, SIGINT sent to the pane", "#F0716B"); return; }
+      if (s.route === "Terminal") { this._toast("Filled the prompt, nothing was submitted", "#7C7E8C"); return; }
+      if (!s.composer.trim()) return;
+      this.setState({ composer: "", mention: false });
+      this._toast("Sent to the Thread, dispatched through Tervin Rules", "#22D3EE", "Ledger", () => this._go("ledger"));
+    };
+    V.activeIso = activeThread ? activeThread.iso : "Worktree";
+    V.cpuText = s.share ? "34%, agents 8% of 34%" : "34%";
+    V.ramText = s.share ? "41%, agents 12% of 41%" : "41%";
+    V.showShare = () => this.setState({ share: true });
+    V.hideShare = () => this.setState({ share: false });
+    V.dockOpen = (s.surface === "board" || s.surface === "terminal") && s.dock;
+    V.dockClosed = (s.surface === "board" || s.surface === "terminal") && !s.dock;
+    V.mainCols = V.dockOpen ? "1fr 360px" : "1fr";
+    V.toggleDock = () => this.setState({ dock: !s.dock });
+
+    // Board
+    V.boardEmpty = s.boardEmpty; V.boardFilled = !s.boardEmpty;
+    V.emptyToggleLabel = s.boardEmpty ? "Show populated board" : "Show empty board";
+    V.toggleEmpty = () => this.setState({ boardEmpty: !s.boardEmpty });
+    V.compactLabel = s.compact ? "Compact 1280" : "Standard 1440";
+    V.compactColor = s.compact ? "#0A0B0F" : "var(--mut)";
+    V.compactBorder = s.compact ? "transparent" : "var(--bd)";
+    V.toggleCompact = () => this.setState({ compact: !s.compact });
+    V.colW = s.compact ? "300px" : "340px";
+    V.addSpec = () => this._toast("New spec drafted in .tervin/specs/", "#22D3EE", "Open", () => this._go("specs"));
+
+    const running = s.threads.filter((t) => t.status === "running").length;
+    V.statChips = [
+      { label: "Agents active", value: String(running), color: "#22D3EE", live: true, base: 0.6, icon: "M9 11a3.2 3.2 0 1 0 0-6.4A3.2 3.2 0 0 0 9 11Zm-6 8.4c0-3 2.7-4.6 6-4.6s6 1.6 6 4.6M17 8.6a2.6 2.6 0 1 0 0-5.2M18.2 14.6c2 .5 3.3 1.8 3.3 3.8" },
+      { label: "Specs approved", value: "4", color: "#4ADE80", live: false, base: 0.7, icon: "M20 6 9 17l-5-5" },
+      { label: "Blocked", value: String(pending.length), color: "#F5B860", live: pending.length > 0, base: 0.3, icon: "M12 3 2 20h20L12 3ZM12 9v5M12 17v.2" },
+      { label: "Cost this week, where reported", value: "$18.40", color: "#8B5CF6", live: false, base: 0.5, icon: "M12 2v20M17 6.5c0-2-2.2-3-5-3s-5 1-5 3 2.2 2.8 5 3.5 5 1.5 5 3.5-2.2 3-5 3-5-1-5-3" },
+      { label: "Average cycle time", value: "3.4h", color: "#B8BAC6", live: false, base: 0.45, icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3.2 2" },
+    ].map((c) => {
+      const series = seedA(12, c.base).map((v, i) => clamp(v + Math.sin((s.tick + i * 2) * 0.32) * 0.1, 0.08, 0.94));
+      return { label: c.label, value: c.value, color: c.color, icon: c.icon, badgeBg: c.color + "1A",
+        glow: c.live ? "0 0 14px " + c.color + "33" : "none",
+        spark: lineP(series, 60, 24), sparkFill: areaP(series, 60, 24), grad: GRAD[c.color] || "url(#gNe)" };
+    });
+
+    const COLS = [
+      { id: "backlog", title: "Backlog", add: "Add spec" },
+      { id: "progress", title: "In progress", add: "Add task" },
+      { id: "review", title: "Review and approval", add: "Add task" },
+    ];
+    const LEGAL = { backlog: ["progress"], progress: ["review", "backlog"], review: ["progress"] };
+    V.columns = COLS.map((col) => {
+      const from = s.dragCard ? s.cards.find((c) => c.id === s.dragCard) : null;
+      const legal = !from || from.col === col.id || (LEGAL[from.col] || []).includes(col.id);
+      const hot = s.dragOver === col.id && legal;
+      return { title: col.title, addLabel: col.add, count: String(s.cards.filter((c) => c.col === col.id).length),
+        bg: hot ? "rgba(139,92,246,0.06)" : "transparent",
+        ring: hot ? "inset 0 0 0 1.5px rgba(139,92,246,.5)" : "none",
+        refused: !!from && !legal, refusedWhy: "A card cannot move from " + (from ? from.col : "") + " to here",
+        over: (e) => { if (!legal) return; e.preventDefault(); if (s.dragOver !== col.id) this.setState({ dragOver: col.id }); },
+        leave: () => { if (s.dragOver === col.id) this.setState({ dragOver: null }); },
+        drop: (e) => {
+          e.preventDefault();
+          if (!from || !legal) { this.setState({ dragCard: null, dragOver: null }); return; }
+          if (col.id === "progress" && from.col === "backlog") {
+            this.setState({ dragCard: null, dragOver: null, modal: { card: from.id, model: null, role: from.role, iso: "worktree", verdict: true, error: null, listOpen: false, branch: "task/" + from.id, returnCol: from.col } });
+            return;
+          }
+          const toReview = col.id === "review" && from.col === "progress";
+          this.setState({ cards: s.cards.map((c) => c.id === from.id ? { ...c, col: col.id, status: toReview ? "waiting" : c.status, deadline: toReview ? "acp" : c.deadline } : c), dragCard: null, dragOver: null });
+          if (toReview) this._toast("Verdict requested on " + from.title, "#F5B860", "Review", () => this._go("review"));
+        },
+        add: () => this._toast(col.add + " opened the new task sheet", "#22D3EE", "Open"),
+        cards: s.cards.filter((c) => c.col === col.id).map((c) => {
+          const st = c.held ? ST.paused : ST[c.status], role = ROLES[c.role];
+          const isRunning = c.status === "running";
+          const canRun = c.spec === "approved" && !c.held;
+          const meta = [c.t ? fmtDur(c.t) : null, c.files ? c.files + " files" : null, c.tests || null,
+            c.cost != null ? "$" + c.cost.toFixed(2) : null, c.port ? "Port " + c.port : null].filter(Boolean).join("  ");
+          return { ...pill(st), title: c.title, desc: c.desc, runtime: c.rt, roleColor: role.color, roleIcon: role.icon,
+            tileBg: role.color + "24", stateFill: st.color + "14",
+            roleLetter: role.label.charAt(0), roleLabel: role.label, key: c.key,
+            status: st.label, statusLower: c.held ? "held" : st.label.toLowerCase(), statusAria: c.held ? "Held" : st.label, meta,
+            ports: false, portsText: "",
+            hasCriteria: c.critN > 0, pct: Math.round((c.crit / (c.critN || 1)) * 100) + "%", pctLabel: Math.round((c.crit / (c.critN || 1)) * 100) + "%",
+            criteriaTitle: c.crit + " of " + c.critN + " acceptance criteria met",
+            deadline: !!c.deadline, deadlineText: DEADLINE[c.deadline],
+            overlap: !!c.overlap, overlapText: c.overlap,
+            ports: !!c.port, portsText: "Port " + c.port,
+            opacity: s.dragCard === c.id ? "0.45" : "1",
+            border: isRunning ? "1px solid rgba(34,211,238,.38)" : c.status === "waiting" ? "1px solid rgba(245,184,96,.26)" : "1px solid var(--bd)",
+            shadow: isRunning ? "0 0 0 1px rgba(34,211,238,.12), var(--e1)" : "var(--e1)",
+            dragStart: () => this.setState({ dragCard: c.id, kebab: null }),
+            dragEnd: () => this.setState({ dragCard: null, dragOver: null }),
+            kebab: (e) => { e.stopPropagation(); this.setState({ kebab: s.kebab === c.id ? null : c.id }); },
+            menuOpen: s.kebab === c.id,
+            menuReason: s.kebab === c.id && !canRun,
+            menuReasonText: "Resolve open questions in this spec first",
+            menu: [
+              { label: "Start agent run", key: "⌘⏎", on: canRun, act: () => this.setState({ kebab: null, modal: { card: c.id, model: null, role: c.role, iso: "worktree", verdict: true, error: null, listOpen: false, branch: "task/" + c.id, returnCol: null } }) },
+              { label: "Edit spec", key: "", on: true, act: () => { this.setState({ kebab: null }); this._go("specs"); } },
+              { label: "View trail", key: "", on: true, act: () => { this.setState({ kebab: null }); this._go("runs"); } },
+              { label: "Duplicate", key: "", on: true, act: () => this.setState({ kebab: null, cards: s.cards.concat([{ ...c, id: c.id + "x", title: c.title + " copy", col: "backlog", crit: 0, status: "ready" }]) }) },
+              { label: "Archive", key: "", on: true, act: () => this.setState({ kebab: null, cards: s.cards.filter((x) => x.id !== c.id) }) },
+              { label: "Delete", key: "", on: true, danger: true, act: () => { this.setState({ kebab: null, cards: s.cards.filter((x) => x.id !== c.id) }); this._toast("Deleted " + c.title, "#F0716B", "Undo", () => this.setState({ cards: s.cards })); } },
+            ].map((m, i) => ({ label: m.label, key: m.key, sep: i === 0 ? "none" : "1px solid rgba(255,255,255,0.05)", color: m.danger ? "var(--rd)" : "var(--ink)", opacity: m.on ? "1" : "0.4", cursor: m.on ? "pointer" : "not-allowed", run: (e) => { e.stopPropagation(); if (m.on) m.act(); } })) };
+        }) };
+    });
+
+    // Graph dock
+    V.graphLive = s.timeline.live && running > 0;
+    V.graphViews = ["Threads", "Roles"].map((l) => ({ label: l, pick: () => this.setState({ view: l.toLowerCase() }), color: s.view === l.toLowerCase() ? "#0A0B0F" : "var(--mut)", bg: s.view === l.toLowerCase() ? "var(--grad)" : "transparent" }));
+    V.autoFollow = true; V.followTrack = "var(--grad)"; V.followX = "18px"; V.followThumb = "#F2F3F7"; V.followGlow = "var(--shvi)";
+    V.toggleFollow = () => this._toast("Auto-follow off, the view stays where you put it", "#8B5CF6", "Undo");
+    const g = s.graph;
+    V.graphTransform = "translate(" + g.tx + "," + g.ty + ") scale(" + g.k + ")";
+    V.graphCursor = g.dragging ? "grabbing" : "grab";
+    V.graphDown = () => this.setState({ graph: { ...g, dragging: true } });
+    V.graphWheel = (e) => { e.preventDefault(); this.setState({ graph: { ...g, k: clamp(g.k * (e.deltaY > 0 ? 0.92 : 1.08), 0.4, 2.2) } }); };
+    V.resetView = () => this.setState({ graph: { tx: 8, ty: 6, k: 0.86, dragging: false } });
+    const at = s.timeline.pos;
+    const visible = s.threads.filter((t) => t.status !== "done" || at > 0.6);
+    V.graphEmpty = visible.length === 0;
+
+    if (s.view === "threads") {
+      const POS = { t1: [104, 86], t3: [104, 216], t2: [280, 86], t6: [280, 216], t4: [192, 344] };
+      V.clusters = [
+        { x: 30, y: 36, w: 148, h: 232, lx: 42, ly: 56, label: "SPEC glow-chrome" },
+        { x: 206, y: 36, w: 148, h: 232, lx: 218, ly: 56, label: "SPEC alt-screen" },
+      ];
+      const nodeAt = (id) => POS[id];
+      V.graphNodes = Object.keys(POS).filter((id) => visible.some((t) => t.id === id)).map((id) => {
+        const t = s.threads.find((x) => x.id === id), st = ST[t.status], role = ROLES[t.role];
+        const active = (t.status === "running" || t.status === "waiting") && s.timeline.live;
+        return { cx: String(POS[id][0]), cy: String(POS[id][1]), r: active ? "30" : "28",
+          fill: role.color + "26", stroke: active ? st.color : "rgba(255,255,255,0.18)", sw: active ? "2" : "1",
+          filter: active ? "drop-shadow(0 0 10px " + st.color + "aa)" : "none",
+          tag: t.tag, role: role.label, caption: t.action.slice(0, 20),
+          ty: String(POS[id][1] + 4), ly: String(POS[id][1] + 48), sy: String(POS[id][1] + 63),
+          weight: active ? "600" : "500", click: () => this._go("terminal") };
+      });
+      const edge = (a, b, liveE, label) => {
+        const pa = nodeAt(a), pb = nodeAt(b);
+        if (!pa || !pb) return null;
+        const my = (pa[1] + pb[1]) / 2;
+        return { d: "M" + pa[0] + " " + (pa[1] + 30) + " C" + pa[0] + " " + my + "," + pb[0] + " " + my + "," + pb[0] + " " + (pb[1] - 32),
+          stroke: liveE ? "#22D3EE" : "#8B5CF6", marker: liveE ? "url(#ahc)" : "url(#ah)",
+          opacity: liveE ? "0.95" : "0.4", dash: liveE ? "8 6" : "4 5", anim: liveE && s.timeline.live ? "dash 1.2s linear infinite" : "none",
+          label, lx: String((pa[0] + pb[0]) / 2), ly: String(my - 5) };
+      };
+      V.graphEdges = [edge("t1", "t3", true, "handoff"), edge("t2", "t6", false, "results"), edge("t1", "t2", false, "artifacts"), edge("t3", "t4", true, "task 2/5")].filter(Boolean);
+    } else {
+      const RP = { planner: [192, 86], coder: [104, 210], tester: [280, 210], reviewer: [192, 334] };
+      V.clusters = [];
+      V.graphNodes = Object.keys(RP).map((rk) => {
+        const mine = visible.filter((t) => t.role === rk);
+        const active = mine.some((t) => t.status === "running" || t.status === "waiting") && s.timeline.live;
+        const st = mine.some((t) => t.status === "waiting") ? ST.waiting : ST.running;
+        const role = ROLES[rk];
+        return { cx: String(RP[rk][0]), cy: String(RP[rk][1]), r: active ? "30" : "28",
+          fill: role.color + "26", stroke: active ? st.color : "rgba(255,255,255,0.18)", sw: active ? "2" : "1",
+          filter: active ? "drop-shadow(0 0 10px " + st.color + "aa)" : "none",
+          tag: mine.map((t) => t.tag).join(" ") || "none", role: role.label,
+          caption: mine.length === 1 ? "1 task" : mine.length + " tasks",
+          ty: String(RP[rk][1] + 4), ly: String(RP[rk][1] + 48), sy: String(RP[rk][1] + 63),
+          weight: active ? "600" : "500", click: () => this._go("agents") };
+      });
+      const redge = (a, b, liveE, label) => {
+        const pa = RP[a], pb = RP[b], my = (pa[1] + pb[1]) / 2;
+        return { d: "M" + pa[0] + " " + (pa[1] + 30) + " C" + pa[0] + " " + my + "," + pb[0] + " " + my + "," + pb[0] + " " + (pb[1] - 32),
+          stroke: liveE ? "#22D3EE" : "#8B5CF6", marker: liveE ? "url(#ahc)" : "url(#ah)",
+          opacity: liveE ? "0.95" : "0.4", dash: liveE ? "8 6" : "4 5", anim: liveE && s.timeline.live ? "dash 1.2s linear infinite" : "none",
+          label, lx: String((pa[0] + pb[0]) / 2), ly: String(my - 5) };
+      };
+      V.graphEdges = [redge("planner", "coder", true, "2 handoffs"), redge("coder", "reviewer", true, "1 handoff"), redge("tester", "reviewer", false, "1 handoff")];
+    }
+
+    const tl = s.timeline, total = 768;
+    V.tlPct = (tl.pos * 100).toFixed(1) + "%";
+    V.tlReadout = fmtDur(tl.pos * total) + " of " + fmtDur(total);
+    V.tlStamp = "10:" + String(Math.floor(tl.pos * 30) + 5).padStart(2, "0") + ":" + String(Math.floor((tl.pos * 1800) % 60)).padStart(2, "0");
+    V.tlEvents = [{ t: 0.02, k: "start" }, { t: 0.14, k: "handoff" }, { t: 0.26, k: "completion" }, { t: 0.38, k: "start" }, { t: 0.51, k: "approval" }, { t: 0.63, k: "handoff" }, { t: 0.74, k: "failure" }, { t: 0.86, k: "completion" }, { t: 0.96, k: "start" }].map((e) => {
+      const c = { start: "#22D3EE", handoff: "#8B5CF6", approval: "#F5B860", completion: "#4ADE80", failure: "#F0716B" }[e.k];
+      const passed = e.t <= tl.pos;
+      return { x: (e.t * 100).toFixed(1) + "%", color: c, size: passed ? "9px" : "6px", glow: passed ? "0 0 8px " + c + "88" : "none", title: e.k + " at " + fmtDur(e.t * total) };
+    });
+    V.tlTicks = [0, 2, 4, 6, 8, 10].map((m) => ({ label: m + "m" }));
+    V.scrubDown = (e) => { this._scrub = e.currentTarget; this._move(e); };
+    V.togglePlay = () => this.setState({ timeline: { ...tl, playing: !tl.playing, pos: tl.pos >= 1 ? 0 : tl.pos, live: false } });
+    V.playIcon = tl.playing ? "M4 3h3v10H4zM9 3h3v10H9z" : "M4.5 3l8 5-8 5z";
+    V.playLabel = tl.playing ? "Pause" : "Play";
+    V.speed = tl.speed;
+    V.cycleSpeed = () => { const o = ["1x", "2x", "4x"]; this.setState({ timeline: { ...tl, speed: o[(o.indexOf(tl.speed) + 1) % 3] } }); };
+    V.goLive = () => this.setState({ timeline: { ...tl, pos: 1, live: true, playing: false } });
+    V.liveLabel = tl.live ? "Live" : "Scrubbed";
+    V.liveColor = tl.live ? "#22D3EE" : "#7C7E8C";
+    V.liveBorder = tl.live ? "rgba(34,211,238,.4)" : "var(--bd)";
+    V.liveGlow = tl.live ? "var(--shcy)" : "none";
+
+    // Other surfaces, rendered as panels
+    const SURF = {
+      overview: { title: "Overview", blurb: "The fleet at a glance. Every number here was observed." },
+      terminal: { title: "Terminal", blurb: "Threads, the well and the orchestration dock." },
+      agents: { title: "Agents", blurb: "Everything waiting on you, then every run." },
+      specs: { title: "Specs", blurb: "A spec reaches executing only when a Task under it launches." },
+      runs: { title: "Runs", blurb: "The decision trail: what each run read, ran, refused and could only observe." },
+      insights: { title: "Insights", blurb: "Observed metrics only. No forecasts." },
+      review: { title: "Review", blurb: "Changes, graph, conflicts, rebase, blame, stashes, pull requests, launchpad." },
+      ledger: { title: "Ledger", blurb: "Hash chained and append only. The check tells you nothing was altered after it was written. It is not a signature." },
+      history: { title: "History", blurb: "Blocks and prompts, searchable months later." },
+      debug: { title: "Debug", blurb: "Diagnostics, the log feed, renderer and daemon state." },
+      settings: { title: "Settings", blurb: "Appearance, model providers, isolation defaults, integrations, policy, team, notifications." },
+    };
+    const cur = SURF[s.surface] || SURF.overview;
+    V.surfTitle = cur.title; V.surfBlurb = cur.blurb;
+    const row = (o) => Object.assign({ hasIcon: false, hasTag: false, hasSub: false, hasNote: false, hasBar: false, hasSpark: false, hasMeta: false, hasPill: false, buttons: [], border: "var(--bd)", bg: "transparent", glow: "none", weight: "500", font: "inherit", main: "", noteColor: "var(--mut)", metaColor: "var(--mut)" }, o);
+    const threadRow = (t) => {
+      const st = ST[t.status], role = ROLES[t.role];
+      return row({ hasIcon: true, iconBg: role.color, icon: role.icon, hasTag: true, tag: t.tag, tagColor: "var(--mut)", tagBorder: "var(--bd)",
+        main: t.name, hasSub: true, sub: t.action, hasNote: !!t.deadline, note: DEADLINE[t.deadline], noteColor: "#F5B860",
+        hasSpark: t.tokens && t.spark.length > 1, spark: lineP(t.spark, 80, 24), sparkFill: areaP(t.spark, 80, 24), sparkColor: st.color, sparkGrad: GRAD[st.color] || "url(#gNe)",
+        hasMeta: true, meta: fmtDur(t.t) + (t.cost != null ? "   $" + t.cost.toFixed(2) : ""), metaColor: "var(--ink2)",
+        hasPill: true, pill: st.label, pillColor: st.color, pillBorder: st.color + "59", pillGlow: st.glow || "none", pillAnim: st.glow ? "pulse 1.6s ease-in-out infinite" : "none",
+        border: t.status === "waiting" ? "rgba(245,184,96,.28)" : "var(--bd)", glow: t.status === "waiting" ? "var(--sham)" : "none" });
+    };
+    const panels = {
+      overview: [
+        { title: "Waiting on you", titleColor: "#F5B860", border: "rgba(245,184,96,.3)", bg: "rgba(245,184,96,0.04)", hasCount: true, count: String(pending.length), rows: pending.map(threadRow), empty: pending.length === 0, emptyText: "Nothing is waiting on you." },
+        { title: "Running now", titleColor: "var(--cy)", rows: s.threads.filter((t) => t.status === "running").map(threadRow), empty: running === 0, emptyText: "Nothing running. Write a spec on the Specs surface, then add a Task to the Board." },
+        { title: "Recent verdicts", titleColor: "var(--ink2)", rows: [
+          row({ hasTag: true, tag: "Approved", tagColor: "#4ADE80", tagBorder: "rgba(74,222,128,.4)", main: "Context bundle format v2", hasSub: true, sub: "Coder on LM Studio, 42 passed, 0 failed", hasMeta: true, meta: "12m ago" }),
+          row({ hasTag: true, tag: "Sent back", tagColor: "#F5B860", tagBorder: "rgba(245,184,96,.4)", main: "Ledger chain verifier", hasSub: true, sub: "Reviewer on Gemini CLI, 23 passed, 1 failed", hasMeta: true, meta: "48m ago" }),
+          row({ hasTag: true, tag: "Rejected", tagColor: "#F0716B", tagBorder: "rgba(240,113,107,.4)", main: "Auto merge on green", hasSub: true, sub: "Coder on Claude Code, gate was observed not approved", hasMeta: true, meta: "2h ago" }),
+        ] },
+        { title: "Knowledge", titleColor: "var(--vi)", rows: [
+          row({ main: "Files indexed", hasMeta: true, meta: "8,412", metaColor: "var(--ink2)" }),
+          row({ main: "Last indexed", hasMeta: true, meta: "09:41 today", metaColor: "var(--ink2)" }),
+          row({ main: "Embeddings model", hasMeta: true, meta: "bge-small-en running locally", metaColor: "var(--ink2)" }),
+          row({ main: "Indexing", hasSub: true, sub: "Counting up, no total known yet", hasMeta: true, meta: "1,204 chunks", metaColor: "#22D3EE" }),
+        ] },
+      ],
+      terminal: [
+        { title: "Threads", titleColor: "var(--ink2)", hasCount: true, count: String(s.threads.length), rows: s.threads.map(threadRow) },
+        { title: "Composer route", titleColor: "var(--ink2)", rows: [row({ main: "Agent", hasSub: true, sub: "Typing @ addresses a live Thread. Send becomes Stop while a turn runs.", hasTag: true, tag: "Held", tagColor: "#22D3EE", tagBorder: "rgba(34,211,238,.4)" }), row({ main: "Terminal", hasSub: true, sub: "The text fills the prompt and never submits." })] },
+        { title: "Status", titleColor: "var(--ink2)", rows: [row({ font: "var(--mono)", main: "node v22.11.0   pnpm 10.32.1   Container", hasMeta: true, meta: "CPU 34%, agents 8% of 34%   RAM 41%", metaColor: "var(--ink2)" })] },
+      ],
+      agents: [
+        { title: "Needs your answer", titleColor: "#F5B860", border: "rgba(245,184,96,.3)", bg: "rgba(245,184,96,0.04)", hasCount: true, count: String(pending.length),
+          rows: pending.map((t) => { const r = threadRow(t); r.buttons = [{ label: "Approve", color: "#4ADE80", border: "rgba(74,222,128,.45)", run: () => { this.setState({ threads: s.threads.map((x) => x.id === t.id ? { ...x, status: "running", action: "Approved, resuming", deadline: null, rate: 900 } : x) }); this._toast("Approved, " + t.name + " resumed", "#4ADE80", "Terminal", () => this._go("terminal")); } }, { label: "Refuse", color: "#F0716B", border: "rgba(240,113,107,.4)", run: () => { this.setState({ threads: s.threads.map((x) => x.id === t.id ? { ...x, status: "paused", action: "Refused by you, recorded in the Ledger", deadline: null, rate: 0 } : x) }); this._toast("Refused, recorded in the Ledger", "#F0716B", "Ledger", () => this._go("ledger")); } }]; return r; }),
+          empty: pending.length === 0, emptyText: "Nothing is waiting on you." },
+        { title: "All agents", titleColor: "var(--ink2)", hasCount: true, count: String(s.threads.length), rows: s.threads.map(threadRow) },
+      ],
+      specs: [
+        { title: "Specs", titleColor: "var(--ink2)", rows: [
+          row({ font: "var(--mono)", main: ".tervin/specs/glow-chrome.md", hasSub: true, sub: "Glow chrome tokens, supervised multi-agent, design-system profile", hasTag: true, tag: "Clarifying", tagColor: "#F5B860", tagBorder: "rgba(245,184,96,.4)", hasMeta: true, meta: "2 open questions", metaColor: "#F5B860" }),
+          row({ font: "var(--mono)", main: ".tervin/specs/alt-screen-floor.md", hasSub: true, sub: "Alt-screen well floor, single agent, rust-core profile", hasTag: true, tag: "Executing", tagColor: "#8B5CF6", tagBorder: "rgba(139,92,246,.4)", hasMeta: true, meta: "3 of 4 criteria", metaColor: "var(--ink2)" }),
+          row({ font: "var(--mono)", main: ".tervin/specs/context-bundle-v2.md", hasSub: true, sub: "Context bundle format v2, single agent, handoff profile", hasTag: true, tag: "Done", tagColor: "#4ADE80", tagBorder: "rgba(74,222,128,.4)", hasMeta: true, meta: "4 of 4 criteria", metaColor: "var(--ink2)" }),
+          row({ font: "var(--mono)", main: ".tervin/specs/sse-latency.md", hasSub: true, sub: "SSE latency budget, single agent, perf profile", hasTag: true, tag: "Draft", tagColor: "var(--mut)", tagBorder: "var(--bd)", hasMeta: true, meta: "no criteria written", metaColor: "var(--mut)" }),
+        ] },
+        { title: "Open question on glow-chrome", titleColor: "#F5B860", border: "rgba(245,184,96,.28)", bg: "rgba(245,184,96,0.04)", hasAction: true, actLabel: "Resolve", actColor: "#4ADE80", actBorder: "rgba(74,222,128,.45)", act: () => this._toast("Question resolved, spec is now approved", "#4ADE80", "View", () => this._go("specs")),
+          rows: [row({ main: "Does Glow ship inside the exactly-two-chromes assertion, or as an opt-in outside the suite?", hasSub: true, sub: "Answer it here and the spec moves to approved." })] },
+        { title: "Proposed tasks, plan gate", titleColor: "var(--vi)", border: "rgba(139,92,246,.3)", hasAction: true, actLabel: "Approve task list", actColor: "#22D3EE", actBorder: "rgba(34,211,238,.45)", act: () => this._toast("4 Tasks created in Backlog", "#22D3EE", "Board", () => this._go("board")),
+          rows: [
+            row({ hasIcon: true, iconBg: ROLES.planner.color, icon: ROLES.planner.icon, main: "Write the token table", hasSub: true, sub: "3 criteria" }),
+            row({ hasIcon: true, iconBg: ROLES.coder.color, icon: ROLES.coder.icon, main: "Apply tokens behind the selector", hasSub: true, sub: "4 criteria" }),
+            row({ hasIcon: true, iconBg: ROLES.tester.color, icon: ROLES.tester.icon, main: "Extend the chrome suite", hasSub: true, sub: "2 criteria" }),
+            row({ hasIcon: true, iconBg: ROLES.reviewer.color, icon: ROLES.reviewer.icon, main: "Measure contrast on glass", hasSub: true, sub: "2 criteria" }),
+          ] },
+        { title: "Traceability", titleColor: "var(--ink2)", rows: [
+          row({ font: "var(--mono)", main: "R1 gradient encodes state  ->  C1  ->  Task k1  ->  chrome.test.ts", hasTag: true, tag: "Satisfied", tagColor: "#4ADE80", tagBorder: "rgba(74,222,128,.4)" }),
+          row({ font: "var(--mono)", main: "R2 nothing below 10.5px  ->  C2  ->  Task k1  ->  type-floor.test.ts", hasTag: true, tag: "Satisfied", tagColor: "#4ADE80", tagBorder: "rgba(74,222,128,.4)" }),
+          row({ font: "var(--mono)", main: "R3 third chrome validated  ->  C3  ->  Task k1  ->  not written", hasTag: true, tag: "Open", tagColor: "#F5B860", tagBorder: "rgba(245,184,96,.4)" }),
+        ] },
+      ],
+      runs: [
+        { title: "Runs", titleColor: "var(--ink2)", rows: s.threads.map((t) => { const r = threadRow(t); r.main = "run_" + t.id.toUpperCase() + "  " + ROLES[t.role].label; return r; }) },
+        { title: "Trace of run_T1", titleColor: "var(--cy)", hasAction: true, actLabel: "Copy as Markdown", actColor: "var(--cy)", actBorder: "rgba(34,211,238,.4)", act: () => this._toast("Trace copied as Markdown", "#22D3EE"),
+          rows: [
+            row({ font: "var(--mono)", hasTag: true, tag: "read", tagColor: "var(--mut)", tagBorder: "var(--bd)", main: ".tervin/specs/glow-chrome.md", hasMeta: true, meta: "10:41:02" }),
+            row({ font: "var(--mono)", hasTag: true, tag: "read", tagColor: "var(--mut)", tagBorder: "var(--bd)", main: "ui/src/design/themes.ts", hasMeta: true, meta: "10:41:04" }),
+            row({ font: "var(--mono)", hasTag: true, tag: "ran", tagColor: "#22D3EE", tagBorder: "rgba(34,211,238,.4)", main: "cargo test -p rules-engine", hasMeta: true, meta: "exit 0   12.4s", metaColor: "#4ADE80" }),
+            row({ font: "var(--mono)", hasTag: true, tag: "refused", tagColor: "#F0716B", tagBorder: "rgba(240,113,107,.45)", main: "rm -rf ui-dist", hasSub: true, sub: "Classified High. You refused after 41s. The command never ran.", hasMeta: true, meta: "10:42:10" }),
+            row({ font: "var(--mono)", hasTag: true, tag: "observed", tagColor: "#F5B860", tagBorder: "rgba(245,184,96,.45)", main: "git config user.email", hasSub: true, sub: "Tervin saw this through the managed pane and could not stop it. Observed, not approved.", hasMeta: true, meta: "10:42:18" }),
+            row({ font: "var(--mono)", hasTag: true, tag: "handoff", tagColor: "#8B5CF6", tagBorder: "rgba(139,92,246,.4)", main: "Coder to Reviewer", hasMeta: true, meta: "10:43:01" }),
+          ] },
+      ],
+      insights: [
+        { title: "Cost per day, where reported", titleColor: "var(--vi)", rows: [1, 2, 3, 4, 5].map((d, i) => row({ main: "Day " + d, hasBar: true, barPct: [40, 62, 35, 78, 55][i] + "%", barColor: "var(--grad)", hasMeta: true, meta: "$" + [3.2, 4.9, 2.8, 6.2, 4.4][i].toFixed(2), metaColor: "var(--ink2)" })) },
+        { title: "Approval wait by deadline kind", titleColor: "#F5B860", rows: [
+          row({ main: "ACP agent, waits indefinitely", hasBar: true, barPct: "72%", barColor: "#F5B860", hasMeta: true, meta: "median 2m 41s", metaColor: "var(--ink2)" }),
+          row({ main: "Claude Code hook, about 3.5s then fails open", hasBar: true, barPct: "9%", barColor: "#F0716B", hasMeta: true, meta: "median 2.9s", metaColor: "var(--ink2)" }),
+        ] },
+        { title: "Verdict outcomes", titleColor: "#4ADE80", rows: [
+          row({ main: "Approved", hasBar: true, barPct: "64%", barColor: "#4ADE80", hasMeta: true, meta: "16", metaColor: "var(--ink2)" }),
+          row({ main: "Sent back", hasBar: true, barPct: "28%", barColor: "#F5B860", hasMeta: true, meta: "7", metaColor: "var(--ink2)" }),
+          row({ main: "Rejected", hasBar: true, barPct: "8%", barColor: "#F0716B", hasMeta: true, meta: "2", metaColor: "var(--ink2)" }),
+        ] },
+        { title: "Tokens per day", titleColor: "var(--mut)", rows: [], empty: true, emptyText: "No data yet. This series starts once a runtime reports tokens for a full day." },
+      ],
+      review: [
+        { title: "Verdict", titleColor: "var(--vi)", border: "rgba(139,92,246,.32)", hasAction: false,
+          rows: [row({ main: "Ledger chain verifier", hasSub: true, sub: "Reviewer on Gemini CLI, tests observed: 23 passed, 1 failed", hasNote: true, note: "Gate was observed, not approved. Tervin saw the write and could not stop it.", noteColor: "#F5B860",
+            buttons: [{ label: "Approve and merge", color: "#4ADE80", border: "rgba(74,222,128,.45)", run: () => this._toast("Approved and merged, branch task/k7 closed", "#4ADE80", "Ledger", () => this._go("ledger")) }, { label: "Send back", color: "#F5B860", border: "rgba(245,184,96,.45)", run: () => this._toast("Sent back with a note", "#F5B860") }, { label: "Reject", color: "#F0716B", border: "rgba(240,113,107,.42)", run: () => this._toast("Rejected, recorded in the Ledger", "#F0716B", "Ledger", () => this._go("ledger")) }] })] },
+        { title: "Changes, 4 files", titleColor: "var(--ink2)", rows: [
+          row({ font: "var(--mono)", main: "crates/rules-engine/src/chain.rs", hasTag: true, tag: "Coder", tagColor: "#22D3EE", tagBorder: "rgba(34,211,238,.4)", hasMeta: true, meta: "+82  -14", metaColor: "#4ADE80" }),
+          row({ font: "var(--mono)", main: "crates/rules-engine/src/verify.rs", hasTag: true, tag: "Coder", tagColor: "#22D3EE", tagBorder: "rgba(34,211,238,.4)", hasMeta: true, meta: "+41  -3", metaColor: "#4ADE80" }),
+          row({ font: "var(--mono)", main: "ui/src/components/Ledger.tsx", hasTag: true, tag: "Reviewer", tagColor: "#8B5CF6", tagBorder: "rgba(139,92,246,.4)", hasMeta: true, meta: "+19  -22", metaColor: "#4ADE80" }),
+          row({ font: "var(--mono)", main: "docs/SECURITY.md", hasTag: true, tag: "Reviewer", tagColor: "#8B5CF6", tagBorder: "rgba(139,92,246,.4)", hasMeta: true, meta: "+7  -0", metaColor: "#4ADE80" }),
+        ] },
+        { title: "Overlap", titleColor: "#F5B860", border: "rgba(245,184,96,.28)", bg: "rgba(245,184,96,0.04)", rows: [row({ font: "var(--mono)", main: "crates/rules-engine/src/chain.rs", hasSub: true, sub: "Also changed by Coder on Glow chrome tokens, still running" })] },
+        { title: "Other tabs", titleColor: "var(--mut)", rows: ["Graph, three agent lanes", "Conflicts, mid resolution between two agent branches", "Rebase, one squash pending", "Blame, naming the agent and its Task", "Stashes", "Pull requests, sends to github.com QuintinBotes/tervin", "Launchpad, dispatch an issue into a Task"].map((t) => row({ main: t, weight: "400" })) },
+      ],
+      ledger: [
+        { title: "Chain check", titleColor: "#4ADE80", border: "rgba(74,222,128,.35)", bg: "rgba(74,222,128,0.05)", hasAction: true, actLabel: "Verify", actColor: "#4ADE80", actBorder: "rgba(74,222,128,.4)", act: () => this._toast("Chain verified over 1,284 rows", "#4ADE80"),
+          rows: [row({ main: "Verified over 1,284 rows, head 9f2c41a", hasSub: true, sub: "Nothing was altered or removed after it was written. This is not a signature: anyone who can rewrite the whole file can rewrite the chain with it." })] },
+        { title: "Entries", titleColor: "var(--ink2)", rows: [
+          row({ font: "var(--mono)", hasTag: true, tag: "Refused", tagColor: "#F0716B", tagBorder: "rgba(240,113,107,.45)", main: "rm -rf ui-dist", hasSub: true, sub: "Reviewer on Gemini CLI, you answered in 41s", hasMeta: true, meta: "10:42:10  9f2c41a" }),
+          row({ font: "var(--mono)", hasTag: true, tag: "Observed", tagColor: "#F5B860", tagBorder: "rgba(245,184,96,.45)", main: "git config user.email", hasSub: true, sub: "Managed pane, Tervin could see it and not stop it", hasMeta: true, meta: "10:42:18  4b81d0e" }),
+          row({ font: "var(--mono)", hasTag: true, tag: "Approved", tagColor: "#4ADE80", tagBorder: "rgba(74,222,128,.4)", main: "git commit -m fix chain order", hasSub: true, sub: "Coder on Claude Code, Touch ID confirmed", hasMeta: true, meta: "10:44:52  c07af13" }),
+          row({ font: "var(--mono)", hasTag: true, tag: "Unattended", tagColor: "var(--mut)", tagBorder: "var(--bd)", main: "cargo build --release", hasSub: true, sub: "Classified moderate, ran without a prompt under policy", hasMeta: true, meta: "10:45:10  1de99b2" }),
+        ] },
+      ],
+      history: [
+        { title: "Blocks and prompts", titleColor: "var(--ink2)", rows: [
+          row({ font: "var(--mono)", hasTag: true, tag: "Block", tagColor: "#22D3EE", tagBorder: "rgba(34,211,238,.4)", main: "pnpm exec vitest run ui/src/design", hasMeta: true, meta: "exit 0   2m ago", metaColor: "#4ADE80" }),
+          row({ font: "var(--mono)", hasTag: true, tag: "Block", tagColor: "#22D3EE", tagBorder: "rgba(34,211,238,.4)", main: "cargo test -p terminal-core", hasMeta: true, meta: "exit 101   18m ago", metaColor: "#F0716B" }),
+          row({ font: "var(--mono)", hasTag: true, tag: "Prompt", tagColor: "#8B5CF6", tagBorder: "rgba(139,92,246,.4)", main: "Split classify.rs so the gate is testable on its own", hasMeta: true, meta: "22m ago" }),
+          row({ font: "var(--mono)", hasTag: true, tag: "Commit", tagColor: "#4ADE80", tagBorder: "rgba(74,222,128,.4)", main: "c07af13 fix chain order", hasMeta: true, meta: "31m ago" }),
+        ] },
+      ],
+      debug: [
+        { title: "Diagnostics", titleColor: "var(--ink2)", rows: [
+          row({ main: "Daemon", hasPill: true, pill: "Connected", pillColor: "#4ADE80", pillBorder: "rgba(74,222,128,.4)", pillGlow: "none", pillAnim: "none" }),
+          row({ main: "Renderer", hasMeta: true, meta: "WebGL, 60fps, 0 dropped", metaColor: "var(--ink2)" }),
+          row({ main: "PTY host", hasMeta: true, meta: "3 panes, 0 orphaned", metaColor: "var(--ink2)" }),
+          row({ main: "docker", hasPill: true, pill: "Found", pillColor: "#4ADE80", pillBorder: "rgba(74,222,128,.4)", pillGlow: "none", pillAnim: "none", hasSub: true, sub: "runsc runtime not reported, gVisor unavailable" }),
+        ] },
+        { title: "Log feed", titleColor: "var(--mut)", rows: [
+          row({ font: "var(--mono)", weight: "400", main: "10:45:12  INFO   supervisor: pane 3 attached", }),
+          row({ font: "var(--mono)", weight: "400", main: "10:45:14  WARN   acp: gemini adapter reconnecting" }),
+          row({ font: "var(--mono)", weight: "400", main: "10:45:15  INFO   ledger: appended 1de99b2" }),
+          row({ font: "var(--mono)", weight: "400", main: "10:45:19  ERROR  wdio: tauri service timed out after 120s" }),
+        ] },
+      ],
+      settings: [
+        { title: "Appearance", titleColor: "var(--ink2)", rows: [
+          row({ main: "Chrome", hasSub: true, sub: "Glow is the default. Graphite and Paper are the flat chromes, same layout with the glow tokens at none.", hasPill: true, pill: "Glow", pillColor: "#8B5CF6", pillBorder: "rgba(139,92,246,.4)", pillGlow: "none", pillAnim: "none" }),
+          row({ main: "Terminal font size", hasMeta: true, meta: "14px", metaColor: "var(--ink2)" }),
+          row({ main: "Terminal palette", hasMeta: true, meta: "Tervin Dark", metaColor: "var(--ink2)" }),
+        ] },
+        { title: "Model providers", titleColor: "var(--ink2)", rows: [
+          row({ main: "Anthropic", hasSub: true, sub: "Reached api.anthropic.com, 6 models listed, 09:41", hasPill: true, pill: "Connected", pillColor: "#4ADE80", pillBorder: "rgba(74,222,128,.4)", pillGlow: "none", pillAnim: "none" }),
+          row({ main: "OpenAI", hasSub: true, sub: "No key set. codex not found on PATH either.", hasPill: true, pill: "No key", pillColor: "#F0716B", pillBorder: "rgba(240,113,107,.4)", pillGlow: "none", pillAnim: "none" }),
+          row({ main: "Google", hasSub: true, sub: "Reached generativelanguage.googleapis.com, 4 models listed, 09:41", hasPill: true, pill: "Connected", pillColor: "#4ADE80", pillBorder: "rgba(74,222,128,.4)", pillGlow: "none", pillAnim: "none" }),
+          row({ main: "Local", hasSub: true, sub: "LM Studio at 127.0.0.1:1234 answered with 2 models. Ollama not answering on 11434.", hasPill: true, pill: "Partial", pillColor: "#F5B860", pillBorder: "rgba(245,184,96,.4)", pillGlow: "none", pillAnim: "none" }),
+        ] },
+        { title: "Isolation defaults", titleColor: "var(--ink2)", rows: [
+          row({ main: "Default tier", hasMeta: true, meta: "Worktree", metaColor: "var(--ink2)" }),
+          row({ main: "Container image", hasSub: true, sub: "No image set. Tervin ships none." }),
+          row({ font: "var(--mono)", main: "Mounts: the worktree, the runtime config directory, git identity as environment", hasSub: true, sub: "Nothing else is mounted." }),
+          row({ main: "docker and runsc", hasSub: true, sub: "docker found. runsc runtime not reported by docker, so gVisor cannot be chosen." }),
+        ] },
+        { title: "Team", titleColor: "var(--mut)", rows: [], empty: true, emptyText: "No identity provider connected, nothing observed. SSO, SCIM and the role table stay unconfigured until a sign-in has happened." },
+        { title: "Notifications", titleColor: "var(--ink2)", rows: [
+          row({ main: "Approval requested", hasMeta: true, meta: "Desktop on   Email off   Slack: no webhook set", metaColor: "var(--ink2)" }),
+          row({ main: "Run failed", hasMeta: true, meta: "Desktop on   Email off   Slack: no webhook set", metaColor: "var(--ink2)" }),
+          row({ main: "Gate refused a command", hasMeta: true, meta: "Desktop on   Email off   Slack: no webhook set", metaColor: "var(--ink2)" }),
+        ] },
+        { title: "Policy", titleColor: "var(--ink2)", hasAction: true, actLabel: "Open in editor", actColor: "var(--cy)", actBorder: "rgba(34,211,238,.4)", act: () => this._toast("Opened .tervin/policy.yaml, editing is outside Tervin", "#22D3EE"),
+          rows: [row({ font: "var(--mono)", main: ".tervin/policy.yaml", hasSub: true, sub: "Read only. Consent is recorded against a digest of the bytes you were shown." })] },
+        { title: "Integrations", titleColor: "var(--ink2)", rows: [
+          row({ main: "GitHub App", hasSub: true, sub: "Installed on QuintinBotes/tervin. Sends to github.com.", hasPill: true, pill: "Connected", pillColor: "#4ADE80", pillBorder: "rgba(74,222,128,.4)", pillGlow: "none", pillAnim: "none" }),
+          row({ main: "Slack webhook", hasSub: true, sub: "No webhook set.", hasPill: true, pill: "Off", pillColor: "var(--mut)", pillBorder: "var(--bd)", pillGlow: "none", pillAnim: "none" }),
+          row({ main: "Board sync", hasSub: true, sub: "Jira, Linear, Asana, Monday, ClickUp, Trello, GitLab. None connected.", hasPill: true, pill: "Off", pillColor: "var(--mut)", pillBorder: "var(--bd)", pillGlow: "none", pillAnim: "none" }),
+          row({ main: "MCP connectors", hasSub: true, sub: "filesystem, postgres, fetch. All local.", hasPill: true, pill: "3 registered", pillColor: "#22D3EE", pillBorder: "rgba(34,211,238,.4)", pillGlow: "none", pillAnim: "none" }),
+        ] },
+      ],
+    };
+    V.surfPanels = (panels[s.surface] || []).map((p) => Object.assign({ border: "var(--bd)", bg: "transparent", hasCount: false, count: "", hasAction: false, actLabel: "", actColor: "var(--cy)", actBorder: "rgba(34,211,238,.4)", act: () => {}, empty: false, emptyText: "", rows: [] }, p));
+
+    // Launch modal
+    const md = s.modal;
+    V.modalOpen = !!md;
+    if (md) {
+      const card = s.cards.find((c) => c.id === md.card) || {};
+      const model = MODELS.find((m) => m.id === md.model);
+      V.modalTask = card.title || "";
+      V.modelName = model ? model.name : "Select a model";
+      V.modelNameColor = model ? "var(--ink)" : "var(--mut)";
+      V.modelInitial = model ? model.initial : "?";
+      V.modelColor = model ? model.color : "#3A3B45";
+      V.modelBorder = md.listOpen ? "1px solid rgba(139,92,246,.5)" : "1px solid var(--bd)";
+      V.modelChev = md.listOpen ? "rotate(180deg)" : "rotate(0deg)";
+      V.modelListOpen = md.listOpen;
+      V.toggleModelList = () => this.setState({ modal: { ...md, listOpen: !md.listOpen } });
+      let lastG = null;
+      V.modelOptions = MODELS.map((m) => {
+        const isG = m.group !== lastG; const sep = lastG ? "1px solid rgba(255,255,255,0.05)" : "none"; if (isG) lastG = m.group;
+        return { name: m.name, initial: m.initial, color: m.color, isGroup: isG, group: m.group, sep,
+          note: m.ok ? m.runtime : m.why, noteColor: m.ok ? "var(--mut)" : "var(--rd)",
+          opacity: m.ok ? "1" : "0.45", cursor: m.ok ? "pointer" : "not-allowed",
+          bg: md.model === m.id ? "rgba(139,92,246,0.14)" : "transparent",
+          pick: () => { if (m.ok) this.setState({ modal: { ...md, model: m.id, listOpen: false, error: null } }); } };
+      });
+      V.runtimeLine = !!model;
+      V.runtimeLineText = model ? "Runs on " + model.runtime + " at " + (model.path || "") : "";
+      V.conversational = !!(model && model.conversational);
+      V.roleOptions = Object.keys(ROLES).map((k) => { const on = md.role === k; return { label: ROLES[k].label, mode: ROLES[k].mode, swatch: ROLES[k].color, color: on ? "var(--ink)" : "var(--mut)", border: on ? "1px solid " + ROLES[k].color + "99" : "1px solid var(--bd)", bg: on ? ROLES[k].color + "14" : "transparent", pick: () => this.setState({ modal: { ...md, role: k } }) }; });
+      V.isoOptions = ISO.map((t) => { const on = md.iso === t.id; return { label: t.ok ? t.label : t.label + ": " + t.why, size: t.ok ? "12.5px" : "10.5px", color: on ? "#0A0B0F" : t.ok ? "var(--mut)" : "var(--am)", bg: on ? "var(--grad)" : "transparent", cursor: t.ok ? "pointer" : "not-allowed", opacity: t.ok ? "1" : "0.6", pick: () => { if (t.ok) this.setState({ modal: { ...md, iso: t.id } }); } }; });
+      V.branchName = md.branch;
+      V.onBranch = (e) => this.setState({ modal: { ...md, branch: e.target.value } });
+      V.showMounts = md.iso !== "worktree";
+      V.mountsText = "Mounts: the worktree, " + (model && model.path && model.path.charAt(0) === "/" ? "~/.claude/config" : "~/.config/tervin") + ", git identity as environment";
+      V.requireVerdict = md.verdict;
+      V.vTrack = md.verdict ? "var(--grad)" : "rgba(255,255,255,0.10)";
+      V.vX = md.verdict ? "21px" : "3px"; V.vThumb = md.verdict ? "#F2F3F7" : "#7C7E8C"; V.vGlow = md.verdict ? "var(--shvi)" : "none";
+      V.toggleVerdict = () => this.setState({ modal: { ...md, verdict: !md.verdict } });
+      const localModel = model && model.conversational;
+      const hasHistory = model && !localModel;
+      V.costLabel = localModel ? "Local, no metered cost" : hasHistory ? "Estimated cost" : "No run history yet in this role";
+      V.costBasis = hasHistory ? "at " + model.group + " prices as of 2026-08, from median tokens of 5 runs in this role" : "";
+      V.costValue = hasHistory ? "$" + (model.price * 0.4).toFixed(2) : "";
+      V.costColor = "var(--mut)";
+      V.modalError = !!md.error; V.modalErrorText = md.error || "";
+      V.launchBlocked = !model; V.launchReason = "Pick a model to launch";
+      V.launchColor = model ? "#0A0B0F" : "var(--mut)";
+      V.launchBg = model ? "var(--grad)" : "rgba(255,255,255,0.06)";
+      V.launchGlow = model ? "var(--shvi)" : "none";
+      V.launchCursor = model ? "pointer" : "not-allowed";
+      V.closeModal = () => this.setState({ modal: null });
+      V.launch = () => {
+        if (!model) return;
+        if (md.branch === "task/k1") { this.setState({ modal: { ...md, error: "Worktree could not be created: branch " + md.branch + " already exists" } }); return; }
+        const nid = "n" + Math.random().toString(36).slice(2, 5);
+        this.setState({ modal: null,
+          threads: [{ id: nid, name: model.name, tag: model.id === "qwen" ? "LM" : model.runtime.slice(0, 3).toUpperCase(), role: md.role, status: "running", action: "Starting " + ROLES[md.role].label.toLowerCase() + " on " + card.title, t: 0, cost: model.price ? 0 : null, rate: 640, task: card.id, iso: md.iso, tokens: true, deadline: null, spark: seedA(22, 0.4) }].concat(s.threads),
+          cards: s.cards.map((c) => c.id === card.id ? { ...c, col: "progress", status: "running", deadline: null } : c) });
+        this._toast("Agent launched: " + ROLES[md.role].label + " on " + card.title, "#8B5CF6", "View", () => this._go("terminal"));
+      };
+    }
+
+    // Palette
+    V.paletteOpen = !!s.palette; V.paletteQuery = s.paletteQuery;
+    V.openPalette = () => this.setState({ palette: true, paletteQuery: "", paletteSel: 0 });
+    V.closePalette = () => this.setState({ palette: null });
+    const cmds = RAIL.map((r, i) => ({ label: "Go to " + r.label, hint: "Command " + (i + 1), dot: "#8B5CF6", run: () => { this._go(r.id); this.setState({ palette: null }); } }))
+      .concat(DEEP.map((d) => ({ label: "Go to " + d.label, hint: "", dot: "#8B5CF6", run: () => { this._go(d.id); this.setState({ palette: null }); } })))
+      .concat([
+        { label: "Show the empty board", hint: "", dot: "#7C7E8C", run: () => { this.setState({ palette: null, boardEmpty: !this.state.boardEmpty }); this._go("board"); } },
+        { label: "Switch to the Compact window width", hint: "", dot: "#7C7E8C", run: () => { this.setState({ palette: null, compact: !this.state.compact }); this._go("board"); } },
+        { label: "Search Blocks, prompts, files and commits", hint: "Shift Command F", dot: "#22D3EE", run: () => { this.setState({ palette: null }); this._go("history"); } },
+        { label: "Copy context bundle from the active Thread", hint: "", dot: "#4ADE80", run: () => { this.setState({ palette: null }); this._toast("Context bundle copied, with a list of what it left out", "#4ADE80"); } },
+        { label: "Verify the Ledger chain", hint: "", dot: "#4ADE80", run: () => { this.setState({ palette: null }); this._go("ledger"); } },
+      ])
+      .concat(s.threads.map((t) => ({ label: "Open Thread, " + t.name, hint: ROLES[t.role].label, dot: ST[t.status].color, run: () => { this.setState({ palette: null }); this._go("terminal"); } })));
+    const q = s.paletteQuery.trim().toLowerCase();
+    const filtered = q ? cmds.filter((c) => c.label.toLowerCase().includes(q)) : cmds;
+    V.paletteEmpty = filtered.length === 0;
+    V.paletteItems = filtered.slice(0, 12).map((c, i) => ({ label: c.label, hint: c.hint, dot: c.dot, run: c.run, bg: i === s.paletteSel ? "rgba(139,92,246,0.14)" : "transparent", color: i === s.paletteSel ? "var(--ink)" : "var(--ink2)" }));
+    V.onPaletteQuery = (e) => this.setState({ paletteQuery: e.target.value, paletteSel: 0 });
+    V.onPaletteKey = (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); this.setState({ paletteSel: Math.min(s.paletteSel + 1, filtered.length - 1) }); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); this.setState({ paletteSel: Math.max(s.paletteSel - 1, 0) }); }
+      else if (e.key === "Enter") { const c = filtered[s.paletteSel]; if (c) c.run(); }
+    };
+
+    V.toasts = s.toasts.map((t) => ({ text: t.text, color: t.color, border: t.color + "59", actionLabel: t.actionLabel, action: () => { t.action(); this.setState({ toasts: s.toasts.filter((x) => x.id !== t.id) }); } }));
+    return V;
+  }
+}
+</script>
+</body>
+</html>
