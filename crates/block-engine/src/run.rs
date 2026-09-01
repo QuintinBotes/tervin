@@ -40,6 +40,7 @@
 //! put one in an application that is deliberately unsigned. Nothing in Tervin may
 //! describe an export from here as signed until that changes.
 
+use crate::workspace_dir::hex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tervin_core::{BlockId, RunId, ThreadId, Timestamp};
@@ -330,7 +331,12 @@ impl Run {
         hasher.update(prev_hash.as_bytes());
         hasher.update([0u8]);
         hasher.update(self.canonical());
-        format!("{:x}", hasher.finalize())
+        // `hex` rather than `format!("{:x}", …)`: sha2 0.11 returns an `Array` instead of
+        // a `GenericArray`, and `Array` does not implement `LowerHex`. The seal is a
+        // sixty-four character lowercase digest either way — the ledger's chain is
+        // verified against these strings, so the *encoding* is load-bearing even though
+        // the hash function did not change.
+        hex(hasher.finalize())
     }
 }
 
@@ -547,6 +553,23 @@ mod tests {
         unobserved.exit_code = None;
         unobserved.outcome = Outcome::Ok;
         assert_ne!(observed.seal(GENESIS), unobserved.seal(GENESIS));
+    }
+
+    #[test]
+    fn a_seal_is_lowercase_hex_of_the_sha256_and_nothing_else() {
+        // The published SHA-256 vector for "abc", asserted against the encoder `seal`
+        // uses rather than against `seal` itself, because this is the half that changed.
+        // sha2 0.11 returns an `Array` where 0.10 returned a `GenericArray`, `Array` does
+        // not implement `LowerHex`, and the `format!("{:x}", …)` this replaced is
+        // therefore gone. A ledger's chain is verified against these strings and rows
+        // written by older builds are still in the database, so an encoding that shifted
+        // case or width would invalidate every one of them while every hash still
+        // "verified" against a freshly written neighbour.
+        use sha2::{Digest, Sha256};
+        assert_eq!(
+            hex(Sha256::digest(b"abc")),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 
     #[test]

@@ -67,7 +67,7 @@ dirs = "6.0.0"
 # nobody can measure on a file that module already caps. Same version block-engine already
 # depends on, so the workspace lock file resolves one copy and this is a direct edge into
 # it rather than a new crate.
-sha2 = "0.10.9"
+sha2 = "0.11.0"
 
 # The embedded W3C WebDriver server that drives the app in E2E tests. Optional and
 # off by default: a shipped Tervin must not carry a socket that can script the
