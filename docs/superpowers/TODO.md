@@ -1,0 +1,105 @@
+# Tervin v3: the live list
+
+**This list is updated in the same commit as the work it describes, every time, with no
+exceptions.** A session that ends without updating it has not finished. States: `open`,
+`in progress`, `done <commit>`, `blocked <why>`. Numbers refer to sections of
+`specs/2026-09-01-tervin-v3-glow-design.md`.
+
+Last updated: 2026-09-01, by the planning session, before any phase started.
+
+## Phase 1: deletions and the private repo (spec 12)
+
+- [x] Repository made private. done, 2026-09-01, `gh repo edit`.
+- [ ] Homebrew distribution, release and pages pipelines, site, installer, `ci.autotag` test, the version anchor moved to Cargo.toml, six notices reworded. in progress, 2026-09-01.
+- [ ] Onboarding flow and its IPC. open.
+- [ ] Remote integration installer and the consent-exception paragraph in CLAUDE.md. open.
+- [ ] Update checking and the AppMenu row. open.
+- [ ] First-run capability disclosure paths in `disclosure.ts`. open.
+- [ ] Theme import from terminals and images. open.
+- [ ] Unicode picker and `unicode-table.ts`. open.
+- [ ] Serial port paths in `session-manager`. open.
+- [ ] zellij integration and its palette rows and CLAUDE.md paragraph. open.
+- [ ] `ROADMAP.md` marked superseded by this specification. open.
+
+## Phase 2: the chrome and the shell (spec 7.1 to 7.3, 9, 15)
+
+- [ ] `ChromeTokens` superset with glass, gradient, glow, scrim, diff, role colours, elevations. open.
+- [ ] Glow chrome in `themes.ts`, default; Paper and Graphite set the new tokens to none. open.
+- [ ] `chrome.test.ts` live-state clause; `design-doc.test.ts` third column; DESIGN.md colour table. open.
+- [ ] `motion.test.ts` rewritten per spec 7.3; DESIGN.md Interaction table. open.
+- [ ] `SURFACES` to twelve with the `tab` flag; tab row; rail with collapse; keymap chords. open.
+- [ ] Top bar: default agent and model chip, git chip, token sparkline, health dot, bell, identity. open.
+- [ ] The mark: `Mark.tsx` from `assets/tervin-mark.svg`; app icons regenerated. open.
+- [ ] Every existing surface re-skinned in Glow. open.
+- [ ] Terminal well renderer prototype per the research note; frame rate measured and written to PERFORMANCE.md. open.
+- [ ] Code-split surfaces with `React.lazy`; bundle evaluation measured before and after. open.
+
+## Phase 3: the object model and the board (spec 4, 5, 6, 7.4, 7.5 worktree tier)
+
+- [ ] `tervin-core/src/work.rs` vocabulary. open.
+- [ ] `crates/work-engine`: task transitions, spec lifecycle, gates, named in ARCHITECTURE.md. open.
+- [ ] `block-engine/src/spec_file.rs` read-only parser under the no-write guard; raw lines kept. open.
+- [ ] SQLite tables of spec 5.3 and the `runs` columns. open.
+- [ ] IPC of spec 6 for specs, tasks, launch (worktree), verdicts, roles, runs; `api.ts` callers. open.
+- [ ] `ui/src/lib/board.ts` mirror and `board.transitions.test.ts`. open.
+- [ ] Board surface: stats strip (three default chips), three columns, card, drag rules, kebab, empty state. open.
+- [ ] Specs surface: rows, expansion, questions, criteria, traceability, Approve spec. open.
+- [ ] Launch modal with the worktree tier, model list with runtime rows, role, verdict toggle, cost basis. open.
+- [ ] Verdict bar in Review Changes; Approve and merge. open.
+- [ ] Runs surface: list and trace with observed labels; Copy as Markdown; Verify chain. open.
+- [ ] Plan surface folded into Specs' proposed tasks. open.
+
+## Phase 4: isolation and providers (spec 8, 7.5)
+
+- [ ] `agent-runtime/src/isolation.rs`: container and gVisor wrappers; `isolation_probe`. open.
+- [ ] docker and runsc discovery through `binaries`; Settings Isolation defaults with image and mounts. open.
+- [ ] Mounts recorded in the Ledger row. open.
+- [ ] `models.rs` provider to runtime table and its test. open.
+- [ ] Provider keys, Test connection, the Local row listing discovered endpoints. open.
+- [ ] Real-docker tests with return-early skips. open.
+
+## Phase 5: the live picture (spec 7.4)
+
+- [ ] `fleet_graph` and `fleet_events_since`; graph component with Threads and Roles views; observed edges only. open.
+- [ ] Timeline with replay, Live and Scrubbed. open.
+- [ ] Agents table with inbox and deadline kinds. open.
+- [ ] Overview surface. open.
+- [ ] Insights surface with `insights_series`. open.
+- [ ] Configurable stat chips: Cost this week, Average cycle time. open.
+- [ ] Status bar with `system_load`, machine and agents' share. open.
+
+## Phase 6: the coordinator and dispatch (spec 11)
+
+- [ ] Coordinator: supervised multi-agent, plan gate, handoff rules, subagent policy. open.
+- [ ] Board automation rules with loop guard. open.
+- [ ] Dispatch sources: failing test, trigger, selection, issue. open.
+- [ ] Port isolation with `PORT` and `TERVIN_PORT`. open.
+- [ ] Shared-resource warnings. open.
+
+## Phase 7: Review in full (spec 10)
+
+- [ ] Commit graph. open.
+- [ ] Three-way merge editor. open.
+- [ ] Interactive rebase through `GIT_SEQUENCE_EDITOR`. open.
+- [ ] Blame naming the agent and Task. open.
+- [ ] Stashes. open.
+- [ ] Pull requests through the GitHub App, with the network notice. open.
+- [ ] Launchpad. open.
+- [ ] Conflict prevention: `overlap_report` on card, Changes and Thread panel. open.
+
+## Phase 8: knowledge, memory, integrations, Team (spec 11, 5.3, 7.4)
+
+- [ ] `crates/knowledge`: chunking, FTS5, `sqlite-vec`, embeddings through the local adapter, RRF fusion. open.
+- [ ] `knowledge_search`, `memory_append`, `memory_list`, `fleet_status` on `tervin mcp`. open.
+- [ ] `.tervin/memory/<project>.md` rendering. open.
+- [ ] GitHub App, Slack webhook, seven tracker syncs, each with state and what it sends. open.
+- [ ] Notification matrix and the bell's list. open.
+- [ ] Identity: OIDC and SAML sign-in, SCIM on the daemon, RBAC roles onto Rules policy; Partial until observed. open.
+- [ ] `capability_surface.rs` walks every new declaration. open.
+
+## Cross-cutting, every phase
+
+- [ ] `docs/PERFORMANCE.md` gains a row for every measurement the spec names. open.
+- [ ] `docs/ARCHITECTURE.md` names every new crate and module. open.
+- [ ] `docs/DESIGN.md` carries the Glow column, the motion table, the mark. open.
+- [ ] `CLAUDE.md` surface count, consent exceptions, status. open.
