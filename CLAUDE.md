@@ -371,11 +371,12 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v2.2.0 is released. `curl`, Homebrew and the `.dmg` are the ways in; the npm channel was
-removed at 2.0.0 and `npx tervin` answers `E404`. The number is
-not a stability promise: local data formats are still not stable and the SQLite schema
-gains columns as features land. macOS is the only exercised platform, and Linux and
-Windows are not claimed.
+v2.2.0 was the last published release. The repository is private and built from source:
+this tree builds v2.2.0 with `pnpm app:build`, and the `curl` installer, Homebrew and the
+`.dmg` were removed on 2026-09-01; the npm channel had gone at 2.0.0. The number is not a
+stability promise: local data formats are still not stable and the SQLite schema gains
+columns as features land. macOS is the only exercised platform, and Linux and Windows are
+not claimed.
 
 ## Further reading
 
@@ -388,5 +389,5 @@ Windows are not claimed.
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
 - [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) — why there is no plugin API, what the tree already offers instead, and the bar a revisit has to clear
 - [docs/UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) — why one box never guesses between a command and a prompt, and the form that ships
-- [CONTRIBUTING.md](CONTRIBUTING.md) — the honesty rule, the testing standard, and the release runbook
+- [CONTRIBUTING.md](CONTRIBUTING.md) — the honesty rule and the testing standard
 - [SECURITY.md](SECURITY.md)

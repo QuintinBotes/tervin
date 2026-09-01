@@ -5,12 +5,12 @@ exceptions.** A session that ends without updating it has not finished. States: 
 `in progress`, `done <commit>`, `blocked <why>`. Numbers refer to sections of
 `specs/2026-09-01-tervin-v3-glow-design.md`.
 
-Last updated: 2026-09-01, by the planning session, before any phase started.
+Last updated: 2026-09-01, by the planning session, after the first two phase 1 items.
 
 ## Phase 1: deletions and the private repo (spec 12)
 
 - [x] Repository made private. done, 2026-09-01, `gh repo edit`.
-- [ ] Homebrew distribution, release and pages pipelines, site, installer, `ci.autotag` test, the version anchor moved to Cargo.toml, six notices reworded. in progress, 2026-09-01.
+- [x] Homebrew distribution, release and pages pipelines, site, installer, `ci.autotag` test, the version anchor moved to Cargo.toml, six notices reworded. done, 2026-09-01, "The distribution surface goes".
 - [ ] Onboarding flow and its IPC. open.
 - [ ] Remote integration installer and the consent-exception paragraph in CLAUDE.md. open.
 - [ ] Update checking and the AppMenu row. open.

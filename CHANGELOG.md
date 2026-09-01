@@ -316,9 +316,10 @@ not true.
   With no package, a release carries the universal tarball, the `.dmg`, `SHA256SUMS.txt` and
   `install.sh`.
 - **`CONTRIBUTING.md`'s digest table keeps a guard.** It was held to
-  `packaging/npm/manifest.json`; it is now held to `Casks/tervin.rb`, by
-  `the_digest_the_cask_carries_is_the_one_recorded_against_that_artefacts_name`. A number
-  nobody wrote down observing is still configuration.
+  `packaging/npm/manifest.json`; it was then held to `Casks/tervin.rb` by a test in
+  `docs-consistency.test.ts`. A number nobody wrote down observing is still configuration.
+  (That test, the cask and the digest table were all removed on 2026-09-01 with the
+  distribution surface; nothing observes a digest now because nothing is published.)
 
 ## 1.1.2
 

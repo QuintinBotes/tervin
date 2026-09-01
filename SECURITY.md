@@ -1,14 +1,14 @@
 # Security
 
-> **Tervin v2.2.0 is released, and nothing here has been used in anger.** This threat model
-> has been tested against the suite and against nothing else. Three specifics:
+> **Tervin v2.2.0 was the last published release, and nothing here has been used in anger.**
+> The repository is private and built from source, this tree builds v2.2.0, and the `curl`
+> installer, Homebrew and the `.dmg` were removed on 2026-09-01. This threat model has been
+> tested against the suite and against nothing else. Three specifics:
 >
-> - **Every release build so far is unsigned and unnotarised**, so **the checksum is the only
-> thing vouching for a binary**: verifying against `SHA256SUMS.txt` is the actual security
-> boundary. The installer script verifies it and refuses to install without it; a manual
-> download is on you. The release workflow gained a signing path on 2026-08-27 and it stays
-> inert until the secrets exist, which they do not. See
-> [Why unsigned](#why-unsigned-was-a-decision-and-what-changed).
+> - **Every build so far is unsigned and unnotarised**, so nothing but the checkout it was
+> built from vouches for a binary. The release workflow that gained a signing path on
+> 2026-08-27 went with the release pipeline on 2026-09-01, and the secrets it waited on never
+> existed. See [Why unsigned](#why-unsigned-was-a-decision-and-what-changed).
 > - **Two Dependabot alerts are open and neither reaches a shipped macOS build.** Checked on
 > 2026-08-31 rather than assumed. `extract-zip`, high, unvalidated symlink path traversal,
 > arrives only through `@wdio/*`, which are `devDependencies` for the end-to-end harness, so
@@ -256,8 +256,8 @@ app that can click, type, read the DOM and evaluate script in the webview, bound
 no different. It exists only behind the `e2e` Cargo feature, not in `default` and not enabled by
 `tauri dev` or `tauri build`; three tests in
 `crates/tervin-app/tests/e2e_feature_off_by_default.rs` hold that line, two asking `cargo tree`
-what a build resolves to and one reading the manifest so the failure names the edit, and the
-release workflow re-checks it before building either bundle. All of those read the source;
+what a build resolves to and one reading the manifest so the failure names the edit. All of
+those read the source;
 **nothing yet inspects a published `.app` and confirms the plugin is not in it**, which is the
 stronger claim and is not being made here.
 
@@ -601,42 +601,26 @@ from the one actor with nobody at the keyboard.
 
 ## Why unsigned was a decision, and what changed
 
-**The decision was reversed on 2026-08-27, and no artefact has moved yet.** The developer program is being paid for, the release workflow gained a signing and
-notarisation path that is inert without its secrets, and the certificate does not exist yet.
-**Everything you can download today is unsigned.**
+**The decision was reversed on 2026-08-27, and no artefact ever moved.** The developer program is
+being paid for, the certificate does not exist yet, and the release workflow that gained a signing
+and notarisation path went with the release pipeline on 2026-09-01. **Every build is unsigned, and
+nothing is published to download.**
 
-**What signing would buy.** `com.apple.quarantine` is set by the **downloading application**, not
-by the kernel, verified with `xattr` on real downloads: a browser sets it, while `curl` sets only
-`com.apple.provenance`, which Gatekeeper does not act on. So the routes Tervin recommends already
-launch with no dialog, and a Developer ID would improve exactly one route, a `.dmg` dragged out of
-a browser, which the README names as the worst way to install this. **What it costs** is $99 a
+**What signing would have bought.** `com.apple.quarantine` is set by the **downloading
+application**, not by the kernel, verified with `xattr` on real downloads: a browser sets it, while
+`curl` sets only `com.apple.provenance`, which Gatekeeper does not act on. So the routes Tervin
+recommended launched with no dialog, and a Developer ID would have improved exactly one route, a
+`.dmg` dragged out of a browser, which the README named as the worst way to install this. **What it
+costs** is $99 a
 year, forever, tied to one person's Apple ID: a recurring bill and a single point of failure for
 an open-source project. **What tipped it** is that "verify the checksum instead" is a boundary
 made of somebody choosing to run one more command, and the people who skip it are exactly the
 people a signature protects.
 
-A second reason was given here and it was wrong, which is worth leaving on the record. It read:
-Homebrew stops shipping unsigned casks on **1 September 2026**, so that route was going to stop
-existing. The date is real and the conclusion does not follow: Homebrew disables
-Gatekeeper-failing casks in its **own** repository, Tervin's cask is in this repository's tap, and
-Homebrew's maintainers say plainly that they do not check signing status on third-party taps, so
-the cask route survives the date. What it cannot avoid is the dialog, since `--no-quarantine` was
-removed in Homebrew 6, and that was always the stronger half of the argument.
-
-**What replaces it until a signed release exists.** The checksum, and it is stronger than people
-assume: every release publishes `SHA256SUMS.txt`, the installer verifies against it and **refuses
-to install without it** rather than warning and continuing, and the checksums are produced in the
-same CI run as the artefacts, in the public log.
-
-```sh
-shasum -a 256 -c SHA256SUMS.txt
-```
-
-**What that genuinely does not give you.** A signature attests to a stable identity Apple has
-verified, and a checksum does not: if this repository or its releases were compromised, an
-attacker could publish a matching checksum, exactly as they could obtain a Developer ID. What the
-checksum defends is the wire and the mirror, a corrupted or substituted download between GitHub
-and your disk, which is the realistic threat for a project this size.
+**What replaces it.** Nothing has to, since 2026-09-01: nothing is published, so there is no
+download for a checksum to defend and no wire between GitHub and a disk for one to be substituted
+on. A build from source is vouched for by the checkout it came from, and a signature would attest
+to an identity the only person building it already has.
 
 **What it decides elsewhere: there is no Keychain.** Keychain item ACLs bind to the application's
 code signature, so unsigned, with an ad-hoc signature that changes on every rebuild, a stored item
@@ -677,10 +661,9 @@ code is written for Unix generally and some of it would very likely run, which i
 sentence this entry exists to refuse: nobody has exercised it, so nothing here may be read as
 permission to promote it. *Closed by* nothing planned.
 - **Nothing inspects a published `.app` for the WebDriver plugin.** The three tests in
-`crates/tervin-app/tests/e2e_feature_off_by_default.rs` and the release workflow's re-check read
-the *source* and the resolved dependency graph, so "the bundle you downloaded contains no HTTP
-server" is an inference from the build inputs. *Closed by* a check that opens the released bundle
-and looks for the plugin in it.
+`crates/tervin-app/tests/e2e_feature_off_by_default.rs` read the *source* and the resolved
+dependency graph, so "the bundle you built contains no HTTP server" is an inference from the build
+inputs. *Closed by* a check that opens the built bundle and looks for the plugin in it.
 - **Two windows against one daemon-held pane is undecided.** The socket fans out and takes no
 view, so two windows in two processes would each record the same command into one database.
 Nothing drives two, so this is read out of the code rather than watched happening. *Closed by* an
@@ -697,7 +680,7 @@ transitive `unsafe-libyaml-norway` is a machine translation of libyaml, reached 
 what parses it. *Closed by* a pure-Rust YAML parser that reads Warp's published format, which does
 not exist today.
 - **Five known advisories sit in dependencies the green audit step does not read.** `cargo audit`
-runs over the 610 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
+runs over the 604 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
 `pnpm audit --prod` exits 0 while `pnpm audit` over the whole tree does not. Four of the five are
 in the WebdriverIO harness that drives the desktop suite and the fifth is under `vite`, so none is
 in `dependencies` and none is in what a user installs: the lane narrows its *subject* rather than

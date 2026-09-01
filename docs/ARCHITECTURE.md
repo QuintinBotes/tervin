@@ -3,9 +3,10 @@
 This document is about *why*. The code says what it does; this says which decisions were
 load-bearing and what the alternatives cost.
 
-> **Tervin v2.2.0 is released**, the `curl` installer and Homebrew work, and local data
-> formats are not stable. This document describes the code as it stands, including the
-> parts that are deliberately incomplete.
+> **Tervin v2.2.0 was the last published release.** The repository is private and built from
+> source, this tree builds v2.2.0, the `curl` installer, Homebrew and the `.dmg` were removed
+> on 2026-09-01, and local data formats are not stable. This document describes the code as
+> it stands, including the parts that are deliberately incomplete.
 > See the [status notice](../README.md#status) in the README.
 
 ## What is in here
@@ -1398,10 +1399,10 @@ capability the product has declined. `tervin ctl disclosure` prints the whole ta
 lets a script tell "there was none" from "you are not shown that".
 
 The manual and the completions are *emitted* by the binary rather than shipped as files, because an
-emitted page cannot describe a build other than the one that wrote it. The Homebrew formula runs the
-freshly built binary during its install step, guarded on `cli.rs` existing in the tree it just
-compiled; the other routes print where the files go rather than writing into a user's `fpath` or
-`bashrc`.
+emitted page cannot describe a build other than the one that wrote it. `tervin man` and
+`tervin completions <shell>` print them from whatever binary a build from source produced, and
+nothing writes into a user's `fpath` or `bashrc` on their behalf: the output says where the file
+belongs and leaves putting it there to the reader.
 
 ## The UI
 
