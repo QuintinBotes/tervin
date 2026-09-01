@@ -35,7 +35,7 @@ serde_norway = "0.9.42"
 # `git clone` from whoever wrote them, so a hash they could find a collision for would
 # let a rewritten workflow inherit consent given to a different one. Already in the
 # lockfile through Tauri's dependencies, so this adds a name and no new code.
-sha2 = "0.10.9"
+sha2 = "0.11.0"
 # Finding the newline in a chunk of terminal output, in `trigger.rs`. Already in the
 # lockfile through `regex`, so this adds a name and no new code, and the benchmark is
 # the reason it is named: the trigger scanner walks every byte of every pane, and a
