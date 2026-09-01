@@ -5,7 +5,7 @@ exceptions.** A session that ends without updating it has not finished. States: 
 `in progress`, `done <commit>`, `blocked <why>`. Numbers refer to sections of
 `specs/2026-09-01-tervin-v3-glow-design.md`.
 
-Last updated: 2026-09-01, by the planning session, after the first two phase 1 items.
+Last updated: 2026-09-01, by the planning session, after the spec was simplified around the design system, the surfaces and `tervin-work`.
 
 ## Phase 1: deletions and the private repo (spec 12)
 
@@ -21,26 +21,28 @@ Last updated: 2026-09-01, by the planning session, after the first two phase 1 i
 - [ ] zellij integration and its palette rows and CLAUDE.md paragraph. open.
 - [ ] `ROADMAP.md` marked superseded by this specification. open.
 
-## Phase 2: the chrome and the shell (spec 7.1 to 7.3, 9, 15)
+## Phase 2: the design system and the shell (spec 4, 5, 11, 15)
 
-- [ ] `ChromeTokens` superset with glass, gradient, glow, scrim, diff, role colours, elevations. open.
+- [ ] `ChromeTokens` superset with glass, gradient, glow, scrim, diff, role colours, elevations, radii. open.
+- [ ] Glow component library in `ui/src/design/glow/`, every component of spec 4.2 in every state of the matrix, one dom test each. open.
 - [ ] Glow chrome in `themes.ts`, default; Paper and Graphite set the new tokens to none. open.
 - [ ] `chrome.test.ts` live-state clause; `design-doc.test.ts` third column; DESIGN.md colour table. open.
-- [ ] `motion.test.ts` rewritten per spec 7.3; DESIGN.md Interaction table. open.
+- [ ] `motion.test.ts` rewritten per spec 4.3; DESIGN.md Interaction table. open.
 - [ ] `SURFACES` to twelve with the `tab` flag; tab row; rail with collapse; keymap chords. open.
 - [ ] Top bar: default agent and model chip, git chip, token sparkline, health dot, bell, identity. open.
 - [ ] The mark: `Mark.tsx` from `assets/tervin-mark.svg`; app icons regenerated. open.
-- [ ] Every existing surface re-skinned in Glow. open.
+- [ ] Every existing surface re-composed from the Glow components, one folder each under `ui/src/surfaces/`. open.
+- [ ] `TasksSurface` retired: background tasks stay in the Deck, `.tervin/` workflows move to Board automation. open.
 - [ ] Terminal well renderer prototype per the research note; frame rate measured and written to PERFORMANCE.md. open.
 - [ ] Code-split surfaces with `React.lazy`; bundle evaluation measured before and after. open.
 
-## Phase 3: the object model and the board (spec 4, 5, 6, 7.4, 7.5 worktree tier)
+## Phase 3: the work model and the board (spec 7, 8, worktree tier of 9)
 
 - [ ] `tervin-core/src/work.rs` vocabulary. open.
-- [ ] `crates/work-engine`: task transitions, spec lifecycle, gates, named in ARCHITECTURE.md. open.
+- [ ] `crates/tervin-work`: specs, tasks, transitions, roles, gates, verdicts, named in ARCHITECTURE.md. open.
 - [ ] `block-engine/src/spec_file.rs` read-only parser under the no-write guard; raw lines kept. open.
-- [ ] SQLite tables of spec 5.3 and the `runs` columns. open.
-- [ ] IPC of spec 6 for specs, tasks, launch (worktree), verdicts, roles, runs; `api.ts` callers. open.
+- [ ] SQLite tables of spec 8.3 and the `runs` columns. open.
+- [ ] IPC of spec 8.5 for specs, tasks, launch (worktree), verdicts, roles, runs; `api.ts` callers. open.
 - [ ] `ui/src/lib/board.ts` mirror and `board.transitions.test.ts`. open.
 - [ ] Board surface: stats strip (three default chips), three columns, card, drag rules, kebab, empty state. open.
 - [ ] Specs surface: rows, expansion, questions, criteria, traceability, Approve spec. open.
@@ -49,7 +51,7 @@ Last updated: 2026-09-01, by the planning session, after the first two phase 1 i
 - [ ] Runs surface: list and trace with observed labels; Copy as Markdown; Verify chain. open.
 - [ ] Plan surface folded into Specs' proposed tasks. open.
 
-## Phase 4: isolation and providers (spec 8, 7.5)
+## Phase 4: isolation and providers (spec 9, 7)
 
 - [ ] `agent-runtime/src/isolation.rs`: container and gVisor wrappers; `isolation_probe`. open.
 - [ ] docker and runsc discovery through `binaries`; Settings Isolation defaults with image and mounts. open.
@@ -58,7 +60,7 @@ Last updated: 2026-09-01, by the planning session, after the first two phase 1 i
 - [ ] Provider keys, Test connection, the Local row listing discovered endpoints. open.
 - [ ] Real-docker tests with return-early skips. open.
 
-## Phase 5: the live picture (spec 7.4)
+## Phase 5: the live picture (spec 6)
 
 - [ ] `fleet_graph` and `fleet_events_since`; graph component with Threads and Roles views; observed edges only. open.
 - [ ] Timeline with replay, Live and Scrubbed. open.
@@ -68,7 +70,7 @@ Last updated: 2026-09-01, by the planning session, after the first two phase 1 i
 - [ ] Configurable stat chips: Cost this week, Average cycle time. open.
 - [ ] Status bar with `system_load`, machine and agents' share. open.
 
-## Phase 6: the coordinator and dispatch (spec 11)
+## Phase 6: the coordinator and dispatch (spec 7, 9)
 
 - [ ] Coordinator: supervised multi-agent, plan gate, handoff rules, subagent policy. open.
 - [ ] Board automation rules with loop guard. open.
@@ -87,12 +89,13 @@ Last updated: 2026-09-01, by the planning session, after the first two phase 1 i
 - [ ] Launchpad. open.
 - [ ] Conflict prevention: `overlap_report` on card, Changes and Thread panel. open.
 
-## Phase 8: knowledge, memory, integrations, Team (spec 11, 5.3, 7.4)
+## Phase 8: knowledge, memory, connect, Team (spec 9)
 
-- [ ] `crates/knowledge`: chunking, FTS5, `sqlite-vec`, embeddings through the local adapter, RRF fusion. open.
+- [ ] Knowledge in `file-index`: chunking, FTS5, `sqlite-vec`, embeddings through the local adapter, RRF fusion. open.
 - [ ] `knowledge_search`, `memory_append`, `memory_list`, `fleet_status` on `tervin mcp`. open.
 - [ ] `.tervin/memory/<project>.md` rendering. open.
-- [ ] GitHub App, Slack webhook, seven tracker syncs, each with state and what it sends. open.
+- [ ] `crates/tervin-connect`: GitHub (token and App), Slack, SMTP, seven tracker syncs, each with `test()`, a state row and what it sends. open.
+- [ ] `prices.toml` with the as-of date and the ninety-day staleness test. open.
 - [ ] Notification matrix and the bell's list. open.
 - [ ] Identity: OIDC and SAML sign-in, SCIM on the daemon, RBAC roles onto Rules policy; Partial until observed. open.
 - [ ] `capability_surface.rs` walks every new declaration. open.

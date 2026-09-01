@@ -24,6 +24,13 @@ phased; your job is to build it, all of it, in the order given, without trimming
 
 ## The rules that are not negotiable
 
+- **The specification and the designs are the target; the existing code is material.**
+  Reuse a piece where it fits the target as it is, reshape it where it nearly fits,
+  replace it where it does not. Do not preserve a component, a table or a document
+  because it exists, and do not port anything from Forge beyond the shapes the
+  specification names. Build the design system once, then compose the surfaces from
+  it; put every rule in `tervin-work` and none in a surface. Simple and professional
+  beats faithful to the old tree.
 - **Everything in the specification is built.** Do not propose cutting, deferring or
   replacing a feature with a disabled control. Where a number has no honest source,
   build the honest form the specification names.
