@@ -137,32 +137,56 @@ function layOut(container: HTMLElement, vertical: boolean): void {
 }
 
 /**
- * Pick a tab up and hold it over another one, without letting go.
+ * Where a press starts, so that the move away from it clears the gesture's threshold.
  *
- * `MouseEvent` rather than `fireEvent.dragOver`: jsdom implements no `DragEvent`, and
- * testing-library's fallback drops the coordinates on the floor — every drag event
- * arrived with `clientX` undefined, which is the one thing these tests are about. A
- * mouse event named `dragover` is what React's own drag plugin reads anyway.
+ * The first tab's own middle in the cross axis, and a point inside the tab being picked
+ * up. `beginReorderDrag` ignores travel below `REORDER_THRESHOLD_PX`, so a test that
+ * pressed and released at the same coordinates would be testing a click.
+ */
+function pressPoint(from: HTMLElement): { clientX: number; clientY: number } {
+  const box = from.getBoundingClientRect();
+  return { clientX: box.left + 1, clientY: box.top + 1 };
+}
+
+/**
+ * Pick a tab up and hold it over a point, without letting go.
+ *
+ * Pointer events rather than the HTML5 drag model, and not by preference:
+ * `dragDropEnabled` is true so that a file dragged from Finder arrives with a real path,
+ * and with it on wry's drag destination takes every drag before the page — `dragstart`
+ * fires, `dragover` never does. `ui/src/lib/reorder.ts` carries that argument in full.
+ *
+ * `onto` is no longer the element the events are aimed at: the move and the release go to
+ * `window`, which is where the gesture listens, and which tab they are over is decided
+ * from the coordinates against the boxes `layOut` gave the tabs.
  */
 async function dragOver(
   from: HTMLElement,
-  onto: HTMLElement,
+  _onto: HTMLElement,
   x: number,
   y: number,
 ): Promise<void> {
   await act(async () => {
-    from.dispatchEvent(new MouseEvent("dragstart", { bubbles: true, cancelable: true }));
-    onto.dispatchEvent(
-      new MouseEvent("dragover", { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+    from.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        pointerId: 1,
+        ...pressPoint(from),
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", { bubbles: true, pointerId: 1, clientX: x, clientY: y }),
     );
   });
 }
 
-/** Let go over `onto`, at the point named. */
-async function dropOn(onto: HTMLElement, x: number, y: number): Promise<void> {
+/** Let go at the point named, ending whatever `dragOver` started. */
+async function dropOn(_onto: HTMLElement, x: number, y: number): Promise<void> {
   await act(async () => {
-    onto.dispatchEvent(
-      new MouseEvent("drop", { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { bubbles: true, pointerId: 1, clientX: x, clientY: y }),
     );
   });
 }

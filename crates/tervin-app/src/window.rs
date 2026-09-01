@@ -135,12 +135,136 @@ pub fn reopened(app: &AppHandle, has_visible_windows: bool) {
     crate::hotkey::summon(app);
 }
 
+/// Whether the webview may go to `url`, or must stay where it is.
+///
+/// Pure, and separate from the builder that installs it, for the reason [`close_intent`]
+/// above is: the rule is the claim, and a `cargo test` binary is not an application and
+/// has no window to navigate. What is tested here is the decision; that the webview then
+/// honours it is unobserved.
+///
+/// **What this is defending.** There is exactly one webview, and nothing in the workspace
+/// puts a link in it — every external URL goes out through the opener plugin to the
+/// system browser. So any navigation that reaches here is one the user did not ask for,
+/// and its cost is total: the workspace is replaced by whatever was loaded, there is no
+/// back button, no reload item in the menu, and `close_intent` above deliberately makes
+/// ⌘W *hide* the window rather than end the process — so the key a person reaches for
+/// leaves the dead view exactly where it was, panes and all.
+///
+/// A file dragged in from Finder is how that actually happened, and `ui/src/lib/filedrop.ts`
+/// cancels it a layer earlier and closer to the user. This is not that guard repeated.
+/// That one is JavaScript, and it exists only once the bundle has evaluated — which is
+/// precisely the launch `main.tsx`'s own watchdog is written for, where a drop would
+/// brick a window that has not even drawn the button offering to reload it. This holds
+/// whether or not any of that ran.
+///
+/// The allowed set is small on purpose. `tauri:` is what a release build serves the
+/// frontend from and `ipc:` is the bridge; `http`/`https` are allowed only to the loopback
+/// names, which is the dev server and the IPC host and nothing on the open web; `about:`
+/// is a webview-internal step rather than a destination. `file:` is absent, and it is the
+/// one this was written for.
+pub fn navigation_allowed(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "tauri" | "ipc" | "about" => true,
+        "http" | "https" => matches!(
+            url.host_str(),
+            // `[::1]` keeps its brackets: `host_str` reports an IPv6 host in the form
+            // the URL wrote it, and a set spelled `::1` would match nothing.
+            Some("localhost" | "127.0.0.1" | "[::1]" | "ipc.localhost" | "tauri.localhost")
+        ),
+        _ => false,
+    }
+}
+
+/// Create the one window, with [`navigation_allowed`] installed on it.
+///
+/// `tauri.conf.json` carries `"create": false` for this window so that it is built here
+/// instead of by Tauri's own startup, and the only thing that buys is the navigation
+/// handler: it can be attached to a builder and cannot be attached to a window that
+/// already exists. Every other property still comes from the configuration through
+/// [`tauri::WebviewWindowBuilder::from_config`], so the file remains the one place the
+/// window's size, title bar and background are described.
+///
+/// **This has to run before anything else in `setup`.** Four callers in this crate reach
+/// for the window by label during startup, and with `create` off there is nothing for
+/// them to find until this returns.
+pub fn build_main(app: &tauri::App) -> anyhow::Result<()> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == MAIN_WINDOW)
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("tauri.conf.json declares no `{MAIN_WINDOW}` window"))?;
+
+    tauri::WebviewWindowBuilder::from_config(app, &config)?
+        .on_navigation(|url| {
+            let allowed = navigation_allowed(url);
+            if !allowed {
+                // Warn rather than drop it silently: a refusal the user can see explains
+                // a click that appeared to do nothing, and a wrong rule here is otherwise
+                // indistinguishable from a broken link.
+                tracing::warn!("refused to navigate the workspace webview to {url}");
+            }
+            allowed
+        })
+        .build()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Anything that is not macOS, named the way the platform enum names it.
     const ELSEWHERE: Platform = Platform::Linux;
+
+    /// Parse a URL, or fail the test that wrote a malformed one.
+    fn url(text: &str) -> tauri::Url {
+        text.parse().expect("test URL parses")
+    }
+
+    #[test]
+    fn a_dropped_file_cannot_replace_the_workspace_with_itself() {
+        // The whole reason this rule exists. Before it, a file dragged from Finder
+        // navigated the only webview to itself and there was no way back short of
+        // quitting and losing every pane.
+        assert!(!navigation_allowed(&url("file:///Users/q/notes.md")));
+    }
+
+    #[test]
+    fn the_release_builds_own_frontend_is_allowed_or_nothing_would_load_at_all() {
+        assert!(navigation_allowed(&url("tauri://localhost/index.html")));
+    }
+
+    #[test]
+    fn the_dev_server_is_allowed_because_pnpm_app_serves_the_frontend_from_it() {
+        assert!(navigation_allowed(&url("http://localhost:5173/")));
+    }
+
+    #[test]
+    fn the_open_web_belongs_in_the_browser_rather_than_in_this_window() {
+        // Not a hypothetical: every external link in the workspace already goes out
+        // through the opener plugin, so one arriving here is one nobody asked for.
+        assert!(!navigation_allowed(&url("https://example.com/")));
+    }
+
+    #[test]
+    fn loopback_is_allowed_by_the_name_a_parsed_url_actually_reports() {
+        // Pinned rather than assumed. An IPv6 host comes back from `host_str` with its
+        // brackets still on, so an allowed set spelled `::1` would match nothing and the
+        // dev server would be refused on a machine that resolves localhost to IPv6. It
+        // was written that way once; this assertion is why that lasted one test run.
+        assert_eq!(url("http://[::1]:5173/").host_str(), Some("[::1]"));
+        assert!(navigation_allowed(&url("http://[::1]:5173/")));
+    }
+
+    #[test]
+    fn a_loopback_host_is_matched_by_name_rather_than_by_prefix() {
+        // `localhost.example.com` starts with the allowed name and is somebody else's
+        // machine. `matches!` on the whole host is what keeps that from being a hole.
+        assert!(!navigation_allowed(&url("http://localhost.example.com/")));
+    }
 
     #[test]
     fn closing_the_only_window_on_macos_puts_tervin_away_rather_than_ending_it() {

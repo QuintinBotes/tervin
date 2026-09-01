@@ -3287,6 +3287,29 @@ kbd {
   --tervin-well: var(--tervin-well-alt);
 }
 
+/*
+ * A file is being dragged over this pane, and dropping it will write its path here.
+ *
+ * An inset shadow rather than a border, and that is not a shorthand preference. A border
+ * changes the element's box, so the terminal grid inside it reflows for the length of the
+ * drag — text moving under somebody who is reading it, which is the one thing the motion
+ * section says a terminal must never do. `inset` paints within the box that is already
+ * there and costs no layout at all.
+ *
+ * One pixel and nothing else: no fill wash, no glow, no pulse. The mark has one thing to
+ * say — *this* pane is the one that will take the path — and the transition on the rule
+ * above is `background-color` only, so it appears and goes in a single frame.
+ *
+ * The *well's* accent, for the reason `[data-bell]` gives further down where it draws
+ * this same ring: the line is one pixel inside the well, on cells, and the chrome's teal
+ * under Paper is a dark one that all but disappears there. The two states share a shape
+ * deliberately — both mean "this pane, now" — and if a bell lands mid-drag the later rule
+ * wins and paints exactly what this one would have.
+ */
+.terminal-surface[data-file-drop] {
+  box-shadow: inset 0 0 0 1px var(--tervin-well-accent);
+}
+
 /* ---------------------------------------------------- the workspace frame */
 
 /*

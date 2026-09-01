@@ -963,8 +963,17 @@ pub fn run() -> anyhow::Result<()> {
         .setup(move |app| {
             let handle = app.handle().clone();
 
-            // Before anything else in here: the window has already been created by the
-            // time this closure runs, and a chord the user set is expected to work from
+            // First, and the reason it is first is in `window::build_main`: the window is
+            // built here rather than by Tauri's own startup so that a navigation handler
+            // can be attached to it, and everything below that reaches for the window by
+            // label would find nothing until this has run. A failure here leaves Tervin
+            // with no window at all, which is not a state to continue quietly into.
+            if let Err(e) = window::build_main(app) {
+                tracing::error!("could not create the workspace window: {e}");
+                return Err(e.into());
+            }
+
+            // Then, and before the rest: a chord the user set is expected to work from
             // the moment Tervin is up rather than from the first paint of the webview.
             // A profile that never set one — every fresh profile — registers nothing.
             hotkey::restore(&handle, &hotkey_state);
