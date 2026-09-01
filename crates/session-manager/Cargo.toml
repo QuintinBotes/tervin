@@ -30,7 +30,7 @@ plist = { version = "1.10.0", default-features = false }
 # is the newest release that fits. The `v1` feature is the KDL 1.0 grammar zellij
 # speaks — 6.x parses KDL 2.0 by default, and KDL 2.0 rejects the bare `true` every
 # zellij layout writes.
-kdl = { version = "=6.5.0", features = ["v1"] }
+kdl = { version = "=6.7.1", features = ["v1"] }
 # Only for the sshd fixture below; the crate proper never creates directories.
 tempfile = { version = "3", optional = true }
 
