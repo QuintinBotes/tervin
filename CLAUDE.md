@@ -371,7 +371,7 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v2.1.1 is released. `curl`, Homebrew and the `.dmg` are the ways in; the npm channel was
+v2.2.0 is released. `curl`, Homebrew and the `.dmg` are the ways in; the npm channel was
 removed at 2.0.0 and `npx tervin` answers `E404`. The number is
 not a stability promise: local data formats are still not stable and the SQLite schema
 gains columns as features land. macOS is the only exercised platform, and Linux and
