@@ -40,7 +40,6 @@ load-bearing and what the alternatives cost.
 **The host, and the platforms**
 [Compiling is not running, and one enum says which](#compiling-is-not-running-and-one-enum-says-which) ·
 [macOS integration is a table of levels, not a panel of switches](#macos-integration-is-a-table-of-levels-not-a-panel-of-switches) ·
-[The ANSI palette is the user's prompt](#the-ansi-palette-is-the-users-prompt) ·
 [The update check is consented, Rust-side, and never a download](#the-update-check-is-consented-rust-side-and-never-a-download) ·
 [The CLI surface is one table, and the binary documents itself](#the-cli-surface-is-one-table-and-the-binary-documents-itself)
 
@@ -63,7 +62,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── block-engine        commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
   ├── git-service         porcelain v2, hunk-level diffs and apply, Thread worktrees
   ├── file-index          gitignore-aware walk, fzf-style fuzzy matching
-  ├── session-manager     shells, terminal profiles, palette import, SSH, tmux/zellij, serial
+  ├── session-manager     shells, terminal profiles, SSH, tmux/zellij, serial
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   └── agent-runtime       the AgentRuntime interface and every adapter
         └── tervin-app    Tauri host, IPC, application state, macOS, the CLI, ctl, updates, tmux -CC
@@ -1294,22 +1293,6 @@ is that the chord will ever arrive, since a combination the window server keeps 
 accepted here and swallowed before any application sees it, so the copy says "registered with the
 system", never "working". `nothing_is_registered_until_the_system_has_taken_it` holds the flag to
 the call.
-
-## The ANSI palette is the user's prompt
-
-The palette is the part of a terminal's setup most likely to be mistaken for decoration. oh-my-zsh,
-powerlevel10k, starship and spaceship all draw themselves out of the sixteen ANSI colours, so **the
-palette is the user's prompt**: carrying a font across without it moves someone's prompt onto
-colours that are not theirs. `session-manager/src/palette.rs` reads iTerm2, Ghostty and Alacritty
-and converts **only from sRGB**, because a palette held in Display P3 rendered unchanged is a colour
-on screen that is not the one the user tuned, and a file naming another colour space is refused with
-the space quoted from it. Terminal.app is named and not read, since its colours are archived
-`NSColor` objects, and that refusal is an *entry* rather than a silence, because a terminal listed
-nowhere reads as one that was checked and found empty. Only the sixteen are taken, since a Tervin
-chrome is fourteen surface tokens with no equivalent in any of those files, and nothing here adopts
-a palette: it is offered, and the theme registry in the UI is where a choice makes it real.
-`a_palette_in_a_colour_space_tervin_cannot_convert_is_reported_rather_than_guessed` and
-`terminal_app_is_named_as_a_shortfall_rather_than_left_out` are read from real fixtures.
 
 ## The update check is consented, Rust-side, and never a download
 

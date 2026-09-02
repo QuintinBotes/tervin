@@ -1376,8 +1376,6 @@ export const STRINGS = {
 
   "palette.id.fixed": "Fixed: it is the file name and what the workspace stores.",
   "palette.id.new": "The file name an export writes, and what the workspace stores.",
-  "palette.image.noCanvas": "The canvas could not be created, so nothing was generated.",
-  "palette.image.undecodable": "The file could not be decoded as an image.",
 
   "settings.acp.unconfirmed": "Tervin could not confirm the command runs.",
   "settings.binding.noChord":

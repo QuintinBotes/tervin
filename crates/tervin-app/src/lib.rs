@@ -1212,8 +1212,6 @@ pub fn run() -> anyhow::Result<()> {
             commands::reveal_path,
             commands::theme_export,
             commands::theme_import,
-            commands::theme_import_terminal,
-            commands::theme_image,
             // history and workflows
             commands::saved_commands,
             commands::saved_command_upsert,

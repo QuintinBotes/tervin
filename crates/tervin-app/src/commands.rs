@@ -216,10 +216,6 @@
 //!   the path would be — see [`read_theme_file`]. Its sibling [`theme_export`] takes no
 //!   path at all: the directory is Tervin's own and the file name is the theme's id,
 //!   which must be a file name before anything is written.
-//! - [`theme_import_terminal`] — the same dialog and the same bound one format over:
-//!   the file is read by `session_manager::palette::read_terminal_file`, which is
-//!   size-capped and answers with sixteen `#rrggbb` strings or a refusal sentence.
-//!   No byte of the file itself ever crosses back.
 //! - [`zellij_layout_import`] — the same dialog again, one format further out: a zellij
 //!   KDL layout, read by `session_manager::zellij_layout::import`, which is size-capped
 //!   and answers with a pane tree or a refusal sentence. What comes back is what the
@@ -228,12 +224,6 @@
 //!   layout it answers with the parser's complaint and the line it stopped at. That is
 //!   the one place a fragment of an arbitrary file could surface, and it is the parser's
 //!   own message about the byte it could not read rather than the byte itself.
-//! - [`theme_image`] — the image the user chose for palette generation, read whole and
-//!   returned whole, which is why this one carries its own bounds where the two above
-//!   lean on a parse: the extension has to be one the webview can decode and the size
-//!   is capped at `MAX_THEME_IMAGE`. The webview it returns to could not read the
-//!   path itself — that is the point of the command — and what it does with the bytes
-//!   is draw them on a canvas it already owns.
 //! - [`workflow_export`] and [`notebook_export`] — `destination` is where the user chose
 //!   to put a file in the save dialog, which is anywhere they keep files; an export that
 //!   could only write inside the project is not an export. Unlike [`theme_import`] this
@@ -9903,122 +9893,6 @@ pub async fn theme_import(path: String) -> Result<String> {
     blocking(move || read_theme_file(Path::new(&path))).await
 }
 
-/// Read the sixteen ANSI colours out of a `.terminal` file exported from Terminal.app.
-///
-/// The whole read is `session_manager`'s: the size cap and the colour-space rules belong
-/// with the format rather than with the one screen that asks for it. A refusal comes back
-/// as data rather than as a command error, because it is an answer the editor shows:
-/// "this palette is in Generic RGB" is something the user acts on, not a failure of the
-/// command.
-#[tauri::command]
-pub async fn theme_import_terminal(path: String) -> Result<session_manager::PaletteImport> {
-    blocking(move || {
-        Ok(session_manager::palette::read_terminal_file(Path::new(
-            &path,
-        )))
-    })
-    .await
-}
-
-/// The most of an image the palette generator will read.
-///
-/// 24 MiB, because the biggest thing anyone reasonably points this at is a photograph
-/// straight off a modern phone — a 48-megapixel HEIC re-saved as JPEG sits well under
-/// 20 — and the bytes cross the IPC boundary base64-encoded, so the cap is also a bound
-/// on a ~32 MiB message. A file over it is far more likely to be a video or a RAW than
-/// a picture somebody wants a colour scheme from, and the refusal says so.
-const MAX_THEME_IMAGE: u64 = 24 << 20;
-
-/// What the palette generator gets back: the image, ready to become a data URL.
-#[derive(Debug, Serialize)]
-pub struct ThemeImage {
-    /// The MIME type the extension declared, for the data URL.
-    pub mime: String,
-    /// The file, base64-encoded.
-    pub base64: String,
-}
-
-/// The body of [`theme_image`], reachable by a test the way [`read_theme_file`] is:
-/// the bounds are the whole of the security argument, and a bound only a
-/// `#[tauri::command]` could reach is one no test can drive.
-fn read_theme_image(path: &Path) -> Result<ThemeImage> {
-    // The formats a WKWebView decodes natively. HEIC is deliberately absent even
-    // though macOS could: WebKit's support for it is per-version, and a button that
-    // works on one machine and silently fails on another is the control DESIGN.md
-    // rejects — the refusal names the formats instead.
-    let mime = match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("png") => "image/png",
-        Some("jpg") | Some("jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("webp") => "image/webp",
-        Some("bmp") => "image/bmp",
-        _ => {
-            return Err(CommandError::new(
-                "not_an_image",
-                format!(
-                    "{} is not an image Tervin can read for a palette. It reads \
-                     .png, .jpg, .jpeg, .gif, .webp and .bmp.",
-                    path.display()
-                ),
-            ))
-        }
-    };
-    let metadata = std::fs::metadata(path).map_err(|e| {
-        CommandError::new(
-            "no_such_path",
-            format!("{} cannot be read: {e}", path.display()),
-        )
-    })?;
-    if !metadata.is_file() {
-        return Err(CommandError::new(
-            "not_an_image",
-            format!("{} is not a file.", path.display()),
-        ));
-    }
-    if metadata.len() > MAX_THEME_IMAGE {
-        return Err(CommandError::new(
-            "not_an_image",
-            format!(
-                "{} is {} bytes, which is larger than the {} MiB Tervin will read \
-                 for a palette. A photograph fits; this is probably not one.",
-                path.display(),
-                metadata.len(),
-                MAX_THEME_IMAGE >> 20
-            ),
-        ));
-    }
-    let bytes = std::fs::read(path).map_err(|e| {
-        CommandError::new(
-            "not_an_image",
-            format!("{} could not be read: {e}", path.display()),
-        )
-    })?;
-    use base64::Engine as _;
-    Ok(ThemeImage {
-        mime: mime.to_string(),
-        base64: base64::engine::general_purpose::STANDARD.encode(bytes),
-    })
-}
-
-/// Read an image the user chose, for palette generation.
-///
-/// The webview cannot read a path itself, which is the point of the boundary — so the
-/// bytes cross it once, whole, and the webview decodes them on a canvas it already
-/// owns. The bound is the extension table and [`MAX_THEME_IMAGE`]: unlike
-/// [`theme_import`] there is no parse on this side to narrow what comes back, because
-/// the only decoder for a JPEG here is the webview's, so the honest statement is that
-/// this returns the file the user picked when its name and size say "image" and
-/// refuses it otherwise.
-#[tauri::command]
-pub async fn theme_image(path: String) -> Result<ThemeImage> {
-    blocking(move || read_theme_image(Path::new(&path))).await
-}
-
 // ======================================================== universal search
 //
 // One query, every store Tervin keeps, each answer labelled by where it came from.
@@ -14294,39 +14168,6 @@ mod tests {
             "the refusal should say what the limit is: {}",
             error.message
         );
-    }
-
-    #[test]
-    fn an_image_for_palette_generation_is_bounded_by_extension_and_size() {
-        let dir = tempfile::TempDir::new().unwrap();
-
-        // Not an image by its own name: refused with the format list, and no byte of
-        // the file crosses back — pointed at a secret, this must answer with the path
-        // and never the contents.
-        let secret = scratch(&dir).join("id_ed25519");
-        std::fs::write(&secret, "PRIVATE KEY MATERIAL").unwrap();
-        let error = read_theme_image(&secret).expect_err("a non-image was returned");
-        assert_eq!(error.code, "not_an_image", "{}", error.message);
-        assert!(error.message.contains(".png"), "{}", error.message);
-        assert!(!error.message.contains("PRIVATE"), "{}", error.message);
-
-        // One byte over the cap: the size decides, not the contents.
-        let huge = scratch(&dir).join("huge.png");
-        let file = std::fs::File::create(&huge).unwrap();
-        file.set_len(MAX_THEME_IMAGE + 1).unwrap();
-        drop(file);
-        let error = read_theme_image(&huge).expect_err("an oversized file was read");
-        assert_eq!(error.code, "not_an_image", "{}", error.message);
-        assert!(error.message.contains("MiB"), "{}", error.message);
-
-        // A small file with an image's name comes back whole, base64-encoded, with the
-        // MIME its extension declared — the webview's decoder is what says whether it
-        // really is one, and these bytes deliberately are not.
-        let small = scratch(&dir).join("photo.jpeg");
-        std::fs::write(&small, [0xff, 0xd8, 0xff]).unwrap();
-        let image = read_theme_image(&small).expect("a small image was refused");
-        assert_eq!(image.mime, "image/jpeg");
-        assert_eq!(image.base64, "/9j/");
     }
 
     #[test]

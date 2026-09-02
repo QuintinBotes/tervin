@@ -141,8 +141,7 @@ pub struct LayoutImport {
 ///
 /// The caller hands this a path the user chose, so "not there" is not a file they do
 /// not have — it is a path that stopped existing between the dialog and the read, and
-/// a thing to say rather than to skip. That is `palette::read_terminal_file`'s rule,
-/// and this reader is the same shape for the same reason.
+/// a thing to say rather than to skip.
 pub fn import(path: &Path) -> Result<LayoutImport, String> {
     let source = tervin_core::paths::abbreviate(path);
     let text = read_capped_text(path, &source)?;

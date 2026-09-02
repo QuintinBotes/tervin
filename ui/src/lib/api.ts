@@ -1023,36 +1023,6 @@ export interface ShellEnvironment {
   version: string;
 }
 
-// ------------------------------------------------------ terminal palettes
-
-/**
- * The sixteen ANSI colours of one terminal, or the reason there are not sixteen.
- *
- * A refused entry is still an entry: a terminal Tervin found and would not import from
- * has to say so, or a list of three terminals that skips the fourth reads as one that
- * checked it and found nothing.
- *
- * The colours are what a prompt framework draws itself out of, so they are exact or they
- * are not offered — `session_manager::palette` converts only from sRGB and refuses any
- * other colour space by name.
- */
-export interface PaletteImport {
-  source: "iterm2" | "ghostty" | "alacritty" | "terminal_app";
-  /** The application's own spelling of its name, e.g. `iTerm2`. */
-  display_name: string;
-  /** The file the colours were read from. The evidence for the row. */
-  path: string;
-  /** The profile inside that file, when the format has profiles in it. */
-  profile?: string;
-  outcome: PaletteOutcome;
-}
-
-export type PaletteOutcome =
-  /** Sixteen `#rrggbb` colours in ANSI order: eight normal, then eight bright. */
-  | { state: "read"; colors: string[]; notes?: string[] }
-  /** The file is there and Tervin will not offer what is in it. */
-  | { state: "refused"; reason: string };
-
 export interface CommandError {
   message: string;
   code: string;
@@ -3646,34 +3616,6 @@ export const themeExport = (theme: string) => invoke<string>("theme_export", { t
  * keeps this from being a way to read any file on the machine.
  */
 export const themeImport = (path: string) => invoke<string>("theme_import", { path });
-
-/**
- * Read the sixteen ANSI colours out of a `.terminal` file exported from Terminal.app.
- *
- * The read belongs to `session_manager`, so the size cap and the colour-space rules sit
- * with the format rather than with the screen that asks for it. A refusal, whether a
- * colour in Generic RGB or a profile that sets no ANSI colours, arrives as data in
- * `outcome`, because it is an answer the editor shows and the user acts on, not a
- * failure of the call. No byte of the file itself ever comes back: sixteen `#rrggbb`
- * strings or a sentence.
- */
-export const themeImportTerminal = (path: string) =>
-  invoke<PaletteImport>("theme_import_terminal", { path });
-
-/** An image the user chose, ready to become a `data:` URL for a canvas to decode. */
-export interface ThemeImage {
-  mime: string;
-  base64: string;
-}
-
-/**
- * Read an image the user chose, for palette generation.
- *
- * The webview cannot read a path itself, so the bytes cross the boundary once, whole,
- * bounded by an extension table and a size cap on the host side. Decoding happens here
- * on a canvas — the host has no image decoder and does not pretend to.
- */
-export const themeImage = (path: string) => invoke<ThemeImage>("theme_image", { path });
 
 // ------------------------------------------------------------ connections
 

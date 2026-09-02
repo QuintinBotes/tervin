@@ -4195,7 +4195,6 @@ version = "2.2.0"
 dependencies = [
  "dirs",
  "kdl 6.7.1",
- "plist",
  "portable-pty",
  "serde",
  "serde_json",
