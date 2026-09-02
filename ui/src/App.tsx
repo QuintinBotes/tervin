@@ -30,8 +30,6 @@ import {
   inspectorVisible,
   keyContextFor,
   NO_INSPECTOR_ON_AGENTS,
-  onboardingVisible,
-  overlayOpen,
   profileAppearance,
   runningInPanes,
   runningTasks,
@@ -124,7 +122,6 @@ import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
 import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
-import { Onboarding } from "./components/Onboarding";
 import { Shortcut } from "./components/Shortcut";
 import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
@@ -537,14 +534,6 @@ export default function App() {
       // wrote an empty session over the one this restore was about to read. See
       // `saveSession`.
       s.markBootstrapped();
-
-      // Last, and after the pane, which is the whole of what makes the flow skippable.
-      // Escape at any step has to land in a working terminal, and the cheapest way to
-      // guarantee that is for the terminal to already be there — the overlay is then
-      // only ever in front of a session that is running, and dismissing it uncovers
-      // rather than starts one. Asked here rather than in the `Promise.all` above for
-      // the same reason: onboarding must never be the thing racing the first pane.
-      await s.openOnboardingIfUnseen();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1123,15 +1112,6 @@ export default function App() {
       {s.connectionsOpen && <ConnectionsOverlay />}
       {s.savedCommandsOpen && <SavedCommands />}
       {s.workspaceDirOpen && <WorkspaceDirectory />}
-      {/* First run. An overlay for the same reason universal search is one, and last of
-          the workspace's own overlays because it is the only one that can be up before
-          the user has asked for anything — the terminal behind it is already running.
-
-          Drawn through `onboardingVisible` and not the flag: this is the highest dialog
-          in the product, so it steps aside for a pending approval rather than covering
-          the question the app is waiting on. See the derivation for why it yields
-          instead of closing. */}
-      {onboardingVisible(s) && <Onboarding />}
       {s.workflowsOpen && <Workflows />}
       {s.notebooksOpen && <Notebook />}
       {s.markdownFile !== null && <MarkdownView />}
@@ -4408,9 +4388,8 @@ export function StatusRail() {
 
           No tone: a disclosure level is a preference the user set, not a state worth
           noticing. Capitalised, unlike the mode beside it, because it is a name rather
-          than a word in a sentence — "Guided" is what Settings calls it and what
-          onboarding asked about, and the rail must use the same word or it is a second
-          vocabulary for one setting. */}
+          than a word in a sentence: "Guided" is what Settings calls it, and the rail
+          must use the same word or it is a second vocabulary for one setting. */}
       <span
         className="truncate"
         data-testid="rail-disclosure"
@@ -5354,12 +5333,6 @@ export function dispatchAction(
       s.setReference(true);
       return "done";
     case "overlay.close": {
-      // Answered before anything is closed. `s` is the snapshot `runAction` took and
-      // zustand replaces the state object rather than mutating it, so the setters below
-      // would leave it saying the truth anyway — but a decision that depends on reading
-      // a stale object fifteen lines later is one the next edit gets wrong.
-      const onlyFirstRun = !overlayOpen({ ...s, onboardingOpen: false });
-
       s.setPalette(false);
       s.setSearch(false);
       // Universal search, and this is the only place it can be answered: this handler
@@ -5414,22 +5387,6 @@ export function dispatchAction(
       // had nothing else Escape could have reached even in principle.
       s.setSavedCommands(false);
       s.setConnections(false);
-      // First run, and this is the only place it can be answered from the keyboard —
-      // this handler runs on `window` in capture, so an Escape branch inside the flow
-      // would never be reached. Escape here *is* an answer, unlike the remote-install
-      // question below: the flow is skippable by design and its own control says the
-      // same thing, so leaving is recorded and it does not open again.
-      //
-      // Only when first run is the thing on screen, though, and that is not the same
-      // question as "is first run up". `Keymap.resolve` falls back to the `global`
-      // bindings from the `overlay` context, so every chord still fires while the flow
-      // is drawn: ⌘P puts the palette over it, ⌘, and ⌘J mount *behind* its scrim and
-      // hold the keyboard where nobody can see them. Without this guard the Escape that
-      // dismisses one of those spends the profile's one first run, and the only way back
-      // in is a button in Settings the user has not reached yet. Asked through
-      // `overlayOpen` with the flow itself taken out, so an overlay added later is
-      // covered without anybody remembering this line.
-      if (onlyFirstRun) s.dismissOnboarding();
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.

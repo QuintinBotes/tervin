@@ -216,12 +216,6 @@ describe("two-chord sequences at the window handler", () => {
     { id: "c-seq", action: "palette.open", keys: "mod+y mod+p", when: "global" },
   ]);
 
-  // First run answered, so the presses below happen in the context each name claims:
-  // with the onboarding overlay up, every keystroke resolves in `overlay` instead.
-  beforeEach(() => {
-    stored.onboarding = "seen";
-  });
-
   it("a_stored_sequence_dispatches_after_both_chords_and_the_held_prefix_is_visible", async () => {
     stored["keybindings.custom"] = sequence;
     const { container } = await mountApp();
@@ -328,11 +322,6 @@ describe("two-chord sequences at the window handler", () => {
 });
 
 describe("parameterized bindings at the window handler", () => {
-  // See the sequences describe: the press must happen in the context its name claims.
-  beforeEach(() => {
-    stored.onboarding = "seen";
-  });
-
   it("a_stored_parameterized_binding_goes_to_the_tab_it_names", async () => {
     stored["keybindings.custom"] = JSON.stringify([
       { id: "c-goto", action: "tab.goto", arg: "2", keys: "mod+alt+2", when: "global" },
@@ -348,11 +337,6 @@ describe("parameterized bindings at the window handler", () => {
 });
 
 describe("per-binding fall-through", () => {
-  // See the sequences describe: the press must happen in the context its name claims.
-  beforeEach(() => {
-    stored.onboarding = "seen";
-  });
-
   it("a_performable_binding_lets_the_key_through_when_the_tab_it_names_is_absent", async () => {
     stored["keybindings.custom"] = JSON.stringify([
       {

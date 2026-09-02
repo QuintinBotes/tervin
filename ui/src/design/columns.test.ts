@@ -932,11 +932,10 @@ describe("the section label, in the mono face that draws it", () => {
   /**
    * Every literal `.label` string in the product, with the file it is in.
    *
-   * Literal only: `.label` is also worn by `{key}`, `{label}` and `{section.heading}`,
-   * which are a custom palette's own colour names, an onboarding step's title and a
-   * search section's — strings this file cannot see and, in the first case, cannot
-   * bound. What is measured is the vocabulary Tervin writes, which is the vocabulary a
-   * design decision can be made about.
+   * Literal only: `.label` is also worn by `{key}` and `{section.heading}`, which are a
+   * custom palette's own colour names and a search section's: strings this file cannot
+   * see and, in the first case, cannot bound. What is measured is the vocabulary Tervin
+   * writes, which is the vocabulary a design decision can be made about.
    */
   function sectionLabels(): { where: string; text: string }[] {
     const found: { where: string; text: string }[] = [];

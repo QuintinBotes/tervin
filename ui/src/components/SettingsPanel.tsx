@@ -998,7 +998,7 @@ function AppearanceSection() {
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <SectionHead id="appearance" />
-      {/* Spec 19.4, and the row onboarding's third step sets. First in the section
+      {/* Spec 19.4. First in the section
           because it is the coarsest thing here — it decides how much of everything else
           Tervin says — and because a user who arrives looking for it arrives from the
           status rail, which names the level and nothing else about where to change it.
@@ -1045,47 +1045,6 @@ function AppearanceSection() {
           style={{ maxWidth: "68ch", textWrap: "pretty" }}
         >
           {DISCLOSURE_READS_TODAY}
-        </div>
-      </Field>
-
-      {/* Here rather than in About, beside the level the dialog's closing line points
-          at: this is one of the two routes back into the flow once it has been left —
-          the command palette carries the other — and somebody looking for it is looking
-          for the setting they remember reading about.
-
-          Settings closes with it, because the flow is an overlay and two of them at
-          once would need a second answer to what Escape closes. Nothing is asked about
-          the stored row first — "Run setup again" is a request, and a button that
-          quietly declined because the profile had already been through it would be the
-          silent dead control `DESIGN.md` rejects outright. */}
-      {/* The hint said "it reads and reports; nothing on this machine is changed by
-          running it", which was true of the flow when only the reading half existed and
-          stopped being true when applying landed. A route back into a flow that can now
-          write `agents.toml` must not open with a promise that it cannot. What it says
-          instead is which control writes, because that is the fact somebody pressing
-          this button needs.
-
-          Four rows and not three steps since spec 21.7: the wizard implied an order
-          these four do not have — the shell hook, the project, the agents on this
-          machine, and what of your setup to bring across — and the level is not among
-          them. That enumeration used to open the hint and is a comment now: the four
-          rows are the first thing the dialog itself shows, and the fact a reader needs
-          before pressing this is which control writes. */}
-      <Field
-        label={t("settings.label.firstRunSetup")}
-        hint={t("settings.onboarding.hint")}
-      >
-        <div>
-          <button
-            className="btn"
-            data-testid="run-onboarding-again"
-            onClick={() => {
-              s.beginOnboarding();
-              s.setSettings(false);
-            }}
-          >
-            Run setup again
-          </button>
         </div>
       </Field>
 
@@ -5792,19 +5751,18 @@ function AboutSection() {
           </div>
         )}
       </div>
-      {/* The same claim onboarding closes on, at the same strength, because two screens
-          describing the network differently is how one of them ends up out of date.
-          `crates/tervin-app/tests/nothing_leaves_this_machine.rs` is what holds it: it
+      {/* The one place in the interface that makes this claim, and it is held by a test
+          rather than by care: `crates/tervin-app/tests/nothing_leaves_this_machine.rs`
           enumerates every outbound call in the Rust crates and asserts a real turn's body
           is exactly the prompt and its attachments. */}
       <Field label={t("settings.label.localFirst")} hint={t("settings.localFirst.hint")}>
         <div className="meta col" style={{ gap: "var(--sp-0)" }}>
           <span>Workspace database, Blocks, events, and audit log are stored locally.</span>
           <span>No telemetry. No cloud sync. No account.</span>
-          {/* The count and the record, not the list. `onboarding.privacyEnumerated` in
-              `strings.ts` is the long form and names all four; two copies of one
-              enumeration is how the pair ends up disagreeing, which it already had. The
-              Rust test above is what fails when a fifth appears. */}
+          {/* The count and the record, not the list. An enumeration spelled out here is a
+              second copy of the one in SECURITY.md, and two copies of one list is how the
+              pair ends up disagreeing, which it already had. The Rust test above is what
+              fails when a fifth appears. */}
           <span>
             Tervin itself reaches the network in four places, all listed in SECURITY.md,
             and the update check below is off until you turn it on. An agent you run is a

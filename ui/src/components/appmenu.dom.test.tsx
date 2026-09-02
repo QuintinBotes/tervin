@@ -115,24 +115,15 @@ function activePaneId(): string {
 }
 
 /**
- * Mount the workspace with a pane that can actually be written to, and with first run
- * out of the way.
+ * Mount the workspace with a pane that can actually be written to.
  *
  * The wait is `openWorkspace`'s in `app.sendtext.dom.test.tsx`: `writeToPane` answers
  * false until the pane has a session behind it, so a test that pressed the upgrade
  * control the moment a tab existed would be asserting against a refusal.
- *
- * The dismissal is not tidying. `settingsGet` answers null for everything this file does
- * not stub, so every mount here is a first run — and first run is in `overlayOpen`, which
- * puts `App`'s key handler in the `overlay` context where Escape resolves to
- * `overlay.close` and is consumed on `window` in capture before this menu's own handler
- * can see it. That is correct behaviour, and it is also not the state anybody opens this
- * menu in: the flow's scrim covers the dock.
  */
 async function openWorkspace(): Promise<RenderResult> {
   const view = await mountApp();
   await waitFor(() => expect(paneObservability(activePaneId())).toEqual({ kind: "observed" }));
-  act(() => useWorkspace.setState({ onboardingOpen: false }));
   return view;
 }
 

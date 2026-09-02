@@ -158,7 +158,7 @@ crates/file-index         gitignore-aware walk, fzf-style fuzzy matching
 crates/session-manager    shells, terminal profiles, palette import, SSH, tmux/zellij, serial
 crates/rules-engine       risk classification, policy, approvals, audit, the Guided sentence
 crates/agent-runtime      the AgentRuntime interface and every adapter
-crates/tervin-app         Tauri host, IPC, application state, macOS, onboarding, the CLI, ctl, updates, tmux -CC
+crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ctl, updates, tmux -CC
 ui/                       React 19 + xterm.js workspace
 ```
 

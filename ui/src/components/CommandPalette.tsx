@@ -930,17 +930,6 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: chord("settings.open"),
       run: () => s.setSettings(true),
     });
-    // First run, which spec 21.7 asks be reachable from here as well as from Settings.
-    // Unbound on purpose — a chord for a dialog somebody sees once is a chord taken
-    // from something they use daily — so the hint says what it does rather than naming
-    // a key. Nothing is read or written by opening it; see `beginOnboarding`.
-    out.push({
-      id: "onboarding",
-      label: "Run first-run setup",
-      category: "Workspace",
-      hint: "four rows, nothing written until you apply",
-      run: () => s.beginOnboarding(),
-    });
     // The refusal, drawn as a row for the reason at {@link SINGLE_WINDOW}. Pressing it
     // answers in full, exactly as the keyboard rows with no dispatcher do — the column
     // holds one clause and the notice holds the rest, including what to do instead.

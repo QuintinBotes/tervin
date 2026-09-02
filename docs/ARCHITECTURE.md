@@ -40,7 +40,7 @@ load-bearing and what the alternatives cost.
 **The host, and the platforms**
 [Compiling is not running, and one enum says which](#compiling-is-not-running-and-one-enum-says-which) ·
 [macOS integration is a table of levels, not a panel of switches](#macos-integration-is-a-table-of-levels-not-a-panel-of-switches) ·
-[What Tervin can see of the machine it was opened on](#what-tervin-can-see-of-the-machine-it-was-opened-on) ·
+[The ANSI palette is the user's prompt](#the-ansi-palette-is-the-users-prompt) ·
 [The update check is consented, Rust-side, and never a download](#the-update-check-is-consented-rust-side-and-never-a-download) ·
 [The CLI surface is one table, and the binary documents itself](#the-cli-surface-is-one-table-and-the-binary-documents-itself)
 
@@ -66,7 +66,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── session-manager     shells, terminal profiles, palette import, SSH, tmux/zellij, serial
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   └── agent-runtime       the AgentRuntime interface and every adapter
-        └── tervin-app    Tauri host, IPC, application state, macOS, onboarding, the CLI, ctl, updates, tmux -CC
+        └── tervin-app    Tauri host, IPC, application state, macOS, the CLI, ctl, updates, tmux -CC
               └── ui/     React workspace
 ```
 
@@ -150,8 +150,8 @@ which `locate` would hide by answering with the first.
 ordinary case; `OnLoginPath` says Tervin's own PATH does not reach the binary; `NotInstalled` is an
 observation, reached only when the login shell *did* answer; and `Unproven { reason }` is absent
 from the inherited PATH with the login shell's PATH unknown. A discovery result carries `available:
-false` for the last two alike, so the sentence separating them is a named constant the onboarding
-survey matches on rather than a string written twice, held by
+false` for the last two alike, so the sentence separating them is a named constant that
+`tmux_control.rs` and `zellij.rs` match on rather than a string written twice, held by
 `a_shell_that_will_not_answer_leaves_absence_unproven`.
 
 The probe asks an interactive login shell to print its PATH, and nushell needs a second spelling: it
@@ -1295,39 +1295,19 @@ accepted here and swallowed before any application sees it, so the copy says "re
 system", never "working". `nothing_is_registered_until_the_system_has_taken_it` holds the flag to
 the call.
 
-## What Tervin can see of the machine it was opened on
+## The ANSI palette is the user's prompt
 
-`tervin-app/src/onboarding.rs` is one read-only survey, composed from the subsystems that already
-answer these questions: `agent-runtime` for installs and agents, `shell-integration` for the hook,
-`session-manager` for shells, SSH hosts and multiplexers, `file-index` for the project walk.
-`tervin-app` is the only crate allowed to depend on all four at once. Nothing in it writes, and
-nothing in it leaves the machine.
-
-Four rules shape it, and all four are the honesty rule wearing different clothes. **A source that is
-not there is absent from the answer, never present with zero:** every field is an `Option` omitted
-from the JSON entirely, so there is no shape the interface could use to draw a row reading "VS Code:
-0 settings".
-**The items, never the counts:** "six folders added" can only ever be the length of a list of six real
-paths that came back with it, which is
-`every_number_the_survey_reports_is_the_length_of_a_list_it_also_returns`. **A probe that failed is
-not an absence:** `available: false` covers both an agent that is not installed and one whose search
-could not reach a conclusion, and only the first is an observation, so the second arrives as
-`Presence::Unknown` carrying its reason. And **reading and applying are two halves, deliberately not
-connected:** there is no shape in `Choices` meaning "everything you found", the apply path writes
-only what it was handed and names the file for each thing it wrote, and
-`declining_every_item_changes_nothing_on_disk` is the case that matters most.
-
-The ANSI palette is the part most likely to be mistaken for decoration. oh-my-zsh, powerlevel10k,
-starship and spaceship all draw themselves out of the sixteen ANSI colours, so **the palette is the
-user's prompt**: carrying a font across without it moves someone's prompt onto colours that are not
-theirs. `session-manager/src/palette.rs` reads iTerm2, Ghostty and Alacritty and converts **only
-from sRGB**, because a palette held in Display P3 rendered unchanged is a colour on screen that is
-not the one the user tuned, and a file naming another colour space is refused with the space quoted
-from it. Terminal.app is named and not read, since its colours are archived `NSColor` objects, and
-that refusal is an *entry* rather than a silence, because a terminal listed nowhere reads as one
-that was checked and found empty. Only the sixteen are taken, since a Tervin chrome is fourteen
-surface tokens with no equivalent in any of those files, and nothing here adopts a palette: it is
-offered, and the theme registry in the UI is where a choice makes it real.
+The palette is the part of a terminal's setup most likely to be mistaken for decoration. oh-my-zsh,
+powerlevel10k, starship and spaceship all draw themselves out of the sixteen ANSI colours, so **the
+palette is the user's prompt**: carrying a font across without it moves someone's prompt onto
+colours that are not theirs. `session-manager/src/palette.rs` reads iTerm2, Ghostty and Alacritty
+and converts **only from sRGB**, because a palette held in Display P3 rendered unchanged is a colour
+on screen that is not the one the user tuned, and a file naming another colour space is refused with
+the space quoted from it. Terminal.app is named and not read, since its colours are archived
+`NSColor` objects, and that refusal is an *entry* rather than a silence, because a terminal listed
+nowhere reads as one that was checked and found empty. Only the sixteen are taken, since a Tervin
+chrome is fourteen surface tokens with no equivalent in any of those files, and nothing here adopts
+a palette: it is offered, and the theme registry in the UI is where a choice makes it real.
 `a_palette_in_a_colour_space_tervin_cannot_convert_is_reported_rather_than_guessed` and
 `terminal_app_is_named_as_a_shortfall_rather_than_left_out` are read from real fixtures.
 

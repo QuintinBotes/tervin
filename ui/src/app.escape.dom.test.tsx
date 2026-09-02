@@ -93,7 +93,6 @@ const ARGUED_ELSEWHERE = [
   "completionMenu",
   "pendingClose",
   "remoteIntegrationOffer",
-  "onboardingOpen",
 ];
 
 describe("Escape leaves every overlay that took the keyboard", () => {

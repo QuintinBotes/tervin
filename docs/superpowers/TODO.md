@@ -13,10 +13,10 @@ Last updated: 2026-09-02, by the implementing session, after the Claude Design o
 
 - [x] Repository made private. done, 2026-09-01, `gh repo edit`.
 - [x] Homebrew distribution, release and pages pipelines, site, installer, `ci.autotag` test, the version anchor moved to Cargo.toml, six notices reworded. done, 2026-09-01, "The distribution surface goes".
-- [ ] Onboarding flow and its IPC. open.
+- [x] Onboarding flow and its IPC. done, 2026-09-02, "The onboarding flow goes, and first run is an ordinary launch".
 - [ ] Remote integration installer and the consent-exception paragraph in CLAUDE.md. open.
 - [ ] Update checking and the AppMenu row. open.
-- [ ] First-run capability disclosure paths in `disclosure.ts`. open.
+- [x] First-run capability disclosure paths in `disclosure.ts`. done, 2026-09-02, with the onboarding commit: `disclosure.ts` held no first-run path, only the level vocabulary the rail and Settings read; the one first-run note was inside `Onboarding.tsx` and went with it.
 - [ ] Theme import from terminals and images. open.
 - [ ] Unicode picker and `unicode-table.ts`. open.
 - [ ] Serial port paths in `session-manager`. open.

@@ -187,8 +187,8 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
       setMessage(read.outcome.reason);
       return;
     }
-    // The same seam the onboarding survey imports through, so the two routes cannot
-    // read the same sixteen colours into different palettes. Only the sixteen come
+    // Built through the same helper a hand-written palette goes through, so an import
+    // cannot become a second definition of what a palette is. Only the sixteen come
     // across; the foreground and cursor stay the draft's, and the built palette's own
     // note says so.
     const built = paletteFromImportedPalette(

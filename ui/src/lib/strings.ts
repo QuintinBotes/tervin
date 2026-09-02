@@ -1030,127 +1030,6 @@ export const STRINGS = {
   "debug.diagnostic.route.none":
     "The parser reported no file for this one, so there is no path to resolve.",
 
-  /* ------------------------------------------------------------------ first run */
-
-  "onboarding.title": "Set up Tervin",
-  "onboarding.count": "{done} of {total} done",
-  "onboarding.skip": "Skip setup",
-  "onboarding.skip.why":
-    "Leave setup. It will not open again; Settings → Appearance can run it.",
-  "onboarding.done": "Start working",
-  "onboarding.done.why": "Close setup. Anything left undone is reachable from Settings.",
-
-  "onboarding.importScope":
-    "What Tervin found on this machine, with a box beside each thing it can bring across.",
-  "onboarding.nothingChangedYet":
-    "Nothing has been changed yet. Uncheck what you would rather keep separate; nothing is written until you press Apply and continue.",
-  "onboarding.notCarriedAcross":
-    "Your shell, your prompt and your SSH hosts are read from their own files whenever they are used, so there is nothing to copy.",
-  "onboarding.privacy":
-    "Tervin sends nothing you did not attach: not your scrollback, not your files, not your environment. An agent turn carries your prompt and what you attached, and nothing else.",
-  "onboarding.privacyEnumerated":
-    "Tervin opens a network connection in four places, all listed in SECURITY.md: a model endpoint you configured, which is an address on this machine unless you changed it; an SSH host when you open a saved connection, told only that the pane is Tervin; that host again when you ask whether it is reachable, which sends nothing; and GitHub's releases API for an update check, which is off until you turn it on in Settings. An agent you run is a separate program and talks to its own provider. A test fails when a fifth place appears.",
-
-  "onboarding.row.shell": "Shell integration",
-  "onboarding.row.project": "Project",
-  "onboarding.row.agents": "Agents on this machine",
-  "onboarding.row.import": "Bring your setup across",
-
-  // The state word beside a row's name. "not read" and "none found" are two entries and
-  // not one wording twice: a survey that has not answered is not evidence of an empty
-  // machine, and a row that collapsed them would be claiming the second from the first.
-  "onboarding.word.reading": "reading this machine",
-  "onboarding.word.notRead": "not read",
-  "onboarding.word.installed": "installed",
-  "onboarding.word.notInstalled": "not installed",
-  "onboarding.word.open": "open",
-  "onboarding.word.agentsFound": "{n} found",
-  "onboarding.word.noneConfirmed": "none confirmed",
-  "onboarding.word.noneFound": "none found",
-  "onboarding.word.applied": "applied",
-  "onboarding.word.nothingTicked": "nothing was ticked",
-  "onboarding.word.toBringAcross": "{n} to bring across",
-  "onboarding.word.nothingToBring": "nothing found to bring across",
-
-  "onboarding.survey.running":
-    "Looking at this machine: Tervin runs a program per agent it knows about to ask whether that agent is installed.",
-  "onboarding.survey.failed":
-    "Tervin could not look at this machine: {reason}. Nothing was found and nothing is claimed; that is not the same as an empty machine.",
-  "onboarding.survey.retry": "Look again",
-  "onboarding.survey.empty":
-    "Tervin found none of the things it knows how to bring across: no agent installs, no SSH configuration, no VS Code, no terminal with a palette in a file. That is what it looked for, not everything that is here.",
-
-  "onboarding.shell.unknown":
-    "Tervin could not read which shell you run, so it has nothing to say about the hook. Settings → Shell integration lists every shell it knows about.",
-  "onboarding.shell.unread":
-    "Tervin could not read whether its hook is installed for {shell}, so it is not offering to install one. Settings → Shell integration shows the file and the exact line before anything is written.",
-  "onboarding.shell.destination": "Tervin writes this file. Nothing you own is edited: {line}",
-  "onboarding.shell.install": "Install",
-  "onboarding.shell.installing": "Installing…",
-  "onboarding.shell.install.vendor":
-    "Write Tervin's hook into {shell}'s own autoload directory. Nothing you own is edited.",
-  "onboarding.shell.install.rc":
-    "Append Tervin's hook to your startup file. Tervin backs the file up first.",
-  "onboarding.shell.blocks":
-    "Every command becomes a Block: its exact text, exit status, duration and working directory.",
-  "onboarding.shell.blocks.vendor":
-    "Optional. Every command becomes a Block: its exact text, exit status, duration and working directory. This shell loads whole files from its own autoload directory, so nothing you own is edited.",
-  "onboarding.shell.blocks.rc":
-    "Optional. Every command becomes a Block: its exact text, exit status, duration and working directory. One fenced line is appended and the file is backed up first.",
-  "onboarding.shell.failed": "The hook was not installed: {reason}.",
-  "onboarding.shell.failed.vendor": "Nothing of yours was edited either way.",
-  "onboarding.shell.failed.rc": "Your startup file is as it was.",
-
-  "onboarding.project.unknown":
-    "Tervin could not read which directory it opened. The command palette opens one, under Open a different project.",
-  "onboarding.project.truncated":
-    "The walk stopped at its limit, so the index holds part of this tree rather than all of it.",
-  "onboarding.project.note":
-    "A different one: the command palette, under Open a different project.",
-
-  "onboarding.agents.none":
-    "Tervin found no agent it knows how to run. It works as a terminal without one; Settings → Agents is where an install it could not see is pointed at.",
-  "onboarding.agents.note":
-    "Tervin does not install agents; it runs the ones already on this machine, at the tier each supports.",
-
-  "onboarding.apply": "Apply and continue",
-  "onboarding.applying": "Applying…",
-  "onboarding.apply.why": "Apply the ticked items.",
-  "onboarding.apply.busy": "Writing the items you left ticked.",
-  "onboarding.apply.failed":
-    "Nothing was applied: {reason}. This machine is exactly as it was.",
-  "onboarding.applied.none": "Nothing was applied, because nothing was left ticked.",
-  "onboarding.applied.header":
-    "What was changed, and where. Everything else Tervin found is still where it was.",
-  // A path is drawn after this one in `mono`, so the sentence stops here rather than
-  // carrying a `{path}` — the same split as the two VS Code entries below, and the same
-  // limit: a language whose word order puts the destination first has to move the span
-  // with the words, which a flat catalogue cannot express on its own.
-  "onboarding.applied.wrote": "Written to",
-
-  "onboarding.disclosure.note":
-    "Tervin explains at the {level} level. Settings → Appearance is where that changes.",
-
-  "onboarding.font.label": "Terminal font",
-  "onboarding.palette.label": "{name} palette",
-  "onboarding.section.prompt": "Prompt",
-  "onboarding.section.profiles": "Agent installs",
-  "onboarding.section.profiles.note":
-    "Kept apart, one profile each, so an account cannot answer for the other.",
-  "onboarding.section.ssh": "SSH hosts",
-  "onboarding.section.ssh.note":
-    "Read from the configuration file when you open a connection, and not contacted. Nothing to bring across: Tervin uses the file itself.",
-  "onboarding.section.sessions": "Sessions you can attach to",
-  "onboarding.section.vscode": "VS Code",
-  "onboarding.section.palettes": "Terminal colours",
-  "onboarding.section.folders": "Folders you have worked in",
-  "onboarding.section.folders.note":
-    "Read from the project list an agent keeps beside its own configuration. Accepting one adds it to the jump list and opens nothing.",
-  "onboarding.vscode.tabWidth":
-    "Tab width is {n} in VS Code. Tervin has no tab-width setting to put it in: a terminal's tab stops belong to the programs running in it.",
-  "onboarding.vscode.keybindings.lead": "Custom keybindings read from",
-  "onboarding.vscode.keybindings.tail": "Nothing has been mapped onto Tervin's keyboard.",
-
   /* ------------------------------------------------------------------ the palette */
 
   "palette.label": "Command palette",
@@ -1648,7 +1527,6 @@ export const STRINGS = {
   "settings.lookAgain.foundNone":
     "Looked again: none of the {total} endpoints answered, and no agent binary resolved.",
   "settings.label.externalControl": "External control",
-  "settings.label.firstRunSetup": "First-run setup",
   "settings.label.flagCompletionFromHelp": "Flag completion from --help",
   "settings.label.followTheSystemLight": "Follow the system light/dark setting",
   "settings.label.foundOnThisMachine": "Found on this machine",
@@ -1868,8 +1746,6 @@ export const STRINGS = {
     "Both need a transparent window, which on macOS is a private API Tauri compiles in build-wide behind macOSPrivateApi. The stand-in, fading the terminal inside an opaque window, would show Tervin's background, not the desktop.",
   "settings.terminalFont.hint":
     "powerlevel10k and starship glyphs need a Nerd Font; without one, prompts show boxes.",
-  "settings.onboarding.hint":
-    "Nothing is written until you press Apply and continue, and then only what you left ticked.",
   "settings.disclosure.hint":
     "No level removes a safety confirmation or changes what an agent is allowed to do.",
   "settings.chrome.hint":
@@ -2249,33 +2125,6 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "thread.event.observed",
   "thread.observed.chip.why",
   "thread.observed.line",
-  // First run: the two claims about what this dialog and this product send, the three
-  // refusals a survey can end in, and every sentence naming what an install writes.
-  // `privacy` and `privacyEnumerated` are the load-bearing pair — the second is the four
-  // exceptions to the first, and an enumeration that lost a member would make the first
-  // one false rather than shorter.
-  "onboarding.nothingChangedYet",
-  "onboarding.notCarriedAcross",
-  "onboarding.privacy",
-  "onboarding.privacyEnumerated",
-  "onboarding.survey.failed",
-  "onboarding.survey.empty",
-  "onboarding.shell.unknown",
-  "onboarding.shell.unread",
-  "onboarding.shell.destination",
-  "onboarding.shell.install.vendor",
-  "onboarding.shell.install.rc",
-  "onboarding.shell.blocks.vendor",
-  "onboarding.shell.blocks.rc",
-  "onboarding.shell.failed.vendor",
-  "onboarding.shell.failed.rc",
-  "onboarding.project.truncated",
-  "onboarding.agents.note",
-  "onboarding.apply.failed",
-  "onboarding.section.ssh.note",
-  "onboarding.section.folders.note",
-  "onboarding.vscode.tabWidth",
-  "onboarding.vscode.keybindings.tail",
   // The palette's one refusal, and the two ways a row can fail to reach a shell.
   "palette.detach.reason",
   "palette.detach.sentence",

@@ -929,57 +929,6 @@ export interface PendingClose {
 }
 
 /**
- * What the machine survey has said so far.
- *
- * Four states rather than a survey and a boolean, because the two that would otherwise
- * collapse are the two that must not: a survey that has not been asked for yet and a
- * survey that came back with nothing found are both "no fields", and only one of them
- * is an observation. `failed` carries the host's own sentence, which is the only thing
- * on screen that can distinguish either of them from a backend that did not answer.
- *
- * Three of first run's four rows are built out of this, so the four states are also
- * four different state words on those rows: a row whose survey has not come back says
- * it is reading rather than claiming the thing it is about is absent.
- */
-export type SurveyState =
-  | { state: "unread" }
-  | { state: "running" }
-  | { state: "read"; survey: api.OnboardingSurvey }
-  | { state: "failed"; reason: string };
-
-/**
- * Everything the user left ticked on step 2, in the two halves that own their writes.
- *
- * The split is not cosmetic. `profiles` and `folders` go to the host, which writes a
- * file and a database table. `appearance` and `palettes` are settings rows the running
- * workspace owns and rewrites whole — `setAppearance` serialises the entire record from
- * memory on every change — so a host that wrote them behind the workspace's back would
- * lose whichever update landed first. Each half is applied by whoever owns it, and
- * `applyOnboardingChoices` reports both in one list.
- */
-export interface OnboardingSelection {
-  /** Agent installs, exactly as the survey offered them. See {@link api.OnboardingChoices}. */
-  profiles: api.AgentProfile[];
-  /** Absolute paths, never the abbreviated ones a screen shows. */
-  folders: string[];
-  /** The terminal font to adopt, or null when that row was unticked or absent. */
-  appearance: Pick<Partial<Appearance>, "fontFamily" | "fontSize"> | null;
-  /** Palettes to register as custom themes. Registering one does not apply it. */
-  palettes: ImportedPalette[];
-}
-
-/**
- * Settings key recording that first run has happened, and how it ended.
- *
- * The *presence* of the row is the whole question — see `openOnboardingIfUnseen` for
- * why an unrecognised value counts as "has been through it" — and the value says which
- * of the two ways it ended, for whoever reads the row later. A profile that skipped at
- * step 1 and one that chose a disclosure level at step 3 are different histories, and
- * collapsing them into `"true"` would throw that away for nothing.
- */
-export const ONBOARDING_KEY = "onboarding";
-
-/**
  * What the completion menu was opened about.
  *
  * A snapshot, for the same reason `PendingClose` is one: the answer is inserted into a
@@ -1715,30 +1664,6 @@ function waitForApproval(requestId: string): Promise<ApprovalAnswer> {
 }
 
 /**
- * Whether the first-run dialog may be drawn.
- *
- * **Onboarding is never on screen while a request is waiting to be answered.** It is
- * the highest overlay in the product, so a dialog raised over a sheet would hide a
- * question the app is blocked on — the worst version of Tervin doing something and not
- * saying so, and the one thing spec 21.7 asks be asserted rather than assumed.
- *
- * `approvalSheetOpen` is the derivation and not `pendingApprovals.length`, because it
- * is the one that says whether a *sheet* is drawn: a request the user deliberately
- * moved into the inspector has already been seen, and it is answered in a column this
- * dialog is not covering.
- *
- * Yielded rather than closed, which is the whole reason this is derived. Closing would
- * have to either record the profile's one first run as spent — over a question the user
- * never asked for — or drop the flow with no row written and no way back except a
- * button in Settings they have not found yet. So `onboardingOpen` stays true, the
- * dialog steps aside for as long as the request is up, and it is back the moment the
- * request is answered.
- */
-export function onboardingVisible(state: WorkspaceState): boolean {
-  return state.onboardingOpen && !approvalSheetOpen(state);
-}
-
-/**
  * Whether anything is layered over the workspace.
  *
  * The terminal must not hold keyboard focus while it is. A pane holding focus
@@ -1758,15 +1683,6 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.connectionsOpen ||
     state.savedCommandsOpen ||
     state.workspaceDirOpen ||
-    // First run. It has to be here for the ordinary reason and for one of its own: it
-    // is the one overlay that can be on screen before the user has done anything at
-    // all, so the pane behind it is at a fresh prompt — and its controls are answered
-    // with Return, which that prompt would otherwise take as a command.
-    //
-    // Asked through `onboardingVisible` rather than the flag: while the dialog has
-    // stepped aside for an approval sheet it is drawing nothing, and the sheet below
-    // is what holds the keyboard for both of them.
-    onboardingVisible(state) ||
     // The panel that submits command lines into a pane. It has to be here for the
     // ordinary reason and for one of its own: Return in a fill field would otherwise
     // reach the shell under it, which is the pane the sequence is about to be typed at.
@@ -1977,62 +1893,6 @@ interface WorkspaceState {
    */
   workspaceDirOpen: boolean;
   /**
-   * Whether first run is up: one dialog with four rows, per spec 21.7.
-   *
-   * A boolean and not a step, because there is no order. Installing the shell hook and
-   * choosing a project do not block each other, and a wizard forced somebody who wanted
-   * one of the four through all of them — so the four rows are independent and the
-   * dialog's `n of 4 done` is counted off them at render rather than tracked here.
-   *
-   * An overlay rather than a sixth surface, and for the argument the five zones already
-   * make about universal search: it is something you do over the workspace and leave,
-   * and it puts you back where you were. A surface would also make it a place you can
-   * navigate *to*, which is the opposite of what a first-run flow is.
-   *
-   * Read through {@link onboardingVisible} by everything that draws or guards it — the
-   * flag says the flow is up, that function says whether it is on screen.
-   */
-  onboardingOpen: boolean;
-  /**
-   * What the machine survey found. See {@link SurveyState}.
-   *
-   * Held here rather than in the component so that leaving the flow and re-entering it
-   * from Settings does not re-run a survey that spawns a subprocess per agent adapter.
-   */
-  onboardingSurvey: SurveyState;
-  /**
-   * Offer ids the user has unticked in the import row, by {@link Offer.id}.
-   *
-   * What was *refused* rather than what was accepted, because everything found is
-   * offered ticked and a set of acceptances would have to be seeded when the survey
-   * arrives — one render after the state exists.
-   *
-   * Here rather than in the component for one reason, and it is a correctness one: the
-   * dialog unmounts whenever it steps aside for an approval sheet, and a refusal that
-   * died with the component would come back ticked. Silently re-accepting something
-   * somebody refused is the worst failure this row has available to it.
-   */
-  onboardingDeclined: string[];
-  /**
-   * What applying did, or `null` while the fourth row is still a list of offers.
-   *
-   * The presence of this list is what the row reads as "Apply has been pressed": it
-   * draws the checklist while it is null and the summary once it is not, so the same
-   * items cannot be applied twice by pressing the same button again. An empty list is a
-   * real answer — everything was unticked — and says so on screen rather than reading
-   * as nothing having happened.
-   */
-  onboardingApplied: api.AppliedItem[] | null;
-  /** True between pressing Apply and the last write coming back. */
-  onboardingApplying: boolean;
-  /**
-   * Why applying did not happen at all, when the host refused the call outright.
-   *
-   * Distinct from a failed row: a row means an item was attempted and something else
-   * was not, and this means nothing on the machine was touched.
-   */
-  onboardingApplyError: string | null;
-  /**
    * The panel listing the workflows this project committed, and running one.
    *
    * Opened deliberately, like the directory listing above and for the same reason: the
@@ -2182,7 +2042,7 @@ interface WorkspaceState {
    *
    * Held beside `appearance` rather than inside it, and stored under its own settings
    * row for the same reason `customPalettes` is: the appearance record is rewritten whole
-   * on every font-size nudge, and this moves once during onboarding and then rarely.
+   * on every font-size nudge, and this one is set once in Settings and then rarely.
    * {@link DEFAULT_DISCLOSURE} until `loadAppearance` has read the row, so a component
    * mounted before startup finishes draws the default rather than nothing.
    */
@@ -2969,72 +2829,6 @@ interface WorkspaceActions {
   setSettings: (open: boolean) => void;
   setConnections: (open: boolean) => void;
   setSavedCommands: (open: boolean) => void;
-  /**
-   * Open first run, from Settings, from the palette or from startup.
-   *
-   * Nothing is read here and nothing is written: this only puts the flow on screen.
-   * `openOnboardingIfUnseen` is the one that decides whether a profile has been through
-   * it, and Settings deliberately does not ask that question — "Run setup again" is a
-   * request, not a suggestion, and refusing it because a row already says `skipped`
-   * would be a control that does nothing.
-   */
-  beginOnboarding: () => void;
-  /**
-   * Tick or untick one offer in the import row. Neither writes anything.
-   *
-   * The refusal outlives the component; see {@link WorkspaceState.onboardingDeclined}.
-   */
-  setOnboardingOffer: (id: string, accept: boolean) => void;
-  /**
-   * Open first run only on a profile that has demonstrably never seen it.
-   *
-   * The distinction this exists for is between "the row is not there" and "the row
-   * could not be read", and only the first is evidence of a first launch. A read that
-   * threw says nothing about the profile — the database may be locked, the host may not
-   * have finished starting — and treating that silence as a fresh profile would put a
-   * setup dialog over the workspace of somebody who has used Tervin for a year.
-   * `loadAppearance` draws the same line about the system appearance, which is recorded
-   * as `"unreadable"` rather than assumed to be dark.
-   *
-   * Silent on failure, and that is the one place silence is right in this file: what a
-   * failed read costs is a screen the user was never going to be shown, and a sentence
-   * on the notice rail about a settings row nobody can act on is noise at the exact
-   * moment the workspace is first drawn.
-   */
-  openOnboardingIfUnseen: () => Promise<void>;
-  /**
-   * Ask the host what is on this machine — three of the four rows are built from it.
-   *
-   * The only slow thing in the flow — `onboarding_survey` spawns a probe per agent
-   * adapter — which is why the state it writes has a `running` member and why the
-   * dialog says so on screen while it runs. See {@link SurveyState}.
-   */
-  runOnboardingSurvey: () => Promise<void>;
-  /**
-   * Apply exactly what was left ticked, and record where every write landed.
-   *
-   * The one action in the flow that changes anything. It takes the accepted items
-   * rather than reading them out of the survey, so what is applied is what was on the
-   * screen when the question was asked — a re-read here could apply something nobody
-   * was shown.
-   *
-   * Never rejects. Either every accepted item comes back as a row saying where it went
-   * or why it did not — a summary with a missing line is the one thing this screen
-   * cannot afford — or the host refused the call before anything was written, and then
-   * `onboardingApplied` stays null and `onboardingApplyError` says so.
-   */
-  applyOnboardingChoices: (selection: OnboardingSelection) => Promise<void>;
-  /**
-   * Leave first run without finishing it, and do not offer it again.
-   *
-   * Called by `overlay.close` on every Escape, so it returns immediately when the
-   * dialog is not *drawn*: a keystroke that dismissed a palette must not write a
-   * settings row about a screen that was not on the screen, and neither must one
-   * aimed at an approval sheet the dialog has stepped aside for.
-   */
-  dismissOnboarding: () => void;
-  /** Leave first run by its own control. Same row, different word in it. */
-  completeOnboarding: () => void;
   setWorkspaceDirOpen: (open: boolean) => void;
   /**
    * Open or close the workflows panel, optionally on one named workflow.
@@ -4901,15 +4695,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   tmuxConnections: {},
   savedCommandsOpen: false,
   workspaceDirOpen: false,
-  // False, and startup does not change that until it has read the settings row. A flow
-  // that opened optimistically and closed again once the row came back would put a
-  // setup dialog in front of every returning user for the length of one SQLite read.
-  onboardingOpen: false,
-  onboardingSurvey: { state: "unread" },
-  onboardingDeclined: [],
-  onboardingApplied: null,
-  onboardingApplying: false,
-  onboardingApplyError: null,
   workflowsOpen: false,
   workflowFocus: null,
   notebooksOpen: false,
@@ -5102,157 +4887,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setConnections: (connectionsOpen) => set({ connectionsOpen }),
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
   setWorkspaceDirOpen: (workspaceDirOpen) => set({ workspaceDirOpen }),
-
-  // The summary is cleared, so a second run is a list of offers again rather than a
-  // report of what a previous run did. The survey is deliberately *not* re-read here:
-  // it spawns a subprocess per agent adapter, and the dialog asks for it on open when
-  // it has never been read.
-  beginOnboarding: () =>
-    set({
-      onboardingOpen: true,
-      onboardingApplied: null,
-      onboardingApplyError: null,
-      // A second run is a fresh list of offers, so it is also a fresh set of answers
-      // about them: a box unticked last time is not an answer about this time's survey.
-      onboardingDeclined: [],
-    }),
-
-  setOnboardingOffer: (id, accept) =>
-    set((state) => ({
-      onboardingDeclined: accept
-        ? state.onboardingDeclined.filter((declined) => declined !== id)
-        : state.onboardingDeclined.includes(id)
-          ? state.onboardingDeclined
-          : [...state.onboardingDeclined, id],
-    })),
-
-  openOnboardingIfUnseen: async () => {
-    let stored: string | null;
-    try {
-      stored = await api.settingsGet(ONBOARDING_KEY);
-    } catch {
-      // Unknown, not absent. See the declaration for why this is the one silent
-      // failure here: what it costs is a screen nobody was going to be shown.
-      return;
-    }
-    // Any value at all closes the question, including one this build does not
-    // recognise. The row is only ever written by the two actions below, so something
-    // else in it means a different build or a hand edit — and re-running a first-run
-    // flow over somebody's workspace is a far worse answer to that than doing nothing.
-    if (stored !== null) return;
-    get().beginOnboarding();
-  },
-
-  runOnboardingSurvey: async () => {
-    set({ onboardingSurvey: { state: "running" } });
-    try {
-      set({ onboardingSurvey: { state: "read", survey: await api.onboardingSurvey() } });
-    } catch (e) {
-      // Into the dialog rather than onto the notice rail, which is the one place in this
-      // file that departs from the pattern. The rail is drawn *under* this overlay, so
-      // a sentence pushed there while the flow is up is a sentence nobody can read —
-      // and the reader who needs it is looking at the screen that has nothing on it.
-      set({ onboardingSurvey: { state: "failed", reason: describeError(e) } });
-    }
-  },
-
-  applyOnboardingChoices: async (selection) => {
-    set({ onboardingApplying: true, onboardingApplyError: null });
-
-    // The host first, and everything else only if it answered. Its half writes files;
-    // this half writes settings rows. A host that refused the call has touched nothing,
-    // and saying that whole is better than applying the rest of the list on top of a
-    // machine whose profiles did not arrive.
-    let report: api.ApplyReport;
-    try {
-      report = await api.onboardingApply({
-        profiles: selection.profiles,
-        folders: selection.folders,
-      });
-    } catch (e) {
-      // `onboardingApplied` stays null, which leaves the row showing the checklist and
-      // its button: nothing was applied, so the honest next screen is the one that can
-      // try again rather than a summary of an empty list.
-      set({ onboardingApplying: false, onboardingApplyError: describeError(e) });
-      return;
-    }
-
-    const items: api.AppliedItem[] = [...report.items];
-
-    // The row the setter above has already written best-effort, written again and
-    // waited for. Every other settings write in this file is fire-and-forget because
-    // what a refused one costs is the memory of a choice; here the same write is the
-    // evidence for a line that says "written to <file>", so it has to have been
-    // accepted before that line is drawn.
-    const confirm = async (key: string, value: string): Promise<api.ApplyOutcome> => {
-      try {
-        await api.settingsSet(key, value);
-        return { state: "wrote", path: report.settings_path };
-      } catch (e) {
-        return {
-          state: "failed",
-          reason:
-            `It is in force in this workspace and could not be stored: ${describeError(e)}. ` +
-            `It will be back to what it was after a restart.`,
-        };
-      }
-    };
-
-    const font = selection.appearance;
-    if (font && (font.fontFamily !== undefined || font.fontSize !== undefined)) {
-      get().setAppearance(font);
-      items.push({
-        id: "appearance:font",
-        label: "Terminal font",
-        detail: [font.fontFamily, font.fontSize !== undefined ? `${font.fontSize}` : null]
-          .filter(Boolean)
-          .join(" at "),
-        outcome: await confirm(APPEARANCE_KEY, JSON.stringify(get().appearance)),
-      });
-    }
-
-    for (const palette of selection.palettes) {
-      // Through the same setter a hand-written palette goes through, so an import is
-      // validated, capped and registered by machinery that already exists. It is
-      // registered and not applied: `themeId` is untouched, and the picker is where a
-      // choice makes it real.
-      const problem = get().importPalette(palette);
-      items.push({
-        id: `palette:${palette.source}`,
-        label: `${palette.source} palette`,
-        detail: palette.path,
-        outcome: problem
-          ? { state: "failed", reason: problem }
-          : await confirm(CUSTOM_THEMES_KEY, JSON.stringify(get().customPalettes)),
-      });
-    }
-
-    set({ onboardingApplied: items, onboardingApplying: false });
-  },
-
-  dismissOnboarding: () => {
-    // Every Escape in the workspace reaches this. Without the guard, dismissing a
-    // command palette would write a row saying first run was skipped.
-    //
-    // Asked through `onboardingVisible` rather than the flag, which is the second guard
-    // on the same one-way write: `overlay.close` already declines while anything else
-    // is layered over the workspace, and this one holds for any future caller — a
-    // dialog that has stepped aside for an approval sheet has not been seen, so nothing
-    // can record it as answered.
-    if (!onboardingVisible(get())) return;
-    set({ onboardingOpen: false });
-    // Best-effort like every settings write here. What a refused write costs is that
-    // the flow opens once more on the next launch, which is a repeated question rather
-    // than a lost setting — and the alternative, blocking the dismissal on a database,
-    // would make Escape the one key that does not work.
-    void api.settingsSet(ONBOARDING_KEY, "skipped").catch(() => {});
-  },
-
-  completeOnboarding: () => {
-    if (!get().onboardingOpen) return;
-    set({ onboardingOpen: false });
-    void api.settingsSet(ONBOARDING_KEY, "completed").catch(() => {});
-  },
 
   // The focus travels with the panel and is dropped when it closes, so a workflow named
   // once from the palette cannot decide what a later open — from the palette's own panel
@@ -6736,7 +6370,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // is a task, so a project change produces a new row. Nothing here read it back, so
     // Tasks went on showing the previous project's index runs and never showed this
     // one's: `cd ~/Projects/resume` and the surface still said
-    // `Index /Users/quintinbotes/Projects/tervin`, three times, with no row for where the
+    // `Index ~/Projects/tervin`, three times, with no row for where the
     // reader actually was. Reported as "I am in a new folder and it still shows tervin
     // specific things".
     await get().refreshTasks();

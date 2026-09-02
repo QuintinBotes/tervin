@@ -73,7 +73,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
@@ -946,14 +946,6 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/Mark.tsx": { lists: false, because: "The wordmark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { lists: true },
   "components/Notebook.tsx": { lists: true },
-  "components/Onboarding.tsx": {
-    lists: false,
-    because:
-      "Every list it draws is something the survey found, and each is drawn only when it " +
-      "found something — a machine with no SSH config gets no SSH section rather than an " +
-      "empty one. `AppliedSummary` looks like the exception and is not: it reports what " +
-      "an action did, and it already says so when the answer is nothing.",
-  },
   "components/PaneTree.tsx": {
     lists: false,
     because:
@@ -1662,34 +1654,7 @@ describe("a surface with no chord names a control that is on screen", () => {
   });
 });
 
-describe("skipping first run lands somewhere legible", () => {
-  it("dismissing_onboarding_lands_on_a_pane_and_not_on_a_blank_workspace", async () => {
-    // Spec 19 owns the guided path; this is the other one. A user who presses Skip setup
-    // on a fresh profile has answered nothing, and what is behind the scrim is the whole
-    // of the product's reply. The workspace opens its first pane before the flow is
-    // raised — deliberately, so first run is never the thing racing a shell — so what
-    // Skip lands on is a terminal, which is the surface this product is for.
-    resetWorkspace();
-    useWorkspace.setState({ onboardingOpen: true });
-    const view = await mountApp();
-
-    await act(async () => {
-      fireEvent.click(view.getByTestId("onboarding-skip"));
-    });
-
-    expect(useWorkspace.getState().onboardingOpen).toBe(false);
-    expect(view.queryByTestId("onboarding-skip")).toBeNull();
-
-    // A pane, and the well drawn around it. Asserted as both, because the store holding
-    // a tab and the workspace drawing one are different claims and it is the second one
-    // that decides whether anybody is looking at anything.
-    expect(useWorkspace.getState().tabs.length).toBe(1);
-    expect(view.container.querySelector("[data-pane]"), "no well was drawn").toBeTruthy();
-    // And the keyboard hint bar, which is what a terminal with a fresh prompt in it has
-    // to say. Without it the landing is a blinking cursor and no route at all.
-    expect(view.container.textContent).toContain("Split right");
-  });
-
+describe("a workspace with nothing in it lands somewhere legible", () => {
   it("a_workspace_with_no_pane_left_says_how_to_open_one", async () => {
     // The other landing, and the one that would otherwise be a blank rectangle: the last
     // pane closed, or a first pane that never opened. Reached here by emptying the store

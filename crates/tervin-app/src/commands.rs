@@ -255,7 +255,6 @@
 //!   [`save_scrollback`] is: a decision only a `#[tauri::command]` could reach is one no
 //!   test can drive.
 
-use crate::onboarding;
 use crate::state::{AppState, PaneState, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
 use agent_runtime::{AgentProfile, ImportCandidate, ProfileConfig};
@@ -3284,12 +3283,9 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
 
 /// Probe every adapter and every generic agent.
 ///
-/// Shared by [`agents_discovery`] and [`onboarding_survey`] rather than written twice:
-/// they ask the same question of the machine, and two copies of the loop would be two
-/// answers the moment a runtime is added to one of them. That argument reaches one
-/// step further out, which is why the loop's body now lives in `agent-runtime`: it
-/// was also written in `RuntimeRegistry::discover_all`, and the fix for probing every
-/// endpoint one timeout at a time had to be made in both places or in neither.
+/// The loop's body lives in `agent-runtime` rather than here: it was also written in
+/// `RuntimeRegistry::discover_all`, and the fix for probing every endpoint one timeout
+/// at a time had to be made in both places or in neither.
 async fn discover_agents(state: &AppState) -> Vec<agent_runtime::Discovery> {
     // Snapshot under the lock, then release it: discovery spawns processes and
     // must not hold the registry lock while it awaits them.
@@ -5169,89 +5165,7 @@ pub async fn environment(state: State<'_, Arc<AppState>>) -> Result<ShellEnviron
     .await
 }
 
-// ============================================================ onboarding
-
-/// What Tervin observed on this machine, for the import step of first run.
-///
-/// Expensive by nature: it probes every agent, asks the login shell for its aliases,
-/// stats a search path, and asks tmux and zellij what they are holding. So it is asked
-/// once, by the screen that shows it, and everything after the probe runs on the
-/// blocking pool.
-///
-/// It reports only what it found. A source that is not on this machine is absent from
-/// the response rather than present and empty, and no field is a count — see
-/// [`crate::onboarding`] for why the shape is the enforcement.
-#[tauri::command]
-pub async fn onboarding_survey(state: State<'_, Arc<AppState>>) -> Result<onboarding::Survey> {
-    let discovered = discover_agents(state.inner()).await;
-    let index = state.files.snapshot();
-    let shell_dir = tervin_core::paths::shell_dir();
-
-    blocking(move || {
-        let home = dirs::home_dir();
-        Ok(onboarding::survey(onboarding::SurveyInputs {
-            home: home.as_deref(),
-            shell_dir: &shell_dir,
-            discovered: &discovered,
-            index_root: walked_root(&index),
-            index_truncated: index.truncated,
-        }))
-    })
-    .await
-}
-
-/// The root the project index walked, or `None` because it has not walked one yet.
-///
-/// `FileIndex` answers with `Snapshot::default()` — an empty root, `truncated: false` —
-/// until the walk `AppState::new` spawns finishes, and first run is the launch where
-/// that walk is longest: a profile with no `last_project_root` gets whatever
-/// `default_project_root` picks, and step 2 is reachable while it is still going.
-/// Handing that snapshot over as `Some` produced a "Project" row with an empty line in
-/// it and a `truncated: false` claiming the index held the whole tree, which is the
-/// empty row the survey's shape exists to make impossible.
-fn walked_root(index: &file_index::Snapshot) -> Option<&std::path::Path> {
-    (!index.root.as_os_str().is_empty()).then_some(index.root.as_path())
-}
-
-/// Apply exactly what the user left ticked on the second step of first run.
-///
-/// The only command in the flow that writes anything. The survey reads, the steps
-/// navigate, and the checklist is a list of offers — so this takes the accepted items
-/// themselves rather than a token meaning "what you found", and re-reading the machine
-/// here would be applying something nobody was shown.
-///
-/// Every item comes back with the file it landed in or the reason it did not land, and
-/// nothing that was not accepted is opened at all. See [`crate::onboarding::apply`].
-#[tauri::command]
-pub async fn onboarding_apply(
-    state: State<'_, Arc<AppState>>,
-    choices: onboarding::Choices,
-) -> Result<onboarding::ApplyReport> {
-    let store = state.store.clone();
-    let profiles = state.profiles.read().clone();
-
-    let applied = blocking(move || {
-        Ok(onboarding::apply(onboarding::ApplyInputs {
-            choices: &choices,
-            profiles: &profiles,
-            profiles_path: &ProfileConfig::path(),
-            store: &store,
-            store_path: &tervin_core::paths::workspace_db(),
-        }))
-    })
-    .await?;
-
-    // In force now rather than at the next launch: a profile written to `agents.toml`
-    // and missing from the picker is indistinguishable from an import that did nothing.
-    if let Some(profiles) = applied.profiles {
-        *state.profiles.write() = profiles;
-    }
-
-    Ok(onboarding::ApplyReport {
-        items: applied.items,
-        settings_path: tervin_core::paths::abbreviate(&tervin_core::paths::workspace_db()),
-    })
-}
+// ============================================================ connections
 
 /// What Tervin could learn about reaching one SSH host.
 ///
@@ -9991,11 +9905,11 @@ pub async fn theme_import(path: String) -> Result<String> {
 
 /// Read the sixteen ANSI colours out of a `.terminal` file exported from Terminal.app.
 ///
-/// The whole read is `session_manager`'s: the same size cap and the same colour-space
-/// rules the onboarding palette survey lives by, so the theme editor and the survey
-/// cannot come to read the same file differently. A refusal comes back as data rather
-/// than as a command error, because it is an answer the editor shows — "this palette is
-/// in Generic RGB" is something the user acts on, not a failure of the command.
+/// The whole read is `session_manager`'s: the size cap and the colour-space rules belong
+/// with the format rather than with the one screen that asks for it. A refusal comes back
+/// as data rather than as a command error, because it is an answer the editor shows:
+/// "this palette is in Generic RGB" is something the user acts on, not a failure of the
+/// command.
 #[tauri::command]
 pub async fn theme_import_terminal(path: String) -> Result<session_manager::PaletteImport> {
     blocking(move || {
@@ -10889,24 +10803,6 @@ mod tests {
         assert!(
             !text.contains("api_key_env ="),
             "an endpoint with no named variable writes no key field:\n{text}"
-        );
-    }
-
-    #[test]
-    fn an_index_that_has_not_walked_anything_is_not_reported_as_a_project() {
-        // The state `onboarding_survey` reads on a first launch that reached step 2
-        // before the startup walk finished. `Some` here draws a "Project" heading over
-        // an empty line and says `truncated: false` about a tree nothing looked at.
-        assert_eq!(walked_root(&file_index::Snapshot::default()), None);
-
-        let walked = file_index::Snapshot {
-            root: PathBuf::from("/tmp/tervin-walked"),
-            ..Default::default()
-        };
-        assert_eq!(
-            walked_root(&walked),
-            Some(Path::new("/tmp/tervin-walked")),
-            "a walk that finished has a root and must still be reported"
         );
     }
 

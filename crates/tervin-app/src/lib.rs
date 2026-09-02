@@ -33,7 +33,6 @@ pub mod hotkey;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
-pub mod onboarding;
 pub mod open_files;
 pub mod origin;
 pub mod pane_agents;
@@ -1170,8 +1169,6 @@ pub fn run() -> anyhow::Result<()> {
             commands::path_index_rebuild,
             commands::ui_log,
             commands::environment,
-            commands::onboarding_survey,
-            commands::onboarding_apply,
             commands::shell_integration_install,
             commands::shell_integration_uninstall,
             commands::remote_integration_plan,
