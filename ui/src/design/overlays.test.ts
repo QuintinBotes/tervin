@@ -184,10 +184,11 @@ function property(selector: string, name: string): string | null {
 
 describe("the one overlay card", () => {
   it("finds_every_dialog_the_product_opens_so_the_scan_cannot_pass_by_finding_none", () => {
-    // A scan whose corpus quietly went empty passes everything. Eighteen is what the
-    // tree holds today; the assertion is a floor rather than a count, because adding a
-    // dialog is a normal thing to do and removing most of them is not.
-    expect(CARDS.length).toBeGreaterThanOrEqual(18);
+    // A scan whose corpus quietly went empty passes everything. Seventeen is what the
+    // tree holds today, one fewer than before the Unicode picker went; the assertion is
+    // a floor rather than a count, because adding a dialog is a normal thing to do and
+    // removing most of them is not.
+    expect(CARDS.length).toBeGreaterThanOrEqual(17);
 
     // Spec 20.10.1's own list, by file, so a failure below has somewhere to start and
     // so a surface being renamed out of this scan is visible rather than silent.

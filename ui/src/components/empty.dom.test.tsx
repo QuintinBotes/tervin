@@ -603,11 +603,6 @@ const SITES: Site[] = [
   },
 
   {
-    file: "components/UnicodePicker.tsx",
-    says: "No character here is named",
-    kind: "no-match",
-  },
-  {
     file: "components/PathComplete.tsx",
     says: "Type to search the project's files.",
     kind: "prompt",
@@ -990,7 +985,6 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   },
   "components/ThreadPanel.tsx": { lists: true },
   "components/Triggers.tsx": { lists: true },
-  "components/UnicodePicker.tsx": { lists: true },
   "components/UniversalSearch.tsx": { lists: true },
   "components/Workflows.tsx": { lists: true },
   "components/WorkspaceDirectory.tsx": { lists: true },

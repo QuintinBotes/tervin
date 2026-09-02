@@ -182,13 +182,11 @@ export function resetWorkspace(): void {
     commandHistoryOpen: false,
     directoryJumpOpen: false,
     pasteHistoryOpen: false,
-    // The character picker and the file viewer, and they were the two overlays this
-    // list did not close. Both draw a modal dialog, so one left open by a test is a
-    // second dialog over the next test's own — which the sweeps that only count
-    // `.overlay-surface` cards never noticed, and which
-    // `tab_does_not_walk_out_of_directory_jump` found the moment a test asked how many
-    // dialogs were on screen at once.
-    unicodePickerOpen: false,
+    // The file viewer, the one overlay this list did not close. It draws a modal
+    // dialog, so one left open by a test is a second dialog over the next test's own,
+    // which the sweeps that only count `.overlay-surface` cards never noticed, and
+    // which `tab_does_not_walk_out_of_directory_jump` found the moment a test asked
+    // how many dialogs were on screen at once.
     markdownFile: null,
     completionMenu: null,
     referenceOpen: false,

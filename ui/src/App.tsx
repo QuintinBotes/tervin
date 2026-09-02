@@ -128,7 +128,6 @@ import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
 import { CommandHistory } from "./components/CommandHistory";
 import { PasteHistory } from "./components/PasteHistory";
-import { UnicodePicker } from "./components/UnicodePicker";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
@@ -1117,7 +1116,6 @@ export default function App() {
       {s.markdownFile !== null && <MarkdownView />}
       {s.commandHistoryOpen && <CommandHistory />}
       {s.pasteHistoryOpen && <PasteHistory />}
-      {s.unicodePickerOpen && <UnicodePicker />}
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
       {s.referenceOpen && <KeyReference />}
@@ -5351,8 +5349,6 @@ export function dispatchAction(
       // `window` in capture and consumes the key, so an Escape branch inside the
       // overlay's own filter box would never be reached.
       s.setPasteHistory(false);
-      // The Unicode picker, for exactly the reason paste history is here.
-      s.setUnicodePicker(false);
       // Workflows, for the same reason and with one of its own: its first screen is a
       // list with no text field in it, so there is nothing else Escape could reach.
       // Closing it does not stop a run — a step already submitted is running in a shell
@@ -5431,13 +5427,6 @@ export function dispatchAction(
     // nothing is being kept — is exactly the one where nothing appears.
     case "paste.history":
       s.setPasteHistory(true);
-      return "done";
-    // Opened with or without a pane, and the accept path is what says when there is
-    // nowhere to type: the picker is also for *reading* what a character is called,
-    // and a chord that silently did nothing with no pane focused would be the silent
-    // disabled control `docs/DESIGN.md` rejects.
-    case "unicode.picker":
-      s.setUnicodePicker(true);
       return "done";
     case "directory.jump":
       s.setDirectoryJump(true);

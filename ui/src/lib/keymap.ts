@@ -201,10 +201,6 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // it is unclaimed both here and by macOS — ⌘H hides the application and Hide Others is
   // ⌥⌘H, so the shifted pair belongs to whatever is in front.
   { id: "paste.history", label: "Paste history", keys: "mod+shift+h", when: "global" },
-  // ⇧⌘U for Unicode. Unclaimed by the other bindings and by macOS, and deliberately not
-  // ⌃⌘Space: that is the system character viewer's own chord, and taking it would put
-  // two different pickers behind one keystroke depending on which window is in front.
-  { id: "unicode.picker", label: "Insert a character", keys: "mod+shift+u", when: "global" },
   { id: "search.next", label: "Find next", keys: "mod+g", when: "global" },
   { id: "search.prev", label: "Find previous", keys: "mod+shift+g", when: "global" },
   // ⌘/ because a shortcut list is what ⌘/ opens in almost everything that has one, and
@@ -454,7 +450,6 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "directory.jump": { where: "window" },
   "commands.history": { where: "window" },
   "paste.history": { where: "window" },
-  "unicode.picker": { where: "window" },
   // Both reasons dropped a trailing restatement of their own first sentence — "and this
   // chord does nothing whether that overlay is open or not" says again what "Nothing
   // dispatches it" already said, and the row is read in a list where every other entry

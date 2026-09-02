@@ -1458,7 +1458,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
               }
               // Escape is deliberately absent: `overlay.close` answers it on `window` in
               // capture and consumes it, so a branch here could never run. PasteHistory
-              // and UnicodePicker carry the same note for the same reason.
+              // carries the same note for the same reason.
               return;
             }
             if (e.key === "ArrowDown") {

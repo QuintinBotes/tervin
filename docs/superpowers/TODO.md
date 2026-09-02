@@ -18,7 +18,7 @@ Last updated: 2026-09-02, by the implementing session, after the Claude Design o
 - [x] Update checking and the AppMenu row. done, 2026-09-02, "Update checking goes, and the network table has six rows".
 - [x] First-run capability disclosure paths in `disclosure.ts`. done, 2026-09-02, with the onboarding commit: `disclosure.ts` held no first-run path, only the level vocabulary the rail and Settings read; the one first-run note was inside `Onboarding.tsx` and went with it.
 - [x] Theme import from terminals and images. done, 2026-09-02, "Theme import from terminals and images goes, and the palette reader with it".
-- [ ] Unicode picker and `unicode-table.ts`. open.
+- [x] Unicode picker and `unicode-table.ts`. done, 2026-09-02, "The Unicode picker goes".
 - [ ] Serial port paths in `session-manager`. open.
 - [ ] zellij integration and its palette rows and CLAUDE.md paragraph. open.
 - [ ] `ROADMAP.md` marked superseded by this specification. open.

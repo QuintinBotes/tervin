@@ -134,6 +134,14 @@ const NOT_TERVINS: Record<string, Record<string, string>> = {
  * A sentence telling a reader to press one of these belongs in neither table.
  */
 const NOTHING_DISPATCHES_IT: Record<string, Record<string, string>> = {
+  "CHANGELOG.md": {
+    "⇧⌘U":
+      "the 1.0.0 entry announcing the Unicode picker's arrival, which spec 12 has this " +
+      "phase remove along with `unicode-table.ts`. The line is a record of what 1.0.0 " +
+      "shipped, not an instruction to press anything now that the picker is gone, and " +
+      "the chord has to stay in the sentence for the record to say which feature the " +
+      "release added.",
+  },
   "docs/DESIGN.md": {
     "⇧⌘A":
       "named as a row that was *removed* from the shortcut table because `agent.approve` " +

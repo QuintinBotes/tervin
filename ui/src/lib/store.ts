@@ -1597,7 +1597,6 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.commandHistoryOpen ||
     state.directoryJumpOpen ||
     state.pasteHistoryOpen ||
-    state.unicodePickerOpen ||
     state.completionMenu !== null ||
     state.referenceOpen ||
     state.profileMenuOpen ||
@@ -1870,14 +1869,6 @@ interface WorkspaceState {
    * into the box reached the shell instead.
    */
   pasteHistoryOpen: boolean;
-  /**
-   * The Unicode picker overlay.
-   *
-   * In `overlayOpen` below like the other pickers, for the same reason as paste
-   * history above it: a filter box with a list under it, so a pane still holding the
-   * keyboard would mean what was typed into the box reached the shell instead.
-   */
-  unicodePickerOpen: boolean;
   /**
    * The command line the completion menu is open for, or null while it is closed.
    *
@@ -2750,7 +2741,6 @@ interface WorkspaceActions {
   setCommandHistory: (open: boolean) => void;
   setDirectoryJump: (open: boolean) => void;
   setPasteHistory: (open: boolean) => void;
-  setUnicodePicker: (open: boolean) => void;
   /** Open the completion menu on a command line, or close it with null. */
   setCompletionMenu: (subject: CompletionSubject | null) => void;
   setReference: (open: boolean) => void;
@@ -4553,7 +4543,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   commandHistoryOpen: false,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
-  unicodePickerOpen: false,
   completionMenu: null,
   referenceOpen: false,
   profileMenuOpen: false,
@@ -4766,7 +4755,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setCommandHistory: (commandHistoryOpen) => set({ commandHistoryOpen }),
   setDirectoryJump: (directoryJumpOpen) => set({ directoryJumpOpen }),
   setPasteHistory: (pasteHistoryOpen) => set({ pasteHistoryOpen }),
-  setUnicodePicker: (unicodePickerOpen) => set({ unicodePickerOpen }),
   setCompletionMenu: (completionMenu) => set({ completionMenu }),
   setReference: (referenceOpen) => set({ referenceOpen }),
   setProfileMenu: (profileMenuOpen) => set({ profileMenuOpen }),

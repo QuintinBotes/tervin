@@ -73,7 +73,6 @@ const OVERLAYS: { field: string; open: () => void }[] = [
   { field: "commandHistoryOpen", open: () => useWorkspace.getState().setCommandHistory(true) },
   { field: "directoryJumpOpen", open: () => useWorkspace.getState().setDirectoryJump(true) },
   { field: "pasteHistoryOpen", open: () => useWorkspace.getState().setPasteHistory(true) },
-  { field: "unicodePickerOpen", open: () => useWorkspace.getState().setUnicodePicker(true) },
   { field: "referenceOpen", open: () => useWorkspace.getState().setReference(true) },
   { field: "profileMenuOpen", open: () => useWorkspace.getState().setProfileMenu(true) },
 ];
