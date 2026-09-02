@@ -540,8 +540,25 @@ so the next sweep does not "fix" them.
   nothing whatsoever was the first answer and it is wrong for the same reason: a card with no
   meter and a card whose meter has not loaded then look identical, and "this spec has no
   acceptance criteria" is a fact worth reading. `no_component_outside_the_criteria_meter_renders_a_bar_element` is the scan, and it
-  is the "anywhere" half kept: one file may draw a bar and every other file in `ui/src` may
-  not, so a second one is a decision somebody makes in this document rather than a commit.
+  is the "anywhere" half kept: a named file may draw a bar and every other file in `ui/src`
+  may not, so a second one is a decision somebody makes in this document rather than a commit.
+
+  **The Glow composites made that second decision, and it is a narrower one than the
+  first.** `Timeline` in `ui/src/design/glow/Timeline.tsx` draws a playhead over a recorded
+  run, and a playhead is a `role="slider"`, which cannot exist without the attribute that
+  states its current value. That attribute is one of the four the scan looks for, so the
+  exemption is written per attribute rather than per file: `Timeline` may state a slider's
+  value and may not draw a progress bar, a `<progress>` or a `<meter>`, and a scan that
+  exempted the whole file would have licensed all four.
+
+  What earns it is the relationship the number describes. Everything this entry refuses is
+  Tervin narrating somebody else's work: an estimate of when a command will finish, a
+  program's own percentage in Tervin's geometry, a count with no total drawn as though it
+  had one. A playhead is the reader's own hand. The value is a position they set by
+  dragging, moving it undoes nothing and predicts nothing, and what changes is which moment
+  of a run that already happened the graph beside it renders. Refusing the attribute would
+  have left the one scrub control in the product unreachable from a screen reader and
+  changed nothing about the claim this section makes.
 
 ## Further reading
 
@@ -566,7 +583,10 @@ so the next sweep does not "fix" them.
   out identically, a track needs no role to be one. The refusal is a claim about `ui/src`
   rather than about one row, and
   `no_component_outside_the_criteria_meter_renders_a_bar_element` is what holds it, together
-  with the one named exemption §8 argues for and the assertion beside it that the exempt
-  file still draws the meter the exemption was written for.
+  with the two named exemptions §8 argues for and the assertion beside them that each exempt
+  file still writes the thing its entry was written for. Their own evidence is
+  `ui/src/design/glow/bar.dom.test.tsx` for the meter and
+  `ui/src/design/glow/timeline.dom.test.tsx`'s
+  `is_a_slider_that_reports_where_the_reader_put_it` for the playhead.
   Where the number's own behaviour is covered, from the event through the tab to the row,
   is `ui/src/app.progress.dom.test.tsx`.

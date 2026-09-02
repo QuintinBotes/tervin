@@ -58,28 +58,51 @@ credential on screen and into every screenshot of that screen.
 
 ## The Glow library
 
-Twelve primitives in [`ui/src/design/glow/`](../ui/src/design/glow/), drawn from
-`Components.dc.html`, which is the pixel authority for components. They are the vocabulary
-every surface from phase 2 on is composed out of; everything below this section is the set
-they replace, kept while its readers are re-composed one at a time.
+Twenty-four components in [`ui/src/design/glow/`](../ui/src/design/glow/), drawn from
+`Components.dc.html`, which is the pixel authority for components, and from
+`Tervin.dc.html` for the four that are surfaces' furniture rather than controls: the rail,
+the top bar, the graph and the run timeline. They are the vocabulary every surface from
+phase 2 on is composed out of; everything below this section is the set they replace, kept
+while its readers are re-composed one at a time.
 
-Three rules hold over all twelve, and each has a test rather than a paragraph:
+Twelve are **primitives**, which is a control or a mark a reader acts on directly: Panel,
+Card, Pill, Chip, Button, Segmented, Toggle, Field, Kebab, Empty, Bar, Sparkline. Twelve are
+**composites**, which are made of the primitives and of layout: Select, Modal, Toast, Table,
+Tabs, Rail, TopBar, StatChip, Graph, Timeline, Chart, DiffView. The split is a reading aid
+rather than a rule, and it holds in one direction only: a composite may use a primitive and
+no primitive imports a composite.
+
+Four rules hold over all twenty-four, and each has a test rather than a paragraph:
 
 - **Every colour is a `--tervin-*` token or a `color-mix` of one.** No hex, no `rgb()`, no
   literal in any `.tsx` beside the sheet.
   `writes_no_colour_literal_in_the_stylesheet_or_in_any_component_beside_it` scans the
-  directory. That is what keeps a component from ever asking which chrome it is in.
-- **Every height is a rung** except two, which are enumerated with their arguments in
-  `reads_a_rung_for_every_height_but_the_two_that_are_not_control_heights`: the 22px switch
-  track and the 24px kebab hit target. Neither is a control height.
+  directory. That is what keeps a component from ever asking which chrome it is in. There is
+  exactly one prop in the library that carries a colour value, `Select`'s `colour`, and it
+  is a provider's brand hue rather than a chrome's: its entry argues it.
+- **Every height is a rung** except seven, which are enumerated with their arguments in
+  `reads_a_rung_for_every_height_but_the_seven_that_are_not_control_heights`. Two are the
+  switch's 22px track and the 24px square a bare glyph is aimed at; two more are squares a
+  glyph sits in, the select's provider tile and the rail's icon slot; and three are named
+  properties drawn in more than one place, `--glow-row-h` at 48, `--glow-badge-h` at 40 and
+  `--glow-list-row-h` at 40. None of the seven is a control height.
 - **A disabled control renders its reason as text beside itself**, in
   `<span class="glow-reason">` at 11.5px amber, never as a `title`. Every component that can
-  be disabled asserts both halves: the text is there and the tooltip is not.
+  be disabled asserts both halves: the text is there and the tooltip is not. A Select row is
+  the one place the reason is per *offer* rather than per control, because
+  "codex not found on PATH" is true of one row and false of the four around it.
+- **A one-shot enter belongs to the component that enters.** `base.css` declares the three
+  loops and `fade-in`, because a loop's period is a system-wide decision and every enter in
+  the product collapses to that one fade; `glow.css` declares the five keyframes the
+  composites move with, and a `prefers-reduced-motion` block replacing each of them by name.
+  `every_keyframe_is_named_with_the_rule_that_reads_it_and_the_rule_that_stops_it` reads
+  both sheets through a real CSSOM and prints the pairing.
 
 Gradient, glow and the loop keyframes are read only from the selectors `design/live.ts`
 names, which is what `design/chrome.test.ts` and `design/motion.test.ts` hold over
 `glow.css`. Three elements carry the gradient at rest: the primary button, the mark, and the
-criteria bar's fill.
+criteria bar's fill, whose class the run timeline's elapsed portion also wears because it is
+the same claim about the same kind of element.
 
 ### Panel: `.glow-panel`
 
@@ -132,15 +155,18 @@ a tag rendered as a button is a focus stop that does nothing. Chosen is the grad
 
 ### Button: `.glow-button`
 
-`Button({ variant, size?, disabled?, disabledReason?, onClick, children })`. Three rungs by
+`Button({ variant, size?, disabled?, disabledReason?, label?, onClick, children })`. Three rungs by
 role: inline **32** at 11px padding, form **36** at 16, modal **44** at 22, all radius **8**.
 12.5px at 500, and 600 on the primary. Primary is the gradient fill with the violet glow at
 rest (`.is-primary` is one of the three at-rest gradient carriers), hovering to
 `brightness(1.08)` and pressing to `scale(0.98)`; disabled it goes to a grey fill at full
 opacity rather than dimming, because a gradient at 40% is still a gradient. Ghost is a 1px
 `--tervin-line` border hovering to the panel at 40%, disabled at 0.4. The reason is joined to
-the control with `aria-describedby` and its id is per instance.
-`button.dom.test.tsx`: 12 tests.
+the control with `aria-describedby` and its id is per instance. `label` is the accessible name
+for a button whose child is a glyph, which the run timeline's transport is the library's
+first of; it is optional and must stay so, because an `aria-label` beside visible words
+replaces what the reader sees with what the author wrote.
+`button.dom.test.tsx`: 13 tests.
 
 ### Segmented: `.glow-segmented`
 
@@ -229,6 +255,176 @@ role's colour is `.glow-role-<id>` rather than an attribute. `IconKebab` is the 
 component sheet uses, and neither bundled face has the glyph.
 
 No icon package is added. `lucide-react` is permitted and nothing here needs it.
+
+### Select: `.glow-select`
+
+`Select({ groups, value, onChange, placeholder, searchable? })`. A **44** field
+(`--h-44`) with a 22px provider tile and the icon set's chevron, turned 180 while open over
+`--motion-fast`; the open list is radius 8 (`--radius-button`), elevation 3, glass, with the
+accent at **35%** on its edge and at **50%** on the field's while it is open. Group headings
+are the chrome's mono at 10.5px uppercase with 0.06em; a row is `--glow-list-row-h` (**40**)
+at least, and the chosen one is the accent at **14%** under
+`[aria-selected="true"]`. **An unavailable row is drawn, greyed to 0.45, and not
+selectable**, with its reason in red in the slot the runtime would have had: hiding what
+Tervin could not offer sends somebody to reinstall a runtime that is already there. The
+runtime line under the field is the caller's, because a resolved path is a fact only the
+surface has. `colour` is the one colour value in the library and it is the provider's brand
+hue, written to a `background` and never composited: a chrome may not restyle somebody
+else's mark. `select.dom.test.tsx`: 10 tests.
+
+### Modal: `.glow-modal`
+
+`Modal({ open, title, subtitle?, onClose, returnFocusTo, children, footer })`. **560** wide,
+radius **16** (`--radius-modal`), elevation 3, glass, the accent at 35% on its edge, centred
+with `inset: 0; margin: auto` so that no element sits between the scrim and the card. Enter
+is `glow-modal-in` over `--motion-modal-in` (**180**), scale 0.96 to 1 with opacity; exit is
+`glow-modal-out` over `--motion-modal-out` (**140**), and the card stays in the tree for
+that long, which is what `MODAL_EXIT_MS` in `exit-timing.ts` is for. **The scrim is
+`base.css`'s `.overlay-scrim`**, so the wash and its fade are the product's one recipe;
+`.glow-modal` is the second *card* the product has, and `design/overlays.test.ts` names both
+rather than counting one. Tab is contained by `lib/focustrap.ts`'s `containTab` and the
+keyboard is returned to `returnFocusTo` when the exit finishes, not when `open` flips.
+`modal.dom.test.tsx`: 13 tests.
+
+### Toast: `.glow-toast`
+
+`Toast({ tone, text, leaving?, action?, onHold?, onRelease? })`. **44** at least
+(`--h-44`), radius 10, elevation 3, glass, with the tone at **35%** on the edge and on a 6px
+dot, and no fill: a coloured strip across the bottom of the window is what this must not
+become. Four tones, `info` cyan, `good` green, `warn` amber, `bad` red, each one local
+property. One ghost action at **28** (`--h-28`) and no close control, because a toast takes
+itself away. Enter `glow-toast-in` over `--motion-toast-in` (**240**), a rise of 8px with
+opacity; exit `glow-toast-out` over `--motion-toast-out` (**200**). `role="status"` and not
+`alert`, which interrupts. The list lives in the store: `ui/src/lib/toasts.ts` holds the
+slice, the dwell is `lib/dwell.ts`'s one rule for every sentence Tervin raises by itself,
+and hovering stops the clock. `toast.dom.test.tsx`: 8 tests; `lib/toasts.test.ts`: 11.
+
+### Table: `.glow-table` / `.glow-row` / `.glow-cell`
+
+`Table({ columns, children, label })`, `Row({ state?, onClick?, children })`,
+`Cell({ numeric?, children })`. Real `<table>` elements with `scope="col"` headings, not a
+grid of `<div>`s with roles written on it. Rows are `--glow-row-h` (**48**) with a
+`--tervin-hairline` separator and **no zebra**: alternating fills cost a second background
+that every state tint then has to sit on. `.glow-row.is-waiting` is amber at **4%**, far
+under the pill's 7.8%, because the same alpha across a whole row reads as a highlight
+somebody applied. A numeric cell is the chrome's mono at 11.5px with `tabular-nums`. A row
+with an `onClick` gains `tabindex` and answers Return and Space; one without gains neither.
+`table.dom.test.tsx`: 8 tests.
+
+### Tabs: `.glow-tabs`
+
+`Tabs({ items, value, onChange })`. Tabs are **32** (`--h-32`) with **16** of padding
+(`--sp-7`), and **one underline slides** rather than one per tab fading: 2px, radius 2, 4px
+below the strip, moved by `transform` over `--motion-underline` (**200**). The box is
+measured from the selected tab in a layout effect and re-measured by a `ResizeObserver`,
+because no CSS knows how wide a word is. The bar is the strip's **last child** and the rule
+that paints it is `.glow-tab[aria-selected="true"] ~ .glow-tabs-underline`: a sibling
+combinator only looks forwards, and the selector is what makes the gradient legal under
+`design/chrome.test.ts` rather than an exception to it. `role="tablist"` with one tab stop
+and the arrows moving inside it, wrapping at both ends. A badge is neutral, not the rail's
+amber. `tabs.dom.test.tsx`: 9 tests.
+
+### Rail: `.glow-rail`
+
+`Rail({ items, value, onChange, expanded, onToggle })`. **64** collapsed and **220**
+expanded with nothing between, because any width in between has to decide what to truncate.
+Items are `--glow-row-h` (**48**) with a 24px icon slot; the current one takes the accent at
+**7%** as a fill and a 2px gradient bar inset 9px top and bottom, both keyed on
+`aria-current="page"` so the fill and the announcement are one fact. Colour, fill and the
+bar are timed at `--motion-underline`. **The label leaves the tree when the rail is
+collapsed** rather than being hidden by width, because a zero-width span is still announced
+and the row would read its name twice; the button's `aria-label` carries it either way. The
+badge is amber at 40% on its edge, because it counts what is waiting on you. The foot is one
+32px control turning the icon set's single chevron a quarter each way.
+`rail.dom.test.tsx`: 9 tests.
+
+### TopBar: `.glow-topbar`
+
+`TopBar({ left, centre, right })`. The **56** band (`--h-56`) and three slots, and nothing
+else: every instrument the design draws in it needs a store, a keymap lookup or a git poll,
+and a bar that reached for those would make the one piece of chrome under every surface
+impossible to render in a test. The centre is `margin: 0 auto` on a fixed-width child rather
+than `justify-content: center` on the row, because the two clusters are different widths and
+a centred row would move the search pill whenever the branch name changed. `role="banner"`
+is written rather than inherited. `topbar.dom.test.tsx`: 4 tests.
+
+### StatChip: `.glow-stat`
+
+`StatChip({ value, label, series?, tone, live? })`. **96** tall and **240** wide at the
+least, neither of them a control height. A `--glow-badge-h` (**40**) disc tinted to the
+tone at **14%**, with the count inside it at **24/600** in tabular mono so a change from 9
+to 10 does not move the label; a 12px muted label; and a **60 by 24** sparkline at the right
+edge drawing in the tone through `currentColor`. **The badge glows only while the count is
+live, and only three tones can be live at all**: three glow tokens exist because the design
+blooms three states and all three are things happening now, so `live` is accepted beside
+`cyan`, `amber` and `violet` and is a compile error beside `green` and `neutral`. An absent
+`series` prop draws no slot; `null` draws the words. `statchip.dom.test.tsx`: 7 tests.
+
+### Graph: `.glow-graph`
+
+`Graph({ view, nodes, edges, clusters, live, onNodeClick, onResetView })` over
+`layoutGraph()` in `graph-layout.ts`. Nodes are **56** idle and **60** while running or
+waiting, tinted from the role at **15%** of `currentColor` with a 1px ring, or the state
+colour at 2px; clusters are dashed boxes dagre returns rather than rectangles drawn over the
+answer. A node springs in with `glow-node-in` over `--motion-node` (**320**). **The design
+asks for a spring with damping 0.7 and CSS has no spring**: `cubic-bezier(0.34, 1.56, 0.64,
+1)` is a fixed curve whose control point above 1 overshoots once and settles, which is the
+closest honest thing, and it is one overshoot rather than a decaying series of them.
+**An edge is drawn only where a handoff was recorded**: nothing is inferred from a shape, a
+`setEdge` naming an unknown node is dropped rather than conjuring one, and a live edge takes
+`edge-flow` at 1.2s under `[data-live]`. SVG to **200** nodes; the canvas path is measured
+and built in phase 5, and `SVG_NODE_CEILING` records the figure without switching on it.
+`graph.dom.test.tsx`: 15 tests; `graph-layout.test.ts`: 11, two of them determinism.
+
+### Timeline: `.glow-timeline`
+
+`Timeline({ events, position, onScrub, playing, onPlayPause, speed, onSpeed, live, onLive,
+stamp, ticks })`. A `--glow-row-h` (**48**) track holding a 3px rule, one dot per stored
+event in five kinds, and a playhead. The elapsed portion wears `.glow-bar-fill`, which is
+the criteria meter's class and the one selector allowed to carry the gradient at rest. **The
+playhead moves by `transform` on a carriage that spans the track**, because a percentage
+transform is a percentage of the translated element's own width and the playhead is 2px
+wide. It is a `role="slider"`, which is why `Timeline.tsx` is the second named exemption in
+`no_component_outside_the_criteria_meter_renders_a_bar_element`, for the current-value
+attribute alone. **Every dot is `role="img"` with a name**, the rarer of the two answers
+`design/dots.test.ts` accepts, because an event on a 48px track has no word beside it.
+Transport is two 32px ghost buttons and a Live-or-Scrubbed status pill.
+`timeline.dom.test.tsx`: 14 tests.
+
+### Chart: `.glow-chart`
+
+`Chart({ kind, unit, range, series | bars })`. A line chart at **300 by 100** with three
+unlabelled quarter rules, drawn through `sparkline-path.ts` so a chart and the sparkline of
+the same numbers cannot disagree; or bar rows with a 6px track at radius 3, each carrying
+its **count as text** beside the length. The unit and the range are on the chart, because a
+chart whose unit is in a caption elsewhere gets screenshotted without it. **An empty series
+says "No data yet. This series starts once a runtime reports it." in a 120px box the size of
+the chart it will be replaced by**, so a surface does not reflow when the first point
+arrives; a one-point series takes the same path, because the design's own arithmetic divides
+by `n - 1`. This is not the bar `docs/INDICATION.md` refuses and carries none of its marks.
+`chart.dom.test.tsx`: 11 tests.
+
+### DiffView: `.glow-diff`
+
+`DiffView({ hunks, mode, attribution })`. Rows tinted from `--tervin-diff-add` and
+`--tervin-diff-del`, the two tokens `applyChrome` writes for this and nothing else, with the
+line in green or red. **Attribution is required and `null` is the caller saying nobody
+knows**: one badge per hunk, outlined in the role's colour at 40% of `currentColor` through
+`.glow-role-*`, with the role's name in it, because five hues are five hues nobody has a key
+for. The line is set in `--font-mono`, the *terminal's* face, which is the opposite call
+`.glow-field` makes about a variable's name and right for the same reason turned around.
+Side by side is one grid of `1fr 1px 1fr` rather than two panes, so the halves cannot scroll
+apart, and the tint is per half rather than per row. `diffview.dom.test.tsx`: 11 tests.
+
+### The two exit durations: `exit-timing.ts`
+
+`MODAL_EXIT_MS` (140) and `TOAST_EXIT_MS` (200), mirrored from `--motion-modal-out` and
+`--motion-toast-out`. An enter needs no number in TypeScript and an exit does, because the
+element has to outlive its own animation. Listening for `animationend` needs no number and
+leaves a dialog on screen forever if the event never arrives; reading the computed duration
+returns `""` under jsdom. So the numbers are mirrored and `exit-timing.test.ts` compares
+them against the stylesheet, which is what `design/bell-pulse.test.ts` already does for the
+one 180ms in `base.css` that is not a token. `exit-timing.test.ts`: 3 tests.
 
 ---
 

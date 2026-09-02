@@ -223,4 +223,29 @@ describe("the Glow button", () => {
     );
     expect(container.querySelector(".glow-reason")).toBeNull();
   });
+
+  it("takes_a_name_for_a_button_whose_child_is_a_glyph_and_none_otherwise", () => {
+    // The prop arrived with the run timeline's transport, which is the library's first
+    // icon-only button: a `<button>` containing one `aria-hidden` SVG has no accessible name
+    // at all and is announced as "button" and nothing else.
+    //
+    // Both halves, because the second is the mistake the first invites. A button with
+    // visible words already has a name, and an `aria-label` beside them *replaces* what the
+    // reader sees with what the author wrote, which is how a control comes to be announced
+    // as something other than what it says. So the attribute is absent unless asked for.
+    const named = render(
+      <Button variant="ghost" size="inline" label="Pause" onClick={() => {}}>
+        <svg aria-hidden="true" />
+      </Button>,
+    );
+    expect(named.container.querySelector("button")!.getAttribute("aria-label")).toBe("Pause");
+    cleanup();
+
+    const worded = render(
+      <Button variant="ghost" onClick={() => {}}>
+        Cancel
+      </Button>,
+    );
+    expect(worded.container.querySelector("button")!.getAttribute("aria-label")).toBeNull();
+  });
 });

@@ -260,26 +260,53 @@ describe("the Glow component sheet, which is one closed set of colours and heigh
     ).toEqual([]);
   });
 
-  it("reads_a_rung_for_every_height_but_the_two_that_are_not_control_heights", () => {
+  it("reads_a_rung_for_every_height_but_the_seven_that_are_not_control_heights", () => {
     // The height scan one describe up covers `base.css` and every `.tsx`; this is the same
     // rule over the component sheet, with the difference that makes it a separate test.
-    // Two heights in `glow.css` are literals on purpose, and neither is a control height:
+    // Seven heights in `glow.css` are not read from a rung, and none of them is a control
+    // height. Four are literals at the rule that draws them:
     //
     // - **22px, the switch track.** The height scale is what a button, a chip or a field
     //   *is*. A switch track is a graphic sized by the thumb inside it plus its air, and
     //   its three numbers are arithmetic: 40 wide, a 16px thumb, 3px of air, so 18px of
     //   travel. Putting 22 on the scale would make a seventh rung out of a number no
     //   control will ever be.
-    // - **24px, the kebab's hit target.** What a pointer has to reach rather than what the
-    //   control is: the trigger draws a bare glyph, and the square around it exists to be
-    //   aimed at. `--h-24` was on the scale once and spec 20.9 deleted it precisely
-    //   because it was a size rather than a role.
+    // - **24px, a bare glyph's hit target.** What a pointer has to reach rather than what
+    //   the control is. `--h-24` was on the scale once and spec 20.9 deleted it precisely
+    //   because it was a size rather than a role. The rule has two wearers now, the kebab's
+    //   trigger and the modal's close, and the key below is the whole selector so that a
+    //   third wearer is a visible change rather than a silent one.
+    // - **22px, the select's provider tile**, and **24px, the rail's icon slot.** Both are
+    //   *squares a glyph sits in* rather than controls: the tile holds one capital and the
+    //   slot holds an 18px icon, and each is declared with a matching `width` on the same
+    //   rule, which is the shape that says "a box" rather than "a control". Their heights
+    //   coincide with the two above and that is a coincidence rather than a relationship:
+    //   the switch track is 22 because of the thumb inside it, and the tile is 22 because
+    //   that is what fits a letter beside a 44px field's text.
     //
-    // Enumerated with the value, so a third literal fails and so does either of these
-    // moving. That is what makes this an exemption for two numbers rather than for a file.
+    // Three are custom properties, because each is drawn in more than one place and the
+    // design moves them together. A literal repeated across three rules is how a row height
+    // comes to be 48 in a table and 46 in a rail:
+    //
+    // - **`--glow-row-h`, 48px.** A row of a list somebody scans: a table row, a rail item,
+    //   the timeline's track. One decision and not three.
+    // - **`--glow-badge-h`, 40px.** The stat chip's badge, which is a circle with a count in
+    //   it. The one round surface in the library, so it takes a name rather than a rung: a
+    //   rung would invite a 40px button.
+    // - **`--glow-list-row-h`, 40px.** A row inside a floating list. Tighter than a table's
+    //   because a list you are choosing from is scanned in one pass with the pointer already
+    //   moving.
+    //
+    // Enumerated with the value, so a sixth fails and so does any of these moving. That is
+    // what makes this an exemption for five numbers rather than for a file.
     const NOT_CONTROL_HEIGHTS: Record<string, number> = {
       ".glow-toggle": 22,
-      ".glow-kebab-trigger": 24,
+      ".glow-kebab-trigger, .glow-modal-close": 24,
+      ".glow-select-tile": 22,
+      ".glow-rail-icon": 24,
+      "--glow-row-h": 48,
+      "--glow-badge-h": 40,
+      "--glow-list-row-h": 40,
     };
 
     // The scale's own range, exactly as `is_read_rather_than_written_at_every_height_in_
@@ -287,13 +314,25 @@ describe("the Glow component sheet, which is one closed set of colours and heigh
     // progress track are graphics, and a rule that made those name a rung would be asking
     // for a seventh one. The range is what makes this a check on control heights rather than on
     // every number in the sheet.
+    //
+    // `min-height` is read as well as `height`, and it was not until the composites landed.
+    // The old pattern excluded it through the lookbehind that keeps `line-height` out, so a
+    // row written `min-height: 40px` crossed the whole scan in silence, which is exactly the
+    // shape this test exists to catch: a control height that never had to justify itself.
     const literals: Array<{ selector: string; px: number }> = [];
     for (const [, selector, body] of GLOW.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
-      for (const found of body!.matchAll(/(?<![-A-Za-z])height\s*:\s*(\d+)px/g)) {
+      for (const found of body!.matchAll(/(?<![-A-Za-z])(?:min-)?height\s*:\s*(\d+)px/g)) {
         const px = Number(found[1]);
         if (px < 20 || px > 56) continue;
         literals.push({ selector: selector!.trim().replace(/\s+/g, " "), px });
       }
+    }
+
+    // And the custom properties that stand in for a rung, keyed by their own names. A
+    // property is not a rule, so it would otherwise never reach the scan at all, and
+    // "declare it as a variable" would be the way round every argument above.
+    for (const found of GLOW.matchAll(/(--glow-[a-z-]*-h)\s*:\s*(\d+)px/g)) {
+      literals.push({ selector: found[1]!, px: Number(found[2]) });
     }
 
     const unexplained = literals.filter(
@@ -304,8 +343,8 @@ describe("the Glow component sheet, which is one closed set of colours and heigh
       `A height in glow.css is written as a number rather than read from a rung. The set ` +
         `is --h-20 / --h-28 / --h-32 / --h-36 / --h-44 / --h-56 and docs/COMPONENTS.md ` +
         `says what each is for. If this is genuinely not a control height, add it to ` +
-        `NOT_CONTROL_HEIGHTS with the argument, the way the switch track and the kebab's ` +
-        `hit target are.`,
+        `NOT_CONTROL_HEIGHTS with the argument, the way the switch track, the bare glyph's ` +
+        `hit target and the three named non-control heights are.`,
     ).toEqual([]);
 
     // And both exemptions are still exercised, so one that stopped being drawn is deleted

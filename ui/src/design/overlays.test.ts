@@ -85,6 +85,18 @@ const SOURCES = walk(SRC).map((path) => ({
 
 const CSS = blankComments(readFileSync(join(DESIGN, "base.css"), "utf8"), false);
 
+/**
+ * The Glow component sheet, read for the second overlay card the product now has.
+ *
+ * A separate constant rather than concatenating the two, because every assertion above is
+ * about `base.css` and a rule found in the wrong file would be a failure nobody could
+ * locate from the message.
+ */
+const GLOW_CSS = blankComments(
+  readFileSync(join(DESIGN, "glow", "glow.css"), "utf8"),
+  false,
+);
+
 /** `file:line` for an index into a file's text, so a failure names where to look. */
 function at(name: string, text: string, index: number): string {
   return `${name}:${text.slice(0, index).split("\n").length}`;
@@ -176,7 +188,17 @@ function declares(style: string): string[] {
 
 /** A declaration's value in a `base.css` rule, whitespace collapsed. */
 function property(selector: string, name: string): string | null {
-  const rule = new RegExp(`(?:^|\\})[^{}]*${selector}\\s*\\{([^}]*)\\}`, "m").exec(CSS);
+  return declared(CSS, selector, name);
+}
+
+/** The same, in the Glow component sheet. */
+function glowProperty(selector: string, name: string): string | null {
+  return declared(GLOW_CSS, selector, name);
+}
+
+/** One declaration in one rule of one sheet, whitespace collapsed. */
+function declared(css: string, selector: string, name: string): string | null {
+  const rule = new RegExp(`(?:^|\\})[^{}]*${selector}\\s*\\{([^}]*)\\}`, "m").exec(css);
   if (rule === null) return null;
   const found = new RegExp(`(?:^|;)\\s*${name}\\s*:([^;]*)`).exec(rule[1]!);
   return found === null ? null : found[1]!.replace(/\s+/g, " ").trim();
@@ -206,17 +228,39 @@ describe("the one overlay card", () => {
     );
   });
 
-  it("draws_every_one_of_them_on_the_shared_surface_rather_than_a_card_of_its_own", () => {
-    const rogue = CARDS.filter((c) => !c.className.includes("overlay-surface")).map(
-      (c) => `${c.where} ${JSON.stringify(c.className)}`,
-    );
+  it("draws_every_one_of_them_on_one_of_the_two_cards_this_product_has", () => {
+    // **Two recipes, and this test says so rather than counting one.** `.overlay-surface`
+    // is the card thirteen dialogs each used to write for themselves; `.glow-modal` is the
+    // Glow library's, and the two stand side by side for as long as the transition lasts,
+    // because a vocabulary that replaces another cannot be finished by deleting anything
+    // until the last reader of the old one has moved. When the last legacy dialog is
+    // re-composed, `.overlay-surface` goes and this list is one name again.
+    //
+    // What has not been relaxed is the thing the file exists for: a dialog still may not
+    // write its own fill, edge, corner and shadow. Two named classes is two recipes each
+    // held in a stylesheet and each asserted below; a fourteenth dialog with four inline
+    // declarations still fails here naming its file and line.
+    const CARDS_IN_USE = ["overlay-surface", "glow-modal"];
+    const rogue = CARDS.filter(
+      (c) => !CARDS_IN_USE.some((known) => c.className.includes(known)),
+    ).map((c) => `${c.where} ${JSON.stringify(c.className)}`);
     expect(
       rogue,
-      `A dialog opened over the scrim without wearing .overlay-surface, so it has a ` +
-        `fill, an edge, a corner and a shadow of its own. Thirteen did, in three ` +
+      `A dialog opened over the scrim wearing neither ${CARDS_IN_USE.join(" nor ")}, so ` +
+        `it has a fill, an edge, a corner and a shadow of its own. Thirteen did, in three ` +
         `different fills and with the shadow on none of them, and under Paper that ` +
         `left two of nineteen overlays darker than the page they float over.`,
     ).toEqual([]);
+
+    // Both recipes are in use, so neither name is permission nothing exercises. The Glow
+    // one is a single card today and it is the one the surfaces are being re-composed onto.
+    for (const known of CARDS_IN_USE) {
+      expect(
+        CARDS.some((c) => c.className.includes(known)),
+        `no dialog wears .${known} any more; delete it from CARDS_IN_USE and from the ` +
+          `stylesheet, or restore the dialog it was written for`,
+      ).toBe(true);
+    }
   });
 
   it("leaves_the_fill_the_edge_the_corner_and_the_shadow_to_the_stylesheet", () => {
@@ -295,6 +339,28 @@ describe("the one overlay card", () => {
     // and records why the modal's corner and the panel's survive as two names. Asserted
     // here only as the link between the two files, not as a second copy of the number.
     expect(property(".overlay-surface", "border-radius")).toBe("var(--radius-modal)");
+  });
+
+  it("pins_the_glow_card_to_the_same_corner_and_the_same_rung_from_its_own_sheet", () => {
+    // The second recipe, held to the same four questions as the first: what is it made of,
+    // where does its corner come from, and how far off the page does it sit. The values are
+    // deliberately the *same names* rather than the same numbers, `--radius-modal` and
+    // `--tervin-elevation-3`, because a second card at a second corner would be the drift
+    // this file exists to catch arriving as a whole vocabulary rather than as one dialog.
+    //
+    // What differs from `.overlay-surface`, and differs on purpose, is the edge: the Glow
+    // dialog is outlined in the accent at 35%, which is `Tervin.dc.html`'s own
+    // `1px solid rgba(139,92,246,.35)`. A modal is the one surface in the product that has
+    // taken the whole window, and the accent on its edge is what says so.
+    expect(glowProperty(".glow-modal", "border-radius")).toBe("var(--radius-modal)");
+    expect(glowProperty(".glow-modal", "box-shadow")).toBe("var(--tervin-elevation-3)");
+    expect(glowProperty(".glow-modal", "background")).toBe("var(--tervin-overlay)");
+    expect(glowProperty(".glow-modal", "border")).toBe(
+      "1px solid color-mix(in srgb, var(--tervin-accent) 35%, transparent)",
+    );
+    // And the wash under it is `base.css`'s, at one value, with one fade on it. This is the
+    // half that makes two cards a transition rather than a second overlay system.
+    expect(property(".overlay-scrim", "background")).toBe("var(--tervin-scrim)");
   });
 });
 

@@ -92,8 +92,20 @@ describe("the one scrim", () => {
     // paints its own backdrop is exactly the drift this slice removed. Nineteen of them
     // today, and the count is not asserted — a new dialog should not have to edit this
     // file, it should have to wear the class.
+    //
+    // **One file puts the role on the card and the scrim on its parent, and it is named
+    // here rather than let through by a looser pattern.** Every legacy dialog in this
+    // product writes `role="dialog"` on the scrim element itself, so the attribute and the
+    // class are on one tag. `design/glow/Modal.tsx` does not: a backdrop is not part of the
+    // dialog, and the ring `lib/focustrap.ts` builds from the element carrying the role is
+    // the card's contents rather than the whole window's wash. It still draws the shared
+    // scrim, which is the thing this test is actually about, and the assertion under the
+    // loop is what says so: an exemption for a file that stopped drawing one would be an
+    // exemption for a file drawing its own backdrop.
+    const CARD_CARRIES_THE_ROLE = "design/glow/Modal.tsx";
     const offenders: string[] = [];
     for (const { name, text } of SOURCES) {
+      if (name === CARD_CARRIES_THE_ROLE) continue;
       // JSX only, which is `.tsx`. A `.ts` file cannot draw a dialog, so a match in one
       // is the attribute being *talked about* rather than written: `lib/focustrap.ts`
       // holds the selector that finds every modal dialog on screen, and `openingTag`
@@ -115,6 +127,15 @@ describe("the one scrim", () => {
         `backdrop or has none. One scrim at one value is the rule; a dialog that needs ` +
         `to sit above another sets zIndex inline, which is what the class leaves open.`,
     ).toEqual([]);
+
+    // The exempt file's own half of the claim, so the exemption cannot outlive the
+    // structure it was written for: the Glow modal draws the shared scrim and the card is
+    // the first thing inside it.
+    const modal = SOURCES.find((source) => source.name === CARD_CARRIES_THE_ROLE);
+    expect(modal, `${CARD_CARRIES_THE_ROLE} is exempt above and is not in the tree`).toBeTruthy();
+    expect(modal!.text, `${CARD_CARRIES_THE_ROLE} no longer draws the shared scrim`).toContain(
+      'className="overlay-scrim"',
+    );
   });
 
   it("no_surface_mixes_a_scrim_out_of_a_chrome_colour", () => {
@@ -325,9 +346,18 @@ describe("the one shadow", () => {
       ".glow-card.is-waiting → --tervin-elevation-1",
       ".glow-card:hover → --tervin-elevation-2",
       ".glow-kebab → --tervin-elevation-3",
+      // The three the composites brought, and all three are at the overlay rung because all
+      // three float over something else: the dialog over the workspace, the toast over the
+      // dialog that raised it, and the select's list over the dialog it is inside. There is
+      // no fourth rung for "over an overlay" and there should not be one: elevation says
+      // *this has left the page*, and a scale that tried to rank three things that have all
+      // left it would be measuring stacking order rather than material.
+      ".glow-modal → --tervin-elevation-3",
       ".glow-panel.is-elevated-1 → --tervin-elevation-1",
       ".glow-panel.is-elevated-2 → --tervin-elevation-2",
       ".glow-panel.is-elevated-3 → --tervin-elevation-3",
+      ".glow-select-list → --tervin-elevation-3",
+      ".glow-toast → --tervin-elevation-3",
     ]);
   });
 

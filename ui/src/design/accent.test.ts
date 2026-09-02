@@ -718,8 +718,95 @@ describe("the Glow components' accent and state colours, enumerated", () => {
     // condition, and it is the design's own treatment for Delete.
     ".glow-kebab-row.is-danger": "state ink on a destructive action",
     // The criteria meter's fill: the third at-rest gradient, argued in `design/live.ts`.
-    // A proportion drawn as the product's own accent run, and it never moves.
+    // A proportion drawn as the product's own accent run, and it never moves. The
+    // timeline's elapsed portion wears this same class, which is what keeps that list at
+    // three names rather than one per element with the same claim to make.
     ".glow-bar-fill": "gradient fill on a proportion",
+
+    // ---------------------------------------------------------- the composites
+
+    // The select. The field's edge takes the accent at 50% while its list is open and the
+    // list's own edge at 35%, which is the design's pair; the chosen row is a 14% tint
+    // rather than a fill, because a filled row in a scrolling list reads as a button
+    // somebody has to press again. The reason on an unavailable row is red because a
+    // missing binary is a fact about this machine rather than a condition to wait out.
+    ".glow-select-field.is-open": "accent edge on the control being answered",
+    ".glow-select-list": "accent edge on a floating list",
+    '.glow-select-row[aria-selected="true"]': "accent tint on the chosen row",
+    ".glow-select-note.is-unavailable": "state ink, a runtime that is not on PATH",
+    // The toast's four tones, one local property each, and no fill. The edge and the dot
+    // take the tone; a coloured strip across the bottom of the window is the thing this
+    // component must not become. There is deliberately no grey: paused and held are states
+    // of work and never of a sentence.
+    ".glow-toast.is-info": "tone, something started",
+    ".glow-toast.is-good": "tone, something finished",
+    ".glow-toast.is-warn": "tone, something needs a person",
+    ".glow-toast.is-bad": "tone, something failed",
+    // The modal. The accent on its edge and on its glyph tile is what says this surface has
+    // taken the whole window; the subtitle chip is outlined in the running colour, which is
+    // the design's own treatment for the name of the task a dialog is about.
+    ".glow-modal": "accent edge on the surface that has taken the window",
+    ".glow-modal-mark": "accent edge and ink on the dialog's own glyph",
+    ".glow-modal-subtitle": "identity chip for the task the dialog is about",
+    // A row waiting on you, at 4% rather than the pill's 7.8%: a pill is 20px of a card and
+    // this is the full width of a panel, where the same alpha reads as a highlight somebody
+    // applied. The word is still in the row, in the pill at its right.
+    ".glow-row.is-waiting": "state tint on a row waiting on you",
+    // The tab strip's underline, which is the gradient and is read only from the selected
+    // tab's own sibling selector. `[aria-selected="true"]` is one of `design/live.ts`'s
+    // eight, so this is allowed by the rule rather than by an exception.
+    '.glow-tab[aria-selected="true"] ~ .glow-tabs-underline': "gradient on the selection mark",
+    // The rail. The current surface takes the accent at 7% as a fill and the gradient as a
+    // 2px left border, both keyed on `aria-current` so there is one fact rather than two.
+    // Its badge is amber because it counts what is waiting on you.
+    ".glow-rail-item[aria-current]": "accent tint on the current surface",
+    ".glow-rail-item[aria-current] .glow-rail-bar": "gradient on the current surface's mark",
+    ".glow-rail-badge": "state ink and edge on a count of what is waiting",
+    // The stat chip's five tones, as one local property each, and the three that can glow.
+    // Green and neutral have no glow rule and cannot: a green count is a record of something
+    // finished and a grey one counts nothing in particular, so neither is ever live.
+    ".glow-stat.is-cyan": "state ink on a count of what is running",
+    ".glow-stat.is-green": "state ink on a count of what is done",
+    ".glow-stat.is-amber": "state ink on a count of what is blocked",
+    ".glow-stat.is-violet": "state ink on a count the accent owns",
+    ".glow-stat.is-cyan .glow-stat-badge[data-live]": "glow, a running count still moving",
+    ".glow-stat.is-amber .glow-stat-badge[data-live]": "glow, a blocked count still moving",
+    ".glow-stat.is-violet .glow-stat-badge[data-live]": "glow, an accent count still moving",
+    // The graph. An edge is the accent at 40% when it is resolved and the running colour
+    // while the handoff is in flight; the arrowheads are coloured here rather than on the
+    // edge because a marker does not inherit paint from the element that points at it.
+    ".glow-graph-edge": "accent stroke on a resolved handoff",
+    ".glow-graph-edge[data-live]": "state stroke on a handoff in flight",
+    ".glow-graph-arrow": "accent fill on a resolved handoff's arrowhead",
+    ".glow-graph-arrow.is-live": "state fill on a live handoff's arrowhead",
+    ".glow-graph-node.is-running .glow-graph-node-body": "state ring, a Thread that is running",
+    ".glow-graph-node.is-waiting .glow-graph-node-body": "state ring, a Thread waiting on you",
+    // The timeline's five event kinds, one local property each, and the same five colours
+    // the design gives them: start cyan, handoff violet, approval amber, completion green,
+    // failure red. Each dot carries its kind in an accessible name as well, because there
+    // is no word beside it on the track.
+    ".glow-timeline-dot.is-start": "event ink, a Thread started",
+    ".glow-timeline-dot.is-handoff": "event ink, a handoff",
+    ".glow-timeline-dot.is-approval": "event ink, an approval requested",
+    ".glow-timeline-dot.is-completion": "event ink, a Thread completed",
+    ".glow-timeline-dot.is-failure": "event ink, a Thread failed",
+    // The charts. A line is drawn in the running colour, which is what a series of observed
+    // numbers takes throughout this design; a bar row's tone is the caller's, from the same
+    // five.
+    ".glow-chart-stroke": "series ink on an observed line",
+    ".glow-chart-area": "series ink under an observed line",
+    ".glow-chart-bar-fill.is-cyan": "series ink on a counted row",
+    ".glow-chart-bar-fill.is-green": "series ink on a counted row",
+    ".glow-chart-bar-fill.is-amber": "series ink on a counted row",
+    ".glow-chart-bar-fill.is-red": "series ink on a counted row",
+    ".glow-chart-bar-fill.is-violet": "series ink on a counted row",
+    // The diff. The row tints are the chrome's own diff pair, which is why they do not
+    // appear here; what does is the ink on the line itself, green for an addition and red
+    // for a removal, in both the unified and the two-column layouts.
+    ".glow-diff-row.is-add .glow-diff-line": "state ink on an added line",
+    ".glow-diff-row.is-del .glow-diff-line": "state ink on a removed line",
+    ".glow-diff-side.is-add .glow-diff-line": "state ink on an added line, two columns",
+    ".glow-diff-side.is-del .glow-diff-line": "state ink on a removed line, two columns",
   };
 
   it("names_every_glow_rule_that_reaches_for_the_gradient_the_accent_or_a_state_colour", () => {
@@ -749,9 +836,26 @@ describe("the Glow components' accent and state colours, enumerated", () => {
       .map((rule) => rule.selector);
     expect(cyan.sort()).toEqual([
       ".glow-card.is-running",
+      // The line chart's stroke and the area under it, plus a bar row a caller tones cyan.
+      // A series of observed numbers is drawn in the running colour throughout this design,
+      // which is the same claim the card's edge makes one line up: this is happening now.
+      ".glow-chart-area",
+      ".glow-chart-bar-fill.is-cyan",
+      ".glow-chart-stroke",
+      // The graph's live handoff, its arrowhead, and the ring on a Thread that is running.
+      ".glow-graph-arrow.is-live",
+      ".glow-graph-edge[data-live]",
+      ".glow-graph-node.is-running .glow-graph-node-body",
+      // The dialog's subtitle chip, which names the task the dialog is about.
+      ".glow-modal-subtitle",
       ".glow-pill.is-approved",
       ".glow-pill.is-running",
       ".glow-role-coder",
+      // A stat chip counting what is running, a timeline dot marking a Thread starting, and
+      // a toast reporting that something began.
+      ".glow-stat.is-cyan",
+      ".glow-timeline-dot.is-start",
+      ".glow-toast.is-info",
     ]);
 
     for (const chrome of CHROMES) {

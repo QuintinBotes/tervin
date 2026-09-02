@@ -30,6 +30,17 @@ export type ButtonProps = {
   size?: ButtonSize;
   onClick: () => void;
   children: ReactNode;
+  /**
+   * The accessible name, for a button whose child is a glyph rather than a word.
+   *
+   * It arrived with the run timeline's transport, which is the library's first icon-only
+   * button: a `<button>` containing one `aria-hidden` SVG has no accessible name at all, so
+   * a screen reader announces "button" and nothing else. Optional, and it must stay
+   * optional: a button with visible words already has a name, and passing this beside them
+   * *replaces* what the reader sees with what the author wrote, which is how a control comes
+   * to be announced as something other than what it says.
+   */
+  label?: string;
 } & ({ disabled?: false; disabledReason?: never } | { disabled: true; disabledReason: string });
 
 export function Button({
@@ -37,6 +48,7 @@ export function Button({
   size = "form",
   disabled,
   disabledReason,
+  label,
   onClick,
   children,
 }: ButtonProps) {
@@ -51,6 +63,7 @@ export function Button({
         type="button"
         className={`glow-button is-${variant} is-${size}`}
         disabled={disabled}
+        aria-label={label}
         aria-describedby={disabled ? reasonId : undefined}
         onClick={onClick}
       >

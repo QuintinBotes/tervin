@@ -806,23 +806,40 @@ describe("a program that states its own progress", () => {
     // an agent turn, a background task or an updater download would be the same refusal
     // broken, and none of those would touch a Block's row.
     //
-    // **One file is exempt and it is named rather than pattern-matched.** `Bar` draws
-    // acceptance criteria met against acceptance criteria written, and both halves are
-    // things a person typed into a spec, so it is not an estimate, not somebody else's
-    // number in Tervin's voice, and not work in flight. `CLAUDE.md`'s instant reject has
-    // always been worded for this shape, *a progress bar whose denominator is not the
-    // criteria you wrote*, and §8 now carries the argument in full. A second exemption is
-    // a decision made in that document; naming the one file is what makes it one.
-    const CRITERIA_METER = "ui/src/design/glow/Bar.tsx";
+    // **Two files are exempt, each named with what it may write and why.** The exemption is
+    // per pattern rather than per file, so neither of them is licensed to draw the thing
+    // the scan is actually about.
+    //
+    // `Bar` draws acceptance criteria met against acceptance criteria written, and both
+    // halves are things a person typed into a spec, so it is not an estimate, not somebody
+    // else's number in Tervin's voice, and not work in flight. `CLAUDE.md`'s instant reject
+    // has always been worded for this shape, *a progress bar whose denominator is not the
+    // criteria you wrote*, and §8 carries the argument in full.
+    //
+    // `Timeline` is a **scrub control**, and the attribute it needs is the one a
+    // `role="slider"` cannot be without. What §8 refuses is a picture of how far work has
+    // got, drawn by Tervin over something it is only watching. A playhead is the opposite
+    // relationship: the number is a position *the reader set*, dragging it does not undo
+    // anything, and what it changes is which moment of a recorded run the graph beside it
+    // renders. Refusing the attribute here would leave the control unreachable from a
+    // screen reader while changing nothing about the claim the document makes. It is
+    // exempt from the current-value attribute alone; the progressbar role, `<progress>` and
+    // `<meter>` would still fail there.
+    const EXEMPT: Record<string, RegExp> = {
+      "ui/src/design/glow/Bar.tsx": /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/,
+      "ui/src/design/glow/Timeline.tsx": /aria-valuenow/,
+    };
     const bar = /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/;
     const offenders: string[] = [];
     for (const file of sources(join(REPO, "ui", "src"))) {
       const relative = file.slice(REPO.length + 1);
-      if (relative === CRITERIA_METER) continue;
+      const allowed = EXEMPT[relative];
       readFileSync(file, "utf8")
         .split("\n")
         .forEach((line, i) => {
-          if (bar.test(line)) offenders.push(`${relative}:${i + 1}`);
+          if (!bar.test(line)) return;
+          if (allowed?.test(line)) return;
+          offenders.push(`${relative}:${i + 1}`);
         });
     }
 
@@ -833,13 +850,16 @@ describe("a program that states its own progress", () => {
         "how the bar is built. Draw the figure with the producer named beside it instead.",
     ).toEqual([]);
 
-    // And the exemption is real rather than an exemption for a file that stopped drawing
-    // one: an exemption nothing exercises is how a refusal quietly loses its scope.
-    expect(
-      bar.test(readFileSync(join(REPO, CRITERIA_METER), "utf8")),
-      `${CRITERIA_METER} is exempt from the scan above and draws no bar. Delete the ` +
-        `exemption, or restore the meter it was written for.`,
-    ).toBe(true);
+    // And each exemption is real rather than one for a file that stopped drawing what it
+    // was written for: an exemption nothing exercises is how a refusal quietly loses its
+    // scope.
+    for (const [relative, allowed] of Object.entries(EXEMPT)) {
+      expect(
+        allowed.test(readFileSync(join(REPO, relative), "utf8")),
+        `${relative} is exempt from the scan above and writes nothing the exemption ` +
+          `covers. Delete the entry, or restore the control it was written for.`,
+      ).toBe(true);
+    }
   });
 });
 

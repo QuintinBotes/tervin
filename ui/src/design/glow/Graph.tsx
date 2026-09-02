@@ -1,0 +1,233 @@
+/**
+ * The orchestration graph: Threads or roles as nodes, and edges that were observed.
+ *
+ * **An edge is drawn only where the runtime reported one.** A handoff between two Threads,
+ * or a Task dispatched from its Spec. Nothing here infers an edge from a shape: two Threads
+ * under one Spec are not joined because they share a parent, a role is not joined to the
+ * role it usually hands to, and a template's suggested sequence draws nothing at all. That
+ * is the honesty rule as a picture, and it is the one thing about this component that is
+ * worth breaking a build over: an inferred edge is Tervin claiming a handoff happened, in
+ * the one view a person uses to find out what happened.
+ *
+ * The corollary is a graph that often looks sparse, and that is the correct look. Five
+ * Threads with no handoffs between them are five circles, because that is what the fleet
+ * did.
+ *
+ * **SVG to 200 nodes; the canvas path is phase 5's.** Section 13's table sets the
+ * threshold and phase 5 is where it is measured against a real fleet rather than guessed
+ * at. Nothing here switches renderer, and a graph above the threshold is drawn as SVG and
+ * slowly rather than being silently thinned: dropping nodes to stay fast would be the same
+ * defect as inventing edges, one direction over.
+ *
+ * **The layout is `dagre`'s and is deterministic.** `graph-layout.ts` sorts before it
+ * inserts so that the same fleet is the same picture twice, which is what makes a node's
+ * position something a reader can navigate by.
+ */
+
+import { Pill } from "./Pill";
+import { Button } from "./Button";
+import {
+  layoutGraph,
+  type GraphClusterInput,
+  type GraphEdgeInput,
+  type GraphNodeInput,
+  type GraphView,
+} from "./graph-layout";
+
+export interface GraphProps {
+  view: GraphView;
+  nodes: GraphNodeInput[];
+  edges: GraphEdgeInput[];
+  clusters: GraphClusterInput[];
+  /** Whether the panel is subscribed to the event stream. */
+  live: boolean;
+  onNodeClick: (id: string) => void;
+  onResetView: () => void;
+}
+
+/**
+ * The count above which the SVG path stops being the right one.
+ *
+ * 200 is section 13's figure and it is a threshold rather than a measurement: nobody has
+ * run this at 200 nodes yet, which is why nothing here switches on it. It is written down
+ * so phase 5 has the number the design chose to measure against.
+ */
+export const SVG_NODE_CEILING = 200;
+
+export function Graph({
+  view,
+  nodes,
+  edges,
+  clusters,
+  live,
+  onNodeClick,
+  onResetView,
+}: GraphProps) {
+  const laid = layoutGraph({ view, nodes, edges, clusters });
+
+  return (
+    <div className="glow-graph-panel">
+      <div className="glow-graph-head">
+        <span className="glow-graph-heading">Orchestration graph</span>
+        {/* The Live pill is the status pill, not a second one drawn here: three states in
+            this product mean "something is happening now" and they are all one component,
+            so the dot pulses at the same 1.6s everywhere. */}
+        {live ? <Pill state="running" label="Live" /> : null}
+        <Button variant="ghost" size="inline" onClick={onResetView}>
+          Reset view
+        </Button>
+      </div>
+      <div className="glow-graph">
+        {laid.nodes.length === 0 ? (
+          // The design's own words. Not an empty-state component: this is a panel inside a
+          // dock rather than a surface, and there is no route out of it to offer.
+          <div className="glow-graph-empty">No agents running</div>
+        ) : (
+          <svg
+            className="glow-graph-canvas"
+            viewBox={`0 0 ${laid.width} ${laid.height}`}
+            role="img"
+            aria-label={`${laid.nodes.length} ${
+              view === "threads" ? "Threads" : "roles"
+            }, ${laid.edges.length} recorded handoffs`}
+          >
+            <defs>
+              {/* Two markers rather than one, because a `<marker>` does not inherit paint
+                  from the element that points at it: `currentColor` inside one resolves
+                  against the `<defs>` and every edge would come out the same colour. */}
+              <marker
+                id="glow-arrow"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="5"
+                markerHeight="5"
+                orient="auto-start-reverse"
+              >
+                <path className="glow-graph-arrow" d="M0 0 L10 5 L0 10 z" />
+              </marker>
+              <marker
+                id="glow-arrow-live"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="5"
+                markerHeight="5"
+                orient="auto-start-reverse"
+              >
+                <path className="glow-graph-arrow is-live" d="M0 0 L10 5 L0 10 z" />
+              </marker>
+            </defs>
+            {laid.clusters.map((cluster) => (
+              <g key={cluster.id}>
+                <rect
+                  className="glow-graph-cluster"
+                  x={cluster.x}
+                  y={cluster.y}
+                  width={cluster.width}
+                  height={cluster.height}
+                  rx={12}
+                />
+                <text
+                  className="glow-graph-cluster-label"
+                  x={cluster.x + 8}
+                  y={cluster.y - 6}
+                >
+                  {cluster.label}
+                </text>
+              </g>
+            ))}
+            {laid.edges.map((edge) => (
+              <g key={`${edge.from}->${edge.to}`}>
+                <path
+                  className="glow-graph-edge"
+                  // `data-live` and not `.is-live`: the flow loop and the running stroke are
+                  // both keyed on it, and `design/live.ts` closes the list of selectors a
+                  // loop may be read from at eight, of which this is one.
+                  data-live={edge.live ? "" : undefined}
+                  d={edge.d}
+                  markerEnd={`url(#${edge.live ? "glow-arrow-live" : "glow-arrow"})`}
+                />
+                <text
+                  className="glow-graph-edge-label"
+                  x={edge.labelX}
+                  y={edge.labelY}
+                  textAnchor="middle"
+                >
+                  {edge.label}
+                </text>
+              </g>
+            ))}
+            {laid.nodes.map((node) => (
+              <g
+                key={node.id}
+                // The role's colour arrives as `.glow-role-*`, which sets `color`, and the
+                // circle's tint is a `color-mix` of `currentColor`. Not a custom property
+                // written inline: `design/tokens.test.ts` resolves every interpolated
+                // `var()` in the tree and refuses one it cannot expand, and a role token
+                // whose suffix is the return of a function call is exactly that shape. Its
+                // scan reads comments as well as code, so this paragraph deliberately
+                // describes the form rather than spelling it out.
+                className={`glow-graph-node glow-role-${roleToken(node.role)}${
+                  node.state === "idle" || node.state === "done" ? "" : ` is-${node.state}`
+                }`}
+                role="button"
+                tabIndex={0}
+                aria-label={`${node.role}: ${node.caption}`}
+                onClick={() => onNodeClick(node.id)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault();
+                  onNodeClick(node.id);
+                }}
+              >
+                <circle
+                  className="glow-graph-node-body"
+                  cx={node.x}
+                  cy={node.y}
+                  r={node.r}
+                />
+                <text
+                  className="glow-graph-node-tag"
+                  x={node.x}
+                  y={node.y + 4}
+                  textAnchor="middle"
+                >
+                  {node.tag}
+                </text>
+                <text
+                  className="glow-graph-node-label"
+                  x={node.x}
+                  y={node.y + node.r + 18}
+                  textAnchor="middle"
+                >
+                  {node.role}
+                </text>
+                <text
+                  className="glow-graph-caption"
+                  x={node.x}
+                  y={node.y + node.r + 34}
+                  textAnchor="middle"
+                >
+                  {node.caption}
+                </text>
+              </g>
+            ))}
+          </svg>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A role's display name mapped to the token suffix that carries its colour.
+ *
+ * Five names and a fallback, because a Custom role's label is whatever somebody typed and
+ * `--tervin-role-<that>` would be a property nothing defines, which CSS drops silently.
+ */
+function roleToken(role: string): string {
+  const known = ["planner", "coder", "tester", "reviewer"];
+  const lower = role.toLowerCase();
+  return known.includes(lower) ? lower : "custom";
+}

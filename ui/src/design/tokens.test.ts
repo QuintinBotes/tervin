@@ -394,24 +394,19 @@ describe("the design tokens the interface reads", () => {
       // and each leaves this list when that component lands. A name still here when the
       // Glow library is finished is a duration the design specified and nothing times.
       //
-      // **Two of the seven have gone that way and the Glow primitives are why.**
-      // `--motion-pill` is `.glow-pill`'s colour change, which is the row the design's
-      // table names it for. `--motion-modal-in` left by a route the paragraph above did not
-      // predict and that is worth recording: it is the switch thumb's travel, not a modal's
-      // enter. 180ms is the duration the design gives both, and the thumb was built first,
-      // so the rung found its second reader before its first. The name is the modal's
-      // because that is the row of the table it was cut from; if the modal ever wants a
-      // different figure, this is the note that says the toggle is reading it too.
+      // **Two of the seven went with the Glow primitives and the other five with the
+      // composites.** `--motion-pill` is `.glow-pill`'s colour change, which is the row the
+      // design's table names it for. `--motion-modal-in` left by a route the paragraph above
+      // did not predict and that is worth recording: it is the switch thumb's travel, not a
+      // modal's enter. 180ms is the duration the design gives both, and the thumb was built
+      // first, so the rung found its second reader before its first. The name is the
+      // modal's because that is the row of the table it was cut from; if the modal ever
+      // wants a different figure, this is the note that says the toggle is reading it too.
       //
       // `--motion-fast` is not here and never was: every transition in `base.css` reads
       // it. The loops are not here either, because a keyframe's period is written at the
       // rule that starts it rather than as a token, and `design/motion.test.ts` holds the
       // 1s to 2s band over those directly.
-      "--motion-modal-out",
-      "--motion-node",
-      "--motion-toast-in",
-      "--motion-toast-out",
-      "--motion-underline",
       // `--h-24` used to sit here as "the one gap in the height scale, kept so the
       // scale is defined whole rather than grown a rung at a time". Spec 20.9 pinned
       // the button rungs by role instead of by size and deleted 24 and 28 with the
@@ -513,13 +508,21 @@ describe("the design tokens the interface reads", () => {
       // statement; elevations 1 and 2 on the panel and on a card under the pointer; and all
       // five role colours as the classes `RoleIcon` draws through.
       //
-      // **What is left is the diff pair, and it is now the whole of the entry.** Both are
-      // the DiffView row's line tints and both arrive with it in the next task. If either
-      // is still here when the Glow library is finished, it is a colour the design
-      // specified and the product does not draw, and the honest answer then is to delete
-      // it from `ChromeTokens` rather than to keep the reason.
-      "--tervin-diff-add",
-      "--tervin-diff-del",
+      // **The list is empty, and this is the commit that emptied it.** The Glow composites
+      // took the last seven: `--motion-modal-out` is the Modal's exit and `--motion-node`
+      // the graph node's spring; `--motion-underline` is read three times, by the tab
+      // strip's sliding bar and by the rail item's colour and its active border; the two
+      // `--motion-toast-*` are a toast arriving and leaving; and `--tervin-diff-add` and
+      // `--tervin-diff-del` are the DiffView row's line tints, which is what they were
+      // written for and the reason they survived four specs of being unread.
+      //
+      // An empty list is not the end of this entry's usefulness, which is why the prose
+      // above is kept rather than deleted with the names. What it records is the *shape* of
+      // decision each departure was: a rung the system stopped having was deleted, a colour
+      // waiting for a call site either found one or went, and a whole vocabulary landed one
+      // commit ahead of its readers on purpose. The next name to arrive here needs an
+      // argument of one of those three kinds, written beside it, and the history is what
+      // says what such an argument looks like.
     ]);
   });
 

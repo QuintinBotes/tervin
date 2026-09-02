@@ -154,14 +154,33 @@ describe("the status dots", () => {
     ).toEqual([]);
 
     // And the walk reaches the Glow library, which is a second directory rather than a
-    // second component: the pill's dot is the design's status marker and it is the one
-    // dot in the product that is not under `components/`. A walk that stopped recursing
-    // would go on passing every assertion above, because a scan that reads nothing agrees
-    // with an empty list, so the file is named.
+    // second component. A walk that stopped recursing would go on passing every assertion
+    // above, because a scan that reads nothing agrees with an empty list, so the files are
+    // named, with the *answer* each of them gives beside it.
+    //
+    // Four dots and both answers are represented, which is what makes this more than a path
+    // check. The pill's, the toast's and the diff badge's are decorative: each has its state
+    // written in words immediately beside it, so announcing the dot would say the same thing
+    // twice in a less useful way. The timeline's is the rarer answer, `role="img"` with a
+    // name, and it has to be: an event on a 48px track has no word beside it at all, so the
+    // dot is the whole statement and its kind would otherwise be carried by colour alone.
     expect(
-      DOTS.filter((d) => d.file === "./design/glow/Pill.tsx").map((d) => d.classes),
-      "the walk no longer reaches design/glow/, where the Glow status pill's dot is",
-    ).toEqual(["dot glow-pill-dot"]);
+      DOTS.filter((d) => d.file.startsWith("./design/glow/")).map((d) => {
+        // The first two class names and the answer. `classes` holds the whole expression,
+        // which for the timeline is a template literal with a ternary in it, and comparing
+        // that would make this assertion fail for a whitespace change inside the component.
+        const named = d.classes.replace(/[`"']/g, "").trim().split(/\s+/).slice(0, 2).join(" ");
+        return `${d.file.slice("./design/glow/".length)} ${named} ${
+          d.declared ? "declared" : "silent"
+        }`;
+      }),
+      "the walk no longer reaches every Glow component that draws a dot",
+    ).toEqual([
+      "DiffView.tsx dot glow-diff-agent-dot declared",
+      "Pill.tsx dot glow-pill-dot declared",
+      "Timeline.tsx dot glow-timeline-dot declared",
+      "Toast.tsx dot glow-toast-dot declared",
+    ]);
   });
 
   it("finds_a_dot_written_as_a_ternary_and_ignores_one_written_in_a_comment", () => {

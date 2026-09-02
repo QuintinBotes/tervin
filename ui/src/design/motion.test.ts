@@ -875,28 +875,48 @@ describe("what the stylesheet is allowed to animate", () => {
     // the only duration in `base.css` that is not `--motion-fast`: 160ms is the redesign's
     // own figure for it and the reason is written at the rule.
     //
-    // **Fourteen now, because `design/glow/glow.css` brought seven of its own**, and the
-    // count is deliberately still an equality rather than a floor: a transition arriving is
-    // the thing this file exists to notice, and a floor would let the eighth through in
-    // silence. The Glow seven are the card's edge and lift, the pill's colour change at
-    // `--motion-pill`, the chip's, the button's six properties, the segment's fill, the
-    // switch track's colour and the switch thumb's travel at `--motion-modal-in`. Two
-    // stylesheets is now three; `SHEETS.length` stays a floor because that is a count of
+    // **Twenty-three now: seven in `base.css` and sixteen in `design/glow/glow.css`**, and
+    // the count is deliberately still an equality rather than a floor: a transition arriving
+    // is the thing this file exists to notice, and a floor would let the next one through in
+    // silence. The Glow primitives brought seven, the card's edge and lift, the pill's
+    // colour change at `--motion-pill`, the chip's, the button's six properties, the
+    // segment's fill, the switch track's colour and the switch thumb's travel at
+    // `--motion-modal-in`. The composites brought nine: the select's edge, its chevron's
+    // turn and its row's fill; the tab's ink and the underline's travel at
+    // `--motion-underline`; the rail item's ink and fill, its bar's colour and its chevron's
+    // turn, all four on the same rung, because the strip and the rail slide together in the
+    // design's own table. And the stat badge's glow, which is the one transition in the
+    // library that times a `box-shadow` appearing rather than a colour changing.
+    //
+    // Two stylesheets is now three; `SHEETS.length` stays a floor because that is a count of
     // files rather than of decisions.
     expect(SHEETS.length).toBeGreaterThanOrEqual(3);
     expect(ROOT.size).toBeGreaterThan(40);
-    expect(TRANSITIONS.length).toBe(14);
+    expect(TRANSITIONS.length).toBe(23);
     expect(DECLARATIONS.length).toBeGreaterThan(200);
 
-    // Six keyframes, and the walk reaches inside every one. `@keyframes` nests, so a
+    // Eleven keyframes, and the walk reaches inside every one. `@keyframes` nests, so a
     // brace walk that treated it as a style rule would collect one body of gibberish
     // here and check nothing, which is the failure the layout test above would not
     // notice, since it reports what it found rather than what it looked at.
     //
-    // Three of the six are the v3 loops and none has a reader yet: the components that
-    // read them are `design/glow/`, and the pair of assertions this file makes about
-    // them until then is that they are declared once and that the reduced-motion block
-    // can stop them wherever they land.
+    // **The last five are `glow.css`'s and the split between the two files is deliberate.**
+    // `base.css` owns the three loops, because a loop's period is a system-wide decision
+    // this file holds a band over, and it owns `fade-in`, because every enter in the product
+    // collapses to that one under reduced motion. A one-shot enter belongs to the component
+    // that enters: a modal scaling in, a toast rising, a graph node springing. Each is
+    // declared once, which
+    // `no_keyframe_is_declared_twice_across_the_stylesheets` is what keeps true, and each
+    // has a `prefers-reduced-motion` rule in its own sheet replacing it with `fade-in`.
+    //
+    // Each is written with one edge only, `from` for an enter and `to` for an exit, so the
+    // settled state is the element's own computed style and no value in a keyframe is a
+    // second copy of a declaration above it. That is the same pattern `overlay-scrim-in`
+    // established and the reason its own assertion further up asserts the `from` alone.
+    //
+    // `accent-pulse` is the one keyframe still read by nothing. It is the running Block's
+    // 3px accent bar, which is phase 2c's, and it stays declared because the two pulses are
+    // specified apart: retiming one must not silently retime the other.
     expect(KEYFRAME_STEPS.map((r) => r.where.replace(/^\S+ /, ""))).toEqual([
       "@keyframes glow-pulse 0%, 100%",
       "@keyframes glow-pulse 50%",
@@ -907,16 +927,24 @@ describe("what the stylesheet is allowed to animate", () => {
       "@keyframes overlay-scrim-in from",
       "@keyframes bell-pulse from",
       "@keyframes bell-pulse to",
+      "@keyframes glow-modal-in from",
+      "@keyframes glow-modal-out to",
+      "@keyframes glow-toast-in from",
+      "@keyframes glow-toast-out to",
+      "@keyframes glow-node-in from",
     ]);
 
     // The one-shot animations the product declares, so the loop census above is read
     // against a sheet whose other animations are known rather than against silence.
     //
-    // The third is the Glow kebab menu's enter, and it is `fade-in` itself rather than a
-    // keyframe of its own. That is why `glow.css` declares no `prefers-reduced-motion`
-    // block: the reduced form of a fade is the same fade with no time in it, which the
-    // blanket rule in `base.css` already produces. The Glow components that enter by
-    // moving, the Modal and the Toast, bring the block with them.
+    // **Two of the nine are `fade-in` itself and six move.** The kebab menu and the select's
+    // list simply appear, which is why the Glow primitives needed no
+    // `prefers-reduced-motion` block: the reduced form of a fade is the same fade with no
+    // time in it, and the blanket rule in `base.css` already produces that. The four below
+    // them do move, a modal scaling and a toast rising in each direction, and the graph node
+    // springing, so `glow.css` now carries a block that replaces each of their names with
+    // `fade-in`. Rules under that query are excluded from this census by `started()`, which
+    // is why the six appear once here rather than twice.
     expect(
       ANIMATED.filter(({ animation }) => !animation.infinite).map(
         ({ rule, animation }) => `${rule.selector} { ${animation.name} }`,
@@ -925,6 +953,30 @@ describe("what the stylesheet is allowed to animate", () => {
       ".overlay-scrim { overlay-scrim-in }",
       ".terminal-surface[data-bell] { bell-pulse }",
       ".glow-kebab { fade-in }",
+      ".glow-select-list { fade-in }",
+      ".glow-modal { glow-modal-in }",
+      ".glow-modal.is-leaving { glow-modal-out }",
+      ".glow-toast { glow-toast-in }",
+      ".glow-toast.is-leaving { glow-toast-out }",
+      ".glow-graph-node { glow-node-in }",
+    ]);
+
+    // And every one of those six that moves has a reduced-motion rule replacing its name
+    // with `fade-in`. Asserted here rather than left to the blanket duration rule, because
+    // a duration collapsed to 0.01ms makes a transform *correct by accident*: the moment one
+    // of them gains a delay, or a browser honours the query differently, the accident stops
+    // holding and nothing would have said so.
+    const substituted = ALL_RULES.filter(underReduce).flatMap((rule) =>
+      declarations(rule)
+        .filter((d) => d.property === "animation-name" && d.value.trim() === "fade-in")
+        .flatMap(() => rule.selector.split(",").map((part) => part.trim())),
+    );
+    expect(substituted).toEqual([
+      ".glow-modal",
+      ".glow-modal.is-leaving",
+      ".glow-toast",
+      ".glow-toast.is-leaving",
+      ".glow-graph-node",
     ]);
 
     // The parser resolves and takes apart real declarations, rather than being trusted

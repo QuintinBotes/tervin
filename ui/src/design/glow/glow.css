@@ -28,16 +28,64 @@
  *    exceptions, the switch track and the kebab's hit target, each enumerated with its
  *    reason in `design/components.test.ts` rather than left to be discovered.
  *
- * **There is no `prefers-reduced-motion` block here, and that is a decision rather than
- * an omission.** `base.css` already answers the query twice: the blanket rule collapses
- * every duration to 0.01ms, and the rule under it sets `animation: none` on all eight
- * live-state selectors, which is the whole of what a loop in this sheet may sit under. A
- * second list here would be the drift `design/live.ts` exists to prevent. What a component
- * sheet would owe the block is a *substitute* for a one-shot enter that moves something,
- * and this sheet has one enter, the kebab menu's, which is `fade-in` already: the reduced
- * form of a fade is the same fade with no time in it. Task 5's Modal and Toast do move on
- * enter, and the block arrives with them.
+ * **The `prefers-reduced-motion` block at the foot of this file covers this sheet's own
+ * enters and nothing else.** `base.css` already answers the query twice: the blanket rule
+ * collapses every duration to 0.01ms, and the rule under it sets `animation: none` on all
+ * eight live-state selectors, which is the whole of what a loop in this sheet may sit
+ * under. A second copy of *that* list here would be the drift `design/live.ts` exists to
+ * prevent. What a component sheet does owe the query is a *substitute* for a one-shot
+ * enter that moves something, and the five enters below move: a modal scales, a toast
+ * rises, a graph node springs. Each is replaced there by `fade-in`, which is the one
+ * shape safe on all of them.
+ *
+ * The composites' own five keyframes are declared here rather than in `base.css`, which is
+ * the split the two files make everywhere else: `base.css` owns the *loops*, because a
+ * loop's period is a system-wide decision `design/motion.test.ts` holds a band over, and
+ * `fade-in`, because every enter in the product collapses to it. A one-shot enter belongs
+ * to the component that enters.
  */
+
+/* ------------------------------------------------- the three that are not rungs */
+
+/*
+ * Three heights the design draws that are not control heights, named once here.
+ *
+ * `base.css`'s six rungs are what a *control* is: a button, a chip, a field, a bar. None
+ * of these three is one, and putting any of them on that scale would make a seventh rung
+ * out of a number no control will ever be. They are still not literals scattered through
+ * the sheet, because each is drawn in more than one place and the design moves them
+ * together. `design/components.test.ts` enumerates all three with these arguments beside
+ * the switch track and the kebab's hit target, and refuses a fourth that arrives without
+ * one.
+ */
+:root {
+  /*
+   * A row of a list somebody scans: a table row, a rail item, the timeline's track.
+   *
+   * The design writes 48 for all three and they are one decision, not three: a row is a
+   * line of information with a 24px avatar or icon in it and 12px of air above and below.
+   * The timeline is on the same number because it is read as a row of the panel it sits
+   * in rather than as a control.
+   */
+  --glow-row-h: 48px;
+  /*
+   * The stat chip's badge, which is a circle with a count in it and not a control.
+   *
+   * 40px is what makes a two-digit tabular number legible inside a disc at the top of a
+   * 96px chip. It is the one round surface in the library, so it takes a name rather than
+   * a rung: a rung would invite a 40px button.
+   */
+  --glow-badge-h: 40px;
+  /*
+   * A row inside a floating list: the select's options today, the palette's in phase 2b.
+   *
+   * Shorter than `--glow-row-h` on purpose and the difference is the design's. A list you
+   * are choosing from is scanned in one pass with the pointer already moving, so its rows
+   * are tighter than a table's, which are read one at a time. It is a `min-height`
+   * everywhere it is drawn, because a row whose note wraps has to grow rather than clip.
+   */
+  --glow-list-row-h: 40px;
+}
 
 /* ---------------------------------------------------------------- the panel */
 
@@ -763,10 +811,17 @@
  *
  * 24 is the hit target and not a control height: the design draws the trigger as a bare
  * glyph in a 24px square, which is what a pointer has to reach rather than what the control
- * is. It is the second of the two non-rung heights this sheet declares and is enumerated
- * with the switch track in `design/components.test.ts`.
+ * is. It is enumerated with the switch track in `design/components.test.ts`.
+ *
+ * **The modal's close shares the rule rather than repeating it.** The design draws both as
+ * a bare glyph in a 24px square at the muted ink, and they are the same affordance: a
+ * control with no label that a pointer has to be able to hit. One rule with two wearers is
+ * what stops the second one from being 22 or 26 the next time somebody eyeballs it, and
+ * the exemption in `components.test.ts` names the whole selector so a third wearer is a
+ * visible change rather than a silent one.
  */
-.glow-kebab-trigger {
+.glow-kebab-trigger,
+.glow-modal-close {
   display: grid;
   place-items: center;
   width: 24px;
@@ -776,7 +831,8 @@
   color: var(--tervin-muted);
 }
 
-.glow-kebab-trigger:hover {
+.glow-kebab-trigger:hover,
+.glow-modal-close:hover {
   color: var(--tervin-ink);
 }
 
@@ -1006,4 +1062,1577 @@
   width: 14px;
   text-align: center;
   letter-spacing: 0.08em;
+}
+
+/* --------------------------------------------------------------- the select */
+
+/*
+ * A model picker: a 44px field, and a list that groups what is on offer.
+ *
+ * 44 is the rung the design gives the one control in a dialog a person is meant to aim at,
+ * and `design/accent.test.ts` holds that the accent may fill a control at this height and
+ * nothing above it. The field is not filled: it is a chooser rather than the action, so
+ * the accent appears only on its edge while the list is open.
+ */
+.glow-select {
+  position: relative;
+}
+
+.glow-select-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  width: 100%;
+  height: var(--h-44);
+  padding: 0 var(--sp-5);
+  border: 1px solid var(--tervin-line);
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--tervin-ink);
+  font-size: var(--text-body);
+  transition: border-color var(--motion-fast) var(--ease);
+}
+
+/*
+ * Open, and the edge takes the accent at 50%.
+ *
+ * `.is-open` is not one of `design/live.ts`'s eight and does not need to be: a border
+ * colour is neither a gradient nor a glow, so the rule the eight govern does not reach it.
+ * What the softened accent says is the same thing the list below it says louder, that this
+ * control is the one currently being answered.
+ */
+.glow-select-field.is-open {
+  border-color: color-mix(in srgb, var(--tervin-accent) 50%, transparent);
+}
+
+.glow-select-field.is-placeholder {
+  color: var(--tervin-muted);
+}
+
+/*
+ * The provider tile: a 22px square with one letter in it.
+ *
+ * The colour arrives from the caller and is the one colour in this library that is not a
+ * chrome token, which is argued in `Select.tsx` rather than here: a provider's brand hue is
+ * not Tervin's to restyle and must not change when the chrome does. What this rule owns is
+ * the shape and the ink on it, and the ink *is* a token: `--tervin-accent-ink` is the
+ * near-black the design writes on every filled surface.
+ */
+.glow-select-tile {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border-radius: var(--radius-chip);
+  color: var(--tervin-accent-ink);
+  font-family: var(--font-meta);
+  /*
+   * The design writes 10px here and `docs/DESIGN.md` sets the floor at 10.5, so the tile
+   * takes the chip rung. Half a pixel on a single capital inside a 22px square is not a
+   * difference anybody can see; a type floor with an exception in it is.
+   */
+  font-size: var(--text-chip);
+  font-weight: 500;
+}
+
+/*
+ * The disclosure, drawn as the icon set's chevron rather than as a pair of triangles.
+ *
+ * `Components.dc.html` writes the two characters, down and up, and `Tervin.dc.html` draws
+ * one SVG turned over. The surface file wins here because it is the one showing a select
+ * inside the product, and it also costs less: neither triangle is in a bundled face, so the
+ * character form would put two more entries in `glyphs.test.ts`'s inventory drawn by
+ * whatever the platform supplies, at an advance this repository does not know. Neither is
+ * written above either, because that scan reads a comment exactly as it reads a string.
+ *
+ * The design times the turn at 160ms, which is not a rung. `--motion-fast` is the nearest
+ * and is the right one by role: this is a control answering a click, which is the row of
+ * the table 120ms is cut from.
+ */
+.glow-select-chevron {
+  margin-left: auto;
+  color: var(--tervin-muted);
+  transition: transform var(--motion-fast) var(--ease);
+}
+
+.glow-select-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+/*
+ * The list, at the modal elevation because it floats over the dialog it is inside.
+ *
+ * `.glow-select-list` is on `design/chrome.test.ts`'s glass list, so the blur here needs no
+ * argument beyond the design's: this surface is over a modal that is itself over the
+ * workspace, which is exactly where a blur reads.
+ */
+.glow-select-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid color-mix(in srgb, var(--tervin-accent) 35%, transparent);
+  border-radius: var(--radius-button);
+  background: var(--tervin-overlay);
+  backdrop-filter: var(--tervin-glass-blur);
+  box-shadow: var(--tervin-elevation-3);
+  animation: fade-in var(--motion-fast) var(--ease);
+}
+
+.glow-select-group {
+  padding: var(--sp-3) var(--sp-5) 5px;
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tervin-muted);
+}
+
+.glow-select-group + .glow-select-group,
+.glow-select-row + .glow-select-group {
+  border-top: 1px solid var(--tervin-hairline);
+}
+
+.glow-select-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  width: 100%;
+  min-height: var(--glow-list-row-h);
+  padding: var(--sp-2) var(--sp-5);
+  color: var(--tervin-ink);
+  font-size: var(--text-body);
+  text-align: left;
+  transition: background var(--motion-fast) var(--ease);
+}
+
+.glow-select-row:hover:not(:disabled) {
+  background: var(--tervin-hover);
+}
+
+/*
+ * The chosen row, tinted rather than filled.
+ *
+ * `[aria-selected="true"]` is one of the eight, so the accent is allowed here by the rule
+ * rather than by an exception, and it is a 14% tint rather than the gradient because a
+ * filled row in a scrolling list reads as a button somebody has to press again.
+ */
+.glow-select-row[aria-selected="true"] {
+  background: color-mix(in srgb, var(--tervin-accent) 14%, transparent);
+}
+
+/*
+ * A row that cannot be chosen, at the design's 0.45, with the reason where the runtime
+ * would have been.
+ *
+ * Greyed *and* worded: the opacity is what a glance sees and the sentence at the right is
+ * what says why, in red because a missing binary is a fact about this machine rather than
+ * a condition the reader can meet by waiting.
+ */
+.glow-select-row:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.glow-select-note {
+  margin-left: auto;
+  font-size: var(--text-meta);
+  text-align: right;
+  color: var(--tervin-muted);
+}
+
+.glow-select-note.is-unavailable {
+  color: var(--tervin-red);
+}
+
+/* ---------------------------------------------------------------- the modal */
+
+/*
+ * The dialog the design draws: 560 wide, the modal corner, elevation 3.
+ *
+ * **It is a child of `base.css`'s `.overlay-scrim` rather than of a scrim of its own.**
+ * There is one wash in this product and one fade on it, and thirteen dialogs each writing
+ * their own is the defect `design/overlays.test.ts` exists for. What is new here is the
+ * *card*: `.overlay-surface` is the surface vocabulary this library replaces, so the two
+ * recipes stand side by side until the last legacy dialog is re-composed, and that test
+ * now names both rather than counting one.
+ *
+ * `inset: 0` with `margin: auto` and a content height is what centres it without an
+ * element between the scrim and the card. A wrapper would have been the obvious spelling
+ * and it is the one thing the layout may not have: the scan that finds every dialog reads
+ * the first `className` after the scrim's, so a wrapper would be read as the card and the
+ * real one would never be checked.
+ */
+.glow-modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: 560px;
+  height: fit-content;
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: var(--sp-8);
+  border: 1px solid color-mix(in srgb, var(--tervin-accent) 35%, transparent);
+  border-radius: var(--radius-modal);
+  background: var(--tervin-overlay);
+  backdrop-filter: var(--tervin-glass-blur);
+  box-shadow: var(--tervin-elevation-3);
+  animation: glow-modal-in var(--motion-modal-in) var(--ease);
+}
+
+/*
+ * Leaving, and it leaves faster than it came.
+ *
+ * The class is on for the length of the exit and the component removes itself when the
+ * animation reports it is over, which is why there is no duration in the component: the
+ * one number is here, `--motion-modal-out`, and `Modal.tsx` says what it does when the
+ * event never arrives.
+ */
+.glow-modal.is-leaving {
+  animation: glow-modal-out var(--motion-modal-out) var(--ease) forwards;
+}
+
+.glow-modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-5);
+  margin-bottom: 18px;
+}
+
+/*
+ * The dialog's own glyph tile, at the form rung because it is the size of a control.
+ *
+ * Outlined in the accent rather than filled with it: a filled tile at the top left of a
+ * modal is a second primary action competing with the one in the footer.
+ */
+.glow-modal-mark {
+  display: grid;
+  place-items: center;
+  width: var(--h-36);
+  height: var(--h-36);
+  flex: 0 0 var(--h-36);
+  border: 1px solid color-mix(in srgb, var(--tervin-accent) 40%, transparent);
+  border-radius: var(--radius-card);
+  color: var(--tervin-accent);
+}
+
+.glow-modal-headings {
+  flex: 1;
+  min-width: 0;
+}
+
+.glow-modal-title {
+  font-size: var(--text-title);
+  font-weight: 600;
+  color: var(--tervin-ink);
+}
+
+/*
+ * The subtitle, which is a chip rather than a second line of prose.
+ *
+ * What goes here is the name of the thing the dialog is about, "Implement auth service",
+ * and a name is a label rather than a sentence. Outlined in the running colour at 35%, the
+ * design's own treatment.
+ */
+.glow-modal-subtitle {
+  display: inline-flex;
+  align-items: center;
+  height: var(--h-20);
+  margin-top: var(--sp-2);
+  padding: 0 var(--sp-3);
+  border: 1px solid color-mix(in srgb, var(--tervin-role-coder) 35%, transparent);
+  border-radius: var(--radius-chip);
+  font-size: var(--text-meta);
+  color: var(--tervin-role-coder);
+}
+
+.glow-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.glow-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-5);
+}
+
+/* ---------------------------------------------------------------- the toast */
+
+/*
+ * A sentence that takes itself away: 44 tall, the modal elevation, one dot and one action.
+ *
+ * Elevation 3 because it floats over everything, including the dialog that raised it, and
+ * glass because it is drawn over the terminal well. `.glow-toast` is on
+ * `design/chrome.test.ts`'s glass list for that reason.
+ *
+ * The border is the tone at 35%, the same alpha the pill's edge takes, so a toast and the
+ * status pill it is about are the same material. The fill is not toned: a coloured strip
+ * across the bottom of the window is the thing this must not become.
+ */
+.glow-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  min-height: var(--h-44);
+  padding: 0 var(--sp-3) 0 14px;
+  border: 1px solid color-mix(in srgb, var(--toast-ink) 35%, transparent);
+  border-radius: var(--radius-card);
+  background: var(--tervin-overlay);
+  backdrop-filter: var(--tervin-glass-blur);
+  box-shadow: var(--tervin-elevation-3);
+  color: var(--tervin-ink);
+  font-size: var(--text-body);
+  pointer-events: auto;
+  animation: glow-toast-in var(--motion-toast-in) var(--ease);
+}
+
+.glow-toast.is-leaving {
+  animation: glow-toast-out var(--motion-toast-out) var(--ease) forwards;
+}
+
+.glow-toast.is-info {
+  --toast-ink: var(--tervin-role-coder);
+}
+
+.glow-toast.is-good {
+  --toast-ink: var(--tervin-green);
+}
+
+.glow-toast.is-warn {
+  --toast-ink: var(--tervin-amber);
+}
+
+.glow-toast.is-bad {
+  --toast-ink: var(--tervin-red);
+}
+
+.glow-toast-dot {
+  background: var(--toast-ink);
+}
+
+.glow-toast-text {
+  white-space: nowrap;
+}
+
+/*
+ * The action, at the inline-below rung and outlined in the toast's own tone.
+ *
+ * 28 rather than 32: the toast is 44 tall and a 32px control inside it leaves 6px above and
+ * below, which reads as a button in a box rather than as an offer at the end of a sentence.
+ */
+.glow-toast-action {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: var(--h-28);
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--toast-ink) 35%, transparent);
+  border-radius: var(--radius-chip);
+  color: var(--toast-ink);
+  font-size: var(--text-secondary);
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------------- the table */
+
+/*
+ * Rows, hairlines and no zebra.
+ *
+ * The design's own sentence for this section is "48px rows, hairline separators, no zebra,
+ * no cards", and the third is the one worth writing down: alternating row fills are a way
+ * of making a row traceable across a wide table, and they cost a second background colour
+ * that every state tint then has to fight. A hairline does the same work with no colour at
+ * all.
+ */
+.glow-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.glow-table-head {
+  height: var(--h-32);
+  padding: 0 var(--sp-4);
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--tervin-muted);
+}
+
+.glow-row {
+  height: var(--glow-row-h);
+  border-bottom: 1px solid var(--tervin-hairline);
+}
+
+/*
+ * A row waiting on you, tinted at 4%.
+ *
+ * Far lighter than a pill's 7.8%, and deliberately: a pill is 20px of a card and this is a
+ * whole row of a table, so the same alpha across that area reads as a highlight somebody
+ * applied rather than as a state. The word is still in the row, in the pill at its right,
+ * which is what actually carries the fact.
+ */
+.glow-row.is-waiting {
+  background: color-mix(in srgb, var(--tervin-amber) 4%, transparent);
+}
+
+.glow-cell {
+  padding: 0 var(--sp-4);
+  font-size: var(--text-body);
+  vertical-align: middle;
+}
+
+/*
+ * A cell holding a number, a duration or a cost.
+ *
+ * The chrome's mono with tabular figures, because a column of costs that does not line up
+ * is a column nobody can compare down. `--font-meta` and not `--font-mono`, for the reason
+ * `base.css` gives at `.section-label`: this is Tervin's chrome and must not change shape
+ * when somebody changes their terminal font.
+ */
+.glow-cell.is-numeric {
+  font-family: var(--font-meta);
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--tervin-ink-2);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ----------------------------------------------------------------- the tabs */
+
+.glow-tabs {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  min-height: var(--h-36);
+}
+
+.glow-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--h-32);
+  padding: 0 var(--sp-7);
+  color: var(--tervin-muted);
+  font-size: var(--text-body);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color var(--motion-fast) var(--ease);
+}
+
+.glow-tab[aria-selected="true"] {
+  color: var(--tervin-ink);
+}
+
+/*
+ * One underline that slides, rather than one per tab that fades.
+ *
+ * The design draws it the second way, an absolutely positioned bar inside every tab at
+ * opacity 0 or 1, and the brief asks for the first: a single 2px bar 4px under the strip
+ * that moves to the chosen tab over 200ms. Sliding is the version that says *this replaced
+ * that*, which is what a tab strip is for, and it is one element rather than one per tab.
+ *
+ * It moves by `transform` and is sized by `width`, both written by the component from the
+ * measured tab, because there is no CSS that can know how wide a word is. The transform is
+ * what is timed; the width is not, so a strip whose labels change does not animate a
+ * stretch on its way across.
+ */
+.glow-tabs-underline {
+  position: absolute;
+  left: 0;
+  bottom: -4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--tervin-line);
+  transition: transform var(--motion-underline) var(--ease);
+}
+
+/*
+ * The underline takes the gradient only while a tab is selected.
+ *
+ * Written as a sibling selector rather than on `.glow-tabs-underline` alone, and that is
+ * the whole reason the bar is the last child of the strip. `design/chrome.test.ts` allows a
+ * gradient only under a selector that says something is live, `[aria-selected="true"]` is
+ * one of the eight, and this is true rather than a way around the rule: a strip with
+ * nothing selected has nothing to underline.
+ */
+.glow-tab[aria-selected="true"] ~ .glow-tabs-underline {
+  background: var(--tervin-gradient);
+}
+
+/*
+ * A tab's own count, which is a number and not a state.
+ *
+ * The neutral chip rather than the amber badge a rail item carries: a rail badge means
+ * *there is something here for you*, and "4 conflicts" on a tab means the tab has four
+ * things in it.
+ */
+.glow-tab-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--h-20);
+  height: var(--h-20);
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-chip);
+  border: 1px solid var(--tervin-line);
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  color: var(--tervin-muted);
+}
+
+/* ----------------------------------------------------------------- the rail */
+
+/*
+ * The surface navigation: 64 collapsed, 220 expanded, 48px items.
+ *
+ * Two widths and not a range. 64 is an icon in a 24px box with 20px either side, which is
+ * the narrowest a target can be and still be aimed at without care; 220 is what fits the
+ * longest surface name, its badge and the air the design draws, with no label ever
+ * wrapping. Anything between them is a rail that has to decide what to truncate.
+ */
+.glow-rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 64px;
+  border-right: 1px solid var(--tervin-line);
+}
+
+.glow-rail.is-expanded {
+  width: 220px;
+}
+
+.glow-rail-items {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-top: var(--sp-2);
+}
+
+/*
+ * One item, and the two things that change with the rail's width.
+ *
+ * Collapsed, the icon is centred in the 64px column; expanded, the row becomes a left
+ * flush list with 18px of lead. Both are the design's, and the transition times colour and
+ * fill only: the width change is a layout change and `design/motion.test.ts` refuses to let
+ * one be animated at all.
+ */
+.glow-rail-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-5);
+  width: 100%;
+  height: var(--glow-row-h);
+  margin-bottom: var(--sp-1);
+  color: var(--tervin-muted);
+  font-size: var(--text-control);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color var(--motion-underline) var(--ease),
+    background var(--motion-underline) var(--ease);
+}
+
+.glow-rail.is-expanded .glow-rail-item {
+  justify-content: flex-start;
+  padding-left: 18px;
+}
+
+/*
+ * The current surface: the ink comes up and the fill is the accent at 7%.
+ *
+ * `[aria-current]` is what a screen reader is told and it is also the selector the fill and
+ * the bar below are keyed on, so there is one fact and not two. 7% is the design's own
+ * `rgba(139,92,246,0.07)`.
+ */
+.glow-rail-item[aria-current] {
+  color: var(--tervin-ink);
+  background: color-mix(in srgb, var(--tervin-accent) 7%, transparent);
+}
+
+/*
+ * The 2px left border, drawn as a child so it can carry the gradient and be timed.
+ *
+ * A `border-left` on the item would be a box-model change between two items and would move
+ * the icon by two pixels when the selection moved. This is an absolutely positioned bar
+ * inset 9px top and bottom, which is the design's own inset, and only its colour changes.
+ */
+.glow-rail-bar {
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: transparent;
+  transition: background var(--motion-underline) var(--ease);
+}
+
+.glow-rail-item[aria-current] .glow-rail-bar {
+  background: var(--tervin-gradient);
+}
+
+.glow-rail-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+}
+
+/*
+ * A rail badge, which is amber because it means somebody is waiting on you.
+ *
+ * Outlined rather than filled at 14% the way the stat chip's is: this one sits beside a
+ * word in a narrow column, and a filled disc there reads as a notification bubble.
+ */
+.glow-rail-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--h-20);
+  height: var(--h-20);
+  margin-left: auto;
+  margin-right: var(--sp-5);
+  padding: 0 var(--sp-2);
+  border: 1px solid color-mix(in srgb, var(--tervin-amber) 40%, transparent);
+  border-radius: var(--radius-chip);
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  color: var(--tervin-amber);
+}
+
+.glow-rail-foot {
+  flex: none;
+  border-top: 1px solid var(--tervin-line);
+  padding: var(--sp-3);
+}
+
+/*
+ * The chevron at the foot, which turns rather than being swapped for a second glyph.
+ *
+ * One icon and one rotation: two glyphs would be two things to keep pointing the right way,
+ * and the design draws exactly this, `transform: rotate(...)` over 200ms on a single path.
+ */
+.glow-rail-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: var(--h-32);
+  border: 1px solid var(--tervin-line);
+  border-radius: var(--radius-button);
+  color: var(--tervin-muted);
+}
+
+.glow-rail-toggle-chevron {
+  /*
+   * Turned a quarter to point at the edge it moves. The icon set has one chevron, drawn
+   * pointing down for the select's disclosure, and this is the same path rather than a
+   * second glyph that has to be kept pointing the right way: collapsed it points right,
+   * which is where the rail will go, and expanded it points left.
+   */
+  transform: rotate(-90deg);
+  transition: transform var(--motion-underline) var(--ease);
+}
+
+.glow-rail-toggle-chevron.is-expanded {
+  transform: rotate(90deg);
+}
+
+/* -------------------------------------------------------------- the top bar */
+
+/*
+ * The 56px band, and three slots.
+ *
+ * This rule is layout and nothing else: what goes in the clusters is the surface's, which is
+ * phase 2b's. The centre is `margin: 0 auto` on a fixed-width child rather than
+ * `justify-content: center` on the row, because the two clusters are different widths and a
+ * centred row would put the search pill wherever their difference left it.
+ */
+.glow-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  height: var(--h-56);
+  padding: 0 14px 0 var(--sp-7);
+  border-bottom: 1px solid var(--tervin-line);
+}
+
+.glow-topbar-left,
+.glow-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  flex: none;
+}
+
+.glow-topbar-right {
+  margin-left: auto;
+}
+
+.glow-topbar-centre {
+  margin: 0 auto;
+  flex: none;
+}
+
+/* ------------------------------------------------------------ the stat chip */
+
+/*
+ * A number worth glancing at: 96 tall, 240 wide at the least, and a badge that glows only
+ * while the count is still moving.
+ *
+ * Neither dimension is a control height and neither is close to the scale's range, so both
+ * are literals with the design's own figures. 96 is what fits a 40px badge over a 24px
+ * number with the padding the design draws; 240 is the width at which five of them wrap to
+ * two rows on a laptop rather than to five.
+ */
+.glow-stat {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 240px;
+  height: 96px;
+  padding: 0 var(--sp-8);
+  border: 1px solid var(--tervin-glass-border);
+  border-radius: var(--radius-card);
+  background: var(--tervin-glass);
+  flex: 1 1 240px;
+}
+
+.glow-stat.is-cyan {
+  --stat-ink: var(--tervin-role-coder);
+}
+
+.glow-stat.is-green {
+  --stat-ink: var(--tervin-green);
+}
+
+.glow-stat.is-amber {
+  --stat-ink: var(--tervin-amber);
+}
+
+.glow-stat.is-violet {
+  --stat-ink: var(--tervin-accent);
+}
+
+.glow-stat.is-neutral {
+  --stat-ink: var(--tervin-muted);
+}
+
+/*
+ * The badge: a tinted disc, never an icon in a coloured circle.
+ *
+ * `CLAUDE.md` rejects an icon in a coloured circle as decoration and admits exactly this
+ * shape, a tinted badge carrying a number, which is what makes the count legible at a
+ * glance rather than making the chip look important. 14% is the design's tint for a filled
+ * disc, the same one `.glow-chip-badge` takes, and the note at `.glow-pill` argues why it is
+ * not that element's 7.8%.
+ */
+.glow-stat-badge {
+  display: grid;
+  place-items: center;
+  width: var(--glow-badge-h);
+  height: var(--glow-badge-h);
+  flex: 0 0 var(--glow-badge-h);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--stat-ink) 14%, transparent);
+  color: var(--stat-ink);
+  transition: box-shadow var(--motion-fast) var(--ease);
+}
+
+/*
+ * The glow, and only while the count is live.
+ *
+ * Three glows exist because the design specifies a bloom for three states, and all three
+ * are things happening now. A green count is a record of something finished and a grey one
+ * is a count of nothing in particular, so neither can be live at all: `StatChip.tsx` says
+ * that in its type rather than leaving a tone here with no rule to reach.
+ */
+.glow-stat.is-cyan .glow-stat-badge[data-live] {
+  box-shadow: var(--tervin-glow-cyan);
+}
+
+.glow-stat.is-amber .glow-stat-badge[data-live] {
+  box-shadow: var(--tervin-glow-amber);
+}
+
+.glow-stat.is-violet .glow-stat-badge[data-live] {
+  box-shadow: var(--tervin-glow-violet);
+}
+
+/*
+ * The figure, in tabular mono at 24/600.
+ *
+ * Tabular because these chips sit in a row and a count that changes from 9 to 10 must not
+ * move the label under it. 24px is above every rung on the type scale and is the design's,
+ * which is what makes this the one number on the surface a reader takes in first.
+ */
+.glow-stat-value {
+  display: block;
+  font-family: var(--font-meta);
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--tervin-ink);
+  line-height: 1.1;
+}
+
+.glow-stat-label {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--text-secondary);
+  color: var(--tervin-muted);
+}
+
+/*
+ * The sparkline's slot, and where its colour comes from.
+ *
+ * `StatChip` hands `Sparkline` the string `currentColor` rather than a token, which is the
+ * one call site in the library that does. The chip's tone is a class and the line has to
+ * follow it: five `var()` strings chosen by a branch in the component would put the tone in
+ * two places, and the second would be the one that went stale. So the slot carries the ink
+ * and the stroke inherits it.
+ */
+.glow-stat-spark {
+  margin-left: auto;
+  flex: none;
+  color: var(--stat-ink);
+}
+
+/* ---------------------------------------------------------------- the graph */
+
+/*
+ * The orchestration graph: a dotted field, nodes laid out by dagre, and observed edges.
+ *
+ * The dotted background is the design's 22px grid, drawn as a radial gradient rather than
+ * as an image so there is no asset to ship and no second copy at a different density. It is
+ * not a gradient in the sense `design/chrome.test.ts` polices: that rule is about
+ * `--tervin-gradient`, the accent run, and this is a dot pattern in the ink at 4.5%.
+ */
+.glow-graph-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+/*
+ * What is drawn when the fleet is idle, in the design's own words.
+ *
+ * Not the `Empty` component, which is a surface's apology with a route out of it. This is a
+ * panel inside a dock and there is nothing to offer: an agent starts from the Board, not
+ * from the picture of the agents that are not running.
+ */
+.glow-graph-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: var(--text-body);
+  color: var(--tervin-muted);
+}
+
+.glow-graph {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--tervin-ink) 4.5%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 22px 22px;
+}
+
+.glow-graph-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--h-44);
+  padding: 0 var(--sp-4) 0 14px;
+  border-bottom: 1px solid var(--tervin-line);
+}
+
+.glow-graph-heading {
+  font-family: var(--font-meta);
+  font-size: var(--text-meta);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tervin-ink-2);
+  white-space: nowrap;
+}
+
+.glow-graph-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/*
+ * A cluster: the dashed box that says these Threads are under one Spec.
+ *
+ * Dashed rather than solid, which is the design's, and it is the right distinction: a solid
+ * box is a container somebody can act on and a cluster is only a grouping the layout found.
+ */
+.glow-graph-cluster {
+  fill: color-mix(in srgb, var(--tervin-ink) 1.8%, transparent);
+  stroke: color-mix(in srgb, var(--tervin-ink) 9%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+/*
+ * The two captions in the picture, at the chip rung rather than the design's 10.
+ *
+ * `docs/DESIGN.md`'s floor is 10.5 and it is about interface text, which these are: a
+ * cluster's name and a Thread's task title are words somebody reads, not a chart's tick
+ * marks. The design draws them at 10 and 9.5; both come up to the rung, because a floor
+ * that the one surface with the smallest type in it is exempt from is not a floor.
+ */
+.glow-graph-cluster-label,
+.glow-graph-caption {
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  letter-spacing: 0.06em;
+  fill: var(--tervin-muted);
+}
+
+/*
+ * A node, springing in once.
+ *
+ * 320ms is `--motion-node`, the longest rung on the scale and 80 under the ceiling. The
+ * design asks for a spring with damping 0.7 and **CSS has no spring**: a cubic-bezier is a
+ * fixed curve and cannot express one. `cubic-bezier(0.34, 1.56, 0.64, 1)` is the closest
+ * honest thing, a curve whose control point above 1 makes the node overshoot its size once
+ * and settle. One overshoot, not a decaying series of them, and `docs/COMPONENTS.md` says
+ * so beside the number.
+ */
+.glow-graph-node {
+  animation: glow-node-in var(--motion-node) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/*
+ * The circle, tinted from the role's own colour.
+ *
+ * `currentColor` rather than a custom property written at the call site: the role arrives as
+ * `.glow-role-*`, which is a class that sets `color`, and a node whose tint came from a role
+ * token assembled at the call site would be an interpolated custom property that
+ * `design/tokens.test.ts` cannot expand and therefore refuses. That scan reads comments as
+ * well as declarations, so this paragraph describes the form rather than spelling it out.
+ * 15% is the design's `ROLE.coder + "26"`, an alpha byte of 38/255.
+ */
+.glow-graph-node-body {
+  fill: color-mix(in srgb, currentColor 15%, transparent);
+  stroke: color-mix(in srgb, var(--tervin-ink) 18%, transparent);
+  stroke-width: 1;
+}
+
+.glow-graph-node.is-running .glow-graph-node-body {
+  stroke: var(--tervin-role-coder);
+  stroke-width: 2;
+}
+
+.glow-graph-node.is-waiting .glow-graph-node-body {
+  stroke: var(--tervin-amber);
+  stroke-width: 2;
+}
+
+.glow-graph-node-tag {
+  font-family: var(--font-meta);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  fill: var(--tervin-ink);
+}
+
+.glow-graph-node-label {
+  font-size: 12px;
+  fill: var(--tervin-ink);
+}
+
+.glow-graph-node.is-running .glow-graph-node-label,
+.glow-graph-node.is-waiting .glow-graph-node-label {
+  font-weight: 600;
+}
+
+/*
+ * An edge, and it exists only where a handoff was recorded.
+ *
+ * Resolved edges are the accent at 40%; a handoff still in flight is drawn in the running
+ * colour and its dashes travel. `edge-flow` is `base.css`'s, an 8px dash and a 6px gap so
+ * the pattern repeats every 14px and -28 is exactly two periods, and it runs under
+ * `[data-live]`, which is one of `design/live.ts`'s eight and is what
+ * `prefers-reduced-motion` already stops.
+ */
+.glow-graph-edge {
+  fill: none;
+  stroke: var(--tervin-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 4 5;
+  opacity: 0.4;
+}
+
+.glow-graph-edge[data-live] {
+  stroke: var(--tervin-role-coder);
+  stroke-dasharray: 8 6;
+  opacity: 0.95;
+  animation: edge-flow 1.2s linear infinite;
+}
+
+/*
+ * The arrowheads, coloured here rather than on the edge that references them.
+ *
+ * A `<marker>` does not inherit paint from the element that points at it, so `currentColor`
+ * inside one resolves against the `<defs>` and every edge would get one colour. Two markers
+ * with a class each is the spelling that keeps both a token.
+ */
+.glow-graph-arrow {
+  fill: var(--tervin-accent);
+}
+
+.glow-graph-arrow.is-live {
+  fill: var(--tervin-role-coder);
+}
+
+.glow-graph-edge-label {
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  letter-spacing: 0.06em;
+  fill: var(--tervin-muted);
+}
+
+/* ------------------------------------------------------------- the timeline */
+
+/*
+ * Every stored event on one track, and a playhead somebody can drag along it.
+ *
+ * The track is `--glow-row-h`, the same 48 a table row takes, because it is read as a row
+ * of the panel it sits in. What is inside it is 3px of rule, a dot per event and the
+ * playhead; none of those is a control height and all of them are graphics.
+ */
+.glow-timeline-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.glow-timeline {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--glow-row-h);
+  cursor: ew-resize;
+}
+
+.glow-timeline-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tervin-ink) 8%, transparent);
+}
+
+/*
+ * The elapsed portion wears `.glow-bar-fill`, which is the criteria meter's own class.
+ *
+ * Not a coincidence and not reuse for its own sake: `design/live.ts` names that selector as
+ * one of the three elements allowed to carry the gradient at rest, and the argument written
+ * there is that a proportion drawn in the accent run is *what the element is* rather than a
+ * state it has entered. The played part of a timeline is a proportion in exactly that
+ * sense. Wearing the class rather than copying its declaration is what keeps that list at
+ * three names instead of growing one per element that has the same claim to make.
+ */
+.glow-timeline-elapsed {
+  position: absolute;
+  left: 0;
+  height: 3px;
+  border-radius: 2px;
+}
+
+/*
+ * An event, as a dot on the track.
+ *
+ * The ring is the page colour rather than a shade of it, so a dot that lands on top of
+ * another is still two dots. Dots that the playhead has passed are drawn larger, which is
+ * the design's way of saying *this already happened* without a second colour.
+ */
+.glow-timeline-dot {
+  position: absolute;
+  transform: translateX(-50%);
+  border: 2px solid var(--tervin-bg);
+  background: var(--event-ink);
+}
+
+.glow-timeline-dot.is-start {
+  --event-ink: var(--tervin-role-coder);
+}
+
+.glow-timeline-dot.is-handoff {
+  --event-ink: var(--tervin-accent);
+}
+
+.glow-timeline-dot.is-approval {
+  --event-ink: var(--tervin-amber);
+}
+
+.glow-timeline-dot.is-completion {
+  --event-ink: var(--tervin-green);
+}
+
+.glow-timeline-dot.is-failure {
+  --event-ink: var(--tervin-red);
+}
+
+.glow-timeline-dot.is-passed {
+  width: 9px;
+  height: 9px;
+}
+
+/*
+ * The playhead's carriage, and the reason there is one.
+ *
+ * The playhead moves by transform rather than by `left`, because a `left` written on every
+ * pointer move relays the panel out sixty times a second and the design's own rule is that
+ * everything that moves is a transform. But `translateX(62%)` is 62% of *the translated
+ * element's own width*, and the playhead is 2px wide, so a percentage on it would move it
+ * one pixel and a quarter. So the percentage goes on a carriage that spans the track: its
+ * width is the track's, 62% of it is 62% of the run, and the 2px rule rides at its left
+ * edge.
+ *
+ * `pointer-events: none` on the carriage, because it covers the whole track and would
+ * otherwise swallow the press that jumps the playhead; the rule itself takes them back.
+ */
+.glow-timeline-head {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  bottom: 16px;
+  pointer-events: none;
+}
+
+.glow-timeline-playhead {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--tervin-ink);
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+
+.glow-timeline-grip {
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--tervin-ink);
+}
+
+.glow-timeline-ticks {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  color: var(--tervin-muted);
+  pointer-events: none;
+}
+
+.glow-timeline-transport {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.glow-timeline-stamp {
+  margin-left: auto;
+  font-family: var(--font-meta);
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--tervin-ink-2);
+}
+
+/*
+ * The Live / Scrubbed control, which is a status pill somebody can press.
+ *
+ * The button declares nothing of its own: the pill inside it carries the whole treatment,
+ * so "Live" here and "Live" on a Thread row are the same word in the same colour pulsing at
+ * the same period. A second pill drawn locally is how two of them come to disagree.
+ */
+.glow-timeline-live {
+  display: inline-flex;
+  flex: none;
+}
+
+/* ---------------------------------------------------------------- the chart */
+
+/*
+ * Observed series only, and the words when there is no series at all.
+ *
+ * A chart is not the progress bar `docs/INDICATION.md` refuses and the difference is whose
+ * claim the number is: every point here was reported by something and the axis is the range
+ * of what was reported. Nothing here is an estimate of when work will end.
+ */
+.glow-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/*
+ * The unit and the range, on the chart rather than in a caption beside it.
+ *
+ * "Cost per day, USD" and "last 12 days" are what make the picture readable, and a chart
+ * whose unit is somewhere else is a chart that gets screenshotted without it.
+ */
+.glow-chart-head {
+  display: flex;
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tervin-muted);
+}
+
+.glow-chart-range {
+  margin-left: auto;
+}
+
+.glow-chart-line {
+  display: block;
+}
+
+.glow-chart-grid {
+  stroke: color-mix(in srgb, var(--tervin-ink) 5%, transparent);
+  stroke-width: 1;
+}
+
+.glow-chart-stroke {
+  fill: none;
+  stroke: var(--tervin-role-coder);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.glow-chart-area {
+  fill: var(--tervin-role-coder);
+  fill-opacity: 0.18;
+  stroke: none;
+}
+
+.glow-chart-row {
+  display: flex;
+  font-size: var(--text-secondary);
+  color: var(--tervin-ink-2);
+  margin-bottom: var(--sp-1);
+}
+
+.glow-chart-count {
+  margin-left: auto;
+  font-family: var(--font-meta);
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--tervin-muted);
+}
+
+.glow-chart-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--tervin-ink) 8%, transparent);
+  overflow: hidden;
+}
+
+.glow-chart-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--bar-ink);
+}
+
+.glow-chart-bar-fill.is-cyan {
+  --bar-ink: var(--tervin-role-coder);
+}
+
+.glow-chart-bar-fill.is-green {
+  --bar-ink: var(--tervin-green);
+}
+
+.glow-chart-bar-fill.is-amber {
+  --bar-ink: var(--tervin-amber);
+}
+
+.glow-chart-bar-fill.is-red {
+  --bar-ink: var(--tervin-red);
+}
+
+.glow-chart-bar-fill.is-violet {
+  --bar-ink: var(--tervin-accent);
+}
+
+/*
+ * No data, said in the design's own words and drawn as a box the size of the chart.
+ *
+ * The same size deliberately: a surface whose chart has not started must not reflow when it
+ * does, and a one-line sentence where a 100px chart will be is exactly that reflow.
+ */
+.glow-chart-absent {
+  display: grid;
+  place-items: center;
+  height: 120px;
+  padding: var(--sp-7);
+  border: 1px solid var(--tervin-line);
+  border-radius: var(--radius-card);
+  font-size: var(--text-control);
+  text-align: center;
+  color: var(--tervin-muted);
+}
+
+/* ------------------------------------------------------------- the diff view */
+
+/*
+ * Added and removed lines, tinted from the chrome's own diff pair, with the agent that
+ * wrote each hunk named on it.
+ *
+ * `--tervin-diff-add` and `--tervin-diff-del` are the two tokens `applyChrome` writes for
+ * this and nothing else, and they were the last two names on `design/tokens.test.ts`'s
+ * defined-but-unread list. Each is already a `color-mix` at 14% under every chrome, so the
+ * fill is the token itself rather than a mix of a mix.
+ */
+.glow-diff {
+  border: 1px solid var(--tervin-line);
+  border-radius: var(--radius-button);
+  overflow: hidden;
+  background: var(--tervin-well-alt);
+}
+
+.glow-diff-row {
+  display: flex;
+  gap: var(--sp-5);
+  align-items: center;
+  padding: 3px var(--sp-4);
+}
+
+.glow-diff-row.is-add {
+  background: var(--tervin-diff-add);
+}
+
+.glow-diff-row.is-del {
+  background: var(--tervin-diff-del);
+}
+
+.glow-diff-gutter {
+  flex: none;
+  width: 28px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: var(--text-control);
+  color: var(--tervin-muted);
+}
+
+/*
+ * The line itself, in the *terminal's* face rather than the chrome's.
+ *
+ * `--font-mono` and not `--font-meta`, which is the opposite call to the one `.glow-field`
+ * makes and for the same reason: a diff line is the user's own source, so it is set in the
+ * face they chose to read source in. A variable's name is Tervin's chrome; a line of their
+ * code is not.
+ */
+.glow-diff-line {
+  min-width: 0;
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: var(--text-control);
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--tervin-ink-2);
+}
+
+.glow-diff-row.is-add .glow-diff-line {
+  color: var(--tervin-green);
+}
+
+.glow-diff-row.is-del .glow-diff-line {
+  color: var(--tervin-red);
+}
+
+/*
+ * The attribution badge, outlined in the role's colour with the role's name in it.
+ *
+ * Outlined and worded rather than a coloured dot: which agent wrote a hunk is the fact this
+ * view exists to carry, and a colour alone would make five roles five hues nobody has a key
+ * for. The colour arrives as `.glow-role-*`, so the badge draws in `currentColor` and the
+ * border is a mix of it.
+ */
+.glow-diff-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: var(--h-20);
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: var(--radius-chip);
+  font-size: var(--text-meta);
+  white-space: nowrap;
+}
+
+.glow-diff-agent-dot {
+  background: currentColor;
+}
+
+/*
+ * Side by side: two columns of the same rows, and the gutter between them is a rule.
+ *
+ * `grid` rather than two scrolling panes, so the two halves cannot drift out of step: a
+ * side-by-side diff whose columns scroll independently is one nobody can read across.
+ */
+.glow-diff.is-split .glow-diff-row {
+  display: grid;
+  grid-template-columns: 1fr 1px 1fr;
+  gap: 0;
+  padding: 0;
+}
+
+.glow-diff-side {
+  display: flex;
+  gap: var(--sp-5);
+  align-items: center;
+  min-width: 0;
+  padding: 3px var(--sp-4);
+}
+
+/*
+ * In two columns the tint is per half rather than per row.
+ *
+ * A row class would paint the untouched side of a pair the same green as the change beside
+ * it, which is the one thing a side-by-side diff exists to keep apart.
+ */
+.glow-diff-side.is-add {
+  background: var(--tervin-diff-add);
+}
+
+.glow-diff-side.is-del {
+  background: var(--tervin-diff-del);
+}
+
+.glow-diff-side.is-add .glow-diff-line {
+  color: var(--tervin-green);
+}
+
+.glow-diff-side.is-del .glow-diff-line {
+  color: var(--tervin-red);
+}
+
+.glow-diff-rule {
+  background: var(--tervin-hairline);
+}
+
+/* ------------------------------------------------------- the enters, and only those */
+
+/*
+ * Five one-shot keyframes, each belonging to the component that enters with it.
+ *
+ * `base.css` declares the three loops and `fade-in`, because a loop's period is a
+ * system-wide decision and `fade-in` is what *every* enter in the product becomes under
+ * reduced motion. These five are not system decisions: each is one component arriving or
+ * leaving, and `no_keyframe_is_declared_twice_across_the_stylesheets` is what keeps the pair
+ * of files from both owning a name.
+ *
+ * Each is written with one edge only, `from` for an enter and `to` for an exit, so the
+ * settled state is the element's own computed style and no value here is a second copy of a
+ * declaration above.
+ */
+@keyframes glow-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes glow-modal-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/*
+ * A toast rises 8px as it fades in, which is further to travel than a pill has to change
+ * colour and is why `--motion-toast-in` is 240 rather than 180.
+ */
+@keyframes glow-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes glow-toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/*
+ * A graph node arriving at 0.6 of its size. The overshoot is in the easing rather than in
+ * the keyframe, so the curve and the amount of overshoot are one decision at one place.
+ */
+@keyframes glow-node-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+/*
+ * What the five above become for somebody who asked for less motion.
+ *
+ * `base.css`'s blanket rule already collapses every duration to 0.01ms, which would leave
+ * these correct by accident: a scale that takes no time is not a scale anybody sees. This
+ * block says it on purpose instead, by name, because "correct because the duration is
+ * nearly zero" stops being true the first time somebody gives one of them a delay, and
+ * because a rule a reader can see the intent in is worth more than an arithmetic accident.
+ *
+ * `fade-in` for all five, exits included. It is `base.css`'s and it is the one shape safe on
+ * anything: opacity, and nothing else. An exit replaced by a fade *in* is not a mistake
+ * here, because the blanket rule has already taken the time out of it and what is left is
+ * the element being removed; what matters is that the transform is gone.
+ *
+ * Only `animation-name` is overridden, so each keeps its own duration and easing and this
+ * block is not a second copy of five declarations.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .glow-modal,
+  .glow-modal.is-leaving,
+  .glow-toast,
+  .glow-toast.is-leaving,
+  .glow-graph-node {
+    animation-name: fade-in;
+  }
 }

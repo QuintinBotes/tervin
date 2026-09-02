@@ -75,6 +75,25 @@ function baseCss(): string {
 }
 
 /**
+ * The Glow component sheet, found the same two ways.
+ *
+ * The keyframe census below reads both sheets. It read `base.css` alone for as long as
+ * `base.css` was the only file that declared a keyframe, and that stopped being true with
+ * the Glow composites: a modal, a toast and a graph node each declare their own enter, and
+ * each has a `prefers-reduced-motion` rule in that same sheet replacing it with `fade-in`.
+ * A census over one file would have reported three of `base.css`'s keyframes as read by
+ * nothing while the readers sat one directory over, and would never have seen the
+ * substitutions at all.
+ */
+function glowCss(): string {
+  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`glow.css was not found from ${process.cwd()}`);
+}
+
+/**
  * Every source file a surface is built from, found the same two ways `baseCss` is.
  *
  * Test files are excluded, this one included: it names `outline` in prose and in the
@@ -1541,10 +1560,10 @@ describe("a control that is dim", () => {
 });
 
 describe("motion under the system setting", () => {
-  /** Every rule in the shipped sheet, paired with the media query it sits under. */
-  function rules(): { media: string; rule: CSSStyleRule; index: number }[] {
+  /** Every rule in a shipped sheet, paired with the media query it sits under. */
+  function rules(css: string = baseCss()): { media: string; rule: CSSStyleRule; index: number }[] {
     const style = document.createElement("style");
-    style.textContent = baseCss();
+    style.textContent = css;
     document.head.append(style);
     const out: { media: string; rule: CSSStyleRule; index: number }[] = [];
     let index = 0;
@@ -1637,16 +1656,39 @@ describe("motion under the system setting", () => {
     // Written as one enumeration rather than as a filter with a name in it, because the
     // thing that goes wrong is a keyframe *arriving* without its pair of rules, and a
     // filter cannot fail on an addition it does not know about.
-    const all = rules();
+    // Both shipped sheets, in the order the app imports them. `base.css` owns the loops and
+    // `fade-in`; `glow.css` owns the composites' one-shot enters and the reduced-motion
+    // rules that replace them. Reading one and not the other reported three of `base.css`'s
+    // keyframes as read by nothing while the readers sat one directory over.
+    const all = [...rules(), ...rules(glowCss())];
     const stopped = all
       .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
       .filter((r) => r.rule.style.getPropertyValue("animation") === "none")
       .flatMap((r) => r.rule.selectorText.split(",").map((s) => s.trim()));
 
+    /**
+     * The rule that answers `prefers-reduced-motion` for this selector by swapping the
+     * animation for another, or null where none does.
+     *
+     * `animation-name` rather than the shorthand, and that is what makes the substitution
+     * visible at all: a rule that restated the whole shorthand would also restate the
+     * duration and the easing, which would be two more copies of a value written above.
+     */
+    const substitute = (selector: string): string | null => {
+      const found = all
+        .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
+        .filter((r) => r.rule.selectorText.split(",").some((s) => s.trim() === selector))
+        .map((r) => r.rule.style.getPropertyValue("animation-name"))
+        .filter(Boolean);
+      return found[0] ?? null;
+    };
+
     // The names come from the text and the readers from the CSSOM, because jsdom exposes
     // no `CSSKeyframesRule` through the walk above: a keyframe declared and read by
     // nothing would otherwise be invisible from both sides at once.
-    const declared = [...baseCss().matchAll(/@keyframes\s+([A-Za-z0-9_-]+)/g)]
+    const declared = [
+      ...`${baseCss()}\n${glowCss()}`.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)/g),
+    ]
       .map((match) => match[1]!)
       .sort();
 
@@ -1654,37 +1696,55 @@ describe("motion under the system setting", () => {
       const readers = all.filter((r) =>
         r.rule.style.getPropertyValue("animation").split(/\s+/).includes(name),
       );
-      if (readers.length === 0) return `${name}: read by no rule in base.css`;
+      if (readers.length === 0) return `${name}: read by no rule`;
       return readers
         .map((r) => {
           const value = r.rule.style.getPropertyValue("animation");
           const loops = value.split(/\s+/).includes("infinite");
           const stop = stopped.find((selector) => r.rule.selectorText.includes(selector));
           const under = r.media ? ` under ${r.media}` : "";
-          if (!loops) return `${name}: once on ${r.rule.selectorText}${under}`;
-          return `${name}: loops on ${r.rule.selectorText}${under}, stopped by ${stop ?? "nothing"}`;
+          if (loops) {
+            return `${name}: loops on ${r.rule.selectorText}${under}, stopped by ${stop ?? "nothing"}`;
+          }
+          const swap = substitute(r.rule.selectorText);
+          const instead = swap === null ? "" : `, reduced to ${swap}`;
+          return `${name}: once on ${r.rule.selectorText}${under}${instead}`;
         })
         .join("; ");
     });
 
     expect(
       census,
-      `The animations base.css declares, or what stops them, changed. Every keyframe ` +
-        `needs a line here: a loop names the reduced-motion rule that stops it, and a ` +
-        `one-shot is collapsed by the blanket rule unless it says otherwise.`,
+      `The animations the two shipped stylesheets declare, or what stops them, changed. ` +
+        `Every keyframe needs a line here: a loop names the reduced-motion rule that stops ` +
+        `it, a one-shot that moves names the animation it is reduced to, and one that only ` +
+        `fades is collapsed by the blanket rule.`,
     ).toEqual([
-      // No reader yet for three of them. The components that will read them are
-      // `ui/src/design/glow/`, and each line here becomes a "loops on ..., stopped by
-      // ..." the moment one does. A line that stays "read by no rule" once the Glow
-      // library is finished is a keyframe the design specified and nothing draws.
-      "accent-pulse: read by no rule in base.css",
+      // **One keyframe is still read by nothing, and it is the only one.** `accent-pulse`
+      // is the running Block's 3px accent bar, which is phase 2c's. It stays declared
+      // because `base.css` argues the two pulses apart: they are the same curve at two
+      // periods, specified for two roles, and retiming one must not silently retime the
+      // other.
+      "accent-pulse: read by no rule",
       "bell-pulse: once on .terminal-surface[data-bell] under (prefers-reduced-motion: no-preference)",
-      "edge-flow: read by no rule in base.css",
-      // The fade every enter becomes under reduced motion. Its readers arrive with the
-      // Modal, the Toast and the graph node, each of which declares its own enter outside
-      // the reduce block and this one inside it.
-      "fade-in: read by no rule in base.css",
-      "glow-pulse: read by no rule in base.css",
+      // The two loops that now have readers, each on a selector that says the element is
+      // doing something and each stopped by `[data-live]` in the reduce block. That is the
+      // whole of what keeps "no ambient animation" true: a handoff still in flight, and a
+      // status dot on a Thread that is working or waiting.
+      "edge-flow: loops on .glow-graph-edge[data-live], stopped by [data-live]",
+      // The fade two surfaces use as their own enter, because appearing is all they do.
+      // It is also what the five that move are reduced to, which is why it has no
+      // "reduced to" clause of its own: reducing a fade is the same fade with no time in it.
+      "fade-in: once on .glow-kebab; fade-in: once on .glow-select-list",
+      // The five that move, each naming the animation it becomes for somebody who asked for
+      // less motion. A missing "reduced to" here is a transform that still runs under the
+      // query, which is the one failure the blanket duration rule hides rather than fixes.
+      "glow-modal-in: once on .glow-modal, reduced to fade-in",
+      "glow-modal-out: once on .glow-modal.is-leaving, reduced to fade-in",
+      "glow-node-in: once on .glow-graph-node, reduced to fade-in",
+      "glow-pulse: loops on .glow-pill[data-live] .glow-pill-dot, stopped by [data-live]",
+      "glow-toast-in: once on .glow-toast, reduced to fade-in",
+      "glow-toast-out: once on .glow-toast.is-leaving, reduced to fade-in",
       "overlay-scrim-in: once on .overlay-scrim",
     ]);
   });

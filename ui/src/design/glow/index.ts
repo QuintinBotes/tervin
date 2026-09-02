@@ -25,6 +25,45 @@ export { Empty, type EmptyProps, type EmptyRoute } from "./Empty";
 export { Bar, type BarProps } from "./Bar";
 export { Sparkline, type SparklineProps } from "./Sparkline";
 export { area, path } from "./sparkline-path";
+export { Select, type SelectProps, type SelectGroup, type SelectRow } from "./Select";
+export { Modal, type ModalProps } from "./Modal";
+export { Toast, type ToastProps } from "./Toast";
+export { Table, Row, Cell, type TableProps, type RowProps, type CellProps } from "./Table";
+export { Tabs, type TabsProps, type TabItem } from "./Tabs";
+export { Rail, type RailProps, type RailItem } from "./Rail";
+export { TopBar, type TopBarProps } from "./TopBar";
+export { StatChip, type StatChipProps, type StatTone, type LiveTone } from "./StatChip";
+export { Graph, SVG_NODE_CEILING, type GraphProps } from "./Graph";
+export {
+  layoutGraph,
+  type GraphView,
+  type GraphNodeState,
+  type GraphNodeInput,
+  type GraphEdgeInput,
+  type GraphClusterInput,
+  type GraphInput,
+  type LaidGraph,
+  type LaidNode,
+  type LaidEdge,
+  type LaidCluster,
+} from "./graph-layout";
+export {
+  Timeline,
+  type TimelineProps,
+  type TimelineEvent,
+  type TimelineEventKind,
+  type TimelineSpeed,
+} from "./Timeline";
+export { Chart, type ChartProps, type ChartBar, type ChartTone } from "./Chart";
+export {
+  DiffView,
+  type DiffViewProps,
+  type DiffHunk,
+  type DiffLine,
+  type HunkKind,
+  type Attribution,
+} from "./DiffView";
+export { MODAL_EXIT_MS, TOAST_EXIT_MS } from "./exit-timing";
 export {
   IconAgents,
   IconBell,
