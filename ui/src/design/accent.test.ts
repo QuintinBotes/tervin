@@ -358,9 +358,7 @@ describe("the accent as a fill", () => {
    *
    * A modifier declares no geometry, so the size has to come from the class it is worn
    * with. `.btn-primary` is measured against `.btn-lg` rather than `.btn` because the
-   * taller of the two is the one the limit has to hold for, and 30 is both `.btn-lg`'s
-   * height and the discipline's own number — which is not a coincidence: spec 20.9 set
-   * the dialog rung at the point this rule stops.
+   * taller of the two is the one the limit has to hold for.
    */
   const FILL_SITES = [
     { selector: ".btn-primary", box: ".btn-lg", axis: "height" },
@@ -369,23 +367,22 @@ describe("the accent as a fill", () => {
     // badge has no sibling to size it, which is what `.dock-badge` being both the fill
     // and the box means.
     { selector: ".dock-badge", box: ".dock-badge", axis: "height" },
-    // 28px, and the box is its own rule for `.dock-badge`'s reason: `--h-28` has one
-    // reader and the reader is the thing being measured.
+    // 28px, and the box is its own rule for `.dock-badge`'s reason: the modifier is worn
+    // by the chip and nothing else, so the chip is the thing being measured.
     { selector: '.filter-chip[aria-pressed="true"]', box: ".filter-chip", axis: "height" },
-    // 26px, the shell rung, and the box is `.segmented-item` for the reason above it:
-    // the modifier declares the fill and the base rule declares the geometry the fill
+    // 32px, the inline-button rung, and the box is `.segmented-item` for the reason above
+    // it: the modifier declares the fill and the base rule declares the geometry the fill
     // has to fit inside.
     {
       selector: '.segmented-item[aria-selected="true"]',
       box: ".segmented-item",
       axis: "height",
     },
-    // 30px, and the box is `.nav-col > .nav-item` rather than `.nav-item`, which is the
+    // 36px, and the box is `.nav-col > .nav-item` rather than `.nav-item`, which is the
     // whole reason the stacked rule declares a height of its own instead of inheriting
-    // the shell rung. A modifier declares no geometry, so a fill's bound has to be read
+    // the default. A modifier declares no geometry, so a fill's bound has to be read
     // off the rule that draws the box — and here the box the fill lands in is the
-    // stacked one, four pixels taller than the bar's. It sits exactly on the limit, which
-    // is not a coincidence either: 30 is where spec 20.8 stops calling teal a control.
+    // stacked one, four pixels taller than the bar's.
     {
       selector: '.nav-col > .nav-item[aria-selected="true"]',
       box: ".nav-col > .nav-item",
@@ -411,7 +408,15 @@ describe("the accent as a fill", () => {
     expect(filled.sort()).toEqual(FILL_SITES.map((s) => s.selector).sort());
   });
 
-  it("keeps_every_accent_fill_inside_thirty_pixels_across", () => {
+  it("keeps_every_accent_fill_inside_the_pill_rung", () => {
+    // **The bound was 30 and is 44, and it is the same claim at the scale's own numbers.**
+    // 30 was the top of the old button set, so "no fill above a control" and "no fill
+    // above 30" were one sentence. The Glow scale's rungs are 20 / 28 / 32 / 36 / 44 / 56,
+    // and 44 is the rung the design gives its primary action: the one control a person is
+    // meant to aim at, which is exactly what an accent fill is for. Above it there is only
+    // 56, the command bar, and an accent-filled bar is a tinted region rather than a
+    // control: that is what spec 20.8's list forbids and what this number holds.
+    const CEILING = 44;
     const measured = FILL_SITES.map((site) => {
       const value = declaration(rule(site.box), site.axis);
       expect(value, `\`${site.box}\` declares no ${site.axis}`).not.toBeNull();
@@ -419,22 +424,25 @@ describe("the accent as a fill", () => {
     });
     for (const { selector, across } of measured) {
       expect(
-        { selector, over30: across > 30 },
+        { selector, overCeiling: across > CEILING },
         `The accent fills \`${selector}\`, which is ${across}px across. Teal at any ` +
           `size above a control is emphasis, and the discipline has no entry for ` +
           `emphasis — a tinted section background is on spec 20.8's list of what the ` +
           `product may not do.`,
-      ).toEqual({ selector, over30: false });
+      ).toEqual({ selector, overCeiling: false });
     }
     // Non-vacuity: a table of ten sites that all resolved to zero would pass the loop
     // above, and every one of these is a real declaration in the sheet. The 28 is the
-    // filter chip and the 2 is the seam beside a running run, both of which arrived with
-    // the redesign — and the 2 is the narrowest fill in the product, which is the shape a
-    // seam is supposed to have. Three of the ten sit exactly on 30, which is the number
-    // doing its job: a bound nothing reaches is a bound nobody has tested. The 26 is
-    // History's Commands | Prompts switch, and it is the shell rung rather than the
-    // chip's 28 because `--h-28` is allowed exactly one reader.
-    expect(measured.map((m) => m.across)).toEqual([30, 30, 16, 28, 26, 30, 2, 7, 17, 5]);
+    // filter chip and the 2 is the seam beside a running run: the narrowest fill in the
+    // product, which is the shape a seam is supposed to have.
+    //
+    // **Nothing sits on the bound any more, and that is the one thing this list has lost.**
+    // Three of the ten used to be exactly 30, which was a bound being tested by the
+    // product rather than only by this file. The tallest filled control is 36 now, eight
+    // under the ceiling, so the number below is argued rather than exercised. It is worth
+    // writing down because the next control to reach 44 is the one that finds out whether
+    // the argument holds.
+    expect(measured.map((m) => m.across)).toEqual([36, 36, 16, 28, 32, 36, 2, 7, 17, 5]);
   });
 
   it("writes_no_accent_fill_at_a_call_site", () => {

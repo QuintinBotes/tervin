@@ -995,14 +995,16 @@ describe("the chrome's text at the size it is drawn", () => {
    */
   const SCALE: Record<string, number> = {
     // The redesign's surface title, and the tenth name on this scale. It is the largest
-    // rung the product draws and it changes nothing below — 23px at 500 is still under
+    // rung the product draws and it changes nothing below: 22px at 600 is still under
     // WCAG's large-text allowance in both of its forms, which the test after next
-    // derives rather than assumes, so every colour here is still held to 4.5:1.
-    "--text-surface": 23,
-    "--text-section": 18,
+    // derives rather than assumes, so every colour here is still held to 4.5:1. That
+    // holds at 600 as well as at the 500 it shipped at: the bold form of the allowance
+    // starts at 18.66px and this is above it either way, so the weight moves nothing here.
+    "--text-surface": 22,
+    "--text-section": 17,
     "--text-title": 16,
-    "--text-subsection": 14,
-    "--text-body": 13,
+    "--text-subsection": 15,
+    "--text-body": 14,
     "--text-control": 12.5,
     "--text-secondary": 12,
     "--text-meta": 11.5,
@@ -1215,6 +1217,12 @@ describe("the chrome's text at the size it is drawn", () => {
         "a rule rather than a surface: the divider inside the repo and model chips, " +
         "the one between the dock's surfaces and Settings, and the 2px seam beside a " +
         "run that is not running",
+      // It joined this list when `.overlay-scrim` stopped writing its own literal and
+      // started reading the chrome's token, which is the first time a scrim has been
+      // visible to this scan at all. Nothing is drawn on it by construction: the wash is
+      // full-bleed and the dialog is a card above it, so every string in a modal is
+      // measured against `--tervin-overlay` instead.
+      "--tervin-scrim": "the wash under a dialog, which the dialog's card sits above",
     };
 
     const painted = new Set<string>();

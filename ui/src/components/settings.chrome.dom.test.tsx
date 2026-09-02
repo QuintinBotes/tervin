@@ -307,7 +307,7 @@ describe("a field's list", () => {
     // `--radius-sm` is `--radius-control`, a button's corner, and all six framed lists
     // wrote it. This is a card of rows inside a dialog's card. Same rung-by-proximity
     // correction spec 20.10.3 made on `.permission-card`.
-    expect(getComputedStyle(list).borderRadius).toBe("var(--radius-md)");
+    expect(getComputedStyle(list).borderRadius).toBe("var(--radius-chip)");
   });
 });
 

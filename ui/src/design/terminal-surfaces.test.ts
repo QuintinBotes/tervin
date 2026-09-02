@@ -22,6 +22,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CHROMES, applyChrome } from "./themes";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BASE_CSS = readFileSync(join(HERE, "base.css"), "utf8");
@@ -112,6 +113,34 @@ function rule(selector: string): Map<string, string> {
 const ROOT = rule(":root");
 
 /**
+ * The `--tervin-*` properties every chrome writes at one value, recorded off the shipped
+ * `applyChrome`.
+ *
+ * The radius scale leaves `base.css` in phase 2: `--radius-panel` is
+ * `var(--tervin-radius-panel)`, so a chain that stopped at `:root` would throw on the one
+ * corner this file measures. Agreement is the condition rather than a convenience: the
+ * geometry is global, and a corner the chromes disagreed on would make the rung set below
+ * a set only one chrome has. A property they disagree on is absent, so `px` reports it as
+ * undeclared rather than taking the first chrome's answer.
+ */
+const CHROME_ROOT = ((): Map<string, string> => {
+  const written = CHROMES.map((chrome) => {
+    const seen = new Map<string, string>();
+    const recorder = {
+      style: { setProperty: (k: string, v: string) => void seen.set(k, v) },
+      dataset: {} as Record<string, string>,
+    };
+    applyChrome(chrome, recorder as unknown as HTMLElement);
+    return seen;
+  });
+  const shared = new Map<string, string>();
+  for (const [name, value] of written[0]!) {
+    if (written.every((w) => w.get(name) === value)) shared.set(name, value);
+  }
+  return shared;
+})();
+
+/**
  * A CSS length in pixels, with `var()` chains followed and `calc()` evaluated.
  *
  * Deliberately narrow: this understands `px`, `+`, `-` and `var()`, which is every
@@ -125,8 +154,10 @@ function px(expression: string): number {
   // that, and a cycle in a stylesheet would otherwise hang the run.
   for (let depth = 0; depth < 8 && text.includes("var("); depth++) {
     text = text.replace(/var\(\s*(--[A-Za-z0-9_-]+)\s*(?:,[^)]*)?\)/g, (_, name: string) => {
-      const value = ROOT.get(name);
-      if (value === undefined) throw new Error(`${name} is not declared on :root`);
+      const value = ROOT.get(name) ?? CHROME_ROOT.get(name);
+      if (value === undefined) {
+        throw new Error(`${name} is neither declared on :root nor written by every chrome`);
+      }
       return value;
     });
   }
@@ -267,7 +298,7 @@ describe("the Block row and the lines written under it", () => {
 
 describe("the bars on the well's edge", () => {
   it("every_bar_on_the_wells_edge_is_the_one_height_the_stacking_arithmetic_assumes", () => {
-    // `BROADCAST_STRIP_H` is TypeScript and `--h-22` is CSS, and the sticky header is
+    // `BROADCAST_STRIP_H` is TypeScript and `--h-28` is CSS, and the sticky header is
     // positioned by adding the constant up while the bars above it are sized by the
     // rung. Nothing but a test can hold two languages to one number, and the failure it
     // guards against is silent: a rung that moved would leave the header overlapping
@@ -283,7 +314,7 @@ describe("the bars on the well's edge", () => {
         `${declared![1]}px. The sticky header is positioned by summing that constant, ` +
         `so a difference here is one strip drawn over another.`,
     ).toBe(height);
-    expect(height).toBe(px(ROOT.get("--h-22")!));
+    expect(height).toBe(px(ROOT.get("--h-28")!));
   });
 
   it("the_pane_header_and_the_tab_above_it_are_the_two_ends_of_one_shape", () => {
@@ -472,7 +503,7 @@ describe("what the restyled surfaces are no longer allowed to write", () => {
 
   it("no_restyled_surface_writes_a_corner_off_the_radius_scale", () => {
     // The tab strip's rename field wrote `borderRadius: 2`, a rung this product does
-    // not have — and it was overriding `input`'s own `--radius-control` to get there.
+    // not have, and it was overriding `input`'s own corner to get there.
     const rungs = new Set<number>();
     for (const [name, value] of ROOT) {
       if (name.startsWith("--radius-")) rungs.add(px(value));

@@ -1062,7 +1062,7 @@ export const OUTPUT_BOX: CSSProperties = {
   padding: "var(--sp-4)",
   background: "var(--tervin-bg)",
   border: "1px solid var(--tervin-line)",
-  borderRadius: "var(--radius-control)",
+  borderRadius: "var(--radius-button)",
   color: "var(--tervin-ink-2)",
   maxHeight: 320,
   overflow: "auto",

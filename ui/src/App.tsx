@@ -1195,7 +1195,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
                   padding: "var(--sp-4)",
                   background: "var(--tervin-bg)",
                   border: "1px solid var(--tervin-line)",
-                  borderRadius: "var(--radius-control)",
+                  borderRadius: "var(--radius-button)",
                   maxHeight: 180,
                   overflow: "auto",
                   fontSize: "var(--font-mono-size)",
@@ -2885,7 +2885,7 @@ export function TabStrip({
                   // The accent border, which is the whole of the field's chrome. The
                   // fill and the ink are the element rule's in `base.css` and were
                   // repeated here; the corner was a `2` on no scale this product has,
-                  // and dropping it lets the field take `--radius-control` like every
+                  // and dropping it lets the field take `--radius-button` like every
                   // other input.
                   border: "1px solid var(--tervin-accent)",
                   // The face comes from `.mono`, which carries the ligature setting
@@ -2896,7 +2896,7 @@ export function TabStrip({
                   // — 21, a height derived from the strip rather than chosen, and one
                   // pixel off the rung the rest of the product's small controls sit on.
                   padding: "0 var(--sp-1)",
-                  height: "var(--h-22)",
+                  height: "var(--h-28)",
                 }}
               />
             </div>
@@ -3231,8 +3231,8 @@ export function TabStrip({
         // spacing decision — the inset is zero and the glyph is centred in the box.
         style={{
           flex: "none",
-          width: "var(--h-26)",
-          height: "var(--h-26)",
+          width: "var(--h-32)",
+          height: "var(--h-32)",
           padding: 0,
           justifyContent: "center",
           fontSize: "var(--text-title)",
@@ -3389,9 +3389,9 @@ function TabMenu({
           className="row truncate"
           style={{
             width: "100%",
-            // The shell rung, read rather than written: a menu item is a control and
+            // The default rung, read rather than written: a menu item is a control and
             // spec 20.9 pins the set it may be one of.
-            height: "var(--h-26)",
+            height: "var(--h-32)",
             padding: "0 var(--sp-6)",
             fontSize: "var(--text-control)",
             color: "var(--tervin-ink)",

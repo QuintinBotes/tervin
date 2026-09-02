@@ -76,15 +76,19 @@ afterEach(cleanup);
 
 describe("the surface header, which is identical on all eight", () => {
   it("draws_the_title_at_the_rung_the_redesign_adds_rather_than_at_the_dialog_rung", () => {
-    // 23 is a rung of its own and not `--text-title` moved: that one is 16 and its
+    // 22 is a rung of its own and not `--text-title` moved: that one is 16 and its
     // readers are a dialog's heading and two pickers' query lines, which stay where they
     // are. Both halves are asserted, because the failure this prevents is somebody
-    // "tidying" the two into one and taking every dialog heading up to 23 with them.
-    expect(token("--text-surface")).toBe("23px");
+    // "tidying" the two into one and taking every dialog heading up to 22 with them.
+    expect(token("--text-surface")).toBe("22px");
     expect(token("--text-title")).toBe("16px");
     expect(declaration(".surface-title", "font-size")).toBe("var(--text-surface)");
-    expect(declaration(".surface-title", "font-weight")).toBe("500");
-    // No tracking, unlike `.title`: at 23px the size is already doing the work -0.01em
+    // 600 with the Glow scale, from the 500 it shipped at: the largest text on the page
+    // was no heavier than the body under it, which reads as a caption that happens to be
+    // big. Weight 500 keeps its bundled face: `.wordmark` and the keyboard reference's
+    // cap row are both set at it, so `fonts.test.ts` is unmoved by this.
+    expect(declaration(".surface-title", "font-weight")).toBe("600");
+    // No tracking, unlike `.title`: at 22px the size is already doing the work -0.01em
     // does at 16, and a second adjustment would be a value nobody could see chosen.
     expect(declaration(".surface-title", "letter-spacing")).toBeNull();
   });
@@ -113,17 +117,26 @@ describe("the surface header, which is identical on all eight", () => {
   });
 });
 
-describe("the filter chip, and the fifth control rung", () => {
-  it("is_the_only_reader_of_the_rung_it_introduced", () => {
+describe("the filter chip, and the tightest control rung", () => {
+  it("shares_the_rung_it_introduced_with_the_two_that_joined_it", () => {
     expect(token("--h-28")).toBe("28px");
     expect(declaration(".filter-chip", "height")).toBe("var(--h-28)");
-    // One reader. The rung's own note argues that a fifth height arrives with a role
-    // attached or not at all, and the way that argument stops being true is a second
-    // call site taking 28 because it is there.
+
+    // **This asserted one reader and now asserts three, and the change is to the scale
+    // rather than to this control.** 28 was a fifth rung admitted beside four on the
+    // argument that a height arrives with a role attached or not at all, and the way that
+    // argument stopped being true would have been a second call site taking 28 because it
+    // was there. The Glow scale has six rungs and no rung on sufferance, so an inline
+    // button and the bars drawn on the terminal grid take it as an ordinary member.
+    //
+    // Still an enumeration rather than a free-for-all: a fourth reader is a decision
+    // somebody makes in this file, and `.well-mark` is here because
+    // `terminal-surfaces.test.ts` holds it equal to a constant in TypeScript.
     const readers = [...CSS.matchAll(/([^{}]*)\{([^{}]*)\}/g)]
       .filter(([, , body]) => /var\(--h-28\)/.test(body!))
-      .map(([, selector]) => selector!.trim());
-    expect(readers).toEqual([".filter-chip"]);
+      .map(([, selector]) => selector!.trim())
+      .sort();
+    expect(readers).toEqual([".btn-xs", ".filter-chip", ".well-mark"]);
   });
 
   it("takes_the_panel_corner_because_a_chip_is_a_slab_rather_than_a_button", () => {

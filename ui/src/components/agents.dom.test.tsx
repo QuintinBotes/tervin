@@ -543,7 +543,7 @@ describe("the permission card is a component rather than an inline style object"
     expect(card.classList.contains("permission-card")).toBe(true);
 
     const style = getComputedStyle(card);
-    expect(style.borderRadius).toBe("var(--radius-md)");
+    expect(style.borderRadius).toBe("var(--radius-chip)");
     expect(style.borderWidth, "the card's edge width is at the call site again").toBe("1px");
     expect(card.style.borderRadius, "the call site writes a corner of its own").toBe("");
   });

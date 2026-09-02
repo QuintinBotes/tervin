@@ -105,10 +105,10 @@ const ROW_TEXT_INSET = "calc(var(--sp-7) + 2px)";
  *
  * Drawn twice — in the list when the parser recognised no steps, and in the detail
  * column beside a step it did — and the two had drifted into two different things. The
- * detail one was a slab at `--radius-control`, which is a *button's* corner on a block
- * of text: the rung-by-proximity mistake spec 20.10.3 corrected on `.permission-card`,
- * and the product's other four quoted blocks (`MarkdownView`, `SavedCommands`, the
- * Notebook) are all at `--radius-md`, the inner-card rung. The list one wore no class at
+ * detail one was a slab at a *button's* corner on a block of text: the rung-by-proximity
+ * mistake spec 20.10.3 corrected on `.permission-card`, and the product's other four
+ * quoted blocks (`MarkdownView`, `SavedCommands`, the
+ * Notebook) are all at the inner-card corner. The list one wore no class at
  * all, so it inherited nothing: a bare `<pre>` matches the `monospace` generic exactly,
  * which makes a WebView fall back to *its* default fixed font at *its* default fixed
  * size rather than to anything in this design system. It was the only `<pre>` in the
@@ -130,7 +130,7 @@ const RAW_PLAN: React.CSSProperties = {
   padding: "var(--sp-4)",
   background: "var(--tervin-bg)",
   border: "1px solid var(--tervin-line)",
-  borderRadius: "var(--radius-md)",
+  borderRadius: "var(--radius-chip)",
   fontSize: "var(--text-body)",
   whiteSpace: "pre-wrap",
   wordBreak: "break-word",

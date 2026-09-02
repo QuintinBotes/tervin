@@ -73,58 +73,63 @@
   /*
    * Type scale. Nothing below 10.5px exists, so nothing below it can be used.
    *
+   * The scale is global: one set of rungs for the three chromes, with no
+   * `[data-chrome=…]` override anywhere. A chrome is a material and a palette; it is not
+   * a different document, and a size that moved with it would make a column measured
+   * under one chrome wrong under the other two.
+   *
+   * **Four rungs moved with the Glow scale and none was added or deleted.** Body 13 → 14,
+   * the surface title 23 → 22, the section 18 → 17, the subsection 14 → 15. The bottom
+   * four are the values the design already names: 12.5 control, 12 secondary, 11.5
+   * metadata, 10.5 labels, so most of the chrome-side text in the product did not move
+   * at all, and what did is the headings and the body under them.
+   *
+   * That leaves three rungs inside three pixels, 15 / 16 / 17, which is the one
+   * uncomfortable stretch of this scale and is worth naming rather than leaving to be
+   * discovered. **16 is the rung the Glow scale does not have.** Its readers are a
+   * dialog's heading, the command palette's query line and Universal Search's, and the
+   * design's table steps 15 to 17 with nothing between, so there is no rung to move them
+   * to that the design chose. Phase 2c re-composes those surfaces and is where the
+   * question is answered; deciding it here would move three call sites in the one place,
+   * a token, where nothing on screen would say a decision had been made.
+   *
    * Two rungs left with spec 20.6, the pass that applied Paper Chrome's roles to the
-   * call sites. `--text-page` was 27px and the top of the scale: no role in the
-   * system is above the 16px surface title, and nothing had rendered at 27 since the
-   * document viewer put its `# H1` on the 18px section rung. `--text-label` was 11px
-   * and `.label` was its only reader, which is now the section-label role one rung
-   * down. A rung nothing reads comes back later with the wrong call site attached —
-   * `--text-tag` sat at 10px through four surfaces being built against it — so both
-   * are deleted rather than kept for the shape of the scale.
+   * call sites, and the reasoning still holds under the new numbers. `--text-page` was
+   * 27px and the top of the scale, and nothing had rendered at 27 since the document
+   * viewer put its `# H1` on the section rung. `--text-label` was 11px and `.label` was
+   * its only reader, which is the section-label role one rung down now. A rung nothing
+   * reads comes back later with the wrong call site attached: `--text-tag` sat at 10px
+   * through four surfaces being built against it, so both were deleted rather than kept
+   * for the shape of the scale. A third went with spec 20.10.6: `--text-heading` was a
+   * second name for the subsection rung, and all three of its call sites were section
+   * headings that have since moved up.
    *
-   * 16px is the surface title: the palette's search line, the approval sheet's
-   * header, a Settings section head. It was a rung docs/DESIGN.md's table did not
-   * have, stepping 18 to 14 with nothing between; this pass is the one that added it
-   * there, so the token and the published scale now say the same thing. Weight and
-   * tracking are not tokens — a custom property carries one value — and the role's
-   * 600 and -0.01em live in `.title` below, which is a rule and can carry all three.
-   *
-   * A third goes with spec 20.10.6, by the same rule. `--text-heading` was an alias of
-   * the 14px subsection rung under a second name, kept because the newer surfaces were
-   * written against it — and all three of those call sites were the section heading in
-   * Settings and in Onboarding, which is 18 now for the reason `.section-title` gives.
-   * The alias has no readers left, and `--text-subsection` keeps the two it has in the
-   * document viewer, so the rung itself is untouched.
-   *
-   * 18 is the section rung, and until that slice it was read by one call site: the
-   * document viewer's `h2`. It has a chrome role now.
+   * Weight and tracking are not tokens, a custom property carries one value, so each
+   * role's weight lives in its rule below: `.surface-title`, `.section-title`, `.title`,
+   * `.label`, `.meta`.
    */
   /*
-   * The surface title, and the one rung the redesign adds above everything else.
+   * The surface title, drawn once per surface and nowhere else.
    *
-   * 23px at 500, drawn once per surface and nowhere else. It is deliberately not
-   * `--text-title` moved up: that rung is 16, its readers are a dialog's heading and the
-   * query line in two pickers, and it stays exactly where it is. The two are one step
-   * apart on the scale and further apart than that in what they are for — a card's
-   * heading is read *after* the card has appeared and is already the largest thing inside
-   * it, while this is the largest text on the page and its whole job is to say which of
-   * the eight surfaces you are on. A single rung serving both would put a Settings
-   * dialog's heading at the size of the surface behind it.
+   * 22px at 600. It is deliberately not `--text-title` moved up: that rung's readers are
+   * a dialog's heading and the query line in two pickers, and the two roles are further
+   * apart than the six pixels between them: a card's heading is read *after* the card has
+   * appeared and is already the largest thing inside it, while this is the largest text on
+   * the page and its whole job is to say which surface you are on. A single rung serving
+   * both would put a Settings dialog's heading at the size of the surface behind it.
    *
-   * The weight is not a token, for `.title`'s reason two rules down: a role is a size and
-   * a weight together and a custom property carries one value. 500 lives in
-   * `.surface-title`, and it costs no new font file — `fonts.css` already bundles Sans at
-   * 500 for `.wordmark`, which was the weight's only reader until this one.
-   *
-   * 23 rather than a round 24: it is the redesign's own number, and the four pixels
-   * between it and the type table's next-highest rung read as a title over a document
-   * where a step of six would read as a banner.
+   * 23 → 22 and 500 → 600 with the Glow scale. The weight is the half worth arguing: at
+   * 500 the title was the largest text on the page and no heavier than the body under it,
+   * which reads as a caption that happens to be big. 600 is what every other heading role
+   * in this sheet is set at, and the size is what separates them. Weight 500 keeps its
+   * bundled face either way: `.wordmark` is set at it, and so is the keyboard reference's
+   * cap row, so this costs no font file and drops none.
    */
-  --text-surface: 23px;
-  --text-section: 18px;
+  --text-surface: 22px;
+  --text-section: 17px;
   --text-title: 16px;
-  --text-subsection: 14px;
-  --text-body: 13px;
+  --text-subsection: 15px;
+  --text-body: 14px;
   --text-control: 12.5px;
   --text-secondary: 12px;
   --text-meta: 11.5px;
@@ -141,7 +146,7 @@
    *
    * An alias rather than a second `10.5px` literal. Two literals holding one value
    * can drift apart again without anything failing, and this is the drift that
-   * happened. Same reasoning as `--radius-sm` below.
+   * happened. Same reasoning as `--radius-well` below.
    *
    * Spec 20.6 asks for this name to be deleted on the ground that it is below the
    * floor, and it is not: that was true of the 10px literal it used to hold and
@@ -153,84 +158,92 @@
   --text-tag: var(--text-chip);
 
   /*
-   * Control heights: the whole set, and there is no fifth.
+   * Control heights: the whole set, and there is no seventh.
    *
-   * Spec 20.9 pins the button rungs by role rather than by size — one for a control
-   * inline in a row of content, one for a control in the shell, one for a dialog's
-   * decisions — because a size name is a thing anyone can add another of and a role is
-   * not. `docs/COMPONENTS.md` prints the table; `design/components.test.ts` fails on a
-   * height in this range written anywhere else.
+   * Six rungs, shared by the three chromes, because the geometry is global: a chrome is
+   * a material and a palette, and a control that changed height with it would make a
+   * screenshot under one chrome stop describing the other two. Each is pinned by role
+   * rather than by size, for the reason spec 20.9 gave and this scale inherits: a size
+   * name is a thing anyone can add another of and a role is not. `docs/COMPONENTS.md`
+   * prints the table; `design/components.test.ts` fails on a height anywhere in this
+   * range written as a number instead of read from a rung.
    *
-   * The values are Paper Chrome's 24 / 26 / 30 with the smallest rung two pixels
-   * shorter, and the two pixels are spec 20.7's own doing rather than a compromise
-   * with the old stylesheet. The inline rung's home is a 26px band — the status rail
-   * and the keyboard hint bar, both pinned at 26 — and each of those bands carries a
-   * 1px rule along one edge. A 24px control inside one leaves a single pixel between
-   * its border and that rule, which is the clearance `--keyhint-h` below was argued up
-   * from. So 22 is what 26 costs, and the alternative was a fourth rung.
+   * **This used to be two sets and is now one.** Four surface rungs, 20 / 22 / 26 / 30,
+   * sat beside two chrome heights, 31 and 32, on the argument that a control inside a
+   * surface is chosen for how it reads while a control inside a band is the band's height
+   * less the air the band leaves. That was true of *those* bands: the top bar's 52 and the
+   * dock's 54 were numbers no surface rung could reach, so the two families could not be
+   * one. The Glow bar is 56 and its dock item is 32, which is a rung, so the split has
+   * nothing left to hold and the six below are read by both.
    *
-   * `--h-24` and `--h-28` are deleted rather than kept. 28 was the default button and
-   * is now 26, which is the rung the product's own call sites had already chosen —
-   * `.btn-sm` was written at twenty-one of them to get back to it. 24 was defined and
-   * read by nothing at all, and a rung with no reader comes back later with the wrong
-   * call site attached; the reasoning above is what would have to be undone to bring
-   * it back, which is the point of writing it here rather than in a commit message.
+   * The four deleted rungs are remapped rather than kept beside the new ones: 22 → 28,
+   * 26 → 32, 30 → 36, 31 → 32. So "six heights and no other" is true from the commit that
+   * wrote this comment rather than after a later sweep, and a surface that looks wrong at
+   * its new rung is one phase 2c re-composes: a control that was 26 and is now 32 is the
+   * design's own size for an inline button, not a control that grew by accident.
    */
-  /* The state chip, and only that: a label rather than a target. See `.chip`. */
+  /* A state dot with a word beside it: a label rather than a target. See `.chip`. */
   --h-20: 20px;
-  /* Inline in a row of content, or in a 26px band. */
-  --h-22: 22px;
-  /* The shell: toolbars, panel headers, the top bar. The default. */
-  --h-26: 26px;
   /*
-   * The filter chip, and the fifth rung the note above spent its length arguing there
-   * could not be. The argument it makes is still right and this is not a counter-example
-   * to it, so both belong here.
+   * A filter chip, and the tightest control the design draws.
    *
-   * What that note refuses is a rung chosen *by size*: a fifth reached for because a
-   * control looked a little small is how a system acquires five button heights, every one
-   * correct at the call site that added it. This one arrives with a role already attached.
-   * The redesign pins the filter chip at 28 and the surface button at 30 — four pixels
-   * under the 32px search field the chips sit beneath — and the gap is what says the chips
-   * are a narrowing of what that field searches rather than five more instruments in the
-   * same row. At 26 they would be the shell rung, which is the default and therefore says
-   * nothing; at 30 they would be the row's decisions, which they are not.
+   * It sits under the 44px search pill it narrows, and the sixteen pixels between them are
+   * what say the chips are a narrowing of what that field searches rather than a second
+   * row of instruments beside it.
    *
-   * **It may not become a second default.** One reader, `.filter-chip`. `.btn` stays at
-   * 26 and `.btn-lg` at 30, and `components.test.ts` fails on a literal in this range
-   * anywhere in `ui/src` exactly so a sixth cannot arrive the way the note above
-   * describes.
-   *
-   * 28 was deleted once, by spec 20.9, and this is not that rung coming back. What was
-   * deleted was 28 *as the default button* — a rung Paper Chrome names for nothing, which
-   * twenty-one call sites wrote `.btn-sm` to escape. The reason given there was that a
-   * rung with no reader comes back later with the wrong call site attached, and the
-   * counterpart of that reason is what admits this one: a rung with one role and one
-   * reader is a rung.
+   * It has three readers now where it had one, and the note that stood here argued it
+   * could only ever have one. That argument was about a *fifth* rung admitted on
+   * sufferance beside four: it had to arrive with a role attached, and a second call site
+   * taking 28 because it was there would have made it a size. The scale it was defending
+   * is gone: six rungs, one set, no rung admitted on sufferance. So the inline button and
+   * the bar drawn on the terminal grid take it as an ordinary rung, and the ban goes with
+   * the argument that produced it.
    */
   --h-28: 28px;
-  /* A dialog's decisions, and the one rung at `--radius-md` rather than 5. */
-  --h-30: 30px;
-  /*
-   * The redesign's control rungs. 32 is its shell control — every chip in the top bar,
-   * the search field, the inspector square — and 31 is the dock pill, which is 32 less
-   * the 1px its group frame contributes on each side, so the two read as one height.
-   */
-  --h-31: 31px;
+  /* An inline button, a tab, a chip in the command bar, one item in the dock. */
   --h-32: 32px;
+  /* A form control: a dialog's decisions, a settings row's button, a stacked nav item. */
+  --h-36: 36px;
+  /*
+   * The search pill, and the design's primary action.
+   *
+   * The one rung a person is meant to aim at rather than read past, which is why the
+   * accent may fill a control at this height and at nothing above it;
+   * `design/accent.test.ts` holds that bound.
+   */
+  --h-44: 44px;
+  /*
+   * The command bar's own rung, and the top of the scale.
+   *
+   * Nothing in this stylesheet reads it yet. `--topbar-h` below carries the bar's height
+   * under its own name for the reason written there, and the control the design draws at
+   * 56 belongs to the Glow components of the later phase-2 tasks. It is defined here
+   * because the six are one closed set and landing five of them would make the sentence
+   * above false; `design/tokens.test.ts` carries it as unread so the gap is visible rather
+   * than quietly waiting, which is the treatment this sheet gives every name in that
+   * state.
+   */
+  --h-56: 56px;
 
   /* Chrome geometry. */
   /*
-   * 52, and the eight pixels over the 44 this shipped at are the redesign's, not a
-   * loosening. The bar has stopped carrying the surface navigation — that is the dock
-   * in zone 4 now — and it has started carrying `.ctl`, a 32px control against the
-   * 24px `.btn` it replaced here. 52 is what puts a 32px chip in the bar with 10px
-   * clear above and below, which is the same breathing room the dock gets around its
-   * 31px item and is why the two zones read as a pair rather than as a heavy bar over
-   * a thin one. No surface may change it: a bar that changes height between surfaces
-   * reflows the terminal underneath every time you switch.
+   * 56, which is the design's bar and the same number as `--h-56`.
+   *
+   * The bar carries no surface navigation (that is the dock in zone 4), so what is left
+   * is a row of `.ctl` chips at 32 with 12px clear above and below. It was 52 with 10px
+   * clear, and the four pixels are the design's own: the bar and the dock are read as a
+   * pair, and the bar is the one with the identity in it.
+   *
+   * A name of its own rather than a second reader of `--h-56`, for the reason
+   * `--pane-head-h` is not a second reader of `--tabstrip-h`: this is the height of a
+   * *band*, and the rung is the height of a control that could be drawn inside one. They
+   * are equal today because the design drew them that way, and a band that grew would have
+   * to be able to grow without taking a control rung with it.
+   *
+   * No surface may change it: a bar that changes height between surfaces reflows the
+   * terminal underneath every time you switch.
    */
-  --topbar-h: 52px;
+  --topbar-h: 56px;
   /*
    * Zone 2's inset, and the gutter between the zones sitting inside it.
    *
@@ -326,7 +339,7 @@
    * the keyboard.
    *
    * It is a separate name rather than a second reader of `--tabstrip-h` for the reason
-   * `--radius-well` is not a second reader of `--radius-lg`: the equality is a decision
+   * `--radius-well` is not a second reader of `--radius-modal`: the equality is a decision
    * about how the two shapes meet, and if the strip ever grows a control the header does
    * not have, the header must be able to stay where it is. What holds them equal
    * meanwhile is `design/terminal-surfaces.test.ts`, which also holds this to
@@ -338,31 +351,42 @@
   /*
    * Zone 5, the status rail.
    *
-   * Paper Chrome's 26, and one pixel taller than the 25 it was for a reason that is
-   * 54, and it doubled because the rail's job did. It was metadata in a filled band;
-   * it is the surface dock now, and a dock is a place you press rather than a line you
-   * read. 31px of item inside 1px of dock border with 3px of dock padding is 37px of
-   * control, and 54 leaves the same 8.5px above and below that the bar's 32px chip
-   * gets in 52 — the two zones are a pair, and a floor thinner than the ceiling would
-   * read as the dock having been squeezed into a rail rather than given one.
+   * 42, and every pixel of it is the dock inside it: `.dock-item` is `--h-32` now, the
+   * `.dock` frame around the row adds `--sp-1` of padding on each edge and a 1px border on
+   * each, and 32 + 4 + 4 + 1 + 1 is 42. The rail is exactly its content and no more.
    *
-   * The fill and the rule are `.zone-rail`, beside `.zone-bar` and the argument for
-   * the asymmetry between them. This is the height only.
+   * It was 54 for a 31px item, on the argument that the rail and the bar are a pair and a
+   * floor thinner than the ceiling reads as the dock having been squeezed into a rail. The
+   * item is 32 now, which is a rung rather than a number derived from this band, so the
+   * derivation runs the other way: the band is what the dock needs. The air the old number
+   * bought is what the surface above it gets back.
+   *
+   * Two arithmetic errors are corrected in passing and are worth naming, because both
+   * were prose describing a rule that said something else. This note said "3px of dock
+   * padding" and `.dock` declares `--sp-1`, which is 4; and 31 + 3 + 3 was written as 37
+   * with the frame's two borders dropped. The real total under the old rung was 41, not
+   * 37, so the 8.5px of air the note claimed was 6.5.
+   *
+   * The rail goes with the dock in phase 2b. The fill and the rule are `.zone-rail`,
+   * beside `.zone-bar` and the argument for the asymmetry between them; this is the
+   * height only.
    */
-  --statusrail-h: 54px;
+  --statusrail-h: 42px;
   /*
    * The keybinding hint bar, which sits on top of the status rail when it is asked
    * for. This used to be a rung docs/DESIGN.md's chrome list did not have, argued here
    * and left for the design pass to adopt or change. Spec 20.15 adopted it: the chrome
-   * list there now reads top bar 44, tab strip 29, panel header 38, status rail 26,
-   * keyboard hint bar 26, and `design/design-doc.test.ts` reads all five back out of
+   * list there names every band and `design/design-doc.test.ts` reads them all back out of
    * this file. So the number below is the document's now, not this comment's.
    *
-   * 26 is the row's own content: a `.btn-xs` Hide control is 22px, and 2px above and
-   * below keeps it off the hairline at each edge. Shorter would clip the control;
-   * taller would take a third row's worth of the terminal for one line of 11.5px text.
+   * 32 is the row's own content, re-derived from the rung it reads rather than moved: the
+   * `.btn-xs` Hide control in it is `--h-28` now, and 2px above and below keeps it off the
+   * hairline at each edge. Shorter would clip the control; taller would take a third row's
+   * worth of the terminal for one line of 11.5px text. It was 26 when that control was 22.
+   *
+   * It goes with the rail in phase 2b.
    */
-  --keyhint-h: 26px;
+  --keyhint-h: 32px;
   --handle-w: 5px;
 
   /*
@@ -399,107 +423,64 @@
   --field-detail-indent: calc(6px + var(--sp-3));
 
   /*
-   * Radius: 4 chips · 5 controls · 6 inner cards · 8 panels · 10 the well · 12 overlays.
+   * Radius: 6 chips · 8 buttons · 10 cards and the well · 12 panels · 16 modals.
    * Only a state dot is round, and it gets there with `50%` rather than a rung.
    *
-   * `--radius-well` at 10 is the eighth name and the redesign put it there: it draws the
-   * pane at `border-radius:10px`, and its own radius sentence reads "8px controls, 9–12px
-   * containers, 12–14px overlays" — under which the well is a container and 8 was a
-   * control's corner on a rectangle the size of the window. It was a separate name rather
-   * than a second reader of `--radius-lg` when the two held the same number, because the
-   * same sentence puts overlays at 12–14 and the well must not travel with them when
-   * that lands.
+   * **The five are the chrome's, and this block only names them by role.** `applyChrome`
+   * writes `--tervin-radius-panel` and its four neighbours under every chrome at one set
+   * of values, because the geometry is global; what is here is the mapping from a role a
+   * rule can ask for to the corner the design pins. A rule reads `--radius-button`, and
+   * whether that is 8 anywhere is `themes.ts`'s answer rather than this file's.
    *
-   * **It landed, and the separation is what made it a one-line change.** `--radius-lg`
-   * is 12 now — every overlay card in the reference build is drawn at 12, and the
-   * spec's own band starts there — and `--radius-well` did not move a pixel. That is
-   * the entire return on having written two names for one number: the alternative was
-   * finding every reader of a shared token and asking, one at a time, which of the two
-   * things it had meant.
+   * **This replaced four size names and every one of their readers moved with them.**
+   * `--radius-lg`, `--radius-md`, `--radius-sm` and `--radius-control` were large, medium,
+   * small and a control's, which is the shape a scale takes when nobody can say what a
+   * rung is *for*, and the remapping was `lg` → modal, `md` → chip, `sm` and `control` →
+   * button. They are deleted rather than kept beside the new names, so a rule cannot ask
+   * for a corner by size any more.
    *
-   * `--radius-chip` at 4 is the one rung Paper Chrome's four-value sentence does not
-   * list, and it survives because the same document pins it one section later: spec
-   * 20.9 fixes the state chip at 20/4/11 precisely to keep it a different control from
-   * the 26/5/12 waiting chip. Two chips one pixel of corner apart is the difference
-   * between a label you glance past and a button you are meant to press. Its other
-   * reader is the `:focus-visible` ring below, where the radius is what stops a ring
-   * around a bare `<span>` from being a rectangle with sharp corners.
+   * `--radius-system` left with them and its argument was the good one: 12 was Apple's
+   * corner on a native notification, deliberately outside Tervin's scale so that a surface
+   * the OS is speaking through matches the OS. What ended it is that nothing read it:
+   * `tokens.test.ts` carried it as the one unread token in the product for four specs, and
+   * an unread name is a decision with no consequence. If a native notification is ever
+   * drawn from this stylesheet the corner comes back with its call site.
    *
-   * `--radius-system` at 12 is not Tervin's decision at all: it is the macOS
-   * notification's corner, and at that point the OS is speaking rather than this
-   * product, so it matches the system it sits on. docs/DESIGN.md says so too.
-   *
-   * This used to read "deliberately outside Tervin's scale", and it is worth saying why
-   * that is no longer true and why nothing follows from it. `--radius-lg` moved to 12
-   * below, so the number is now inside the scale — but the *reason* for this token is
-   * unchanged, because it was never that 12 was unused. It is that this corner is read
-   * off the platform and the others are chosen here, and two decisions that agree today
-   * are still two decisions.
+   * `--radius-chip` is 6 and its second reader is the `:focus-visible` ring below, where
+   * the radius is what stops a ring around a bare `<span>` from being a rectangle with
+   * sharp corners.
    */
-  --radius-chip: 4px;
-  --radius-control: 5px;
-  --radius-panel: 8px;
-  --radius-well: 10px;
-  --radius-system: 12px;
+  --radius-panel: var(--tervin-radius-panel);
+  --radius-card: var(--tervin-radius-card);
+  --radius-chip: var(--tervin-radius-chip);
+  --radius-modal: var(--tervin-radius-modal);
+  --radius-button: var(--tervin-radius-button);
   /*
-   * The ninth name, and the only rung above the overlay band.
+   * The pane's corner, and an alias rather than a literal.
    *
-   * The `--radius-lg` note two blocks down chooses 12 over 14 for a card, and the reason
-   * it gives is the reason this rung exists at the other end of the same argument: *14 is
-   * a corner you notice*, and an overlay must not be noticed as a shape of its own. The
-   * workspace frame is the one rectangle in the product whose whole job is to be noticed
-   * as a shape — it is the boundary the terminal lives inside, drawn in the accent, and
-   * the corner is what makes it read as an enclosure rather than as four lines that meet.
+   * The design has one 10 and it is the card's, so the well reads that name, but under
+   * its own, for the reason it has had since it was introduced: the same sentence that
+   * puts a card at 10 puts an overlay higher, and the well must not travel with overlays
+   * when they move. They have moved twice since, 10 → 12 → 16, and the pane's corner has
+   * not moved at all. That is the whole return on writing two names for one number: the
+   * alternative was finding every reader of a shared token and asking, one at a time,
+   * which of the two things it had meant.
+   */
+  --radius-well: var(--radius-card);
+  /*
+   * The workspace frame, and the one corner in this block the chrome does not write.
    *
-   * Its own name rather than a second reader of `--radius-lg`, for the reason
-   * `--radius-well` is not one either: the frame and an overlay card are two decisions
-   * that would have to move apart the moment either is re-drawn, and the last time two
-   * corners shared a token the separation cost a walk over every reader asking which of
-   * the two things it had meant.
+   * A modal is 16 because a card over the app has to read as having left the page, and the
+   * frame is a different claim at a smaller number: it is the boundary the terminal lives
+   * inside, drawn in the accent, and 14 is what makes it read as an enclosure rather than
+   * as four lines that meet.
    *
    * It does not travel with `--radius-well` either. The frame is *around* the panes and
-   * the well is one pane; a split puts four wells inside one frame, so the two corners
-   * are nested rather than the same corner named twice.
+   * the well is one pane; a split puts four wells inside one frame, so the two corners are
+   * nested rather than the same corner named twice. The frame goes in phase 2b, and this
+   * name goes with it.
    */
   --radius-frame: 14px;
-
-  /*
-   * The size names the newer surfaces were written against. `sm` is the
-   * button-and-input rung, so it is an alias rather than a repeated literal; `md` is
-   * the 6px an inner card sits at, the bottom of DESIGN.md's 6–8 panel band.
-   *
-   * `lg` is the overlay corner, and it is the *only* overlay corner. The note here used
-   * to hold a question open: there were two overlay radii, thirteen `.overlay-surface`
-   * users taking `--radius-panel` at 8 and seven overlays with an inline radius taking
-   * this at 10, and it said neither name could be pointed at the other until spec 20
-   * chose. 20.7 chose, and it chose by moving the rule rather than the token —
-   * `.overlay-surface` reads `--radius-lg` now.
-   *
-   * **12 rather than the 10 it merged at.** The redesign pins overlays at 12–14 and
-   * draws every card in the prototype at 12, so this is the rung the document already
-   * specified and the product had not reached. It is the smallest number in that band on
-   * purpose: 14 is a corner you notice, and the thing an overlay has to say is that it is
-   * a card over the app rather than a shape of its own.
-   *
-   * So the two names survive the merge and are still not aliases, because after it they
-   * name two different things rather than one thing twice: 12 is what floats over the
-   * app, 8 is what is part of it. That sentence used to end "— a panel, and the terminal
-   * well", and the well is no longer in it: the redesign draws the pane at 10 and
-   * `--radius-well` above is where it went. Three names at three values now, where the
-   * merge left three at two — the well and the overlay parted company exactly as the
-   * note beside `--radius-well` said they would have to, and the only edit either
-   * required was this line. `token-values.test.ts` records the set and why each rung is
-   * in it.
-   *
-   * The one thing to know before reading the set: `--radius-system` is also 12 and is
-   * **not** this rung. It is the macOS notification's corner, matched to the OS rather
-   * than to Tervin, and the two arriving at the same number is a coincidence that says
-   * nothing. Pointing either at the other would make a change to Apple's corner a change
-   * to every dialog in this product.
-   */
-  --radius-sm: var(--radius-control);
-  --radius-md: 6px;
-  --radius-lg: 12px;
 
   /*
    * Motion: one duration, for colour, border and opacity only.
@@ -526,24 +507,30 @@
   --ease: cubic-bezier(0.2, 0, 0.2, 1);
 
   /*
-   * The only shadow in the product, at Paper Chrome's value.
+   * The only shadow in the product, and the third rung of the chrome's elevation scale.
    *
-   * It was `0 22px 56px rgba(0, 0, 0, 0.55)`, authored when there was one chrome and
-   * it was dark. More than half-opaque black reads as a lift on the well and as a
-   * smear on Paper's `#F2EFE8`, because the page under the overlay is lighter than
-   * the shadow by far more than the shadow itself is dark — the effect stops being an
-   * edge and becomes a grey halo the size of the dialog.
+   * It was a literal here for the whole life of the two-chrome split:
+   * `0 24px 60px rgba(4, 4, 6, 0.28)`, one shadow both a dark and a light chrome could
+   * carry. `rgb(4, 4, 6)` was not an arbitrary near-black: it sits below the darkest
+   * thing any chrome paints, the alt-screen well at `#050506`, and it is the same ink the
+   * scrim is drawn from, so an overlay's wash and the shade at its edge are one material
+   * at two alphas.
    *
-   * 0.28 of `rgb(4, 4, 6)` is a shadow both chromes can carry, and the colour is
-   * not an arbitrary near-black: it sits below the darkest thing either chrome paints —
-   * the alt-screen well at `#050506` — and it is the same ink `.overlay-scrim` is drawn from. One overlay therefore
-   * casts one material — the wash under it and the shade at its edge are the same
-   * colour at two alphas rather than two greys that happen to sit together.
+   * The flat chromes still write exactly that value, so nothing moved under Paper or
+   * Graphite. What the token buys is Glow: a page that is already near-black needs a
+   * deeper shadow for a card to lift off it at all, and a literal here would have forced
+   * one answer on three chromes that do not have the same page.
+   *
+   * The name stays `--shadow-overlay` rather than becoming a second spelling of the
+   * chrome token, because it says which *rung*: a chrome declares three, and this is the
+   * one a modal casts. Rungs 1 and 2 have no reader in this stylesheet: they belong to
+   * the Glow components of the later phase-2 tasks, and `design/tokens.test.ts` carries
+   * them as unread until they do.
    *
    * Nothing else in the product casts a shadow. Output never becomes cards and a Block
    * never gets one; `design/geometry.test.ts` is what notices if that changes.
    */
-  --shadow-overlay: 0 24px 60px rgba(4, 4, 6, 0.28);
+  --shadow-overlay: var(--tervin-elevation-3);
 
   /*
    * The interface face, bundled by design/fonts.css and imported before this file.
@@ -563,19 +550,25 @@
    * are what the product draws with before that effect has run and what a component
    * rendered outside the app resolves to. They are not a second setting.
    *
-   * 15px and 1.4, from 12.5px and 1.55. The size is the spec's, and it is the size the
-   * grid is meant to be read at rather than a chrome-side rung — a Block's command, a
-   * diff line and a path are set from the same token so that machine text in the chrome
-   * sits at the size the terminal beside it does. The leading tightens as the size grows
-   * because 1.55 was chosen to open up 12.5px type and at 15px the same multiple is
-   * 21px of line box, which puts more air between two lines of output than there is ink
-   * on either. 1.4 is also `DEFAULT_APPEARANCE.lineHeight`, so the token and the grid
-   * now agree where they used to differ by a tenth.
+   * 14px and 1.5, the Glow scale's own pair, from 15px and 1.4. This is the size the grid
+   * is meant to be read at rather than a chrome-side rung: a Block's command, a diff line
+   * and a path are set from the same token so that machine text in the chrome sits at the
+   * size the terminal beside it does, and 14 is where it lands beside a 14px body rung
+   * rather than one pixel over it.
+   *
+   * The leading opens as the size comes down, which is the same argument that tightened it
+   * when the size went up: 1.4 of 15px is 21px of line box, and 1.5 of 14px is exactly the
+   * same 21. The multiple moved and the line box did not, so no measured column shifted.
+   *
+   * `DEFAULT_APPEARANCE.lineHeight` is 1.4, so the token and the appearance default differ
+   * again, as the sizes already did. That is the setting's to answer rather than this
+   * token's: what the token holds is what the product draws before `App`'s appearance
+   * effect has run and what a component rendered outside the app resolves to.
    */
   --font-mono: "JetBrains Mono", "Berkeley Mono", "Iosevka", ui-monospace,
     SFMono-Regular, Menlo, monospace;
-  --font-mono-size: 15px;
-  --font-mono-line-height: 1.4;
+  --font-mono-size: 14px;
+  --font-mono-line-height: 1.5;
   --mono-ligatures: none;
 
   /*
@@ -722,8 +715,8 @@ a:hover {
 }
 
 /*
- * The section: 18px, 600. The rung above the surface title, and the one docs/DESIGN.md
- * has published since before there was a rule for it.
+ * The section: `--text-section`, 600. The rung under the surface title, and the one
+ * docs/DESIGN.md has published since before there was a rule for it.
  *
  * It exists because of an inversion spec 20.10.1 found and handed here. Settings drew
  * "macOS" and "Tervin" at `--text-heading`, which is 14, while the forty `Field` labels
@@ -815,10 +808,11 @@ a:hover {
  * no way in CSS to round one without the other. A bare `button` — this sheet strips it
  * to nothing — has no corner at all, so without this every icon button in the workspace
  * would wear a hard rectangle. The cost is stated rather than hidden: an element whose
- * own radius is declared with lower specificity takes 4px while it is focused, which is
- * `input`/`textarea`/`select` at `--radius-control` going 5 → 4. One pixel of corner,
- * on focus only, and it is the pre-existing behaviour rather than something this rule
- * introduced. Everything with a class-based radius outranks this and does not move.
+ * own radius is declared with lower specificity takes the chip's corner while it is
+ * focused, which is `input`/`textarea`/`select` at `--radius-button` going 8 → 6. Two
+ * pixels of corner, on focus only, and it is the pre-existing behaviour rather than
+ * something this rule introduced: the gap was one pixel when the two rungs were 5 and 4.
+ * Everything with a class-based radius outranks this and does not move.
  */
 :focus-visible {
   outline: 2px solid var(--tervin-accent);
@@ -942,7 +936,7 @@ select {
   color: var(--tervin-ink);
   background: var(--tervin-bg);
   border: 1px solid var(--tervin-line);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-button);
   padding: var(--sp-4) var(--sp-5);
   user-select: text;
 }
@@ -998,12 +992,13 @@ select:focus {
 /*
  * The shell button, which is the default, and the whole of the button vocabulary.
  *
- * Three heights by role — 22 inline, 26 shell, 30 a dialog's decisions — and the
- * unmarked case is the shell one, because that is where most of the product's buttons
- * are. It used to be 28: a rung nothing in Paper Chrome names, reached for by default
- * and then walked back with `.btn-sm` at twenty-one call sites, which is what a wrong
- * default looks like from the outside. `.btn-sm` is gone with it rather than left as a
- * name that changes nothing.
+ * Three heights by role, 28 inline, 32 the default, 36 a dialog's decisions, and the
+ * unmarked case is the middle one, because that is where most of the product's buttons
+ * are. The default has been wrong twice and both were the same mistake: 28 was a rung
+ * nothing named, reached for by default and then walked back with `.btn-sm` at twenty-one
+ * call sites, and `.btn-sm` is gone rather than left as a name that changes nothing.
+ * 32 is a rung with a role, an inline button, and the Glow scale is where it comes
+ * from rather than from what the call sites had settled on.
  *
  * Four fill recipes, one more than spec 20.9's three, and the fourth is named rather
  * than smuggled in: `.btn-primary` is the accent fill, `.btn` is outlined, `.btn-danger`
@@ -1018,10 +1013,10 @@ select:focus {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  height: var(--h-26);
+  height: var(--h-32);
   padding: 0 11px;
   border: 1px solid var(--tervin-line);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--tervin-ink);
   font-size: var(--text-control);
@@ -1048,8 +1043,8 @@ select:focus {
  * reader and to nobody looking at it. A state told by the accessibility tree alone is one
  * step past a state told by colour alone.
  *
- * `--tervin-raised` and not the accent, which the discipline would in any case cap at a
- * control of 30px: the accent in this product means "this needs you", and a toggle that
+ * `--tervin-raised` and not the accent, which the discipline would in any case cap at the
+ * pill rung: the accent in this product means "this needs you", and a toggle that
  * is simply on is not asking for anything. `color` is `.btn`'s own ink, written out for
  * the one recipe that would otherwise stay muted — `.btn-ghost` has no border to change,
  * so the fill and the ink are the whole of what it can say.
@@ -1080,30 +1075,33 @@ select:focus {
  * one, and it is why this rung is not simply "a short button": at the shell's 12.5 the
  * label would be the largest text in a row of 11.5px metadata.
  *
- * 22 rather than Paper Chrome's 24 because of where it lives. Two of its homes are 26px
- * bands with a 1px rule along one edge — the status rail and the keyboard hint bar — and
- * `--keyhint-h` above was argued up to leave two pixels above and below a control in
- * one. A 24 leaves one.
+ * 28 rather than the 22 it was, and the band it lives in follows it rather than the other
+ * way round. Two of its homes are chrome bands with a 1px rule along one edge: the status
+ * rail and the keyboard hint bar, and `--keyhint-h` above is re-derived from this rung to
+ * leave two pixels above and below the control. It was a rung chosen to fit a 26px band;
+ * it is a rung the band is cut to fit.
  */
 .btn-xs {
-  height: var(--h-22);
+  height: var(--h-28);
   padding: 0 var(--sp-3);
   font-size: var(--text-meta);
 }
 
 /*
- * A dialog's decisions, and the one control in the product at `--radius-md`.
+ * A dialog's decisions: the form-control rung, and no corner of its own.
  *
- * The corner is the rung above the other two buttons for the same reason the height is:
- * a radius that stayed at 5 while the box grew by four pixels reads as a *tighter*
- * corner, not the same one, and these are the four or five controls a person is being
- * asked to choose between rather than a toolbar to skim. Paper Chrome pins the pair —
- * radius 5 below 30 and 6 at 30 — and this is the only place the second half applies.
+ * It carried one until the Glow scale, and the declaration said exactly one thing: Paper
+ * Chrome pinned the pair *radius 5 below 30 and 6 at 30*, and this was the only control in
+ * the product the second half applied to. The design has one button corner, so the pair is
+ * gone and the declaration has nothing left to say; kept and remapped it would have left
+ * the largest button in the product wearing a corner two pixels *tighter* than `.btn`'s,
+ * which is the opposite of what it was written to prevent.
+ *
+ * So this takes `.btn`'s `--radius-button` by inheritance, like `.btn-xs` already did.
  */
 .btn-lg {
-  height: var(--h-30);
+  height: var(--h-36);
   padding: 0 var(--sp-7);
-  border-radius: var(--radius-md);
 }
 
 /* One per view. */
@@ -1170,7 +1168,7 @@ select:focus {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  height: var(--h-26);
+  height: var(--h-32);
   padding: 0 var(--sp-2);
   border: none;
   /* Reserved on every item rather than added to the selected one: an underline that
@@ -1206,9 +1204,10 @@ select:focus {
  * the *sunk* rung — it is what the footer is painted with — so a bar control lifting to
  * it would move toward the floor rather than away from it. `panel` is the lift.
  *
- * `--h-32` rather than `--h-30`: the bar is 52px and a 30px control in it sits with 11px
- * of air above and below, which reads as a control floating in a band. 32 with 10 is the
- * proportion the redesign draws.
+ * `--h-32` rather than `--h-36`: the bar is 56px and a 36px control in it sits with 10px
+ * of air above and below, which reads as a control filling a band rather than sitting in
+ * one. 32 with 12 is the proportion the design draws, and it leaves the 44px search pill
+ * beside it as the one control in the row that is meant to be aimed at.
  */
 .ctl {
   display: inline-flex;
@@ -1317,7 +1316,13 @@ select:focus {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-3);
-  height: var(--h-32);
+  /*
+   * The one control in the bar that is not a chip, and the pill rung is what says so. At
+   * 32 it was one more instrument in a row of identical ones; at 44 it is the thing the
+   * row is arranged around, which is what the design draws and what the filter chips
+   * beneath it are a narrowing of.
+   */
+  height: var(--h-44);
   padding: 0 var(--sp-4);
   border: 1px solid var(--tervin-line);
   border-radius: var(--radius-panel);
@@ -1345,8 +1350,11 @@ select:focus {
  * without complaint.
  *
  * The group carries the frame and the items carry none, so the row reads as one segmented
- * instrument. 31px items inside a 3px-padded 1px-bordered frame is 39px total, which is
- * why the footer is 54 and not 44.
+ * instrument. `--h-32` items inside a `--sp-1`-padded 1px-bordered frame is 42px total,
+ * which is exactly what `--statusrail-h` is: the band is what the dock needs and no more.
+ * That sentence used to read "31px items inside a 3px-padded 1px-bordered frame is 39px
+ * total", which was wrong twice: the padding is `--sp-1` and that is 4, and the frame's
+ * two borders were dropped from the sum.
  */
 .dock {
   display: flex;
@@ -1402,7 +1410,7 @@ select:focus {
    * and it is cheaper than any of the things the bar had to give up.
    */
   gap: var(--dc-1);
-  height: var(--h-31);
+  height: var(--h-32);
   padding: 0 var(--sp-3);
   border: none;
   border-radius: var(--radius-panel);
@@ -1445,17 +1453,17 @@ select:focus {
  * different is the mark: the chosen half is the accent as a fill with the label as the
  * hole it leaves, which is `.filter-chip`'s recipe and `.btn-primary`'s before it. The
  * dock's panel lift is not enough here — the dock is a row of nine where the lift is read
- * against eight neighbours, and this is a row of two beside a 23px title, where a lift one
- * step off the page is a difference nobody looks for.
+ * against eight neighbours, and this is a row of two beside the surface title, where a
+ * lift one step off the page is a difference nobody looks for.
  *
  * The accent as a *fill* and never as text: `design/components.test.ts` sanctions two
  * components to paint text in it and this is not one of them, and `design/accent.test.ts`
  * carries this rule under the discipline's own entry for a fill on a control at or below
- * 30px.
+ * the pill rung.
  *
- * `--h-26`, the shell rung, and deliberately not the chip's 28: this is furniture in the
- * header band rather than an instrument in the row of chips, and `--h-28`'s own note
- * refuses a second reader on exactly that ground.
+ * `--h-32`, the inline-button rung, and deliberately not the chip's 28: this is furniture
+ * in the header band rather than an instrument in the row of chips, and a switch you press
+ * is a button rather than a label.
  */
 .segmented {
   display: inline-flex;
@@ -1470,12 +1478,12 @@ select:focus {
 .segmented-item {
   display: inline-flex;
   align-items: center;
-  height: var(--h-26);
+  height: var(--h-32);
   padding: 0 var(--sp-5);
   border: none;
   /* The panel corner less the frame's own pixel, so the selected half's fill follows the
      curve of the group around it instead of cutting a flat corner inside it. */
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-chip);
   background: transparent;
   color: var(--tervin-muted);
   font-size: var(--text-control);
@@ -1546,7 +1554,7 @@ select:focus {
 /*
  * What separates Settings from the eight surfaces beside it.
  *
- * 17px against the dock's 31px item, so it reads as a rule between two groups rather
+ * 17px against the dock's 32px item, so it reads as a rule between two groups rather
  * than as a full-height edge that would make the dock look like two docks. `--hair` and
  * not `--line`: the dock's own border is `--hair`, and a divider inside a box may not be
  * heavier than the box.
@@ -1591,17 +1599,17 @@ select:focus {
  * than the card it sits on; that argument was never against filling the row, it was
  * against filling it with a ground. The accent is not a ground. It is the same recipe
  * `.btn-primary` and `.filter-chip[aria-pressed="true"]` already use, and the discipline
- * admits it for the same reason: a control at or below 30px, where teal is a state and
- * not a tint over a region.
+ * admits it for the same reason: a control at or below the pill rung, where teal is a
+ * state and not a tint over a region.
  *
- * `--h-30` is therefore load-bearing twice. It is the top of the accent-fill bound in
- * spec 20.8, so a rail row that grew past it would have to give the fill up; and it is
- * what a filled pill needs to be a shape rather than a stripe — at 26 the fill is
- * tighter around nine-pixel-tall letters than the corner on it can survive.
+ * `--h-36` is therefore load-bearing twice. It is under the accent-fill bound, so a rail
+ * row that grew past the pill rung would have to give the fill up; and it is what a filled
+ * pill needs to be a shape rather than a stripe: at the inline rung the fill is tighter
+ * around nine-pixel-tall letters than the corner on it can survive.
  * `design/accent.test.ts` measures the box this rule declares, which is why the height is
  * declared here rather than inherited from `.nav-item`.
  *
- * `--radius-panel` and not `--radius-md`: this is a container's corner on a full-width
+ * `--radius-panel` and not the chip's: this is a container's corner on a full-width
  * row, not a control's on a box you press between other boxes, and 8 is what the
  * reference draws. The 2px leading edge stays, reserved and unchanged, and under the fill
  * it is invisible — which is the point. It is what the row still has to mark itself with
@@ -1609,7 +1617,7 @@ select:focus {
  */
 .nav-col > .nav-item {
   width: 100%;
-  height: var(--h-30);
+  height: var(--h-36);
   border-radius: var(--radius-panel);
   border-bottom: none;
   border-left: 2px solid transparent;
@@ -1837,19 +1845,19 @@ select:focus {
  *
  * Its own control and not a `.chip` modifier, because the two are read differently:
  * a state chip is a label you glance past, and this one is the only thing in the top
- * bar that wants a decision. 26px against the state chip's 20, radius 5 against 4,
- * and 12px sans against 10.5px — big enough to be a target, since it is also a
+ * bar that wants a decision. 32px against the state chip's 20, a panel corner against a
+ * chip's, and 12px sans against 10.5px: big enough to be a target, since it is also a
  * button. Amber is built in: it exists only while something is waiting, so a variant
- * in any other colour would describe a state it is never in. Spec 20.9 pins both
- * heights so the difference stays deliberate.
+ * in any other colour would describe a state it is never in. `components.test.ts` pins
+ * both heights so the difference stays deliberate.
  */
 .chip-waiting {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  /* The bar's own control height, because this is now a control in a row of them
-     rather than a chip beside a nav. A 26px pill against 32px chips read as a badge
-     stuck to the bar; at 32 it is one of the instruments. */
+  /* The inline-button rung, because this is a control in a row of them rather than a
+     chip beside a nav. A pill shorter than the chips around it read as a badge stuck to
+     the bar; at their height it is one of the instruments. */
   height: var(--h-32);
   /* Asymmetric, and the redesign's: 13 on the left for the dot and the sentence, 7 on
      the right because a key cap carries its own border and the padding that looks even
@@ -1934,7 +1942,7 @@ select:focus {
  * are the same state: `onMouseEnter` moves the index, so a hovered row *is* the row
  * Return runs. Two treatments would be two answers to one question.
  *
- * The corner is `--radius-lg`, the overlay's own, and it is here because the list is
+ * The corner is `--radius-modal`, the overlay's own, and it is here because the list is
  * inset from the card. A row that reached both edges would need none — the fill would be
  * clipped by the card, which is what used to happen — but inside an inset the selection
  * is a free-standing rectangle and a sharp corner on it is the only square corner in a
@@ -1949,7 +1957,7 @@ select:focus {
   width: 100%;
   padding: var(--sp-3) var(--surface-pad);
   border: none;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-modal);
   background: transparent;
   text-align: left;
   min-width: 0;
@@ -2128,11 +2136,14 @@ select:focus {
  * The permission card: a request, answered from the inspector.
  *
  * Paper Chrome's §5 names it and specifies nothing about it, so it shipped as an
- * inline style object at `--radius-sm`. That is the control rung — the corner of a
- * button and an input — and this is a card inside the inspector's thread card, which
- * is the `--radius-md` rung the radius sentence calls "inner cards". One pixel, and
- * the reason it is worth writing down is that a rung picked by proximity is how a
- * scale acquires a fifth value: the next inner card copies whatever this one did.
+ * inline style object at a button's corner. This is a card inside the inspector's thread
+ * card rather than a box you press, so it takes a card corner instead, and the reason it
+ * is worth writing down is that a rung picked by proximity is how a scale acquires a
+ * value nobody chose: the next inner card copies whatever this one did.
+ *
+ * `--radius-chip` and not `--radius-card` after the Glow remap, which is a value kept
+ * rather than a role chosen: this rule drew 6 and still draws 6. Phase 2c re-composes the
+ * inspector and is where the card's own corner gets decided.
  *
  * **The width and the style are here and the colour is not.** A second permission card
  * arriving two pixels thicker is the drift a rule prevents; the colour is the one thing
@@ -2154,7 +2165,7 @@ select:focus {
   padding: var(--sp-2);
   border-width: 1px;
   border-style: solid;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-chip);
   min-width: 0;
 }
 
@@ -2252,7 +2263,7 @@ select:focus {
  *
  * Spec 20.8's accent discipline lists where teal may appear — a 2px nav underline, a
  * 2px left border on a selected row, a 1px button outline, a prompt glyph, a fill on a
- * button no taller than 30px, and the seam — and every one of those is a line or a
+ * button no taller than the pill rung, and the seam, and every one of those is a line or a
  * fill. This is the exception, written down here because an exception nobody can find
  * is an exception everybody copies: within a week there is teal body text somewhere and
  * no one can say which rule allowed it.
@@ -2431,7 +2442,7 @@ select:focus {
 }
 
 /*
- * The chrome swatch: both halves of a chrome at once, at the shell rung.
+ * The chrome swatch: both halves of a chrome at once, at the inline-button rung.
  *
  * 26 square at the chip's corner, inside the button that selects the chrome. The
  * gradient is the one legitimate hard division of colour in the product and it is not a
@@ -2443,9 +2454,9 @@ select:focus {
  * here, so a second picker cannot arrive at 24 square with a different corner.
  */
 .theme-swatch {
-  width: var(--h-26);
-  height: var(--h-26);
-  flex: 0 0 var(--h-26);
+  width: var(--h-32);
+  height: var(--h-32);
+  flex: 0 0 var(--h-32);
   border: 1px solid var(--tervin-line);
   border-radius: var(--radius-chip);
 }
@@ -2506,8 +2517,8 @@ select:focus {
 /*
  * A field's list: the framed box a Settings field puts its rows in.
  *
- * Settings draws thirteen lists of rows and drew them two ways. Six were framed — a 1px
- * border at `--radius-sm` — and seven were bare rows each carrying its own
+ * Settings draws thirteen lists of rows and drew them two ways. Six were framed (a 1px
+ * border at a button's corner) and seven were bare rows each carrying its own
  * `border-bottom`, which leaves the last row of every one of those seven with a hairline
  * under it and nothing beneath it: a rule that separates a row from the *field below*
  * rather than from another row. Three of the six framed ones ruled their rows as well
@@ -2518,10 +2529,12 @@ select:focus {
  * the half a call site cannot express: `:not(:last-child)` is a statement about the list,
  * and thirteen call sites writing a border on each row have no way to say it.
  *
- * `--radius-md` and not the `--radius-sm` all six wrote. 5 is `--radius-control`, a
- * button's corner; this is a card of rows inside a dialog's `--radius-lg` card, which is
- * the inner-card rung. Exactly the rung-by-proximity correction 20.10.3 made on
- * `.permission-card` and 20.10.5 made on the plan's raw slab.
+ * An inner-card corner and not the button's one all six wrote: this is a card of rows
+ * inside a dialog's card, not a box you press. Exactly the rung-by-proximity correction
+ * 20.10.3 made on `.permission-card` and 20.10.5 made on the plan's raw slab, and it
+ * carries `.permission-card`'s note about the Glow remap for the same reason: the rule
+ * drew 6 before it and draws 6 after it, and which role an inner card belongs to is
+ * phase 2c's answer.
  *
  * `overflow: hidden` so a row's own fill cannot square off the frame's corner. The two
  * lists that scroll — the alias list and the audit log — set `overflow: auto` inline over
@@ -2533,7 +2546,7 @@ select:focus {
  */
 .field-list {
   border: 1px solid var(--tervin-line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-chip);
   overflow: hidden;
 }
 
@@ -2595,24 +2608,22 @@ select:focus {
 }
 
 /*
- * The control at the end of a settings row: 30px, not the shell's 26.
+ * The control at the end of a settings row: the form-control rung, not the inline one.
  *
- * §8 of the redesign pins it there, and the row is what pins it rather than the button —
- * a settings row is a sentence with one decision at the end of it, and the decision is
- * sized against the two lines of text beside it rather than against the toolbar it is not
- * in. Written here rather than as `.btn-lg` at each call site for that reason: `.btn-lg`
- * is "a dialog's decisions", the four or five controls a person is being asked to choose
- * between, and a settings row's button is not one of a set.
+ * The row is what pins it rather than the button: a settings row is a sentence with one
+ * decision at the end of it, and the decision is sized against the two lines of text
+ * beside it rather than against the toolbar it is not in. Written here rather than as
+ * `.btn-lg` at each call site for that reason: `.btn-lg` is "a dialog's decisions", the
+ * four or five controls a person is being asked to choose between, and a settings row's
+ * button is not one of a set.
  *
- * The corner moves with the height because Paper Chrome pins the pair — radius 5 below 30
- * and 6 at 30 — and this is the second place the second half of it applies. A radius that
- * stayed at 5 while the box grew four pixels reads as a *tighter* corner rather than the
- * same one. The reference draws 8 here, which is its own global control corner and not a
- * decision about this row; Tervin's controls are 5 and 6, so the rung above 5 is 6.
+ * The corner is gone with `.btn-lg`'s and for the same reason: it existed to carry Paper
+ * Chrome's *radius 5 below 30, 6 at 30* pair, the design has one button corner, and a
+ * remapped declaration here would have made this button's corner tighter than `.btn`'s
+ * rather than looser. It takes `--radius-button` by inheritance now.
  */
 .setting-row .btn {
-  height: var(--h-30);
-  border-radius: var(--radius-md);
+  height: var(--h-36);
 }
 
 /*
@@ -2641,7 +2652,7 @@ select:focus {
  */
 .field-log {
   border: 1px solid var(--tervin-line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-chip);
   overflow: auto;
 }
 
@@ -2662,28 +2673,29 @@ select:focus {
 }
 
 /*
- * The one scrim, at the one value.
+ * The one scrim, in one rule, at whatever the chrome casting it says.
  *
  * Thirteen dialogs used to mix their own out of
  * `color-mix(in srgb, var(--tervin-bg) N%, transparent)`, at three opacities — 60, 70
  * and 72 — which is drift, and drift is the smaller of the two problems. A scrim
- * derived from `--bg` is derived from the *chrome*, and under Paper the chrome is
- * `#F2EFE8`: all thirteen would have laid a light wash over the app and brightened
+ * derived from `--bg` is derived from the *page*, and under a light chrome the page is
+ * nearly white: all thirteen would have laid a light wash over the app and brightened
  * the thing they exist to push back. A scrim is not a chrome colour. It is ink over
- * whatever happens to be behind it, and it has to be the same ink under both chromes
- * or it is not a scrim under one of them.
+ * whatever happens to be behind it.
  *
- * `rgb(4, 4, 6)` is the redesign's own scrim ink, and it has to sit below the darkest
- * colour either chrome paints — which is the alt-screen well at `#050506`. The old value
- * was Paper's well, and under a palette whose application background is `#08080A` that
- * ink would have *lightened* what it covered: a scrim that brightens the terminal it is
- * pushing back is not a scrim, and `the_scrim_darkens_the_app_under_both_chromes` is what
- * caught it. It is the same ink `--shadow-overlay` is drawn from, so an overlay's wash
- * and its edge are one material at two alphas. 0.42 is dark enough to push a full-bleed
- * terminal back
- * and light enough to leave it legible, which matters here more than it would in most
- * apps: what sits behind a Tervin dialog is usually the output the dialog is asking a
- * question about.
+ * **It was a literal for that reason and is a token now, and the difference is which way
+ * the dependency runs.** `--tervin-scrim` is not mixed from anything a chrome paints; it
+ * is a near-black each chrome *states*, so the flat chromes keep the exact
+ * `rgba(4,4,6,0.42)` this rule carried and Glow can be deeper, 0.55 of `rgb(6,6,9)`,
+ * because a wash over a near-black glass page has to work harder to read as a wash at all.
+ * `design/geometry.test.ts` is what keeps that honest: every chrome's scrim has to be no
+ * lighter than anything that chrome paints, which is exactly the claim the `--bg`-derived
+ * scrims broke and which a literal could only make for the chromes that existed when it
+ * was written.
+ *
+ * Every chrome's alpha is between 0.3 and 0.6, which is the range that matters here more
+ * than it would in most apps: what sits behind a Tervin dialog is usually the output the
+ * dialog is asking a question about, so the wash has to push it back and leave it legible.
  *
  * `z-index: 100` is a floor rather than a placement. A dialog opened *by* another
  * surface sets its own inline, which beats this rule; the keyboard reference at 210
@@ -2692,7 +2704,7 @@ select:focus {
 .overlay-scrim {
   position: fixed;
   inset: 0;
-  background: rgba(4, 4, 6, 0.42);
+  background: var(--tervin-scrim);
   z-index: 100;
   animation: overlay-scrim-in var(--motion-fast) var(--ease) 1;
 }
@@ -2725,18 +2737,21 @@ select:focus {
 }
 
 /*
- * The overlay card: the one shadow, and — since spec 20.7 — the one overlay corner.
+ * The overlay card: the one elevation, and the one overlay corner since spec 20.7.
  *
- * This read `--radius-panel` at 8 while seven overlays with an inline radius read
- * `--radius-lg` at 10, so the product had two overlay corners and no way to tell from
- * either call site which was meant. The merge moves this rule rather than either
- * token, because the tokens were both right about their own half: 10 is what floats
- * over the app and 8 is what is part of it. See the note beside them.
+ * This read a panel's corner while seven overlays with an inline radius read a larger one,
+ * so the product had two overlay corners and no way to tell from either call site which
+ * was meant. The merge moved this rule rather than either token, because the tokens were
+ * both right about their own half: one is what floats over the app and one is what is part
+ * of it. The Glow scale keeps that split and widens it: a modal is 16 and a panel is 12,
+ * so the card reads `--radius-modal` and the panels behind it did not follow.
+ *
+ * `--shadow-overlay` is the chrome's third elevation rung; see the note beside it.
  */
 .overlay-surface {
   background: var(--tervin-overlay);
   border: 1px solid var(--tervin-line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-modal);
   box-shadow: var(--shadow-overlay);
   overflow: hidden;
 }
@@ -3114,17 +3129,19 @@ kbd {
  * with buttons in them, they wrap, and they are Tervin speaking at the size the rest of
  * the chrome speaks at.
  *
- * All four wrote the same four declarations inline — `padding: 3px var(--sp-3)`,
- * `line-height: 16px`, `--text-meta` and a face — and `3 + 16 + 3` is the 22 that
- * `BROADCAST_STRIP_H` carries in `TerminalPane` for the stacking arithmetic. Written as
- * a height it is `--h-22`, spec 20.9's inline rung, and the two literals that used to
- * add up to it are gone rather than merely centralised.
+ * All four wrote the same four declarations inline (`padding: 3px var(--sp-3)`,
+ * `line-height: 16px`, `--text-meta` and a face), and `3 + 16 + 3` was the 22 that
+ * `BROADCAST_STRIP_H` carries in `TerminalPane` for the stacking arithmetic. Written as a
+ * height it is `--h-28` now, and the two literals that used to add up to a number nobody
+ * chose are gone rather than merely centralised. The constant moved with the rung, which
+ * is what `design/terminal-surfaces.test.ts` exists to force: a bar that grew here and a
+ * constant that did not is one strip drawn over another.
  *
  * `display: flex` and not the block box the sticky header used to be. That header is
  * the one bar here that can overflow, and it clipped with `text-overflow: ellipsis` on
  * the bar itself — which a flex container cannot do, so the header wraps its text in
  * `.truncate` now. The trade is worth taking: `align-items: center` is what puts one
- * line of text in the middle of a fixed 22px bar without a line-height literal doing it
+ * line of text in the middle of a fixed bar without a line-height literal doing it
  * by arithmetic.
  *
  * The face is `--tervin-font-mono`, which `TerminalPane` now writes on each pane from
@@ -3138,7 +3155,7 @@ kbd {
 .well-mark {
   display: flex;
   align-items: center;
-  height: var(--h-22);
+  height: var(--h-28);
   padding: 0 var(--sp-3);
   font-family: var(--tervin-font-mono, monospace);
   font-size: var(--text-meta);
@@ -3422,7 +3439,7 @@ kbd {
   flex: none;
   gap: var(--sp-2);
   min-width: 0;
-  height: var(--h-26);
+  height: var(--h-32);
   padding: 0 var(--sp-6);
   background: var(--tervin-well);
   border-top: 1px solid var(--tervin-well-hairline);
@@ -3675,7 +3692,7 @@ kbd {
 /*
  * The surface header: the same three lines on all eight surfaces.
  *
- * A mono uppercase kicker naming the surface, the 23px title, and **one** line of
+ * A mono uppercase kicker naming the surface, the surface title, and **one** line of
  * explanation. The count is the component: the redesign's rule is one sentence per
  * surface, on the ground that a surface needing two is a surface that is not clear, and a
  * header that can hold two will hold two within a month. So the measure is 76ch and there
@@ -3705,7 +3722,7 @@ kbd {
 }
 
 /*
- * The title: 23px at 500, and the one element on a surface drawn at this rung.
+ * The title: `--text-surface` at 600, and the one element on a surface drawn at this rung.
  *
  * A rule rather than three declarations at eight call sites, for `.title`'s reason: a
  * role is a size and a weight together, and written at the call sites it drifts — of the
@@ -3713,19 +3730,24 @@ kbd {
  * user agent's 700 against a body of 400.
  *
  * `margin: 0` because the call site draws this as a heading element and the user agent
- * gives `h1`–`h6` a margin proportional to the font size. At 23px that is about 18px of
- * space above the title and the same below it, which is what put the reference build's
+ * gives `h1`–`h6` a margin proportional to the font size. At this rung that is about 18px
+ * of space above the title and the same below it, which is what put the reference build's
  * `margin: 5px 0 0` there — a call site cancelling the user agent rather than a
  * measurement. The gap belongs to `.surface-head`.
  *
+ * 600 rather than the 500 it shipped at, which is the Glow scale's own weight. At 500 the
+ * largest text on the page was no heavier than the body under it, which reads as a caption
+ * that happens to be big; every other heading role in this sheet is 600 and the size is
+ * what separates them.
+ *
  * No tracking, unlike `.title`. -0.01em at 16px is what stops a semibold line reading as
- * a web heading; at 23px the size is doing that work already, and a second adjustment
+ * a web heading; at this rung the size is doing that work already, and a second adjustment
  * would be a value nobody could see chosen.
  */
 .surface-title {
   margin: 0;
   font-size: var(--text-surface);
-  font-weight: 500;
+  font-weight: 600;
   text-wrap: pretty;
 }
 
@@ -3746,19 +3768,23 @@ kbd {
 }
 
 /*
- * The filter chip: a control that narrows a list, and the only reader of `--h-28`.
+ * The filter chip: a control that narrows a list, at the tightest rung in the scale.
  *
- * 28 / radius 8 / 12px, which is the redesign's pin. The rung's own argument is at
- * `--h-28`; what is here is the treatment. Selected is a *fill* — the accent, with the
- * label drawn in the hole that fill leaves — and idle is a `--line` outline with `--ink-2`
- * text, so the selected chip is the only filled thing in the row and reads at a glance
- * against four or five that are not.
+ * `--h-28` / `--radius-panel` / 12px. The rung's own argument is at `--h-28`; what is here
+ * is the treatment. Selected is a *fill*: the accent, with the label drawn in the hole
+ * that fill leaves, and idle is a `--line` outline with `--ink-2` text, so the selected
+ * chip is the only filled thing in the row and reads at a glance against four or five that
+ * are not.
  *
- * `--radius-panel` at 8 rather than `--radius-control` at 5, which is the one place a
- * control in this product takes the panel corner. It is the redesign's number and it is
- * the same 8 the `.ctl` chips in the command bar already take: a chip is a rounded slab
- * with a word in it rather than a button with a border, and at 28px tall a 5px corner
- * reads as a rectangle somebody forgot to round.
+ * This was the only reader of `--h-28` and it is one of three now: the rung was admitted
+ * on sufferance beside four others and is an ordinary member of six. The sentence that
+ * used to be here refused a second reader, which was the right rule for a fifth rung
+ * nobody had a role for and is not a rule about this control.
+ *
+ * `--radius-panel` rather than the button corner, which is the one place a control in this
+ * product takes a container's: a chip is a rounded slab with a word in it rather than a
+ * button with a border, and at 28px tall a button's corner reads as a rectangle somebody
+ * forgot to round. It is the same corner the `.ctl` chips in the command bar take.
  *
  * `aria-pressed` carries the state, so the fill is reinforcement rather than the only
  * copy of it. A row of chips where the chosen one is known only by its colour is the

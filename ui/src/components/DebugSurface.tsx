@@ -622,7 +622,7 @@ function MatchStrip({
         spellCheck={false}
         autoComplete="off"
         style={{
-          height: "var(--h-22)",
+          height: "var(--h-28)",
           fontSize: "var(--text-meta)",
           minWidth: 0,
           flex: "0 1 220px",

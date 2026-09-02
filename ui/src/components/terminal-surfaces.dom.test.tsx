@@ -343,7 +343,7 @@ describe("the marks on the well's edge", () => {
       const style = getComputedStyle(mark);
       // The rung, reached through the cascade. An inline `height` would show up here as
       // the literal winning.
-      expect(style.height, `${mark.dataset.testid} is not on the rung`).toBe("var(--h-22)");
+      expect(style.height, `${mark.dataset.testid} is not on the rung`).toBe("var(--h-28)");
       // What makes one line sit in the middle of a fixed rung without a line-height
       // literal doing it by arithmetic.
       expect(style.display).toBe("flex");

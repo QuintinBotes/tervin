@@ -382,18 +382,30 @@ describe("the design tokens the interface reads", () => {
     ).toEqual([
       // `--h-24` used to sit here as "the one gap in the height scale, kept so the
       // scale is defined whole rather than grown a rung at a time". Spec 20.9 pinned
-      // the button rungs by role instead of by size — 22 inline, 26 shell, 30 dialog
-      // footer — and deleted 24 and 28 with the reasoning written beside the survivors
-      // in `base.css`. The line this list wanted was never going to arrive: 24's home
-      // in Paper Chrome is the inline rung, and the inline rung here is 22 because the
-      // two 26px bands it sits in cannot clear a 24 and a 1px rule together.
+      // the button rungs by role instead of by size and deleted 24 and 28 with the
+      // reasoning written beside the survivors in `base.css`.
       //
-      // 12px. Spec 22 names this the macOS notification's corner, deliberately
-      // foreign to Tervin's own radius scale (4 / 5 / 6 / 8 / 10) because a native
-      // surface has to match the system it sits on rather than this product. That
-      // is why it must not be folded into the scale to make this list shorter — the
-      // separation is the point of the token.
-      "--radius-system",
+      // **The scale is six rungs now and one of them is here, which is the first time a
+      // height has been in this list on purpose.** `--h-56` is the command bar's rung. The
+      // bar itself carries `--topbar-h` under its own name: a band's height and a
+      // control's are two decisions that happen to agree, the same separation
+      // `--pane-head-h` keeps from `--tabstrip-h`, and the control the design draws at 56
+      // belongs to the Glow components of phase 2's later tasks. It is defined ahead of
+      // that reader because the six are one closed set and landing five would make
+      // `components.test.ts`'s "six rungs and no seventh" false from the commit that
+      // claims it. The line whoever deletes it needs: it leaves this list when a Glow
+      // component reads it, and if it is still here when that work is finished it is a
+      // rung the design specified and the product does not draw.
+      "--h-56",
+      //
+      // `--radius-system` used to sit here, and it is the entry that finally answered the
+      // question this list asks. 12px, the macOS notification's corner, deliberately
+      // foreign to Tervin's own scale because a native surface matches the system it sits
+      // on rather than this product: a good argument, carried for four specs, with no
+      // reader behind it the whole time. The Glow radius scale is five roles the chrome
+      // writes, and a sixth name nothing draws had to either find its call site or go. It
+      // went. If a native notification is ever drawn from this stylesheet the corner comes
+      // back with the rule that needs it, which is the only way it can be checked.
       //
       // Spec 20 made that call, and it went the other way for the three tokens that
       // used to sit here. `--tervin-cursor`, `--tervin-selection` and
@@ -458,11 +470,21 @@ describe("the design tokens the interface reads", () => {
       // The line whoever deletes an entry needs: each of these leaves this list when a
       // Glow component reads it, and if a name is still here when that work is finished
       // it is a token the design specified and the product does not draw.
+      //
+      // **Seven of the twenty-three have gone that way already and the geometry pass is
+      // why.** The five `--tervin-radius-*` have readers in `base.css`, which names them by
+      // role, `--radius-panel` is `var(--tervin-radius-panel)` and so on, so the corners
+      // a rule can ask for are the chrome's now. `--tervin-elevation-3` is
+      // `--shadow-overlay`, the rung a modal casts. `--tervin-scrim` is `.overlay-scrim`'s
+      // background, which was the one entry here with the task that would claim it named
+      // beside it. What is left below is glass, gradient, the glows, the diff inks, the
+      // role colours and the two lower elevation rungs, and every one of those is a
+      // material rather than a measurement: they arrive with the components that draw
+      // them.
       "--tervin-diff-add",
       "--tervin-diff-del",
       "--tervin-elevation-1",
       "--tervin-elevation-2",
-      "--tervin-elevation-3",
       "--tervin-glass",
       "--tervin-glass-blur",
       "--tervin-glass-border",
@@ -470,22 +492,11 @@ describe("the design tokens the interface reads", () => {
       "--tervin-glow-cyan",
       "--tervin-glow-violet",
       "--tervin-gradient",
-      "--tervin-radius-button",
-      "--tervin-radius-card",
-      "--tervin-radius-chip",
-      "--tervin-radius-modal",
-      "--tervin-radius-panel",
       "--tervin-role-coder",
       "--tervin-role-custom",
       "--tervin-role-planner",
       "--tervin-role-reviewer",
       "--tervin-role-tester",
-      // The one of the twenty-three with a reader already in the tree, and it is not a
-      // stylesheet one: `.overlay-scrim` still writes the same literal it always has, and
-      // Task 3 of this phase is what points it at this token. Until then the scrim is a
-      // value the chrome pins and the stylesheet ignores, which is exactly the drift this
-      // list exists to make visible.
-      "--tervin-scrim",
     ]);
   });
 

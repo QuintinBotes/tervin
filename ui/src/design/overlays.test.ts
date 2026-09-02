@@ -253,13 +253,13 @@ describe("the one overlay card", () => {
 
   it("writes_the_overlay_corner_and_the_one_shadow_in_the_stylesheet_and_nowhere_else", () => {
     // The complement of the assertion above, over the whole tree rather than over the
-    // cards: `--radius-lg` and `--shadow-overlay` name an overlay, so a component
+    // cards: `--radius-modal` and `--shadow-overlay` name an overlay, so a component
     // reading either is a component drawing an overlay somewhere this scan does not
-    // walk. Both were live in production before this slice — seven dialogs wrote
-    // `borderRadius: var(--radius-lg)` inline, which is how the product carried two
-    // overlay corners at once until spec 20.7 merged them.
+    // walk. Both were live in production before this slice: seven dialogs wrote the
+    // overlay corner inline, which is how the product carried two overlay corners at once
+    // until spec 20.7 merged them.
     const reached = SOURCES.flatMap(({ name, text }) =>
-      [...text.matchAll(/--(?:radius-lg|shadow-overlay)/g)].map((m) => at(name, text, m.index)),
+      [...text.matchAll(/--(?:radius-modal|shadow-overlay)/g)].map((m) => at(name, text, m.index)),
     );
     expect(
       reached,
@@ -276,20 +276,25 @@ describe("the one overlay card", () => {
     // surface, and under Paper it sits between the page and the panel, which is what
     // makes a floating card read as floating rather than as a brighter panel.
     //
-    // The shadow's ink is `rgb(4, 4, 6)`, which sits below the alt-screen well, the
-    // darkest colour any chrome paints, and is the same ink the scrim is mixed from.
-    // One overlay's wash and its edge are therefore one material at two alphas rather
-    // than two greys, which is the whole reason the value is written out here rather
-    // than derived. This comment said `rgb(20, 21, 20)` and named it Paper's well, which
-    // was two values out of date and disagreed with the assertion three lines down.
+    // The shadow is the chrome's third elevation rung, and the flat chromes still write
+    // the exact `0 24px 60px rgba(4, 4, 6, 0.28)` this line used to pin: `rgb(4, 4, 6)`
+    // sits below the alt-screen well and is the same ink their scrim is drawn from, so an
+    // overlay's wash and its edge are one material at two alphas. Glow states a deeper one
+    // because a card has to lift off a near-black glass page, and a literal here would
+    // have forced one answer on three chromes that do not have the same page.
+    //
+    // So the name is asserted rather than the value. `design/token-values.test.ts` holds
+    // which rung `--shadow-overlay` points at, `design/geometry.test.ts` holds that this
+    // is the only rule in the stylesheet raised at all, and `docs/DESIGN.md`'s token table
+    // carries the three values.
     expect(property(".overlay-surface", "background")).toBe("var(--tervin-overlay)");
     expect(property(".overlay-surface", "border")).toBe("1px solid var(--tervin-line)");
     expect(property(".overlay-surface", "box-shadow")).toBe("var(--shadow-overlay)");
-    expect(property(":root", "--shadow-overlay")).toBe("0 24px 60px rgba(4, 4, 6, 0.28)");
+    expect(property(":root", "--shadow-overlay")).toBe("var(--tervin-elevation-3)");
     // The corner is pinned in `token-values.test.ts`, which owns the radius vocabulary
-    // and records why `--radius-lg` and `--radius-panel` survive as two names. Asserted
+    // and records why the modal's corner and the panel's survive as two names. Asserted
     // here only as the link between the two files, not as a second copy of the number.
-    expect(property(".overlay-surface", "border-radius")).toBe("var(--radius-lg)");
+    expect(property(".overlay-surface", "border-radius")).toBe("var(--radius-modal)");
   });
 });
 

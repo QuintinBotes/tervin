@@ -57,7 +57,7 @@ export function GitPanel() {
               marginTop: "var(--sp-2)",
               padding: "var(--sp-2)",
               border: "1px solid var(--tervin-amber)",
-              borderRadius: "var(--radius-sm)",
+              borderRadius: "var(--radius-button)",
               gap: "var(--sp-2)",
             }}
           >
@@ -91,7 +91,7 @@ export function GitPanel() {
                 {label} · {files.length}
               </span>
               {/* The inline rung: these sit in a band that is one line of text tall,
-                  which is what `.btn-xs` is for and what the shell rung would burst. */}
+                  which is what `.btn-xs` is for and what the default rung would burst. */}
               {label === "Unstaged" && (
                 <button
                   className="btn btn-xs btn-ghost"

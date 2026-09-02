@@ -588,7 +588,7 @@ describe("the plan as the agent wrote it", () => {
     for (const [where, el] of [["beside a step", beside[0]!], ["on its own", alone[0]!]] as const) {
       expect(el.classList.contains("mono"), `the raw plan ${where} is in no declared face`).toBe(true);
       expect(el.style.borderRadius, `the raw plan ${where} is not at the inner-card corner`)
-        .toBe("var(--radius-md)");
+        .toBe("var(--radius-chip)");
       expect(
         el.style.fontSize,
         `The raw plan ${where} is sized by the terminal's own preference. \`⌘=\` moves ` +
@@ -644,7 +644,7 @@ describe("the instruction list", () => {
     );
     expect(kinds.length, "the instruction list drew no kind column").toBe(3);
     for (const kind of kinds) {
-      expect(kind.style.minWidth, "the kind column is off the measured width").toBe("168px");
+      expect(kind.style.minWidth, "the kind column is off the measured width").toBe("182px");
       expect(kind.style.width, "the kind column is a fixed width again").toBe("");
     }
 

@@ -310,7 +310,7 @@ const THEME = EditorView.theme({
     color: "var(--tervin-ink)",
     backgroundColor: "var(--tervin-bg)",
     border: "1px solid var(--tervin-line)",
-    borderRadius: "var(--radius-md)",
+    borderRadius: "var(--radius-chip)",
     // The editor fills whatever the caller gave it and scrolls inside itself. Without a
     // height CodeMirror grows with the document, which would put a five-thousand-line
     // file's scrollbar on the panel and lose the header with it.
@@ -371,7 +371,7 @@ const THEME = EditorView.theme({
     color: "var(--tervin-ink)",
     backgroundColor: "var(--tervin-raised)",
     border: "1px solid var(--tervin-line)",
-    borderRadius: "var(--radius-control)",
+    borderRadius: "var(--radius-button)",
     padding: "var(--sp-1) var(--sp-2)",
   },
   ".cm-panel.cm-search label": {

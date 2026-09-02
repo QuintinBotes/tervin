@@ -322,33 +322,48 @@ the mono stack from Settings, which Tervin does not bundle.
 
 | Size | Weight | Use |
 |---|---|---|
-| 23px | 500 | Surface title: one per surface, and the largest text on the page |
-| 18px | 600 | Section |
+| 22px | 600 | Surface title: one per surface, and the largest text on the page |
+| 17px | 600 | Section |
 | 16px | 600, −0.01em | A dialog's heading, and the query line in a picker |
-| 14px | 600 | Subsection |
-| 13px | 400 | Body |
+| 15px | 600 | Subsection |
+| 14px | 400 | Body |
 | 12.5px | 400 | Control labels, list titles |
 | 12px | 400 | Secondary body |
 | 11.5px | 400 | Metadata |
 | 10.5px | uppercase, .08em, monospace | Section labels, chips, event tags, keyboard hints |
 
+The scale is one set of rungs for the three chromes, with no per-chrome override anywhere: a
+chrome is a material and a palette, not a different document, and a size that moved with it
+would make a column measured under one chrome wrong under the other two. Four rungs moved
+with the Glow scale and none was added or deleted: body 13 → 14, the surface title 23 → 22
+at 600 rather than 500, the section 18 → 17, the subsection 14 → 15. The bottom four are the
+values the design already named, which is why most of the chrome-side text did not move.
+
+That leaves 15, 16 and 17 inside three pixels, which is the one uncomfortable stretch of
+this scale. 16 is the rung the Glow scale does not have: its readers are a dialog's
+heading, the command palette's query line and Universal Search's, and the design's table
+steps 15 to 17 with nothing between, so there is no rung to move them to that the design
+chose. It is written down as unsettled rather than left to look settled; the phase that
+re-composes those surfaces is where it is answered.
+
 Never below 10.5px anywhere, and 10.5px only for section labels, chips, event tags and keyboard
 hints.
 
 Terminal text is not on this scale and cannot be, and two sizes are in play. `--font-mono-size` is
-15px, from 12.5px, with `--font-mono-line-height` at 1.4 from 1.55, because the leading tightens as
-the size grows: 1.55 of 15px is more air between two lines of output than there is ink on either.
-That is chrome-side machine text, a Block's command, a diff line, a path. The grid's own size is the
-appearance setting, which `⌘=` and `⌘-` move between 9 and 32, and every terminal profile may set
-its own.
+14px, with `--font-mono-line-height` at 1.5, which is the Glow scale's pair: 14 is where chrome-side
+machine text lands beside a 14px body rung rather than one pixel over it, and the leading opens as
+the size comes down so that the line box does not. 1.4 of 15px and 1.5 of 14px are both 21px, so no
+column measured against the old pair moved. That is chrome-side machine text, a Block's command, a
+diff line, a path. The grid's own size is the appearance setting, which `⌘=` and `⌘-` move between 9
+and 32, and every terminal profile may set its own.
 
 The two are less separate than it sounds. `App.tsx` writes `appearance.fontSize` and
 `appearance.lineHeight` onto the root as `--font-mono-size` and `--font-mono-line-height` on every
 appearance change, so at runtime the token holds the grid's size and the stylesheet's value applies
-only before that effect runs. The appearance default is still 13, so the running product draws
-chrome-side mono text at 13px and the 15px above is the stylesheet's number until that default moves
-with it; `--font-mono-line-height` already agrees, since 1.4 is both the token and
-`DEFAULT_APPEARANCE.lineHeight`. So no measurement in this document may be taken against the
+only before that effect runs. The appearance default is 13 and 1.4, so the running product draws
+chrome-side mono text at 13px and the 14px above is the stylesheet's number until that default moves
+with it; the leading is now in the same position, since the token is 1.5 and the default is 1.4. So
+no measurement in this document may be taken against the
 terminal's face or size. Where a box holding mono text has to be sized at all it is a floor rather
 than a width, because a floor cannot clip; [`COMPONENTS.md`](./COMPONENTS.md) names the three of
 those and the em ceiling each is safe to.
@@ -371,14 +386,15 @@ headings wrote `fontSize: var(--text-subsection)` on a `<strong>`. Every dialog 
 `ui/src` that carries a size of its own, and `ui/src/design/token-values.test.ts` reads each rule
 back out of the stylesheet.
 
-The 23px rung is drawn once per surface, by `.surface-title`, and it is not the 16px rung moved up:
+The 22px rung is drawn once per surface, by `.surface-title`, and it is not the 16px rung moved up:
 that one stays where it is, for a dialog's heading and the query line in a picker. A card's heading
 is read after the card has appeared and is already the largest thing inside it, while the surface
 title's job is to say which of the seven surfaces you are on, so one rung serving both would set a
-Settings dialog's heading at the size of the surface behind it. It is 500 rather than 600, and it
-costs no font file, since the interface face is bundled at that weight for the logotype.
+Settings dialog's heading at the size of the surface behind it. It is 600, from the 500 it shipped
+at: at 500 the largest text on the page was no heavier than the body under it, which reads as a
+caption that happens to be big, and every other heading role is 600 with the size to separate them.
 
-The 18px section rung had no chrome call site until the design pass reached Settings, where it fixed
+The 17px section rung had no chrome call site until the design pass reached Settings, where it fixed
 an inversion rather than a gap: "macOS" and "Tervin" were drawn at 14 above forty `Field` labels at
 16. Both alternatives were worse, since `.label` uppercases and "MACOS" is not an improvement, and
 moving forty group names to 14 leaves a form whose headings and body text are one step apart. So the
@@ -415,7 +431,8 @@ named.
 
 *Weights.* The brief asks for 400, 500 and 600 of both faces. What ships is Sans at 400, 500, 600 and 700
 and Mono at 400, one face per weight something in `ui/src` renders. 500 has two readers, `.wordmark`
-and `.surface-title`, both set at the weight they were drawn at; 700 is in no brief and is the user
+and the keyboard reference's cap row, both set at the weight they were drawn at, with
+`.surface-title` the third until the Glow scale took it to 600; 700 is in no brief and is the user
 agent's `bolder` on `<strong>`, which without a real face is drawn out of the 600 file.
 `ui/src/design/fonts.test.ts` compares the bundled set against the rendered set in both directions.
 
@@ -431,9 +448,9 @@ any more: it is an alias of the 10.5px chip rung, its one inline reader is the n
 any rung or call site under the floor. Deleting the name would move a size that is already right.
 
 Two rungs the brief names are also absent, and that is a judgement rather than a refusal: it puts
-the project name at 13.5px and body text at 12.5px, where Tervin's body rung is 13 and its 12.5 is
+the project name at 13.5px and body text at 12.5px, where Tervin's body rung is 14 and its 12.5 is
 the control rung. Adopting both would leave one size doing two jobs and nothing between a paragraph
-and the button under it, and 13.5 would be a third rung within a pixel of two others.
+and the button under it, and 13.5 would be a third rung inside a pixel and a half of two others.
 
 ## Geometry
 
@@ -443,26 +460,28 @@ the padding of every input and every list row and renumbering them would have mo
 declarations in a diff where nothing appeared to change. **13 is the one rung off Paper Chrome's own
 list**, kept by name because it is the panel padding.
 
-Controls inside a surface are **20 / 22 / 26 / 28 / 30** px tall and there is no sixth: a state
-chip, an inline control, the shell rung which is the default, a filter chip, and a dialog's
-decisions. 28 is the filter chip and nothing else, set four pixels under the 32px search field the
-chips narrow; a rung arrives with a role attached or it does not arrive.
-`ui/src/design/surface-vocabulary.test.ts` names its one reader. [`COMPONENTS.md`](./COMPONENTS.md)
-has the roles and the two places this departs from Paper Chrome's own 24 / 26 / 30.
+Controls are **20 / 28 / 32 / 36 / 44 / 56** px tall and there is no seventh: a state chip, a filter
+chip, an inline button and a tab, a form control, the search pill and the primary action, and the
+command bar. One set shared by the three chromes, because the geometry is global: a control that
+changed height with the chrome would make a screenshot under one of them stop describing the other
+two. [`COMPONENTS.md`](./COMPONENTS.md) has the role for each rung and every component pinned to it.
 
-Controls inside a **chrome band** are **31 / 32** and are not rungs on that scale: a rung is a value
-somebody may re-decide for how a control reads, and a chrome height is a value the band's geometry
-decides. 32 is the command bar's chip, 52 less ten above and below, and 31 is the dock item, 54 less
-the dock's own border and padding and the air around it. A surface may not read them and a band may
-not read the four.
+This used to be two sets: four surface rungs beside two chrome heights, on the argument that a
+control inside a surface is chosen for how it reads while a control inside a band is the band's
+height less the air the band leaves. That was true of those bands, whose 52 and 54 no surface rung
+could reach. The bar is 56 now and the dock item is 32, which is a rung, so the split has nothing
+left to hold and both families are on the one scale. What the split protected is unchanged and is
+the whole of the sentence above: a system acquires a seventh button height the way it acquired a
+fifth, one correct call site at a time.
 
-Chrome: top bar **52**, tab strip **29**, panel header **38**, status rail **54**, keyboard hint bar
-**26**. The top bar is 52 now that the navigation has gone to the dock and what is left is a row of 32px
-chips. The rail is 54 because it is the dock, a place you press rather than a line you read, and a
-floor thinner than the ceiling would read as the dock having been squeezed into a rail; it is also
-the only zone painted at all, `panel2`, see Colour tokens. The hint bar sits on the rail when it is
-asked for, and 26 is its own content, a 22px inline control with 2px above and below to keep it off
-the hairline at each edge.
+Chrome: top bar **56**, tab strip **29**, panel header **38**, status rail **42**, keyboard hint bar
+**32**. The bar carries no navigation (that is the dock), so what is left is a row of 32px chips
+with 12px above and below, plus the 44px search pill, which is the one control in the row meant to
+be aimed at. The rail is exactly the dock inside it: a 32px item, the dock frame's 4px of padding
+on each edge and its 1px border on each, which is 42; it is also the only zone painted at all,
+`panel2`, see Colour tokens. The hint bar sits on the rail when it is asked for, and 32 is its own
+content, a 28px inline control with 2px above and below to keep it off the hairline at each edge.
+Both the rail and the hint bar go with the dock in the phase that rebuilds the shell.
 
 One height is not chrome and is pinned here anyway, because it is pinned *to* one: the pane header
 **29**, the line of metadata on the inside of the well's top edge, is `--tabstrip-h` and has to be.
@@ -485,18 +504,27 @@ the same **14**, so the gutter beside the terminal reads like the gutter around 
 the scale above and is deliberately not one of the `--sp-N` names: it is chrome geometry, and it is
 what the collapse thresholds are measured from.
 
-Radius: 4 (chips) / 5 (buttons, inputs) / 6 (inner cards, a dialog's decisions, and a settings row's
-control) / 8 (panels, a command quoted inside chrome, and the section rail's selected pill) / 10
-(the well) / 12 (overlays, and system notifications) / 14 (the workspace frame). **8 and 12 are one
-decision, not a band**: an overlay is a card over the app, a panel is part of it, and they cannot
-share a corner. Only a state dot is round.
+Radius: 6 (chips, inner cards) / 8 (buttons, inputs) / 10 (cards, the well) / 12 (panels, a command
+quoted inside chrome, and the section rail's selected pill) / 14 (the workspace frame) / 16
+(overlays and modals). **12 and 16 are one decision, not a band**: an overlay is a card over the
+app, a panel is part of it, and they cannot share a corner. Only a state dot is round.
 
-The well kept a name of its own, `--radius-well`, while it and `--radius-lg` were equal, on the
-argument that overlays would move and the well must not travel with them. They have: `--radius-lg`
-is **12** and the pane did not move a pixel. `--radius-system` is also 12 and is not that rung,
-since it is Apple's corner on a native notification, and `--radius-frame` is a ninth name rather
-than a second reader of either neighbour, because a split puts four `--radius-well` corners inside
-one of these.
+Five of those are the chrome's: `applyChrome` writes `--tervin-radius-panel` and its four
+neighbours under every chrome at one set of values, and `base.css` names them by role on top, so a
+rule asks for `--radius-button` and never asks which chrome it is in. It replaced four size names,
+large / medium / small / control, which is the shape a scale takes when nobody can say what a rung
+is for. `--radius-system` went with them: 12 was Apple's corner on a native notification,
+deliberately outside Tervin's scale, and nothing had read it for four specs: an unread name is a
+decision with no consequence, and if a native notification is ever drawn from this stylesheet the
+corner comes back with its call site.
+
+The well kept a name of its own, `--radius-well`, on the argument that overlays would move and the
+well must not travel with them. They have moved twice, 10 → 12 → 16, and the pane's corner has not
+moved at all; it is an alias of the card's 10 rather than a literal, because the design has one 10
+and it is a card's. `--radius-frame` is the seventh name rather than a second reader of either
+neighbour, because a split puts four `--radius-well` corners inside one of these, and it is the one
+corner here the chrome does not write. Both it and the frame go in the phase that rebuilds the
+shell.
 
 **Every dialog reads that rule and none of them restates it.** The card is `.overlay-surface`; the call site keeps its width and its height and nothing
 else. The one permitted deviation is the approval sheet, which moves its `borderColor` to the risk
@@ -508,13 +536,18 @@ and big rounded containers are forbidden: separate with a hairline and space. No
 this position, because a hex here is either a value some chrome writes, in which case the table
 above owns it, or a number nobody can check.
 
-**One shadow exists in the entire product:** `0 24px 60px rgba(4,4,6,0.28)` on overlays. Nothing else
-casts one. `rgb(4,4,6)` sits below the alt-screen well and is the same ink the scrim is drawn from,
-so an overlay's wash and its edge are one material at two alphas.
+**One elevation exists in the entire product:** `--shadow-overlay` on overlays, which is each
+chrome's `--tervin-elevation-3` and is the only one of the three rungs any rule reads. Nothing else
+casts. The flat chromes state `0 24px 60px rgba(4,4,6,0.28)`, where `rgb(4,4,6)` sits below the
+alt-screen well and is the same ink their scrim is drawn from, so an overlay's wash and its edge are
+one material at two alphas; Glow states a deeper one, because a card has to lift off a near-black
+glass page. The table above carries all three.
 
-**One scrim exists, at one value:** `rgba(4,4,6,0.42)`, in `.overlay-scrim`, and every dialog uses it. A
-scrim mixed from `--bg` is mixed from the chrome, which under a light chrome brightens the app
-instead of pushing it back.
+**One scrim exists, in one rule:** `--tervin-scrim`, in `.overlay-scrim`, and every dialog uses it.
+A scrim mixed from `--bg` is mixed from the page, which under a light chrome brightens the app
+instead of pushing it back, so this is a near-black each chrome *states* rather than one derived
+from anything it paints, and `ui/src/design/geometry.test.ts` holds every chrome's to being no
+lighter than any surface that chrome draws.
 
 ## Components
 

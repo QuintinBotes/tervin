@@ -546,7 +546,7 @@ export function ApprovalSheet() {
                 marginTop: "var(--sp-3)",
                 padding: "var(--sp-3)",
                 border: "1px solid var(--tervin-amber)",
-                borderRadius: "var(--radius-sm)",
+                borderRadius: "var(--radius-button)",
               }}
             >
               <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
@@ -587,7 +587,7 @@ export function ApprovalSheet() {
                 marginTop: "var(--sp-3)",
                 padding: "var(--sp-3)",
                 border: "1px solid var(--tervin-amber)",
-                borderRadius: "var(--radius-sm)",
+                borderRadius: "var(--radius-button)",
               }}
             >
               <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>

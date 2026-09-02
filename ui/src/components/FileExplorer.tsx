@@ -1096,9 +1096,9 @@ function RowMenu({
           className="row truncate"
           style={{
             width: "100%",
-            // The shell rung, read rather than written: `design/components.test.ts`
+            // The default rung, read rather than written: `design/components.test.ts`
             // fails on a literal in this range.
-            height: "var(--h-26)",
+            height: "var(--h-32)",
             padding: "0 var(--sp-6)",
             gap: "var(--sp-2)",
             fontSize: "var(--text-control)",

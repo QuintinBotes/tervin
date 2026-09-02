@@ -113,14 +113,16 @@ const SCOPES: readonly { mode: api.DiffMode; label: string; why: string }[] = [
 /**
  * The height of the diff panel's header, in pixels.
  *
- * 42 is the reference build's, and it is a rung this stylesheet does not have: the shell
- * rungs run 30, 31 and 32 and the bar above the surface is 52. It is written here rather
- * than added to the scale because it is one header on one surface — a rung is a decision
- * about every control at that size, and there is exactly one thing this tall.
+ * 42 is the reference build's, and it is a height this stylesheet's scale does not have:
+ * the six rungs run 20, 28, 32, 36, 44 and 56. It is written here rather than added to the
+ * scale because it is one header on one surface: a rung is a decision about every control
+ * at that size, and there is exactly one thing this tall.
  *
- * What it has to hold is a 26px control with room around it, which is what makes it a
- * measurement rather than a copy: 42 leaves 8 above and below `.btn`'s `--h-26`, the same
- * air `.panel-header` gives its own row.
+ * What it has to hold is a `.btn` with room around it, which is what makes it a
+ * measurement rather than a copy: 42 leaves 5 above and below the 32px rung `.btn` is on.
+ * It left 8 above and below the 26 that rung used to be, and the header did not move with
+ * it: whether this band is still the right height for the button in it is a question for
+ * the phase that re-composes Review.
  */
 const DIFF_HEADER_HEIGHT = 42;
 

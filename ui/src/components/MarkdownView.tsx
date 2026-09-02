@@ -1558,7 +1558,7 @@ const CODE_BLOCK: React.CSSProperties = {
   padding: "var(--sp-4)",
   background: "var(--tervin-bg)",
   border: "1px solid var(--tervin-line)",
-  borderRadius: "var(--radius-md)",
+  borderRadius: "var(--radius-chip)",
   fontSize: "var(--text-body)",
   lineHeight: 1.5,
   // A command line is wrapped rather than clipped: a reader who cannot see the end

@@ -114,80 +114,57 @@ function openingTag(text: string, index: number): string {
 
 /* ------------------------------------------------------------ the height set */
 
-describe("the control heights, which is two closed sets and not one open one", () => {
-  it("defines_four_surface_rungs_and_two_chrome_heights_and_no_others", () => {
+describe("the control heights, which is one closed set and not an open one", () => {
+  it("defines_six_rungs_shared_by_the_three_chromes_and_no_others", () => {
     const defined = [...CSS.matchAll(/(--h-\d+)\s*:\s*([^;]+);/g)].map(
       ([, name, value]) => `${name}: ${value!.trim()}`,
     );
-    // Roles, not sizes. 20 is the state chip, 22 an inline control, 26 the shell rung
-    // and the default, 30 a dialog's decisions. Paper Chrome's own three are 24 / 26 /
-    // 30; the inline rung is 22 here because its home is a 26px band with a 1px rule
-    // along one edge — the status rail and the keyboard hint bar — and a 24 inside one
-    // leaves a single pixel between the control's border and that rule.
+    // Roles, not sizes. 20 is a state chip, 28 a filter chip, 32 an inline button and a
+    // tab, 36 a form control, 44 the search pill and the primary action, 56 the command
+    // bar. `docs/COMPONENTS.md` prints the table.
     //
-    // **31 and 32 are not a fifth and sixth rung, and this test used to say there could
-    // not be one.** The claim it was making was about controls inside a surface, which
-    // is where "a system acquires five button heights, every one correct at the call
-    // site that adds it" is a real failure mode: those four are chosen for how a control
-    // reads, so a fifth is always arguable. A control in a chrome band is not chosen —
-    // it is the band's height minus the air the band was built to leave, which is the
-    // same distinction `--topbar-h`'s own comment draws against the spacing scale. 32 is
-    // 52 less ten above and below; 31 is 54 less the dock's 1px border and 3px padding
-    // on each edge and the 8.5px the footer leaves around it.
+    // **This used to be two sets and it is one.** Four surface rungs, 20 / 22 / 26 / 30,
+    // sat beside two chrome heights, 31 and 32, on the argument that a control inside a
+    // surface is chosen for how it reads while a control inside a band is the band's
+    // height less the air the band leaves. The argument was sound and the split is gone
+    // anyway, because the geometry is global now: three chromes, one layout, one scale,
+    // and a band's control is on it like everything else. What kept the two sets apart was
+    // that the bands had been drawn to numbers the surface rungs could not reach; the six
+    // below are drawn to fit both, so the distinction has nothing left to hold.
     //
-    // So the discipline is unchanged and its boundary is now written down: a surface may
-    // not read `--h-31` or `--h-32`, and a chrome band may not read the four. What would
-    // break it is a *third* chrome height, and there are only two bands with controls
-    // in them.
+    // The discipline the split protected is unchanged and it is now the whole of this
+    // test: **six rungs, no seventh.** A system acquires seven button heights the way it
+    // acquires five, one correct call site at a time, and the assertion below is what
+    // makes the seventh a conversation rather than a commit.
     //
-    // **28 is the fifth surface rung and it arrived with the redesign**, which is a
-    // change to the set and not to the discipline. What the paragraph above refuses is a
-    // rung chosen by *size* — a fifth reached for because a control looked small — and
-    // this one is the filter chip, pinned at 28 by the brief and four pixels under the
-    // 32px search field the chips sit beneath. It has exactly one reader, which
-    // `design/surface-vocabulary.test.ts` asserts by name; a second call site taking 28
-    // because it is there is what would make it the thing this test was written against.
+    // 56 is defined here with no reader in this stylesheet, which is the one thing in
+    // this list that needs saying out loud. It is the command bar's rung, `--topbar-h`
+    // holds the bar's own height beside it for the reason that comment gives, and the
+    // Glow components of the later tasks are what draw a control at it. `tokens.test.ts`
+    // carries it as unread with that line, so it is visible rather than quietly waiting.
     expect(defined.sort()).toEqual([
       "--h-20: 20px",
-      "--h-22: 22px",
-      "--h-26: 26px",
       "--h-28: 28px",
-      "--h-30: 30px",
-      "--h-31: 31px",
       "--h-32: 32px",
+      "--h-36: 36px",
+      "--h-44: 44px",
+      "--h-56: 56px",
     ]);
-  });
-
-  it("keeps_the_chrome_heights_out_of_every_surface_and_the_rungs_out_of_the_bands", () => {
-    // The boundary above as an assertion rather than a paragraph. Without it the two
-    // chrome heights are simply two more rungs with a nicer story, and the next control
-    // that wants 32px inside a panel takes one.
-    //
-    // The bands are the two zones that own them: the command bar and the status rail,
-    // both drawn in `App.tsx`, plus the classes in `base.css` that only they use. So the
-    // check is on the stylesheet — every rule that reads a chrome height, named — and a
-    // rule joining the list has to be one of those two bands' own.
-    const chromeReaders = rules()
-      .filter((r) => /var\(--h-3[12]\)/.test(r.body))
-      .map((r) => r.selector)
-      .sort();
-    expect(
-      chromeReaders,
-      `A rule reads a chrome height. --h-31 and --h-32 belong to the command bar and ` +
-        `the footer dock; a control inside a surface takes one of the four rungs. See ` +
-        `docs/COMPONENTS.md.`,
-    ).toEqual([".chip-waiting", ".ctl", ".ctl-square", ".dock-item", ".lockup", ".searchfield"]);
   });
 
   it("is_read_rather_than_written_at_every_height_in_its_range", () => {
     // The exit criterion as an assertion. `(?<![-A-Za-z])` is what keeps `max-height`,
     // `min-height` and `lineHeight` out: only the property itself, in CSS or in a style
     // object, and only where the value is a bare number rather than a rung.
+    //
+    // The range is the scale's own, so it widened with it: 20 to 56 rather than 20 to 30.
+    // That is twenty-six more numbers a call site cannot write, and the only ones it
+    // costs are the ones the six rungs already answer.
     const literals: string[] = [];
     const scan = (name: string, text: string) => {
       for (const m of text.matchAll(/(?<![-A-Za-z])height\s*:\s*"?(\d+)/g)) {
         const px = Number(m[1]);
-        if (px >= 20 && px <= 30) literals.push(`${at(name, text, m.index)} height: ${px}`);
+        if (px >= 20 && px <= 56) literals.push(`${at(name, text, m.index)} height: ${px}`);
       }
     };
     scan("design/base.css", CSS);
@@ -196,13 +173,13 @@ describe("the control heights, which is two closed sets and not one open one", (
     expect(
       literals,
       `A control height was written as a number instead of read from a rung. The set is ` +
-        `--h-20 / --h-22 / --h-26 / --h-28 / --h-30 and docs/COMPONENTS.md says what each ` +
-        `is for. A sixth height is how a system acquires six button heights: every one of ` +
-        `them is correct at the call site that adds it.`,
+        `--h-20 / --h-28 / --h-32 / --h-36 / --h-44 / --h-56 and docs/COMPONENTS.md says ` +
+        `what each is for. A seventh height is how a system acquires seven button ` +
+        `heights: every one of them is correct at the call site that adds it.`,
     ).toEqual([]);
   });
 
-  it("holds_the_fatal_overlays_two_buttons_at_the_shell_rung_it_cannot_read", () => {
+  it("holds_the_fatal_overlays_two_buttons_at_the_default_rung_it_cannot_read", () => {
     // `main.tsx`'s failure overlay is deliberately plain DOM with inline styles, because
     // it exists for the case where the stylesheet, the theme or React is the thing that
     // failed. A custom property with no stylesheet behind it resolves to nothing, so the
@@ -214,9 +191,9 @@ describe("the control heights, which is two closed sets and not one open one", (
     // the rung, which is the mirror `bell-pulse.test.ts` keeps between a keyframe and a
     // constant in `TerminalPane`.
     const main = SOURCES.find((s) => s.name === "main.tsx")!;
-    const rung = /--h-26:\s*(\d+)px/.exec(CSS)![1];
+    const rung = /--h-32:\s*(\d+)px/.exec(CSS)![1];
     const heights = [...main.text.matchAll(/height:(\d+)px/g)].map((m) => m[1]);
-    expect(heights, `main.tsx draws two controls and both are the shell rung`).toEqual([
+    expect(heights, `main.tsx draws two controls and both are the default rung`).toEqual([
       rung,
       rung,
     ]);
@@ -232,14 +209,19 @@ describe("the control heights, which is two closed sets and not one open one", (
 /* ---------------------------------------------------------------- the button */
 
 describe("the button, pinned by role", () => {
-  it("gives_each_of_the_three_rungs_its_own_height_and_the_dialog_rung_its_own_corner", () => {
-    expect(declaration(rule(".btn"), "height")).toBe("var(--h-26)");
-    expect(declaration(rule(".btn"), "border-radius")).toBe("var(--radius-control)");
-    expect(declaration(rule(".btn-xs"), "height")).toBe("var(--h-22)");
-    expect(declaration(rule(".btn-lg"), "height")).toBe("var(--h-30)");
-    // Radius 5 below 30 and 6 at 30, which is Paper Chrome's pair and applies in exactly
-    // one place. `.btn-xs` states no radius of its own, so it takes `.btn`'s 5.
-    expect(declaration(rule(".btn-lg"), "border-radius")).toBe("var(--radius-md)");
+  it("gives_each_of_the_three_rungs_its_own_height_and_all_three_one_corner", () => {
+    expect(declaration(rule(".btn"), "height")).toBe("var(--h-32)");
+    expect(declaration(rule(".btn"), "border-radius")).toBe("var(--radius-button)");
+    expect(declaration(rule(".btn-xs"), "height")).toBe("var(--h-28)");
+    expect(declaration(rule(".btn-lg"), "height")).toBe("var(--h-36)");
+    // **One button corner, and this test used to assert the opposite.** Paper Chrome
+    // pinned a pair, radius 5 below 30 and 6 at 30, and `.btn-lg` was the one control
+    // in the product the second half applied to. The design gives buttons a single corner,
+    // so the pair is gone; remapping the declaration rather than deleting it would have
+    // left the largest button in the product two pixels *tighter* than `.btn`, which is
+    // the inversion the pair existed to prevent. Both modifiers state no radius and take
+    // `.btn`'s.
+    expect(declaration(rule(".btn-lg"), "border-radius")).toBeNull();
     expect(declaration(rule(".btn-xs"), "border-radius")).toBeNull();
   });
 
@@ -400,7 +382,7 @@ describe("the row geometries, of which there are five on purpose", () => {
     // rectangle whose sharp corners would be the only square ones in the dialog. The
     // overlay's rung rather than a control's, because the row is the width of the card
     // and follows it rather than being a box you press between other boxes.
-    expect(declaration(palette, "border-radius")).toBe("var(--radius-lg)");
+    expect(declaration(palette, "border-radius")).toBe("var(--radius-modal)");
     expect(declaration(list, "border-radius")).toBeNull();
   });
 
@@ -671,10 +653,10 @@ describe("teal as text", () => {
 });
 
 describe("the chrome swatch, the nav badge and the tab label", () => {
-  it("sizes_the_swatch_from_the_shell_rung_and_leaves_only_its_two_colours_at_the_call_site", () => {
+  it("sizes_the_swatch_from_a_rung_and_leaves_only_its_two_colours_at_the_call_site", () => {
     const swatch = rule(".theme-swatch");
-    expect(declaration(swatch, "width")).toBe("var(--h-26)");
-    expect(declaration(swatch, "height")).toBe("var(--h-26)");
+    expect(declaration(swatch, "width")).toBe("var(--h-32)");
+    expect(declaration(swatch, "height")).toBe("var(--h-32)");
     expect(declaration(swatch, "border-radius")).toBe("var(--radius-chip)");
     // The gradient cannot live in the stylesheet: a running document carries one chrome's
     // tokens and this control's job is to draw the other one. So the rule owns the
@@ -745,7 +727,7 @@ describe("the field's list, which is the frame a Settings row list sits in", () 
     // in Settings wrote it. This is a card of rows inside a dialog's `--radius-lg` card,
     // which is the inner-card rung: the same correction 20.10.3 made on
     // `.permission-card` and 20.10.5 made on the plan's raw slab.
-    expect(declaration(list, "border-radius")).toBe("var(--radius-md)");
+    expect(declaration(list, "border-radius")).toBe("var(--radius-chip)");
     expect(declaration(list, "border")).toBe("1px solid var(--tervin-line)");
     expect(declaration(list, "overflow")).toBe("hidden");
 
@@ -790,14 +772,15 @@ describe("the field's list, which is the frame a Settings row list sits in", () 
     // importing `.field-list`'s answer to a question this row does not have.
     expect(CSS).not.toMatch(/\.setting-row[^{]*last-child/);
 
-    // Its control is the 30px rung, pinned by the row rather than by the button: a
-    // settings row is a sentence with one decision at the end of it, sized against the
-    // two lines of text beside it and not against a toolbar it is not in. The corner
-    // moves with the height because Paper Chrome pins the pair — 5 below 30, 6 at 30.
+    // Its control is the form-control rung, pinned by the row rather than by the button:
+    // a settings row is a sentence with one decision at the end of it, sized against the
+    // two lines of text beside it and not against a toolbar it is not in. The corner does
+    // not move with the height any more (the design has one button corner), so this rule
+    // states a height and nothing else, and `.btn-lg` beside it does the same.
     const control = rule(".setting-row .btn");
-    expect(declaration(control, "height")).toBe("var(--h-30)");
-    expect(declaration(control, "border-radius")).toBe("var(--radius-md)");
-    expect(declaration(rule(".btn-lg"), "border-radius")).toBe("var(--radius-md)");
+    expect(declaration(control, "height")).toBe("var(--h-36)");
+    expect(declaration(control, "border-radius")).toBeNull();
+    expect(declaration(rule(".btn-lg"), "border-radius")).toBeNull();
   });
 
   it("keeps_a_second_frame_for_the_two_lists_that_are_read_as_a_block", () => {
@@ -806,7 +789,7 @@ describe("the field's list, which is the frame a Settings row list sits in", () 
     // every 21px is a grey field with text in it. `.palette-row`'s argument one
     // component over: rules between rows fight the walk down them.
     const log = rule(".field-log");
-    expect(declaration(log, "border-radius")).toBe("var(--radius-md)");
+    expect(declaration(log, "border-radius")).toBe("var(--radius-chip)");
     expect(declaration(log, "overflow")).toBe("auto");
     expect(
       rules().some((r) => r.selector.startsWith(".field-log") && /border-bottom/.test(r.body)),
@@ -902,7 +885,7 @@ describe("the stacked navigation, which is the second one in the product", () =>
     // `design/accent.test.ts` measures an accent fill against the box the rule declares,
     // and 30 is exactly where spec 20.8 stops calling teal a control. A rail row that
     // grew past it would have to give the fill up.
-    expect(declaration(stacked, "height")).toBe("var(--h-30)");
+    expect(declaration(stacked, "height")).toBe("var(--h-36)");
     expect(declaration(stacked, "border-radius")).toBe("var(--radius-panel)");
 
     const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
@@ -1018,9 +1001,9 @@ describe("the two mono previews in Settings, which are one face on two materials
     };
 
     // The terminal font specimen is a piece of the well sitting inside a chrome panel,
-    // so it takes the well's edge, the well's ink — and the well's corner. `--radius-sm`
-    // is `--radius-control`, a button's; `.command-echo` puts the same three
-    // declarations at `--radius-panel`, which is what the well itself is drawn at.
+    // so it takes the well's edge, the well's ink, and the well's corner. It was written
+    // at a button's; `.command-echo` puts the same three declarations at `--radius-panel`,
+    // which is what the well itself is drawn at.
     const specimen = block("terminal-font-preview");
     expect(specimen).toMatch(/background: "var\(--tervin-well\)"/);
     expect(specimen).toMatch(/border: "1px solid var\(--tervin-well-line\)"/);
@@ -1032,7 +1015,7 @@ describe("the two mono previews in Settings, which are one face on two materials
     // about what each is showing rather than drift.
     const ligatures = block("interface-ligature-preview");
     expect(ligatures).toMatch(/border: "1px solid var\(--tervin-line\)"/);
-    expect(ligatures).toMatch(/borderRadius: "var\(--radius-md\)"/);
+    expect(ligatures).toMatch(/borderRadius: "var\(--radius-chip\)"/);
     expect(ligatures).not.toMatch(/tervin-well/);
   });
 });

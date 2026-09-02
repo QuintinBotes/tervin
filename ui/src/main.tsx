@@ -95,20 +95,23 @@ function showFatal(title: string, detail: string, hint?: string): void {
   const actions = document.createElement("div");
   actions.style.cssText = "margin-top:16px;display:flex;gap:8px;flex-wrap:wrap";
 
-  // The shell rung and the outlined recipe, written out rather than read from
-  // `--h-26`. This overlay exists for the case where the stylesheet is the thing that
+  // The default button rung and the outlined recipe, written out rather than read from
+  // `--h-32`. This overlay exists for the case where the stylesheet is the thing that
   // failed, and a custom property with no stylesheet behind it resolves to nothing —
   // the button would collapse to its content at the moment it is the only control on
   // screen. `design/components.test.ts` compares these two numbers against the rung
-  // rather than exempting the file, which is the same mirror `bell-pulse` uses.
+  // rather than exempting the file, which is the same mirror `bell-pulse` uses. The
+  // corner is `--radius-button`'s 8, written out for the same reason and not checked by
+  // anything: a fallback that draws the wrong corner is a smaller failure than one that
+  // draws no button at all.
   const secondary =
-    "height:26px;padding:0 11px;border:1px solid #323634;border-radius:5px;" +
+    "height:32px;padding:0 11px;border:1px solid #323634;border-radius:8px;" +
     "background:transparent;color:#E5E8E5;font:inherit;cursor:pointer";
 
   const reload = document.createElement("button");
   reload.textContent = "Reload";
   reload.style.cssText =
-    "height:26px;padding:0 11px;border:none;border-radius:5px;background:#68AEA5;" +
+    "height:32px;padding:0 11px;border:none;border-radius:8px;background:#68AEA5;" +
     "color:#141514;font:inherit;font-weight:600;cursor:pointer";
   reload.onclick = () => window.location.reload();
 

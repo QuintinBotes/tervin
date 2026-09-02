@@ -93,11 +93,41 @@ function rootDeclarations(): Map<string, string> {
 
 const DECLARATIONS = rootDeclarations();
 
+/**
+ * The `--tervin-*` properties every chrome writes at one value.
+ *
+ * The radius scale left `base.css` in phase 2: `--radius-panel` is
+ * `var(--tervin-radius-panel)`, so a chain that stopped at `:root` could not reach the
+ * literal the document publishes. Agreement is the condition: the geometry is global, and
+ * a corner the chromes disagreed on would be a number this document could not print once.
+ * A property they disagree on is absent here, so `resolve` fails by name rather than
+ * taking the first chrome's answer; the elevation and the scrim are that case, and the
+ * materials block below reads them per chrome instead.
+ */
+const CHROME_TOKENS = ((): Map<string, string> => {
+  const written = CHROMES.map((chrome) => {
+    const seen = new Map<string, string>();
+    const recorder = {
+      style: { setProperty: (k: string, v: string) => void seen.set(k, v) },
+      dataset: {} as Record<string, string>,
+    };
+    applyChrome(chrome, recorder as unknown as HTMLElement);
+    return seen;
+  });
+  const shared = new Map<string, string>();
+  for (const [name, value] of written[0]!) {
+    if (written.every((w) => w.get(name) === value)) shared.set(name, value);
+  }
+  return shared;
+})();
+
 /** The literal a token ends at, with every `var()` on the way substituted. */
 function resolve(name: string, seen: string[] = []): string {
   if (seen.includes(name)) throw new Error(`${name} resolves through itself`);
-  const declared = DECLARATIONS.get(name);
-  if (declared === undefined) throw new Error(`${name} is not declared in base.css :root`);
+  const declared = DECLARATIONS.get(name) ?? CHROME_TOKENS.get(name);
+  if (declared === undefined) {
+    throw new Error(`${name} is neither in base.css :root nor written by every chrome`);
+  }
   return declared
     .replace(/var\(\s*(--[A-Za-z0-9_-]+)\s*\)/g, (_, ref: string) => resolve(ref, [...seen, name]))
     .replace(/\s+/g, " ")
@@ -118,10 +148,6 @@ function numbers(list: string): number[] {
   return [...list.matchAll(/[\d.]+/g)].map(([n]) => Number.parseFloat(n));
 }
 
-/** `rgba(20, 21, 20, 0.42)` and `rgba(20,21,20,0.42)` are one value written two ways. */
-function tight(value: string): string {
-  return value.replace(/\s+/g, "");
-}
 
 /** A declaration inside one rule of `base.css`, comments stripped first. */
 function ruleProperty(selector: string, property: string): string {
@@ -163,47 +189,34 @@ describe("the scales docs/DESIGN.md publishes", () => {
     ).toEqual(scale("--text-"));
   });
 
-  it("prints_both_height_sets_base_css_declares_and_no_member_outside_them", () => {
-    // Two sentences rather than one, because the document now publishes two closed sets:
-    // four rungs for a control inside a surface, and two chrome heights for a control
-    // inside a band. Read separately and compared as a union, so a chrome height
-    // wandering into the surface sentence fails here rather than passing as a set that
-    // still adds up.
-    const surface = claim(
-      /Controls inside a surface are \*\*([\d /]+)\*\* px tall/,
-      "the surface control height set",
-    );
-    const chrome = claim(
-      /Controls inside a \*\*chrome band\*\* are \*\*([\d /]+)\*\*/,
-      "the chrome control height set",
+  it("prints_the_one_height_set_base_css_declares_and_no_member_outside_it", () => {
+    // One sentence, because the document publishes one closed set. It was two: four
+    // rungs for a control inside a surface, two chrome heights for a control inside a
+    // band, and the split went with the Glow scale, which puts both families on one
+    // scale of six. The union check that guarded the seam between the two sentences is
+    // now the whole assertion.
+    const stated = claim(
+      /Controls are \*\*([\d /]+)\*\* px tall/,
+      "the control height set",
     );
 
-    // Five since the redesign, and the fifth arrived in the document and the stylesheet
-    // together, which is the whole shape this test enforces. 28 is the filter chip and
-    // it has one reader; the argument for admitting it — a rung arrives with a role
-    // attached or not at all — is at `--h-28` in `base.css` and in COMPONENTS.md.
     expect(
-      numbers(surface[1]!),
-      `The surface control heights in docs/DESIGN.md are not the five rungs. The ` +
-        `document says there is no sixth, so a sixth token has to either arrive in ` +
-        `that sentence or not exist.`,
-    ).toEqual([20, 22, 26, 28, 30]);
-    expect(
-      numbers(chrome[1]!),
-      `The chrome control heights in docs/DESIGN.md are not --h-31 and --h-32.`,
-    ).toEqual([31, 32]);
-
-    expect(
-      [...numbers(surface[1]!), ...numbers(chrome[1]!)].sort((a, b) => a - b),
-      `The two height sentences in docs/DESIGN.md do not together account for every ` +
-        `--h-* token base.css declares.`,
+      numbers(stated[1]!),
+      `The control heights in docs/DESIGN.md are not the six rungs base.css declares. ` +
+        `The document says there is no seventh, so a seventh token has to either arrive ` +
+        `in that sentence or not exist.`,
     ).toEqual(scale("--h-"));
+    expect(scale("--h-"), "the height scale is no longer six rungs").toHaveLength(6);
   });
 
   it("prints_the_radius_rungs_base_css_declares", () => {
-    // The document writes them as `4 (chips) / 5 (buttons, inputs) / …`, so only a
-    // number immediately before a parenthesised role is a rung — which keeps the "8
-    // and 10 are one decision" sentence after it out of the list.
+    // The document writes them as `6 (chips, inner cards) / 8 (buttons, inputs) / …`, so
+    // only a number immediately before a parenthesised role is a rung, which keeps the
+    // "12 and 16 are one decision" sentence after it out of the list.
+    //
+    // Five of the seven resolve through the chrome's own `--tervin-radius-*`, which is
+    // what `CHROME_TOKENS` above exists for: a corner the document prints is one
+    // `applyChrome` writes, and the two are joined here rather than copied.
     const stated = claim(/Radius: ((?:[\d.]+ \([^)]*\) ?\/? ?)+)\. /, "the radius scale");
     const rungs = [...stated[1]!.matchAll(/([\d.]+) \(/g)].map(([, n]) => Number(n));
 
@@ -336,16 +349,42 @@ describe("the layout thresholds docs/DESIGN.md publishes", () => {
 });
 
 describe("the materials docs/DESIGN.md publishes", () => {
-  it("quotes_the_one_shadow_and_the_one_scrim_from_the_stylesheet", () => {
-    // Both were re-authored in spec 20.7 because a value picked against a dark page
-    // is wrong on a light one, and both are single points of failure: one shadow and
-    // one scrim in the whole product, so a stale quotation here is the only place a
-    // reader would find the old value.
-    const shadow = claim(/One shadow exists in the entire product:\*\* `([^`]+)`/, "the shadow");
-    expect(tight(shadow[1]!)).toBe(tight(resolve("--shadow-overlay")));
+  it("names_the_one_elevation_and_the_one_scrim_the_stylesheet_reads", () => {
+    // Both were re-authored in spec 20.7 because a value picked against a dark page is
+    // wrong on a light one, and both are single points of failure: one elevation and one
+    // scrim in the whole product, so a stale claim here is the only place a reader would
+    // find the wrong one.
+    //
+    // **The document quoted two values and now names two tokens, because there are three
+    // of each.** A chrome states its own scrim and its own elevation rungs: the flat two
+    // still state exactly what this sentence used to quote, and Glow states a deeper pair
+    // for a near-black glass page, so a single quotation here would have been true of two
+    // chromes and wrong about the third. The three values are in the token table above and
+    // `holds_the_three_values_applyChrome_writes_for_every_row` checks each of them; what
+    // this test holds is the sentence a reader acts on: which token the rule reads.
+    const elevation = claim(
+      /One elevation exists in the entire product:\*\* `([^`]+)` on overlays, which is each\s+chrome's `([^`]+)`/,
+      "the elevation",
+    );
+    expect(elevation[1]).toBe("--shadow-overlay");
+    expect(ruleProperty("\\.overlay-surface", "box-shadow")).toBe(`var(${elevation[1]})`);
+    expect(DECLARATIONS.get(elevation[1]!)).toBe(`var(${elevation[2]})`);
 
-    const scrim = claim(/One scrim exists, at one value:\*\* `([^`]+)`/, "the scrim");
-    expect(tight(scrim[1]!)).toBe(tight(ruleProperty("\\.overlay-scrim", "background")));
+    const scrim = claim(/One scrim exists, in one rule:\*\* `([^`]+)`, in `\.overlay-scrim`/, "the scrim");
+    expect(ruleProperty("\\.overlay-scrim", "background")).toBe(`var(${scrim[1]})`);
+
+    // And every chrome writes both, so the two names the document hands a reader resolve
+    // under whichever chrome they are in rather than under one of them.
+    for (const chrome of CHROMES) {
+      const written = new Map<string, string>();
+      const recorder = {
+        style: { setProperty: (k: string, v: string) => void written.set(k, v) },
+        dataset: {} as Record<string, string>,
+      };
+      applyChrome(chrome, recorder as unknown as HTMLElement);
+      expect(written.get(elevation[2]!), `${chrome.id} writes no ${elevation[2]}`).toBeTruthy();
+      expect(written.get(scrim[1]!), `${chrome.id} writes no ${scrim[1]}`).toBeTruthy();
+    }
   });
 
   it("draws_the_focus_ring_and_the_disabled_state_at_the_values_the_rules_hold", () => {

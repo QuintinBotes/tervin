@@ -4351,7 +4351,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             // well's own material, and the command it carries is the same string the
             // terminal drew two lines up — so it takes the well's text colour rather than
             // the chrome's, which under Paper is near-black. `well-mark` is the rest of
-            // it: one `--h-22` line at the grid's own face and size, which this bar used
+            // it: one `--h-28` line at the grid's own face and size, which this bar used
             // to assemble out of a 3px padding and a 16px line-height.
             className="well-strip well-mark"
             style={{
@@ -4547,20 +4547,20 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 /**
  * Height of a bar drawn on the well's edge, in pixels.
  *
- * `--h-22`, spec 20.9's inline rung, and the height `.well-mark` gives all four of
- * them: the two that stack on the top edge have to agree, and a stack of two strips of
- * different heights reads as a mistake. It arrived at 22 as `3 + 16 + 3` — a padding
- * and a line box, written out at four call sites — which is the same number by
- * accumulation rather than by decision, and is why moving it used to mean editing five
- * places.
+ * `--h-28`, and the height `.well-mark` gives all four of them: the two that stack on the
+ * top edge have to agree, and a stack of two strips of different heights reads as a
+ * mistake. It arrived at 22 as `3 + 16 + 3`: a padding and a line box, written out at
+ * four call sites, which is a number by accumulation rather than by decision, and is why
+ * moving it used to mean editing five places. It is 28 with the Glow scale, which is the
+ * rung the design gives the tightest control it draws.
  *
  * A number here rather than a measurement, because the sticky header has to be offset
  * by exactly this much and reading a rendered height back would mean a frame in which
  * one strip is drawn over the other. `design/terminal-surfaces.test.ts` is what holds
- * it equal to the rung: this constant and `--h-22` are one value in two languages, and
+ * it equal to the rung: this constant and `--h-28` are one value in two languages, and
  * only a test can join them.
  */
-const BROADCAST_STRIP_H = 22;
+const BROADCAST_STRIP_H = 28;
 
 /**
  * Height of the well's header, in pixels.
@@ -5238,7 +5238,7 @@ function ScrollbackStrip({
  * a claim about the foreground process — which nothing here makes.
  *
  * Stacked with the existing arithmetic rather than a nested column: both bars are
- * `--h-22`, so the upper one sits exactly one rung above the lower, which is the same sum
+ * `--h-28`, so the upper one sits exactly one rung above the lower, which is the same sum
  * the two top-edge marks make. A column would have been one absolute box whose height is
  * the sum of two rungs, which is the same number written twice.
  */
@@ -5714,10 +5714,10 @@ function ContextMenu({
           className="row truncate"
           style={{
             width: "100%",
-            // The shell rung, read rather than written: a menu item is a control and
+            // The default rung, read rather than written: a menu item is a control and
             // spec 20.9 pins the set it may be one of. `design/components.test.ts`
             // fails on a literal in this range.
-            height: "var(--h-26)",
+            height: "var(--h-32)",
             padding: "0 var(--sp-6)",
             gap: "var(--sp-2)",
             fontSize: "var(--text-control)",
@@ -5804,7 +5804,7 @@ function PasteConfirmDialog({
               padding: "var(--sp-4)",
               background: "var(--tervin-bg)",
               border: "1px solid var(--tervin-line)",
-              borderRadius: "var(--radius-control)",
+              borderRadius: "var(--radius-button)",
               maxHeight: 260,
               overflow: "auto",
               fontSize: "var(--font-mono-size)",
@@ -5890,7 +5890,7 @@ function OpenConfirmDialog({
               padding: "var(--sp-4)",
               background: "var(--tervin-bg)",
               border: "1px solid var(--tervin-line)",
-              borderRadius: "var(--radius-control)",
+              borderRadius: "var(--radius-button)",
               fontSize: "var(--font-mono-size)",
               whiteSpace: "pre-wrap",
               wordBreak: "break-all",

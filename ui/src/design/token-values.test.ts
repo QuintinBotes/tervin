@@ -21,15 +21,14 @@
  * and a tracking together; a custom property carries one value; so `.title`, `.label`
  * and `.meta` are where those roles live and this is where they are checked.
  *
- * Re-verified as spec 20.3's baseline. The six names its table lists as used in
- * production and defined nowhere — `--radius-lg`, `--radius-md`, `--radius-sm`,
- * `--text-title`, `--text-heading`, `--tervin-font-mono` — all resolve, and to the
- * values that slice names: overlays 10, inner cards 6, controls 5, the surface title
- * on a 16px rung. `--radius-panel` is the seventh, the "panels and well 8" of the same
- * sentence, and it is asserted here too; the slice's prose counts seven names against
- * a table of six, and this is the only reading that reconciles the two. Weight and
- * tracking are absent because they are not tokens — a custom property carries one
- * value, and the title role's 16/600/-0.01em lands with the type pass in 20.6.
+ * Re-verified as spec 20.3's baseline, when six names its table listed as used in
+ * production and defined nowhere all turned out to resolve. Four of those six were the
+ * size-named radii, large, medium, small and a control's, and phase 2 deleted them:
+ * the design gives five corners by *role* instead, and the chrome writes them, so the
+ * chain a radius resolves through now leaves this stylesheet. Following it across that
+ * boundary is what `CHROME_TOKENS` below is for. Weight and tracking are still absent
+ * from the token set because they are not tokens: a custom property carries one value,
+ * and a role that is a size and a weight together lives in a rule, checked further down.
  *
  * Spec 20.7 added the geometry half, and it is the slice this file was built for: the
  * spacing scale, the elevation and the scrim are three sets of numbers that move
@@ -48,11 +47,52 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { CHROMES, applyChrome } from "./themes";
 
 const BASE_CSS = readFileSync(
   join(new URL("./", import.meta.url).pathname, "base.css"),
   "utf8",
 );
+
+/**
+ * What every chrome writes for a `--tervin-*` property, kept only where all three agree.
+ *
+ * The radius scale left `base.css` in phase 2: `--radius-panel` is
+ * `var(--tervin-radius-panel)` now, and the literal at the end of that chain is written by
+ * `applyChrome` rather than declared in `:root`. Following the chain by hand is what this
+ * file does, so it has to follow it across that boundary or every radius assertion below
+ * becomes a comparison of two unresolved strings.
+ *
+ * Agreement is the condition rather than a convenience. Geometry is global: one layout
+ * and one radius scale for the three chromes, so a corner that differed between them
+ * would make every number here a value only one chrome holds. A property the chromes
+ * disagree on is therefore absent from this map, and `resolve` says so by name instead of
+ * silently taking the first chrome's answer. The elevation and the scrim are exactly that
+ * case, which is why they are asserted as the token they name rather than as a value.
+ *
+ * Through the shipped `applyChrome` onto a recorder, the idiom `design-doc.test.ts` uses:
+ * the mapping from a design field to a CSS property lives in that function's body, so
+ * anything that restated it here would be a second copy able to drift.
+ */
+const CHROME_TOKENS = ((): Map<string, string | null> => {
+  const written = CHROMES.map((chrome) => {
+    const seen = new Map<string, string>();
+    const recorder = {
+      style: { setProperty: (k: string, v: string) => void seen.set(k, v) },
+      dataset: {} as Record<string, string>,
+    };
+    applyChrome(chrome, recorder as unknown as HTMLElement);
+    return seen;
+  });
+
+  const shared = new Map<string, string | null>();
+  for (const [name, value] of written[0]!) {
+    // `null` is "written by every chrome and not at one value", which `resolve` reports
+    // differently from a name no chrome writes at all.
+    shared.set(name, written.every((w) => w.get(name) === value) ? value : null);
+  }
+  return shared;
+})();
 
 /**
  * Every custom property declared in the single `:root` block, comments stripped first
@@ -74,10 +114,24 @@ function rootDeclarations(): Map<string, string> {
 
 const DECLARATIONS = rootDeclarations();
 
+/** One chrome-written property, or a failure naming which of the two ways it is absent. */
+function chromeValue(name: string): string | undefined {
+  if (!CHROME_TOKENS.has(name)) return undefined;
+  const value = CHROME_TOKENS.get(name);
+  if (value === null) {
+    throw new Error(
+      `${name} is written at a different value by each chrome, so it has no single ` +
+        `literal to resolve to. Geometry is global; a token that varies is a material, ` +
+        `and a material is asserted as the name a rule reads rather than as a value.`,
+    );
+  }
+  return value;
+}
+
 /** The literal a name ends at, with every `var()` on the way substituted. */
 function resolve(name: string, seen: string[] = []): string {
   if (seen.includes(name)) throw new Error(`${name} resolves through itself: ${seen.join(" → ")}`);
-  const declared = DECLARATIONS.get(name);
+  const declared = DECLARATIONS.get(name) ?? chromeValue(name);
   if (declared === undefined) throw new Error(`${name} is not declared in :root`);
 
   return declared
@@ -89,73 +143,54 @@ function resolve(name: string, seen: string[] = []): string {
 }
 
 describe("the radius vocabulary the overlays read", () => {
-  it("draws an overlay at 12px", () => {
-    // Seven dialogs used to write `borderRadius: var(--radius-lg)` inline — App.tsx,
-    // CommandPalette, ApprovalSheet, SettingsPanel, DirectoryJump, CommandHistory and
-    // SavedCommands. Spec 20.10.1 moved all of them onto `.overlay-surface`, so the
-    // token now has exactly one reader and `design/overlays.test.ts` is what keeps it
-    // that way. The value is still pinned here, because the rule below reads it.
+  it("draws an overlay at 16px, which is the chrome's own modal corner", () => {
+    // The five corners are the chrome's now: `applyChrome` writes `--tervin-radius-*`
+    // under every chrome at one set of values, and `base.css` names them by role on top.
+    // That is one indirection more than this file used to follow and it buys the thing
+    // phase 2 is built on: a component asks for a role, the role resolves through the
+    // chrome, and no component ever asks which chrome it is in.
     //
-    // 12 since the redesign, and it was 10 for as long as this file has existed. The
-    // spec's radius sentence puts overlays at 12–14 and every card in its prototype is
-    // drawn at 12, so this is the number the document had been specifying while the
-    // product sat one rung under it. What made the move a single line is the thing the
-    // test below spends its length on: the well kept a name of its own at 10 rather than
-    // reading this token, so nothing but overlays travelled.
-    expect(resolve("--radius-lg")).toBe("12px");
+    // 16 from 12, which is the largest single move in this scale. The design draws a modal
+    // as a card that has plainly left the page, and 12 is what a *panel* is now, so an
+    // overlay at 12 would be the same corner as the panel behind it.
+    expect(resolve("--radius-modal")).toBe("16px");
+    expect(property(".overlay-surface", "border-radius")).toBe("var(--radius-modal)");
   });
 
-  it("puts .overlay-surface on that 12px corner, which is spec 20.7's merge moved once", () => {
-    // This assertion used to say the opposite, and the difference is the slice.
-    //
-    // The product carried two overlay radii: thirteen `.overlay-surface` users on
-    // `--radius-panel` at 8, and seven dialogs writing `var(--radius-lg)` at 10 inline.
-    // Neither call site could tell you which was meant. What stood here said the two
-    // names must not be pointed at each other until spec 20 decided, because an alias
-    // would have settled the question silently and in the wrong direction.
-    //
-    // 20.7 decided, and it moved the *rule* rather than either token: an overlay is 10.
-    // So the two names survive and are still not aliases, because after the merge they
-    // name two different things instead of one thing twice — what floats over the app,
-    // and what is part of it. The redesign then moved the first of those to 12 and left
-    // the second where it was, which is the sentence being two sentences paying off.
-    expect(property(".overlay-surface", "border-radius")).toBe("var(--radius-lg)");
-    expect(resolve("--radius-panel")).toBe("8px");
-    // Distinct values, asserted from the other end: an alias would now be a change to
-    // what a panel is rather than to what an overlay is, and it would still be silent.
-    expect(resolve("--radius-lg")).not.toBe(resolve("--radius-panel"));
-
-    // The well used to be the other reader of the 8 and is not any more. The redesign
-    // draws the pane at 10 — its radius sentence is "8px controls, 9–12px containers,
-    // 12–14px overlays", under which a window-sized rectangle at a control's corner was
-    // the wrong rung — so `[data-pane]` and the surface inside it take `--radius-well`.
-    //
-    // It arrived as a third name at a value `--radius-lg` already held, which is the
-    // thing the two paragraphs above spend their length refusing, so it was worth being
-    // exact about the difference: an *alias* would have made the well read an overlay's
-    // token, and moving overlays to the redesign's 12–14 would then silently take the
-    // well with them.
-    //
-    // **That move has happened, and this is the assertion that says what it cost.**
-    // `--radius-lg` is 12 and `--radius-well` is 10, so the two names now hold two
-    // values and the pane's corner did not move a pixel when every dialog's did. The
-    // whole of the work was one line in `base.css`. Had they been folded, the same
-    // change would have been an audit of every reader asking which of the two things it
-    // had meant — and the readers that were wrong would have looked exactly like the
-    // ones that were right.
-    expect(resolve("--radius-lg")).not.toBe(resolve("--radius-well"));
+  it("keeps the five roles at the five values the chromes write", () => {
+    // Each name once, so a chain that stopped resolving fails here rather than passing by
+    // comparing two unresolved strings. The roles are the design's own and they are not
+    // sizes: a panel is part of the app, a card sits inside a panel, a chip is a label, a
+    // modal floats over everything, and a button is pressed.
+    expect(resolve("--radius-panel")).toBe("12px");
+    expect(resolve("--radius-card")).toBe("10px");
+    expect(resolve("--radius-chip")).toBe("6px");
+    expect(resolve("--radius-button")).toBe("8px");
+    // Through `--radius-card`, so the alias is proved to be an alias rather than a second
+    // literal that happens to agree.
+    expect(DECLARATIONS.get("--radius-well")).toBe("var(--radius-card)");
     expect(resolve("--radius-well")).toBe("10px");
+  });
+
+  it("keeps the overlay and the panel two names, which is what let the well stay still", () => {
+    // The claim this test has always made, at three new numbers. An overlay and a panel
+    // cannot share a corner: one floats over the app and one is part of it, and a single
+    // token for both would make a change to either a change to the other.
+    expect(resolve("--radius-panel")).toBe("12px");
+    expect(resolve("--radius-modal")).not.toBe(resolve("--radius-panel"));
+
+    // **The well is why the separation was worth writing down, and this is the second
+    // time it has paid.** The pane's corner is 10 and did not move a pixel while the
+    // overlay went 10 → 12 → 16 and the panel went 8 → 12 underneath it. `--radius-well`
+    // is an alias of `--radius-card` rather than a literal of its own, because the design
+    // has one 10 and it is the card's; what it is not is an alias of the overlay's, which
+    // is the fold this file has refused twice and would have cost an audit of every
+    // reader asking which of the two things it had meant.
+    expect(resolve("--radius-modal")).not.toBe(resolve("--radius-well"));
     expect(property("\\[data-pane\\]", "border-radius")).toBe("var(--radius-well)");
     expect(property("\\[data-pane\\]\\[data-focused\\]", "outline")).toBe(
       "1.5px solid var(--tervin-well-accent)",
     );
-  });
-
-  it("puts an inner card at 6px and a control at 5px", () => {
-    expect(resolve("--radius-md")).toBe("6px");
-    // Through `--radius-control`, so a chain that stopped resolving would fail here
-    // rather than pass by comparing two unresolved strings.
-    expect(resolve("--radius-sm")).toBe("5px");
   });
 
   it("adds no radius rung the design pass has not been measured against", () => {
@@ -165,38 +200,32 @@ describe("the radius vocabulary the overlays read", () => {
     // back into a list. `tokens.test.ts` cannot see that happen — its list is of
     // tokens nothing reads, and a new radius would arrive with its call sites.
     //
-    // Seven names carrying six values, and the two ends are the ones no other line in
-    // this file claims: `--radius-chip` is the 4px chip corner, and `--radius-system`
-    // is the macOS notification's 12, which is not a rung Tervin chose at all — at that
-    // point the OS is speaking rather than this product.
+    // **Nine names at six values became seven names at five, and the five are the
+    // chrome's.** `--radius-lg`, `--radius-md`, `--radius-sm`, `--radius-control` and
+    // `--radius-system` are gone: the first four were size names: large, medium, small,
+    // and a control's, which is the shape a scale takes when nobody can say what a rung
+    // is *for*, and the design replaced them with five roles. Their readers moved with
+    // them rather than being kept beside the new names, so "five corners and no others" is
+    // true from the commit that wrote this list instead of after a later sweep.
     //
-    // Spec 20.7 landed and this list did not move, which was the interesting part then.
-    // The overlay merge changed which name `.overlay-surface` reads and left the
-    // vocabulary alone — the alternative, folding 8 into 10, would have taken the well's
-    // corner with it. `--radius-chip` is the rung Paper Chrome's four-value sentence omits
-    // and it stays, because 20.9 pins the state chip at 20/4/11 precisely to keep it a
-    // different control from the 26/5/12 waiting chip.
+    // `--radius-system` left differently and it is worth saying how, because its argument
+    // was good: it was Apple's corner on a native notification, deliberately outside
+    // Tervin's scale so that a surface the OS is speaking through matches the OS. What
+    // ended it is that nothing read it: `tokens.test.ts` carried it as the one unread
+    // token in the product for four specs, and an unread name is a decision with no
+    // consequence. If a native notification is ever drawn from this stylesheet the corner
+    // comes back with its call site, which is the only way it can be checked against
+    // anything.
     //
-    // It has moved twice since. **`--radius-well` at 10** was added when the redesign put
-    // the pane on a 10px corner, and the reason it is a name rather than a second reader
-    // of `--radius-lg` is the one the merge gave for not folding 8 into 10 — the redesign
-    // also moves overlays to 12–14, and the well must not travel with them when that
-    // lands.
-    //
-    // **It landed: `--radius-lg` is 12.** The set is the same six values it was, because
-    // 12 was already in it as `--radius-system` — which is the one thing here worth
-    // saying out loud, since a list of values cannot see the difference between an
-    // overlay's corner and Apple's. They are two decisions that agree, one read off the
-    // platform and one chosen here, and folding them to shorten this list would make a
-    // change to macOS a change to every dialog in this product.
-    //
-    // **A ninth name arrived with the workspace frame, and it is the seventh value.**
-    // `--radius-frame` at 14 is the top of the same 12–14 band `--radius-lg` sits at the
-    // bottom of, and the two ends are opposite decisions rather than a range: an overlay
-    // is a card over the app and must not read as a shape of its own, while the frame is
-    // the boundary the terminal lives inside and reading as a shape is what it is for. It
-    // is not `--radius-well` either — a split puts four wells inside one frame, so the two
-    // corners are nested. docs/DESIGN.md carries the same paragraph.
+    // The two survivors are the two this scale has always argued for separately.
+    // **`--radius-well`** is the pane, and it is an alias of `--radius-card` rather than
+    // of the overlay's corner: the design has one 10 and it is a card's, while an overlay
+    // is 16 now and the well must not travel with it, which is the same sentence this
+    // note has carried since the two were both 10, paid twice.
+    // **`--radius-frame`** at 14 is the workspace frame, the one rectangle whose job is to
+    // be noticed as a shape; it is not `--radius-well` either, because a split puts four
+    // wells inside one frame. It is the one corner here the chrome does not write, and it
+    // goes with the frame in phase 2b.
     const scale = [...DECLARATIONS.keys()]
       .filter((name) => name.startsWith("--radius-"))
       .sort()
@@ -204,17 +233,16 @@ describe("the radius vocabulary the overlays read", () => {
 
     expect(
       scale,
-      `The radius vocabulary changed. Every value here is one spec 20 is measured ` +
-        `against, so a rung added or removed needs the reason written beside it.`,
+      `The radius vocabulary changed. Five of these resolve through the chrome's own ` +
+        `--tervin-radius-* and are the design's five roles, so a rung added or removed ` +
+        `needs the reason written beside it here and in themes.ts.`,
     ).toEqual([
-      "--radius-chip: 4px",
-      "--radius-control: 5px",
+      "--radius-button: 8px",
+      "--radius-card: 10px",
+      "--radius-chip: 6px",
       "--radius-frame: 14px",
-      "--radius-lg: 12px",
-      "--radius-md: 6px",
-      "--radius-panel: 8px",
-      "--radius-sm: 5px",
-      "--radius-system: 12px",
+      "--radius-modal: 16px",
+      "--radius-panel: 12px",
       "--radius-well: 10px",
     ]);
   });
@@ -276,38 +304,45 @@ describe("the spacing scale spec 20.7 moved", () => {
 });
 
 describe("the one elevation and the one scrim", () => {
-  it("raises an overlay at Paper Chrome's value and nothing else at all", () => {
-    // `0 22px 56px rgba(0, 0, 0, 0.55)` was authored when there was one chrome and it
-    // was dark. Over half-opaque black reads as a lift on a near-black page and as a
-    // grey halo the size of the dialog on a light one, because the page under the
-    // overlay is lighter than the shadow by far more than the shadow is dark.
+  it("raises an overlay on the chrome's top elevation rung and nothing else at all", () => {
+    // `--shadow-overlay` was a literal for the whole life of the two-chrome split:
+    // `0 24px 60px rgba(4, 4, 6, 0.28)`, one shadow both a dark and a light chrome could
+    // carry, with `rgb(4, 4, 6)` chosen to sit below the alt-screen well and to be the
+    // same ink the scrim is drawn from.
     //
-    // `rgb(4, 4, 6)` is not a near-black picked to look right: it sits below the
-    // alt-screen well, which is the darkest colour either chrome paints, and it is the
-    // same ink `.overlay-scrim` is drawn from — so one overlay casts one material at two
-    // alphas rather than two greys that happen to sit together.
-    // `design/geometry.test.ts` measures that relationship against the chromes; this
-    // pins the value.
-    //
-    // This paragraph said `rgb(20, 21, 20)` and called it "Paper's well, the darkest
-    // colour either chrome paints", which was three wrong things in one clause: it is
-    // not the value the assertion below pins, Paper's well is `#0A0A0C`, and since the
-    // second well arrived the darkest colour either chrome paints is
-    // `--tervin-well-alt`. The comment survived two specs that moved every value in it,
-    // which is what a hex written beside a number nobody checks does.
-    expect(resolve("--shadow-overlay")).toBe("0 24px 60px rgba(4, 4, 6, 0.28)");
+    // It is a chrome token now, and the flat chromes still write exactly that value, so
+    // nothing moved under Paper or Graphite, and Glow gets the deeper shadow a near-black
+    // glass page needs without either of them following it. What the name keeps is its
+    // role: `--shadow-overlay` is the *third* rung of a three-rung scale, the one a modal
+    // casts, and it is the only rung with a reader in this stylesheet. Rungs 1 and 2 are
+    // for the Glow components of phase 2's later tasks and `tokens.test.ts` carries them
+    // as unread until then.
+    expect(DECLARATIONS.get("--shadow-overlay")).toBe("var(--tervin-elevation-3)");
     expect(property(".overlay-surface", "box-shadow")).toBe("var(--shadow-overlay)");
+    // Asserted as a name rather than a value on purpose: the three chromes write three
+    // different shadows here, which is what `resolve` refuses to collapse and what
+    // `design/geometry.test.ts` measures one chrome at a time.
+    expect(() => resolve("--shadow-overlay")).toThrow(/different value by each chrome/);
   });
 
-  it("draws the scrim from the same ink, and from no token at all", () => {
-    // Deliberately a literal rather than a custom property. Thirteen dialogs used to
-    // mix their own out of `color-mix(in srgb, var(--tervin-bg) N%, transparent)`, and
-    // the opacity drift — 60, 70 and 72 — was the smaller half of that bug: a scrim
-    // derived from `--bg` is derived from the chrome, and under Paper it would have
-    // laid a *light* film over the app and brightened what it exists to push back. A
-    // token here would be a scrim that moves with the chrome, which is the same defect
-    // with one level of indirection in front of it.
-    expect(property(".overlay-scrim", "background")).toBe("rgba(4, 4, 6, 0.42)");
+  it("draws the scrim from the chrome that casts it, at one name in one rule", () => {
+    // This assertion used to say the opposite and the difference is worth being exact
+    // about, because the argument it replaces is still right about what it was refusing.
+    //
+    // Thirteen dialogs each mixed their own out of
+    // `color-mix(in srgb, var(--tervin-bg) N%, transparent)`, at three opacities. The
+    // opacity drift was the smaller half: a scrim derived from `--bg` is derived from the
+    // *page*, so under a light chrome it laid a light film over the app and brightened
+    // what a scrim exists to push back. The fix was a literal, and the note here said a
+    // token would be the same defect with one indirection in front of it.
+    //
+    // What makes `--tervin-scrim` a different thing is the direction of the dependency. It
+    // is not mixed from anything the chrome paints; it is a value the chrome *states*, and
+    // all three state a near-black. `design/geometry.test.ts` is what holds that to a
+    // measurement rather than to a promise: every chrome's scrim has to be no lighter than
+    // anything that chrome paints, which is exactly the claim a `--bg`-derived scrim broke
+    // and which a literal could only make for the chromes that existed when it was written.
+    expect(property(".overlay-scrim", "background")).toBe("var(--tervin-scrim)");
     expect(property(".overlay-scrim", "position")).toBe("fixed");
     expect(property(".overlay-scrim", "inset")).toBe("0");
     // A floor, not a placement: a dialog opened by another surface raises itself inline
@@ -336,14 +371,20 @@ describe("the type rungs the newer surfaces read", () => {
     expect(resolve("--text-title")).toBe("16px");
   });
 
-  it("puts a section one step above it, on the 18px rung the type table publishes", () => {
-    // This used to assert `--text-heading`, an alias of the 14px subsection rung. Spec
+  it("puts a section one step above it, on the 17px rung the type table publishes", () => {
+    // This used to assert `--text-heading`, an alias of the subsection rung. Spec
     // 20.10.6 deleted the alias: all three of its call sites were the section heading in
-    // Settings and in Onboarding, drawn at 14 *above* `Field` labels at 16, and they are
-    // `.section-title` at 18 now. The rung it aliased is untouched and still read by the
-    // document viewer; what left is the second name for it.
-    expect(resolve("--text-section")).toBe("18px");
-    expect(resolve("--text-subsection")).toBe("14px");
+    // Settings and in Onboarding, drawn *under* `Field` labels one rung larger, and they
+    // are `.section-title` now. The rung it aliased is untouched; what left is the second
+    // name for it.
+    //
+    // 18 → 17 and 14 → 15 with the Glow scale, which closes the gap this pair used to
+    // straddle: the section and its subsection are now two pixels apart rather than four,
+    // and `--text-title` sits between them at 16. That is three rungs in three pixels and
+    // it is the one uncomfortable stretch of this scale; the note on the set below says
+    // which of the three the design does not name and what is waiting to settle it.
+    expect(resolve("--text-section")).toBe("17px");
+    expect(resolve("--text-subsection")).toBe("15px");
     expect(DECLARATIONS.has("--text-heading"), "the heading alias is back").toBe(false);
   });
 
@@ -362,15 +403,28 @@ describe("the type rungs the newer surfaces read", () => {
     // `--text-tag`, and why it is an alias here rather than a tenth name.
     //
     // A third left with spec 20.10.6 and the reason is the same one: `--text-heading`
-    // was a second name for the 14px subsection rung, and every surface written against
-    // it was a section heading that has since moved to 18.
+    // was a second name for the subsection rung, and every surface written against it was
+    // a section heading that has since moved up.
     //
     // One arrived with the redesign, and it is the first rung this scale has gained
-    // rather than lost. `--text-surface` is 23px, drawn once per surface by
-    // `.surface-title` and nowhere else. It is deliberately not `--text-title` moved up:
-    // that rung is 16, its readers are a dialog's heading and two pickers' query lines,
-    // and one rung serving both would set a Settings dialog's heading at the size of the
-    // surface behind it. Ten names now, nine values.
+    // rather than lost. `--text-surface` is drawn once per surface by `.surface-title` and
+    // nowhere else. It is deliberately not `--text-title` moved up: that rung's readers
+    // are a dialog's heading and two pickers' query lines, and one rung serving both would
+    // set a Settings dialog's heading at the size of the surface behind it.
+    //
+    // **Four rungs moved with the Glow scale and none was added or deleted.** Body 13 → 14,
+    // surface 23 → 22, section 18 → 17, subsection 14 → 15. The bottom four: 12.5, 12,
+    // 11.5 and 10.5: are the same values the design names, so they did not have to move,
+    // which is the whole reason the chrome-side text of the product looks unchanged below
+    // the headings.
+    //
+    // **`--text-title` at 16 is the one rung the Glow scale does not name, and it stays.**
+    // Its readers are a dialog's heading, the command palette's query line and Universal
+    // Search's, and the design's own table has nothing between 15 and 17 to put them on.
+    // Moving them to either neighbour now would be choosing for surfaces phase 2c
+    // re-composes, and choosing it in the one place, a token, where nothing on screen
+    // would say it had been chosen. So it is here, named as unsettled rather than left to
+    // look settled. Ten names, nine values.
     const scale = [...DECLARATIONS.keys()]
       .filter((name) => name.startsWith("--text-"))
       .sort()
@@ -382,14 +436,14 @@ describe("the type rungs the newer surfaces read", () => {
         `table in docs/DESIGN.md are written against, so a rung added or removed needs ` +
         `the reason beside it in both.`,
     ).toEqual([
-      "--text-body: 13px",
+      "--text-body: 14px",
       "--text-chip: 10.5px",
       "--text-control: 12.5px",
       "--text-meta: 11.5px",
       "--text-secondary: 12px",
-      "--text-section: 18px",
-      "--text-subsection: 14px",
-      "--text-surface: 23px",
+      "--text-section: 17px",
+      "--text-subsection: 15px",
+      "--text-surface: 22px",
       "--text-tag: 10.5px",
       "--text-title: 16px",
     ]);

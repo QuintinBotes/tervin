@@ -252,12 +252,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the status rail", () => {
-  it("measures the chrome token, and the token is 54px", () => {
-    // 26 until the redesign, which put the surface dock in this zone. A dock is a place
-    // you press rather than a line you read, and 54 is what holds a 31px item inside the
-    // dock's own frame with the same air the command bar leaves around its 32px chips.
-    // `design/design-doc.test.ts` reads this number back out of `docs/DESIGN.md`.
-    expect(declaredHeight(rail())).toBe("54px");
+  it("measures the chrome token, and the token is 42px", () => {
+    // 26 until the redesign, which put the surface dock in this zone; 54 while the dock
+    // item was 31 and the band was given air of its own; and 42 now, which is the dock and
+    // nothing else: a `--h-32` item, the `.dock` frame's 4px of padding on each edge and
+    // its 1px border on each. The item is a rung on the shared scale rather than a number
+    // derived from this band, so the derivation runs the other way round and the band is
+    // what the dock needs. `design/design-doc.test.ts` reads this number back out of
+    // `docs/DESIGN.md`.
+    expect(declaredHeight(rail())).toBe("42px");
   });
 
   it("names the shell and the directory the focused pane is in, under the project it belongs to", () => {

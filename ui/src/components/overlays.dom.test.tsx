@@ -286,7 +286,7 @@ describe("the card every dialog opens on", () => {
         // up here as a literal where a token belongs.
         expect(material(box)).toEqual({
           background: "var(--tervin-overlay)",
-          radius: "var(--radius-lg)",
+          radius: "var(--radius-modal)",
           shadow: "var(--shadow-overlay)",
         });
       });

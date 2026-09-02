@@ -347,7 +347,7 @@ function FillForm({
               padding: "var(--sp-2)",
               background: "var(--tervin-bg)",
               border: "1px solid var(--tervin-line)",
-              borderRadius: "var(--radius-md)",
+              borderRadius: "var(--radius-chip)",
               whiteSpace: "pre-wrap",
               wordBreak: "break-all",
               fontSize: "var(--text-meta)",

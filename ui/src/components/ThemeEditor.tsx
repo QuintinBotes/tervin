@@ -204,8 +204,8 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         <div
           data-testid="theme-message"
           className="meta"
-          // An inner card inside the Settings dialog, so `--radius-md` and not the
-          // control rung it was written at. The fill stays `--tervin-raised`: this is
+          // An inner card inside the Settings dialog, so the inner-card corner and not
+          // the button rung it was written at. The fill stays `--tervin-raised`: this is
           // the one thing on the surface that has to be noticed, and Paper Chrome's
           // `panel2` is a step off the card under both chromes — darker under Paper,
           // lighter under Graphite — which is the only fill in the token set that reads
@@ -213,7 +213,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           style={{
             padding: "var(--sp-3)",
             border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-md)",
+            borderRadius: "var(--radius-chip)",
             background: "var(--tervin-raised)",
             color: "var(--tervin-ink)",
             wordBreak: "break-word",
@@ -401,7 +401,7 @@ function Preview({
         data-testid="theme-preview"
         style={{
           border: "1px solid var(--tervin-well-line)",
-          borderRadius: "var(--radius-md)",
+          borderRadius: "var(--radius-chip)",
           overflow: "hidden",
         }}
       >
@@ -549,7 +549,7 @@ function ContrastReport({ palette }: { palette: TerminalPalette | null }) {
             gap: "var(--sp-1)",
             padding: "var(--sp-3)",
             border: "1px solid var(--tervin-amber)",
-            borderRadius: "var(--radius-md)",
+            borderRadius: "var(--radius-chip)",
           }}
         >
           <div style={{ fontSize: "var(--text-secondary)" }}>
@@ -645,12 +645,12 @@ function ColourGroup({
                 aria-label={`${key} swatch`}
                 value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#000000"}
                 onChange={(e) => onChange(key, e.target.value)}
-                // Square at the shell rung. It was 28, which was a rung until spec 20.9
+                // Square at the default rung. It was 28, which was a rung until spec 20.9
                 // pinned the set at 20/22/26/30 and found 28 read by one native colour
                 // well and nothing else. A native control does not have to match — the
                 // macOS notification deliberately does not — but this one sits in a row
                 // of Tervin's own fields, so it takes Tervin's height.
-                style={{ width: "var(--h-26)", height: "var(--h-26)", padding: 0, flex: "none" }}
+                style={{ width: "var(--h-32)", height: "var(--h-32)", padding: 0, flex: "none" }}
               />
               {/* No cancelling gap here, and the word is deliberately not written as a
                   declaration: `design/geometry.test.ts` scans this file as text. `.col`
