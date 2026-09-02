@@ -1587,7 +1587,7 @@ export const STRINGS = {
   "settings.section.shell":
     "The hook that turns what you type into Blocks, and which shells here carry it.",
   "settings.section.terminals":
-    "A saved way to open a terminal: a shell, an SSH host, tmux.",
+    "A saved way to open a terminal: a shell, an SSH host, or tmux.",
   "settings.section.ledger":
     "What the startup prune reaches, what a seal check can tell you, and why nothing here writes the ledger out.",
   "settings.section.agents":

@@ -201,11 +201,13 @@ the call site — `store.ts`'s settings writes are the model: the value on scree
 changed and the only thing a failed write costs is the memory of it after a restart.
 
 **The eight files no row below names**, so the gap is a list rather than a subtraction.
-`MarkdownView.tsx` and `PlanSurface.tsx` carry `.catch(() => {})`; `SearchOverlay.tsx`,
-`clipboard.ts`, `drag.ts`, `filedrop.ts`, `plansteps.ts` and `steprunner.ts` carry
-binding-free `catch` blocks. A file that *is* named below may also have gained sites no
-row describes, because a row is about a site and this list is about a file: naming the
-file is as far as a count can go without reading what is in it.
+`MarkdownView.tsx`, `PlanSurface.tsx` and `clipboard.ts` carry `.catch(() => {})`
+(`clipboard.ts`'s is the back-reference in its own doc comment above, not a live site);
+`SearchOverlay.tsx`, `clipboard.ts`, `drag.ts`, `filedrop.ts`, `plansteps.ts` and
+`steprunner.ts` carry binding-free `catch` blocks. A file that *is* named below
+may also have gained sites no row describes, because a row is about a site and
+this list is about a file: naming the file is as far as a count can go without
+reading what is in it.
 
 The ones that were **not** correct:
 

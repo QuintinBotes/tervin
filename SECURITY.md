@@ -256,9 +256,8 @@ no different. It exists only behind the `e2e` Cargo feature, not in `default` an
 `tauri dev` or `tauri build`; three tests in
 `crates/tervin-app/tests/e2e_feature_off_by_default.rs` hold that line, two asking `cargo tree`
 what a build resolves to and one reading the manifest so the failure names the edit. All of
-those read the source;
-**nothing yet inspects a published `.app` and confirms the plugin is not in it**, which is the
-stronger claim and is not being made here.
+those read the source; **nothing yet inspects a published `.app` and confirms the plugin is not
+in it**, which is the stronger claim and is not being made here.
 
 **The desktop lane runs in CI, and that is observed rather than hoped.** On 2026-08-24 the first run
 opened a window on `macos-14` and executed 49 scenarios, including the permission gate against the

@@ -225,9 +225,11 @@ because they ask different things of you:
   *cannot tell whether it is installed*.
 
 The fourth exists because a discovery result also carries an availability flag, and that
-flag covers two different claims — "it is not there" and "the search could not tell".
-Only the sentence separates them, so `tmux_control.rs` matches on that sentence rather
-than on the flag when it decides whether to call a program missing.
+flag covers two different claims: "it is not there" and "the search could not tell". The
+distinction travels in `Located`'s own arms rather than in that sentence, and nothing
+matches on the words themselves to decide whether a program is missing. What ties the
+sentence to the constant it names is two tests, one in `session-manager` and one in
+`tervin-app`.
 
 An agent the probe could not reach a conclusion about is reported as **unknown**, with the
 probe's own sentence, rather than as not installed. An absence Tervin observed and a

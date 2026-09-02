@@ -419,9 +419,7 @@ pub async fn pty_spawn(
     builder.set_thread(request.thread_id.clone().map(ThreadId::from_external));
     // A pane opened *as* a handoff has no local shell to bracket anything, so the
     // only statement of where its prompt is comes from the command it was started
-    // with. Without this an SSH pane could never reach `unreported`, and the app's
-    // own connect path was the one route that was never offered the remote install —
-    // the user had to know to open a local pane and retype `ssh host` by hand.
+    // with. Without this an SSH pane could never reach `unreported`.
     //
     // Only where Tervin injected nothing. A pane that got the hook is reporting, and
     // a `zsh` profile launched by name would otherwise be read as a subshell handoff
@@ -13361,12 +13359,12 @@ mod tests {
         }
     }
 
-    /// The remote install as it crosses to the interface.
+    /// Which local shell launches Tervin injects its hook into.
     ///
-    /// `shell-integration` owns what the text does — its tests run it against a real
-    /// filesystem and type it at real prompts. What can only go wrong here is the
-    /// pairing: a field that shows one thing while the button beside it sends
-    /// another.
+    /// `injectable_launch` decides before anything starts: an ordinary interactive shell
+    /// is injected into like any other; a shell asked to run one command and exit is left
+    /// alone, because there is no prompt for a hook to bracket; and a program that is not
+    /// a shell at all (`ssh`, `tmux`, an agent CLI) is never rewritten to look like one.
     mod injection_choice {
         use super::*;
 

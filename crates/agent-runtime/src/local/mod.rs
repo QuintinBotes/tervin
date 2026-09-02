@@ -506,7 +506,7 @@ impl LocalModelRuntime {
 ///
 /// Three outcomes rather than two, because the two ways of failing are different
 /// claims about the machine. Collapsing them is what made every port nobody runs
-/// appear in the first-run survey as a server that was found and then broke.
+/// appear in Settings as a server that had been found and then failed.
 #[derive(Debug)]
 pub enum ProbeOutcome {
     /// The endpoint answered. The list may be empty: a server with nothing loaded is

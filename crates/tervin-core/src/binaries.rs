@@ -100,11 +100,14 @@ pub enum Located {
 ///
 /// Named rather than typed out because it has to be recognised somewhere else. A
 /// discovery result carries "available: false" and a note, and that bool covers two
-/// different claims — "it is not installed" and "the search could not tell" — so a
-/// surface reading one has only the note to separate them. `tmux_control.rs` matches on
-/// this constant; a second copy of the sentence drifting from this
-/// one would turn "Tervin could not check" back into "you have not installed this",
-/// which is the claim this module exists to stop making.
+/// different claims: "it is not installed" and "the search could not tell", so a surface
+/// reading one has only the note to separate them. The distinction itself travels in
+/// `Located`'s arms: `tmux_control::capability_for` matches on those arms and takes its
+/// sentence from `Located::note`, not from this string, so no surface matches on the
+/// sentence itself. What holds the sentence to this constant is two tests:
+/// `a_login_shell_that_did_not_answer_is_never_reported_as_a_tmux_that_is_not_there` in
+/// `session-manager`, and
+/// `the_connections_payload_carries_the_control_mode_note_never_a_bare_level` in `tervin-app`.
 pub const ABSENCE_NOT_ESTABLISHED: &str = "cannot tell whether it is installed";
 
 impl Located {
@@ -699,9 +702,10 @@ mod tests {
             "Tervin cannot claim absence it did not check: {note}"
         );
         assert!(note.contains("$SHELL is not set"), "{note}");
-        // Through the constant rather than the words: another crate reads this sentence
-        // back out of a discovery note to tell "could not check" from "not installed",
-        // and the two spellings drifting apart is the failure that would not be seen.
+        // The distinction travels in `Located`'s arms, not in this sentence's wording:
+        // what holds it to the constant is two tests, this one and
+        // `the_connections_payload_carries_the_control_mode_note_never_a_bare_level` in
+        // `tmux_control_mode.rs`.
         assert!(note.contains(ABSENCE_NOT_ESTABLISHED), "{note}");
     }
 

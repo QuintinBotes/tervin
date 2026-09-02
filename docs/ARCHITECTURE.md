@@ -144,13 +144,17 @@ which `locate` would hide by answering with the first.
 `a_shell_outside_the_inherited_path_is_still_discovered` and
 `shell_discovery_searches_what_every_other_lookup_searches` hold both halves.
 
-**`Located` has four arms because the failures need different things from the reader.** `OnPath` is the
-ordinary case; `OnLoginPath` says Tervin's own PATH does not reach the binary; `NotInstalled` is an
-observation, reached only when the login shell *did* answer; and `Unproven { reason }` is absent
+**`Located` has four arms because the failures need different things from the reader.** `OnPath` is
+the ordinary case; `OnLoginPath` says Tervin's own PATH does not reach the binary; `NotInstalled` is
+an observation, reached only when the login shell *did* answer; and `Unproven { reason }` is absent
 from the inherited PATH with the login shell's PATH unknown. A discovery result carries `available:
-false` for the last two alike, so the sentence separating them is a named constant that
-`tmux_control.rs` matches on rather than a string written twice, held by
-`a_shell_that_will_not_answer_leaves_absence_unproven`.
+false` for the last two alike, so the sentence separating them is a named constant rather than a
+string written twice. The distinction itself travels in `Located`'s arms:
+`tmux_control::capability_for` matches on those arms and takes its wording from `Located::note`, so
+no surface matches on the sentence itself. What holds the sentence to the constant is two tests:
+`a_login_shell_that_did_not_answer_is_never_reported_as_a_tmux_that_is_not_there` in
+`session-manager` and `the_connections_payload_carries_the_control_mode_note_never_a_bare_level` in
+`tervin-app`.
 
 The probe asks an interactive login shell to print its PATH, and nushell needs a second spelling: it
 accepts the POSIX probe and *succeeds* at it, printing `$PATH` back literally, which is worse than
