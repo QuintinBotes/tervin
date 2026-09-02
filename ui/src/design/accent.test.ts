@@ -658,14 +658,14 @@ describe("the Glow components' accent and state colours, enumerated", () => {
    * honest is the word beside the dot.
    */
   const GLOW_ENUMERATED: Record<string, string> = {
-    // The card's three state edges, and the glow beside each. Cyan and amber at 38% on the
-    // border, which is the design's own figure; the violet ring is the selection and the
-    // focus ring together, softened to 40% because at full strength a ring around a
-    // 300px card reads as a fill.
-    ".glow-card.is-running": "state edge and glow, running",
-    ".glow-card.is-waiting": "state edge and glow, waiting on you",
+    // The card's three state edges. Cyan and amber at 38% on the border with a hairline
+    // ring of the same colour at 12% outside it, which are the design's own figures; the
+    // violet ring is the selection and the focus ring together, softened to 40% because at
+    // full strength a ring around a 300px card reads as a fill.
+    ".glow-card.is-running": "state edge and ring, running",
+    ".glow-card.is-waiting": "state edge and ring, waiting on you",
     ".glow-card.is-selected, .glow-card:focus-visible": "selection ring and focus ring",
-    // The pill's eleven inks, which are one declaration each: a local property the pill's
+    // The pill's ten inks, which are one declaration each: a local property the pill's
     // fill, border and text are all mixed from. They are the state-as-a-word rule's
     // colours, and the word is always beside them.
     ".glow-pill.is-running": "state ink, running",
@@ -680,7 +680,7 @@ describe("the Glow components' accent and state colours, enumerated", () => {
     // by well over a hundred rules that say nothing about state. Widening the scan to
     // catch three pills would put every one of those in this list and the discipline
     // would be unreadable. What keeps them honest is the word beside the dot, which
-    // `design/glow/pill.dom.test.tsx` asserts for all eleven.
+    // `design/glow/pill.dom.test.tsx` asserts for all ten.
     ".glow-role-coder": "role identity, Coder",
     // The three glows, on the three states that are the statement rather than a record of
     // one. Keyed on `[data-live]` as well as the state, because `.is-executing` is not one

@@ -1,14 +1,14 @@
 /**
  * @vitest-environment jsdom
  *
- * The status pill, in all eleven states the design sheet draws.
+ * The status pill, in all ten states the design sheet draws.
  *
  * This is the component `docs/DESIGN.md`'s first rule is about: *a state reads as a word*.
  * Colour reinforces it and never replaces it, so the assertion that matters most here is
- * the dullest one: every state renders its word, all eleven of them, and the dot beside
+ * the dullest one: every state renders its word, all ten of them, and the dot beside
  * it is `aria-hidden` because it is the colour on the word rather than the statement.
  *
- * The second claim is `data-live`. Three of the eleven glow and pulse: running, waiting on
+ * The second claim is `data-live`. Three of the ten glow and pulse: running, waiting on
  * you, and a spec that is executing. `design/live.ts` closes the list of selectors a glow
  * may be read from and `.is-executing` is not one of them, so the attribute is what makes
  * that state legible to `design/chrome.test.ts` and `design/motion.test.ts`, and it is
@@ -69,12 +69,12 @@ describe("the Glow pill", () => {
   it("renders_its_label_verbatim_rather_than_deriving_one_from_the_state", () => {
     // The state and the word are separate props on purpose. "waiting" is the state and
     // "waiting on you" is the sentence, and a surface that has to say "waiting on Alex"
-    // must be able to without inventing a twelfth state.
+    // must be able to without inventing an eleventh state.
     const { container } = render(<Pill state="waiting" label="waiting on Alex" />);
     expect(container.querySelector(".glow-pill")!.textContent).toBe("waiting on Alex");
   });
 
-  it("covers_every_state_the_type_allows_so_a_twelfth_cannot_arrive_untested", () => {
+  it("covers_every_state_the_type_allows_so_an_eleventh_cannot_arrive_untested", () => {
     // Without this, adding a state to `PillState` and forgetting the table above leaves it
     // unrendered by any test in this file and the file goes on passing.
     const declared: PillState[] = [

@@ -19,9 +19,37 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Button } from "./Button";
 
 afterEach(cleanup);
+
+/**
+ * The Glow stylesheet, as text.
+ *
+ * The same two candidate roots `design/chrome.test.ts` tries, and for the same reason:
+ * jsdom rewrites `import.meta.url`, and vitest's root is `ui/` while the command is
+ * normally run from the repository root. Written out here rather than imported from a
+ * design test, because importing a vitest file registers its suites inside this one.
+ */
+function glowCss(): string {
+  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`glow.css was not found from ${process.cwd()}`);
+}
+
+/** One rule's declarations, by exact selector, comments left in place. */
+function rule(selector: string): string {
+  const found = new RegExp(
+    `(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`,
+  ).exec(glowCss());
+  if (!found) throw new Error(`glow.css has no rule for \`${selector}\``);
+  return found[1]!.replace(/\s+/g, " ").trim();
+}
+
 
 describe("the Glow button", () => {
   it("draws_a_primary_button_with_the_class_the_gradient_and_the_glow_are_keyed_on", () => {
@@ -154,6 +182,37 @@ describe("the Glow button", () => {
     );
     container.querySelector<HTMLButtonElement>(".glow-button")!.click();
     expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("brightens_the_primary_fill_on_hover_and_shrinks_it_on_press_at_the_designs_figures", () => {
+    // Two numbers nothing else in the repository holds. They are the design file's own,
+    // `filter: brightness(1.08)` and `transform: scale(0.98)`, and they are the kind of
+    // value that drifts because either one still looks deliberate at any figure. jsdom
+    // applies no hover and no active state, so the claim is read off the stylesheet as
+    // text, which is what `design/motion.test.ts` and `design/accent.test.ts` do with the
+    // declarations they hold.
+    //
+    // The hover is brightness rather than a second fill because the fill is a gradient and
+    // a gradient has no hover token: `--tervin-accent-fill-hover` is one colour and would
+    // flatten the control at the moment somebody is pointing at it.
+    expect(rule(".glow-button.is-primary:hover:not(:disabled)")).toContain(
+      "filter: brightness(1.08)",
+    );
+    expect(rule(".glow-button.is-primary:active:not(:disabled)")).toContain(
+      "transform: scale(0.98)",
+    );
+  });
+
+  it("replaces_a_disabled_primarys_fill_rather_than_dimming_it", () => {
+    // The other half of the disabled treatment, and the reason the two variants differ.
+    // `base.css` dims a disabled control with opacity, which is right for an outlined one
+    // and wrong here: a gradient at 40% is still a gradient, so the loudest control in the
+    // view would go on looking like the thing to press. The ghost keeps the dim.
+    const primary = rule(".glow-button.is-primary:disabled");
+    expect(primary).toContain("opacity: 1");
+    expect(primary).toContain("box-shadow: none");
+    expect(primary).toContain("color-mix(in srgb, var(--tervin-ink) 6%, transparent)");
+    expect(rule(".glow-button.is-ghost:disabled")).toContain("opacity: 0.4");
   });
 
   it("draws_no_reason_element_while_it_is_enabled", () => {

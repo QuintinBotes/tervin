@@ -335,9 +335,10 @@ the mono stack from Settings, which Tervin does not bundle.
 The control rung is 500, and two vocabularies read it at two weights while one replaces the
 other. (No bold in this section: it is reserved for a typeface name, which is what lets
 `design/fonts.test.ts` read the two families out of the prose.)
-The Glow controls are the readers the row is written for: `.glow-button`,
-`.glow-chip` and a segment's option label, all at `--text-control` in 500, which is the
-design's own weight for a control that is meant to be pressed rather than read. The legacy
+The Glow controls are the readers the row is written for: `.glow-button` and a segment's
+option label, both at `--text-control` in 500, which is the design's own weight for a
+control that is meant to be pressed rather than read. Not `.glow-chip`, which the design
+sets a rung down at 11.5 for a filter and at 10.5 in mono for a tag. The legacy
 `.btn`, `.ctl` and `.dock-item` are still on the same rung at 400 and stay there until they
 are retired with the surfaces that draw them, which is phases 2b and 2c. Saying that here is
 better than a table that describes half the product: the row names the weight the system is

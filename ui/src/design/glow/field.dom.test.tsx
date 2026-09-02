@@ -20,9 +20,37 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Field } from "./Field";
 
 afterEach(cleanup);
+
+/**
+ * The Glow stylesheet, as text.
+ *
+ * The same two candidate roots `design/chrome.test.ts` tries, and for the same reason:
+ * jsdom rewrites `import.meta.url`, and vitest's root is `ui/` while the command is
+ * normally run from the repository root. Written out here rather than imported from a
+ * design test, because importing a vitest file registers its suites inside this one.
+ */
+function glowCss(): string {
+  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`glow.css was not found from ${process.cwd()}`);
+}
+
+/** One rule's declarations, by exact selector, comments left in place. */
+function rule(selector: string): string {
+  const found = new RegExp(
+    `(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`,
+  ).exec(glowCss());
+  if (!found) throw new Error(`glow.css has no rule for \`${selector}\``);
+  return found[1]!.replace(/\s+/g, " ").trim();
+}
+
 
 describe("the Glow field", () => {
   it("draws_a_text_field_with_no_note_and_no_state_class", () => {
@@ -136,6 +164,40 @@ describe("the Glow field", () => {
     expect(container.querySelector(".glow-field-note.is-unset")!.textContent).toBe(
       "not set in the environment this shell was launched from",
     );
+  });
+
+  it("sets_a_secret_name_in_mono_and_leaves_an_ordinary_text_field_in_the_interface_face", () => {
+    // Two halves of one decision, and the second is the one that gets lost. A variable's
+    // name reads as machine vocabulary because of the caps, the underscores and the fixed
+    // advance; a branch prefix is not machine vocabulary, and a text input set in mono
+    // looks like a terminal. The class is what carries it, so the class is what is
+    // asserted on both sides.
+    const secret = render(
+      <Field
+        label="API key"
+        value="ANTHROPIC_API_KEY"
+        onChange={() => {}}
+        kind="secret-name"
+        state="resolved"
+        note="resolves to sk-ant-••••4f2a"
+      />,
+    );
+    expect(secret.container.querySelector("input.glow-field.is-secret-name")).toBeTruthy();
+    cleanup();
+
+    const text = render(
+      <Field label="Branch prefix" value="task/" onChange={() => {}} kind="text" />,
+    );
+    const plain = text.container.querySelector("input.glow-field")!;
+    expect(plain.classList.contains("is-secret-name")).toBe(false);
+  });
+
+  it("puts_the_mono_face_on_the_secret_name_modifier_rather_than_on_every_field", () => {
+    // The stylesheet's half of the same claim, read as text because jsdom resolves no
+    // `var()`. `.glow-field` carried `--font-meta` when this component was written, which
+    // set every text input in the product's settings in mono; the face belongs to the kind.
+    expect(rule(".glow-field")).not.toContain("font-family");
+    expect(rule(".glow-field.is-secret-name")).toContain("font-family: var(--font-meta)");
   });
 
   it("points_the_field_at_its_note_so_the_two_are_announced_together", () => {

@@ -88,29 +88,38 @@ criteria bar's fill.
 absence of a shadow and wears no class; 1, 2 and 3 wear `.is-elevated-1..3` and read the
 chrome's three rungs. `glass` adds `backdrop-filter` and is opt-in because blur over the
 flat page shows nothing and still costs a compositing layer.
-`panel.dom.test.tsx`: five states.
+`panel.dom.test.tsx`: 5 tests.
 
 ### Card: `.glow-card`
 
 `Card({ state?, disabledReason?, onKebab?, children })`. Radius **10** (`--radius-card`),
 **16** padding (`--sp-7`), glass with the blur always on, elevation 1 at rest and 2 under
-the pointer with the border going 1px → 1.5px. `.is-running` is a cyan edge at 38% with the
-cyan glow, `.is-waiting` amber at 38% with the amber glow, `.is-selected` and
+the pointer with the border going 1px → 1.5px. `.is-running` is a cyan edge at 38% with a
+hairline ring of the same colour at 12% and elevation 1 restated under it, `.is-waiting` the
+same shape in amber. The ring is not the glow: `--tervin-glow-cyan` is a 24px bloom at 35%
+and belongs to the pill, and a single-value `box-shadow` would replace the card's resting
+elevation so the one card that is doing something would be the one casting no shadow.
+`.is-selected` and
 `:focus-visible` a 2px violet ring at 40% at offset 2, `.is-disabled` 0.5 opacity. Focusable
 at `tabindex=0` so the design's Focus swatch is reachable at all; not focusable and no kebab
 while disabled, because a menu of actions that will not run is worse than none.
-`card.dom.test.tsx`: ten states.
+`card.dom.test.tsx`: 12 tests.
 
 ### Pill: `.glow-pill`
 
 `Pill({ state, label })`. Height **20** (`--h-20`), radius **6**, 11.5px at 500, a 6px
-`aria-hidden` dot and the word, always. Eleven states across six colours: running and
+`aria-hidden` dot and the word, always. **Ten** states across six colours: running and
 approved cyan, waiting and clarifying amber, done green, failed red, paused / held / draft
-grey, executing violet. The fill is the state colour at 14% and the border at 35%. Three of
-the eleven glow and pulse at 1.6s (running, waiting, executing) and the component marks
-those with `data-live`, because `.is-executing` is not one of the eight live-state selectors
-and a glow keyed on it alone would be invisible to the scan that holds the rule.
-`pill.dom.test.tsx`: all eleven, plus the live set.
+grey, executing violet. The design's `V.pills` has eleven rows and this has ten states,
+which is not one missing: `done` appears in that table twice, once for a task and once for
+a spec, and both draw the same word in the same green. The fill is the state colour at
+**7.8%** and the border at **35%**, which are the alpha bytes of the design's own
+`color + "14"` and `color + "59"` read as the eight-digit hex they are. Three of the ten
+glow and pulse at 1.6s (running, waiting, executing) and the component marks those with
+`data-live`, because `.is-executing` is not one of the eight live-state selectors and a glow
+keyed on it alone would be invisible to the scan that holds the rule.
+`pill.dom.test.tsx`: 13 tests, one per state plus the live set, the caller's own word
+and a non-vacuity check against the union.
 
 ### Chip: `.glow-chip`
 
@@ -119,7 +128,7 @@ and a glow keyed on it alone would be invisible to the scan that holds the rule.
 10.5px, uppercase, 0.06em. Filter and stat are `<button>`; the two tags are `<span>`, because
 a tag rendered as a button is a focus stop that does nothing. Chosen is the gradient fill with
 `--tervin-accent-ink` as the label. A stat chip's badge is tinted amber and glows only while
-`live`. `chip.dom.test.tsx`: nine states.
+`live`. `chip.dom.test.tsx`: 9 tests.
 
 ### Button: `.glow-button`
 
@@ -131,7 +140,7 @@ rest (`.is-primary` is one of the three at-rest gradient carriers), hovering to
 opacity rather than dimming, because a gradient at 40% is still a gradient. Ghost is a 1px
 `--tervin-line` border hovering to the panel at 40%, disabled at 0.4. The reason is joined to
 the control with `aria-describedby` and its id is per instance.
-`button.dom.test.tsx`: eleven states.
+`button.dom.test.tsx`: 12 tests.
 
 ### Segmented: `.glow-segmented`
 
@@ -140,7 +149,7 @@ the control with `aria-describedby` and its id is per instance.
 the gradient fill; the focus ring goes to `outline-offset: -2px` because the group clips it.
 An option with `unmet` renders **the reason on its own face** at 10.5px amber, keeps its own
 name in `aria-label`, and is not selectable. `tablist` / `tab`, not a radio group.
-`segmented.dom.test.tsx`: eight states.
+`segmented.dom.test.tsx`: 8 tests.
 
 ### Toggle: `.glow-toggle`
 
@@ -150,7 +159,7 @@ name in `aria-label`, and is not selectable. `tablist` / `tab`, not a radio grou
 `role="switch"` with `aria-checked`; the class is `.is-selected` rather than `.is-on`,
 because the live-state vocabulary is closed at three and on is the chosen one of two
 positions. A `<button>` and not a checkbox, so the thumb can be `::after`.
-`toggle.dom.test.tsx`: eight states.
+`toggle.dom.test.tsx`: 8 tests.
 
 ### Field: `.glow-field`
 
@@ -159,7 +168,9 @@ padding, the chrome's mono at 12.5. `resolved` shows the caller's already-masked
 green mono; `unset` shows "not set in your environment" in red with a red edge at 40%.
 **A secret field holds the name of an environment variable and never a value**, and there is
 no code path here that could resolve one. `type` stays `text` even for a secret name: the
-name is not the secret. `field.dom.test.tsx`: ten states.
+name is not the secret. The mono face is the secret name's alone: an ordinary `text` field
+stays in the interface face, because mono is what says *a program will look this up*.
+`field.dom.test.tsx`: 11 tests.
 
 ### Kebab: `.glow-kebab`
 
@@ -168,7 +179,8 @@ radius **10** with elevation 3, glass, and `fade-in` over 120ms. Rows are **32**
 (`--h-32`) at 12.5px with a hairline between them, a chord at the right in mono 10.5, and a
 destructive row in red. **The first disabled row's reason is in the menu's footer**, not
 beside the row, because a row is 32px of a 240px sheet with nowhere beside it, and
-`aria-describedby` joins the two. Escape closes it. `kebab.dom.test.tsx`: ten states.
+`aria-describedby` joins the two. Escape closes it from the menu as well as from the
+trigger, and puts the keyboard back on the trigger. `kebab.dom.test.tsx`: 11 tests.
 
 ### Empty: `.empty` plus `.glow-empty-absent` / `.glow-empty-route`
 
@@ -179,17 +191,20 @@ through `Shortcut` and carries the noun phrase for when the action is unbound, a
 draws a ghost button, and a `path` names a file and carries the `because` that says why
 there is no control. It draws `<div class="empty">` deliberately, so every site built from
 it stays inside `components/empty.dom.test.tsx`'s product-wide census.
-`empty.dom.test.tsx`: eight states.
+`empty.dom.test.tsx`: 8 tests.
 
 ### Bar: `.glow-bar`
 
 `Bar({ met, written })`. A **6px** track at radius 3 with the gradient fill and the
-percentage above it, right-aligned, in mono 11.5. **With no criteria written it renders
-nothing at all**, not an empty track and not the design file's own "no criteria" label,
-because a track at 0% is a picture of a measurement that does not exist. It is the one bar
-in the product, and `docs/INDICATION.md` §8 argues the exemption: both halves of the
-fraction are things a person typed into a spec. `aria-valuemax` is the criteria count and
-not 100. `bar.dom.test.tsx`: seven states.
+percentage above it, right-aligned, in mono 11.5. **With no criteria written it draws no
+track at all and says "no acceptance criteria written"** in the same muted mono at the meta
+rung, with no `title`: a track at 0% is a picture of a measurement that does not exist, and
+drawing nothing at all makes a card with no meter and a card whose meter has not loaded look
+identical. That is where the design file's own fourth swatch, a track labelled "no
+criteria", is not followed. It is the one bar in the product, and `docs/INDICATION.md` §8
+argues the exemption: both halves of the fraction are things a person typed into a spec.
+`aria-valuemax` is the criteria count and
+not 100. `bar.dom.test.tsx`: 8 tests.
 
 ### Sparkline: `.glow-sparkline`
 
@@ -199,7 +214,7 @@ against the design file's own twelve-point sample at 88 by 26. `filled` adds the
 under it at `fill-opacity: 0.28`. **A `null` series, or one shorter than two, renders the
 words "no tokens reported"** rather than a flat line: an absent series and a series of
 zeroes are different facts. `colour` is a token reference, never a literal.
-`sparkline.dom.test.tsx`: four path claims and four component states.
+`sparkline.dom.test.tsx`: 8 tests, four of them about the ported path.
 
 ### Icons: `icons.tsx`
 

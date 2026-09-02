@@ -14,13 +14,23 @@
  * would be a paragraph under a menu. Where two rows are disabled for genuinely different
  * reasons, that is a menu wanting to be split.
  *
- * **Escape closes it.** A menu that only a pointer can dismiss is a trap for the keyboard,
- * and the handler is on the trigger rather than the document because the trigger keeps
- * focus while the menu is open. A listener on `document` would have to be added, removed
- * and reasoned about across every mount, for the same effect.
+ * **Escape closes it, from the menu as well as from the trigger.** A menu that only a
+ * pointer can dismiss is a trap for the keyboard, and the handler is on a wrapper that
+ * contains both the trigger and the sheet rather than on the trigger alone. The trigger
+ * alone was the first spelling and it was a trap with a shortcut written on it: the rows
+ * are siblings of the trigger, not descendants of it, so the moment somebody arrowed or
+ * tabbed into a row the key event stopped reaching the only element listening for it.
+ * React's synthetic events bubble to the nearest ancestor with a handler, so one wrapper
+ * covers both. Not `document`, which would have to be added, removed and reasoned about
+ * across every mount for the same effect, and which would also answer an Escape meant for
+ * something else.
+ *
+ * Closing puts the keyboard back on the trigger. Without that, Escape leaves focus on an
+ * element that has just been removed from the document, and the browser drops it on
+ * `<body>`, which is the far end of the tab order from where the reader was.
  */
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { IconKebab } from "./icons";
 
 export interface KebabItem {
@@ -47,6 +57,7 @@ export interface KebabProps {
 
 export function Kebab({ items, disabledReason }: KebabProps) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const firstDisabled = items.findIndex((item) => item.disabled);
   // Per instance, like every other reason in this library: two kebabs open at once is not
   // a state the product reaches today, and a fixed id would put a duplicate in the
@@ -54,18 +65,34 @@ export function Kebab({ items, disabledReason }: KebabProps) {
   const reasonId = useId();
   const showReason = firstDisabled >= 0 && Boolean(disabledReason);
 
+  /** Closed, with the keyboard put back where it was rather than dropped on `<body>`. */
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
   return (
-    <>
+    // The wrapper exists for the key handler and for nothing else, which is why it declares
+    // no class: a `.glow-kebab-wrap` rule would be a box in the layout that the design does
+    // not draw, and `display: contents` would take the element out of the accessibility
+    // tree that the handler needs it in.
+    <div
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        // The menu is a local surface: an Escape meant for it must not also close the
+        // dialog it is drawn inside.
+        event.stopPropagation();
+        close();
+      }}
+    >
       <button
+        ref={trigger}
         type="button"
         className="glow-kebab-trigger"
         aria-label="More actions"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") setOpen(false);
-        }}
       >
         <IconKebab />
       </button>
@@ -81,7 +108,7 @@ export function Kebab({ items, disabledReason }: KebabProps) {
               aria-describedby={showReason && index === firstDisabled ? reasonId : undefined}
               onClick={() => {
                 item.onSelect();
-                setOpen(false);
+                close();
               }}
             >
               {item.label}
@@ -95,6 +122,6 @@ export function Kebab({ items, disabledReason }: KebabProps) {
           ) : null}
         </div>
       ) : null}
-    </>
+    </div>
   );
 }

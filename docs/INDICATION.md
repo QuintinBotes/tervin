@@ -533,9 +533,13 @@ so the next sweep does not "fix" them.
   naming what a legitimate denominator is.
 
   The component carries the same discipline in the one place it could be lost: **with no
-  criteria written it draws nothing at all**, not an empty track and not the design file's
-  own "no criteria" label, because a track at 0% is a picture of a measurement that does not
-  exist. `no_component_outside_the_criteria_meter_renders_a_bar_element` is the scan, and it
+  criteria written it draws no track at all** and says "no acceptance criteria written"
+  instead, in the muted mono the percentage above a real meter is set in, with no `title`.
+  A track at 0% would be a picture of a measurement that does not exist, which is why the
+  design file's own fourth swatch, a track labelled "no criteria", is not followed. Drawing
+  nothing whatsoever was the first answer and it is wrong for the same reason: a card with no
+  meter and a card whose meter has not loaded then look identical, and "this spec has no
+  acceptance criteria" is a fact worth reading. `no_component_outside_the_criteria_meter_renders_a_bar_element` is the scan, and it
   is the "anywhere" half kept: one file may draw a bar and every other file in `ui/src` may
   not, so a second one is a decision somebody makes in this document rather than a commit.
 

@@ -125,20 +125,35 @@
 /*
  * Running, waiting, selected: the three states a card carries in its edge.
  *
- * Cyan for running and amber for waiting, at the design's 38% on the border, and the glow
- * beside it. `--tervin-role-coder` is where the cyan lives: it is `#22D3EE` under every
- * chrome, and no chrome token carries that hue alone, so the running colour and the Coder
- * role colour are one value read under two names. If cyan ever gains a token of its own,
- * this is one of the places that changes.
+ * Cyan for running and amber for waiting, at the design's 38% on the border, with a
+ * hairline ring of the same colour at 12% outside it and elevation 1 under that.
+ * `--tervin-role-coder` is where the cyan lives: no chrome token carries the design's
+ * running hue alone, so the running colour and the Coder role colour are one value read
+ * under two names. If cyan ever gains a token of its own, this is one of the places that
+ * changes.
+ *
+ * **The ring is not a glow, and the difference is what the design draws.** The obvious
+ * rule here is `box-shadow: var(--tervin-glow-cyan)`, a 24px bloom at 35%, and it is wrong
+ * twice: the design's own "Running, selected" row is a 1px ring of
+ * `rgba(34,211,238,.12)` with its elevation-1 shadow after it, which is a 1px line at 12%
+ * rather than a
+ * 24px spread at 35%, so roughly a third of the alpha across none of the blur; and a
+ * single-value `box-shadow` replaces the card's resting elevation instead
+ * of adding to it, so the one card that is doing something would be the one card casting
+ * no shadow. Both halves are declared here for that reason. The glow tokens are the pill's,
+ * where the element is 20px tall and a bloom around it reads as a state rather than as a
+ * lit rectangle.
  */
 .glow-card.is-running {
   border-color: color-mix(in srgb, var(--tervin-role-coder) 38%, transparent);
-  box-shadow: var(--tervin-glow-cyan);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tervin-role-coder) 12%, transparent),
+    var(--tervin-elevation-1);
 }
 
 .glow-card.is-waiting {
   border-color: color-mix(in srgb, var(--tervin-amber) 38%, transparent);
-  box-shadow: var(--tervin-glow-amber);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tervin-amber) 12%, transparent),
+    var(--tervin-elevation-1);
 }
 
 /*
@@ -173,16 +188,23 @@
  *
  * `--pill-ink` is a local property rather than three declarations per state, so a state is
  * one line here, and the recipe (the ink, the fill under it, the border around it) is
- * written once. That is the whole of what makes eleven states readable in this file.
+ * written once. That is the whole of what makes ten states readable in this file.
  *
- * **The two percentages are the brief's and not the design file's, and the difference is
- * recorded rather than smoothed over.** `Components.dc.html` writes the fill as
- * `color + "14"` and the border as `color + "59"`, which are eight-digit hex colours whose
- * alpha bytes are 0x14 and 0x59, which is 7.8% and 34.9%. The task brief reads them
- * as percentages and specifies 14% and 35%. 35 and 34.9 are the same value; 14 against 7.8
- * is a fill about twice as strong as the design file draws. The brief is followed because
- * it is the requirement that was written down, and this note is what a later reader needs
- * to change it back on purpose rather than by accident.
+ * **The two percentages are the design file's, read as what they are.**
+ * `Components.dc.html` writes the fill as `color + "14"` and the border as `color + "59"`,
+ * which are eight-digit hex colours: the trailing byte is alpha, so `0x14` is 20/255 and
+ * `0x59` is 89/255, which are 7.8% and 34.9%. Read as decimal percentages they would be 14
+ * and 35, and the border survives that misreading because 35 and 34.9 are the same value on
+ * screen. The fill does not: 14% is a tint nearly twice as strong as the design draws,
+ * against a near-black panel, on every status pill in the product. 7.8% is what the design
+ * file says and it is what is written below.
+ *
+ * The 14% elsewhere in this sheet is a different number with the same digits, and the
+ * distinction is worth keeping: `Components.dc.html` fills the card's role avatar with a
+ * literal `rgba(34,211,238,0.14)`, and `Tervin.dc.html`'s table row writes the same circle
+ * as `ROLE.coder + "24"`, whose alpha byte is 36/255 or 14.1%. Both are decimal 14, arrived
+ * at two ways and agreeing. That is the tint level a filled circle or badge takes here; a
+ * pill's fill sits under text and takes the lighter one.
  */
 .glow-pill {
   display: inline-flex;
@@ -192,7 +214,7 @@
   padding: 0 var(--sp-3);
   border-radius: var(--radius-chip);
   border: 1px solid color-mix(in srgb, var(--pill-ink) 35%, transparent);
-  background: color-mix(in srgb, var(--pill-ink) 14%, transparent);
+  background: color-mix(in srgb, var(--pill-ink) 7.8%, transparent);
   color: var(--pill-ink);
   font-size: var(--text-meta);
   font-weight: 500;
@@ -203,13 +225,16 @@
 }
 
 /*
- * The eleven states, as eleven inks.
+ * The ten states, as ten inks.
  *
- * Six colours across eleven names, which is the design's own table: held and draft are
- * paused's grey, clarifying is waiting's amber, approved is running's cyan. They are
- * eleven rules rather than six because the word beside the dot is what the reader
- * actually reads, and two states sharing a colour must still be able to stop sharing it
- * without the other one moving.
+ * Six colours across ten names: held and draft are paused's grey, clarifying is waiting's
+ * amber, approved is running's cyan. They are ten rules rather than six because the word
+ * beside the dot is what the reader actually reads, and two states sharing a colour must
+ * still be able to stop sharing it without the other one moving.
+ *
+ * The design's own `V.pills` has eleven rows and this has ten inks, which is not a state
+ * missing: `done` appears in that table twice, once as a task's state and once as a spec's,
+ * and both rows draw the same word in the same green. Eleven rows, ten states.
  */
 .glow-pill.is-running {
   --pill-ink: var(--tervin-role-coder);
@@ -255,7 +280,7 @@
  * The glow, and the dot's pulse, on the three states that are the statement.
  *
  * `[data-live]` rather than the state class, and that is the point of the attribute: three
- * of the eleven states glow and pulse (running, waiting on you, executing) and
+ * of the ten states glow and pulse (running, waiting on you, executing) and
  * `.is-executing` is not one of `design/live.ts`'s eight, so a rule keyed on it alone
  * would be a gradient or a glow on something the scan cannot see is live. The component
  * writes `data-live` for exactly those three, which is one decision in one place, and it
@@ -362,6 +387,11 @@
  * `CLAUDE.md` lists an icon in a coloured circle as an instant reject and admits exactly
  * this, a tinted badge carrying a number. It glows only while the count is live, which is
  * the rule one line down and the reason the badge is not simply filled.
+ *
+ * 14% is the design's tint for a filled circle, taken from the card's role avatar, which
+ * `Components.dc.html` writes as a literal `rgba(34,211,238,0.14)` and `Tervin.dc.html`
+ * writes as `ROLE.coder + "24"`, an alpha byte of 36/255. It is decimal 14 arrived at two
+ * ways, and it is not the pill's `0x14`; the note at `.glow-pill` argues the difference.
  */
 .glow-chip-badge {
   display: inline-grid;
@@ -677,8 +707,24 @@
   border-radius: var(--radius-button);
   background: transparent;
   color: var(--tervin-ink);
-  font-family: var(--font-meta);
   font-size: var(--text-control);
+}
+
+/*
+ * The mono face is the secret name's and not every field's.
+ *
+ * `ANTHROPIC_API_KEY` is machine vocabulary and reads as one: the caps, the underscores and
+ * the fixed advance are what tell a reader this is a name a program will look up rather
+ * than something they made up. A branch prefix or a display name is neither, and setting
+ * those in mono makes an ordinary text input look like a terminal.
+ *
+ * `--font-meta` and not `--font-mono`, for the reason `base.css` gives at
+ * `.section-label`: the terminal's face is a user setting, and a variable's name is
+ * Tervin's own chrome, so it must not change shape when somebody changes their terminal
+ * font.
+ */
+.glow-field.is-secret-name {
+  font-family: var(--font-meta);
 }
 
 .glow-field.is-idle {
@@ -861,6 +907,21 @@
   height: 100%;
   border-radius: 3px;
   background: var(--tervin-gradient);
+}
+
+/*
+ * What is drawn where no criteria were written: the sentence, in the same muted mono the
+ * percentage above a real meter is set in.
+ *
+ * The same face and the same rung deliberately. The two occupy the same slot in a card and
+ * a reader's eye lands in the same place for both, so a different treatment would read as a
+ * different kind of statement rather than as the absence of the one they expected.
+ */
+.glow-bar-absent {
+  display: block;
+  font-family: var(--font-meta);
+  font-size: var(--text-meta);
+  color: var(--tervin-muted);
 }
 
 .glow-bar-label {

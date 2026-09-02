@@ -10,10 +10,10 @@
  * **The label is the caller's rather than derived from the state**, and that is the one
  * design decision here worth arguing. A table from state to word would make "waiting on
  * you" the only sentence a waiting pill can say, and the Threads list needs "waiting on
- * Alex" without a twelfth state existing. The state chooses the colour; the caller writes
+ * Alex" without an eleventh state existing. The state chooses the colour; the caller writes
  * the sentence.
  *
- * **`data-live` is what makes three of the eleven legible to the design scans.** Running,
+ * **`data-live` is what makes three of the ten legible to the design scans.** Running,
  * waiting on you and a spec that is executing glow and pulse; the other eight are still.
  * `design/live.ts` closes the list of selectors a glow or a loop may be read from, and
  * `.is-executing` is not one of them, so a rule keyed on the state class alone would be a
@@ -21,7 +21,13 @@
  * exactly those three, and `base.css`'s reduced-motion block already stops it.
  */
 
-/** The eleven words a pill can carry, as the design sheet's own table names them. */
+/**
+ * The ten words a pill can carry.
+ *
+ * `Components.dc.html`'s `V.pills` has eleven rows and this union has ten members, which is
+ * not a state missing: `done` is in that table twice, once as a task's state and once as a
+ * spec's, and both rows draw the same word in the same green. Eleven rows, ten states.
+ */
 export type PillState =
   | "running"
   | "waiting"

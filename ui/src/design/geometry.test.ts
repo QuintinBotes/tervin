@@ -302,9 +302,14 @@ describe("the one shadow", () => {
       /\/\*[\s\S]*?\*\//g,
       (m) => m.replace(/[^\n]/g, " "),
     );
+    // The rung is looked for anywhere inside the `box-shadow` value rather than only at its
+    // head, which is the difference between finding two of the readers and finding all six.
+    // A running card's shadow is `0 0 0 1px color-mix(...), var(--tervin-elevation-1)`: the
+    // ring comes first and the elevation is restated after it, precisely because a
+    // single-value shadow would replace the card's resting one.
     const raised = [...css.matchAll(/([^{}]+)\{([^}]*?)\}/g)]
       .flatMap(([, selector, body]) => {
-        const shadow = /box-shadow:\s*var\((--tervin-elevation-\d)\)/.exec(body!);
+        const shadow = /box-shadow:[^;]*var\((--tervin-elevation-\d)\)/.exec(body!);
         return shadow ? [`${selector!.trim().replace(/\s+/g, " ")} → ${shadow[1]}`] : [];
       })
       .sort();
@@ -316,6 +321,8 @@ describe("the one shadow", () => {
         `overlay; a fourth raised surface is a decision docs/DESIGN.md has to make first.`,
     ).toEqual([
       ".glow-card → --tervin-elevation-1",
+      ".glow-card.is-running → --tervin-elevation-1",
+      ".glow-card.is-waiting → --tervin-elevation-1",
       ".glow-card:hover → --tervin-elevation-2",
       ".glow-kebab → --tervin-elevation-3",
       ".glow-panel.is-elevated-1 → --tervin-elevation-1",

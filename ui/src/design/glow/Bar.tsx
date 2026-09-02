@@ -9,12 +9,19 @@
  * `progress_is_a_count_that_no_bar_can_be_drawn_from` holds that on the wire format.
  *
  * This bar is the exception, and what earns it is that a person typed the denominator: the
- * acceptance criteria in a spec. Which is exactly why **it draws nothing at all when none
- * were written.** An empty track at 0% would be a picture of a measurement that does not
- * exist, and it is the shape the design file's own fourth swatch takes, a track with the
- * label "no criteria", which is the one place the pixel authority is not followed here.
- * A bar that says "no criteria" is still a bar, and a reader glancing at a column of them
- * sees a task at zero rather than a task nobody has specified.
+ * acceptance criteria in a spec. Which is exactly why **there is no track at all when none
+ * were written.** An empty track at 0% is a picture of a measurement that does not exist,
+ * and it is what the design file's own fourth swatch draws, a track with the label "no
+ * criteria", which is the one place the pixel authority is not followed here: a bar that
+ * says "no criteria" is still a bar, and a reader glancing down a column of them sees a
+ * task at zero rather than a task nobody has specified.
+ *
+ * **The absence is said in words rather than drawn as nothing.** Rendering `null` was the
+ * first answer and it is the wrong one for the same reason the empty track is: a card with
+ * no meter and a card whose meter has not loaded look identical, and "this spec has no
+ * acceptance criteria" is a fact worth reading. So the sentence is rendered, in the muted
+ * mono the rest of the bar's own metering is set in, with no track behind it and nothing
+ * for a `title` to add.
  *
  * The percentage is rounded for the label and exact in the ARIA values. Rounding is a
  * display decision (33.333…% is noise at 11.5px) and nothing that is read aloud is
@@ -28,8 +35,19 @@ export interface BarProps {
   written: number;
 }
 
+/**
+ * What a spec with no acceptance criteria says instead of drawing a meter.
+ *
+ * A constant rather than a prop: it is the same fact everywhere and one sentence is what
+ * stops it becoming "no criteria", "none written" and "not specified" in three panels.
+ */
+const NO_CRITERIA = "no acceptance criteria written";
+
 export function Bar({ met, written }: BarProps) {
-  if (written === 0) return null;
+  // The words and no track. Not a `title` as well: there is nothing a tooltip could add to
+  // a sentence that is already on screen, and a tooltip on plain text is a target nobody
+  // can find.
+  if (written === 0) return <span className="glow-bar-absent">{NO_CRITERIA}</span>;
 
   const proportion = met / written;
   // `Math.round` for the label only. The two integers below it are what a screen reader

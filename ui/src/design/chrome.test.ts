@@ -369,10 +369,14 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
    * The selectors a gradient, a glow or a blur may appear under.
    *
    * `design/live.ts` owns both halves and says why they are two arrays rather than one.
-   * This rule is about paint, so it reads the union: the eight states, plus the two
+   * This rule is about paint, so it reads the union: the eight states, plus the three
    * elements that carry the gradient at rest because it is what they are rather than
    * something they are doing. `motion.test.ts` reads only the eight, because a loop may
    * sit on a state and may not sit on an identity.
+   *
+   * The counts are asserted below rather than only written here, because a sentence about
+   * the length of an imported array is a sentence that goes stale silently: the second list
+   * was two entries when this comment was written and gained the criteria bar's fill.
    */
   const LIVE = [...LIVE_STATE_SELECTORS, ...GRADIENT_AT_REST_SELECTORS];
 
@@ -428,6 +432,17 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
         `gradient and glow encode state and focus only: an idle, unselected, ` +
         `not-running element carries neither, and glass is honest about where it shows.`,
     ).toEqual([]);
+  });
+
+  it("reads_the_two_lists_at_the_lengths_design_live_ts_actually_declares", () => {
+    // The docblock above says "eight states" and "three elements", and a sentence about
+    // the length of an imported array goes stale in silence: the second list was two
+    // entries when that paragraph was written and gained the criteria bar's fill. So the
+    // numbers are read back, and a name added to either list fails here until the prose
+    // that describes it is corrected.
+    expect(LIVE_STATE_SELECTORS).toHaveLength(8);
+    expect(GRADIENT_AT_REST_SELECTORS).toHaveLength(3);
+    expect(LIVE).toHaveLength(11);
   });
 
   it("the_same_scan_fails_on_a_stylesheet_written_to_break_the_rule", () => {

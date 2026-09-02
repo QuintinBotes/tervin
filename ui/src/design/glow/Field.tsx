@@ -13,6 +13,14 @@
  * characters, and hiding `ANTHROPIC_API_KEY` makes it unreadable while protecting nothing:
  * the name is not the secret.
  *
+ * **The mono face follows the kind rather than the component.** A secret name is set in
+ * `--font-meta`, the chrome's own mono, because the caps, the underscores and the fixed
+ * advance are what tell a reader this is a name a program will look up. A `text` field is
+ * not machine vocabulary and stays in the interface face; setting both in mono makes an
+ * ordinary input look like a terminal. `--font-meta` and not `--font-mono` for the reason
+ * `base.css` gives at `.section-label`: the terminal's face is a user setting and a
+ * variable's name is Tervin's own chrome.
+ *
  * Three states, and each says a different thing about the world. `resolved` says the
  * variable is set and shows the masked tail so somebody can tell *which* key is in play.
  * `unset` says it is not set, in words, with the edge marked: the honest refusal rather
@@ -62,6 +70,10 @@ export function Field({ label, value, onChange, kind, state = "idle", note }: Fi
 
   const text = state === "unset" ? (note ?? UNSET) : note;
   const classes = ["glow-field"];
+  // The mono face follows the kind and not the state: a variable's name is machine
+  // vocabulary in every state it can be in, and an ordinary text field is never machine
+  // vocabulary. Setting both in mono makes a branch prefix look like a terminal.
+  if (kind === "secret-name") classes.push("is-secret-name");
   if (state !== "idle") classes.push(`is-${state}`);
   else if (kind === "secret-name") classes.push("is-idle");
 

@@ -5,7 +5,8 @@
  *
  * 0 of 5, 3 of 5, 5 of 5, and "no criteria written". The fourth is the one this component
  * exists to get right, and it is the one the design file itself draws as a track with a
- * label reading "no criteria", where the product's own rule says something stronger.
+ * label reading "no criteria", where the product's own rule says something stronger: the
+ * absence is said in words and no track is drawn at all.
  *
  * **A progress bar whose denominator is not the criteria you wrote is on `CLAUDE.md`'s
  * list of instant rejects**, and `docs/INDICATION.md` argues the general case: a task's
@@ -18,14 +19,54 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Bar } from "./Bar";
 
 afterEach(cleanup);
 
+/**
+ * The Glow stylesheet, as text.
+ *
+ * The same two candidate roots `design/chrome.test.ts` and
+ * `components/accessibility.dom.test.tsx` try, and for the same reason: jsdom rewrites
+ * `import.meta.url`, and vitest's root is `ui/` while the command is normally run from the
+ * repository root. Written out here rather than imported from a design test, because
+ * importing a vitest file registers its suites inside this one.
+ */
+function glowCss(): string {
+  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`glow.css was not found from ${process.cwd()}`);
+}
+
 describe("the Glow bar", () => {
-  it("renders_nothing_at_all_when_no_criteria_were_written", () => {
+  it("says_no_acceptance_criteria_were_written_and_draws_no_track", () => {
+    // Three claims and each is a different way the fourth state goes wrong. The words,
+    // because a card with no meter and a card whose meter has not loaded look identical
+    // without them. No track, because an empty one at 0% is a picture of a measurement
+    // that does not exist. And no `title`, because there is nothing a tooltip could add to
+    // a sentence already on screen, and a tooltip on plain text is a target nobody finds.
     const { container } = render(<Bar met={0} written={0} />);
-    expect(container.innerHTML).toBe("");
+    expect(container.querySelector(".glow-bar")).toBeNull();
+    expect(container.querySelector('[role="progressbar"]')).toBeNull();
+
+    const absent = container.querySelector(".glow-bar-absent")!;
+    expect(absent.textContent).toBe("no acceptance criteria written");
+    expect(absent.getAttribute("title")).toBeNull();
+  });
+
+  it("says_it_in_the_same_muted_mono_the_percentage_above_a_real_meter_is_set_in", () => {
+    // The stylesheet's claim, read as text because jsdom resolves no `var()`. The two
+    // occupy the same slot in a card and a reader's eye lands in the same place for both,
+    // so a different face or rung would read as a different kind of statement rather than
+    // as the absence of the one they expected.
+    const rule = /\.glow-bar-absent\s*\{([^}]*)\}/.exec(glowCss())![1]!;
+    expect(rule).toContain("font-family: var(--font-meta)");
+    expect(rule).toContain("font-size: var(--text-meta)");
+    expect(rule).toContain("color: var(--tervin-muted)");
   });
 
   it("draws_an_empty_track_at_zero_of_five_because_that_is_a_measurement", () => {

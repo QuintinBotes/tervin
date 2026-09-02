@@ -9,7 +9,7 @@
  *
  * Types are exported beside the components deliberately. A surface holding a
  * `PillState` in its own state needs the union, and re-deriving it as a string literal is
- * how the twelfth state arrives in one place and not the other.
+ * how the eleventh state arrives in one place and not the other.
  */
 
 export { Panel, type PanelProps } from "./Panel";

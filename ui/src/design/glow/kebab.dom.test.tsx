@@ -128,6 +128,27 @@ describe("the Glow kebab", () => {
     expect(container.querySelector(".glow-kebab")).toBeTruthy();
   });
 
+  it("closes_on_escape_from_a_row_and_puts_the_keyboard_back_on_the_trigger", () => {
+    // The defect this is written for: the handler was on the trigger, and the rows are
+    // siblings of it rather than descendants, so the moment focus was in a row the key
+    // event reached nothing. Pressing Escape from the trigger passed the whole time.
+    //
+    // The second half matters as much as the first. Closing removes the element the
+    // keyboard is on, and a browser drops focus on `<body>` when that happens, which is
+    // the far end of the tab order from where the reader was.
+    const { container } = render(<Kebab items={ITEMS} />);
+    const trigger = container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!;
+    fireEvent.click(trigger);
+
+    const row = container.querySelectorAll<HTMLButtonElement>(".glow-kebab-row")[2]!;
+    row.focus();
+    expect(document.activeElement).toBe(row);
+
+    fireEvent.keyDown(row, { key: "Escape" });
+    expect(container.querySelector(".glow-kebab")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it("closes_on_escape_because_a_menu_that_only_a_pointer_can_dismiss_is_a_trap", () => {
     const { container } = render(<Kebab items={ITEMS} />);
     const trigger = container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!;

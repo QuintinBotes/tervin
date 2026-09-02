@@ -17,9 +17,37 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Card } from "./Card";
 
 afterEach(cleanup);
+
+/**
+ * The Glow stylesheet, as text.
+ *
+ * The same two candidate roots `design/chrome.test.ts` tries, and for the same reason:
+ * jsdom rewrites `import.meta.url`, and vitest's root is `ui/` while the command is
+ * normally run from the repository root. Written out here rather than imported from a
+ * design test, because importing a vitest file registers its suites inside this one.
+ */
+function glowCss(): string {
+  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`glow.css was not found from ${process.cwd()}`);
+}
+
+/** One rule's declarations, by exact selector, comments left in place. */
+function rule(selector: string): string {
+  const found = new RegExp(
+    `(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`,
+  ).exec(glowCss());
+  if (!found) throw new Error(`glow.css has no rule for \`${selector}\``);
+  return found[1]!.replace(/\s+/g, " ").trim();
+}
+
 
 describe("the Glow card", () => {
   it("is_idle_with_no_state_class_when_nothing_is_happening_to_it", () => {
@@ -101,6 +129,41 @@ describe("the Glow card", () => {
     expect(trigger.getAttribute("aria-label")).toBe("Card actions");
     trigger.click();
     expect(onKebab).toHaveBeenCalledTimes(1);
+  });
+
+  it("lifts_a_hovered_card_a_rung_and_widens_its_edge_by_the_designs_half_pixel", () => {
+    // 1px at rest and 1.5px under the pointer, which is the design file's own pair and the
+    // one figure in this component a reviewer is most likely to round. jsdom applies no
+    // hover, so the claim is read off the stylesheet as text.
+    //
+    // The half pixel is a real cost, recorded rather than hidden: it moves the card's
+    // contents by a quarter of a pixel on each side. It is kept because reserving 1.5px at
+    // rest and colouring it draws a visibly thicker hairline on every idle card in a board
+    // of thirty, which is the more expensive of the two. It is not transitioned, and
+    // `design/motion.test.ts` refuses a transition on `border-width` outright.
+    expect(rule(".glow-card")).toContain("border: 1px solid var(--tervin-glass-border)");
+    const hover = rule(".glow-card:hover");
+    expect(hover).toContain("border-width: 1.5px");
+    expect(hover).toContain("box-shadow: var(--tervin-elevation-2)");
+    expect(hover).not.toContain("transition");
+  });
+
+  it("rings_a_running_card_at_a_hairline_and_keeps_the_shadow_it_had", () => {
+    // The design file's "Running, selected" row is
+    // `0 0 0 1px rgba(34,211,238,.12), var(--e1)`, and both halves are load-bearing. The
+    // ring is 12% across 1px where `--tervin-glow-cyan` is 35% across 24, which is the
+    // pill's treatment and reads as a lit rectangle on a 300px card. And the elevation
+    // is restated, because a single-value `box-shadow` replaces the resting one: without
+    // it the one card that is doing something is the one card casting no shadow.
+    for (const [state, colour] of [
+      ["is-running", "var(--tervin-role-coder)"],
+      ["is-waiting", "var(--tervin-amber)"],
+    ] as const) {
+      const body = rule(`.glow-card.${state}`);
+      expect(body, state).toContain(`0 0 0 1px color-mix(in srgb, ${colour} 12%, transparent)`);
+      expect(body, state).toContain("var(--tervin-elevation-1)");
+      expect(body, state).not.toContain("--tervin-glow-");
+    }
   });
 
   it("does_not_offer_an_action_it_would_refuse_to_run", () => {
