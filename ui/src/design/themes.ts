@@ -646,7 +646,10 @@ export const CHROMES: ChromeTheme[] = [
       // The page, and under this chrome that is the honest reading: text on the accent is
       // a hole in the accent, and the hole is the colour the chrome sits on. Unlike
       // Graphite, where the same reading measured 4.28:1 and had to go white, the violet
-      // here is light enough that the near-black label clears AA on its own fill.
+      // here is light enough that the near-black label clears AA on the resting fill. It
+      // does *not* clear it on `accFill`, where the pair measures 3.88 and is enumerated
+      // in `contrast.test.ts`'s `BELOW_AA`: the miss is a state of the button rather than
+      // the button, which is why this stays the page rather than following Graphite.
       accInk: "#0A0B0F",
       // The opaque base of the modal's `rgba(15,16,23,0.97)`. Chosen here rather than
       // given: see `panel2`.

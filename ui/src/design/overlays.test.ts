@@ -269,15 +269,15 @@ describe("the one overlay card", () => {
     ).toEqual([]);
   });
 
-  it("pins_the_material_the_card_is_made_of_under_both_chromes", () => {
+  it("pins_the_material_the_card_is_made_of_under_every_chrome", () => {
     // The values themselves, so that "every dialog reads one rule" and "the rule says
     // the right thing" are two failures rather than one. The fill is `--tervin-overlay`
     // and not `--tervin-panel`: `overlay` is the token both chromes declare *for* this
     // surface, and under Paper it sits between the page and the panel, which is what
     // makes a floating card read as floating rather than as a brighter panel.
     //
-    // The shadow's ink is `rgb(4, 4, 6)`, which sits below the alt-screen well — the
-    // darkest colour either chrome paints — and is the same ink the scrim is mixed from.
+    // The shadow's ink is `rgb(4, 4, 6)`, which sits below the alt-screen well, the
+    // darkest colour any chrome paints, and is the same ink the scrim is mixed from.
     // One overlay's wash and its edge are therefore one material at two alphas rather
     // than two greys, which is the whole reason the value is written out here rather
     // than derived. This comment said `rgb(20, 21, 20)` and named it Paper's well, which

@@ -279,21 +279,36 @@ those four says so in the picker. Only `tervin-contrast` makes a contrast claim 
 claim is about the sixteen slots alone: it leads the fifteen on its weakest slot under both wells,
 at 5.96 and 5.68.
 
-**Every text colour is measured at the size it is drawn, and three of them do not reach AA.** No rung on
+**Every text colour is measured at the size it is drawn, and five of them do not reach AA.** No rung on
 the type scale reaches WCAG's large-text allowance, since the top of it is the 18px section title at
 600, so 4.5:1 is the bar at every size and `requiredRatio` derives that rather than assuming it.
-Sixteen pairs fall under it, in three groups:
+Twenty-eight pairs fall under it, twelve under Glow, eight under Graphite and eight under Paper, in
+five groups by ink. `contrast.test.ts`'s `BELOW_AA` is the list and it asserts these counts against
+itself, so this paragraph cannot drift from it the way it did for a release:
 
-- `--dim` at 2.63 to 2.98:1 on every surface under **both** chromes, drawn at the 10.5px floor by `kbd`
+- `--tervin-accent` as text at 3.93 to 4.48:1, **eight** pairs, five under Graphite and three under
+  Glow. The chrome surfaces a link, `.tone-teal` or a focus ring lands on. Both accents are violet
+  and both land in the marginal band; under Paper the same hue is darker and measures 6.52.
+- `--tervin-well-accent` at 3.93 to 4.36:1, **nine** pairs, three under each chrome. One finding
+  rather than three: the well's interior is one pinned set for every chrome, so the accent inside
+  the well produces the same three misses three times over.
+- `--tervin-dim` at 3.55 to 3.83:1, **five** pairs, **Glow** only, drawn at the 10.5px floor by `kbd`
   and `.nav-badge`. It is a third grey chosen to recede, and it recedes further than the rule allows.
-- `--amber` at 2.56 to 2.88:1 under **Paper** only, against 7.95 to 8.59 under Graphite. The pair that
-  matters is `.chip-waiting`, the top bar's "N agents waiting on you".
-- `--green` on `panel2` under Paper at 4.27, the only marginal one of the sixteen.
+  The flat chromes are no longer here: theirs measured 2.63 to 3.04 and were moved to `#80808B` and
+  `#6E6E79`, which took them to 4.71 and 4.59.
+- `--tervin-amber` at 2.83 to 3.11:1, **five** pairs, **Paper** only, against 9.28 under Graphite.
+  The reader that matters is `.tone-amber`, every amber sentence in the product; `.chip-waiting` is
+  drawn from the amber block instead and measures 6.69 there.
+- `--tervin-accent-ink` on `--tervin-accent-fill-hover` at 3.88:1, **one** pair, **Glow** only. A
+  primary button's own label on its hover fill. It clears AA on the resting fill, so the miss is a
+  state rather than the control, and Graphite had the same miss and fixed it by taking its label
+  white.
 
 They are **reported, not corrected**, which is this document's own rule about contrast applied to
-the chrome, and because the values are Paper Chrome's own, so re-picking them is the design
-authority's call. The narrowest pair that *passes* is the 10.5px section label on `panel2` under
-Paper, at 4.58:1. The three have not been looked at by eye.
+the chrome, and because the values are the design's own, so re-picking them is the design
+authority's call. The narrowest pair that *passes* is the 10.5px section label on `panel2`, at
+4.75:1 under Glow, 5.40 under Paper and 6.03 under Graphite. None of the five has been looked at by
+eye.
 
 ## Type
 

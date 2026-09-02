@@ -1389,69 +1389,55 @@ describe("the chrome's text at the size it is drawn", () => {
    * Every chrome text pair below the ratio its size requires, as
    * `ink on surface under chrome`, with the measurement.
    *
-   * Thirty, in seven groups, and the groups are the finding rather than the list.
+   * **Twenty-eight, in five groups by ink, and the groups are the finding rather than the
+   * list.** Twelve are Glow's, eight Graphite's and eight Paper's. The counts and the
+   * split are asserted against the array in the test below, because this paragraph is
+   * exactly the kind that goes quietly wrong: it read "twenty-seven, in four groups" over
+   * a sixteen-entry list for a whole release, describing a `dim` census that had since
+   * been fixed and a `green` pair that had left, and nothing failed.
    *
-   * **`accent`, twelve entries, Graphite only, and they are the newest.** Moving the brand
-   * from `#6E7BFF` to `#625CFF` cost 1.27 of ratio, because violet is reached from indigo
-   * by dropping the green channel and green carries 0.7152 of relative luminance. Five
-   * entries are the accent drawn as text on the five chrome surfaces, 3.93–4.28:1 — a
-   * link, `.tone-teal`, a focus ring's own colour. Six are `--tervin-well-accent`, which
-   * *is* the accent: `WELL_INTERIOR` shares one set between the chromes, so each of the
-   * three well surfaces produces the same miss twice. The twelfth is the one that matters
-   * most and is asserted separately below: `--tervin-accent-ink` on `--tervin-accent` at
-   * 4.28:1, which is the label of a filled primary button.
+   * **`--tervin-accent` as text, eight entries, 3.93 to 4.48.** Five under Graphite and
+   * three under Glow, on the chrome surfaces a link, `.tone-teal` or a focus ring's own
+   * colour lands on. Graphite's arrived when the brand moved from `#6E7BFF` to `#625CFF`,
+   * which cost 1.27 of ratio because violet is reached from indigo by dropping the green
+   * channel and green carries 0.7152 of relative luminance. Glow's violet is the
+   * gradient's second stop and the design's own value, and it lands in the same band.
+   * Under Paper the same move went the other way, 5.29 to 6.52, so no Paper entry arrived.
    *
-   * All twelve are between 3.93 and 4.36 — under AA and above AA large, so this is the
-   * marginal band rather than the plain one that `dim` and `amber` sit in. Under Paper the
-   * same move went the other way and took the accent from 5.29 to 6.52, so no Paper entry
-   * arrived. Recording rather than reverting is the decision here: the accent is the
-   * brand, it was chosen deliberately with this cost known, and `docs/DESIGN.md` says
-   * contrast is measured and reported rather than enforced. What would *not* be honest is
-   * raising `requiredRatio` or quietly rounding these to 4.5.
+   * **`--tervin-well-accent`, nine entries, three under each chrome, 3.93 to 4.36.** Not
+   * three separate findings: `WELL_INTERIOR` pins one set of colours for every chrome, so
+   * the accent inside the well produces the same three misses three times over. That is
+   * what a shared well interior costs, and it is the reason this group is a third of the
+   * list on its own.
    *
-   * **`dim`, ten entries, both chromes, every surface.** `--tervin-dim` is what the
-   * product draws every timestamp, key cap, placeholder and directory prefix in, and it
-   * measures 2.63–2.98:1 — under AA and under AA *large*. It is the only colour here
-   * that fails under Graphite too, so this is not a Paper problem: it is a third grey
-   * that was chosen to recede and recedes further than WCAG allows text to. `kbd` and
-   * `.nav-badge` draw it at 10.5px, the floor, which is the worst combination the
-   * product has of a low ratio and a small size.
+   * **`--tervin-dim`, five entries, Glow only, 3.55 to 3.83.** The ink every timestamp,
+   * key cap, placeholder and directory prefix is drawn in, at 10.5px in `kbd` and
+   * `.nav-badge`, which is the worst combination of a low ratio and a small size the
+   * product has under any chrome. The design gives three inks and the product needs four,
+   * so Glow's `dim` is a grey chosen in `themes.ts` a step below the design's `muted` and
+   * it recedes further than WCAG allows text to. The flat chromes are **not** here: their
+   * `dim` was `#5E5E6A` and `#93939F` and measured 2.63 to 3.04 when this list was
+   * written, and moving both to `#80808B` and `#6E6E79` took them to 4.71 and 4.59.
    *
-   * **`amber`, five entries, Paper only.** `#B98A3A` on the light chrome is 2.56–2.88:1.
-   * The pair that matters most is `.chip-waiting` — the top bar's "N agents waiting on
-   * you", the one control in the product whose whole job is to be noticed — at 2.56:1
-   * against the raised surface. Under Graphite the same token measures 7.95. There is a
-   * dark amber in the chrome already, `--tervin-amber-ink` at 6.69 on its own block,
-   * which is what a fix would probably reach for; that is a decision for whoever owns
-   * the state colours, not for the slice that measured them.
+   * **`--tervin-amber`, five entries, Paper only, 2.83 to 3.11.** `#B98A3A` on a light
+   * page, and the only group here under AA *large* as well. The reader who cares is
+   * `.tone-amber`, every amber sentence in the product; `.chip-waiting` used to be the
+   * pair that mattered and is now drawn from the amber block instead, which is asserted
+   * separately below. Under Graphite the same token measures 9.28. There is a dark amber
+   * in the chrome already, `--tervin-amber-ink` at 6.69 on its own block, which is what a
+   * fix would reach for; that is a decision for whoever owns the state colours.
    *
-   * **`green` on `raised` under Paper, one entry at 4.27.** Below AA and above AA large,
-   * and the only one of the sixteen that is marginal rather than plain.
+   * **`--tervin-accent-ink` on `--tervin-accent-fill-hover` under Glow, one entry at
+   * 3.88.** A primary button's own label on the fill it is drawn on, and the only entry
+   * here that is new to this product rather than a third copy of something. Graphite had
+   * exactly this miss and fixed it by taking its label white; Glow's label is the
+   * near-black page, which is the reading Graphite gave up. It clears AA on the resting
+   * fill and misses on the hover, so the miss is a state rather than the control.
    *
-   * **Twelve entries are Glow's, and they are three findings rather than twelve.**
-   *
-   * `dim`, five entries, every chrome surface, 3.55 to 3.83. The same defect the flat
-   * chromes have and a little deeper: the design gives three inks and the product needs
-   * four, so Glow's `dim` is a grey chosen in `themes.ts` a step below the design's
-   * `muted`, and it recedes further than WCAG allows text to. `kbd` and `.nav-badge` draw
-   * it at 10.5px, which is the worst combination of a low ratio and a small size the
-   * product has under any chrome.
-   *
-   * `accent`, three entries plus three in the well, 3.93 to 4.48. Glow's violet is the
-   * gradient's second stop and the design's own value, and it lands in the same marginal
-   * band Graphite's does: under AA and above AA large. The three `--tervin-well-accent`
-   * rows are not Glow's accent at all, they are `WELL_INTERIOR`'s shared one arriving a
-   * third time, which is what a pinned well interior costs.
-   *
-   * `accent-ink` on the hover fill at 3.88, and it is the one entry here that is new to
-   * this product rather than a third copy of something. No chrome had put a primary
-   * button's own label under AA on the fill it is drawn on since Graphite fixed exactly
-   * that by taking its label white, and Glow's label is the near-black page, which is the
-   * reading Graphite gave up. It clears AA on the resting fill and misses on the hover,
-   * so the miss is a state rather than the control. Recorded rather than corrected,
-   * because both halves of the pair are values the v3 specification pins and moving one
-   * is a chrome decision rather than this file's, and it is worth a second look when the
-   * Glow Button lands.
+   * **Everything here is recorded rather than corrected**, which is `docs/DESIGN.md`'s own
+   * rule about contrast applied to the chrome: the values are the design's, they were
+   * chosen with this cost visible, and the honest act is to publish the number. What would
+   * *not* be honest is raising `requiredRatio` or rounding any of these to 4.5.
    *
    * An entry leaving this list because it was fixed is correct and means deleting a
    * line. An entry arriving is a colour somebody moved.
@@ -1488,6 +1474,31 @@ describe("the chrome's text at the size it is drawn", () => {
   ];
 
   it("only_the_chrome_text_pairs_named_here_fall_below_the_ratio_their_size_requires", () => {
+    // The numbers the docblock above prints, held against the array itself. Without this
+    // the prose is the one part of this file nothing checks, and it had already drifted a
+    // whole release: "twenty-seven, in four groups" over sixteen entries, naming a census
+    // that had been fixed. A count in a comment beside the list it counts is worth an
+    // assertion, because the two are edited by different hands at different times.
+    expect(BELOW_AA).toHaveLength(28);
+    expect(
+      CHROMES.map((c) => BELOW_AA.filter((e) => e.includes(` under ${c.id} = `)).length),
+      "the per-chrome split the docblock prints",
+    ).toEqual([12, 8, 8]);
+    const inGroup = (ink: string) => BELOW_AA.filter((e) => e.startsWith(`${ink} on `)).length;
+    expect(
+      [
+        inGroup("--tervin-accent"),
+        inGroup("--tervin-well-accent"),
+        inGroup("--tervin-dim"),
+        inGroup("--tervin-amber"),
+        inGroup("--tervin-accent-ink"),
+      ],
+      "the five groups the docblock names, in the order it names them",
+    ).toEqual([8, 9, 5, 5, 1]);
+    // And the five account for the whole list, so a sixth ink could not arrive unnamed
+    // while the counts above still added up.
+    expect(8 + 9 + 5 + 5 + 1).toBe(BELOW_AA.length);
+
     const found: string[] = [];
     for (const chrome of CHROMES) {
       for (const pair of familyPairs(chrome)) {

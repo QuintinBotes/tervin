@@ -452,12 +452,19 @@ describe("the whole panel under both chromes", () => {
         const path = resolve(process.cwd(), candidate);
         if (!existsSync(path)) continue;
         const text = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+        // Symmetric across every chrome that ships, which it was not: the alternation
+        // named `paper`, `graphite` and `PAPER_CHROME_ID` alone, so a component comparing
+        // against `"glow"` or `GLOW_CHROME_ID` walked straight past a test whose name says
+        // no chrome is named anywhere. A guard that covers part of the set is a guard
+        // whose name is false, and the id it would miss is the default chrome's.
         expect(
           text,
           `${file} decides something by asking which chrome is in force. A chrome is a ` +
             `token set on the document root; a component that reads its id is a surface ` +
-            `that has to be re-checked every time either chrome moves.`,
-        ).not.toMatch(/chromeId\s*===|===\s*["'](?:paper|graphite)["']|PAPER_CHROME_ID\s*===/);
+            `that has to be re-checked every time any chrome moves.`,
+        ).not.toMatch(
+          /chromeId\s*===|===\s*["'](?:glow|graphite|paper)["']|(?:GLOW|GRAPHITE|PAPER)_CHROME_ID\s*===/,
+        );
         break;
       }
     }
