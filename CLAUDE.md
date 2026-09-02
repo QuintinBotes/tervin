@@ -370,8 +370,10 @@ never which surface it was for. `defines_six_rungs_shared_by_the_three_chromes_a
 and `reads_a_rung_for_every_height_but_the_nine_that_are_not_control_heights` in
 `components.test.ts` fail on a height written anywhere in `ui/src` outside the six and the
 enumerated graphics, `reads_a_role_token_for_every_corner_but_the_graphics_that_are_not_surfaces`
-does the same for corners, and `token-values.test.ts` pins both sets to what `applyChrome`
-writes.
+does the same for corners, and `token-values.test.ts` pins the corners to what `applyChrome`
+writes, following each `var()` chain to the literal at its end. Only the corners: the six
+heights are `components.test.ts`'s alone, because `--h-20` through `--h-56` are `base.css`'s
+own and no chrome writes one of them.
 
 **The component vocabulary is `ui/src/design/glow/`**, twelve primitives and twelve
 composites, each with a dom test asserting every state the design draws for it. That is what

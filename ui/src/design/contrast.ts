@@ -184,10 +184,13 @@ const BOLD = 700;
  * `docs/DESIGN.md` refuses.
  *
  * Worth knowing before reading a table of results: **no rung on Tervin's type scale is
- * large scale.** The top of the scale is the 18px section title, which is under 24 and
- * under 18.67 even at 600 — and 600 is not bold. So every text colour in the chrome is
+ * large scale.** The top of it is the 22px surface title, `--text-surface`, with the 17px
+ * section, `--text-section`, under it. 22 is under the 24 the standard sets for large text,
+ * and the bold allowance at 18.67 does not apply, because it wants a weight the CSS side
+ * defines as 700 and the title is drawn at 600. So every text colour in the chrome is
  * held to 4.5:1 whatever rung it lands on, and `contrast.test.ts` derives that from
- * `base.css` rather than taking it on faith here.
+ * `base.css` rather than taking it on faith here. This paragraph named an 18px section as
+ * the top for four specs, which was the scale before the Glow pass moved four rungs.
  */
 export function requiredRatio(px: number, weight: number = 400): number {
   const large = px >= LARGE_SCALE_PX || (weight >= BOLD && px >= LARGE_SCALE_BOLD_PX);
