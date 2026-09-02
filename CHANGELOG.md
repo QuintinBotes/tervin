@@ -7,10 +7,18 @@ log says what changed, and this is for what it means to someone using it. Releas
 ## Unreleased
 
 Nothing here has been published. Tervin is becoming a personal agentic development
-environment, and the first phase of that is subtraction: eight features that pointed
-outward, at other people's file formats, other people's machines and a distribution
-channel that no longer exists, are gone. Each entry says what a person who used it does
-instead.
+environment, and the first phase of that is subtraction. Eight features are gone: most
+were doors onto other people's file formats or other people's machines, and one was the
+way this program used to reach anybody else. The document that planned Tervin v2 is
+marked superseded. Each entry below says what a person who used one of them does instead.
+
+### Downloads are gone; Tervin is built from source
+
+- **The Homebrew cask and formula, the `curl` installer, the release and pages workflows
+  and the project site were all removed on 2026-09-01**, so there is nothing to install
+  and no channel to install it from. Clone the repository and run `pnpm app:build`, which
+  builds the frontend and then the `.app`; the README's *Build from source* section has
+  the toolchain versions and the reason `cargo build` on its own is not a way to run this.
 
 ### First-run setup is gone; a launch is an ordinary launch
 
@@ -24,7 +32,7 @@ instead.
 - **Reading a `.terminal`, iTerm2, Ghostty or Alacritty profile, and generating sixteen
   colours from an image, have both been removed**; Tervin's own theme file is unchanged,
   so a palette from elsewhere is now written by hand as one of those and loaded with
-  *Import from a file...*, which offers the one format the host actually parses.
+  *Import from a file…*, which offers the one format the host actually parses.
 
 ### Installing the shell hook on a remote host is gone
 
@@ -36,9 +44,9 @@ instead.
 ### Update checking is gone
 
 - **The switch, the button and the release comparison in Settings and the app menu have
-  been removed**, because there is no release channel for them to read: this tree is built
-  from source, and the `curl` installer, the Homebrew formula and the `.dmg` all went on
-  2026-09-01. The *Release notes* link in the app menu still opens the releases page.
+  been removed**, because after the entry above there is no release channel left for them
+  to read and nothing they could hand over. The *Release notes* link in the app menu still
+  opens the releases page, which is a document rather than a channel.
 
 ### The Unicode picker is gone
 

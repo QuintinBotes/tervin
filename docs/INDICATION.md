@@ -85,7 +85,8 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 59 expressions, 58 controls, every one of them a row in §5.
+the tree, and it is current: 59 expressions and 58 controls, all of them accounted for in
+§5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
 than carrying a number that implies it does. The other counts moved too, all of them
@@ -199,6 +200,13 @@ right. The great majority of what was read is correct and carries its reason at
 the call site — `store.ts`'s settings writes are the model: the value on screen already
 changed and the only thing a failed write costs is the memory of it after a restart.
 
+**The eight files no row below names**, so the gap is a list rather than a subtraction.
+`MarkdownView.tsx` and `PlanSurface.tsx` carry `.catch(() => {})`; `SearchOverlay.tsx`,
+`clipboard.ts`, `drag.ts`, `filedrop.ts`, `plansteps.ts` and `steprunner.ts` carry
+binding-free `catch` blocks. A file that *is* named below may also have gained sites no
+row describes, because a row is about a site and this list is about a file: naming the
+file is as far as a count can go without reading what is in it.
+
 The ones that were **not** correct:
 
 | Site | What was lost | Verdict |
@@ -306,7 +314,7 @@ settles it, and nobody has done that hover.
 | `ApprovalSheet` — all six decision buttons | a decision is on its way to the rules engine | an adjacent "Recording your decision…" | fixed here |
 | `ContextInspector` — Deny, Approve once | the same decision, the same window | the same sentence | fixed here |
 | `TerminalPane` — context menu Copy | nothing is selected in the pane | "nothing selected", drawn in the row itself | fixed here |
-| `DebugSurface` — the diagnostic's path | the parser named a file Tervin has not seen on disk, so there is nowhere to send the reader | `no route`, a word in the row's own route column, plus a `title` saying what was not found. The control is `disabled` rather than replaced by a `<span>` for the reason written at the site: a path drawn with nothing beside it reads as a dock that does not route to files at all. Two of the 58 expressions are here — this control, and a comment at the site explaining why it is written `disabled={true}` and not as the bare attribute, which this table's own grep cannot see | added by the redesign, with the diagnostics dock |
+| `DebugSurface`, the diagnostic's path | the parser named a file Tervin has not seen on disk, so there is nowhere to send the reader | `no route`, a word in the row's own route column, plus a `title` saying what was not found. The control is `disabled` rather than replaced by a `<span>` for the reason written at the site: a path drawn with nothing beside it reads as a dock that does not route to files at all. Two of the 59 expressions are here: this control, and a comment at the site explaining why it is written `disabled={true}` and not as the bare attribute, which this table's own grep cannot see | added by the redesign, with the diagnostics dock |
 | `ThreadPanel` — mode picker | busy, or there is no running process to set a mode on | "no running process to set it on" beside the control, and a `title` naming which of the two and where the next Thread's mode is set instead | fixed here |
 | `ThreadPanel` — the profile picker's second option under one id | `agents.toml` holds two profiles saved under the same id, and every lookup that resolves one takes the first, so this option names a profile that cannot be selected or started | the option's own label gains "— a second profile under this id", plus a `title` naming the id and the file to change it in. Listed rather than dropped from the picker: the row is the only thing on screen saying the file has a duplicate in it, and a list that quietly showed one of the two would be Tervin hiding a config problem it can see. The same decision, in the same words, is drawn in the top bar's profile menu in `App.tsx`, which this table's `components/` grep does not reach | added by the Agents restructure, which is where React reported the duplicate key |
 | `ThreadPanel` — Send | busy, no text, or a turn is in flight on a runtime that would refuse a second one | the amber turn-limit line quoting the runtime, and the button reads "Hold" when it will hold rather than send | present |
