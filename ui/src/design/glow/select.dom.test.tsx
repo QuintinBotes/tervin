@@ -275,6 +275,41 @@ describe("the Glow select", () => {
     expect(named()).toBe("Claude Opus 4.5");
   });
 
+  it("leaves_home_and_end_to_the_caret_while_the_filter_box_has_the_keyboard", () => {
+    // Both keys natively move the insertion point to the ends of the text. A list that took
+    // them would leave somebody who mistyped a model's name unable to get back to the start
+    // of what they typed without the mouse, and would pull focus out of the box they are
+    // still typing in.
+    const { container } = render(
+      <Select
+        groups={GROUPS}
+        value={null}
+        onChange={() => {}}
+        placeholder="Select a model"
+        searchable
+      />,
+    );
+    open(container);
+    const box = container.querySelector<HTMLInputElement>('input[aria-label="Filter models"]')!;
+    box.focus();
+    expect(document.activeElement).toBe(box);
+
+    fireEvent.keyDown(box, { key: "End" });
+    expect(document.activeElement).toBe(box);
+    fireEvent.keyDown(box, { key: "Home" });
+    expect(document.activeElement).toBe(box);
+
+    // The arrows are the other way round and deliberately so: entering the list from the
+    // search box is what a reader expects of every combobox, and neither arrow does
+    // anything useful in a single-line input.
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(document.activeElement!.getAttribute("aria-label")).toBe("Claude Opus 4.5");
+
+    // And once the keyboard is on a row, End is the list's again.
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(document.activeElement!.getAttribute("aria-label")).toBe("qwen3-coder 30b");
+  });
+
   it("chooses_the_row_under_the_keyboard_on_return_and_on_space", () => {
     for (const key of ["Enter", " "]) {
       const onChange = vi.fn();

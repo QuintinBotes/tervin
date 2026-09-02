@@ -105,6 +105,7 @@ export function Select({
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const filter = useRef<HTMLInputElement>(null);
 
   const rows = groups.flatMap((group) => group.rows);
   const chosen = rows.find((row) => row.id === value) ?? null;
@@ -184,15 +185,24 @@ export function Select({
           close();
           return;
         }
+        // **Home and End belong to the caret while the filter box has the keyboard.**
+        // Both natively move the insertion point to the ends of the text, and a list that
+        // took them would make somebody who mistyped a model's name unable to get back to
+        // the start of what they typed without the mouse. The arrows are the other way
+        // round and deliberately so: entering the list from the search box is what a
+        // reader expects of every combobox they have used, and neither arrow does anything
+        // useful in a single-line input.
+        const inFilter = event.target === filter.current;
         const rendered = options();
         const at = rendered.indexOf(document.activeElement as HTMLElement);
         if (event.key === "ArrowDown") moveTo(at + 1);
         else if (event.key === "ArrowUp") moveTo(at - 1);
-        else if (event.key === "Home") moveTo(0);
-        else if (event.key === "End") moveTo(rendered.length - 1);
+        else if (event.key === "Home" && !inFilter) moveTo(0);
+        else if (event.key === "End" && !inFilter) moveTo(rendered.length - 1);
         else return;
-        // Only after one of the four matched: an arrow inside the filter box is the
-        // caret's, and a `preventDefault` above this line would have taken it.
+        // Only after one of the four matched, which is what leaves Home and End in the
+        // filter box untouched: a `preventDefault` above this line would have taken them
+        // from the caret whether or not the branch above claimed the key.
         event.preventDefault();
       }}
     >
@@ -220,6 +230,7 @@ export function Select({
         <div ref={list} className="glow-select-list" id={listId} role="listbox">
           {searchable ? (
             <input
+              ref={filter}
               className="glow-field"
               aria-label="Filter models"
               value={query}

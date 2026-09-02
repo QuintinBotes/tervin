@@ -72,7 +72,8 @@ Tabs, Rail, TopBar, StatChip, Graph, Timeline, Chart, DiffView. The split is a r
 rather than a rule, and it holds in one direction only: a composite may use a primitive and
 no primitive imports a composite.
 
-Four rules hold over all twenty-four, and each has a test rather than a paragraph:
+Five rules hold over all twenty-four of those components, the twelve primitives and the
+twelve composites named above, and each has a test rather than a paragraph:
 
 - **Every colour is a `--tervin-*` token or a `color-mix` of one.** No hex, no `rgb()`, no
   literal in any `.tsx` beside the sheet.
@@ -282,10 +283,14 @@ the sentence at its right is never heard. So the arrows walk **every** row and E
 only a selectable one, which keeps "reachable" and "selectable" two different things; the
 row's name is the model and its description is whatever is at its right, joined by
 `aria-describedby`. The list also answers Escape, which closes it and puts the keyboard back
-on the field, a press anywhere outside it, and Home and End. The runtime line under the
+on the field, a press anywhere outside it, and Home and End, which it leaves to the caret
+while the filter box has the keyboard: both keys natively move the insertion point, and a
+list that took them would leave somebody who mistyped a model's name unable to get back to
+the start of what they typed. The arrows are the other way round, because entering the list
+from the search box is what a reader expects of every combobox. The runtime line under the
 field is the caller's, because a resolved path is a fact only the surface has. `colour` is the one colour value in the library and it is the provider's brand
 hue, written to a `background` and never composited: a chrome may not restyle somebody
-else's mark. `select.dom.test.tsx`: 18 tests.
+else's mark. `select.dom.test.tsx`: 19 tests.
 
 ### Modal: `.glow-modal`
 
