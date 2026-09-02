@@ -30,7 +30,6 @@ import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { SettingsPanel } from "./SettingsPanel";
 import { PaletteEditor } from "./ThemeEditor";
 import {
-  GRAPHITE_CHROME_ID,
   PALETTES,
   findChrome,
   findPalette,
@@ -270,7 +269,12 @@ describe("a palette the user writes", () => {
 describe("the picker", () => {
   it("draws every palette on the well it will actually be read on", () => {
     const settings = render(<SettingsPanel />);
-    const well = rgb(findChrome(GRAPHITE_CHROME_ID).tokens.well);
+    // The chrome the workspace is actually in rather than a named one. These three sites
+    // said `graphite` while Graphite was the default; when Glow took that place two of
+    // them failed and the third passed by coincidence, because the two wells produce the
+    // same figure at one decimal place. A test that names a chrome the panel is not
+    // drawn in is a test that measures the wrong thing whenever it happens to agree.
+    const well = rgb(findChrome(DEFAULT_APPEARANCE.chromeId).tokens.well);
 
     // Every swatch, not the selected one. A preview drawn on the palette's own idea of a
     // background would show a light card for the four that were inked for a light page —
@@ -293,11 +297,11 @@ describe("the picker", () => {
     // that measures near 1:1 against any dark well — so the picker ranked the palettes
     // backwards and its own test could not tell. A number a user chooses by has to be
     // asserted as a number.
-    const graphite = findChrome(GRAPHITE_CHROME_ID);
+    const inForce = findChrome(DEFAULT_APPEARANCE.chromeId);
     const printed = (id: string) =>
       settings.getByTestId(`palette-weakest-${id}`).textContent;
     const measured = (id: string) =>
-      `weakest ${weakestPair(findPalette(id), graphite).ratio.toFixed(1)}:1`;
+      `weakest ${weakestPair(findPalette(id), inForce).ratio.toFixed(1)}:1`;
 
     expect(printed("tervin-light")).toBe(measured("tervin-light"));
     expect(printed("tervin-dark")).toBe(measured("tervin-dark"));
@@ -486,7 +490,7 @@ describe("the preview", () => {
     expect(preview.textContent).toContain("cargo test");
     // The background is the chrome's, read off the chrome object rather than from a
     // token: this element has to show the well even while sitting inside a light panel.
-    const well = rgb(findChrome(GRAPHITE_CHROME_ID).tokens.well);
+    const well = rgb(findChrome(DEFAULT_APPEARANCE.chromeId).tokens.well);
     expect(preview.querySelector<HTMLElement>("div")!.style.background).toBe(well);
     // The workspace underneath keeps what it had. A preview on the document root would
     // repaint every pane on every keystroke, and would leave the terminal in a

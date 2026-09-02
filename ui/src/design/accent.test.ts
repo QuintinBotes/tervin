@@ -452,20 +452,39 @@ describe("the accent as a fill", () => {
     ).toEqual([]);
   });
 
-  it("holds_the_products_one_gradient_to_hard_divisions_of_flat_colour", () => {
+  it("holds_the_swatchs_gradient_to_hard_divisions_of_flat_colour_and_names_the_other_one", () => {
     const found = SOURCES.flatMap((s) =>
       [...s.text.matchAll(/(linear|radial|conic)-gradient\(([^`]*?)\)/g)].map((m) => ({
         where: at(s.name, s.text, m.index),
         stops: m[2]!,
       })),
     );
-    // One, and it is the chrome swatch: both halves of a chrome at once, which is the
-    // only way to show the chrome you are *not* in. Spec 20.8 forbids gradients except
-    // the seam, and the seam here is a solid path rather than a blend — so the product
-    // has no blended colour at all, and this is three flat bands with hard divisions
-    // between them.
-    expect(found.map((f) => f.where.split(":")[0])).toEqual(["components/SettingsPanel.tsx"]);
-    const bands = swatchBands(found[0]!.stops);
+    // **Two now, and the second one is a chrome token rather than a call site.**
+    //
+    // The first is the chrome swatch: both halves of a chrome at once, which is the only
+    // way to show the chrome you are *not* in. Spec 20.8 forbade gradients except this
+    // seam, and the seam is a solid path rather than a blend, so what the swatch draws is
+    // three flat bands with hard divisions between them and the assertions below hold it
+    // to that.
+    //
+    // The second is `ChromeTokens.gradient` under Glow, and the rule it lives under is a
+    // different one. The v3 specification's decision 1 replaced "no gradients" with
+    // *gradient and glow encode state and focus only*, which is a claim about where a
+    // value may be read rather than about whether it may exist. So a gradient in
+    // `themes.ts` is a token like any other and is checked by
+    // `a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` in
+    // `chrome.test.ts`, which is the test that enumerates the selectors allowed to paint
+    // with it. The flat chromes fill the same field with their accent, which is why no
+    // component ever asks which chrome it is in to find out whether it may blend.
+    //
+    // Both are named here rather than the scan being narrowed to one directory, because
+    // the value of this assertion is that a *third* gradient has to be argued for.
+    expect(found.map((f) => f.where.split(":")[0]).sort()).toEqual([
+      "components/SettingsPanel.tsx",
+      "design/themes.ts",
+    ]);
+    const swatch = found.find((f) => f.where.startsWith("components/SettingsPanel.tsx"))!;
+    const bands = swatchBands(swatch.stops);
     // Furniture, the chrome's own rule, then the well. The middle band is 3% because a
     // `135deg` run across the 26px square is about 37px and 3% of that is 1.1px — see
     // the comment at the call site for why a rule had to be there at all.
@@ -487,7 +506,7 @@ describe("the accent as a fill", () => {
     }
   });
 
-  it("keeps_every_seam_in_the_swatch_visible_under_both_chromes", () => {
+  it("keeps_every_seam_in_the_swatch_visible_under_every_chrome", () => {
     // Read off `CHROMES` rather than off a screenshot, because the defect this replaces
     // was invisible to every test in the repository and visible to anyone who opened
     // Settings: the chip was `bg` against `well` alone, and under Graphite that is
@@ -524,7 +543,20 @@ describe("the accent as a fill", () => {
     // fields the rule divides, fell from 1.0542:1 to 1.0411:1. Neither number changes
     // which side of the defect the chip is on — the flat square this test replaced
     // measured 1.05:1.
-    const BELOW_THE_RULE: Record<string, number> = { "graphite line/well": 1.3063 };
+    //
+    // **A second seam joined it with Glow, and it is the same seam under a chrome whose
+    // page sits below its well.** Glow's `bg` is `#0A0B0F` and its `well` is `#0D0E14`,
+    // so the rule between them at `#232530` divides two near-identical near-blacks and the
+    // `line`/`well` step measures 1.2649:1 against a floor of 1.2914:1. It misses by 0.03,
+    // which is a smaller margin than Graphite's 0.05, and it is here for the same reason:
+    // the entry carries its measured value, so any further erosion fails rather than being
+    // renumbered. The chip is the one control in the product that draws two chromes' worth
+    // of surfaces in 26 pixels, and it is the first place a chrome with a very short value
+    // range shows that it has one.
+    const BELOW_THE_RULE: Record<string, number> = {
+      "glow line/well": 1.2649,
+      "graphite line/well": 1.3063,
+    };
 
     const source = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
     const gradient = /linear-gradient\(([^`]*?)\)/.exec(source.text)![1]!;

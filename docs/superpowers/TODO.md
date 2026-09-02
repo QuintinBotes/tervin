@@ -5,7 +5,7 @@ exceptions.** A session that ends without updating it has not finished. States: 
 `in progress`, `done <commit>`, `blocked <why>`. Numbers refer to sections of
 `specs/2026-09-01-tervin-v3-glow-design.md`.
 
-Last updated: 2026-09-02, by the implementing session, after phase 1's deletions landed and the workspace was re-run green. No decision is open.
+Last updated: 2026-09-02, by the implementing session, after phase 2a task 1 landed Glow as the third chrome and the default and the UI suite was re-run green. One decision is recorded rather than open: Glow's `panel2` is `#0E0F16`, a recess between the page and the panel, and not the `#171922` the task brief named, because that value made the status rail the brightest surface Glow writes and `never_makes_the_floor_the_brightest_surface_either_chrome_paints` forbids it. The reasoning is in `themes.ts` beside the token.
 
 **The pixel authority arrived on 2026-09-02** under `specs/assets/claude-design/`: `Components.dc.html` is the component sheet of design update 3 section 1, `Tervin.dc.html` is the five-surface redesign with the launch modal, palette, dock and toasts, `tervin-logo.png` is the wordmark it draws, and `support.js` is the canvas runtime the two files render through (generated, not a design). Per spec section 1 those two files now win on pixels; the specification wins on facts. The Nocturne bundle in the same project is a different design system and is not imported.
 
@@ -27,10 +27,10 @@ Phase 1 verified 2026-09-02: `cargo test --workspace --no-fail-fast` reported 19
 
 ## Phase 2: the design system and the shell (spec 4, 5, 11, 15)
 
-- [ ] `ChromeTokens` superset with glass, gradient, glow, scrim, diff, role colours, elevations, radii. open.
+- [x] `ChromeTokens` superset with glass, gradient, glow, scrim, diff, role colours, elevations, radii. done, 2026-09-02, "Glow is the third chrome and the default, and the token table says what the flat chromes fill in".
 - [ ] Glow component library in `ui/src/design/glow/`, every component of spec 4.2 in every state of the matrix, one dom test each. open.
-- [ ] Glow chrome in `themes.ts`, default; Paper and Graphite set the new tokens to none. open.
-- [ ] `chrome.test.ts` live-state clause; `design-doc.test.ts` third column; DESIGN.md colour table. open.
+- [x] Glow chrome in `themes.ts`, default; Paper and Graphite set the new tokens to none. done, 2026-09-02, "Glow is the third chrome and the default, and the token table says what the flat chromes fill in".
+- [x] `chrome.test.ts` live-state clause; `design-doc.test.ts` third column; DESIGN.md colour table. done, 2026-09-02, "Glow is the third chrome and the default, and the token table says what the flat chromes fill in".
 - [ ] `motion.test.ts` rewritten per spec 4.3; DESIGN.md Interaction table. open.
 - [ ] `SURFACES` to twelve with the `tab` flag; tab row; rail with collapse; keymap chords. open.
 - [ ] Top bar: default agent and model chip, git chip, token sparkline, health dot, bell, identity. open.

@@ -48,6 +48,7 @@ import {
 import {
   WCAG,
   chromeContrast,
+  composite,
   contrastGroups,
   contrastRatio,
   isHexColor,
@@ -63,6 +64,25 @@ function chromeRatio(c: ChromeTheme, name: string): number {
   const pair = chromeContrast(c).find((p) => p.name === name);
   if (!pair) throw new Error(`${c.id} has no pair called ${JSON.stringify(name)}`);
   return pair.ratio;
+}
+
+/**
+ * The panel as a reader receives it: the glass resolved over the page behind it.
+ *
+ * Under Paper and Graphite this is `panel` exactly, because their glass *is* their
+ * panel and an opaque colour composited over anything is itself. Under Glow it is not:
+ * the panel is `rgba(18,19,26,0.72)`, so the colour on screen is a tenth of a point
+ * darker than the opaque value the token carries and every ratio taken on it is
+ * slightly different from the one `chromeContrast` returns.
+ *
+ * Both readings are kept and neither is dropped, because they answer different
+ * questions. This one is what a person sees. `chromeContrast`'s is what the stylesheet
+ * paints, and today those agree under every chrome for a reason worth stating: nothing
+ * in `base.css` reads `--tervin-glass` yet, so a Glow panel is currently drawn opaque
+ * and the glass is a claim about what the components in `ui/src/design/glow/` will do.
+ */
+function panelSeen(c: ChromeTheme): string {
+  return composite(c.tokens.glass, c.tokens.bg);
 }
 
 /** The weakest of the fifteen slots a program can pick, ignoring `black`. */
@@ -137,16 +157,68 @@ describe("the ratio itself", () => {
   });
 });
 
+describe("compositing a translucent colour onto what is behind it", () => {
+  it("half_white_over_black_is_the_mid_grey_a_reader_can_work_out_by_hand", () => {
+    // The instrument checked against arithmetic anybody can do on paper, which is the
+    // point: a compositor that returned its source unchanged would satisfy every
+    // assertion that uses it, because the source is the colour the old census already
+    // measured. 0.5 * 255 + 0.5 * 0 is 127.5, and 128 is `#80`.
+    expect(composite("rgba(255,255,255,0.5)", "#000000")).toBe("#808080");
+    // Per channel and not on luminance. Mid-grey's relative luminance is 0.2158, not the
+    // 0.5 an average of the two ends would give.
+    expect(relativeLuminance(composite("rgba(255,255,255,0.5)", "#000000"))).toBeLessThan(0.25);
+  });
+
+  it("resolves_glows_own_glass_to_the_colour_the_page_shows_through_it", () => {
+    // The value this function exists for, worked by hand: 0.72 * 18 + 0.28 * 10 is 15.76,
+    // 0.72 * 19 + 0.28 * 11 is 16.76, 0.72 * 26 + 0.28 * 15 is 22.92, which rounds to
+    // 16, 17, 23 and is `#101117`.
+    const glow = findChrome("glow");
+    expect(composite(glow.tokens.glass, glow.tokens.bg)).toBe("#101117");
+    // And it is a tenth of a point darker than the opaque token, which is the difference
+    // `CHROME_FLOORS` below is measured across.
+    expect(relativeLuminance("#101117")).toBeLessThan(relativeLuminance(glow.tokens.panel));
+  });
+
+  it("passes_an_opaque_colour_through_because_nothing_shows_behind_it", () => {
+    // What lets a caller composite every token of every chrome without first asking which
+    // chrome it is holding: Paper's glass is `#FFFFFF` and stays `#FFFFFF` over anything.
+    expect(composite("#FFFFFF", "#0A0B0F")).toBe("#FFFFFF");
+    expect(composite("#abc", "#000000")).toBe("#AABBCC");
+    // A bare `rgb()` is opaque too, which is CSS's own rule rather than a convenience.
+    expect(composite("rgb(255, 0, 0)", "#000000")).toBe("#FF0000");
+  });
+
+  it("refuses_a_colour_it_cannot_read_rather_than_composing_something_plausible", () => {
+    // The same refusal `parseHex` makes one level down, and for the same reason: a
+    // silently substituted colour would report a ratio that has nothing to do with what
+    // is on screen, which is worse than no ratio at all.
+    expect(() => composite("color-mix(in srgb, #4ADE80 14%, transparent)", "#000000")).toThrow(
+      TypeError,
+    );
+    expect(() => composite("none", "#000000")).toThrow(TypeError);
+  });
+});
+
 /**
- * The chrome's own text, measured. Two chromes, two pairs each, all four written out.
+ * The chrome's own text, measured. Three chromes, two pairs each, all six written out.
  *
  * `ink` is primary text and `muted` is secondary information, and between them they
- * decide whether the workspace itself can be read. Both chromes clear AAA on `ink` and
- * AA on `muted`; Paper's `muted` at 5.14 is the narrower of the two and is the number
- * that moves first if somebody lightens `#5F6B66` for the look of it.
+ * decide whether the workspace itself can be read. All three clear AAA on `ink` and AA
+ * on `muted`, and Glow's `muted` at 4.68 is now the narrowest of the three by a clear
+ * margin: the design's third grey is a step quieter than either flat chrome's.
+ *
+ * **Glow's two are taken on the composited glass and not on the opaque token**, which is
+ * the one thing that changed here when the third chrome arrived. Its panel carries an
+ * alpha, so the colour a reader receives is the glass over the page rather than the hex
+ * in `ChromeTokens`, and a ratio taken on the hex would be a claim about a surface
+ * nobody sees. The difference is three tenths of a point on `ink` and eight hundredths
+ * on `muted`, and it is measured rather than waved at: the glass is the design's
+ * material and every later surface is drawn on it.
  */
-describe("what the two chromes measure", () => {
+describe("what the three chromes measure", () => {
   const CHROME_FLOORS: Record<string, { ink: number; muted: number }> = {
+    glow: { ink: 16.99, muted: 4.68 },
     graphite: { ink: 17.67, muted: 5.92 },
     paper: { ink: 18.63, muted: 5.93 },
   };
@@ -154,15 +226,35 @@ describe("what the two chromes measure", () => {
   for (const chrome of CHROMES) {
     it(`${chrome.id}_reads_at_the_level_a_workspace_has_to`, () => {
       const floors = CHROME_FLOORS[chrome.id]!;
-      expect(chromeRatio(chrome, "ink on panel")).toBeCloseTo(floors.ink, 1);
-      expect(chromeRatio(chrome, "muted on panel")).toBeCloseTo(floors.muted, 1);
-      expect(chromeRatio(chrome, "ink on panel")).toBeGreaterThanOrEqual(WCAG.aaa);
-      expect(chromeRatio(chrome, "muted on panel")).toBeGreaterThanOrEqual(WCAG.aa);
+      const seen = panelSeen(chrome);
+      const ink = contrastRatio(chrome.tokens.ink, seen);
+      const muted = contrastRatio(chrome.tokens.muted, seen);
+      expect(ink).toBeCloseTo(floors.ink, 1);
+      expect(muted).toBeCloseTo(floors.muted, 1);
+      expect(ink).toBeGreaterThanOrEqual(WCAG.aaa);
+      expect(muted).toBeGreaterThanOrEqual(WCAG.aa);
+
+      // And `chromeContrast`, which is the function the interface calls, still reports
+      // the same two pairs off the opaque token. Under the flat chromes the two readings
+      // are identical because their glass is their panel; under Glow they differ by the
+      // alpha, which is the whole reason the composited reading is taken above.
+      expect(chromeContrast(chrome).map((p) => p.name)).toEqual([
+        "ink on panel",
+        "muted on panel",
+      ]);
+      // Derived from the token rather than from the chrome's id: a chrome whose glass is
+      // its panel has no alpha to lose, so the two readings are identical, and one whose
+      // glass carries an alpha may differ by up to three tenths of a point. Naming Glow
+      // here would be this file branching on the chrome, which is the rule the whole
+      // design system rests on.
+      const opaque = chrome.tokens.glass === chrome.tokens.panel ? 0 : 0.3;
+      expect(Math.abs(chromeRatio(chrome, "ink on panel") - ink)).toBeLessThanOrEqual(opaque);
+      expect(Math.abs(chromeRatio(chrome, "muted on panel") - muted)).toBeLessThanOrEqual(opaque);
     });
   }
 
   it("every_chrome_the_product_ships_is_in_the_table_above", () => {
-    // The table is written out, so a third chrome would otherwise be measured by
+    // The table is written out, so a fourth chrome would otherwise be measured by
     // nothing at all and this file would go on reporting success.
     expect(Object.keys(CHROME_FLOORS).sort()).toEqual(CHROMES.map((c) => c.id).sort());
   });
@@ -197,34 +289,38 @@ describe("what the two chromes measure", () => {
  * — a program that owns the grid is easier to read, not harder, and a floor measured on
  * the easier ground would be the wrong floor.
  */
-describe("the palettes, measured against both wells", () => {
-  const SLOT_FLOORS: Record<string, { graphite: number; paper: number }> = {
+describe("the palettes, measured against every well", () => {
+  const SLOT_FLOORS: Record<string, { glow: number; graphite: number; paper: number }> = {
     // The one row that moved for a reason other than the well: `tervin-dark` took the
     // spec's sixteen when the product went violet, and its weakest slot rose from 3.89
     // to 4.11 as a result. See its entry in `themes.ts` for why the default palette is
     // the one of the fifteen the product may restate.
-    "tervin-dark": { graphite: 4.11, paper: 4.23 },
-    "tervin-light": { graphite: 1.26, paper: 1.29 },
-    "tervin-contrast": { graphite: 5.96, paper: 6.14 },
-    "graphite-mono": { graphite: 3.98, paper: 4.09 },
-    slate: { graphite: 4.02, paper: 4.14 },
-    ember: { graphite: 3.61, paper: 3.71 },
-    moss: { graphite: 4.1, paper: 4.22 },
-    "ink-blue": { graphite: 3.6, paper: 3.7 },
-    parchment: { graphite: 1.34, paper: 1.38 },
-    porcelain: { graphite: 1.26, paper: 1.29 },
-    nocturne: { graphite: 2.9, paper: 2.99 },
-    sandstone: { graphite: 1.45, paper: 1.49 },
-    carbon: { graphite: 3.59, paper: 3.69 },
-    "solar-dim": { graphite: 3.72, paper: 3.83 },
-    monochrome: { graphite: 3.77, paper: 3.88 },
+    "tervin-dark": { glow: 4.12, graphite: 4.11, paper: 4.23 },
+    "tervin-light": { glow: 1.26, graphite: 1.26, paper: 1.29 },
+    "tervin-contrast": { glow: 5.98, graphite: 5.96, paper: 6.14 },
+    "graphite-mono": { glow: 3.99, graphite: 3.98, paper: 4.09 },
+    slate: { glow: 4.03, graphite: 4.02, paper: 4.14 },
+    ember: { glow: 3.62, graphite: 3.61, paper: 3.71 },
+    moss: { glow: 4.11, graphite: 4.1, paper: 4.22 },
+    "ink-blue": { glow: 3.61, graphite: 3.6, paper: 3.7 },
+    parchment: { glow: 1.35, graphite: 1.34, paper: 1.38 },
+    porcelain: { glow: 1.26, graphite: 1.26, paper: 1.29 },
+    nocturne: { glow: 2.91, graphite: 2.9, paper: 2.99 },
+    sandstone: { glow: 1.45, graphite: 1.45, paper: 1.49 },
+    carbon: { glow: 3.59, graphite: 3.59, paper: 3.69 },
+    "solar-dim": { glow: 3.73, graphite: 3.72, paper: 3.83 },
+    monochrome: { glow: 3.78, graphite: 3.77, paper: 3.88 },
   };
 
   for (const palette of PALETTES) {
-    it(`${palette.id.replace(/-/g, "_")}_measures_what_the_table_says_under_both_chromes`, () => {
+    it(`${palette.id.replace(/-/g, "_")}_measures_what_the_table_says_under_every_chrome`, () => {
       const floors = SLOT_FLOORS[palette.id]!;
-      expect(weakestSlot(palette, findChrome("graphite"))).toBeCloseTo(floors.graphite, 1);
-      expect(weakestSlot(palette, findChrome("paper"))).toBeCloseTo(floors.paper, 1);
+      for (const chrome of CHROMES) {
+        expect(
+          weakestSlot(palette, chrome),
+          `${palette.id} on ${chrome.id}'s well`,
+        ).toBeCloseTo(floors[chrome.id as keyof typeof floors], 1);
+      }
     });
   }
 
@@ -293,20 +389,33 @@ describe("the palettes, measured against both wells", () => {
    * and the picker prints each palette's weakest slot beside its name, so what changed is
    * a measurement the interface already publishes rather than a claim it makes.
    *
+   * **Six entries are Glow's, and they are the same palettes again rather than new ones.**
+   * Glow's well is `#0D0E14`, between Graphite's `#0F0E13` and Paper's `#0A0A0C`, so every
+   * figure lands within a hundredth of the graphite column and the same five palettes are
+   * the ones under the line. `porcelain:magenta` is the one that did not follow: it misses
+   * on Graphite's lighter well and clears on Glow's, which is the width of this whole band
+   * and is why each entry is per chrome rather than per palette.
+   *
    * The list failing because it grew is the point; the list failing because an entry was
    * *fixed* is also correct, and means deleting a line.
    */
   const BELOW_AA_LARGE = [
+    "nocturne:brightBlack:glow",
     "nocturne:brightBlack:graphite",
     "nocturne:brightBlack:paper",
+    "parchment:brightWhite:glow",
     "parchment:brightWhite:graphite",
     "parchment:brightWhite:paper",
+    "porcelain:brightWhite:glow",
     "porcelain:brightWhite:graphite",
     "porcelain:brightWhite:paper",
     "porcelain:magenta:graphite",
+    "sandstone:brightWhite:glow",
     "sandstone:brightWhite:graphite",
     "sandstone:brightWhite:paper",
+    "sandstone:magenta:glow",
     "sandstone:magenta:graphite",
+    "tervin-light:brightWhite:glow",
     "tervin-light:brightWhite:graphite",
     "tervin-light:brightWhite:paper",
   ];
@@ -1137,45 +1246,62 @@ describe("the chrome's text at the size it is drawn", () => {
    * them. The surface that produces it is in the message when one of these fails, so a
    * broken number still names the pair to open.
    *
-   * The two columns are not variations on one number. Under Graphite the weakest surface
-   * is always `panel`, the *lightest* thing the dark chrome paints; under Paper it is
-   * always `raised`, the *darkest*. That inversion is the chrome split doing what it was
-   * built to do, and it is why nothing here derives one chrome's floor from the other's.
+   * The three columns are not variations on one number. The weakest ground is whichever
+   * surface sits closest in luminance to the ink, and under each chrome that is a
+   * different one: `overlay` under Graphite and `block-hover` under Glow, the *lightest*
+   * thing each dark chrome paints, and `raised` under Paper, the *darkest*. That inversion is
+   * the chrome split doing what it was built to do, and it is why nothing here derives one
+   * chrome's floor from another's.
+   *
+   * **Glow's column is the quietest of the three, and one of its inks is under AA.**
+   * `dim` reaches only 3.55 on the surface it reads weakest against, where the flat
+   * chromes reach 4.59 and 4.71; `muted` clears at 4.52 and the accent at 4.29 does not.
+   * That is a finding rather than a fix: the design pins `ink`, `ink2` and `muted`, this
+   * file measures them, and `BELOW_AA` at the foot of this block enumerates every pair
+   * with its number.
    */
-  const WORST: Record<string, { graphite: number; paper: number }> = {
-    "--tervin-ink": { graphite: 16.73, paper: 16.97 },
-    "--tervin-ink-2": { graphite: 10.82, paper: 10.04 },
-    "--tervin-muted": { graphite: 5.6, paper: 5.4 },
-    "--tervin-dim": { graphite: 4.71, paper: 4.59 },
+  const WORST: Record<string, { glow: number; graphite: number; paper: number }> = {
+    "--tervin-ink": { glow: 16.4, graphite: 16.73, paper: 16.97 },
+    "--tervin-ink-2": { glow: 9.42, graphite: 10.82, paper: 10.04 },
+    // The narrowest `muted` of the three, and the number that decided Glow's `panel2`.
+    // The design's `#7C7E8C` is a step quieter than either flat chrome's secondary ink,
+    // so on a surface a rung above the page it has very little room: on the opaque form
+    // of the design's own glass it measured 4.36 and missed AA, and on the recess this
+    // chrome actually paints the rail with it is 4.52. The margin is thin either way and
+    // it is thin because the ink is quiet, not because a grey was picked badly.
+    "--tervin-muted": { glow: 4.52, graphite: 5.6, paper: 5.4 },
+    "--tervin-dim": { glow: 3.55, graphite: 4.71, paper: 4.59 },
     // The violet's cost, and the only entry in this table that went *down* far enough to
     // change which side of a threshold it is on. `#6E7BFF` measured 5.20 under Graphite;
     // `#625CFF` measures 3.93, because the hue is reached by taking the green channel
     // from 123 to 92 and green carries 0.7152 of relative luminance. Paper's went the
     // other way — 5.29 to 6.52 — because a light chrome takes the accent toward black and
     // the violet starts darker.
-    "--tervin-accent": { graphite: 3.93, paper: 6.52 },
-    "--tervin-accent-hi": { graphite: 5.99, paper: 8.31 },
-    "--tervin-green": { graphite: 10.54, paper: 4.92 },
-    "--tervin-red": { graphite: 6.21, paper: 4.99 },
-    "--tervin-amber": { graphite: 8.62, paper: 2.83 },
+    "--tervin-accent": { glow: 4.29, graphite: 3.93, paper: 6.52 },
+    "--tervin-accent-hi": { glow: 6.68, graphite: 5.99, paper: 8.31 },
+    "--tervin-green": { glow: 10.44, graphite: 10.54, paper: 4.92 },
+    "--tervin-red": { glow: 6.30, graphite: 6.21, paper: 4.99 },
+    "--tervin-amber": { glow: 10.31, graphite: 8.62, paper: 2.83 },
     // The block's own ink, on the block's own fill and nowhere else. It joined the
     // census when `.chip-waiting` became the first thing to draw the block; before that
     // it was written by `applyChrome`, read by nothing, and measured by the test two
     // blocks down that existed to stop it arriving unreadable.
-    "--tervin-amber-ink": { graphite: 9.76, paper: 6.69 },
+    "--tervin-amber-ink": { glow: 9.65, graphite: 9.76, paper: 6.69 },
     // A primary button's label, drawn as the hole in the accent's fill. It moves with the
-    // accent under both chromes and in opposite directions: 5.66 to 4.28 under Graphite,
-    // 5.57 to 6.86 under Paper.
-    "--tervin-accent-ink": { graphite: 4.67, paper: 6.86 },
+    // accent under Graphite and Paper in opposite directions: 5.66 to 4.28 under Graphite,
+    // 5.57 to 6.86 under Paper. Glow's is the near-black page, which is the reading
+    // Graphite had to give up: it clears AA on the resting fill and misses on the hover
+    // fill at 3.88, and that one pair is enumerated in `BELOW_AA` below.
+    "--tervin-accent-ink": { glow: 3.88, graphite: 4.67, paper: 6.86 },
     // The three that are the same under both chromes by construction: the well's
     // interior is one pinned set, and the surface that produces the worst of them is
     // `--tervin-well-raised`, which is that set's own. Whichever well is under it, the bar
     // is the harder ground.
-    "--tervin-well-ink": { graphite: 16.73, paper: 16.73 },
-    "--tervin-well-ink-2": { graphite: 10.82, paper: 10.82 },
+    "--tervin-well-ink": { glow: 16.73, graphite: 16.73, paper: 16.73 },
+    "--tervin-well-ink-2": { glow: 10.82, graphite: 10.82, paper: 10.82 },
     // `WELL_INTERIOR.wellAcc` is `BRAND.accent`, so this is the same 5.20-to-3.93 fall
     // one row up, arriving twice because the well's interior is shared by both chromes.
-    "--tervin-well-accent": { graphite: 3.93, paper: 3.93 },
+    "--tervin-well-accent": { glow: 3.93, graphite: 3.93, paper: 3.93 },
   };
 
   /** Every (ink, surface) pair one family puts together, measured under one chrome. */
@@ -1210,7 +1336,7 @@ describe("the chrome's text at the size it is drawn", () => {
         expect(
           worst.ratio,
           `${ink} on ${worst.surface} under ${chrome.id}, at ${worst.px}px`,
-        ).toBeCloseTo(floors[chrome.id as "graphite" | "paper"], 1);
+        ).toBeCloseTo(floors[chrome.id as keyof typeof floors], 1);
       }
       // The table covers the census, so a new ink cannot land unmeasured on this side
       // either.
@@ -1234,30 +1360,36 @@ describe("the chrome's text at the size it is drawn", () => {
       ratio: contrastRatio(colourOf(c, ink), colourOf(c, "--tervin-raised")),
     }));
     expect(measured.map((m) => `${m.chrome} ${m.ratio.toFixed(2)}`)).toEqual([
+      "glow 4.75",
       "graphite 6.03",
       "paper 5.40",
     ]);
 
     // AA at 10.5px, because nothing on this scale is large text.
     //
-    // **This block used to record a near miss and now records the opposite.** Paper
-    // Chrome's `muted` was `#5F6B66`, and the narrowest pair on the whole scale cleared
-    // AA by 0.08 — about two 8-bit steps of lightness — which was worth writing down
-    // precisely because one careless nudge would have taken it under. The redesign's
-    // `#63636E` clears by 0.90, and the graphite side by 1.53. The margin is no longer
-    // the interesting fact; what is worth keeping is the pair itself, because the
-    // narrowest pair on the scale is the one that goes under first and this is still it.
+    // **This block used to record a near miss, then the opposite, and now records a near
+    // miss again under a different chrome.** Paper Chrome's `muted` was `#5F6B66` and the
+    // narrowest pair on the whole scale cleared AA by 0.08, about two 8-bit steps of
+    // lightness. The redesign's `#63636E` cleared by 0.90 and the graphite side by 1.53,
+    // and the margin stopped being the interesting fact. Glow's `#7C7E8C` on `#0E0F16`
+    // clears by 0.25, which is the narrowest this pair has been since it was first
+    // measured, and the ink is the design's own rather than one this repository chose.
+    //
+    // The pair is worth keeping because the narrowest pair on the scale is the one that
+    // goes under first, and it is now a quarter of a point from doing so. What that buys
+    // is written in `themes.ts` beside Glow's `panel2`: the obvious value for that grey
+    // took this to 4.36 and under AA, and it was rejected for a different reason.
     for (const m of measured) {
       expect(m.ratio, `${m.chrome}`).toBeGreaterThanOrEqual(requiredRatio(10.5));
     }
-    expect(Math.min(...measured.map((m) => m.ratio))).toBeCloseTo(5.40, 2);
+    expect(Math.min(...measured.map((m) => m.ratio))).toBeCloseTo(4.75, 2);
   });
 
   /**
    * Every chrome text pair below the ratio its size requires, as
    * `ink on surface under chrome`, with the measurement.
    *
-   * Twenty-seven, in four groups, and the groups are the finding rather than the list.
+   * Thirty, in seven groups, and the groups are the finding rather than the list.
    *
    * **`accent`, twelve entries, Graphite only, and they are the newest.** Moving the brand
    * from `#6E7BFF` to `#625CFF` cost 1.27 of ratio, because violet is reached from indigo
@@ -1296,21 +1428,58 @@ describe("the chrome's text at the size it is drawn", () => {
    * **`green` on `raised` under Paper, one entry at 4.27.** Below AA and above AA large,
    * and the only one of the sixteen that is marginal rather than plain.
    *
+   * **Twelve entries are Glow's, and they are three findings rather than twelve.**
+   *
+   * `dim`, five entries, every chrome surface, 3.55 to 3.83. The same defect the flat
+   * chromes have and a little deeper: the design gives three inks and the product needs
+   * four, so Glow's `dim` is a grey chosen in `themes.ts` a step below the design's
+   * `muted`, and it recedes further than WCAG allows text to. `kbd` and `.nav-badge` draw
+   * it at 10.5px, which is the worst combination of a low ratio and a small size the
+   * product has under any chrome.
+   *
+   * `accent`, three entries plus three in the well, 3.93 to 4.48. Glow's violet is the
+   * gradient's second stop and the design's own value, and it lands in the same marginal
+   * band Graphite's does: under AA and above AA large. The three `--tervin-well-accent`
+   * rows are not Glow's accent at all, they are `WELL_INTERIOR`'s shared one arriving a
+   * third time, which is what a pinned well interior costs.
+   *
+   * `accent-ink` on the hover fill at 3.88, and it is the one entry here that is new to
+   * this product rather than a third copy of something. No chrome had put a primary
+   * button's own label under AA on the fill it is drawn on since Graphite fixed exactly
+   * that by taking its label white, and Glow's label is the near-black page, which is the
+   * reading Graphite gave up. It clears AA on the resting fill and misses on the hover,
+   * so the miss is a state rather than the control. Recorded rather than corrected,
+   * because both halves of the pair are values the v3 specification pins and moving one
+   * is a chrome decision rather than this file's, and it is worth a second look when the
+   * Glow Button lands.
+   *
    * An entry leaving this list because it was fixed is correct and means deleting a
    * line. An entry arriving is a colour somebody moved.
    */
   const BELOW_AA = [
     "--tervin-accent on --tervin-bg under graphite = 4.28",
+    "--tervin-accent on --tervin-block-hover under glow = 4.29",
     "--tervin-accent on --tervin-block-hover under graphite = 4.06",
+    "--tervin-accent on --tervin-overlay under glow = 4.48",
     "--tervin-accent on --tervin-overlay under graphite = 3.93",
+    "--tervin-accent on --tervin-panel under glow = 4.37",
     "--tervin-accent on --tervin-panel under graphite = 4.15",
     "--tervin-accent on --tervin-raised under graphite = 4.23",
+    "--tervin-accent-ink on --tervin-accent-fill-hover under glow = 3.88",
+    "--tervin-well-accent on --tervin-well under glow = 4.12",
     "--tervin-well-accent on --tervin-well under graphite = 4.11",
     "--tervin-well-accent on --tervin-well under paper = 4.23",
+    "--tervin-well-accent on --tervin-well-alt under glow = 4.36",
     "--tervin-well-accent on --tervin-well-alt under graphite = 4.36",
     "--tervin-well-accent on --tervin-well-alt under paper = 4.36",
+    "--tervin-well-accent on --tervin-well-raised under glow = 3.93",
     "--tervin-well-accent on --tervin-well-raised under graphite = 3.93",
     "--tervin-well-accent on --tervin-well-raised under paper = 3.93",
+    "--tervin-dim on --tervin-bg under glow = 3.83",
+    "--tervin-dim on --tervin-block-hover under glow = 3.55",
+    "--tervin-dim on --tervin-overlay under glow = 3.70",
+    "--tervin-dim on --tervin-panel under glow = 3.61",
+    "--tervin-dim on --tervin-raised under glow = 3.73",
     "--tervin-amber on --tervin-bg under paper = 2.98",
     "--tervin-amber on --tervin-block-hover under paper = 2.83",
     "--tervin-amber on --tervin-overlay under paper = 2.91",
@@ -1392,6 +1561,7 @@ describe("the chrome's text at the size it is drawn", () => {
     // wants an answer, and it should not be readable only as one row of a sorted array
     // of fifty-four.
     for (const [chrome, expected] of [
+      [findChrome("glow"), 9.65],
       [findChrome("graphite"), 9.76],
       [findChrome("paper"), 6.69],
     ] as const) {
@@ -1412,18 +1582,21 @@ describe("the chrome's text at the size it is drawn", () => {
     expect(DECLARED.size).toBeGreaterThan(50);
     expect(TEXT_COLOURS.size).toBe(14);
     for (const chrome of CHROMES) {
-      // 31, not 29, since `applyChrome` began writing the alt-screen well and then
-      // `accent-fill-hover` — and 57 pairs, not 54, because that well is a third surface
-      // the well's three inks are drawn on. Both counts move together when a token
-      // arrives, which is what makes them worth pinning: a property added and left out
-      // of a family would show here as one number moving and the other not.
+      // 54, not 31: the Glow superset added twenty-three properties to every chrome, of
+      // which nine are not colours at all. The pair count did *not* move with it, and
+      // that is the interesting half rather than an oversight. `familyPairs` measures
+      // what `base.css` actually draws text on, and no rule in the stylesheet reads a
+      // glass, a gradient, a glow, a role colour, an elevation or a radius yet: those
+      // arrive with the components in `ui/src/design/glow/`. So the two numbers moving
+      // apart here is the truthful reading of this commit, and the day a Glow component
+      // draws text on a role colour the second number moves and this comment is wrong.
       //
       // `accent-fill-hover` is the exception that proves it, and it is worth a line so
       // the next reader is not confused by a property arriving with no pair behind it.
       // It moved the property count and not the pair count, because it did not join a
       // family: it *replaced* `accent-hi` as the accent family's second surface when a
       // filled button's hover stopped lifting. One surface out, one in.
-      expect(PROPERTIES.get(chrome.id)!.size).toBe(31);
+      expect(PROPERTIES.get(chrome.id)!.size).toBe(54);
       expect(familyPairs(chrome)).toHaveLength(57);
     }
   });

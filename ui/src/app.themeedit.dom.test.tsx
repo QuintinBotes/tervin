@@ -28,7 +28,8 @@ import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./
 import { useWorkspace } from "./lib/store";
 import { paneRenderedColours } from "./components/TerminalPane";
 import {
-  GRAPHITE_CHROME_ID,
+  DEFAULT_CHROME_ID,
+  GLOW_CHROME_ID,
   findChrome,
   findPalette,
   registerCustomPalettes,
@@ -153,9 +154,10 @@ describe("saving a palette while the workspace follows the system", () => {
     expect(document.querySelector(".xterm-viewport")).toBe(viewport);
 
     // And the chrome did not move, which since 20.4 is half of what a palette *is*. The
-    // furniture is Graphite's under a dark system whatever the sixteen colours do.
+    // furniture is Glow's under a dark system whatever the sixteen colours do, Glow being
+    // the chrome "follow the system" resolves dark to.
     expect(chromeAccent()).toBe(accentBefore);
-    expect(chromeAccent()).toBe(findChrome(GRAPHITE_CHROME_ID).tokens.acc);
+    expect(chromeAccent()).toBe(findChrome(GLOW_CHROME_ID).tokens.acc);
     // Nothing else moved either. An edit is not an apply.
     expect(useWorkspace.getState().appearance.themeId).toBe("mine");
   });
@@ -198,6 +200,6 @@ describe("saving a palette while the workspace follows the system", () => {
     // Sync is still on and is still about the chrome alone. Applying a palette says
     // nothing about what to show after the OS flips.
     expect(s.appearance.themeSync).toBe(true);
-    expect(s.appearance.chromeId).toBe(GRAPHITE_CHROME_ID);
+    expect(s.appearance.chromeId).toBe(DEFAULT_CHROME_ID);
   });
 });

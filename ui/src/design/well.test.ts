@@ -173,23 +173,42 @@ describe("what the stylesheet draws on the well", () => {
 
 describe("what a chrome may change about the well", () => {
   it("moves_the_wells_background_by_one_step_and_nothing_else_about_it", () => {
-    const [first, second] = CHROMES.map((c) => written(c.id));
-    const names = [...first!.keys()].filter((n) => n.startsWith("--tervin-well"));
+    // **Every pair rather than the first two.** This destructured `CHROMES` into two and
+    // compared them, which was the whole set while there were two chromes and became a
+    // silent gap the moment there were three: a Glow that moved `--tervin-well-ink` would
+    // have been compared against nothing, because Paper was never the `second`. What the
+    // claim is about is the *set* of properties any chrome moves, so the comparison is
+    // over every pair and the union of what they disagree on.
+    const written_ = CHROMES.map((c) => ({ id: c.id, properties: written(c.id) }));
+    const names = [...written_[0]!.properties.keys()].filter((n) =>
+      n.startsWith("--tervin-well"),
+    );
+    expect(names.length, "no well properties were read at all").toBeGreaterThan(5);
+
+    const moves = new Set<string>();
+    for (const a of written_) {
+      for (const b of written_) {
+        if (a.id === b.id) continue;
+        for (const name of names) {
+          if (a.properties.get(name) !== b.properties.get(name)) moves.add(name);
+        }
+      }
+    }
 
     // The two that are allowed to move, and they are the two that describe the well's
     // own boundary with the chrome rather than its contents.
-    const moves = names.filter((n) => first!.get(n) !== second!.get(n));
     expect(
-      moves.sort(),
+      [...moves].sort(),
       `Which of the well's properties the chrome moves changed. Only the well's own ` +
-        `background and its outline against the chrome may differ between Paper and ` +
-        `Graphite; everything else drawn in the well is the same colour under both, ` +
-        `which is what makes a screenshot of a pane one artefact rather than two.`,
+        `background and its outline against the chrome may differ between the chromes; ` +
+        `everything else drawn in the well is the same colour under all of them, which ` +
+        `is what makes a screenshot of a pane one artefact rather than three.`,
     ).toEqual(["--tervin-well", "--tervin-well-line"]);
 
-    // And they really do move, so the assertion above is not passing on a chrome set
-    // where nothing differs at all.
-    expect(first!.get("--tervin-well")).not.toBe(second!.get("--tervin-well"));
+    // And they really do move, in every pair, so the assertion above is not passing on a
+    // chrome set where nothing differs at all. Three distinct wells, three distinct ids.
+    const wells = written_.map((c) => c.properties.get("--tervin-well"));
+    expect(new Set(wells).size).toBe(CHROMES.length);
   });
 
   it("keeps_every_word_on_the_well_readable_on_both_of_the_surfaces_it_can_land_on", () => {

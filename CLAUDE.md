@@ -327,17 +327,34 @@ Breaking one of these looks harmless and is not.
 ## Interface rules
 
 The design system is **Paper Chrome**: the terminal well is its own surface with its own
-ink, and chrome is furniture around it. Two chrome themes ship — Paper (light) and
-Graphite (dark) — and a component never branches on which is on; only tokens do.
+ink, and chrome is furniture around it. Three chrome themes ship: **Glow**, the near-black
+glass chrome the v3 design is drawn in and the one a new workspace starts on, and the two
+flat chromes beside it, Graphite (dark) and Paper (light). A component never branches on
+which is on; only tokens do.
+
+**Glow's glass, gradient and glow are a superset of the chrome tokens, not a set of its
+own**, and the flat chromes fill every one of them with a flat answer: glass is the panel,
+because nothing is behind it to blur; gradient is the accent, because a flat chrome has one
+accent; the glows are `none`, because a flat chrome never glows. A token that some chromes
+have and others do not is a branch waiting to be written.
 
 **There are two wells, and the second one is the floor.** `--tervin-well` is what a shell
 draws into; `--tervin-well-alt` replaces it on a pane the moment a program claims the
-alternate screen, and *that* is the darkest colour either chrome writes — strictly, with
-no exceptions, which `chrome.test.ts` holds. This sentence used to read "the well is
+alternate screen, and *that* is the darkest colour any chrome writes, strictly, with
+no exceptions, which `chrome.test.ts` holds by compositing a translucent token over its
+own chrome's page before measuring it. This sentence used to read "the well is
 always the darkest surface on screen" and it was overturned deliberately: the product was
 painting the alt-screen value all the time, so it had nowhere darker to go and `vim`
 arrived on the same rectangle the prompt had been on. Under Graphite the ordinary well
-now sits *above* `panel`. That is the trade, and DESIGN.md argues it where the table is.
+now sits *above* `panel`, and under Glow it sits above the page. That is the trade, and
+DESIGN.md argues it where the table is.
+
+**Gradient and glow encode state and focus only.** An idle, unselected, not-running element
+carries neither, and glass is honest about where it shows: blur over a flat background is
+invisible, so the material reads on overlays, modals, the palette, the dock and anything
+over the terminal well.
+`a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` in `chrome.test.ts`
+holds it over the stylesheets as text, by selector rather than by whether the value exists.
 
 Full system in [docs/DESIGN.md](docs/DESIGN.md), which is the authority. Much of it is
 machine-checked: `ui/src/design/design-doc.test.ts` reads the scales, the rungs, the
@@ -351,10 +368,17 @@ argument rather than specification. Correcting code to match an unchecked number
 an illustration becomes a spec with nothing failing.
 The instant rejects:
 
-> Gradients · Glassmorphism · Purple-blue AI styling · Glowing orbs · **Emoji** · Big
-> rounded cards · Icons in coloured circles · Chat bubbles · Dashboard card clutter ·
-> Looping animation · Colour as decoration · Fake feature parity · Silent disabled
-> controls · Body text below 12px
+> **Emoji** · Chat bubbles · Icons in coloured circles as decoration (a stat chip badge is
+> tinted, and glows only while its count is live) · Ambient gradient or glow on anything
+> idle · Looping animation on anything not live · Colour as the only statement of a state ·
+> Fake feature parity · Silent disabled controls · Body text below 12px · A progress bar
+> whose denominator is not the criteria you wrote · Gradient on text (the one
+> accent-as-text exception is cyan on file paths)
+
+The first three used to be *Gradients*, *Glassmorphism* and *Glowing orbs*, flat. The v3
+design replaced the ban with the rule above, which is narrower rather than looser and is
+the one a test can hold: a census of `linear-gradient` could say a value exists and never
+say whether the element carrying it was running.
 
 Copy is precise, candid, calm, technical. "Agent is waiting for approval", not "AI
 needs your attention!". "23 passed, 1 failed", not "Almost there!". Never *magical*,
@@ -373,7 +397,7 @@ not claimed.
 ## Further reading
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the crate graph and the decisions that were hard to get right
-- [docs/DESIGN.md](docs/DESIGN.md) — Paper Chrome: the two chromes' tokens, the scales, the geometry, and what the interface may not do
+- [docs/DESIGN.md](docs/DESIGN.md): Paper Chrome, the three chromes' tokens, the scales, the geometry, and what the interface may not do
 - [docs/COMPONENTS.md](docs/COMPONENTS.md) — every component and its pinned geometry, including the ones the design brief never names
 - [docs/INDICATION.md](docs/INDICATION.md) — what the interface may say about work in progress, and why the progress rule above has no bar behind it
 - [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) — what a screen reader and a keyboard can reach, what the terminal's canvas publishes instead, and the honest list of what nobody has listened to

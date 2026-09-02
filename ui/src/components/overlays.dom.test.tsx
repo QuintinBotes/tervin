@@ -355,23 +355,28 @@ describe("no overlay branches on which chrome is in force", () => {
     // or fail on it, and the card is already covered above.
     if (name === "settings") continue;
 
-    it(`renders_the_${name.replace(/ /g, "_")}_identically_under_paper_and_graphite`, () => {
-      const underGraphite = mount(element, "graphite");
-      open?.(underGraphite);
-      const graphite = underGraphite.container.innerHTML;
-      cleanup();
-      seed();
-      const underPaper = mount(element, "paper");
-      open?.(underPaper);
-      const paper = underPaper.container.innerHTML;
+    it(`renders_the_${name.replace(/ /g, "_")}_identically_under_every_chrome`, () => {
+      // Every chrome against the first rather than one pair: three ship, and a comparison
+      // of two would leave the third free to branch with nothing to say so.
+      const under = mount(element, CHROMES[0]!.id);
+      open?.(under);
+      const reference = under.container.innerHTML;
+      expect(reference.length, `the ${name} rendered nothing to compare`).toBeGreaterThan(50);
 
-      expect(
-        paper,
-        `The ${name} rendered differently under the two chromes. Paper Chrome's one ` +
-          `rule is that a component never branches on theme — only tokens do — because ` +
-          `a branch is what makes a screenshot under one chrome stop describing the ` +
-          `other.`,
-      ).toBe(graphite);
+      for (const chrome of CHROMES.slice(1)) {
+        cleanup();
+        seed();
+        const other = mount(element, chrome.id);
+        open?.(other);
+
+        expect(
+          other.container.innerHTML,
+          `The ${name} rendered differently under ${chrome.name} than under ` +
+            `${CHROMES[0]!.name}. The one rule of this design system is that a component ` +
+            `never branches on the chrome, only tokens do, because a branch is what ` +
+            `makes a screenshot under one chrome stop describing the others.`,
+        ).toBe(reference);
+      }
     });
   }
 });

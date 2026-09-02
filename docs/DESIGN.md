@@ -5,12 +5,21 @@ its own surface with its own ink, and chrome is furniture around it.* Read this 
 Tervin surface. It is dense, quiet and keyboard-driven. **When in doubt, remove something.**
 
 There are **two** wells, one a shell draws into and a darker one that takes the pane while a program
-owns the alternate screen, and the rule is that the alt-screen well is the darkest colour either
-chrome writes. **It is not dark-first.** Two chrome themes ship, Paper (light furniture) and
-Graphite (dark), and both wells are near-black under both. A light chrome is not a dark one
-inverted, and every rule written against a dark page had to be argued again for a light one. **A
-component never branches on the chrome; only tokens do**, and `ui/src/app.chromeswitch.dom.test.tsx`
-proves a switch writes custom properties on the root and touches no class and no inline style.
+owns the alternate screen, and the rule is that the alt-screen well is the darkest colour any
+chrome writes. **It is not dark-first.** Three chrome themes ship: **Glow**, the near-black glass
+chrome the v3 design is drawn in and the one a new workspace starts on, and beside it the two flat
+chromes, Graphite (dark) and Paper (light furniture). Every well is near-black under all three. A
+light chrome is not a dark one inverted, and every rule written against a dark page had to be
+argued again for a light one. **A component never branches on the chrome; only tokens do**, and
+`ui/src/app.chromeswitch.dom.test.tsx` proves a switch writes custom properties on the root and
+touches no class and no inline style.
+
+**Glow's glass, gradient and glow are a superset of the chrome tokens, not a set of its own.** The
+flat chromes fill every one of them with a flat answer: glass is the panel, because nothing sits
+behind a flat chrome's panel to show through; gradient is the accent, because a flat chrome has one
+accent and no blend; the three glows are `none`, because a flat chrome never glows. That is what
+keeps the no-branching rule true. A token that some chromes have and others do not is a branch
+waiting to be written, and the branch is the thing being forbidden.
 
 **No mockup ships with this repository, and this document is the reference.** Where a value below cites
 the design brief rather than a rendered build, that is why. The document is checked against the code
@@ -33,56 +42,101 @@ the centre; plans, diffs, tests, permissions and agent state are progressive dis
 
 ## Colour tokens
 
-**These tokens and no others**, and each has two values because there are two chromes. A surface may use
-no colour outside this set, and a component may not read which chrome is on. Both columns are
-written out as hex in [`ui/src/design/themes.ts`](../ui/src/design/themes.ts) rather than derived
-from four anchors by `color-mix`, which is what makes every one of them measurable: a mixed value
-cannot be held above a contrast floor or below the well's luminance by a test.
+**These tokens and no others**, and each has three values because there are three chromes. A surface
+may use no colour outside this set, and a component may not read which chrome is on. Every column is
+written out in [`ui/src/design/themes.ts`](../ui/src/design/themes.ts) rather than derived from four
+anchors by `color-mix`, which is what makes each of them measurable: a mixed value cannot be held
+above a contrast floor or below the well's luminance by a test.
+
+**Nine of the tokens are not colours**, and they sit in the second table below rather than this one:
+a filter function, three glows and three elevations written as box-shadows, and five corners written
+as lengths. They are chrome tokens anyway, because the set `applyChrome` writes is the set
+`chrome.test.ts` measures and `design-doc.test.ts` reads back, and a value defined outside it is one
+nothing is asked to hold. `chrome.test.ts` names each of them as `NOT_A_COLOUR` and skips it; a
+token in neither the colour scan nor that list fails.
 
 The property names are what a call site writes. Where Paper Chrome's own name differs it is in
 brackets: the brief's `raised`, `hairline` and `accent` are 167 call sites' `--tervin-raised`,
 `--tervin-hairline` and `--tervin-accent`, and renaming a CSS property is a legitimate change that
 is not this one.
 
-| Property | Graphite | Paper | Use |
-|---|---|---|---|
-| `--tervin-bg` | `#08080A` | `#FAFAFC` | App background |
-| `--tervin-panel` | `#0D0D10` | `#FFFFFF` | Panels and surfaces |
-| `--tervin-raised` (`panel2`) | `#0A0A0C` | `#F4F4F7` | Popovers, hovered controls, a selected row, the status rail |
-| `--tervin-line` | `#28282A` | `#DBDBDD` | Dividers between regions |
-| `--tervin-hairline` (`line2`) | `#19191B` | `#ECECED` | Borders inside lists and panels |
-| `--tervin-ink` | `#F4F4F6` | `#12121A` | Primary text |
-| `--tervin-ink-2` | `#C6C6CE` | `#3B3B48` | Secondary body text |
-| `--tervin-muted` | `#8D8D99` | `#63636E` | Labels, metadata |
-| `--tervin-dim` | `#80808B` | `#6E6E79` | Timestamps, keyboard hints, placeholder text |
-| `--tervin-accent` (`acc`) | `#625CFF` | `#4442D0` | Focus, selection, primary action, the caret in the mark |
-| `--tervin-accent-hi` | `#8B84FF` | `#3534B4` | Hover on accent *text*: a link, a file path |
-| `--tervin-accent-fill-hover` | `#5750E8` | `#3534B4` | Hover on an accent *fill*: the primary button |
-| `--tervin-accent-ink` | `#FFFFFF` | `#FAFAFC` | Text drawn *on* the accent |
-| `--tervin-overlay` | `#141418` | `#F7F7FA` | The overlay surface: dialogs, palette, menus |
-| `--tervin-block-hover` | `#101014` | `#F4F4F7` | A hovered Block row |
-| `--tervin-amber-bg` | `#221F17` | `#F7EEDC` | The fill of an amber block |
-| `--tervin-amber-line` | `#4A4030` | `#E4CD9E` | Its outline |
-| `--tervin-amber-ink` | `#E0C48F` | `#6B4E14` | Text inside one |
-| `--tervin-amber` (`amDot`) | `#D5AB68` | `#B98A3A` | Waiting, plan mode, pending review |
-| `--tervin-green` (`grn`) | `#4ADE80` | `#137A40` | Passing test or command |
-| `--tervin-red` | `#D77D79` | `#A4504C` | Failure, destructive action |
-| `--tervin-well` | `#0F0E13` | `#0A0A0C` | The terminal well |
-| `--tervin-well-alt` | `#050506` | `#050506` | The well while a program owns the grid |
-| `--tervin-well-line` | `#0D0D10` | `#0A0A0C` | The well's outline |
+| Property | Glow | Graphite | Paper | Use |
+|---|---|---|---|---|
+| `--tervin-bg` | `#0A0B0F` | `#08080A` | `#FAFAFC` | App background |
+| `--tervin-panel` | `#12131A` | `#0D0D10` | `#FFFFFF` | Panels and surfaces. Under Glow this is the opaque colour under the glass |
+| `--tervin-raised` (`panel2`) | `#0E0F16` | `#0A0A0C` | `#F4F4F7` | Popovers, hovered controls, a selected row, the status rail |
+| `--tervin-line` | `#232530` | `#28282A` | `#DBDBDD` | Dividers between regions |
+| `--tervin-hairline` (`line2`) | `#1B1C25` | `#19191B` | `#ECECED` | Borders inside lists and panels |
+| `--tervin-ink` | `#F2F3F7` | `#F4F4F6` | `#12121A` | Primary text |
+| `--tervin-ink-2` | `#B8BAC6` | `#C6C6CE` | `#3B3B48` | Secondary body text |
+| `--tervin-muted` | `#7C7E8C` | `#8D8D99` | `#63636E` | Labels, metadata |
+| `--tervin-dim` | `#6B6D7A` | `#80808B` | `#6E6E79` | Timestamps, keyboard hints, placeholder text |
+| `--tervin-accent` (`acc`) | `#8B5CF6` | `#625CFF` | `#4442D0` | Focus, selection, primary action, the caret in the mark |
+| `--tervin-accent-hi` | `#A78BFA` | `#8B84FF` | `#3534B4` | Hover on accent *text*: a link, a file path |
+| `--tervin-accent-fill-hover` | `#7C4FE8` | `#5750E8` | `#3534B4` | Hover on an accent *fill*: the primary button |
+| `--tervin-accent-ink` | `#0A0B0F` | `#FFFFFF` | `#FAFAFC` | Text drawn *on* the accent |
+| `--tervin-overlay` | `#0F1017` | `#141418` | `#F7F7FA` | The overlay surface: dialogs, palette, menus |
+| `--tervin-block-hover` | `#14151D` | `#101014` | `#F4F4F7` | A hovered Block row |
+| `--tervin-amber-bg` | `#221B12` | `#221F17` | `#F7EEDC` | The fill of an amber block |
+| `--tervin-amber-line` | `#4A3A1E` | `#4A4030` | `#E4CD9E` | Its outline |
+| `--tervin-amber-ink` | `#F5B860` | `#E0C48F` | `#6B4E14` | Text inside one |
+| `--tervin-amber` (`amDot`) | `#F5B860` | `#D5AB68` | `#B98A3A` | Waiting, plan mode, pending review |
+| `--tervin-green` (`grn`) | `#4ADE80` | `#4ADE80` | `#137A40` | Passing test or command |
+| `--tervin-red` | `#F0716B` | `#D77D79` | `#A4504C` | Failure, destructive action |
+| `--tervin-well` | `#0D0E14` | `#0F0E13` | `#0A0A0C` | The terminal well |
+| `--tervin-well-alt` | `#050506` | `#050506` | `#050506` | The well while a program owns the grid |
+| `--tervin-well-line` | `#0D0E14` | `#0D0D10` | `#0A0A0C` | The well's outline |
+| `--tervin-glass` | `rgba(18,19,26,0.72)` | `#0D0D10` | `#FFFFFF` | The panel fill, with its alpha. Opaque under the flat chromes |
+| `--tervin-glass-border` | `rgba(255,255,255,0.08)` | `#19191B` | `#ECECED` | The idle border of a glass surface |
+| `--tervin-scrim` | `rgba(6,6,9,0.55)` | `rgba(4,4,6,0.42)` | `rgba(4,4,6,0.42)` | The wash behind a modal |
+| `--tervin-diff-add` | `color-mix(in srgb, #4ADE80 14%, transparent)` | `color-mix(in srgb, #4ADE80 14%, transparent)` | `color-mix(in srgb, #137A40 14%, transparent)` | An added diff row |
+| `--tervin-diff-del` | `color-mix(in srgb, #F0716B 14%, transparent)` | `color-mix(in srgb, #D77D79 14%, transparent)` | `color-mix(in srgb, #A4504C 14%, transparent)` | A removed diff row |
+| `--tervin-role-planner` | `#5B8DEF` | `#5B8DEF` | `#5B8DEF` | The Planner role |
+| `--tervin-role-coder` | `#22D3EE` | `#22D3EE` | `#22D3EE` | The Coder role |
+| `--tervin-role-tester` | `#4ADE80` | `#4ADE80` | `#4ADE80` | The Tester role |
+| `--tervin-role-reviewer` | `#8B5CF6` | `#8B5CF6` | `#8B5CF6` | The Reviewer role |
+| `--tervin-role-custom` | `#B8BAC6` | `#B8BAC6` | `#B8BAC6` | A role the product did not name |
 
-Four of those rows carry a decision rather than a value.
+And the nine that are not colours. They are in the same set, written by the same function, and
+`chrome.test.ts` skips each by name rather than by pattern.
+
+| Property | Glow | Graphite | Paper | Use |
+|---|---|---|---|---|
+| `--tervin-glass-blur` | `blur(20px) saturate(1.2)` | `none` | `none` | The backdrop filter a glass surface applies |
+| `--tervin-gradient` | `linear-gradient(135deg, #22D3EE 0%, #8B5CF6 100%)` | `#625CFF` | `#4442D0` | The accent as a fill: a blend under Glow, flat under the others |
+| `--tervin-glow-cyan` | `0 0 24px rgba(34,211,238,0.35)` | `none` | `none` | What a running element casts |
+| `--tervin-glow-violet` | `0 0 24px rgba(139,92,246,0.35)` | `none` | `none` | What a selected or focused element casts |
+| `--tervin-glow-amber` | `0 0 18px rgba(245,184,96,0.30)` | `none` | `none` | What a waiting or pending chip casts |
+| `--tervin-elevation-1` | `0 1px 2px rgba(0,0,0,0.4)` | `none` | `none` | A card at rest |
+| `--tervin-elevation-2` | `0 4px 12px rgba(0,0,0,0.5)` | `none` | `none` | A card under the pointer |
+| `--tervin-elevation-3` | `0 24px 64px rgba(0,0,0,0.6)` | `0 24px 60px rgba(4,4,6,0.28)` | `0 24px 60px rgba(4,4,6,0.28)` | A modal, and the one elevation the flat chromes have |
+| `--tervin-radius-panel` | `12px` | `12px` | `12px` | A panel's corner |
+| `--tervin-radius-card` | `10px` | `10px` | `10px` | A card's |
+| `--tervin-radius-chip` | `6px` | `6px` | `6px` | A chip's and a pill's. The status dot is 6px across and round |
+| `--tervin-radius-modal` | `16px` | `16px` | `16px` | A modal's |
+| `--tervin-radius-button` | `8px` | `8px` | `8px` | A button's |
+
+**The five corners are identical under all three chromes, and that is a decision.** Three chromes,
+one layout, one type scale, one radius scale: a corner that moved with the chrome would make a
+screenshot under one of them stop describing the others, which is the same argument the well's
+interior is pinned on. So is the role set, for a different reason on the same principle: a role's
+colour is the role's and not the chrome's, and a Planner card that changed hue with the furniture
+would make the colour a decoration.
+
+Six of those rows carry a decision rather than a value.
 
 **There are two wells, and the darker one is the floor.** A rule making the ordinary well the floor
 would forbid the second well, so the claim moved down one surface and got *stronger*:
-**`--tervin-well-alt` is the darkest colour either chrome writes, strictly, with no exceptions**, which
-`chrome.test.ts` measures against every property `applyChrome` writes.
+**`--tervin-well-alt` is the darkest colour any chrome writes, strictly, with no exceptions**, which
+`chrome.test.ts` measures against every property `applyChrome` writes. A translucent value is
+resolved over its own chrome's page before it is measured, because a colour with an alpha is not a
+colour until something is behind it.
 
 **Under Graphite the ordinary well now sits above `panel`**, with four of the chrome's colours darker
-than it. A well is identified by being a bounded surface with its own edge, corner and interior
-palette, not by being the darkest thing in the room.
+than it, and under Glow the page itself is below the well. A well is identified by being a bounded
+surface with its own edge, corner and interior palette, not by being the darkest thing in the room.
 `the_ordinary_well_is_free_to_sit_above_the_chrome_around_it` names which surfaces are below it
-under each chrome, so either moving is a decision rather than a drift.
+under each chrome, so any of them moving is a decision rather than a drift.
 
 **The two wells are one step apart under Paper and a real step apart under Graphite.** The design makes
 Paper's ordinary well *white*; Paper here keeps a dark well and takes the same `#050506` floor,
@@ -98,8 +152,10 @@ puts a floor above that cap, so a white ordinary well would have to follow the p
 3.06 to 3.32:1, and the dark ink each was drawn with is still in the file as its own `brightWhite`,
 at 13.24 to 15.31:1 against white.
 
-**`--tervin-well-line` equals the well under Paper on purpose**, because a lighter rim around a dark slab
-on a light page reads as a bevel and Paper Chrome has no bevels. Under Graphite it is a seam.
+**`--tervin-well-line` equals the well under Paper and under Glow on purpose**, because a lighter rim
+around a dark slab reads as a bevel wherever the value gap already draws the edge, and this system
+has no bevels. Under Paper the page is lighter than the well and under Glow it is darker, and in
+both cases the seam is already there. Under Graphite alone the outline is a step of its own.
 
 **`--tervin-line` and `--tervin-hairline` hold the same value under Graphite and different values under
 Paper.** They are two roles rather than two colours, a region boundary against a row boundary inside
@@ -107,7 +163,7 @@ one region, and reading the Graphite column as interchangeable is how a list end
 divider colour: invisible under Graphite and a grid under Paper.
 
 **What the inside of the well is drawn with does not move with the chrome**, so a screenshot of output is
-the same artefact under either chrome and on either well. Six properties, one value each:
+the same artefact under any chrome and on either well. Six properties, one value each:
 `--tervin-well-raised` `#141418`, `--tervin-well-hairline` `#19191B`, `--tervin-well-ink` `#F4F4F6`,
 `--tervin-well-ink-2` `#C6C6CE`, `--tervin-well-accent` `#625CFF`, `--tervin-well-amber` `#D5AB68`.
 They sit in the chrome table even though no chrome varies them, because that is the set
@@ -115,25 +171,37 @@ They sit in the chrome table even though no chrome varies them, because that is 
 unnoticed. `--tervin-well-raised` moved with the two-well change, since at `#0D0D10` a bar drawn on
 the well was a step *below* the lifted well.
 
-The selection colour is the chrome's too, and it is **two** values, the only two here that are not
-opaque: `rgba(98,92,255,0.33)` under Graphite and `rgba(68,66,208,0.22)` under Paper, each with an
-inactive companion at roughly half the alpha, `rgba(98,92,255,0.18)` and `rgba(68,66,208,0.12)`, for
-a pane holding a selection without focus. All four are handed to xterm.js beside a palette's
-sixteen. They are chrome-owned because a palette that could set them could make selected text
+The selection colour is the chrome's too, and it is **three** values: `rgba(139,92,246,0.35)` under
+Glow, `rgba(98,92,255,0.33)` under Graphite and `rgba(68,66,208,0.22)` under Paper, each with an
+inactive companion at roughly half the alpha, `rgba(139,92,246,0.18)`, `rgba(98,92,255,0.18)` and
+`rgba(68,66,208,0.12)`, for a pane holding a selection without focus. All six are handed to
+xterm.js beside a palette's sixteen. They are chrome-owned because a palette that could set them could make selected text
 unreadable in a rectangle it does not own, and the inactive pair exists because the alternative is
 xterm's own flat grey. Neither pair is a custom property, and `chrome.test.ts` names both as
 deliberate omissions.
 
-The overlay scrim is `rgba(4,4,6,0.42)` and is **not** a chrome token: it is one fixed value in
-`.overlay-scrim`, because a scrim mixed from a chrome colour inverts under a light chrome. See
-Geometry.
+The overlay scrim is `--tervin-scrim`, and it became a chrome token when Glow arrived: the flat
+chromes both pin the `rgba(4,4,6,0.42)` that used to be a literal in `.overlay-scrim`, and Glow pins
+a deeper `rgba(6,6,9,0.55)`, because the same wash that dims an off-white page leaves a near-black
+one barely changed. What the literal was guarding against is unchanged and is a different thing: a
+scrim *mixed from* a chrome colour inverts under a light chrome. A value each chrome pins is not a
+value derived from the chrome, and `geometry.test.ts` still measures the ink against every surface
+each chrome paints. See Geometry.
 
-A diff row is a **14% tint of `--tervin-green` or `--tervin-red` over the surface it sits on**,
-mixed at the call site with `color-mix(… 14%, transparent)`, and its text is the ink of that
-surface. A tint written as an opaque colour only works on the background it was picked against.
+A diff row is a **14% tint of the chrome's own green or red over the surface it sits on**, held as
+`--tervin-diff-add` and `--tervin-diff-del`, and its text is the ink of that surface. A tint written
+as an opaque colour only works on the background it was picked against.
 
-**No** gradients, glassmorphism, purple/blue "AI" styling, neon, or glow. Colour is never decoration:
-only state, focus, or brand.
+**Gradient and glow encode state and focus only.** An idle, unselected, not-running element carries
+neither, and glass is honest about where it shows: blur over a flat background is invisible, so the
+material reads on overlays, the palette, modals, the dock and anything drawn over the terminal well,
+and a board column that faked depth behind it would be drawing a material that is not there. Colour
+is never decoration: only state, focus, or brand.
+`a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` in `chrome.test.ts` is what
+holds it, over the stylesheets as text: a rule that paints with `--tervin-gradient`, casts a
+`--tervin-glow-*` or sets a `backdrop-filter` has to carry a selector that says the element is
+running, waiting, selected, focused or current, and `backdrop-filter` is additionally allowed on the
+enumerated glass surfaces because glass is a material rather than a state.
 
 **The accent is a line or a fill, never text, with one exception, and it is named.** It appears as a 2px
 nav underline, a 2px left border on a selected row, a 1px button outline, a prompt glyph, a fill on
@@ -175,8 +243,9 @@ window server for nothing.
 
 ## Terminal palettes, including the ones Tervin did not write
 
-**The table above is the chrome, and the chrome is not a theme.** Two chromes ship and there will not be
-a third from a user, because a chrome somebody wrote could put a light rectangle where the well is.
+**The table above is the chrome, and the chrome is not a theme.** Three chromes ship and there will not
+be a fourth from a user, because a chrome somebody wrote could put a light rectangle where the well
+is. The third one is a product decision taken in the v3 specification, not a stored row.
 What a user chooses is the **terminal palette**, the sixteen ANSI colours, the foreground and the
 cursor, and fifteen of those ship. A palette carries no background of any kind, so no palette,
 shipped or authored, can move the well.
@@ -679,9 +748,19 @@ change that widens it.
 
 ## Instant rejects
 
-Gradients · Glassmorphism · Purple-blue AI styling · Glowing orbs · Emoji · Big rounded cards ·
-Icons in coloured circles · Chat bubbles · Dashboard card clutter · Looping animation · Colour as
-decoration · Fake feature parity · Silent disabled controls · Body text below 12px
+Emoji · Chat bubbles · Icons in coloured circles as decoration (a stat chip badge is tinted, and
+glows only while its count is live) · Ambient gradient or glow on anything idle · Looping animation
+on anything not live · Colour as the only statement of a state · Fake feature parity · Silent
+disabled controls · Body text below 12px · A progress bar whose denominator is not the criteria you
+wrote · Gradient on text (the one accent-as-text exception is cyan on file paths)
+
+**The first three entries used to be *Gradients*, *Glassmorphism* and *Glowing orbs*, flat**, and
+the v3 design replaced the ban with a rule about where those things may appear: gradient and glow
+encode state and focus only. That is a narrower list rather than a looser one, and it is the one a
+test can hold. "No gradients" was enforced by a census of `linear-gradient` in the source, which
+could say a value exists and could never say whether the element carrying it was running; *ambient
+gradient or glow on anything idle* is checked over the stylesheets by selector, which is the thing
+the rule was always about.
 
 **Body text below 12px** is the one of those that reads as a contradiction and is not, and the Type section
 settles it: *body* text is the 13px rung and the 12px secondary rung under it, and it may not go

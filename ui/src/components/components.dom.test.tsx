@@ -285,24 +285,34 @@ describe("every pinned component, under each chrome", () => {
     });
   }
 
-  it("draws_the_same_markup_under_both_chromes_because_no_component_branches_on_one", () => {
-    const graphite = comparable(renderAll("graphite").container);
-    cleanup();
-    seed();
-    const paper = comparable(renderAll("paper").container);
+  it("draws_the_same_markup_under_every_chrome_because_no_component_branches_on_one", () => {
+    // Every chrome against the first rather than one pair. Three of them ship, and a
+    // comparison of two would leave the third free to branch: the claim is about the set.
+    const reference = comparable(renderAll(CHROMES[0]!.id).container);
+    expect(reference.length, "nothing was rendered to compare").toBeGreaterThan(500);
 
-    expect(
-      paper,
-      `A component rendered differently under the two chromes. Paper Chrome's one rule is ` +
-        `that a component never branches on theme — only tokens do — because a branch is ` +
-        `what makes a screenshot under one chrome stop describing the other.`,
-    ).toBe(graphite);
+    for (const chrome of CHROMES.slice(1)) {
+      cleanup();
+      seed();
+      expect(
+        comparable(renderAll(chrome.id).container),
+        `A component rendered differently under ${chrome.name} than under ` +
+          `${CHROMES[0]!.name}. The one rule of this design system is that a component ` +
+          `never branches on the chrome, only tokens do, because a branch is what ` +
+          `makes a screenshot under one chrome stop describing the others.`,
+      ).toBe(reference);
+    }
   });
 
   it("makes_both_of_the_differences_the_comparison_excises_and_makes_them_where_it_says", () => {
     // The complement, and what makes the two exclusions safe: each region has to be
     // genuinely present and genuinely chrome-dependent, or `comparable` above is quietly
     // deleting a control that stopped working.
+    //
+    // One pair rather than all three, on purpose. What is being shown is that the excised
+    // regions *do* move with the chrome, and one pair that differs is a demonstration; a
+    // walk over every pair would assert that no two chromes ever agree on a ratio, which
+    // is not a rule the product holds and would fail the day two wells coincided.
     const first = renderAll("graphite").container;
     const graphiteRatios = palettePreviews(first).map(
       (b) => b.querySelector('[data-testid^="palette-weakest-"]')!.textContent,

@@ -373,14 +373,23 @@ describe("an appearance record stored before the split", () => {
     }
   });
 
-  it("leaves_an_id_naming_nothing_on_the_default_chrome_because_nothing_says_otherwise", () => {
+  it("leaves_an_id_naming_nothing_on_the_dark_chrome_that_existed_when_it_was_stored", () => {
     // The limit of what the migration can honestly claim. A custom palette deleted on
     // another machine could have been drawn for either background, so there is no
-    // evidence to carry and the default stands. That user is told the palette is gone,
-    // which is the part they can act on.
+    // evidence to carry beyond "it was a workspace" and the dark chrome stands.
+    // That user is told the palette is gone, which is the part they can act on.
+    //
+    // **Graphite rather than `DEFAULT_APPEARANCE.chromeId`, and the two parted when Glow
+    // became the default.** This asserted the default because the two agreed, which read
+    // as one claim and was two. Reconstructing what a pre-split workspace was *showing*
+    // is not the same act as choosing what a new one starts on: Glow did not exist when
+    // that record was written, so handing it to a user on upgrade would be inventing a
+    // chrome they were never in. A new profile takes the default; a record being brought
+    // forward takes the chrome it was in, and only Paper and Graphite were.
     expect(appearanceFromStored({ themeId: "deleted-last-week" }).chromeId).toBe(
-      DEFAULT_APPEARANCE.chromeId,
+      GRAPHITE_CHROME_ID,
     );
+    expect(DEFAULT_APPEARANCE.chromeId).not.toBe(GRAPHITE_CHROME_ID);
   });
 
   it("a_record_that_already_names_a_chrome_is_taken_at_its_word", () => {

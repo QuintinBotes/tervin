@@ -416,18 +416,38 @@ describe("the colour table docs/DESIGN.md publishes", () => {
 
   const COLOURS = colourSection();
 
-  /** Every row of the four-column chrome table: property, Graphite, Paper. */
-  const ROWS = [...COLOURS.matchAll(/^\| `(--[\w-]+)`[^|]*\| `(#[0-9A-Fa-f]{6})` \| `(#[0-9A-Fa-f]{6})` \|/gm)]
-    .map(([, property, graphite, paper]) => ({ property: property!, graphite: graphite!, paper: paper! }));
+  /**
+   * Every row of the five-column token tables: property, Glow, Graphite, Paper.
+   *
+   * **Any cell text rather than a hex, and three value columns rather than two.** Both
+   * changed when Glow arrived and both had to. A third chrome is a third column, and the
+   * document publishes values that are not colours at all now: a filter function, three
+   * box-shadows, a `color-mix`, five lengths, and a gradient whose own text contains two
+   * hexes. A regex that required `#RRGGBB` would not have failed on those rows, it would
+   * have *skipped* them, which is the quiet direction: the table would have grown
+   * thirteen rows nothing checked while every assertion here stayed green.
+   *
+   * So a cell is matched as whatever sits between the backticks and compared to what
+   * `applyChrome` writes by exact string. The section holds two tables of this shape, the
+   * colours and the materials, and one regex reads both.
+   */
+  const ROWS = [
+    ...COLOURS.matchAll(/^\| `(--[\w-]+)`[^|]*\| `([^`|]+)` \| `([^`|]+)` \| `([^`|]+)` \|/gm),
+  ].map(([, property, glow, graphite, paper]) => ({
+    property: property!,
+    glow: glow!,
+    graphite: graphite!,
+    paper: paper!,
+  }));
 
-  it("holds_the_two_values_applyChrome_writes_for_every_row", () => {
-    expect(ROWS.length, "the chrome colour table in docs/DESIGN.md is unreadable")
-      .toBeGreaterThan(15);
+  it("holds_the_three_values_applyChrome_writes_for_every_row", () => {
+    expect(ROWS.length, "the chrome token tables in docs/DESIGN.md are unreadable")
+      .toBeGreaterThan(30);
 
     const wrong = ROWS.flatMap((row) =>
       CHROMES.flatMap((chrome) => {
         const written = WRITES.get(chrome.id)!.get(row.property);
-        const stated = chrome.id === "paper" ? row.paper : row.graphite;
+        const stated = row[chrome.id as "glow" | "graphite" | "paper"];
         return written !== undefined && written.toLowerCase() === stated.toLowerCase()
           ? []
           : [`${row.property} under ${chrome.id}: document ${stated}, chrome ${written ?? "nothing"}`];
@@ -436,7 +456,7 @@ describe("the colour table docs/DESIGN.md publishes", () => {
 
     expect(
       wrong,
-      `The chrome colour table in docs/DESIGN.md does not hold the values ` +
+      `The chrome token tables in docs/DESIGN.md do not hold the values ` +
         `themes.ts writes. This table was one dark column for the whole life of the ` +
         `two-chrome split, and its border row printed #323634 — a colour that is in ` +
         `the v2 mockup and has never been in the app.`,
@@ -479,6 +499,10 @@ describe("the colour table docs/DESIGN.md publishes", () => {
 
     expect(printed.length, "the colour section prints no hexes; the scan is broken")
       .toBeGreaterThan(20);
+    // Every hex inside a `linear-gradient(...)` or a `color-mix(...)` cell has to be a
+    // value some chrome writes on its own too, which is what makes the check below reach
+    // inside those cells rather than past them: Glow's gradient prints `#22D3EE`, and the
+    // reason that passes is `--tervin-role-coder`, not the gradient it is written in.
     expect(
       [...new Set(printed)].filter((hex) => !painted.has(hex)),
       `docs/DESIGN.md's colour section prints a hex no chrome writes. A colour in ` +

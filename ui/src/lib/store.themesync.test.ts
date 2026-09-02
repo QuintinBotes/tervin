@@ -34,6 +34,7 @@ import {
   CHROMES,
   DEFAULT_CHROME_ID,
   DEFAULT_PALETTE_ID,
+  GLOW_CHROME_ID,
   GRAPHITE_CHROME_ID,
   PAPER_CHROME_ID,
   findChrome,
@@ -96,8 +97,11 @@ function paletteInForce(): string {
 
 describe("an observed change in the system setting", () => {
   it("with_sync_on_moves_the_chrome_and_leaves_the_palette_alone", () => {
+    // Dark resolves to Glow, which is the default chrome and the product's own answer
+    // for a dark room. Graphite is the other dark chrome and sync never picks it: it is
+    // reached by choosing it, and choosing a chrome is what switches sync off.
     given({ themeSync: true, themeId: "ember" }, "dark");
-    expect(inForce()).toBe(GRAPHITE_CHROME_ID);
+    expect(inForce()).toBe(GLOW_CHROME_ID);
 
     useWorkspace.getState().observeSystemAppearance("light");
 
@@ -140,7 +144,7 @@ describe("an observed change in the system setting", () => {
 
     useWorkspace.getState().observeSystemAppearance("light");
     useWorkspace.getState().observeSystemAppearance("dark");
-    expect(inForce()).toBe(GRAPHITE_CHROME_ID);
+    expect(inForce()).toBe(GLOW_CHROME_ID);
 
     // The field is still Paper after two switches, which is the whole reason the
     // effective chrome is computed rather than stored: turning sync off has to give back

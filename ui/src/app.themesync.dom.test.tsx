@@ -24,7 +24,7 @@ import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { activeChromeId, useWorkspace } from "./lib/store";
-import { GRAPHITE_CHROME_ID, PAPER_CHROME_ID, findChrome } from "./design/themes";
+import { GLOW_CHROME_ID, PAPER_CHROME_ID, findChrome } from "./design/themes";
 
 /** Every handler the app registered, by event name. */
 let listeners: Map<string, (payload: unknown) => void>;
@@ -77,7 +77,9 @@ describe("the system appearance reaching the app", () => {
       useWorkspace.getState().setAppearance({ themeSync: true, themeId: "ember" });
       useWorkspace.getState().observeSystemAppearance("dark");
     });
-    expect(inForce()).toBe(GRAPHITE_CHROME_ID);
+    // Dark is Glow, the default chrome, rather than Graphite: there are two dark chromes
+    // and sync names the product's own.
+    expect(inForce()).toBe(GLOW_CHROME_ID);
 
     systemChangesTo("light");
 
@@ -87,7 +89,7 @@ describe("the system appearance reaching the app", () => {
     // And the chrome is actually repainted, not merely the store updated. These are the
     // custom properties the whole interface is drawn from, read off the real root
     // element — `data-appearance` is what a light chrome flips, and the panel colour is
-    // Paper's own rather than Graphite's.
+    // Paper's own rather than Glow's.
     const root = document.documentElement;
     expect(root.dataset.appearance).toBe("light");
     expect(root.style.getPropertyValue("--tervin-panel")).toBe(

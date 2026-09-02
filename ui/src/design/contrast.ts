@@ -79,6 +79,51 @@ export function relativeLuminance(hex: string): number {
   return 0.2126 * linearise(r) + 0.7152 * linearise(g) + 0.0722 * linearise(b);
 }
 
+/** `rgba(r, g, b, a)` or `rgb(r, g, b)`, with whitespace anywhere a browser allows it. */
+const RGBA =
+  /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([\d.]+)\s*)?\)$/;
+
+/**
+ * A translucent colour resolved against the colour behind it, as an opaque hex.
+ *
+ * Every ratio in this module needs two opaque colours, and the Glow chrome's panel is
+ * not one: it is `rgba(18,19,26,0.72)` over the app background, with a blur behind it.
+ * Nothing could measure it, so before this existed the honest options were to leave the
+ * darkest chrome's most-drawn surface unmeasured or to pretend it was the opaque colour
+ * underneath the alpha, which is a different colour and reads about a tenth of a point
+ * lighter.
+ *
+ * Alpha-blended per channel, source-over, which is what a compositor does: each channel
+ * is `a * source + (1 - a) * backdrop`, rounded to the 8-bit value a screen can show.
+ * The blur is not modelled and cannot be, since what a blur samples is whatever the
+ * window happens to be over, so this is the colour the glass would be over a flat backdrop,
+ * which is the one case a test can pin.
+ *
+ * A hex passes straight through, because a fully opaque colour composited over anything
+ * is itself. That is what lets a caller composite every chrome's token without first
+ * asking which chrome it is holding.
+ */
+export function composite(colour: string, over: string): string {
+  const backdrop = parseHex(over);
+  if (HEX.test(colour)) {
+    const [r, g, b] = parseHex(colour);
+    return hex([r, g, b]);
+  }
+  const parts = RGBA.exec(colour.trim());
+  if (!parts) {
+    throw new TypeError(`Not a colour this module can composite: ${JSON.stringify(colour)}`);
+  }
+  // A bare `rgb()` is opaque, which is the same rule CSS itself applies.
+  const alpha = parts[4] === undefined ? 1 : Number(parts[4]);
+  const source = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+  return hex(source.map((c, i) => Math.round(alpha * c + (1 - alpha) * backdrop[i]!)));
+}
+
+/** Three 0-255 channels as `#RRGGBB`, in the case the chrome file is written in. */
+function hex(channels: number[]): string {
+  return `#${channels.map((c) => c.toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+}
+
 /**
  * WCAG 2.1 contrast ratio between two colours, from 1 (identical) to 21
  * (black against white).

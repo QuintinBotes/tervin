@@ -444,6 +444,48 @@ describe("the design tokens the interface reads", () => {
       // thing a token cannot do. 220 fails that bound outright. The one 180ms in the
       // product, `bell-pulse`, is a literal on purpose because it mirrors a constant in
       // `TerminalPane.tsx`, so it was never a reader either name was waiting for.
+      //
+      // **The twenty-three below are the Glow superset, and they are one entry rather
+      // than twenty-three.** `applyChrome` writes every one of them under every chrome
+      // because a component must never ask which chrome it is in, and `base.css` reads
+      // none of them because the surfaces that will are the components of
+      // `ui/src/design/glow/`, which do not exist yet. So this is the one shape of unread
+      // token this list has never held before: not a rung the system stopped having and
+      // not a colour waiting for a call site that may never come, but a whole vocabulary
+      // landed one commit ahead of its readers, deliberately and in one piece, because
+      // `ChromeTokens` is what makes the three chromes one set.
+      //
+      // The line whoever deletes an entry needs: each of these leaves this list when a
+      // Glow component reads it, and if a name is still here when that work is finished
+      // it is a token the design specified and the product does not draw.
+      "--tervin-diff-add",
+      "--tervin-diff-del",
+      "--tervin-elevation-1",
+      "--tervin-elevation-2",
+      "--tervin-elevation-3",
+      "--tervin-glass",
+      "--tervin-glass-blur",
+      "--tervin-glass-border",
+      "--tervin-glow-amber",
+      "--tervin-glow-cyan",
+      "--tervin-glow-violet",
+      "--tervin-gradient",
+      "--tervin-radius-button",
+      "--tervin-radius-card",
+      "--tervin-radius-chip",
+      "--tervin-radius-modal",
+      "--tervin-radius-panel",
+      "--tervin-role-coder",
+      "--tervin-role-custom",
+      "--tervin-role-planner",
+      "--tervin-role-reviewer",
+      "--tervin-role-tester",
+      // The one of the twenty-three with a reader already in the tree, and it is not a
+      // stylesheet one: `.overlay-scrim` still writes the same literal it always has, and
+      // Task 3 of this phase is what points it at this token. Until then the scrim is a
+      // value the chrome pins and the stylesheet ignores, which is exactly the drift this
+      // list exists to make visible.
+      "--tervin-scrim",
     ]);
   });
 
