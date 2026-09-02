@@ -5109,10 +5109,10 @@ pub struct ShellEnvironment {
     /// The version this build was compiled as, for Settings → About.
     ///
     /// Carried on the environment rather than by a command of its own because it is
-    /// the same kind of fact as everything else here — a standing statement about this
-    /// build — and because the screen that shows it already reads this response. It is
-    /// also half of what the update check compares, and a user weighing that check's
-    /// answer deserves to see this half without turning the check on.
+    /// the same kind of fact as everything else here, a standing statement about this
+    /// build, and because the screen that shows it already reads this response. What it
+    /// answers is "which build am I running", which somebody who compiled this tree
+    /// themselves has no other way to ask.
     pub version: String,
 }
 
@@ -6540,21 +6540,6 @@ pub async fn ctl_set(
         crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
     })
     .await
-}
-
-/// Ask GitHub for the latest release, if — and only if — the user said Tervin may.
-///
-/// The consent gate is inside [`crate::update::check`] rather than here or in the
-/// webview: this function adds nothing to it, so there is no argument order or missed
-/// early-return on this path that could put a request before the stored answer. The
-/// base URL is pinned to the real API here — the overridable parameter exists for the
-/// tests in `tests/update_check.rs`, and no caller-supplied URL crosses the IPC
-/// boundary, where it would be a way to make Tervin send its User-Agent anywhere.
-#[tauri::command]
-pub async fn update_check(state: State<'_, Arc<AppState>>) -> Result<crate::update::UpdateReport> {
-    crate::update::check(&state.store, crate::update::GITHUB_API)
-        .await
-        .map_err(|e| CommandError::new("update_check", e))
 }
 
 /// The global hotkey as it stands: the chord chosen, and whether the OS took it.

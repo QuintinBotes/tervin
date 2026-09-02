@@ -4029,8 +4029,8 @@ function SurfaceDock() {
 
       {/* The application menu, on this side of the divider with Settings and for the same
           reason: neither is a place to be. What it holds is the rows that are about
-          Tervin rather than about what is in the window — which build this is, whether a
-          newer release exists, and where the keyboard, the log and the documentation are.
+          Tervin rather than about what is in the window: which build this is, and where
+          the keyboard, the log and the documentation are.
           `AppMenu`'s own header argues the rows it deliberately does not have.
 
           **Here rather than in the command bar, and the reason is a measurement.** The

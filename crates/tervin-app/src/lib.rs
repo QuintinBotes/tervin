@@ -40,7 +40,6 @@ pub mod state;
 pub mod tasks;
 pub mod tmux_cc;
 pub mod trigger_capture;
-pub mod update;
 pub mod window;
 
 use parking_lot::RwLock;
@@ -1177,7 +1176,6 @@ pub fn run() -> anyhow::Result<()> {
             commands::settings_set,
             commands::ctl_status,
             commands::ctl_set,
-            commands::update_check,
             commands::color_scheme_set,
             commands::system_appearance,
             commands::macos_status,

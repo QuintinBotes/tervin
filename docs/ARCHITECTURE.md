@@ -40,7 +40,6 @@ load-bearing and what the alternatives cost.
 **The host, and the platforms**
 [Compiling is not running, and one enum says which](#compiling-is-not-running-and-one-enum-says-which) ·
 [macOS integration is a table of levels, not a panel of switches](#macos-integration-is-a-table-of-levels-not-a-panel-of-switches) ·
-[The update check is consented, Rust-side, and never a download](#the-update-check-is-consented-rust-side-and-never-a-download) ·
 [The CLI surface is one table, and the binary documents itself](#the-cli-surface-is-one-table-and-the-binary-documents-itself)
 
 **The window**
@@ -65,7 +64,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── session-manager     shells, terminal profiles, SSH, tmux/zellij, serial
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   └── agent-runtime       the AgentRuntime interface and every adapter
-        └── tervin-app    Tauri host, IPC, application state, macOS, the CLI, ctl, updates, tmux -CC
+        └── tervin-app    Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
               └── ui/     React workspace
 ```
 
@@ -1279,29 +1278,6 @@ is that the chord will ever arrive, since a combination the window server keeps 
 accepted here and swallowed before any application sees it, so the copy says "registered with the
 system", never "working". `nothing_is_registered_until_the_system_has_taken_it` holds the flag to
 the call.
-
-## The update check is consented, Rust-side, and never a download
-
-`tervin-app/src/update.rs` is one `GET` to the GitHub releases API and the sentence composed from
-its answer, with the upgrade command for the route this copy came through. Three decisions shaped
-it, each a boundary rather than a feature.
-
-**The gate is inside the module, not in front of it.** The stored consent, off on a fresh install, is
-read by `update::check` itself before any HTTP client exists, so no caller including a compromised
-webview can put a request ahead of the answer. It is in Rust at all because the production CSP pins
-`connect-src` to the app's own origin, and loosening that for one request would hand every future
-XSS the same reach; the one outbound call lives where the OUTBOUND enumeration in
-`tests/nothing_leaves_this_machine.rs` names it, and `no_request_leaves_before_consent` counts
-connections against a real listener to prove the off state opens none.
-
-**The route is observed or admitted unknown, never guessed.** A canonical executable path through
-`Cellar/tervin` is evidence of a formula install, so that copy is told `brew upgrade tervin`. Every
-other location proves nothing, since the `curl` installer and a dragged `.dmg` both leave a bundle
-in `/Applications`, so the sentence says the route cannot be told and lists all three.
-
-**Nothing is downloaded, on any answer.** An unsigned app replacing itself is a security decision
-nobody made, and the module is shaped so it cannot drift into making it: there is no code in it that
-writes a file.
 
 ## The CLI surface is one table, and the binary documents itself
 

@@ -891,11 +891,10 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/AppMenu.tsx": {
     lists: false,
     because:
-      "Six rows written out at the call site and an update block. The one list in it — " +
-      "the routes of an upgrade — is drawn only for a report that named more than one, " +
-      "and every other state of that block has its own sentence rather than an absence: " +
-      "the whole point of the component is that nothing on screen is the honest " +
-      "rendering of exactly one state and would otherwise stand for five.",
+      "Six rows written out at the call site, three of them links. Nothing in the card " +
+      "is gathered from anywhere, so there is no count that can come back zero: the one " +
+      "state a row has beyond being pressable is the build having no opener, and that " +
+      "is a refusal with its own sentence rather than an absence.",
   },
   "components/ApprovalSheet.tsx": {
     lists: false,

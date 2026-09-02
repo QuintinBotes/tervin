@@ -2488,45 +2488,6 @@ export const settingsGet = (key: string) =>
 export const settingsSet = (key: string, value: string) =>
   invoke<void>("settings_set", { key, value });
 
-/**
- * Where the user's answer about update checks is kept.
- *
- * Spelled the same way as `update::CONSENT_KEY` in `crates/tervin-app/src/update.rs`,
- * the only other place that uses it — the same cross-language arrangement as
- * `HELP_PARSING_KEY` above, held together by a test on each side. Absent means off,
- * and nothing writes a default row, so "off" and "never asked" stay distinguishable
- * in the database while behaving identically: no request.
- */
-export const UPDATE_CHECK_KEY = "updates.check";
-
-/**
- * What a completed update check says. Every sentence here was composed in Rust —
- * `update::report` — so the Rust tests hold the wording and this side only prints it.
- */
-export interface UpdateReport {
-  /** The version this build was compiled as. */
-  current: string;
-  /** The release GitHub named. */
-  latest: string;
-  /** Whether `latest` is numerically ahead of `current`. */
-  newer: boolean;
-  /** Both versions, and the install route — or the admission it cannot be told. */
-  sentence: string;
-  /**
-   * The upgrade command for the detected route, or every route when it is unknown.
-   * Empty when there is nothing to upgrade to.
-   */
-  upgrade_commands: string[];
-}
-
-/**
- * Ask GitHub for the latest release. The consent gate is on the Rust side — the
- * command reads the stored answer before any socket opens and refuses without it —
- * so calling this with the switch off is safe and comes back as that refusal, not
- * as a request.
- */
-export const updateCheck = () => invoke<UpdateReport>("update_check");
-
 /** One hole in a saved command. */
 export interface SavedParameter {
   name: string;

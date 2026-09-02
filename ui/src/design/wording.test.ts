@@ -106,13 +106,6 @@ describe("what a control is allowed to call itself", () => {
       ["components/PasteHistory.tsx", /it does not run/],
       ["components/SavedCommands.tsx", /it does not run it/],
       ["components/CommandPalette.tsx", /does not run it/],
-      // The application menu's upgrade command, whose sentence is in the catalogue and
-      // reaches this list through `spoken` above. It is the one control in the product
-      // that types a line somebody might otherwise expect to be *run for them*: Warp's
-      // row in the same position says "Update and relaunch", so the promise here is
-      // carrying more than the picker rule — it is the difference between what this
-      // press does and what the reference's press does.
-      ["components/AppMenu.tsx", /it does not run it/],
     ] as const;
 
     for (const [file, promise] of promises) {

@@ -5551,10 +5551,10 @@ function AboutSection() {
       <div>
         <div className="section-title">Tervin</div>
         <div className="meta">The agent-native terminal workspace.</div>
-        {/* The version, which until spec 30.1 nothing on any screen showed. It is half
-            of what the update check below compares, and it has to be visible without
-            that check being turned on — a user deciding whether to consent deserves to
-            know what they are running first. */}
+        {/* Which build this is. A tree built from source has no installer receipt to
+            read it off, so this line and the one in the application menu are the whole
+            of the answer, and the question is asked whenever somebody is about to
+            report something. */}
         {s.environment?.version && (
           <div className="meta" data-testid="about-version">
             Version {s.environment.version}
@@ -5569,22 +5569,23 @@ function AboutSection() {
         <div className="meta col" style={{ gap: "var(--sp-0)" }}>
           <span>Workspace database, Blocks, events, and audit log are stored locally.</span>
           <span>No telemetry. No cloud sync. No account.</span>
-          {/* The count and the record, not the list. An enumeration spelled out here is a
+          {/* The record, and not a count of it. An enumeration spelled out here is a
               second copy of the one in SECURITY.md, and two copies of one list is how the
-              pair ends up disagreeing, which it already had. The Rust test above is what
-              fails when a fifth appears. */}
+              pair ends up disagreeing, which it already had; a number is the same defect
+              in one word, and the one that stood here had been left behind by two specs
+              that added a call site. What the Rust test above holds is the document's
+              list and the document's own number, so the document is what this points at. */}
           <span>
-            Tervin itself reaches the network in four places, all listed in SECURITY.md,
-            and the update check below is off until you turn it on. An agent you run is a
-            separate program and talks to its own provider.
+            Tervin itself reaches the network only in the places SECURITY.md lists, each
+            with what it carries. An agent you run is a separate program and talks to its
+            own provider.
           </span>
           <span className="mono selectable">{s.environment?.home}/.local/share/tervin</span>
         </div>
       </Field>
-      <UpdatesField />
-      {/* Beside the version and the update check, which is where the question is asked:
-          a reader who has just been told what build this is asks next what vouches for
-          it. macOS, two sections up, already turns two capability rows down for this
+      {/* Beside the version, which is where the question is asked: a reader who has just
+          been told what build this is asks next what vouches for it. macOS, two sections
+          up, already turns two capability rows down for this
           reason — but it says so about *those* rows, and this is the fact itself.
 
           `SECURITY.md` is the record and this is one sentence of it, not a summary: the
@@ -5624,113 +5625,6 @@ function AboutSection() {
         </div>
       </Field>
     </div>
-  );
-}
-
-/**
- * The update check of spec 30.1: a switch, a button, and a sentence.
- *
- * The switch is consent and the button is the action, and they are separate on
- * purpose: turning the check on does not run one, so agreeing to a capability and
- * exercising it stay two decisions. Nothing here schedules anything — the only
- * request this feature ever makes is the one the button press makes.
- *
- * The gate this switch feeds is on the Rust side: `update::check` reads the stored
- * answer before any socket opens, so this component being wrong — or gone — cannot
- * send anything. What it must still get right is the direction of a failed write:
- * the box goes back rather than showing a state the database does not hold, the
- * same repair `MacosSection`'s Touch ID switch makes and for the same reason.
- */
-function UpdatesField() {
-  const s = useWorkspace();
-  const [consented, setConsented] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [report, setReport] = useState<api.UpdateReport | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-
-  useEffect(() => {
-    void api
-      .settingsGet(api.UPDATE_CHECK_KEY)
-      .then((stored) => setConsented(stored === "true"))
-      // A failed read is never evidence a setting was chosen, and the wrong guess
-      // here is the one that offers to open a socket.
-      .catch(() => setConsented(false));
-  }, []);
-
-  async function setConsentTo(on: boolean) {
-    setConsented(on);
-    try {
-      await api.settingsSet(api.UPDATE_CHECK_KEY, on ? "true" : "false");
-    } catch (e) {
-      setConsented(!on);
-      s.pushNotice(describeError(e));
-    }
-  }
-
-  async function checkNow() {
-    setChecking(true);
-    setFailed(null);
-    try {
-      setReport(await api.updateCheck());
-    } catch (e) {
-      // The Rust side's sentence, verbatim: it says what is unknown and why, which
-      // is the whole difference between a failed check and "you are up to date".
-      setReport(null);
-      setFailed(describeError(e));
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  return (
-    <Field
-      label={t("settings.label.updates")}
-      hint={t("settings.updates.hint")}
-    >
-      <Toggle
-        checked={consented}
-        onChange={(on) => void setConsentTo(on)}
-        label={t("settings.label.allowUpdateChecks")}
-        hint={t("settings.updateConsent.hint")}
-        testId="about-updates-consent"
-      />
-      <div className="row" style={{ gap: "var(--sp-3)" }}>
-        <button
-          className="btn btn-xs"
-          data-testid="about-check-now"
-          // Disabled with the reason beside it rather than silently: the switch above
-          // is the reason, and the row's copy says so. Running the press anyway would
-          // only surface the Rust refusal, which is a worse way to say the same thing.
-          disabled={!consented || checking}
-          title={
-            consented
-              ? t("settings.title.checkNow")
-              : t("settings.title.checkNowOff")
-          }
-          onClick={() => void checkNow()}
-        >
-          Check now
-        </button>
-        {checking && <span className="meta">Asking GitHub for the latest release…</span>}
-      </div>
-      {report && (
-        <div className="col" style={{ gap: "var(--sp-1)" }}>
-          <div className="meta" style={{ maxWidth: "76ch" }} data-testid="about-update-result">
-            {report.sentence}
-          </div>
-          {report.upgrade_commands.map((line) => (
-            <div key={line} className="mono selectable" data-testid="about-update-route">
-              {line}
-            </div>
-          ))}
-        </div>
-      )}
-      {failed && (
-        <div className="meta tone-amber" style={{ maxWidth: "76ch" }} data-testid="about-update-failed">
-          {failed}
-        </div>
-      )}
-    </Field>
   );
 }
 

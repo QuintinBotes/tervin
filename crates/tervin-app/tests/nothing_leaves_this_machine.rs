@@ -148,7 +148,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Five, and the shortness is the point. Two of them are the ones spec 19.5's survey
+/// Six, and the shortness is the point. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -156,17 +156,11 @@ struct Site {
 /// a discovery row can be named after what replied rather than after the port. It is a
 /// separate entry rather than a footnote on the row above because this list is keyed on
 /// file and construct, and because what it sends and what it withholds are its own.
-/// The fifth is the update check of spec 30.1, and it is the one deliberate reach past
-/// this machine's own neighbourhood: every other destination here is an address the
-/// user configured or a host from their own `~/.ssh/config`, where `api.github.com` is
-/// Tervin's choice — which is exactly why it is the one site behind a stored consent,
-/// off until given, with `tests/update_check.rs` counting connections to prove the off
-/// state opens none.
 ///
-/// The sixth is spec 32.5's forward manager, which spawns the user's own `ssh` for a
+/// The fifth is spec 32.5's forward manager, which spawns the user's own `ssh` for a
 /// host's declared forwards: the same reachability as a pane running `ssh`, on the
 /// same explicit per-host click, held here as a child process instead of on a pty.
-/// The seventh is not the product at all — the sshd test fixture of spec 32.3, which
+/// The sixth is not the product at all: the sshd test fixture of spec 32.3, which
 /// binds loopback and probes it, compiled only behind a cargo feature that nothing but
 /// dev-dependencies enables. It is declared rather than exempted because this sweep
 /// reads source text, not feature graphs, and an exemption clever enough to verify
@@ -228,24 +222,6 @@ const OUTBOUND: &[Site] = &[
                   is the whole of the exception to the promise, it is a constant rather \
                   than anything read from this machine, and `SECURITY.md` states it where \
                   the promise about environment variables is made.",
-    },
-    Site {
-        path: "crates/tervin-app/src/update.rs",
-        constructs: &["reqwest"],
-        reaches: "api.github.com, this repository's releases route, and only once the \
-                  user has turned the check on: the stored consent is read before any \
-                  client is built, so the off state — which is the shipped state — \
-                  opens no socket at all. That host is where the request lands and not \
-                  only where it is addressed: `same_origin_redirects` follows a redirect \
-                  while it stays on this host and scheme and refuses one that leaves \
-                  them, naming the host it declined — reqwest's default would have \
-                  followed up to ten hops anywhere. reqwest's default proxy behaviour \
-                  applies here as it does to the model endpoint above.",
-        carries: "a bare `GET` with no body. The one header beyond reqwest's defaults \
-                  is a User-Agent naming Tervin and its version, which GitHub requires \
-                  of an API caller. The reply becomes a sentence naming both versions \
-                  and the upgrade command; nothing is downloaded, on this path or any \
-                  other.",
     },
     Site {
         path: "crates/tervin-app/src/connection_profiles.rs",

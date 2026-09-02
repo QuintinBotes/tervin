@@ -35,14 +35,6 @@ chrono.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-# The update check of spec 30.1: one `GET` to the GitHub releases API, and the only
-# HTTP this crate does — `src/update.rs` is the whole of it, and it is in the OUTBOUND
-# list `tests/nothing_leaves_this_machine.rs` holds. The version and TLS backend match
-# agent-runtime's exactly, so this is a second edge into a crate the lock file already
-# resolves rather than a second HTTP stack; the feature set is the subset this one call
-# needs (no `stream` — nothing here is a body worth streaming, and an update that
-# downloaded anything is the thing spec 30.1 rules out by name).
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 # `tray-icon` is the menu bar extra of slice 18.3, and it is the only feature turned on
 # here. Notably *not* `image-png`: that one exists so an icon can be decoded from a file,
 # and Tervin's status item is drawn rather than shipped — `macos::menu_bar::mark_rgba`

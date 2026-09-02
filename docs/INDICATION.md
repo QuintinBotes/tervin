@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of 20.1's re-run.** 27 asynchronous store actions · 38 `.catch(() => {})`
 hits, of which 3 are this document's own back-references written into comments, so 35
-live sites · 29 binding-free `catch {}` · 62 `disabled={…}` expressions, of which 1 is
-again a back-reference written into a comment, so 61 controls · 21 timers and
+live sites · 29 binding-free `catch {}` · 60 `disabled={…}` expressions, of which 1 is
+again a back-reference written into a comment, so 59 controls · 21 timers and
 9 `requestAnimationFrame` calls · 391 distinct field names across the exported
 interfaces in `api.ts`.
 
@@ -259,8 +259,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-62 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 62 are below: 61 controls and, as in §1's `.catch` count, one comment
+60 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 60 are below: 59 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which is listed because a reader who found it and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition — the approval sheet's six buttons are one row here
@@ -312,9 +312,7 @@ settles it, and nobody has done that hover.
 | `SettingsPanel` — Look again (Agents) | a discovery walk is already running | the label itself, which reads "Looking…" for as long as it is. The same answer the two seal checks give, and for the same reason: the control is where the reader is already looking, so nothing has to be hovered. The walk probes nine loopback ports and resolves an agent binary per runtime, which is long enough that a second press without this would look like the first had done nothing | added with the refresh |
 | `SettingsPanel` — Check the seal (Ledger) | a walk is already running | the label itself, which reads "Checking…" for as long as it is — the same control and the same word as `LedgerSurface`'s, from the same `sealState`, because two wordings of one verification is how `not checked` becomes `unbroken` in only one of the two places that draw it. The walk is the whole ledger from the first row, which is why it can take long enough to be worth saying at all | added with Settings' Ledger section |
 | `SettingsPanel` — Export (Ledger) | there is no host route that writes the ledger out; `ledger_recent` and `ledger_verify` are the whole of the vocabulary | the row's own clause, on screen above it — nothing here writes the file out, and *proof* is the one word a tamper-evident seal may not be described with — plus the same sentence in a `title`. Dim rather than a `refused` sentence in the control column: the three `refused` rows in that panel are decisions Tervin has taken, and this is a route nobody has built, which is a different fact. Dim rather than absent for this section's own reason, and the clause is on screen rather than only in the `title` because a browser dispatches no pointer events to a disabled control | added with Settings' Ledger section — the same missing route `LedgerSurface` already draws |
-| `SettingsPanel` — Check now (updates) | the consent switch above it is off, or a check is in flight | the switch's own hint — "off: nothing is sent" — is the sentence, on screen directly above; the button adds a `title` saying nothing is asked of GitHub until the switch is on, and while checking an adjacent "Asking GitHub for the latest release…" replaces the silence. Disabled rather than failing on press: the Rust gate would refuse anyway, and a control that always errors is a worse indication than one that says why it is off | present — added by spec 30.1 |
 | `AppMenu` — Documentation, Release notes, Report an issue | the probe for the opener plugin answered that this build has none, so a URL cannot be handed to a browser | the refusal drawn above the three of them — "This build has no opener, so a link cannot be handed to your browser." — with the same sentence in each row's `title`. One line for three rows, because it is one fact about the build rather than three about the links, and on screen rather than only in a tooltip for this section's own reason: a browser dispatches no pointer events to a disabled control. Dim rather than absent, because a row that is not there says nothing about why it is not there, and these three are the only rows in the menu that leave the window | added by the application menu |
-| `AppMenu` — the upgrade command | no pane is focused, so there is no prompt to type it at | a `title` naming exactly that. The command itself stays legible on the face of the control, which is the label rather than a verb — the button *is* the text it will type — so what is lost while it is dim is the press and not the answer to "what would this run". It is the one control in the menu whose condition is about the workspace rather than about the build | added by the application menu |
 | `SavedCommands` — Save | name or template is empty | as above | present |
 | `ConnectionsPanel` — every row, `Row.disabled` | a connection is opening | §4 | recorded |
 | `ConnectionsPanel` — `name`, `rename`, `forget`, `history`, Attach as tabs, Detach | the same panel-wide flag: a connection is opening | §4, the same as the row each sits on. Six expressions where there used to be none, and nothing about the drawing changed: these controls were inside the row's own `<button>` and inherited its `disabled` — which is also why a screen reader announced them as part of the row's label rather than as controls. A button may not contain a button, so they are siblings now, and what they inherited they carry | recorded — the inheritance made explicit, not a new state |

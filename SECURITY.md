@@ -124,7 +124,7 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Seven, as of this writing, and the test above fails when an eighth appears.
+Six, as of this writing, and the test above fails when a seventh appears.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
@@ -132,7 +132,6 @@ Seven, as of this writing, and the test above fails when an eighth appears.
 | `agent-runtime/src/local/identify.rs` | The same host and port as the row above, on a product's own route (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than under `/v1`, which is the shared dialect and cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has answered. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs outside any turn and stops at the first reply carrying the key that names its product. |
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call: it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
-| `tervin-app/src/update.rs` | GitHub's releases API, `api.github.com`, when you press Check now in Settings → About, and only once you have turned the check on there. The switch ships off and the stored consent is read before any connection opens. This is the one destination Tervin chose rather than you, which is why it is the one behind a consent. A redirect is followed only while it stays on the same host and scheme. | A bare `GET` for this repository's latest release, with no body. The one header beyond the defaults is a User-Agent naming Tervin and its version, which GitHub requires of any API caller. Nothing is ever downloaded for you: an unsigned app replacing itself is a security decision nobody has made. |
 | `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, running `ssh -N -o ExitOnForwardFailure=yes <alias>`, the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through afterwards is the traffic your own programs put through the forwarded ports. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
 
@@ -393,27 +392,7 @@ whether a script may address Tervin at all and says nothing about what it may th
 is not consulted and cannot read the answer, and no test here observes any of it. The switch, the
 containment rule and the audit rows are Tervin's.
 
-### The update check, saved endpoints, and tmux control mode
-
-**The update check is one `GET` behind a consent, and its reply is bounded.** It is the
-`tervin-app/src/update.rs` row of [the network
-table](#every-place-tervins-own-process-reaches-the-network) above. What that row does not carry
-is the bound on the *answer*: the body is read in chunks against 256 KiB and refused at the first
-chunk that crosses it, and a reply whose declared length is already over is refused before any of
-it is read. Over-length is reported as a check that failed, never as up to date.
-`a_reply_too_large_to_be_a_release_is_refused_rather_than_read` drives three shapes at a real
-listener: a flood that declares its size, a flood that arrives chunked, and a peer that declares
-32 MiB and sends nothing, the case counting alone cannot refuse.
-
-**And the answer cannot move the request off that host.** reqwest's default policy would have followed
-up to ten redirects to anywhere, which would make the table's row true of the first hop and of
-nothing after it. A redirect is now followed only while it stays on the host and scheme that were
-asked, so a renamed repository, which `api.github.com` answers with a `301` to itself, still
-resolves, and one that leaves either is refused with the host it pointed at named.
-`a_redirect_to_another_host_is_refused_and_nothing_reaches_it` puts a good release on a second
-loopback server under a different host name and requires that server to see no connection at all,
-and `a_redirect_that_stays_on_the_host_is_followed_so_a_rename_still_answers` requires the rename
-to work.
+### Saved endpoints and tmux control mode
 
 **A saved model endpoint records a variable's name and never its value.** `agents.toml` keeps the
 address of an endpoint you added and, at most, the name of the environment variable its key is

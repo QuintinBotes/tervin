@@ -128,10 +128,10 @@ export const STRINGS = {
 
   /* ------------------------------------------------------------------ the application menu
    *
-   * Six rows and an update block. The four sentences under `menu.update.` are the ones
-   * that carry the honesty rule here: three of them separate *nobody asked* from *there
-   * is nothing newer*, and the fourth says outright that pressing the control types a
-   * command rather than performing an upgrade. `AppMenu.tsx`'s header is the argument. */
+   * Six rows and the build's version. `menu.external.none` is the one sentence here that
+   * carries the honesty rule: three of the six rows do nothing but hand a URL to a
+   * browser, and a build without the opener plugin draws them dim with that sentence
+   * above them rather than dropping them. `AppMenu.tsx`'s header is the argument. */
 
   "menu.label": "Application menu",
   "menu.title": "Tervin: this build, and where its settings, keyboard, log and documentation are.",
@@ -151,18 +151,6 @@ export const STRINGS = {
   "menu.issues": "Report an issue",
   "menu.external.title": "Opens {url} in your browser.",
   "menu.external.none": "This build has no opener, so a link cannot be handed to your browser.",
-
-  "menu.update.off":
-    "Update checks are off, so Tervin has not asked whether a newer release exists.",
-  "menu.update.allow": "Allow update checks",
-  "menu.update.unasked":
-    "Update checks are allowed and none has been made in this window yet, so whether a newer release exists is unknown.",
-  "menu.update.check": "Check now",
-  "menu.update.checking": "Asking GitHub for the latest release…",
-  "menu.update.notSelfUpdating":
-    "Tervin does not upgrade itself. The command is typed at the focused pane's prompt, and it does not run it.",
-  "menu.update.typed": "Types the command at the focused pane's prompt. It does not run it.",
-  "menu.update.noPane": "No pane is focused, so there is nowhere to type the command.",
 
   /* ------------------------------------------------------------------ the inspector */
 
@@ -1419,8 +1407,6 @@ export const STRINGS = {
     "xterm's built-in renderer. The slowest and the one with no GPU in the path.",
   "settings.renderer.none": "No pane has attached a renderer yet, so there is nothing to report.",
   "settings.renderer.webgl.why": "The fastest, and the one that can take the window down with it.",
-  "settings.title.checkNow": "Ask GitHub for the latest release.",
-  "settings.title.checkNowOff": "Off until the switch above is on. GitHub is asked nothing.",
   "settings.title.newPane": "Split the focused pane instead of opening a tab",
   "settings.title.newTab": "A new tab, with a shell in it",
   "settings.title.useAsDefault": "Use as the default",
@@ -1505,7 +1491,6 @@ export const STRINGS = {
   "settings.label.agentProfiles": "Agent profiles",
   "settings.label.aliasesAndFunctions": "Aliases and functions",
   "settings.label.allowExternalControl": "Allow external control",
-  "settings.label.allowUpdateChecks": "Allow update checks",
   "settings.label.audibleBell": "Audible bell",
   "settings.label.auditLog": "Audit log",
   "settings.label.blinkingCursor": "Blinking cursor",
@@ -1558,7 +1543,6 @@ export const STRINGS = {
   "settings.label.terminalRenderer": "Terminal renderer",
   "settings.label.translucency": "Window opacity and background blur · not offered",
   "settings.label.unclassified": "Messages Tervin could not classify",
-  "settings.label.updates": "Updates",
   "settings.label.visualBell": "Visual bell",
   "settings.label.whatThisTabReports": "What this tab reports",
   "settings.label.yourBindings": "Your bindings",
@@ -1620,7 +1604,7 @@ export const STRINGS = {
     "How risk is classified, what the policy answers, and the append-only record of both.",
   "settings.section.macos": "What Tervin does natively on this machine, and what it does not.",
   "settings.section.about":
-    "What this build is, where it keeps your data, and the four places it reaches the network.",
+    "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
   // row of their own, and the control on it is named for the section rather than for the
   // state. "Show" seven times over is seven controls with one accessible name between
@@ -1652,10 +1636,6 @@ export const STRINGS = {
     "Nothing here writes the ledger out. The recent rows and a seal check are the whole of what the host offers, and proof is the one word a tamper-evident seal may not be described with.",
   "settings.export.control": "Export",
 
-  "settings.updateConsent.hint":
-    "Off, nothing is sent; on, pressing Check now sends one request naming only Tervin and its version.",
-  "settings.updates.hint":
-    "A check compares this build against the latest version on GitHub's releases API. Nothing is ever downloaded for you: the answer is a sentence and the command to run.",
   "settings.aboutKeyboard.hint":
     "The chords in force; the Keyboard section has every action and is where they are changed.",
   "settings.signature.refused":
@@ -2221,8 +2201,6 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.shellIntegration.hint",
   "settings.agentProfiles.hint",
   "settings.localFirst.hint",
-  "settings.updates.hint",
-  "settings.updateConsent.hint",
   "settings.disclosure.hint",
   "settings.keyHints.hint",
   "settings.policyRules.hint",
@@ -2266,7 +2244,6 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.field.binaryResolves",
   "settings.field.noBinary",
   "settings.acp.unconfirmed",
-  "settings.title.checkNowOff",
   "connections.forwards.idle",
   // Triggers: an action stated rather than offered, and the answer that has stopped
   // covering what it was given for.
@@ -2297,16 +2274,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "tasks.trigger.fromProject.why",
   "tasks.trigger.neverMatched",
   "tasks.unused.adoptedByNothing",
-  // The application menu. Three of these separate "nobody asked" from "there is nothing
-  // newer" — a shortening that dropped the clause about what was *not* asked would turn
-  // each into a claim the check never made — and the fourth is the one this menu exists
-  // to get right: the control types a command, and Tervin does not upgrade itself. The
-  // last two are refusals naming what is missing rather than saying a control is off.
-  "menu.update.off",
-  "menu.update.unasked",
-  "menu.update.notSelfUpdating",
-  "menu.update.typed",
-  "menu.update.noPane",
+  // The application menu. A refusal naming what is missing rather than a control that
+  // is merely off: the three rows it covers stay on screen and dim, so the sentence is
+  // the only thing carrying why they cannot be pressed.
   "menu.external.none",
 ]);
 

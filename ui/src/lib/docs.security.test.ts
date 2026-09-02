@@ -46,9 +46,9 @@
  *
  * ## The surfaces the review after it added
  *
- * Spec 34 re-ran that method over what the gap programme built — a control socket, a
- * scripting dictionary, an update check, saved endpoints, tmux control mode — and the
- * document gained a paragraph for each. Those paragraphs are held here the same way,
+ * Spec 34 re-ran that method over what the gap programme built: a control socket, a
+ * scripting dictionary, saved endpoints and tmux control mode. The document gained a
+ * paragraph for each, and those paragraphs are held here the same way,
  * with one addition the earlier ones did not need: two of them state that something is
  * **not** gated, and an absence is the claim a reader is least able to check. So
  * `read_block` and `open_tab` are read back as functions and asserted to reach no
@@ -71,7 +71,6 @@ const DAEMON_PROCESS = read("crates/tervin-app/src/daemon.rs");
 const CTL = read("crates/tervin-app/src/ctl.rs");
 const SCRIPTING = read("crates/tervin-app/src/macos.rs");
 const SDEF = read("crates/tervin-app/Tervin.sdef");
-const UPDATE = read("crates/tervin-app/src/update.rs");
 const PROFILE = read("crates/agent-runtime/src/profile.rs");
 const TMUX_HOST = read("crates/tervin-app/src/tmux_cc.rs");
 const TMUX_PROTOCOL = read("crates/session-manager/src/tmux_control.rs");
@@ -366,24 +365,6 @@ const CONFIRMATIONS: { where: string; claim: string; test: string; source: strin
     claim: "nothing a script can address runs a command",
     test: "nothing_a_script_reaches_can_run_anything",
     source: "crates/tervin-app/tests/scripting_dictionary.rs",
-  },
-  {
-    where: "## Local attack surface",
-    claim: "an over-length update reply is refused rather than read",
-    test: "a_reply_too_large_to_be_a_release_is_refused_rather_than_read",
-    source: "crates/tervin-app/tests/update_check.rs",
-  },
-  {
-    where: "## Local attack surface",
-    claim: "a redirect off the host the check asked is refused, and a same-host one is followed",
-    test: "a_redirect_to_another_host_is_refused_and_nothing_reaches_it",
-    source: "crates/tervin-app/tests/update_check.rs",
-  },
-  {
-    where: "## Local attack surface",
-    claim: "a renamed repository still answers, so the policy is not refuse-everything",
-    test: "a_redirect_that_stays_on_the_host_is_followed_so_a_rename_still_answers",
-    source: "crates/tervin-app/tests/update_check.rs",
   },
   {
     where: "## Local attack surface",
@@ -757,7 +738,7 @@ describe("SECURITY.md against the code it describes", () => {
     const dictionary = passage(
       LOCAL_SURFACE,
       "**The dictionary declares two verbs and three read-only properties,",
-      "### The update check",
+      "### Saved endpoints and tmux control mode",
     );
     for (const name of [...verbs, ...properties]) {
       const missing = `SECURITY.md does not name \`${name}\`, which the sdef declares`;
@@ -789,26 +770,6 @@ describe("SECURITY.md against the code it describes", () => {
     // so what is held is the claim itself: the entry has to still say nothing has
     // observed it, which is the sentence that changes on the day something does.
     expect(KNOWN_GAPS).toContain("has been observed by nothing");
-  });
-
-  it("the_update_replys_bound_is_the_constant_the_check_enforces", () => {
-    const bound = constant(UPDATE, "MAX_REPLY_BYTES");
-    const update = passage(
-      LOCAL_SURFACE,
-      "**The update check is one `GET` behind a consent, and its reply is bounded.**",
-      "**A saved model endpoint",
-    );
-    expect(update).toContain(`${bound / 1024} KiB`);
-
-    // Both halves, because neither refuses the other's case: counting cannot refuse a
-    // peer that declares 32 MiB and sends nothing, and a declared length cannot refuse
-    // a chunked flood that declares nothing at all.
-    expect(UPDATE).toContain("content_length()");
-    expect(UPDATE).toContain(".chunk()");
-    expect(update).toContain("declared length");
-
-    // The one thing a reader must not be able to conclude from an over-length reply.
-    expect(update).toContain("never as up to date");
   });
 
   it("a_saved_endpoint_has_no_field_the_documents_exception_could_hide_in", () => {
