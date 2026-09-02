@@ -426,7 +426,8 @@ export function deserialise(
  * id this tree should hold or null to leave the pane out; and `normalise` runs on the
  * way up, so this cannot produce the single-child split or the same-direction nesting
  * the rest of this module's operations are careful never to leave behind. That is why
- * `normalise` is private and stays that way: every build goes through here.
+ * `normalise` is private and stays that way: every build from an outside shape goes
+ * through here, and {@link deserialise} is this function's one caller.
  */
 function fromShape(
   shape: unknown,

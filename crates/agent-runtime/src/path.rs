@@ -1,10 +1,10 @@
 //! The shared PATH resolution, reached from async code.
 //!
 //! The resolution itself is [`tervin_core::binaries`] — one implementation for every
-//! crate, because `session-manager` looks up `tmux` against the same
-//! launchd PATH that made this crate report its agents missing. What lives here is
-//! the one thing that is specific to this crate: every caller arrives from an
-//! `async fn` behind a `#[tauri::command]`, and the login-shell probe is blocking.
+//! crate, because `session-manager` looks up `tmux` against the same launchd PATH
+//! that made this crate report its agents missing. What lives here is the one thing
+//! that is specific to this crate: every caller arrives from an `async fn` behind a
+//! `#[tauri::command]`, and the login-shell probe is blocking.
 //!
 //! So these are thin wrappers rather than a second implementation. They exist to put
 //! the probe somewhere it cannot park a thread that other IPC commands are waiting

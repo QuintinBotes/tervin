@@ -226,8 +226,8 @@ because they ask different things of you:
 
 The fourth exists because a discovery result also carries an availability flag, and that
 flag covers two different claims — "it is not there" and "the search could not tell".
-Only the sentence separates them, so `tmux_control.rs` matches on that
-sentence rather than on the flag when it decides whether to call a program missing.
+Only the sentence separates them, so `tmux_control.rs` matches on that sentence rather
+than on the flag when it decides whether to call a program missing.
 
 An agent the probe could not reach a conclusion about is reported as **unknown**, with the
 probe's own sentence, rather than as not installed. An absence Tervin observed and a

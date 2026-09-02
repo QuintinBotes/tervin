@@ -1,8 +1,8 @@
 //! Sessions and connections.
 //!
 //! Everything a pane can be attached to: a local shell, an SSH host, a tmux
-//! session, or a WSL distribution. Each resolves to a
-//! [`LaunchSpec`] — a program and arguments — which `terminal-core` runs in a PTY.
+//! session, or a WSL distribution. Each resolves to a [`LaunchSpec`], a program and
+//! arguments, which `terminal-core` runs in a PTY.
 //!
 //! The design decision that runs through this module: **attach, do not
 //! reimplement.** Tervin does not speak the SSH protocol. It launches the user's

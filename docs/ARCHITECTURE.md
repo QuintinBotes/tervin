@@ -809,14 +809,13 @@ exiting.
 
 ### A saved connection is stored, and a row this version cannot read survives the write
 
-`Connections::discover` re-reads `~/.ssh/config`, `/etc/shells` and tmux on every
-call, which is right for a list of what exists on the machine and useless for a list of what the
-user chose to keep. So `tervin-app/src/connection_profiles.rs` puts a named connection in the
-workspace database's key-value table rather than in a fourth config file to find, migrate and
-explain. What is stored is an id, a label, a kind and a directory: no host, user, port or
-credential, because `ssh` re-reads the same config and a copy taken at save time diverges the moment
-a `Match` block applies. The launch spec is resolved on read, so the row previews the command the
-current config produces.
+`Connections::discover` re-reads `~/.ssh/config`, `/etc/shells` and tmux on every call, which is
+right for a list of what exists on the machine and useless for a list of what the user chose to
+keep. So `tervin-app/src/connection_profiles.rs` puts a named connection in the workspace database's
+key-value table rather than in a fourth config file to find, migrate and explain. What is stored is
+an id, a label, a kind and a directory: no host, user, port or credential, because `ssh` re-reads
+the same config and a copy taken at save time diverges the moment a `Match` block applies. The
+launch spec is resolved on read, so the row previews the command the current config produces.
 
 **The stored value is parsed one element at a time, and a row that fails is carried through the next
 write untouched.** That is "do not drop what you cannot classify" applied to storage: the row is

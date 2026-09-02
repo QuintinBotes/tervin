@@ -676,7 +676,6 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         </Group>
       )}
 
-
       {c.wsl.length > 0 && (
         <Group label={t("connections.label.wsl")} hint={t("connections.wsl.hint")}>
           {c.wsl.map((distro) => (

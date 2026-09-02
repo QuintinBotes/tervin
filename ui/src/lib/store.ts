@@ -23,7 +23,6 @@ import {
   wellIsDark,
 } from "../design/themes";
 import type { TerminalPalette } from "../design/themes";
-import { paletteFromImportedPalette, type ImportedPalette } from "../design/theme-file";
 import {
   closePane as closePaneNode,
   detachPane as detachPaneNode,
@@ -2988,19 +2987,6 @@ interface WorkspaceActions {
    */
   saveCustomPalette: (palette: TerminalPalette) => string | null;
   /**
-   * Register a palette read from another terminal, and do not apply it.
-   *
-   * Offered, never adopted. The colours arrive from a file on this machine that the
-   * user has not been asked about yet, so importing them silently would be a workspace
-   * that changed colour because another application is installed. It goes into the
-   * picker with its source named, and `appearance.themeId` is untouched until somebody
-   * chooses it.
-   *
-   * Returns the sentence saying why it was refused, or null — the same contract as
-   * `saveCustomPalette`, which is what does the storing.
-   */
-  importPalette: (palette: ImportedPalette) => string | null;
-  /**
    * Forget a palette the user wrote.
    *
    * A workspace still on that palette moves back to the default here, out loud. It would
@@ -5546,20 +5532,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // is the chrome's under both themes, so no edit to these sixteen colours changes
     // what a program should assume about the background it is drawing on.
     return null;
-  },
-
-  importPalette: (imported) => {
-    // The shipped default rather than whatever is in force. The foreground and the
-    // cursor have to come from a palette that was measured against the well; one in
-    // force may itself be an imported palette wearing borrowed text colours, and
-    // building the next one on it would compound.
-    const base = findPalette(DEFAULT_PALETTE_ID);
-
-    const built = paletteFromImportedPalette(imported, base);
-    if ("problem" in built) return built.problem;
-    // Through `saveCustomPalette`, so an imported palette is stored, capped, validated
-    // and persisted by exactly the machinery a hand-written one is. Nothing applies it.
-    return get().saveCustomPalette(built.palette);
   },
 
   deleteCustomPalette: (id) => {

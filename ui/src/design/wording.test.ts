@@ -40,10 +40,10 @@ const SOURCES = walk(SRC).map((path) => ({
  *
  * The promises below are found by searching the file that draws them, which is right — a
  * promise moved to another surface is a promise that has to be argued about again. A
- * promise moved into the *catalogue* has not moved surface, and `t("menu.update.…")` at
- * the call site is a twenty-character key where a sentence should have been: the search
- * would find nothing and the entry would report a control that has stopped making its
- * promise as one that never had to. `prose.test.ts`'s `spokenSource` is the same
+ * promise moved into the *catalogue* has not moved surface, and `t("menu.external.none")`
+ * at the call site is an eighteen-character key where a sentence should have been: the
+ * search would find nothing and the entry would report a control that has stopped making
+ * its promise as one that never had to. `prose.test.ts`'s `spokenSource` is the same
  * resolution for the same reason, one budget along. A pattern that matched a wrapped
  * literal still matches, because the catalogue's value is one line and the `\s+` in those
  * patterns matches a single space.

@@ -402,6 +402,9 @@ const THEME = EditorView.theme({
  * Each name is one the standard, history or search keymaps below would otherwise
  * install: ⌘F ⌘G ⇧⌘G are the terminal's find, ⌘D splits a pane, ⌘[ and ⌘] move focus
  * between panes, and Escape closes the panel.
+ *
+ * ⇧⌘U was on this list until the character picker went. Nothing in `keymap.ts` claims
+ * that chord now, so the editor keeps CodeMirror's own binding for it, `redoSelection`.
  */
 const CLAIMED_BY_THE_APP = new Set([
   "Mod-f",

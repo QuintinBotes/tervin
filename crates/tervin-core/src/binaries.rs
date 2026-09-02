@@ -18,10 +18,10 @@
 //! ACP agents and for nothing else. `session-manager` kept its own `which` over
 //! `std::env::var_os("PATH")` alone, so on the same Finder-launched bundle a
 //! Homebrew `tmux` was invisible and the multiplexer list was silently empty.
-//! Shell discovery
-//! escaped that migration by carrying a hardcoded list of directories, which is the
-//! workaround this module exists to replace; it reads [`search_dirs`] now, because a
-//! caller that enumerates needs the same two search paths a caller that resolves gets.
+//! Shell discovery escaped that migration by carrying a hardcoded list of
+//! directories, which is the workaround this module exists to replace; it reads
+//! [`search_dirs`] now, because a caller that enumerates needs the same two search
+//! paths a caller that resolves gets.
 //!
 //! `tervin-core` is the crate every other one already depends on, so putting it here
 //! is what makes "one resolution" true rather than aspirational. It is also why this

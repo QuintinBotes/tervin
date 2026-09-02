@@ -5,7 +5,11 @@
  * The reference for this control is Warp's account menu — *Update and relaunch · What's
  * new · Settings · Keyboard shortcuts · Documentation · Feedback · View logs · Join
  * Slack · Upgrade · Invite a friend · Log out*. Four of those eleven are rows this
- * product refuses on purpose.
+ * product refuses on purpose. A fifth, *Update and relaunch*, is absent for a different
+ * reason, and it is not a refusal: this tree is built from source and ships through no
+ * installer, so there is no release channel for a check to read and nothing for such a
+ * row to do. The releases page is still a link below, because past release notes are a
+ * document rather than a channel.
  *
  * ## The four that are not here
  *
@@ -69,11 +73,13 @@ const ISSUES_URL = "https://github.com/QuintinBotes/tervin/issues";
 /**
  * The card's width, and the gap it keeps from the control and the window's edge.
  *
- * 320 rather than the profile menu's 300, because the widest thing this card has to
- * hold is not a row: it is the refusal drawn when the build has no opener, which is a
- * sentence. Wider than about 360 and a menu of six short rows starts reading as a
- * panel. 4px is the offset every other popover in this product uses between a control
- * and the card it opens.
+ * 320 is inherited rather than measured. It was set against the update block, whose
+ * two-hundred-character sentence wrapped to six lines at the profile menu's 300, and
+ * that block is gone. The widest thing this card holds now is the refusal drawn when
+ * the build has no opener; nobody has measured that sentence at 300, so the width stays
+ * where it was rather than being narrowed on a guess. Wider than about 360 and a menu of
+ * six short rows starts reading as a panel. 4px is the offset every other popover in this
+ * product uses between a control and the card it opens.
  */
 const CARD_WIDTH = 320;
 const EDGE_GAP = 4;
