@@ -1128,7 +1128,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // what is sent, which is the argument `steprunner` makes for itself. What makes it
     // hold here is that the thing sent is *one command*, rendered by the host from the
     // argv it will run, shown whole to Tervin Rules, and never composed from anything the
-    // pane is holding — no scrollback, no screen, nothing typed. A denial is a denial:
+    // pane is holding: no scrollback, no screen, nothing typed. A denial is a denial:
     // `runZellijVerb` is the only path to `zellij_action`, and it does not call it unless
     // the gate allows. What the gate is worth on the shipped rule set is in this file's
     // header, and it is less than this paragraph on its own suggests.
