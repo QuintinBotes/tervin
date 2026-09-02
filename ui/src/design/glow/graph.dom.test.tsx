@@ -152,6 +152,31 @@ describe("the Glow graph", () => {
     expect(container.querySelector("svg")).toBeNull();
   });
 
+  it("groups_the_picture_rather_than_flattening_it_into_one_image", () => {
+    // `role="img"` was the first spelling and it is wrong here: an image has presentational
+    // children, so every node's own role and name would be stripped and the whole graph
+    // would announce as one sentence with nothing to walk into. A group keeps the summary
+    // and leaves the nodes reachable.
+    const { container } = graph();
+    const canvas = container.querySelector("svg")!;
+    expect(canvas.getAttribute("role")).toBe("group");
+    expect(canvas.getAttribute("aria-label")).toBe("3 Threads, 2 recorded handoffs");
+    expect(canvas.querySelectorAll('[role="button"]')).toHaveLength(3);
+  });
+
+  it("draws_the_roles_view_without_the_boxes_the_threads_view_puts_specs_in", () => {
+    // Handed the same clustered input, switched. A cluster is a Spec and a role is not
+    // under one, which is section 8's own split, and the layout is what enforces it: a
+    // caller that flipped the view without also clearing its clusters gets the right
+    // picture rather than roles boxed under Specs they are not in.
+    const { container } = graph({ view: "roles" });
+    expect(container.querySelectorAll(".glow-graph-cluster")).toHaveLength(0);
+    expect(container.querySelectorAll(".glow-graph-node")).toHaveLength(3);
+    expect(container.querySelector("svg")!.getAttribute("aria-label")).toBe(
+      "3 roles, 2 recorded handoffs",
+    );
+  });
+
   it("names_a_node_by_its_role_and_its_task_rather_than_by_the_shape_it_is", () => {
     const { container } = graph();
     expect(
@@ -228,6 +253,35 @@ describe("the Glow graph", () => {
     expect(container.querySelector(".glow-graph-node")!.getAttribute("class")).toContain(
       "glow-role-custom",
     );
+  });
+
+  it("rings_an_active_node_flat_and_blooms_it_with_a_filter_rather_than_a_shadow", () => {
+    // Two departures from the two authorities, and both are here rather than only in a
+    // report. The design *prompt* asks for a 2px gradient ring; `stroke` takes a paint, and
+    // a CSS gradient is not one, so a gradient ring needs an SVG `<linearGradient>` def,
+    // which has to be unique in the document and is therefore a page-level concern. The
+    // design *file* strokes the active state in a single colour, and it is the pixel
+    // authority, so the flat stroke is what ships.
+    //
+    // The bloom the design file draws is kept and is a `drop-shadow` rather than a
+    // `box-shadow`: a shadow follows the element's box, so a `box-shadow` on a circle is a
+    // glowing square. That rules the three glow tokens out on their own terms, since each is
+    // a complete `box-shadow` value and `drop-shadow()` takes a length and a colour, so the
+    // colour is a `color-mix` of a token instead. 10px at 67% is the design's own alpha byte.
+    for (const [state, token] of [
+      ["is-running", "var(--tervin-role-coder)"],
+      ["is-waiting", "var(--tervin-amber)"],
+    ] as const) {
+      const body = rule(`.glow-graph-node.${state} .glow-graph-node-body`);
+      expect(body, state).toContain(`stroke: ${token}`);
+      expect(body, state).toContain("stroke-width: 2");
+      expect(body, state).toContain(
+        `filter: drop-shadow(0 0 10px color-mix(in srgb, ${token} 67%, transparent))`,
+      );
+      // Not the gradient, and not a glow token: neither can be read into either property.
+      expect(body, state).not.toContain("--tervin-gradient");
+      expect(body, state).not.toContain("--tervin-glow-");
+    }
   });
 
   it("springs_a_node_in_over_the_node_rung_with_a_curve_that_overshoots_once", () => {

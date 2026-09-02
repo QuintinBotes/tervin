@@ -106,6 +106,20 @@ describe("the orchestration graph's layout", () => {
     expect(laid.edges).toHaveLength(2);
   });
 
+  it("drops_the_clusters_in_the_roles_view_even_where_the_caller_still_passes_them", () => {
+    // The assertion above passes over a caller that already cleared its clusters, which is
+    // to say it would pass with `view` read by nothing at all. This is the difference the
+    // flag actually makes: the same Threads-view input, switched, and a role is no longer
+    // boxed under a Spec it does not belong to. A cluster is a Spec and a role is not under
+    // one, which is section 8's own split.
+    const asRoles = layoutGraph({ ...THREADS, view: "roles" });
+    expect(layoutGraph(THREADS).clusters).toHaveLength(2);
+    expect(asRoles.clusters).toEqual([]);
+    // And the nodes are all still there, so "no clusters" is not being achieved by dropping
+    // what was in them.
+    expect(asRoles.nodes.map((node) => node.id).sort()).toEqual(["t1", "t2", "t3", "t4"]);
+  });
+
   it("draws_an_active_node_larger_than_an_idle_one_and_a_done_one_at_rest", () => {
     // 56 idle and 60 while active, which is section 8's own pair, as radii here. `done` is
     // deliberately the idle size: a Thread that has finished is not doing anything, and a

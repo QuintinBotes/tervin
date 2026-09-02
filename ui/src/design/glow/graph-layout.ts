@@ -65,6 +65,20 @@ export interface GraphClusterInput {
 }
 
 export interface GraphInput {
+  /**
+   * Which picture this is, and it changes the layout rather than only the caption.
+   *
+   * **A cluster is a Spec, and a Spec has Threads under it rather than roles.** Section 8
+   * of the design prompt puts Threads under one Spec in a labelled box and gives the Roles
+   * view no boxes at all, because a node there is a role with a task count on it and a role
+   * belongs to no Spec. So in `roles` the clusters are dropped and no node is parented, and
+   * a caller that switched the view without also clearing the Threads-view clusters gets
+   * the right picture rather than roles boxed under Specs they are not in.
+   *
+   * That is the whole of what the flag does today, and it is written here rather than left
+   * as an input nothing reads: a prop the layout ignores is a promise the caller cannot
+   * check.
+   */
   view: GraphView;
   nodes: GraphNodeInput[];
   edges: GraphEdgeInput[];
@@ -161,7 +175,13 @@ export function layoutGraph(input: GraphInput): LaidGraph {
   // its Threads in a different order would get a different picture of the same fleet. The
   // sort is what makes this function's output a property of the graph rather than of how it
   // arrived.
-  const clusters = [...input.clusters].sort((a, b) => a.id.localeCompare(b.id));
+  // Dropped outright in the Roles view, per the note on `GraphInput.view`: a cluster is a
+  // Spec, and a role is not under one. Dropping them here rather than at the call site is
+  // what makes the flag mean something a caller can rely on.
+  const clusters =
+    input.view === "roles"
+      ? []
+      : [...input.clusters].sort((a, b) => a.id.localeCompare(b.id));
   const nodes = [...input.nodes].sort((a, b) => a.id.localeCompare(b.id));
   const edges = [...input.edges].sort((a, b) =>
     a.from === b.from ? a.to.localeCompare(b.to) : a.from.localeCompare(b.from),

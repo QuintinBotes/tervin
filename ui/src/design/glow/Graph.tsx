@@ -86,7 +86,11 @@ export function Graph({
           <svg
             className="glow-graph-canvas"
             viewBox={`0 0 ${laid.width} ${laid.height}`}
-            role="img"
+            // `group` and not `img`. An image has presentational children, so every node
+            // inside would have had its role and its name stripped and the whole picture
+            // would have announced as one sentence with nothing to walk into. A group keeps
+            // its own name and lets the nodes be the buttons they are.
+            role="group"
             aria-label={`${laid.nodes.length} ${
               view === "threads" ? "Threads" : "roles"
             }, ${laid.edges.length} recorded handoffs`}

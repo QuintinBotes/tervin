@@ -260,11 +260,11 @@ describe("the Glow component sheet, which is one closed set of colours and heigh
     ).toEqual([]);
   });
 
-  it("reads_a_rung_for_every_height_but_the_seven_that_are_not_control_heights", () => {
+  it("reads_a_rung_for_every_height_but_the_nine_that_are_not_control_heights", () => {
     // The height scan one describe up covers `base.css` and every `.tsx`; this is the same
     // rule over the component sheet, with the difference that makes it a separate test.
-    // Seven heights in `glow.css` are not read from a rung, and none of them is a control
-    // height. Four are literals at the rule that draws them:
+    // Nine heights in `glow.css` are not read from a rung, and none of them is a control
+    // height. Six are literals at the rule that draws them:
     //
     // - **22px, the switch track.** The height scale is what a button, a chip or a field
     //   *is*. A switch track is a graphic sized by the thumb inside it plus its air, and
@@ -283,6 +283,12 @@ describe("the Glow component sheet, which is one closed set of colours and heigh
     //   coincide with the two above and that is a coincidence rather than a relationship:
     //   the switch track is 22 because of the thumb inside it, and the tile is 22 because
     //   that is what fits a letter beside a 44px field's text.
+    // - **96px, the stat chip**, and **120px, the chart's box with no data in it.** Both
+    //   are *above* the scale rather than beside it, which is a different argument again:
+    //   the top rung is 56 and is the command bar's, so a number nearly twice it is not a
+    //   control that grew, it is a panel. 96 is what fits a 40px badge over a 24px figure
+    //   with the design's padding; 120 is the height of the chart the sentence stands in
+    //   for, so a surface does not reflow the moment the first point arrives.
     //
     // Three are custom properties, because each is drawn in more than one place and the
     // design moves them together. A literal repeated across three rules is how a row height
@@ -297,33 +303,47 @@ describe("the Glow component sheet, which is one closed set of colours and heigh
     //   because a list you are choosing from is scanned in one pass with the pointer already
     //   moving.
     //
-    // Enumerated with the value, so a sixth fails and so does any of these moving. That is
-    // what makes this an exemption for five numbers rather than for a file.
+    // Enumerated with the value, so a tenth fails and so does any of these moving. That is
+    // what makes this an exemption for a list of numbers rather than for a file, and the
+    // count in the prose above is the length of this table rather than a second copy of it:
+    // the sentence said "two" for a whole task while the table held seven.
     const NOT_CONTROL_HEIGHTS: Record<string, number> = {
       ".glow-toggle": 22,
       ".glow-kebab-trigger, .glow-modal-close": 24,
       ".glow-select-tile": 22,
       ".glow-rail-icon": 24,
+      ".glow-stat": 96,
+      ".glow-chart-absent": 120,
       "--glow-row-h": 48,
       "--glow-badge-h": 40,
       "--glow-list-row-h": 40,
     };
+    expect(
+      Object.keys(NOT_CONTROL_HEIGHTS),
+      "the prose above says nine; count the table rather than the sentence",
+    ).toHaveLength(9);
 
-    // The scale's own range, exactly as `is_read_rather_than_written_at_every_height_in_
-    // its_range` uses it. Below 20 is not a control at all: a 16px switch thumb and a 6px
-    // progress track are graphics, and a rule that made those name a rung would be asking
-    // for a seventh one. The range is what makes this a check on control heights rather than on
-    // every number in the sheet.
+    // **The floor is 20 and there is no longer a ceiling.** Below 20 is not a control at
+    // all: a 16px switch thumb, a 6px progress track, a 3px timeline rule and a 9px grip are
+    // graphics, and a rule that made those name a rung would be asking for a seventh one.
+    // Above 56 used to be excluded too, on the reading that the scale's top rung was the
+    // top of the question, and that let two real numbers through in silence: the stat chip's
+    // 96 and the chart's 120 were outside the range and outside the enumeration at once,
+    // which is the exact state this test exists to prevent. A number above the scale still
+    // has to say why it is not a control, so it is now in the same list with the same
+    // argument beside it.
     //
     // `min-height` is read as well as `height`, and it was not until the composites landed.
     // The old pattern excluded it through the lookbehind that keeps `line-height` out, so a
-    // row written `min-height: 40px` crossed the whole scan in silence, which is exactly the
-    // shape this test exists to catch: a control height that never had to justify itself.
+    // row written `min-height: 40px` crossed the whole scan in silence, which is the same
+    // shape of hole one level down. `max-height` is deliberately still out: it is a bound on
+    // a surface that fits its contents, not a height, and the two in this sheet are the
+    // select list's 300 and the modal's 88vh.
     const literals: Array<{ selector: string; px: number }> = [];
     for (const [, selector, body] of GLOW.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
       for (const found of body!.matchAll(/(?<![-A-Za-z])(?:min-)?height\s*:\s*(\d+)px/g)) {
         const px = Number(found[1]);
-        if (px < 20 || px > 56) continue;
+        if (px < 20) continue;
         literals.push({ selector: selector!.trim().replace(/\s+/g, " "), px });
       }
     }
@@ -344,7 +364,7 @@ describe("the Glow component sheet, which is one closed set of colours and heigh
         `is --h-20 / --h-28 / --h-32 / --h-36 / --h-44 / --h-56 and docs/COMPONENTS.md ` +
         `says what each is for. If this is genuinely not a control height, add it to ` +
         `NOT_CONTROL_HEIGHTS with the argument, the way the switch track, the bare glyph's ` +
-        `hit target and the three named non-control heights are.`,
+        `hit target, the two panels above the scale and the three named properties are.`,
     ).toEqual([]);
 
     // And both exemptions are still exercised, so one that stopped being drawn is deleted
@@ -359,6 +379,87 @@ describe("the Glow component sheet, which is one closed set of colours and heigh
     // Non-vacuity: the sheet does read rungs, and a parse that found none of them would
     // agree with the empty list above.
     expect([...GLOW.matchAll(/height:\s*var\(--h-\d+\)/g)].length).toBeGreaterThan(6);
+  });
+
+  it("reads_a_role_token_for_every_corner_but_the_graphics_that_are_not_surfaces", () => {
+    // The height scan's shape, pointed at the other half of the geometry. `base.css` pins
+    // five corners by role, panel / card / chip / button / modal, and the argument for
+    // reading them rather than writing numbers is the one spec 20.9 made about heights: a
+    // size is a thing anybody can add another of and a role is not. The product carried two
+    // overlay corners at once for exactly as long as seven dialogs each wrote their own.
+    //
+    // What is not a surface has no role to read, and those are enumerated here with the
+    // same discipline the heights get: a value, a selector, and the reason it is a shape
+    // rather than a corner.
+    //
+    // - **11px, the switch track.** Half of 22, which is what makes a pill out of a
+    //   rectangle. It is arithmetic on the track's own height rather than a corner somebody
+    //   chose, and it moves when the track does.
+    // - **50%, the switch thumb and the stat chip's badge.** A circle. There is no corner
+    //   token that means "round", and a role scale that grew one would be a scale with a
+    //   shape in it.
+    // - **3px, the 6px tracks**, the criteria meter and the chart's bar rows. Half of six,
+    //   the same arithmetic as the switch, and both halves of each track carry it so the
+    //   fill's end matches the well it sits in.
+    // - **2px, the 3px and 2px rules**, the tab underline, the timeline's track, its
+    //   elapsed part, the playhead and its grip. A 2px bar with a 2px corner is a capsule;
+    //   these are the thinnest marks in the library and none of them is a surface.
+    // - **0 2px 2px 0, the rail's active bar.** Flush to the panel's left edge, so only the
+    //   two corners inside the panel are rounded. The one asymmetric corner in the sheet,
+    //   and the asymmetry is what says the mark belongs to the edge rather than floating
+    //   beside it.
+    const NOT_SURFACE_CORNERS: Record<string, string> = {
+      ".glow-toggle": "11px",
+      ".glow-toggle::after": "50%",
+      ".glow-stat-badge": "50%",
+      ".glow-bar": "3px",
+      ".glow-bar-fill": "3px",
+      ".glow-chart-bar": "3px",
+      ".glow-chart-bar-fill": "3px",
+      ".glow-tabs-underline": "2px",
+      ".glow-timeline-track": "2px",
+      ".glow-timeline-elapsed": "2px",
+      ".glow-timeline-playhead": "2px",
+      ".glow-timeline-grip": "2px",
+      ".glow-rail-bar": "0 2px 2px 0",
+    };
+
+    const corners: Array<{ selector: string; value: string }> = [];
+    for (const [, selector, body] of GLOW.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+      for (const found of body!.matchAll(/border-radius\s*:\s*([^;]+)/g)) {
+        corners.push({
+          selector: selector!.trim().replace(/\s+/g, " "),
+          value: found[1]!.trim(),
+        });
+      }
+    }
+
+    const ROLE = /^var\(--radius-(panel|card|chip|button|modal)\)$/;
+    const unexplained = corners.filter(
+      ({ selector, value }) => !ROLE.test(value) && NOT_SURFACE_CORNERS[selector] !== value,
+    );
+    expect(
+      unexplained.map(({ selector, value }) => `${selector} { border-radius: ${value} }`),
+      `A corner in glow.css is written as a number rather than read from a role token. The ` +
+        `set is --radius-panel / --radius-card / --radius-chip / --radius-button / ` +
+        `--radius-modal, the chrome writes all five, and docs/DESIGN.md says what each is ` +
+        `for. If this is genuinely a shape rather than a surface, add it to ` +
+        `NOT_SURFACE_CORNERS with the argument, the way the switch track and the 6px ` +
+        `tracks are.`,
+    ).toEqual([]);
+
+    // And every exemption is still drawn, so one that stopped being used is deleted rather
+    // than left as permission nothing exercises.
+    expect(
+      Object.entries(NOT_SURFACE_CORNERS).filter(
+        ([selector, value]) => !corners.some((c) => c.selector === selector && c.value === value),
+      ),
+      `An exempted corner is no longer drawn. Delete the entry.`,
+    ).toEqual([]);
+
+    // Non-vacuity: the sheet does read the role tokens, and a parse that found no corners
+    // at all would agree with both empty lists above.
+    expect(corners.filter(({ value }) => ROLE.test(value)).length).toBeGreaterThan(20);
   });
 });
 

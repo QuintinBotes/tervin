@@ -937,14 +937,16 @@ describe("what the stylesheet is allowed to animate", () => {
     // The one-shot animations the product declares, so the loop census above is read
     // against a sheet whose other animations are known rather than against silence.
     //
-    // **Two of the nine are `fade-in` itself and six move.** The kebab menu and the select's
-    // list simply appear, which is why the Glow primitives needed no
+    // **Two of the nine Glow entries are `fade-in` itself and five move.** The kebab menu
+    // and the select's list simply appear, which is why the Glow primitives needed no
     // `prefers-reduced-motion` block: the reduced form of a fade is the same fade with no
-    // time in it, and the blanket rule in `base.css` already produces that. The four below
-    // them do move, a modal scaling and a toast rising in each direction, and the graph node
-    // springing, so `glow.css` now carries a block that replaces each of their names with
+    // time in it, and the blanket rule in `base.css` already produces that. The five below
+    // them do move, a modal scaling and a toast rising in each direction and the graph node
+    // springing, so `glow.css` carries a block that replaces each of their names with
     // `fade-in`. Rules under that query are excluded from this census by `started()`, which
-    // is why the six appear once here rather than twice.
+    // is why the five appear once here rather than twice, and the assertion after this list
+    // is what reads them back: the count in this sentence is the length of that array, and
+    // a sentence that counts on its own is a sentence that goes stale.
     expect(
       ANIMATED.filter(({ animation }) => !animation.infinite).map(
         ({ rule, animation }) => `${rule.selector} { ${animation.name} }`,
@@ -978,6 +980,15 @@ describe("what the stylesheet is allowed to animate", () => {
       ".glow-toast.is-leaving",
       ".glow-graph-node",
     ]);
+
+    // The two counts in the paragraph above, read back off the census rather than written
+    // out: the prose said "six move" while this array held five, which is the drift a number
+    // repeated in prose always produces.
+    const glow = ANIMATED.filter(
+      ({ rule, animation }) => rule.selector.startsWith(".glow-") && !animation.infinite,
+    );
+    expect(glow.filter(({ animation }) => animation.name === "fade-in")).toHaveLength(2);
+    expect(substituted).toHaveLength(glow.length - 2);
 
     // The parser resolves and takes apart real declarations, rather than being trusted
     // because the files it read happened to contain nothing wrong.

@@ -192,6 +192,32 @@ describe("the Glow diff view", () => {
     ]);
   });
 
+  it("keeps_the_badge_on_a_hunk_whose_first_line_is_a_pure_deletion", () => {
+    // The badge sat on the right half alone until a review found what that costs. A hunk
+    // that opens with a removal and pairs nothing beside it has no right-hand line, so the
+    // one thing this component exists to say went missing for exactly the change somebody
+    // is most likely to be reviewing. Exactly once, because "put it on both halves" is the
+    // fix that passes a presence check and prints the fact twice.
+    const removal: DiffHunk[] = [
+      {
+        id: "h2",
+        lines: [
+          { n: "122", text: "- const order = await createOrder(req.body);", kind: "del" },
+          { n: "123", text: "- const total = price(order);", kind: "del" },
+        ],
+        after: [],
+      },
+    ];
+    const { container } = render(
+      <DiffView hunks={removal} mode="side-by-side" attribution={BY} />,
+    );
+    const badges = [...container.querySelectorAll(".glow-diff-agent")];
+    expect(badges).toHaveLength(1);
+    expect(badges[0]!.textContent).toBe("Reviewer");
+    // On the left, which is where the line it belongs to is.
+    expect(badges[0]!.closest(".glow-diff-side")!.className).toContain("is-del");
+  });
+
   it("leaves_the_right_half_empty_where_a_line_was_only_removed", () => {
     const paired: DiffHunk[] = [
       { id: "h1", lines: [{ n: "122", text: "- old", kind: "del" }], after: [] },

@@ -26,9 +26,27 @@
  * **The runtime line under the field is the caller's.** "Runs on Claude Code 2.1 at
  * /opt/homebrew/bin/claude" is a fact about a resolved binary that only the surface has,
  * and a component that formatted it would be guessing at a path.
+ *
+ * **An unavailable row is `aria-disabled` and not `disabled`, and the difference is who
+ * hears the reason.** A `disabled` button is out of the tab order, so in a screen reader's
+ * focus mode there is no way to land on it: the row is drawn, greyed and worded, and the
+ * one reader who most needs the sentence never reaches it. `aria-disabled` keeps the row
+ * where the arrows can put the keyboard and leaves refusing the choice to this component,
+ * which it does in the handler rather than in the browser.
+ *
+ * The arrows therefore move over **every** row rather than only the selectable ones. That
+ * is the ARIA practice for a listbox and it is the whole point of the attribute: a row
+ * nobody can reach is a row whose reason is unannounced, which is the defect the change was
+ * made for. Enter and a click still do nothing on one, so "reachable" and "selectable" stay
+ * two different things.
+ *
+ * Each row's name is the model and each row's *description* is whatever is at its right,
+ * the runtime or the refusal. Not both in the name: a row whose accessible name is
+ * "GPT-5.2 codex not found on PATH" reads as a model with a strange title, and every other
+ * reason in this library is a description joined by `aria-describedby` for the same reason.
  */
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { IconChevron } from "./icons";
 
 /** One offer in the list. */
@@ -84,6 +102,9 @@ export function Select({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const listId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
 
   const rows = groups.flatMap((group) => group.rows);
   const chosen = rows.find((row) => row.id === value) ?? null;
@@ -99,9 +120,84 @@ export function Select({
     }))
     .filter((group) => group.rows.length > 0);
 
+  /** Every row the arrows walk, in the order they are drawn. */
+  const options = (): HTMLElement[] =>
+    [...(list.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
+
+  /** Closed, with the keyboard put back on the field rather than dropped on `<body>`. */
+  const close = () => {
+    setOpen(false);
+    field.current?.focus();
+  };
+
+  // Opening puts the keyboard on the chosen row, or on the first where nothing is chosen
+  // yet. In an effect rather than in the click handler because the list does not exist
+  // until the render after the one that opened it.
+  useEffect(() => {
+    if (!open) return;
+    const rendered = options();
+    const at = rendered.findIndex((row) => row.getAttribute("aria-selected") === "true");
+    rendered[at < 0 ? 0 : at]?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    // `pointerdown` and not `click`, so a press that starts outside closes the list before
+    // whatever it landed on acts on it: a press that both dismissed a menu and answered the
+    // control underneath is the one behaviour a reader reports as the interface being
+    // jumpy. The field is inside the root, so pressing it here does nothing and its own
+    // click still toggles.
+    const away = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && root.current?.contains(target)) return;
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+
+  /** Move the keyboard to the row at `at`, clamped to the ends rather than wrapping. */
+  const moveTo = (at: number) => {
+    const rendered = options();
+    if (rendered.length === 0) return;
+    rendered[Math.min(rendered.length - 1, Math.max(0, at))]?.focus();
+  };
+
+  /** Choose a row, unless it is one this machine cannot offer. */
+  const choose = (row: SelectRow) => {
+    if (row.unavailable !== undefined) return;
+    onChange(row.id);
+    close();
+  };
+
   return (
-    <div className="glow-select">
+    <div
+      ref={root}
+      className="glow-select"
+      onKeyDown={(event) => {
+        if (!open) return;
+        if (event.key === "Escape") {
+          // A local surface: an Escape meant for this list must not also close the dialog
+          // it is drawn inside, which is the same call `Kebab` makes one file over.
+          event.stopPropagation();
+          event.preventDefault();
+          close();
+          return;
+        }
+        const rendered = options();
+        const at = rendered.indexOf(document.activeElement as HTMLElement);
+        if (event.key === "ArrowDown") moveTo(at + 1);
+        else if (event.key === "ArrowUp") moveTo(at - 1);
+        else if (event.key === "Home") moveTo(0);
+        else if (event.key === "End") moveTo(rendered.length - 1);
+        else return;
+        // Only after one of the four matched: an arrow inside the filter box is the
+        // caret's, and a `preventDefault` above this line would have taken it.
+        event.preventDefault();
+      }}
+    >
       <button
+        ref={field}
         type="button"
         className={`glow-select-field${open ? " is-open" : ""}${chosen ? "" : " is-placeholder"}`}
         aria-haspopup="listbox"
@@ -121,7 +217,7 @@ export function Select({
         <IconChevron className={`glow-select-chevron${open ? " is-open" : ""}`} />
       </button>
       {open ? (
-        <div className="glow-select-list" id={listId} role="listbox">
+        <div ref={list} className="glow-select-list" id={listId} role="listbox">
           {searchable ? (
             <input
               className="glow-field"
@@ -140,10 +236,24 @@ export function Select({
                   role="option"
                   className="glow-select-row"
                   aria-selected={row.id === value}
-                  disabled={row.unavailable !== undefined}
-                  onClick={() => {
-                    onChange(row.id);
-                    setOpen(false);
+                  // `aria-disabled` and not `disabled`, so the row stays where the arrows
+                  // can reach it and its reason is announced. Refusing the choice is this
+                  // component's job rather than the browser's; `choose` does it.
+                  aria-disabled={row.unavailable !== undefined ? true : undefined}
+                  // The name is the model and the description is whatever is at the row's
+                  // right, so a refusal is a description rather than part of a title.
+                  aria-label={row.label}
+                  aria-describedby={
+                    row.unavailable !== undefined || row.note ? `${listId}-${row.id}` : undefined
+                  }
+                  // One stop for the list rather than one per row: the field is what Tab
+                  // reaches and the arrows move within, which is the listbox pattern.
+                  tabIndex={-1}
+                  onClick={() => choose(row)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    choose(row);
                   }}
                 >
                   <span
@@ -158,9 +268,13 @@ export function Select({
                       that cannot be chosen has no runtime to report, so the two never
                       compete for the space and the reader's eye lands in one place. */}
                   {row.unavailable !== undefined ? (
-                    <span className="glow-select-note is-unavailable">{row.unavailable}</span>
+                    <span className="glow-select-note is-unavailable" id={`${listId}-${row.id}`}>
+                      {row.unavailable}
+                    </span>
                   ) : row.note ? (
-                    <span className="glow-select-note">{row.note}</span>
+                    <span className="glow-select-note" id={`${listId}-${row.id}`}>
+                      {row.note}
+                    </span>
                   ) : null}
                 </button>
               ))}

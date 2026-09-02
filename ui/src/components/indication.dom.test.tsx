@@ -826,22 +826,34 @@ describe("a program that states its own progress", () => {
     // exempt from the current-value attribute alone; the progressbar role, `<progress>` and
     // `<meter>` would still fail there.
     const EXEMPT: Record<string, RegExp> = {
-      "ui/src/design/glow/Bar.tsx": /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/,
-      "ui/src/design/glow/Timeline.tsx": /aria-valuenow/,
+      "ui/src/design/glow/Bar.tsx": /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/g,
+      "ui/src/design/glow/Timeline.tsx": /aria-valuenow/g,
     };
     const bar = /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/;
-    const offenders: string[] = [];
-    for (const file of sources(join(REPO, "ui", "src"))) {
-      const relative = file.slice(REPO.length + 1);
-      const allowed = EXEMPT[relative];
-      readFileSync(file, "utf8")
+
+    /**
+     * What is left of a line once everything its file is allowed to write is taken out.
+     *
+     * **Not "does the allowed pattern match this line", which was the first spelling and
+     * exempted a whole line for one word in it.** `<div role="progressbar"
+     * aria-valuenow={n} />` fits on one line, and under a per-line test the
+     * `aria-valuenow` `Timeline` is allowed would have carried the progressbar role beside
+     * it straight through. Removing the allowed matches and scanning the remainder is the
+     * difference between an exemption for an attribute and an exemption for whatever a
+     * line happens to contain.
+     */
+    const remainder = (line: string, allowed: RegExp | undefined): string =>
+      allowed === undefined ? line : line.replace(allowed, "");
+
+    const findings = (relative: string, text: string, allowed: RegExp | undefined): string[] =>
+      text
         .split("\n")
-        .forEach((line, i) => {
-          if (!bar.test(line)) return;
-          if (allowed?.test(line)) return;
-          offenders.push(`${relative}:${i + 1}`);
-        });
-    }
+        .flatMap((line, i) => (bar.test(remainder(line, allowed)) ? [`${relative}:${i + 1}`] : []));
+
+    const offenders = sources(join(REPO, "ui", "src")).flatMap((file) => {
+      const relative = file.slice(REPO.length + 1);
+      return findings(relative, readFileSync(file, "utf8"), EXEMPT[relative]);
+    });
 
     expect(
       offenders,
@@ -850,12 +862,28 @@ describe("a program that states its own progress", () => {
         "how the bar is built. Draw the figure with the producer named beside it instead.",
     ).toEqual([]);
 
+    // The negative case, and it is the one the first spelling failed. A progressbar role on
+    // the same line as the attribute `Timeline` is allowed is still a bar, and it is caught
+    // by name rather than being carried through by the exemption beside it.
+    expect(
+      findings(
+        "control.tsx",
+        '<div role="progressbar" aria-valuenow={n} />\n<div aria-valuenow={n} />',
+        EXEMPT["ui/src/design/glow/Timeline.tsx"],
+      ),
+    ).toEqual(["control.tsx:1"]);
+
     // And each exemption is real rather than one for a file that stopped drawing what it
     // was written for: an exemption nothing exercises is how a refusal quietly loses its
     // scope.
     for (const [relative, allowed] of Object.entries(EXEMPT)) {
+      // Asked as "did removing what this file may write change anything", not as
+      // `allowed.test(...)`: these patterns carry the `g` flag so that `replace` takes every
+      // match on a line, and a `g` regex's `test` advances its own `lastIndex` between
+      // calls, which is a stateful answer to a question that should not have state in it.
+      const text = readFileSync(join(REPO, relative), "utf8");
       expect(
-        allowed.test(readFileSync(join(REPO, relative), "utf8")),
+        remainder(text, allowed) !== text,
         `${relative} is exempt from the scan above and writes nothing the exemption ` +
           `covers. Delete the entry, or restore the control it was written for.`,
       ).toBe(true);

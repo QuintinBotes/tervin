@@ -395,10 +395,19 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
   /**
    * Every declaration in one stylesheet that must justify itself, as a sentence.
    *
-   * Three shapes, and each is the shape the rule is written about: the gradient painted
-   * as a background or a border, a glow cast as a box-shadow, and a backdrop blurred.
-   * A glow read into any other property is not a glow, and a gradient read into
-   * `mask-image` is not colour, so neither is caught here and neither should be.
+   * Four shapes, and each is the shape the rule is written about: the gradient painted
+   * as a background or a border, a glow cast as a box-shadow, a glow cast as a
+   * `drop-shadow` filter, and a backdrop blurred. A glow read into any other property is
+   * not a glow, and a gradient read into `mask-image` is not colour, so neither is caught
+   * here and neither should be.
+   *
+   * **The `drop-shadow` arm arrived with the orchestration graph and it closes a real
+   * hole.** A `box-shadow` cannot bloom an SVG circle, because the shadow follows the
+   * element's box rather than its shape, so the one glow in this product that had to be
+   * drawn as a filter was the one glow this scan could not see. It is matched on the
+   * function rather than on a token, because a `drop-shadow` takes a colour and not a
+   * `box-shadow` value, so the three glow tokens can never appear inside one and a
+   * token-shaped pattern would have gone on matching nothing.
    */
   function offences(sheet: { name: string; text: string }): string[] {
     const found: string[] = [];
@@ -415,6 +424,12 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
         /box-shadow\s*:[^;]*var\((--tervin-glow-[a-z]+)\)/g,
       )) {
         if (!allowedHere) found.push(`${sheet.name} ${rule.selector} { box-shadow: ${glow} }`);
+      }
+      // `filter` and not `backdrop-filter`, which the arm below owns: the negative
+      // lookbehind is what keeps a blurred backdrop from being reported twice under two
+      // different rules with two different arguments.
+      if (/(?<!backdrop-)filter\s*:[^;]*drop-shadow\(/.test(rule.body) && !allowedHere) {
+        found.push(`${sheet.name} ${rule.selector} { filter: drop-shadow }`);
       }
       if (/backdrop-filter\s*:/.test(rule.body) && !allowedHere && !glassHere) {
         found.push(`${sheet.name} ${rule.selector} { backdrop-filter }`);
@@ -448,22 +463,26 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
   it("the_same_scan_fails_on_a_stylesheet_written_to_break_the_rule", () => {
     // The positive control, and it is what makes the green above worth reading: every
     // stylesheet the product ships today has none of these declarations in it, so the
-    // assertion passes over an empty set until `glow.css` lands. Four rules, one per
-    // shape the scan looks for, and a fifth that is allowed so the control cannot pass by
-    // rejecting everything.
+    // assertion passes over an empty set until `glow.css` lands. One rule per shape the
+    // scan looks for, plus three that are allowed so the control cannot pass by rejecting
+    // everything: a blur on a named glass surface, a gradient under a live state, and a
+    // bloom under one.
     const broken = {
       name: "control.css",
       text: `
         .x { background: var(--tervin-gradient); }
         .y { border: 1.5px solid var(--tervin-gradient); }
         .z { box-shadow: var(--tervin-glow-cyan); }
+        .w { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--tervin-amber) 67%, transparent)); }
         .board-column { backdrop-filter: var(--tervin-glass-blur); }
         .glow-modal { backdrop-filter: var(--tervin-glass-blur); }
         .tab.is-selected { background: var(--tervin-gradient); }
+        .node.is-running { filter: drop-shadow(0 0 10px var(--x)); }
       `,
     };
     expect(offences(broken).sort()).toEqual([
       "control.css .board-column { backdrop-filter }",
+      "control.css .w { filter: drop-shadow }",
       "control.css .x { background: gradient }",
       "control.css .y { border: gradient }",
       "control.css .z { box-shadow: --tervin-glow-cyan }",

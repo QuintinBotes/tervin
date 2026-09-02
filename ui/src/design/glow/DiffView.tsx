@@ -115,8 +115,13 @@ export function DiffView({ hunks, mode, attribution }: DiffViewProps) {
             >
               {split ? (
                 <>
+                  {/* The badge goes on the hunk's first row whichever half is drawn there.
+                      It sat on the right half alone until a review found what that costs: a
+                      hunk that begins with a pure deletion has no right-hand line at all, so
+                      the one thing this component exists to say went missing for exactly the
+                      change a reviewer is most likely to be reading. */}
                   <span className={`glow-diff-side${tint(line.kind)}`}>
-                    <Line line={line} />
+                    <Line line={line} badge={index === 0 && !right ? badge : undefined} />
                   </span>
                   <span className="glow-diff-rule" aria-hidden="true" />
                   <span className={`glow-diff-side${right ? tint(right.kind) : ""}`}>

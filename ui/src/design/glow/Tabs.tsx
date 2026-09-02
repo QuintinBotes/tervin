@@ -76,6 +76,13 @@ export function Tabs({ items, value, onChange }: TabsProps) {
     // nowhere is the one behaviour a reader reports as the control being broken.
     const next = items[(at + delta + items.length) % items.length]!;
     onChange(next.id);
+    // And the keyboard goes with it. Under roving tabindex the tab that was current becomes
+    // `tabIndex -1` the moment the selection moves, so a strip that changed the selection
+    // and left focus behind would park the keyboard on an element that is no longer a stop:
+    // the next arrow key would still be answered, because the handler is on the strip, but
+    // Tab would leave from nowhere the reader can see and a screen reader would go on
+    // announcing the tab that is no longer selected.
+    strip.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(next.id)}"]`)?.focus();
   };
 
   return (

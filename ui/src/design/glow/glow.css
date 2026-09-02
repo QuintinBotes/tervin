@@ -9,7 +9,7 @@
  * cannot be finished by deleting anything. When the last legacy reader goes, that half of
  * `base.css` goes with it and this sheet stays.
  *
- * Four rules hold over every rule below, and each of them is asserted somewhere:
+ * Five rules hold over every rule below, and each of them is asserted somewhere:
  *
  * 1. **Every colour is a `--tervin-*` token or a `color-mix` of one.** No hex, no `rgb()`,
  *    no named colour. `design/components.test.ts` scans this directory for a literal.
@@ -24,9 +24,15 @@
  *    eight live-state selectors, plus the three elements that carry the gradient at rest
  *    because it is what they are rather than something they are doing.
  *    `design/chrome.test.ts` holds it over this file as text.
- * 4. **A height is a rung.** `var(--h-20)` through `var(--h-56)`, with exactly two
- *    exceptions, the switch track and the kebab's hit target, each enumerated with its
- *    reason in `design/components.test.ts` rather than left to be discovered.
+ * 4. **A height is a rung**, `var(--h-20)` through `var(--h-56)`, and every exception is
+ *    enumerated with its reason in `design/components.test.ts` rather than left to be
+ *    discovered. The count is deliberately not repeated here: it was "exactly two" for one
+ *    task and the enumeration was seven by the end of the next, which is what a number
+ *    written twice always does. Read the list.
+ * 5. **A corner is one of the five role tokens**, `--radius-panel` through
+ *    `--radius-modal`, on the same terms: a graphics corner that is none of them is
+ *    enumerated beside the heights, with the argument for why it is a shape rather than a
+ *    surface.
  *
  * **The `prefers-reduced-motion` block at the foot of this file covers this sheet's own
  * enters and nothing else.** `base.css` already answers the query twice: the blanket rule
@@ -1210,7 +1216,7 @@
   transition: background var(--motion-fast) var(--ease);
 }
 
-.glow-select-row:hover:not(:disabled) {
+.glow-select-row:hover:not([aria-disabled]) {
   background: var(--tervin-hover);
 }
 
@@ -1232,8 +1238,16 @@
  * Greyed *and* worded: the opacity is what a glance sees and the sentence at the right is
  * what says why, in red because a missing binary is a fact about this machine rather than
  * a condition the reader can meet by waiting.
+ *
+ * `[aria-disabled]` and not `:disabled`, which is the one selector in this sheet keyed on
+ * an ARIA attribute rather than on a class or a DOM state, and it is keyed there because
+ * that is where the fact now lives. A `disabled` button is out of the tab order, so a screen
+ * reader in focus mode can never land on the row and the sentence at its right is never
+ * announced; `Select.tsx` argues the swap in full. The attribute is what a reader is told
+ * and what this rule draws, which is the same pairing `.glow-card.is-selected` makes with
+ * `aria-selected` one file up.
  */
-.glow-select-row:disabled {
+.glow-select-row[aria-disabled] {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -2040,14 +2054,43 @@
   stroke-width: 1;
 }
 
+/*
+ * A node that is doing something: a 2px ring in the state colour, and a bloom around it.
+ *
+ * **The ring is flat where the design prompt asks for a gradient, and the reason is that a
+ * CSS gradient cannot be an SVG stroke.** Section 8 of the prompt says "a 2px gradient ring
+ * while active"; `stroke` takes a paint, and a paint is a colour or a `url(#id)` pointing at
+ * an SVG `<linearGradient>`. A def has to be in the document exactly once, which makes it a
+ * page-level concern rather than a component one, and `.glow-sparkline-area` already made
+ * this call for the same reason one section up. The pixel authority agrees with the flat
+ * form: `Tervin.dc.html`'s own node table strokes the active state in `S.running`, a single
+ * colour, and the TODO's note is that the design file wins on pixels. So the flat stroke is
+ * what ships and the prompt's sentence is recorded here rather than quietly dropped.
+ *
+ * **The bloom is drawn, and it is drawn as a filter because a `box-shadow` cannot.** A
+ * shadow follows the element's *box*, so a `box-shadow` on a circle is a glowing square.
+ * `drop-shadow` follows the alpha of what is painted, which is the ring. That rules the
+ * three glow tokens out on their own terms rather than by preference: each is a complete
+ * `box-shadow` value and `drop-shadow()` takes a length and a colour, so the token cannot
+ * be read into this property at all. The colour is a `color-mix` of a token instead, which
+ * keeps the rule inside the library's own ban on literals, and 10px at 67% is the design's
+ * `S.running + "aa"`, an alpha byte of 170/255.
+ *
+ * `.is-running` and `.is-waiting` are two of `design/live.ts`'s eight, so the bloom is
+ * allowed here by the rule rather than by an exception, and `design/chrome.test.ts` reads
+ * `drop-shadow` beside `box-shadow` for exactly this: the one glow in the product that has
+ * to be a filter was the one glow that scan could not see.
+ */
 .glow-graph-node.is-running .glow-graph-node-body {
   stroke: var(--tervin-role-coder);
   stroke-width: 2;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--tervin-role-coder) 67%, transparent));
 }
 
 .glow-graph-node.is-waiting .glow-graph-node-body {
   stroke: var(--tervin-amber);
   stroke-width: 2;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--tervin-amber) 67%, transparent));
 }
 
 .glow-graph-node-tag {

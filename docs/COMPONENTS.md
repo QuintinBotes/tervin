@@ -80,12 +80,21 @@ Four rules hold over all twenty-four, and each has a test rather than a paragrap
   directory. That is what keeps a component from ever asking which chrome it is in. There is
   exactly one prop in the library that carries a colour value, `Select`'s `colour`, and it
   is a provider's brand hue rather than a chrome's: its entry argues it.
-- **Every height is a rung** except seven, which are enumerated with their arguments in
-  `reads_a_rung_for_every_height_but_the_seven_that_are_not_control_heights`. Two are the
+- **Every height is a rung** except nine, which are enumerated with their arguments in
+  `reads_a_rung_for_every_height_but_the_nine_that_are_not_control_heights`. Two are the
   switch's 22px track and the 24px square a bare glyph is aimed at; two more are squares a
-  glyph sits in, the select's provider tile and the rail's icon slot; and three are named
+  glyph sits in, the select's provider tile and the rail's icon slot; two are panels above
+  the scale rather than controls, the stat chip's 96 and the chart's 120; and three are named
   properties drawn in more than one place, `--glow-row-h` at 48, `--glow-badge-h` at 40 and
-  `--glow-list-row-h` at 40. None of the seven is a control height.
+  `--glow-list-row-h` at 40. None of the nine is a control height, and the scan has a floor
+  at 20 and no ceiling: the two panels sat above the old one and outside the enumeration at
+  the same time, which is the state the check exists to prevent.
+- **Every corner is one of the five role tokens** except thirteen graphics corners, held the
+  same way by `reads_a_role_token_for_every_corner_but_the_graphics_that_are_not_surfaces`:
+  the switch track's 11 (half its own height), two 50% circles, four 3px halves of a 6px
+  track, five 2px capsules on the thinnest marks in the library, and the rail's asymmetric
+  `0 2px 2px 0`, which is flush to the panel's edge so only the two corners inside it are
+  rounded.
 - **A disabled control renders its reason as text beside itself**, in
   `<span class="glow-reason">` at 11.5px amber, never as a `title`. Every component that can
   be disabled asserts both halves: the text is there and the tooltip is not. A Select row is
@@ -266,11 +275,17 @@ are the chrome's mono at 10.5px uppercase with 0.06em; a row is `--glow-list-row
 at least, and the chosen one is the accent at **14%** under
 `[aria-selected="true"]`. **An unavailable row is drawn, greyed to 0.45, and not
 selectable**, with its reason in red in the slot the runtime would have had: hiding what
-Tervin could not offer sends somebody to reinstall a runtime that is already there. The
-runtime line under the field is the caller's, because a resolved path is a fact only the
-surface has. `colour` is the one colour value in the library and it is the provider's brand
+Tervin could not offer sends somebody to reinstall a runtime that is already there. It is
+`aria-disabled` rather than `disabled`, and the two are not the same refusal: a `disabled`
+button is out of the tab order, so a screen reader in focus mode never lands on the row and
+the sentence at its right is never heard. So the arrows walk **every** row and Enter chooses
+only a selectable one, which keeps "reachable" and "selectable" two different things; the
+row's name is the model and its description is whatever is at its right, joined by
+`aria-describedby`. The list also answers Escape, which closes it and puts the keyboard back
+on the field, a press anywhere outside it, and Home and End. The runtime line under the
+field is the caller's, because a resolved path is a fact only the surface has. `colour` is the one colour value in the library and it is the provider's brand
 hue, written to a `background` and never composited: a chrome may not restyle somebody
-else's mark. `select.dom.test.tsx`: 10 tests.
+else's mark. `select.dom.test.tsx`: 18 tests.
 
 ### Modal: `.glow-modal`
 
@@ -321,8 +336,10 @@ because no CSS knows how wide a word is. The bar is the strip's **last child** a
 that paints it is `.glow-tab[aria-selected="true"] ~ .glow-tabs-underline`: a sibling
 combinator only looks forwards, and the selector is what makes the gradient legal under
 `design/chrome.test.ts` rather than an exception to it. `role="tablist"` with one tab stop
-and the arrows moving inside it, wrapping at both ends. A badge is neutral, not the rail's
-amber. `tabs.dom.test.tsx`: 9 tests.
+and the arrows moving inside it, wrapping at both ends, and the keyboard goes with the
+selection: under roving tabindex the tab that was current becomes `tabIndex -1` the moment it
+moves, so a strip that left focus behind would park the keyboard on an element that is no
+longer a stop. A badge is neutral, not the rail's amber. `tabs.dom.test.tsx`: 10 tests.
 
 ### Rail: `.glow-rail`
 
@@ -365,16 +382,39 @@ blooms three states and all three are things happening now, so `live` is accepte
 `Graph({ view, nodes, edges, clusters, live, onNodeClick, onResetView })` over
 `layoutGraph()` in `graph-layout.ts`. Nodes are **56** idle and **60** while running or
 waiting, tinted from the role at **15%** of `currentColor` with a 1px ring, or the state
-colour at 2px; clusters are dashed boxes dagre returns rather than rectangles drawn over the
-answer. A node springs in with `glow-node-in` over `--motion-node` (**320**). **The design
-asks for a spring with damping 0.7 and CSS has no spring**: `cubic-bezier(0.34, 1.56, 0.64,
-1)` is a fixed curve whose control point above 1 overshoots once and settles, which is the
-closest honest thing, and it is one overshoot rather than a decaying series of them.
+colour at 2px with a 10px bloom at 67%; clusters are dashed boxes dagre returns rather than
+rectangles drawn over the answer.
+
+**`view` changes the layout and not only the caption.** A cluster is a Spec, and section 8
+puts Threads under one Spec in a labelled box and gives the Roles view no boxes at all,
+because a node there is a role with a task count on it and a role belongs to no Spec. So
+`roles` drops the clusters, and a caller that switched the view without also clearing its
+Threads-view clusters gets the right picture rather than roles boxed under Specs they are
+not in.
+
+**Three departures from the two authorities, each recorded at its rule.** The design prompt
+asks for a 2px *gradient* ring while active; `stroke` takes a paint and a CSS gradient is not
+one, so a gradient ring needs an SVG `<linearGradient>` def, which has to be unique in the
+document and is therefore a page-level concern, and the design file itself strokes the active
+state in a single colour. The bloom the design file draws **is** kept, as
+`filter: drop-shadow(0 0 10px …)` rather than a `box-shadow`, because a shadow follows the
+element's box and a `box-shadow` on a circle is a glowing square; that rules the three glow
+tokens out on their own terms, since each is a complete `box-shadow` value, so the colour is
+a `color-mix` of a token. `design/chrome.test.ts` reads `drop-shadow` beside `box-shadow` for
+exactly this: the one glow in the product that has to be a filter was the one glow that scan
+could not see. And a node springs in with `glow-node-in` over `--motion-node` (**320**),
+where **the design asks for a spring with damping 0.7 and CSS has no spring**:
+`cubic-bezier(0.34, 1.56, 0.64, 1)` is a fixed curve whose control point above 1 overshoots
+once and settles, which is the closest honest thing, and it is one overshoot rather than a
+decaying series of them.
+
 **An edge is drawn only where a handoff was recorded**: nothing is inferred from a shape, a
 `setEdge` naming an unknown node is dropped rather than conjuring one, and a live edge takes
-`edge-flow` at 1.2s under `[data-live]`. SVG to **200** nodes; the canvas path is measured
-and built in phase 5, and `SVG_NODE_CEILING` records the figure without switching on it.
-`graph.dom.test.tsx`: 15 tests; `graph-layout.test.ts`: 11, two of them determinism.
+`edge-flow` at 1.2s under `[data-live]`. The canvas is `role="group"` and not `role="img"`,
+because an image has presentational children and would have stripped the role and the name
+off every node inside it. SVG to **200** nodes; the canvas path is measured and built in
+phase 5, and `SVG_NODE_CEILING` records the figure without switching on it.
+`graph.dom.test.tsx`: 18 tests; `graph-layout.test.ts`: 12, two of them determinism.
 
 ### Timeline: `.glow-timeline`
 
@@ -409,12 +449,14 @@ by `n - 1`. This is not the bar `docs/INDICATION.md` refuses and carries none of
 `DiffView({ hunks, mode, attribution })`. Rows tinted from `--tervin-diff-add` and
 `--tervin-diff-del`, the two tokens `applyChrome` writes for this and nothing else, with the
 line in green or red. **Attribution is required and `null` is the caller saying nobody
-knows**: one badge per hunk, outlined in the role's colour at 40% of `currentColor` through
-`.glow-role-*`, with the role's name in it, because five hues are five hues nobody has a key
-for. The line is set in `--font-mono`, the *terminal's* face, which is the opposite call
+knows**: one badge per hunk, on the hunk's first drawn row, outlined in the role's colour at
+40% of `currentColor` through `.glow-role-*`, with the role's name in it, because five hues
+are five hues nobody has a key for. In two columns it goes on whichever half that row has:
+it sat on the right alone until a review found what that costs, which is that a hunk opening
+with a pure deletion has no right-hand line and lost its badge entirely. The line is set in `--font-mono`, the *terminal's* face, which is the opposite call
 `.glow-field` makes about a variable's name and right for the same reason turned around.
 Side by side is one grid of `1fr 1px 1fr` rather than two panes, so the halves cannot scroll
-apart, and the tint is per half rather than per row. `diffview.dom.test.tsx`: 11 tests.
+apart, and the tint is per half rather than per row. `diffview.dom.test.tsx`: 12 tests.
 
 ### The two exit durations: `exit-timing.ts`
 

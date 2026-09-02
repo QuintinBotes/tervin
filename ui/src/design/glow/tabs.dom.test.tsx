@@ -134,6 +134,30 @@ describe("the Glow tabs", () => {
     expect(onChange).toHaveBeenLastCalledWith("blame");
   });
 
+  it("takes_the_keyboard_with_the_selection_when_an_arrow_moves_it", () => {
+    // Under roving tabindex the tab that was current becomes `tabIndex -1` the moment the
+    // selection moves, so a strip that changed the selection and left focus behind would
+    // park the keyboard on an element that is no longer a stop. Asserted through a
+    // controlled re-render, which is how a caller actually drives this.
+    let value = "changes";
+    const onChange = vi.fn((id: string) => {
+      value = id;
+    });
+    const { container, rerender } = render(
+      <Tabs items={ITEMS} value={value} onChange={onChange} />,
+    );
+    const at = (id: string) => container.querySelector<HTMLElement>(`[data-tab="${id}"]`)!;
+    at("changes").focus();
+
+    fireEvent.keyDown(container.querySelector('[role="tablist"]')!, { key: "ArrowRight" });
+    expect(onChange).toHaveBeenCalledWith("graph");
+    rerender(<Tabs items={ITEMS} value={value} onChange={onChange} />);
+
+    expect(document.activeElement).toBe(at("graph"));
+    expect(at("graph").getAttribute("tabindex")).toBe("0");
+    expect(at("changes").getAttribute("tabindex")).toBe("-1");
+  });
+
   it("draws_the_strip_at_the_designs_rung_padding_and_underline_geometry", () => {
     // jsdom lays nothing out, so the four numbers the design pins are read off the
     // stylesheet: a 32px tab with 16px of padding, a 2px bar 4px below it, and the slide

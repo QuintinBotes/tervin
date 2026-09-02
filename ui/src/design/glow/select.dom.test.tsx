@@ -130,10 +130,18 @@ describe("the Glow select", () => {
       (el) => el.textContent?.includes("GPT-5.2"),
     )!;
     expect(row).toBeTruthy();
-    expect(row.disabled).toBe(true);
-    expect(row.querySelector(".glow-select-note.is-unavailable")!.textContent).toBe(
-      "codex not found on PATH",
-    );
+    // `aria-disabled` and not `disabled`, so the row stays where a keyboard can reach it and
+    // its reason is announced. A `disabled` button is out of the tab order, so in a screen
+    // reader's focus mode the one reader who most needs the sentence never lands on it.
+    expect(row.disabled).toBe(false);
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    const note = row.querySelector(".glow-select-note.is-unavailable")!;
+    expect(note.textContent).toBe("codex not found on PATH");
+    // The name is the model and the reason is a description, which is the split every other
+    // reason in this library makes. A row named "GPT-5.2 codex not found on PATH" reads as a
+    // model with a strange title.
+    expect(row.getAttribute("aria-label")).toBe("GPT-5.2");
+    expect(row.getAttribute("aria-describedby")).toBe(note.id);
     // The reason takes the runtime's slot rather than sitting beside it, so the two never
     // compete for the space and the reader's eye lands in one place.
     expect(row.querySelectorAll(".glow-select-note")).toHaveLength(1);
@@ -222,6 +230,119 @@ describe("the Glow select", () => {
     expect(container.querySelector('input[aria-label="Filter models"]')).toBeNull();
   });
 
+  it("puts_the_keyboard_on_the_chosen_row_when_the_list_opens", () => {
+    const { container } = render(
+      <Select groups={GROUPS} value="sonnet" onChange={() => {}} placeholder="Select a model" />,
+    );
+    open(container);
+    expect(document.activeElement!.getAttribute("aria-label")).toBe("Claude Sonnet 4.6");
+  });
+
+  it("opens_on_the_first_row_where_nothing_has_been_chosen_yet", () => {
+    const { container } = render(
+      <Select groups={GROUPS} value={null} onChange={() => {}} placeholder="Select a model" />,
+    );
+    open(container);
+    expect(document.activeElement!.getAttribute("aria-label")).toBe("Claude Opus 4.5");
+  });
+
+  it("moves_the_keyboard_over_every_row_with_the_arrows_and_the_ends", () => {
+    // Every row, not only the selectable ones, and that is the whole point of
+    // `aria-disabled`: a row the arrows skip is a row whose reason is unannounced, which is
+    // the defect the attribute was chosen to fix.
+    const { container } = render(
+      <Select groups={GROUPS} value={null} onChange={() => {}} placeholder="Select a model" />,
+    );
+    open(container);
+    const root = container.querySelector(".glow-select")!;
+    const named = () => document.activeElement!.getAttribute("aria-label");
+
+    fireEvent.keyDown(root, { key: "ArrowDown" });
+    expect(named()).toBe("Claude Sonnet 4.6");
+    fireEvent.keyDown(root, { key: "ArrowDown" });
+    expect(named()).toBe("GPT-5.2");
+    fireEvent.keyDown(root, { key: "ArrowUp" });
+    expect(named()).toBe("Claude Sonnet 4.6");
+
+    fireEvent.keyDown(root, { key: "End" });
+    expect(named()).toBe("qwen3-coder 30b");
+    fireEvent.keyDown(root, { key: "Home" });
+    expect(named()).toBe("Claude Opus 4.5");
+
+    // Clamped rather than wrapped: a list that jumped from the last row to the first would
+    // take a reader past the end of what is on offer without saying so.
+    fireEvent.keyDown(root, { key: "ArrowUp" });
+    expect(named()).toBe("Claude Opus 4.5");
+  });
+
+  it("chooses_the_row_under_the_keyboard_on_return_and_on_space", () => {
+    for (const key of ["Enter", " "]) {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Select groups={GROUPS} value={null} onChange={onChange} placeholder="Select a model" />,
+      );
+      open(container);
+      fireEvent.keyDown(container.querySelector(".glow-select")!, { key: "End" });
+      fireEvent.keyDown(document.activeElement!, { key });
+      expect(onChange, key).toHaveBeenCalledWith("qwen");
+      expect(container.querySelector(".glow-select-list"), key).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("refuses_return_on_a_row_it_cannot_offer_and_leaves_the_list_open", () => {
+    // Reachable and not selectable are two different things, which is what
+    // `aria-disabled` buys and what the browser used to do by refusing focus outright.
+    const onChange = vi.fn();
+    const { container } = render(
+      <Select groups={GROUPS} value={null} onChange={onChange} placeholder="Select a model" />,
+    );
+    open(container);
+    const root = container.querySelector(".glow-select")!;
+    fireEvent.keyDown(root, { key: "ArrowDown" });
+    fireEvent.keyDown(root, { key: "ArrowDown" });
+    expect(document.activeElement!.getAttribute("aria-label")).toBe("GPT-5.2");
+
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(container.querySelector(".glow-select-list")).toBeTruthy();
+  });
+
+  it("closes_on_escape_and_puts_the_keyboard_back_on_the_field", () => {
+    // Without the second half the keyboard is on an element that has just left the
+    // document, and the browser drops it on `<body>`, which is the far end of the tab order
+    // from where the reader was.
+    const { container } = render(
+      <Select groups={GROUPS} value={null} onChange={() => {}} placeholder="Select a model" />,
+    );
+    open(container);
+    fireEvent.keyDown(container.querySelector(".glow-select")!, { key: "Escape" });
+    expect(container.querySelector(".glow-select-list")).toBeNull();
+    expect(document.activeElement).toBe(container.querySelector(".glow-select-field"));
+  });
+
+  it("closes_when_something_outside_it_is_pressed", () => {
+    const { container } = render(
+      <Select groups={GROUPS} value={null} onChange={() => {}} placeholder="Select a model" />,
+    );
+    open(container);
+    expect(container.querySelector(".glow-select-list")).toBeTruthy();
+
+    fireEvent.pointerDown(document.body);
+    expect(container.querySelector(".glow-select-list")).toBeNull();
+  });
+
+  it("stays_open_when_the_press_landed_inside_it", () => {
+    // The field is inside the root, so pressing it must not close and reopen the list under
+    // its own click handler, which reads as the control refusing to open at all.
+    const { container } = render(
+      <Select groups={GROUPS} value={null} onChange={() => {}} placeholder="Select a model" />,
+    );
+    open(container);
+    fireEvent.pointerDown(container.querySelector(".glow-select-group")!);
+    expect(container.querySelector(".glow-select-list")).toBeTruthy();
+  });
+
   it("draws_the_field_at_the_dialog_rung_and_the_list_at_the_modal_elevation", () => {
     // jsdom resolves no `var()`, so the geometry is read off the stylesheet as text. 44 is
     // the rung the design gives the control a person is meant to aim at, and elevation 3 is
@@ -230,7 +351,8 @@ describe("the Glow select", () => {
     expect(rule(".glow-select-list")).toContain("box-shadow: var(--tervin-elevation-3)");
     expect(rule(".glow-select-row")).toContain("min-height: var(--glow-list-row-h)");
     // The design's own 0.45 on a row that cannot be chosen, which is what a glance sees
-    // before the sentence at the right is read.
-    expect(rule(".glow-select-row:disabled")).toContain("opacity: 0.45");
+    // before the sentence at the right is read. Keyed on the ARIA attribute rather than on
+    // `:disabled`, because that is where the fact lives now.
+    expect(rule(".glow-select-row[aria-disabled]")).toContain("opacity: 0.45");
   });
 });
