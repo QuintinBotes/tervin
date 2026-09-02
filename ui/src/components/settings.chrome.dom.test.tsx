@@ -113,7 +113,6 @@ beforeEach(() => {
     customPalettes: [],
     keybindings: {},
     recordingBinding: null,
-    remoteIntegrationHosts: [],
     clipboardAllowedHosts: [],
     agents: null,
     agentsDiscovery: null,

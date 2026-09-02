@@ -64,36 +64,6 @@
  * words were *"No matches. ⌘⏎ runs it in the focused pane"*, and neither half of that
  * survived: running it is the one thing a picker may not do, and ⌘⏎ already sends a
  * prompt to an agent.
- *
- * ### The zellij rows, which do act
- *
- * Four rows break the heading above, and they are the only ones. A pane Tervin opened
- * onto a zellij session — from Connections, which is where the launch details these rows
- * are read from come from — gets New tab, New pane, Rename tab and Go to tab, and
- * activating one sends a `zellij action` to that session. Nothing is filled and no Return
- * is waited for; nothing is written to the pane either, so this is not a picker that
- * submits. The rule it is an exception to is not "the palette is trusted": it is that a
- * picker's safeguard is *reading the line at your prompt*, and this pane has no prompt
- * to read it at. What is on screen is zellij, and a `zellij action` is an argv on a
- * socket rather than a line anyone could type there. So the consent moves earlier and
- * covers everything that will be sent, exactly as `RemoteIntegration` and `steprunner`
- * argue for themselves — one command, rendered by the host from the argv it will run,
- * shown whole to Tervin Rules, never composed from anything the pane is holding.
- * `store.ts`'s `runZellijVerb` is the whole of that path and it is the only caller of
- * `api.zellijAction`; a denial there means nothing is sent.
- *
- * What that gate amounts to today is stated rather than implied, because the sentence
- * above used to end "and recorded in the audit" and that was not true of these rows: a
- * `zellij action` line classifies Low and the shipped rules name no zellij, so the answer
- * is usually allow, and `evaluate_action` writes an audit row for a command Tervin will
- * submit into a pane — which this is not — so an allowed row leaves no record anywhere.
- * What is recorded is a decision somebody took: `rules_resolve` writes that row when a
- * held request is answered. Held is not hypothetical either, and the way it happens is
- * unobvious — the shipped rules are unanchored patterns read against the whole line, and
- * a *tab name* is part of it, so renaming a tab to `git push --force` raises the sheet
- * under that rule's own sentence. `runZellijVerb`'s doc carries the argument; the claim
- * these rows make is that the line judged is the line run and that every refusal path
- * sends nothing.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -107,7 +77,6 @@ import {
   tabDisplayTitle,
   threadsNeedingUser,
   useWorkspace,
-  zellijSessionOf,
 } from "../lib/store";
 import { chooseProject, runAction, SURFACES } from "../App";
 import { sshDetail } from "./ConnectionsPanel";
@@ -175,8 +144,8 @@ export interface Entry {
    * {@link Ask.answered}. Escape closes the palette outright — `overlay.close` answers
    * it on `window` in capture, so there is no smaller step for it to take.
    *
-   * One row uses it today — renaming a zellij tab, which has nowhere else to take a
-   * name from — and it is deliberately a field on the row rather than a surface of its
+   * One row uses it today, renaming the active tab, which has nowhere else to take a
+   * name from, and it is deliberately a field on the row rather than a surface of its
    * own: a second overlay over an overlay would take the keyboard from the one that
    * already has it.
    */
@@ -312,51 +281,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   const [branches, setBranches] = useState<api.Branch[]>([]);
   const [commits, setCommits] = useState<api.Commit[]>([]);
   const [saved, setSaved] = useState<api.SavedConnection[]>([]);
-  const [zellijTabs, setZellijTabs] = useState<string[]>([]);
   /** The row that is waiting for a word, or null while the rows are on screen. */
   const [ask, setAsk] = useState<Ask | null>(null);
-
-  /**
-   * The zellij session the focused pane is attached to, or null.
-   *
-   * The pane's own evidence, through the store's one answer to the question — see
-   * `zellijSessionOf`. It decides both whether the rows below exist and which session
-   * they act on, so there is nothing here that could offer a row for one session and
-   * act on another.
-   */
-  const zellijSession = zellijSessionOf(s.panes[focusedPaneOf(s) ?? ""]);
-
-  // The session's tabs, so "Go to tab" can name them.
-  //
-  // A read, and it is the only zellij call this palette makes without asking Tervin
-  // Rules first: `query-tab-names` starts nothing and changes nothing, exactly as
-  // `list-sessions` does not, and what a person consents to is going to a tab rather
-  // than learning that it is there. Once per opening, like the git reads above and for
-  // the same reason — this component is mounted only while the palette is open and the
-  // focused pane cannot change under it, so the alternative is a round trip to the
-  // zellij server per character typed.
-  //
-  // A failure leaves no go-to rows and says nothing, which is this file's rule for a
-  // read that fails: there is one line per row and no room for a reason, and the two
-  // verbs that need no tab list are still offered.
-  useEffect(() => {
-    if (zellijSession === null) {
-      setZellijTabs([]);
-      return;
-    }
-    let cancelled = false;
-    void api
-      .zellijQueryTabs(zellijSession)
-      .then((names) => {
-        if (!cancelled) setZellijTabs(names);
-      })
-      .catch(() => {
-        if (!cancelled) setZellijTabs([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [zellijSession]);
 
   // Project files, ranked by the same matcher the composer uses.
   //
@@ -804,8 +730,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         // What it is called now, so the row says which tab it lands on without a second
         // sentence — the strip may be off screen behind another surface.
         hint: tabDisplayTitle(activeTab, s.panes),
-        // Empty for the reason the zellij row's is: a row carrying an `ask` is answered
-        // rather than run, and there is nothing this could do without the name.
+        // Empty on purpose: a row carrying an `ask` is answered rather than run, and
+        // there is nothing this could do without the name.
         run: () => {},
         ask: {
           // The last sentence is the way out of a pin, and it names the *other* route on
@@ -929,17 +855,6 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       // the gap is recorded, and this lookup is what it is recorded for.
       hint: chord("settings.open"),
       run: () => s.setSettings(true),
-    });
-    // First run, which spec 21.7 asks be reachable from here as well as from Settings.
-    // Unbound on purpose — a chord for a dialog somebody sees once is a chord taken
-    // from something they use daily — so the hint says what it does rather than naming
-    // a key. Nothing is read or written by opening it; see `beginOnboarding`.
-    out.push({
-      id: "onboarding",
-      label: "Run first-run setup",
-      category: "Workspace",
-      hint: "four rows, nothing written until you apply",
-      run: () => s.beginOnboarding(),
     });
     // The refusal, drawn as a row for the reason at {@link SINGLE_WINDOW}. Pressing it
     // answers in full, exactly as the keyboard rows with no dispatcher do — the column
@@ -1122,93 +1037,6 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       });
     }
 
-    // The actions zellij's own CLI can carry to the session in the focused pane, and
-    // only while that pane is one Tervin opened onto a session — the session name comes
-    // off the pane's own launch details, so an attach somebody typed at a prompt has
-    // none of these rows and the capability note says so. Absent everywhere else: a row
-    // that named a session nobody is looking at would be an action aimed by whichever
-    // pane happened to be focused when the palette opened.
-    //
-    // **These rows act. They are the exception to the rule two paragraphs of this
-    // file's header state, and the exception needs its own argument.** A picker's
-    // safeguard is that the line lands at your prompt, where you read it before pressing
-    // Return — and there is no prompt to land on here. The pane is showing a zellij
-    // session, not a shell: text written to it goes to whatever zellij has in the
-    // focused pane, and a `zellij action` is an argv on a socket rather than a line
-    // anybody could type there. So the consent moves earlier and covers the whole of
-    // what is sent, which is the argument `RemoteIntegration` and `steprunner` make for
-    // themselves. What makes it hold here is that the thing sent is *one command*,
-    // rendered by the host from the argv it will run, shown whole to Tervin Rules, and
-    // never composed from anything the pane is holding — no scrollback, no screen,
-    // nothing typed. A denial is a denial: `runZellijVerb` is the only path to
-    // `zellij_action`, and it does not call it unless the gate allows. What the gate is
-    // worth on the shipped rule set is in this file's header, and it is less than this
-    // paragraph on its own suggests.
-    if (zellijSession !== null) {
-      const paneId = focusedPane();
-      // The directory Tervin Rules is asked about: the focused pane's, which is the
-      // pane the session is being acted on from. Null rather than the project root when
-      // there is no pane, because a rule scoped to a directory should not match on one
-      // this action was never in.
-      const cwd = paneId === null ? null : (s.panes[paneId]?.cwd ?? null);
-      const verb = (v: api.ZellijVerb) => void s.runZellijVerb(zellijSession, v, cwd);
-      // The session on every row, because "New tab" on its own does not say where.
-      const hint = `session ${zellijSession}`;
-      out.push({
-        id: "zellij.new-tab",
-        label: "zellij: New tab",
-        category: "Connection",
-        hint,
-        run: () => verb({ kind: "new_tab", name: null }),
-      });
-      out.push({
-        id: "zellij.new-pane",
-        label: "zellij: New pane",
-        category: "Connection",
-        hint,
-        run: () => verb({ kind: "new_pane" }),
-      });
-      out.push({
-        id: "zellij.rename-tab",
-        label: "zellij: Rename tab",
-        category: "Connection",
-        hint,
-        // The one row in the palette that needs a word before it can run. zellij renames
-        // the *focused* tab — its CLI offers no rename-by-target — so the name is the
-        // only thing left to ask for, and the sentence below says which tab it lands on.
-        //
-        // Empty on purpose, and `runSelected` never calls it: a row carrying an `ask`
-        // is answered rather than run, and this row has nothing it could do without the
-        // name. The field is required so that every row a reader finds here has one
-        // place its work is written.
-        run: () => {},
-        ask: {
-          // The second sentence is there because the name is not only a name: it is
-          // rendered into the command line Tervin Rules reads, patterns are matched
-          // against the whole of that line, and a name carrying something like
-          // `git push --force` is held under a rule about pushing. Better said here than
-          // met on a sheet whose stated reason is about a remote.
-          prompt:
-            `The focused tab in zellij session ${zellijSession} takes this name. Return ` +
-            `asks Tervin Rules and renames it if the answer is yes; Escape closes ` +
-            `without renaming. ` +
-            `The name becomes part of the line Tervin Rules reads, so one that reads ` +
-            `like a risky command is held for approval.`,
-          placeholder: "New name for the focused tab",
-          answered: (name) => verb({ kind: "rename_tab", name }),
-        },
-      });
-      for (const tab of zellijTabs) {
-        out.push({
-          id: `zellij.go-to.${tab}`,
-          label: `zellij: Go to tab ${tab}`,
-          category: "Connection",
-          hint,
-          run: () => verb({ kind: "go_to_tab_name", name: tab }),
-        });
-      }
-    }
-
     // Every bound action the rows above do not already offer: twenty-six of them today,
     // from Close pane to Next block, which existed only as chords. Twenty-one the
     // window dispatches, and five that carry a sentence where a chord would go.
@@ -1288,7 +1116,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
 
     return out;
-  }, [s, keymap, onNewPane, branches, commits, saved, zellijSession, zellijTabs]);
+  }, [s, keymap, onNewPane, branches, commits, saved]);
 
   const results = useMemo(() => {
     // Derived here rather than held, so the boost follows the workspace instead of
@@ -1470,7 +1298,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
               }
               // Escape is deliberately absent: `overlay.close` answers it on `window` in
               // capture and consumes it, so a branch here could never run. PasteHistory
-              // and UnicodePicker carry the same note for the same reason.
+              // carries the same note for the same reason.
               return;
             }
             if (e.key === "ArrowDown") {

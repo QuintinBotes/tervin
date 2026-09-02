@@ -506,7 +506,7 @@ impl LocalModelRuntime {
 ///
 /// Three outcomes rather than two, because the two ways of failing are different
 /// claims about the machine. Collapsing them is what made every port nobody runs
-/// appear in the first-run survey as a server that was found and then broke.
+/// appear in Settings as a server that had been found and then failed.
 #[derive(Debug)]
 pub enum ProbeOutcome {
     /// The endpoint answered. The list may be empty: a server with nothing loaded is
@@ -608,14 +608,15 @@ impl AgentRuntime for LocalModelRuntime {
         // Everything on this row that a person reads names the endpoint by this, and
         // never by `endpoint.base_url` itself. `normalise_base_url` accepts
         // `https://svc:s3cr3t@models.corp/v1` unchanged, so the configured string is
-        // the one place a bearer token can be sitting in plain sight — and a note and a
-        // path are both drawn in Settings and both carried in the onboarding survey.
+        // the one place a bearer token can be sitting in plain sight, and Settings
+        // draws these notes verbatim under the row.
         let shown = identify::without_credentials(&self.endpoint.base_url);
         // `path` is load-bearing rather than decorative, which is why it is decided
-        // here alongside `available` instead of being filled in below. The onboarding
-        // survey reads a path on an unavailable runtime as "found, and then did not
-        // work" and draws an open question for it; setting it from the configured base
-        // URL made every endpoint nobody is running a row about a broken server.
+        // here alongside `available` instead of being filled in below: the two are one
+        // answer about one endpoint, and a path is the claim that something really is
+        // at that address. Filling it in from the configured base URL made every
+        // endpoint nobody is running look like a server that had been reached and had
+        // then failed, which is why the refused branch below carries no address at all.
         let address = || Some(shown.clone());
         let outcome = self.probe().await;
 

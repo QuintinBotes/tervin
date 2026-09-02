@@ -107,18 +107,24 @@ describe("the signature", () => {
     expect(row.textContent).toContain("SECURITY.md");
   });
 
-  it("sits_with_the_version_and_the_update_check_it_is_about", async () => {
+  it("is_drawn_after_the_version_the_question_is_asked_about", async () => {
+    // The version line is drawn only once the host has answered with one, so the answer
+    // is put in the store rather than waited for: this test is about where the row sits,
+    // not about what the host said.
+    act(() =>
+      useWorkspace.setState({
+        environment: { version: "2.2.0", home: "/Users/dev" } as api.ShellEnvironment,
+      }),
+    );
     const view = await open("about");
     const row = view.getByTestId("signature-refused");
 
-    // Position is part of the claim: the question "what vouches for this build" is asked
-    // immediately after being told which build it is, and the update check is the one
-    // control on this screen whose answer depends on it. Anchored on the check rather
-    // than on the version line, which is drawn only once the host has answered with one —
-    // this test is about where the row sits, not about what the host said.
-    const check = view.getByTestId("about-check-now");
+    // Position is part of the claim: "what vouches for this build" is a question asked
+    // immediately after being told which build it is, so the refusal has to follow the
+    // line that names it rather than sit above it in the section.
+    const version = view.getByTestId("about-version");
     expect(
-      check.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+      version.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 

@@ -1041,9 +1041,9 @@ fn a_nested_shell_tervin_cannot_see_is_reported_and_its_commands_form_no_blocks(
 fn a_nested_zsh_forms_blocks_again_once_the_hook_is_re_emitted_into_it() {
     // The repair for the loss the test above records, end to end and with nothing
     // described rather than run. The pane types one line at the nested shell's own
-    // prompt — the same line `remote_integration_plan` hands the interface, built
-    // by the same `source_line` renderer — and from the next command the pipeline
-    // is whole again: prompt marks, the submitted command text, the exit status.
+    // prompt, built by the same `source_line` renderer the installed hook is loaded
+    // by, and from the next command the pipeline is whole again: prompt marks, the
+    // submitted command text, the exit status.
     //
     // It works because of three facts that are easy to assume and are each load
     // bearing. The hook is on this machine already, so nothing is installed and

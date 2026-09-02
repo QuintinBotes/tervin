@@ -12,46 +12,25 @@ A real terminal that runs coding agents beside your shell and keeps an honest re
 
 ---
 
-## Install
+## Build from source
 
-macOS only. Every build is unsigned; each route verifies the published checksum.
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/QuintinBotes/tervin/main/packaging/install.sh | sh
-```
-
-Or with Homebrew, which compiles from source and puts `tervin` on your `PATH`:
+macOS only, and the one way in: the `curl` installer, Homebrew and the `.dmg` were removed on 2026-09-01.
 
 ```sh
-brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
-brew trust quintinbotes/tervin
-brew install --formula tervin
+pnpm install --frozen-lockfile
+pnpm app:build           # a .app and .dmg
 ```
 
-Every route, best first:
+Rust 1.82 or later, the MSRV `Cargo.toml` declares, and Node 20 or later; verified on Rust 1.97.1 and Node 22, which is what CI runs.
 
-| Route | Delivers | Gatekeeper prompt? | `tervin` on `PATH`? | Notes |
-| --- | --- | --- | --- | --- |
-| `curl … install.sh \| sh` | **v2.2.0** | **No** | No, the installer prints the in-bundle path | Verifies the checksum and refuses to install without it. Never uses `sudo`. |
-| `brew install --formula tervin` | **v2.2.0**, compiled from that tag | **No** | **Yes**, the formula writes a `bin/tervin` shim | Nothing is downloaded as a binary, so nothing is quarantined. |
-| Build from source | Your checkout | **No** | No, the binary is `target/release/tervin` | See Building it yourself. |
-| `brew install --cask tervin` | **v2.2.0** | Yes, once | No, the cask ships the `.app` and declares no `binary` | Homebrew quarantines cask downloads and `--no-quarantine` was removed in Homebrew 6. Approve in System Settings, or use the formula. |
-| `.dmg` from a browser | **v2.2.0** | Yes, once | No, you drag the bundle across | A browser sets quarantine, so macOS shows the unidentified-developer dialog. |
-
-The `tervin` command is the in-bundle binary, `/Applications/Tervin.app/Contents/MacOS/tervin`. Only the formula puts a shim on `PATH`; nothing writes to `/usr/local/bin` or edits a shell rc file. Make your own link if you want the short form:
+The `tervin` command is the built binary, `target/release/tervin`, and the same binary sits inside the bundle at `Tervin.app/Contents/MacOS/tervin`. Nothing puts it on `PATH` or edits a shell rc file for you; make your own link if you want the short form:
 
 ```sh
 mkdir -p ~/.local/bin
-ln -s /Applications/Tervin.app/Contents/MacOS/tervin ~/.local/bin/tervin
+ln -s "$PWD/target/release/tervin" ~/.local/bin/tervin
 ```
 
-Verify a download before opening it:
-
-```sh
-shasum -a 256 -c SHA256SUMS.txt
-```
-
-On 1 September 2026 Homebrew removes unsigned casks from its own repository. This tap is not that repository, and Homebrew does not check signing on third-party taps, so the cask keeps working. What it cannot avoid is the Gatekeeper dialog, because `--no-quarantine` was removed in Homebrew 6. Prefer the installer or the formula.
+Building it yourself, below, has the development and test commands.
 
 ## What it is
 
@@ -117,7 +96,7 @@ A trigger is a regular expression over every line a pane produces, plus an actio
 
 Workflows, notebooks, saved commands, layouts and triggers can be committed to the repository. Opening a project lists what is there and runs none of it: every command line is shown unrendered before anything runs, and consent is recorded against a digest of the bytes you were shown, so a `git pull` that rewrote a workflow reads as stale rather than approved.
 
-Tervin also attaches to sessions you already have. `tmux -CC` windows become tabs and panes become splits, and zellij runs in a pane. That capability is `Partial` and says which half is missing.
+Tervin also attaches to sessions you already have. `tmux -CC` windows become tabs and panes become splits. That capability is `Partial` and says which half is missing.
 
 ## Driving Tervin from outside
 
@@ -125,15 +104,18 @@ Three ways in, each off until you turn it on and each gated: **`tervin://`** nav
 
 ## Building it yourself
 
-Builds with Rust 1.82, the MSRV `Cargo.toml` declares, and Node 20+; verified on Rust 1.97.1 and Node 22, which is what CI runs.
+After the install above, the development app with hot reload:
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm app                 # development, with hot reload
-pnpm app:build           # a .app and .dmg
+pnpm app
+```
 
-cargo test --workspace   # the Rust suite: real PTYs, real subprocesses
-pnpm exec vitest run     # the UI suite
+The suites, and the two type checks:
+
+```sh
+cargo test --workspace --no-fail-fast   # the Rust suite: real PTYs, real subprocesses
+pnpm exec vitest run                    # the UI suite
+pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig.json
 ```
 
 `pnpm` rather than `npm`: the lockfile is `pnpm-lock.yaml` and `packageManager` pins the version.
@@ -152,19 +134,22 @@ pnpm exec vitest run     # the UI suite
 - [EXTENSIBILITY.md](docs/EXTENSIBILITY.md): why there is no plugin API.
 - [UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md): why one composer addresses two destinations.
 - [SECURITY.md](SECURITY.md): the threat model, and how to report something.
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to work on this, and the release runbook.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to work on this.
 
 <a id="status"></a>
 
 ## Status
 
-> **v2.2.0 is released**, and every install route delivers it.
+> **v2.2.0 was the last published release.** The repository is private and built from source:
+> this tree builds v2.2.0 with `pnpm app:build`, and the `curl` installer, Homebrew and the
+> `.dmg` were removed on 2026-09-01. What you run is what is in your checkout; see Build from
+> source.
 >
 > **Local data formats are not stable.** Blocks, Threads and prompt history live in a SQLite database that gains columns as features land. Do not treat it as an archive.
 >
 > **macOS only, and now only macOS is built.** "Should work on Linux" is not a claim, it is a guess. Linux is deferred rather than merely unexercised: it was removed from the road to 1.0 on 2026-08-16, and on 2026-09-01 what was left of it went with it — the two CI jobs, `packaging/linux/`, and the one Rust module a Linux build needed. Nobody has opened a window, installed one of those packages or driven a pane on Linux, nothing was ever published, and `Platform::exercised` is still false. A lane that compiles a product nobody runs buys a claim rather than a check, which is why it is gone rather than kept warm. `Platform` still names Linux and Windows, because rounding an unknown OS to the nearest one is how a build comes to believe something false about itself.
 >
-> **Every build is unsigned and unnotarised**, so a checksum is the only thing vouching for a binary.
+> **Every build is unsigned and unnotarised.** Nothing but the checkout it was built from vouches for a binary.
 >
 > **Nothing here has been used in anger.** The suite is substantial, but a test suite is not a user.
 

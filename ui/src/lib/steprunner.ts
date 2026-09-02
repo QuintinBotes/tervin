@@ -23,14 +23,13 @@
  * user, and `layouts.ts` says why in its own header: the command was written at one time
  * and read at another, so the person at the keyboard gets the last word.
  *
- * The precedent that allows submitting is `RemoteIntegration`, and its argument carries
- * over exactly. Consent is given to a thing that was shown in full beforehand, because
- * the thing cannot be read at a prompt: four kilobytes of encoded install script there,
- * and here a sequence whose second step is meaningless until the first one has run.
- * Typing step one and waiting for a Return, then typing step two, is not a smaller claim
- * — it is the same sequence with the user made into its scheduler. So the consent is
- * given to the sequence, in a surface that lists every line it will submit, and this
- * module appends the carriage return. Nothing else in `ui/src` does.
+ * This module is the one thing that submits, and the argument for it has to stand on its
+ * own. Consent is given to a thing that was shown in full beforehand, because the thing
+ * cannot be read at a prompt: a sequence whose second step is meaningless until the first
+ * one has run. Typing step one and waiting for a Return, then typing step two, is not a
+ * smaller claim; it is the same sequence with the user made into its scheduler. So the
+ * consent is given to the sequence, in a surface that lists every line it will submit,
+ * and this module appends the carriage return. Nothing else in `ui/src` does.
  *
  * ## One step is one command, and a newline is where that stops being free
  *

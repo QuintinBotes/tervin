@@ -55,6 +55,18 @@ const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 const NOT_SCANNED = ["docs/v1/research/docs-drift.md"];
 
 /**
+ * Two directories of documents about what is not built yet, skipped as directories.
+ *
+ * `docs/superpowers/` holds specifications, and a specification's whole purpose is to
+ * name the chord it asks to be bound before the binding exists: the v3 specification puts
+ * five surfaces on ⌘6 to ⌘0 and two on ⇧⌘8 and ⇧⌘9, and the commit that binds them is
+ * the one that would turn this scan green, which is backwards. `docs/research/` holds
+ * notes that quote other products' bindings by design. Neither is a document a user of
+ * the shipped product reads for what to press, which is the claim this file holds.
+ */
+const NOT_SHIPPED_DOCUMENTS = ["docs/superpowers/", "docs/research/"];
+
+/**
  * Every document the product ships, as repository-relative paths.
  *
  * `docs/` in full — including `docs/v1/specs/`, where two specifications wrote Tervin's
@@ -75,7 +87,10 @@ function documents(): string[] {
     .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
     .map((entry) => entry.name);
 
-  return [...root, ...walk("docs")].filter((path) => !NOT_SCANNED.includes(path)).sort();
+  return [...root, ...walk("docs")]
+    .filter((path) => !NOT_SCANNED.includes(path))
+    .filter((path) => !NOT_SHIPPED_DOCUMENTS.some((dir) => path.startsWith(dir)))
+    .sort();
 }
 
 /**
@@ -119,6 +134,14 @@ const NOT_TERVINS: Record<string, Record<string, string>> = {
  * A sentence telling a reader to press one of these belongs in neither table.
  */
 const NOTHING_DISPATCHES_IT: Record<string, Record<string, string>> = {
+  "CHANGELOG.md": {
+    "⇧⌘U":
+      "the 1.0.0 entry announcing the Unicode picker's arrival, which spec 12 has this " +
+      "phase remove along with `unicode-table.ts`. The line is a record of what 1.0.0 " +
+      "shipped, not an instruction to press anything now that the picker is gone, and " +
+      "the chord has to stay in the sentence for the record to say which feature the " +
+      "release added.",
+  },
   "docs/DESIGN.md": {
     "⇧⌘A":
       "named as a row that was *removed* from the shortcut table because `agent.approve` " +

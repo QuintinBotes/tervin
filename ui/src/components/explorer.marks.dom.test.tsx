@@ -155,63 +155,94 @@ describe("the file explorer's marks", () => {
     }
   });
 
-  it("keeps the row's second control in the row rather than in a column of its own", async () => {
-    // It is drawn on every file row — `visibility` holds its space so a name does not
-    // reflow under the pointer — and `.tree-row-action` is what hides it until the row
-    // is hovered, focused into, or selected. The hiding is CSS, which jsdom does not
-    // apply; that half is `design/components.test.ts`.
-    //
-    // The control it names changed and the geometry did not: this used to be the Open
-    // button, and after the click and the second control swapped roles it is the one
-    // that types the path. What is asserted is the row's shape, which is why the
-    // assertion survived the swap unaltered but for the id.
+  it("offers_every_row_action_on_a_menu_the_right_button_opens", async () => {
+    // The two labelled buttons this replaced spent about 130px of a column that floors
+    // at 180, so the filename — the only thing a tree row exists to show — was truncated
+    // to make room for controls pressed once a session. `contextmenu` is a separate
+    // event from `click`, which is why it can carry them without touching the row's own
+    // act: the argument that ruled out a double-click and Return does not reach it.
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    for (const name of ["README.md", "main.rs"]) {
-      const control = row(name).querySelector('[data-testid="explorer-type-path"]');
-      expect(control, `${name} has no path control`).not.toBeNull();
-      expect(control!.classList.contains("tree-row-action")).toBe(true);
+    // Nothing in the row until it is asked for.
+    expect(row("README.md").querySelector("button")).toBeNull();
+    expect(screen.queryByTestId("explorer-menu")).toBeNull();
+
+    fireEvent.contextMenu(row("README.md"));
+
+    const menu = screen.getByTestId("explorer-menu");
+    expect(menu.getAttribute("role")).toBe("menu");
+    // Named for the row it acts on, so a rotor landing on it says which file.
+    expect(menu.getAttribute("aria-label")).toBe("Actions for README.md");
+    // Open is on the menu although the click already opens: a menu of only the
+    // secondary acts asks the reader to know which act is primary before they can find
+    // anything.
+    for (const id of [
+      "explorer-menu-open",
+      "explorer-menu-copy",
+      "explorer-menu-insert",
+      "explorer-menu-reveal",
+    ]) {
+      expect(screen.getByTestId(id).getAttribute("role")).toBe("menuitem");
     }
-    // A directory has none: clicking it expands it, which is the row's own action and
-    // not a second one. An absent control is not a hidden control — there is nothing
-    // here for it to do, and a directory path is not what anyone reaches for here.
-    expect(row("src").querySelector('[data-testid="explorer-type-path"]')).toBeNull();
   });
 
-  it("says what the second control will do to the file it names before it is pressed", async () => {
-    // The tooltip names the file and states the guarantee, because the label has room
-    // for neither. "Nothing runs" is the picker rule, and it lives on this control now
-    // rather than on the click: the promise moved with the behaviour instead of being
-    // left standing over a press that stopped keeping it.
+  it("a_directory_menu_omits_open_rather_than_showing_it_dim", async () => {
+    // There is nothing to render for a directory, so the row that would do nothing is
+    // absent. A dim row with no reason beside it is an instant reject, and the reason
+    // here would have to be "this is a folder", which the icon already says.
+    render(<FileExplorer />);
+    await screen.findByText("src");
+
+    fireEvent.contextMenu(row("src"));
+
+    expect(screen.queryByTestId("explorer-menu-open")).toBeNull();
+    // Reveal is still there: "show me this folder" is the commoner half of the request,
+    // and revealing a directory selects it in its parent rather than opening it.
+    expect(screen.getByTestId("explorer-menu-reveal")).not.toBeNull();
+  });
+
+  it("the_keyboard_opens_the_same_menu_the_pointer_does", async () => {
+    // The half that makes replacing two visible buttons an even trade rather than a
+    // loss. ACCESSIBILITY.md used to record those buttons as its one keyboard claim
+    // resting on reading a stylesheet: they were `visibility: hidden` until `:hover` or
+    // `:focus-within`, and jsdom computes neither, so nothing in this lane could see
+    // whether the claim held. Shift-F10 is the WAI-ARIA binding and is testable here.
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    const title = (name: string) =>
-      row(name).querySelector('[data-testid="explorer-type-path"]')!.getAttribute("title")!;
-    expect(title("README.md")).toBe(
-      "Copy the path to README.md.",
-    );
-    expect(title("main.rs")).toBe(
-      "Copy the path to main.rs.",
+    fireEvent.keyDown(row("README.md"), { key: "F10", shiftKey: true });
+    expect(screen.getByTestId("explorer-menu")).not.toBeNull();
+    expect(screen.getByTestId("explorer-menu").getAttribute("aria-label")).toBe(
+      "Actions for README.md",
     );
   });
 
-  it("reads the same on Agents, because copying does not depend on where a pane is", async () => {
-    // This used to assert that `where="agents"` changed the sentence — the control wrote
-    // at a prompt, the pane was not on screen there, and the title had to say it would
-    // take you to it. The control copies now, so there is no pane in the story and no
-    // reason for the two surfaces to differ. The claim is inverted rather than deleted:
-    // `where` must NOT change this string, or one of the two is lying about the same act.
+  it("the_context_menu_key_opens_it_too_and_does_not_open_the_file", async () => {
+    // The other key some keyboards carry. Asserted alongside the file staying shut,
+    // because a keydown on the row is one `Enter` away from the row's own handler and
+    // the two must not collapse into one press.
+    render(<FileExplorer />);
+    await screen.findByText("README.md");
+
+    fireEvent.keyDown(row("README.md"), { key: "ContextMenu" });
+
+    expect(screen.getByTestId("explorer-menu")).not.toBeNull();
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+  });
+
+  it("reads_the_same_on_agents_because_a_menu_does_not_depend_on_where_a_pane_is", async () => {
+    // This used to assert that `where="agents"` changed a tooltip. The acts moved to a
+    // menu and the menu names the file rather than the destination, so the claim is
+    // inverted rather than deleted: `where` must NOT change what this says, or one of
+    // the two surfaces is lying about the same act.
     render(<FileExplorer where="agents" />);
     await screen.findByText("README.md");
 
-    expect(
-      row("README.md")
-        .querySelector('[data-testid="explorer-type-path"]')!
-        .getAttribute("title")!,
-    ).toBe(
-      "Copy the path to README.md.",
+    fireEvent.contextMenu(row("README.md"));
+
+    expect(screen.getByTestId("explorer-menu").getAttribute("aria-label")).toBe(
+      "Actions for README.md",
     );
   });
 });

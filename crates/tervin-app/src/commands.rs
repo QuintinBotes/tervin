@@ -132,10 +132,6 @@
 //!   in the settings table and, on the way back out, copied into a launch spec
 //!   exactly as above. It is refused outright for the kinds that would ignore it,
 //!   which is a check about honesty rather than about containment.
-//! - [`remote_integration_plan`] — its `destination` is not a path: it is `Ssh` or
-//!   `Container`, which decides whether the far side's shell starts as a login shell.
-//!   It is named here because the audit scans parameters by name and `destination` is
-//!   now one of them, which is the price of catching an export that took only one.
 //! - [`pty_attach`] — `cwd` is what the pane's new `BlockBuilder` records as the
 //!   directory its Blocks ran in, and whose last component becomes the project label.
 //!   Nothing is opened and nothing is joined onto it. The shell being taken over chose
@@ -216,24 +212,6 @@
 //!   the path would be — see [`read_theme_file`]. Its sibling [`theme_export`] takes no
 //!   path at all: the directory is Tervin's own and the file name is the theme's id,
 //!   which must be a file name before anything is written.
-//! - [`theme_import_terminal`] — the same dialog and the same bound one format over:
-//!   the file is read by `session_manager::palette::read_terminal_file`, which is
-//!   size-capped and answers with sixteen `#rrggbb` strings or a refusal sentence.
-//!   No byte of the file itself ever crosses back.
-//! - [`zellij_layout_import`] — the same dialog again, one format further out: a zellij
-//!   KDL layout, read by `session_manager::zellij_layout::import`, which is size-capped
-//!   and answers with a pane tree or a refusal sentence. What comes back is what the
-//!   parser understood — tab names, directories, fractions, and the command line each
-//!   pane would have run — rather than the file, and pointed at something that is not a
-//!   layout it answers with the parser's complaint and the line it stopped at. That is
-//!   the one place a fragment of an arbitrary file could surface, and it is the parser's
-//!   own message about the byte it could not read rather than the byte itself.
-//! - [`theme_image`] — the image the user chose for palette generation, read whole and
-//!   returned whole, which is why this one carries its own bounds where the two above
-//!   lean on a parse: the extension has to be one the webview can decode and the size
-//!   is capped at `MAX_THEME_IMAGE`. The webview it returns to could not read the
-//!   path itself — that is the point of the command — and what it does with the bytes
-//!   is draw them on a canvas it already owns.
 //! - [`workflow_export`] and [`notebook_export`] — `destination` is where the user chose
 //!   to put a file in the save dialog, which is anywhere they keep files; an export that
 //!   could only write inside the project is not an export. Unlike [`theme_import`] this
@@ -255,7 +233,6 @@
 //!   [`save_scrollback`] is: a decision only a `#[tauri::command]` could reach is one no
 //!   test can drive.
 
-use crate::onboarding;
 use crate::state::{AppState, PaneState, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
 use agent_runtime::{AgentProfile, ImportCandidate, ProfileConfig};
@@ -418,7 +395,7 @@ pub async fn pty_spawn(
             config.env.extend(injection.env);
         }
     } else if let Some(program) = &request.program {
-        // A managed command — `ssh`, tmux, a serial line, an agent CLI — is not
+        // A managed command, `ssh` or tmux or an agent CLI, is not
         // Tervin's to reconfigure, so nothing was injected and no hook is claimed.
         // What that costs is not knowable from here: `ssh` reaches a shell whose rc
         // files Tervin has never seen, and the far side either loads a hook or does
@@ -442,9 +419,7 @@ pub async fn pty_spawn(
     builder.set_thread(request.thread_id.clone().map(ThreadId::from_external));
     // A pane opened *as* a handoff has no local shell to bracket anything, so the
     // only statement of where its prompt is comes from the command it was started
-    // with. Without this an SSH pane could never reach `unreported`, and the app's
-    // own connect path was the one route that was never offered the remote install —
-    // the user had to know to open a local pane and retype `ssh host` by hand.
+    // with. Without this an SSH pane could never reach `unreported`.
     //
     // Only where Tervin injected nothing. A pane that got the hook is reporting, and
     // a `zsh` profile launched by name would otherwise be read as a subshell handoff
@@ -2409,13 +2384,12 @@ pub enum Asker<'a> {
     /// A person pressed a control, and nothing Tervin writes to a pane follows from the
     /// answer.
     ///
-    /// The command palette's zellij rows are the whole of this today: an allow there ends
-    /// in an argv sent to a session's socket, which forms no Block and so writes no ledger
-    /// row for a decision to be attached to. Nothing is recorded, and the cost of that is
-    /// stated where it is paid — `store.ts`'s `runZellijVerb` and
-    /// `tests::zellij_gate::an_allowed_zellij_verb_leaves_nothing_behind_in_the_audit`.
-    /// What *is* recorded is a decision somebody took: [`resolve_request`] writes that row
-    /// when a held request is answered.
+    /// The seam a direct-actuator surface reuses: an allow there ends in an argv the host
+    /// sends somewhere that forms no Block, and so writes no ledger row for a decision to
+    /// be attached to. Nothing in the shipped product takes this arm today, and a surface
+    /// that starts to owes the reader that cost where it is paid. What *is* recorded is a
+    /// decision somebody took: [`resolve_request`] writes that row when a held request is
+    /// answered.
     Person,
     /// A `.tervin/` workflow or notebook step, which `lib/steprunner.ts` submits itself.
     ///
@@ -2522,8 +2496,8 @@ pub fn evaluate_action(
     // asked about this* — beside a command Tervin had held and enforceably allowed. An
     // under-claim is still a false sentence in the one table this product asks to be
     // believed about. `Asker::Person` writes nothing because nothing follows from its
-    // allow that anybody could later be misled about; `crates/session-manager/src/zellij.rs`
-    // is where that cost is stated.
+    // allow that anybody could later be misled about; the variant's own doc comment is
+    // where that cost is stated.
     //
     // The same two rows `TervinArbiter` writes for an agent, and in the same words.
     //
@@ -3284,12 +3258,9 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
 
 /// Probe every adapter and every generic agent.
 ///
-/// Shared by [`agents_discovery`] and [`onboarding_survey`] rather than written twice:
-/// they ask the same question of the machine, and two copies of the loop would be two
-/// answers the moment a runtime is added to one of them. That argument reaches one
-/// step further out, which is why the loop's body now lives in `agent-runtime`: it
-/// was also written in `RuntimeRegistry::discover_all`, and the fix for probing every
-/// endpoint one timeout at a time had to be made in both places or in neither.
+/// The loop's body lives in `agent-runtime` rather than here: it was also written in
+/// `RuntimeRegistry::discover_all`, and the fix for probing every endpoint one timeout
+/// at a time had to be made in both places or in neither.
 async fn discover_agents(state: &AppState) -> Vec<agent_runtime::Discovery> {
     // Snapshot under the lock, then release it: discovery spawns processes and
     // must not hold the registry lock while it awaits them.
@@ -5127,10 +5098,10 @@ pub struct ShellEnvironment {
     /// The version this build was compiled as, for Settings → About.
     ///
     /// Carried on the environment rather than by a command of its own because it is
-    /// the same kind of fact as everything else here — a standing statement about this
-    /// build — and because the screen that shows it already reads this response. It is
-    /// also half of what the update check compares, and a user weighing that check's
-    /// answer deserves to see this half without turning the check on.
+    /// the same kind of fact as everything else here, a standing statement about this
+    /// build, and because the screen that shows it already reads this response. What it
+    /// answers is "which build am I running", which somebody who compiled this tree
+    /// themselves has no other way to ask.
     pub version: String,
 }
 
@@ -5169,89 +5140,7 @@ pub async fn environment(state: State<'_, Arc<AppState>>) -> Result<ShellEnviron
     .await
 }
 
-// ============================================================ onboarding
-
-/// What Tervin observed on this machine, for the import step of first run.
-///
-/// Expensive by nature: it probes every agent, asks the login shell for its aliases,
-/// stats a search path, and asks tmux and zellij what they are holding. So it is asked
-/// once, by the screen that shows it, and everything after the probe runs on the
-/// blocking pool.
-///
-/// It reports only what it found. A source that is not on this machine is absent from
-/// the response rather than present and empty, and no field is a count — see
-/// [`crate::onboarding`] for why the shape is the enforcement.
-#[tauri::command]
-pub async fn onboarding_survey(state: State<'_, Arc<AppState>>) -> Result<onboarding::Survey> {
-    let discovered = discover_agents(state.inner()).await;
-    let index = state.files.snapshot();
-    let shell_dir = tervin_core::paths::shell_dir();
-
-    blocking(move || {
-        let home = dirs::home_dir();
-        Ok(onboarding::survey(onboarding::SurveyInputs {
-            home: home.as_deref(),
-            shell_dir: &shell_dir,
-            discovered: &discovered,
-            index_root: walked_root(&index),
-            index_truncated: index.truncated,
-        }))
-    })
-    .await
-}
-
-/// The root the project index walked, or `None` because it has not walked one yet.
-///
-/// `FileIndex` answers with `Snapshot::default()` — an empty root, `truncated: false` —
-/// until the walk `AppState::new` spawns finishes, and first run is the launch where
-/// that walk is longest: a profile with no `last_project_root` gets whatever
-/// `default_project_root` picks, and step 2 is reachable while it is still going.
-/// Handing that snapshot over as `Some` produced a "Project" row with an empty line in
-/// it and a `truncated: false` claiming the index held the whole tree, which is the
-/// empty row the survey's shape exists to make impossible.
-fn walked_root(index: &file_index::Snapshot) -> Option<&std::path::Path> {
-    (!index.root.as_os_str().is_empty()).then_some(index.root.as_path())
-}
-
-/// Apply exactly what the user left ticked on the second step of first run.
-///
-/// The only command in the flow that writes anything. The survey reads, the steps
-/// navigate, and the checklist is a list of offers — so this takes the accepted items
-/// themselves rather than a token meaning "what you found", and re-reading the machine
-/// here would be applying something nobody was shown.
-///
-/// Every item comes back with the file it landed in or the reason it did not land, and
-/// nothing that was not accepted is opened at all. See [`crate::onboarding::apply`].
-#[tauri::command]
-pub async fn onboarding_apply(
-    state: State<'_, Arc<AppState>>,
-    choices: onboarding::Choices,
-) -> Result<onboarding::ApplyReport> {
-    let store = state.store.clone();
-    let profiles = state.profiles.read().clone();
-
-    let applied = blocking(move || {
-        Ok(onboarding::apply(onboarding::ApplyInputs {
-            choices: &choices,
-            profiles: &profiles,
-            profiles_path: &ProfileConfig::path(),
-            store: &store,
-            store_path: &tervin_core::paths::workspace_db(),
-        }))
-    })
-    .await?;
-
-    // In force now rather than at the next launch: a profile written to `agents.toml`
-    // and missing from the picker is indistinguishable from an import that did nothing.
-    if let Some(profiles) = applied.profiles {
-        *state.profiles.write() = profiles;
-    }
-
-    Ok(onboarding::ApplyReport {
-        items: applied.items,
-        settings_path: tervin_core::paths::abbreviate(&tervin_core::paths::workspace_db()),
-    })
-}
+// ============================================================ connections
 
 /// What Tervin could learn about reaching one SSH host.
 ///
@@ -5298,8 +5187,8 @@ pub async fn ssh_key_status() -> Result<Vec<(String, session_manager::KeyStatus)
 
 /// Everything Tervin can attach a pane to.
 ///
-/// Blocking: it reads `~/.ssh/config`, probes `/dev`, and shells out to tmux and
-/// zellij, so it runs on the blocking pool rather than the async runtime.
+/// Blocking: it reads `~/.ssh/config` and shells out to tmux, so it runs on the
+/// blocking pool rather than the async runtime.
 #[tauri::command]
 pub async fn connections() -> Result<session_manager::Connections> {
     blocking(move || Ok(session_manager::Connections::discover())).await
@@ -5307,8 +5196,8 @@ pub async fn connections() -> Result<session_manager::Connections> {
 
 /// Resolve a session into the command that opens it, without running it.
 ///
-/// Separate from `pty_spawn` so the UI can show exactly what will run — an SSH
-/// host, a tmux attach, a serial device — before anything starts.
+/// Separate from `pty_spawn` so the UI can show exactly what will run, an SSH
+/// host or a tmux attach, before anything starts.
 #[tauri::command]
 pub async fn connection_launch_spec(
     kind: session_manager::SessionKind,
@@ -5492,107 +5381,6 @@ pub fn sftp_capability() -> tervin_core::CapabilityLevel {
     crate::connection_profiles::sftp_capability()
 }
 
-// ============================================================ zellij
-
-/// The command line one zellij verb becomes, for the gate to read.
-///
-/// Rendered rather than composed in the window, and that is the whole reason this
-/// crosses IPC at all: `session_manager::zellij::args_for` builds the argv
-/// [`zellij_action`] spawns, and [`session_manager::zellij::command_line`] is that same
-/// vector written out. A second rendering in TypeScript would be a second answer to
-/// "what is about to run", and the one a person approves has to be the first.
-///
-/// Synchronous and cheap: it formats a string and starts nothing.
-#[tauri::command]
-pub fn zellij_action_line(session: String, verb: session_manager::zellij::Verb) -> String {
-    session_manager::zellij::command_line(&session, &verb)
-}
-
-/// Run one zellij verb against one session.
-///
-/// **Deliberately ungated here**, exactly as [`pty_write`] is: this is the actuator, and
-/// the decision belongs where it is made. The palette puts [`zellij_action_line`]'s line
-/// through `rules_evaluate` — `ActionContext::user`, so `enforceable` is true and a
-/// denial actually denies — and only an allow reaches this command. A second gate on
-/// this side would either ask the same question twice or, worse, become the only one
-/// anybody maintains while the sentence a user actually read came from the other.
-///
-/// It does not put a row in the audit, and this sentence used to say it did.
-/// [`evaluate_action`] writes for a command Tervin will submit into a pane — a trigger's
-/// or a `.tervin/` step's, which become Blocks and then ledger rows — and this route
-/// submits nothing of the kind, so it asks as [`Asker::Person`] and a line the shipped
-/// rules allow leaves no record anywhere. A line that *is* held is recorded by
-/// [`resolve_request`] when somebody answers it. `tests::zellij_gate` holds both halves.
-///
-/// The session is the one the focused pane is attached to, which is what makes this a
-/// user's action on their own session rather than a way to reach any session on the
-/// machine: the window has no other source for the name.
-#[tauri::command]
-pub async fn zellij_action(session: String, verb: session_manager::zellij::Verb) -> Result<String> {
-    blocking(move || {
-        session_manager::zellij::run(&tervin_core::binaries::locate("zellij"), &session, &verb)
-            // zellij's own sentence, carried whole — "Session 'x' not found." beats
-            // anything this layer could say about the same failure.
-            .map_err(|e| CommandError::new("zellij", e))
-    })
-    .await
-}
-
-/// The tabs a session has, in tab order.
-///
-/// A read, and ungated for the same reason `zellij list-sessions` is: it starts nothing
-/// and changes nothing, and the palette needs the names to be able to *offer* going to
-/// one. What is gated is the going.
-#[tauri::command]
-pub async fn zellij_query_tabs(session: String) -> Result<Vec<String>> {
-    blocking(move || {
-        let names = session_manager::zellij::run(
-            &tervin_core::binaries::locate("zellij"),
-            &session,
-            &session_manager::zellij::Verb::QueryTabNames,
-        )
-        .map_err(|e| CommandError::new("zellij", e))?;
-        // One name per line, as 0.44.3 writes them. Empty lines are dropped rather than
-        // carried as tabs with no name: zellij names every tab, so a blank line is the
-        // trailing newline and not a tab a `go-to-tab-name` could ever reach.
-        Ok(names
-            .lines()
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(str::to_string)
-            .collect())
-    })
-    .await
-}
-
-/// Read a zellij layout file the user picked, as a pane tree.
-///
-/// The only zellij route on this list that never touches zellij: a layout is a KDL file
-/// that arrives with a clone, and importing one is reading geometry rather than running
-/// anything. So this command works on a machine with no zellij installed at all, which
-/// is why it is not conditioned on [`connections`]' zellij capability — that answer is
-/// about a *session*, and there is no session here.
-///
-/// The whole read is `session_manager::zellij_layout`'s: the size cap, the mapping, the
-/// notes and every refusal sentence, so the file the window imports is read exactly the
-/// way that crate's tests read it and there is no second reader to disagree. A refusal
-/// comes back as a command error carrying that crate's sentence unchanged — it names the
-/// file, says what stopped the import and ends "Nothing was imported.", which is the
-/// whole of what the panel shows.
-///
-/// On the blocking pool because it is a stat and a read of a file that may be on a slow
-/// disk, which is `theme_import`'s reason for the same.
-#[tauri::command]
-pub async fn zellij_layout_import(
-    path: String,
-) -> Result<session_manager::zellij_layout::LayoutImport> {
-    blocking(move || {
-        session_manager::zellij_layout::import(Path::new(&path))
-            .map_err(|refusal| CommandError::new("not_a_layout", refusal))
-    })
-    .await
-}
-
 #[tauri::command]
 pub async fn shell_integration_install(shell: Shell) -> Result<shell_integration::InstallOutcome> {
     let dir = tervin_core::paths::shell_dir();
@@ -5602,125 +5390,6 @@ pub async fn shell_integration_install(shell: Shell) -> Result<shell_integration
 #[tauri::command]
 pub async fn shell_integration_uninstall(shell: Shell) -> Result<bool> {
     blocking(move || shell_integration::uninstall(shell).map_err(CommandError::from)).await
-}
-
-/// What installing the hook on the far side of a live pane would do, and the bytes
-/// that would do it.
-///
-/// Both halves cross, and they are different kinds of text. `install_script` is
-/// what runs, and it is what the sheet shows for consent — paths, the fence, the
-/// hook, and the sentence saying nothing else on that host is read or changed.
-/// `install_text` is what Tervin types into the pane: the same script carried as
-/// one encoded line, because the prompt it is handed to belongs to a shell nobody
-/// here has identified. `shell_integration::remote::carried` is where that choice
-/// is argued, and `the_line_typed_into_a_pane_decodes_to_the_script_that_was_shown`
-/// is what stops the two from ever describing different installs.
-#[derive(Debug, Serialize)]
-pub struct RemoteIntegrationPlan {
-    pub shell: Shell,
-    /// Where the hook lands, with `$HOME` left for the remote to expand.
-    pub script_path: String,
-    /// The startup file the loader goes into. For bash this names a choice
-    /// between three files rather than one path, in those words.
-    pub rc_path: String,
-    /// The install, as `sh` — the text shown before anything is sent.
-    pub install_script: String,
-    /// The exact reverse, as `sh`.
-    pub uninstall_script: String,
-    /// The bytes typed into the pane to run the install there, newline included.
-    pub install_text: String,
-    /// The bytes typed into the pane to take it back off.
-    pub uninstall_text: String,
-    /// Where this shell's hook already is, on **this** machine.
-    ///
-    /// Nothing about the remote, and never sent to one. A second shell started
-    /// at a pane's own prompt — `zsh`, `exec bash`, `nix-shell` — is running on
-    /// this disk, under this process's `TERM_PROGRAM`, so there is nothing to
-    /// install: the whole repair is to read the file the pane's first shell
-    /// already read.
-    pub local_script_path: String,
-    /// The line that reads it, or `None` for a shell that takes no line.
-    ///
-    /// `None` is nushell and nushell alone, for the reason
-    /// `nushell_is_never_offered_a_line_it_cannot_guard` gives: `source`
-    /// resolves while parsing, so a line naming a file is a startup error rather
-    /// than a no-op if the file has moved. A nested nushell is also the one that
-    /// keeps forming Blocks without the hook — see
-    /// `Shell::hook_reaches_a_nested_shell` — so there is nothing being withheld
-    /// here that anybody needs.
-    pub local_loader: Option<String>,
-    /// What still has to be true before the hook this install writes will load.
-    ///
-    /// The other half of the install, and the half that used to go unsaid: writing
-    /// the file is not the capability. Generated by `remote::RemotePlan` beside the
-    /// loader it describes rather than written into the sheet, so the sentence and
-    /// the mechanism cannot drift apart.
-    pub marker_requirement: String,
-}
-
-/// Where a remote install is being offered, as the pane's own event named it.
-///
-/// Only the two the offer is ever raised for. It decides which startup file the
-/// install writes — `docker exec -it api bash` reads `$HOME/.bashrc` and none of the
-/// login files an `ssh` bash reads — and which of the two true sentences about the
-/// marker is shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RemoteDestination {
-    Ssh,
-    Container,
-}
-
-impl RemoteDestination {
-    fn entry(self) -> shell_integration::remote::RemoteEntry {
-        use shell_integration::remote::RemoteEntry;
-        match self {
-            // `ssh host` runs the far side's shell as a login shell.
-            Self::Ssh => RemoteEntry::Login,
-            // `docker exec -it api bash` runs it interactive and non-login.
-            Self::Container => RemoteEntry::Interactive,
-        }
-    }
-}
-
-/// Render the remote install for one shell. Nothing here connects or writes.
-///
-/// Synchronous and free of I/O: `remote::plan` reads no file and contacts no host,
-/// which is the property that lets a sheet render the whole install before the user
-/// has agreed to any of it.
-///
-/// `destination` is what the pane said it was handed to. `None` is the Settings row,
-/// which is showing the *uninstall* for an answer already recorded and has no live
-/// pane to ask — and there `Login` is the right default because it is what an SSH
-/// host, the only destination whose answer outlives its pane, was installed as.
-#[tauri::command]
-pub fn remote_integration_plan(
-    shell: Shell,
-    destination: Option<RemoteDestination>,
-) -> RemoteIntegrationPlan {
-    let entry = destination.map_or(shell_integration::remote::RemoteEntry::Login, |d| d.entry());
-    let plan = shell_integration::remote::plan(shell, entry);
-    // Where `write_all_scripts` put the hook at startup, which is the same
-    // directory injection reads from — so a line built here names a file that is
-    // already on disk rather than one this command would have to write.
-    let local_script = tervin_core::paths::shell_dir().join(shell.script_name());
-    RemoteIntegrationPlan {
-        shell,
-        script_path: plan.script_path().to_string(),
-        rc_path: plan.rc_path().to_string(),
-        install_script: plan.install_script(),
-        uninstall_script: plan.uninstall_script(),
-        install_text: plan.install_command(),
-        uninstall_text: plan.uninstall_command(),
-        local_script_path: local_script.display().to_string(),
-        marker_requirement: plan.marker_requirement(),
-        local_loader: match shell.mechanism() {
-            shell_integration::InstallMechanism::SourceLine => {
-                Some(shell.source_line(&local_script))
-            }
-            shell_integration::InstallMechanism::VendorAutoload => None,
-        },
-    }
 }
 
 /// Re-read aliases, for the settings pane's refresh action.
@@ -6759,21 +6428,6 @@ pub async fn ctl_set(
         crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
     })
     .await
-}
-
-/// Ask GitHub for the latest release, if — and only if — the user said Tervin may.
-///
-/// The consent gate is inside [`crate::update::check`] rather than here or in the
-/// webview: this function adds nothing to it, so there is no argument order or missed
-/// early-return on this path that could put a request before the stored answer. The
-/// base URL is pinned to the real API here — the overridable parameter exists for the
-/// tests in `tests/update_check.rs`, and no caller-supplied URL crosses the IPC
-/// boundary, where it would be a way to make Tervin send its User-Agent anywhere.
-#[tauri::command]
-pub async fn update_check(state: State<'_, Arc<AppState>>) -> Result<crate::update::UpdateReport> {
-    crate::update::check(&state.store, crate::update::GITHUB_API)
-        .await
-        .map_err(|e| CommandError::new("update_check", e))
 }
 
 /// The global hotkey as it stands: the chord chosen, and whether the OS took it.
@@ -9989,122 +9643,6 @@ pub async fn theme_import(path: String) -> Result<String> {
     blocking(move || read_theme_file(Path::new(&path))).await
 }
 
-/// Read the sixteen ANSI colours out of a `.terminal` file exported from Terminal.app.
-///
-/// The whole read is `session_manager`'s: the same size cap and the same colour-space
-/// rules the onboarding palette survey lives by, so the theme editor and the survey
-/// cannot come to read the same file differently. A refusal comes back as data rather
-/// than as a command error, because it is an answer the editor shows — "this palette is
-/// in Generic RGB" is something the user acts on, not a failure of the command.
-#[tauri::command]
-pub async fn theme_import_terminal(path: String) -> Result<session_manager::PaletteImport> {
-    blocking(move || {
-        Ok(session_manager::palette::read_terminal_file(Path::new(
-            &path,
-        )))
-    })
-    .await
-}
-
-/// The most of an image the palette generator will read.
-///
-/// 24 MiB, because the biggest thing anyone reasonably points this at is a photograph
-/// straight off a modern phone — a 48-megapixel HEIC re-saved as JPEG sits well under
-/// 20 — and the bytes cross the IPC boundary base64-encoded, so the cap is also a bound
-/// on a ~32 MiB message. A file over it is far more likely to be a video or a RAW than
-/// a picture somebody wants a colour scheme from, and the refusal says so.
-const MAX_THEME_IMAGE: u64 = 24 << 20;
-
-/// What the palette generator gets back: the image, ready to become a data URL.
-#[derive(Debug, Serialize)]
-pub struct ThemeImage {
-    /// The MIME type the extension declared, for the data URL.
-    pub mime: String,
-    /// The file, base64-encoded.
-    pub base64: String,
-}
-
-/// The body of [`theme_image`], reachable by a test the way [`read_theme_file`] is:
-/// the bounds are the whole of the security argument, and a bound only a
-/// `#[tauri::command]` could reach is one no test can drive.
-fn read_theme_image(path: &Path) -> Result<ThemeImage> {
-    // The formats a WKWebView decodes natively. HEIC is deliberately absent even
-    // though macOS could: WebKit's support for it is per-version, and a button that
-    // works on one machine and silently fails on another is the control DESIGN.md
-    // rejects — the refusal names the formats instead.
-    let mime = match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("png") => "image/png",
-        Some("jpg") | Some("jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("webp") => "image/webp",
-        Some("bmp") => "image/bmp",
-        _ => {
-            return Err(CommandError::new(
-                "not_an_image",
-                format!(
-                    "{} is not an image Tervin can read for a palette. It reads \
-                     .png, .jpg, .jpeg, .gif, .webp and .bmp.",
-                    path.display()
-                ),
-            ))
-        }
-    };
-    let metadata = std::fs::metadata(path).map_err(|e| {
-        CommandError::new(
-            "no_such_path",
-            format!("{} cannot be read: {e}", path.display()),
-        )
-    })?;
-    if !metadata.is_file() {
-        return Err(CommandError::new(
-            "not_an_image",
-            format!("{} is not a file.", path.display()),
-        ));
-    }
-    if metadata.len() > MAX_THEME_IMAGE {
-        return Err(CommandError::new(
-            "not_an_image",
-            format!(
-                "{} is {} bytes, which is larger than the {} MiB Tervin will read \
-                 for a palette. A photograph fits; this is probably not one.",
-                path.display(),
-                metadata.len(),
-                MAX_THEME_IMAGE >> 20
-            ),
-        ));
-    }
-    let bytes = std::fs::read(path).map_err(|e| {
-        CommandError::new(
-            "not_an_image",
-            format!("{} could not be read: {e}", path.display()),
-        )
-    })?;
-    use base64::Engine as _;
-    Ok(ThemeImage {
-        mime: mime.to_string(),
-        base64: base64::engine::general_purpose::STANDARD.encode(bytes),
-    })
-}
-
-/// Read an image the user chose, for palette generation.
-///
-/// The webview cannot read a path itself, which is the point of the boundary — so the
-/// bytes cross it once, whole, and the webview decodes them on a canvas it already
-/// owns. The bound is the extension table and [`MAX_THEME_IMAGE`]: unlike
-/// [`theme_import`] there is no parse on this side to narrow what comes back, because
-/// the only decoder for a JPEG here is the webview's, so the honest statement is that
-/// this returns the file the user picked when its name and size say "image" and
-/// refuses it otherwise.
-#[tauri::command]
-pub async fn theme_image(path: String) -> Result<ThemeImage> {
-    blocking(move || read_theme_image(Path::new(&path))).await
-}
-
 // ======================================================== universal search
 //
 // One query, every store Tervin keeps, each answer labelled by where it came from.
@@ -10892,24 +10430,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_index_that_has_not_walked_anything_is_not_reported_as_a_project() {
-        // The state `onboarding_survey` reads on a first launch that reached step 2
-        // before the startup walk finished. `Some` here draws a "Project" heading over
-        // an empty line and says `truncated: false` about a tree nothing looked at.
-        assert_eq!(walked_root(&file_index::Snapshot::default()), None);
-
-        let walked = file_index::Snapshot {
-            root: PathBuf::from("/tmp/tervin-walked"),
-            ..Default::default()
-        };
-        assert_eq!(
-            walked_root(&walked),
-            Some(Path::new("/tmp/tervin-walked")),
-            "a walk that finished has a root and must still be reported"
-        );
-    }
-
     /// What `command_inspect` sends the completion menu's strip.
     ///
     /// Grouped so `cargo test -p tervin-app -- inspector` runs them together. The claims
@@ -11692,10 +11212,7 @@ mod tests {
         ///
         /// The store is in memory rather than on disk because nothing here reads it
         /// twice, and an audit row is written and read within one test.
-        /// `pub(super)` because `zellij_gate` below asks the same question of the same
-        /// wiring. Two spellings of "the engine as the app seeds it" is how one module
-        /// ends up asserting against a rule set the product does not ship.
-        pub(super) fn gate() -> (
+        fn gate() -> (
             RulesEngine,
             block_engine::Store,
             crate::origin::PendingOrigins,
@@ -11711,7 +11228,7 @@ mod tests {
             )
         }
 
-        pub(super) fn aliases() -> ShellAliases {
+        fn aliases() -> ShellAliases {
             ShellAliases {
                 enumerated: true,
                 ..Default::default()
@@ -12382,120 +11899,6 @@ mod tests {
                 .find(|r| r.phase == "requested")
                 .expect("the trigger's request was not recorded");
             assert_eq!(asked.action, "sudo rm -rf /srv");
-        }
-    }
-
-    /// What the gate in front of a zellij row is actually worth on the shipped rule set.
-    ///
-    /// Two claims, and they are here rather than in a comment because a comment saying
-    /// "no audit row is written for these" is exactly the kind of sentence that was
-    /// wrong for a release and read as true the whole time. `session_manager` renders
-    /// the line and `rules-engine` judges it; neither crate can see the other, and this
-    /// is the only place both are on the table at once.
-    mod zellij_gate {
-        use super::trigger_audit::{aliases, gate};
-        use super::*;
-        use session_manager::zellij::Verb;
-
-        /// The session every line here is aimed at.
-        const SESSION: &str = "work";
-
-        fn line(verb: &Verb) -> String {
-            session_manager::zellij::command_line(SESSION, verb)
-        }
-
-        #[test]
-        fn an_allowed_zellij_verb_leaves_nothing_behind_in_the_audit() {
-            let (rules, store, origins) = gate();
-            let result = evaluate_action(
-                &rules,
-                &store,
-                &origins,
-                &aliases(),
-                &line(&Verb::NewTab { name: None }),
-                "/Users/dev/proj",
-                // A person pressed a palette row, and that is the whole reason there is
-                // no record: `evaluate_action` writes its two rows for a command Tervin
-                // will submit into a pane, and this allow ends in an argv on a zellij
-                // socket — no Block, no ledger Run, nothing for a decision to be read
-                // back beside.
-                Asker::Person,
-                // A test standing nowhere in particular: no worktree, no project and no
-                // home, so every path in these commands places as elsewhere. None of these
-                // cases is about where a path landed.
-                rules_engine::Ground::default(),
-            );
-
-            assert!(
-                matches!(result.decision, Decision::Allow { .. }),
-                "a plain `zellij action` line was not allowed: {:?}",
-                result.decision
-            );
-            assert!(
-                store
-                    .recent_audit(10)
-                    .expect("reading the audit")
-                    .is_empty(),
-                "an allowed zellij row left an audit row; the interface says it does not"
-            );
-        }
-
-        #[test]
-        fn a_tab_name_can_raise_the_sheet_under_the_rules_that_ship() {
-            let (rules, store, origins) = gate();
-            // Nobody wrote a policy rule to make this happen, and nothing in the
-            // interface can: the shipped "Force push" rule is an unanchored regex over
-            // the whole line, and a tab name is part of that line. So the approval sheet
-            // *is* reachable by hand — type this name into the palette's rename box —
-            // and the documentation that said it was not was describing a product with a
-            // different rule set.
-            let verb = Verb::RenameTab {
-                name: "git push --force".to_string(),
-            };
-            let result = evaluate_action(
-                &rules,
-                &store,
-                &origins,
-                &aliases(),
-                &line(&verb),
-                "/Users/dev/proj",
-                Asker::Person,
-                // A test standing nowhere in particular: no worktree, no project and no
-                // home, so every path in these commands places as elsewhere. None of these
-                // cases is about where a path landed.
-                rules_engine::Ground::default(),
-            );
-
-            let request = match &result.decision {
-                Decision::RequireApproval { request } => request,
-                other => {
-                    panic!("a tab name carrying a shipped rule's pattern was not held: {other:?}")
-                }
-            };
-            assert_eq!(request.action, line(&verb));
-            // The half a person actually reads, and the reason this test is not only
-            // about reachability. `PolicyEngine::evaluate` step 2 forces the prompt from
-            // the rule and takes the sentence from the rule, while `risk` stays the
-            // classifier's own — so the sheet draws a **low** risk chip over a sentence
-            // about overwriting history on a remote, for a rename that runs over a local
-            // socket and pushes nothing. Both halves are pinned, because the mismatch is
-            // the thing worth knowing and either one alone reads as ordinary.
-            assert_eq!(request.reason, "Overwrites history on the remote.");
-            assert_eq!(request.risk.level, tervin_core::RiskLevel::Low);
-            assert!(request.risk.reasons.is_empty());
-            // Not a bug in the quoting, and not one to fix in the classifier either:
-            // patterns are matched against the whole line on purpose, because
-            // `sh -c 'git push --force'` has to be caught and it is the same shape.
-            // Over-matching fails towards asking, and `runZellijVerb` sends nothing
-            // until the answer is yes.
-            // Held is not decided. `evaluate_action` deliberately records nothing for a
-            // request nobody has answered yet; the row for this line is written by
-            // `resolve_request` when somebody presses a button, which is asserted in
-            // `tests/approval_decision_path.rs`.
-            assert!(store
-                .recent_audit(10)
-                .expect("reading the audit")
-                .is_empty());
         }
     }
 
@@ -13956,12 +13359,12 @@ mod tests {
         }
     }
 
-    /// The remote install as it crosses to the interface.
+    /// Which local shell launches Tervin injects its hook into.
     ///
-    /// `shell-integration` owns what the text does — its tests run it against a real
-    /// filesystem and type it at real prompts. What can only go wrong here is the
-    /// pairing: a field that shows one thing while the button beside it sends
-    /// another.
+    /// `injectable_launch` decides before anything starts: an ordinary interactive shell
+    /// is injected into like any other; a shell asked to run one command and exit is left
+    /// alone, because there is no prompt for a hook to bracket; and a program that is not
+    /// a shell at all (`ssh`, `tmux`, an agent CLI) is never rewritten to look like one.
     mod injection_choice {
         use super::*;
 
@@ -14018,163 +13421,6 @@ mod tests {
         }
     }
 
-    mod remote_plan {
-        use super::*;
-
-        /// Every plan the sheet can render: five shells against both destinations it
-        /// is ever raised for, plus the Settings row, which has no live pane.
-        fn every_offer() -> Vec<(Shell, Option<RemoteDestination>)> {
-            shell_integration::ALL_SHELLS
-                .into_iter()
-                .flat_map(|shell| {
-                    [
-                        (shell, Some(RemoteDestination::Ssh)),
-                        (shell, Some(RemoteDestination::Container)),
-                        (shell, None),
-                    ]
-                })
-                .collect()
-        }
-
-        #[test]
-        fn a_container_install_is_rendered_for_the_shell_a_container_exec_starts() {
-            // The destination is not decoration on the way through: `docker exec -it
-            // api bash` starts an interactive non-login bash, which reads `.bashrc`
-            // and none of the three login files. Sent the login plan, the install
-            // wrote files into someone's container that nothing in it would open.
-            let container =
-                remote_integration_plan(Shell::Bash, Some(RemoteDestination::Container));
-            assert_eq!(container.rc_path, "$HOME/.bashrc");
-            assert!(container.install_script.contains("$HOME/.bashrc"));
-
-            let host = remote_integration_plan(Shell::Bash, Some(RemoteDestination::Ssh));
-            assert!(host.rc_path.contains(".bash_profile"));
-
-            // And the Settings row, which is showing an uninstall for an answer
-            // recorded against a host, gets the host's answer.
-            let remembered = remote_integration_plan(Shell::Bash, None);
-            assert_eq!(remembered.rc_path, host.rc_path);
-        }
-
-        #[test]
-        fn every_plan_says_what_the_install_alone_will_not_do() {
-            // The honesty rule at the point where it is easiest to break: an install
-            // that reports success and a prompt that goes on not reporting look
-            // identical from the pane. Both facts have to reach the sheet — the
-            // session at this prompt does not change, and the hook stays inert until
-            // a connection carries the marker.
-            for (shell, destination) in every_offer() {
-                let plan = remote_integration_plan(shell, destination);
-                assert!(
-                    plan.marker_requirement
-                        .contains(tervin_core::SSH_INTEGRATION_MARKER),
-                    "{} does not carry the requirement across: {}",
-                    shell.name(),
-                    plan.marker_requirement
-                );
-            }
-        }
-
-        #[test]
-        fn the_bytes_sent_to_install_are_the_install_and_not_the_uninstall() {
-            // A transposition here reads correctly in every review — both fields are
-            // long shell scripts — and removes the hook from a host the user just
-            // agreed to add it to.
-            for (shell, destination) in every_offer() {
-                let plan = remote_integration_plan(shell, destination);
-                let carried = |line: &str| {
-                    use base64::Engine as _;
-                    let payload = line.split('\'').nth(1).expect("the payload is quoted");
-                    String::from_utf8(
-                        base64::engine::general_purpose::STANDARD
-                            .decode(payload)
-                            .expect("the payload is base64"),
-                    )
-                    .expect("the payload is text")
-                };
-
-                assert_eq!(
-                    carried(&plan.install_text),
-                    plan.install_script,
-                    "{} sends something other than the install it shows",
-                    shell.name()
-                );
-                assert_eq!(
-                    carried(&plan.uninstall_text),
-                    plan.uninstall_script,
-                    "{} sends something other than the uninstall it shows",
-                    shell.name()
-                );
-            }
-        }
-
-        #[test]
-        fn the_paths_shown_beside_the_script_are_paths_the_script_writes() {
-            // The sheet names two destinations above four kilobytes of shell, and
-            // nobody reads the shell to check them. They are the same strings.
-            for (shell, destination) in every_offer() {
-                let plan = remote_integration_plan(shell, destination);
-                assert!(
-                    plan.install_script.contains(&plan.script_path),
-                    "{} names a hook path its install does not write: {}",
-                    shell.name(),
-                    plan.script_path
-                );
-                assert!(
-                    plan.install_script.contains(&plan.rc_path),
-                    "{} names a startup file its install does not open: {}",
-                    shell.name(),
-                    plan.rc_path
-                );
-                // Nothing resolved on this machine: the remote expands `$HOME`, and a
-                // path answered here would point at the keyboard rather than the host.
-                assert!(!plan.script_path.starts_with('/'), "{}", plan.script_path);
-            }
-        }
-
-        #[test]
-        fn the_line_offered_to_a_local_subshell_names_a_file_on_this_machine() {
-            // The same struct carries a path for a machine nothing has contacted and
-            // a path on this disk, and the two are one character apart in a sheet.
-            // Handing a subshell the remote one would name `$HOME/.local/share/...`,
-            // which the local shell would expand to a file that is not there — and
-            // `[ -f ]` makes that silent, so the prompt would simply go on not
-            // reporting with no error anywhere.
-            for (shell, destination) in every_offer() {
-                let plan = remote_integration_plan(shell, destination);
-                assert!(
-                    plan.local_script_path.starts_with('/')
-                        && plan.local_script_path.ends_with(shell.script_name()),
-                    "{}'s local hook is not an absolute path to its own script: {}",
-                    shell.name(),
-                    plan.local_script_path
-                );
-                match &plan.local_loader {
-                    Some(line) => {
-                        assert!(
-                            line.contains(&plan.local_script_path),
-                            "{}'s loader does not name the local hook: {line}",
-                            shell.name()
-                        );
-                        assert!(
-                            !line.contains("$HOME"),
-                            "{} would hand a local shell a path only the remote can expand: \
-                             {line}",
-                            shell.name()
-                        );
-                    }
-                    // nushell, and only nushell — the shell that takes no line and
-                    // also the one whose nested prompt still forms Blocks.
-                    None => assert_eq!(
-                        shell.mechanism(),
-                        shell_integration::InstallMechanism::VendorAutoload,
-                        "{} is offered no loader and has no reason not to be",
-                        shell.name()
-                    ),
-                }
-            }
-        }
-    }
     // ------------------------------------------------------------------ themes
     //
     // Real files in a real temporary directory, for the reason the whole suite works
@@ -14398,39 +13644,6 @@ mod tests {
             "the refusal should say what the limit is: {}",
             error.message
         );
-    }
-
-    #[test]
-    fn an_image_for_palette_generation_is_bounded_by_extension_and_size() {
-        let dir = tempfile::TempDir::new().unwrap();
-
-        // Not an image by its own name: refused with the format list, and no byte of
-        // the file crosses back — pointed at a secret, this must answer with the path
-        // and never the contents.
-        let secret = scratch(&dir).join("id_ed25519");
-        std::fs::write(&secret, "PRIVATE KEY MATERIAL").unwrap();
-        let error = read_theme_image(&secret).expect_err("a non-image was returned");
-        assert_eq!(error.code, "not_an_image", "{}", error.message);
-        assert!(error.message.contains(".png"), "{}", error.message);
-        assert!(!error.message.contains("PRIVATE"), "{}", error.message);
-
-        // One byte over the cap: the size decides, not the contents.
-        let huge = scratch(&dir).join("huge.png");
-        let file = std::fs::File::create(&huge).unwrap();
-        file.set_len(MAX_THEME_IMAGE + 1).unwrap();
-        drop(file);
-        let error = read_theme_image(&huge).expect_err("an oversized file was read");
-        assert_eq!(error.code, "not_an_image", "{}", error.message);
-        assert!(error.message.contains("MiB"), "{}", error.message);
-
-        // A small file with an image's name comes back whole, base64-encoded, with the
-        // MIME its extension declared — the webview's decoder is what says whether it
-        // really is one, and these bytes deliberately are not.
-        let small = scratch(&dir).join("photo.jpeg");
-        std::fs::write(&small, [0xff, 0xd8, 0xff]).unwrap();
-        let image = read_theme_image(&small).expect("a small image was refused");
-        assert_eq!(image.mime, "image/jpeg");
-        assert_eq!(image.base64, "/9j/");
     }
 
     #[test]
@@ -15648,111 +14861,6 @@ mod tests {
                 !PathBuf::from(&to).exists(),
                 "a refused export wrote a file anyway"
             );
-        }
-    }
-
-    /// Importing a zellij layout: the command, on real files.
-    ///
-    /// What a layout *means* — the direction mapping, the sizes, the inheritance of
-    /// `cwd`, every refusal — is `session_manager::zellij_layout`'s, and is proved there
-    /// against zellij's own documented layouts and against one a running zellij 0.44.3
-    /// dumped. What these two add is the half that lives here: the command exists, it
-    /// reads the path the open dialog handed it, and it answers with the tree or with
-    /// the crate's sentence under a code the panel can tell from a broken IPC call.
-    mod zellij_layout {
-        use super::*;
-        use session_manager::zellij_layout::{ImportedNode, SplitDirection};
-
-        fn wrote(dir: &tempfile::TempDir, name: &str, text: &str) -> PathBuf {
-            let path = dir.path().join(name);
-            std::fs::write(&path, text).expect("a temporary file");
-            path
-        }
-
-        #[tokio::test]
-        async fn a_layout_file_the_user_picked_comes_back_as_a_pane_tree() {
-            // The example from zellij's own documentation, which is also the fixture
-            // `session-manager`'s tests read: one pane above a pair of panes side by
-            // side, the right-hand one running `htop`. Written here rather than shared
-            // so that neither crate's tests can move the other's ground.
-            let dir = tempfile::TempDir::new().expect("a temporary directory");
-            let path = wrote(
-                &dir,
-                "layout.kdl",
-                "layout {\n    pane\n    pane split_direction=\"vertical\" {\n        \
-                 pane\n        pane command=\"htop\"\n    }\n}\n",
-            );
-
-            let import = zellij_layout_import(path.display().to_string())
-                .await
-                .expect("this layout imports");
-
-            assert_eq!(import.tabs.len(), 1);
-            let ImportedNode::Split {
-                direction,
-                children,
-                ..
-            } = &import.tabs[0].root
-            else {
-                panic!("expected a split, got {:?}", import.tabs[0].root);
-            };
-            assert_eq!(*direction, SplitDirection::Column);
-            assert_eq!(children.len(), 2);
-            assert!(matches!(children[0], ImportedNode::Leaf(_)));
-
-            let ImportedNode::Split {
-                direction: inner_direction,
-                children: inner,
-                ..
-            } = &children[1]
-            else {
-                panic!("expected a nested split, got {:?}", children[1]);
-            };
-            // zellij's "vertical" is a vertical *divider*, which puts panes side by side.
-            assert_eq!(*inner_direction, SplitDirection::Row);
-            assert_eq!(inner.len(), 2);
-            let ImportedNode::Leaf(pane) = &inner[1] else {
-                panic!("expected a pane, got {:?}", inner[1]);
-            };
-            // Carried to be typed at that pane's prompt, and nothing here submits it.
-            assert_eq!(pane.command.as_deref(), Some("htop"));
-        }
-
-        #[tokio::test]
-        async fn a_file_that_is_not_a_layout_comes_back_as_the_sentence_saying_so() {
-            // The path is whatever the user pointed the dialog at, so this is also where
-            // the audit at the top of this file is kept honest: the answer names the file
-            // and the parser's complaint, and carries none of the file back.
-            let dir = tempfile::TempDir::new().expect("a temporary directory");
-            let path = wrote(&dir, "notes.txt", "an api key: hunter2\n");
-
-            let refused = zellij_layout_import(path.display().to_string())
-                .await
-                .expect_err("this is not a layout");
-
-            assert_eq!(refused.code, "not_a_layout");
-            assert!(
-                refused.message.ends_with("Nothing was imported."),
-                "{}",
-                refused.message
-            );
-            assert!(
-                !refused.message.contains("hunter2"),
-                "the refusal carried the file back: {}",
-                refused.message
-            );
-        }
-
-        #[tokio::test]
-        async fn a_path_that_is_not_there_is_said_rather_than_skipped() {
-            // Between the dialog and the read, a path can stop existing. That is a thing
-            // to say — a silent no-op here is a button that did nothing.
-            let dir = tempfile::TempDir::new().expect("a temporary directory");
-            let refused = zellij_layout_import(dir.path().join("gone.kdl").display().to_string())
-                .await
-                .expect_err("there is no file there");
-            assert_eq!(refused.code, "not_a_layout");
-            assert!(refused.message.contains("gone.kdl"), "{}", refused.message);
         }
     }
 }

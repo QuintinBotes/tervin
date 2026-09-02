@@ -537,15 +537,17 @@ describe("the command echo", () => {
     // line, and spec 20.9 asks for exactly one way to show a command inside chrome.
     expect(declaration(rule(".command-echo"), "border-left")).toBeNull();
 
-    // Four call sites, and the two added by spec 20.10.6 are why the component was
-    // worth naming. Both were `<pre>` slabs painting `--tervin-bg` — the *page* colour —
-    // inside a dialog card: under Graphite the card is a step lighter than the page and
-    // under Paper a step darker, so the same slab sank into the sheet under one chrome
-    // and floated on it under the other. Both hold machine text quoted back verbatim,
-    // which is what this component is, and each keeps only its own bound and its own
-    // wrapping at the call site.
+    // Four call sites. Settings' is the one spec 20.10.6 added, and it is why the
+    // component was worth naming: a `<pre>` slab painting `--tervin-bg`, the *page*
+    // colour, inside a dialog card. Under Graphite the card is a step lighter than the
+    // page and under Paper a step darker, so the same slab sank into the sheet under one
+    // chrome and floated on it under the other. It holds machine text quoted back
+    // verbatim, which is what this component is, and it keeps only its own bound and its
+    // own wrapping at the call site. Spec 20.10.6 fixed a second slab of the same kind
+    // beside it, the remote installer's uninstall script, and that one went with the
+    // installer on 2026-09-02.
     //
-    // The fourth is the approval sheet's, and it is the one that is not a `<pre>` or a
+    // The approval sheet's is the one that is not a `<pre>` or a
     // `<code>`: it is the `<textarea>` holding the line a decision is about, which is
     // editable because `steprunner.ts` honours an edited command and re-gates it. That
     // makes it the one call site where the quoted text is also an input — and it is
@@ -557,8 +559,8 @@ describe("the command echo", () => {
     // the meta rung, which is right beside something and too small for the one string a
     // decision is about.
     //
-    // The fifth is the inspector's second, and it is the call site that shows the
-    // component was named for the right thing rather than for a dialog. History's Block
+    // The inspector's second is the call site that shows the component was named for
+    // the right thing rather than for a dialog. History's Block
     // card quotes the command a Block recorded — a line that was genuinely typed into a
     // pane, rather than one an agent is proposing — and it takes the same slab, because
     // the argument was always about *what the text is*. Its one override is the
@@ -566,9 +568,9 @@ describe("the command echo", () => {
     // neighbours, and the card that exists to identify the row must not.
     //
     // Counted per file rather than listed by file, which is a distinction a mutation
-    // found: dropping the class from *one* of Settings' two slabs left the file still on
+    // found: dropping the class from *one* of a file's two slabs left the file still on
     // a list of names, so the assertion passed against a call site that had gone back to
-    // painting the page colour.
+    // painting the page colour. The inspector is the file with two of them today.
     const users = SOURCES.flatMap((s) =>
       [...s.text.matchAll(/className="command-echo/g)].map(() => s.name),
     );
@@ -576,7 +578,6 @@ describe("the command echo", () => {
       "components/ApprovalSheet.tsx",
       "components/ContextInspector.tsx",
       "components/ContextInspector.tsx",
-      "components/SettingsPanel.tsx",
       "components/SettingsPanel.tsx",
     ]);
   });
@@ -1045,11 +1046,11 @@ describe("the section title, which is the fourth type role", () => {
     // does at 16, and a second adjustment would be a value nobody could see chosen.
     expect(declaration(section, "letter-spacing")).toBeNull();
 
-    // Three call sites, and the alias they used to read is gone with them.
+    // The call sites that carry it, and the alias they used to read, which is gone.
     const users = SOURCES.filter((s) => /className="section-title"/.test(s.text)).map(
       (s) => s.name,
     );
-    expect(users.sort()).toEqual(["components/Onboarding.tsx", "components/SettingsPanel.tsx"]);
+    expect(users.sort()).toEqual(["components/SettingsPanel.tsx"]);
     for (const source of SOURCES) {
       expect(source.text, `${source.name} reads the deleted heading alias`).not.toMatch(
         /--text-heading/,
@@ -1096,10 +1097,10 @@ describe("two things this pass found and did not build, recorded so they are not
     // took the transition off its knob, and 20.12a covered its focus — and nothing in
     // `ui/src` renders it. Every switch in the product is a native `<input
     // type="checkbox">`: thirteen in Settings, five in Triggers, and one each in the
-    // status rail, Onboarding, a Thread's composer and a notebook.
+    // status rail, a Thread's composer and a notebook.
     //
     // Not built here. Turning a checkbox into a `role="switch"` button changes the
-    // accessible control as well as the drawing, in six files, and Settings is only the
+    // accessible control as well as the drawing, in five files, and Settings is only the
     // largest of them — which makes it somebody's slice rather than a detail of this
     // one. Recorded rather than deleted because three slices have deliberately shaped
     // this rule and it is the component the brief names.
@@ -1108,7 +1109,7 @@ describe("two things this pass found and did not build, recorded so they are not
     expect(
       rendered.map((s) => s.name),
       `\`.toggle\` has a renderer now. That is the change this note was waiting for — ` +
-        `delete the note, and check that the other five files went with it.`,
+        `delete the note, and check that the other four files went with it.`,
     ).toEqual([]);
     const checkboxes = SOURCES.flatMap((s) =>
       [...s.text.matchAll(/type="checkbox"/g)].map((m) => at(s.name, s.text, m.index!)),
@@ -1129,10 +1130,6 @@ describe("two things this pass found and did not build, recorded so they are not
     // belong to zones 1, 4 and 5 and to three other surfaces. The list is here so the
     // next pass finds it rather than rediscovering it.
     //
-    // `Onboarding.tsx` was the eighth and left by subtraction rather than by a sweep:
-    // spec 21.7 took the disclosure picker out of first run entirely — it is a
-    // preference with a safe default and Settings is where it is set — so the copy went
-    // with the control rather than being converted to `Choice`.
     // Read as whole opening tags rather than as two greps, because the claim is about a
     // control that carries *both* — the accent pair on its own is a selected card or a
     // matched row, and `aria-pressed` on its own is one of the two label-carrying

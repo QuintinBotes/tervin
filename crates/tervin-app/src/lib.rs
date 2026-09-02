@@ -33,7 +33,6 @@ pub mod hotkey;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
-pub mod onboarding;
 pub mod open_files;
 pub mod origin;
 pub mod pane_agents;
@@ -41,7 +40,6 @@ pub mod state;
 pub mod tasks;
 pub mod tmux_cc;
 pub mod trigger_capture;
-pub mod update;
 pub mod window;
 
 use parking_lot::RwLock;
@@ -1083,11 +1081,6 @@ pub fn run() -> anyhow::Result<()> {
             commands::tmux_cc_attach,
             commands::tmux_cc_open_pane,
             commands::tmux_cc_detach,
-            // zellij
-            commands::zellij_action_line,
-            commands::zellij_action,
-            commands::zellij_query_tabs,
-            commands::zellij_layout_import,
             // blocks
             commands::blocks_query,
             commands::block_get,
@@ -1170,18 +1163,14 @@ pub fn run() -> anyhow::Result<()> {
             commands::path_index_rebuild,
             commands::ui_log,
             commands::environment,
-            commands::onboarding_survey,
-            commands::onboarding_apply,
             commands::shell_integration_install,
             commands::shell_integration_uninstall,
-            commands::remote_integration_plan,
             commands::aliases_reload,
             commands::alias_expand,
             commands::settings_get,
             commands::settings_set,
             commands::ctl_status,
             commands::ctl_set,
-            commands::update_check,
             commands::color_scheme_set,
             commands::system_appearance,
             commands::macos_status,
@@ -1215,8 +1204,6 @@ pub fn run() -> anyhow::Result<()> {
             commands::reveal_path,
             commands::theme_export,
             commands::theme_import,
-            commands::theme_import_terminal,
-            commands::theme_image,
             // history and workflows
             commands::saved_commands,
             commands::saved_command_upsert,

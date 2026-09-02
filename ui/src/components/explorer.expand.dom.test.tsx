@@ -230,23 +230,28 @@ describe("finding a file on disk", () => {
     await screen.findByText("README.md");
 
     const row = screen.getByText("README.md").closest('[role="treeitem"]')!;
-    fireEvent.click(row.querySelector('[data-testid="explorer-reveal"]')!);
+    fireEvent.contextMenu(row);
+    fireEvent.click(screen.getByTestId("explorer-menu-reveal"));
 
     expect(reveal).toHaveBeenCalledWith("/repo/README.md", false);
     expect(open, "revealing also handed the file to another application").not.toHaveBeenCalled();
   });
 
   it("does_not_open_the_file_as_well_when_the_reveal_control_is_pressed", async () => {
-    // The row's own click opens a file in the panel. This control sits inside that row,
-    // so without `stopPropagation` pressing it would reveal the file *and* open it, which
-    // is the defect `Copy path` beside it already had to solve.
+    // The row's own click opens a file in the panel. Reveal now lives on a menu the
+    // right button opens, and the claim is the same one the inline control needed: the
+    // two acts must not collapse into one press. It holds for a different reason —
+    // `contextmenu` raises no `click` at all — and the reason is worth re-asserting
+    // rather than assuming, because the menu's own button sits inside the panel and a
+    // press on it is a real click somewhere.
     vi.spyOn(api, "revealPath").mockResolvedValue({ kind: "opened", path: "/repo/README.md" });
     useWorkspace.setState({ markdownFile: null });
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
     const row = screen.getByText("README.md").closest('[role="treeitem"]')!;
-    fireEvent.click(row.querySelector('[data-testid="explorer-reveal"]')!);
+    fireEvent.contextMenu(row);
+    fireEvent.click(screen.getByTestId("explorer-menu-reveal"));
 
     expect(useWorkspace.getState().markdownFile).toBeNull();
   });
@@ -267,14 +272,18 @@ describe("finding a file on disk", () => {
     await screen.findByText("README.md");
 
     const row = screen.getByText("README.md").closest('[role="treeitem"]')!;
-    const button = row.querySelector('[data-testid="explorer-reveal"]')!;
-    fireEvent.click(button);
+    // Summoned twice, because the menu closes on the press. That is the point of the
+    // second press being a second summoning: `pendingReveal` is keyed to the path, so
+    // the answer survives the menu that asked for it going away.
+    fireEvent.contextMenu(row);
+    fireEvent.click(screen.getByTestId("explorer-menu-reveal"));
     await vi.waitFor(() =>
       expect(useWorkspace.getState().notices.join(" ")).toContain("outside the open project"),
     );
     expect(reveal).toHaveBeenLastCalledWith("/repo/README.md", false);
 
-    fireEvent.click(button);
+    fireEvent.contextMenu(row);
+    fireEvent.click(screen.getByTestId("explorer-menu-reveal"));
     await vi.waitFor(() => expect(reveal).toHaveBeenLastCalledWith("/repo/README.md", true));
   });
 });

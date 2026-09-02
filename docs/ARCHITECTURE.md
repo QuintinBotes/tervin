@@ -3,9 +3,10 @@
 This document is about *why*. The code says what it does; this says which decisions were
 load-bearing and what the alternatives cost.
 
-> **Tervin v2.2.0 is released**, the `curl` installer and Homebrew work, and local data
-> formats are not stable. This document describes the code as it stands, including the
-> parts that are deliberately incomplete.
+> **Tervin v2.2.0 was the last published release.** The repository is private and built from
+> source, this tree builds v2.2.0, the `curl` installer, Homebrew and the `.dmg` were removed
+> on 2026-09-01, and local data formats are not stable. This document describes the code as
+> it stands, including the parts that are deliberately incomplete.
 > See the [status notice](../README.md#status) in the README.
 
 ## What is in here
@@ -22,7 +23,7 @@ load-bearing and what the alternatives cost.
 [The pane supervisor](#the-pane-supervisor) ·
 [Blocks](#blocks) ·
 [Shell integration is injected, not requested](#shell-integration-is-injected-not-requested) ·
-[Sessions that are not Tervin's: tmux, zellij, and a saved connection](#sessions-that-are-not-tervins-tmux-zellij-and-a-saved-connection)
+[Sessions that are not Tervin's: tmux and a saved connection](#sessions-that-are-not-tervins-tmux-and-a-saved-connection)
 
 **Agents, and what may be claimed about them**
 [Rules](#rules) ·
@@ -39,8 +40,6 @@ load-bearing and what the alternatives cost.
 **The host, and the platforms**
 [Compiling is not running, and one enum says which](#compiling-is-not-running-and-one-enum-says-which) ·
 [macOS integration is a table of levels, not a panel of switches](#macos-integration-is-a-table-of-levels-not-a-panel-of-switches) ·
-[What Tervin can see of the machine it was opened on](#what-tervin-can-see-of-the-machine-it-was-opened-on) ·
-[The update check is consented, Rust-side, and never a download](#the-update-check-is-consented-rust-side-and-never-a-download) ·
 [The CLI surface is one table, and the binary documents itself](#the-cli-surface-is-one-table-and-the-binary-documents-itself)
 
 **The window**
@@ -62,10 +61,10 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── block-engine        commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
   ├── git-service         porcelain v2, hunk-level diffs and apply, Thread worktrees
   ├── file-index          gitignore-aware walk, fzf-style fuzzy matching
-  ├── session-manager     shells, terminal profiles, palette import, SSH, tmux/zellij, serial
+  ├── session-manager     shells, terminal profiles, SSH, tmux
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   └── agent-runtime       the AgentRuntime interface and every adapter
-        └── tervin-app    Tauri host, IPC, application state, macOS, onboarding, the CLI, ctl, updates, tmux -CC
+        └── tervin-app    Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
               └── ui/     React workspace
 ```
 
@@ -145,13 +144,17 @@ which `locate` would hide by answering with the first.
 `a_shell_outside_the_inherited_path_is_still_discovered` and
 `shell_discovery_searches_what_every_other_lookup_searches` hold both halves.
 
-**`Located` has four arms because the failures need different things from the reader.** `OnPath` is the
-ordinary case; `OnLoginPath` says Tervin's own PATH does not reach the binary; `NotInstalled` is an
-observation, reached only when the login shell *did* answer; and `Unproven { reason }` is absent
+**`Located` has four arms because the failures need different things from the reader.** `OnPath` is
+the ordinary case; `OnLoginPath` says Tervin's own PATH does not reach the binary; `NotInstalled` is
+an observation, reached only when the login shell *did* answer; and `Unproven { reason }` is absent
 from the inherited PATH with the login shell's PATH unknown. A discovery result carries `available:
-false` for the last two alike, so the sentence separating them is a named constant the onboarding
-survey matches on rather than a string written twice, held by
-`a_shell_that_will_not_answer_leaves_absence_unproven`.
+false` for the last two alike, so the sentence separating them is a named constant rather than a
+string written twice. The distinction itself travels in `Located`'s arms:
+`tmux_control::capability_for` matches on those arms and takes its wording from `Located::note`, so
+no surface matches on the sentence itself. What holds the sentence to the constant is two tests:
+`a_login_shell_that_did_not_answer_is_never_reported_as_a_tmux_that_is_not_there` in
+`session-manager` and `the_connections_payload_carries_the_control_mode_note_never_a_bare_level` in
+`tervin-app`.
 
 The probe asks an interactive login shell to print its PATH, and nushell needs a second spelling: it
 accepts the POSIX probe and *succeeds* at it, printing `$PATH` back literally, which is worse than
@@ -648,20 +651,6 @@ would be a capability claimed from configuration. The host a pane reports *for* 
 next mark instead, so `Block.host` comes from OSC 7 alone and an SSH destination travels as
 `env.target`.
 
-The remote install is where "never modifies a file the user owns" needs its qualifier, because
-`ZDOTDIR`, `--init-file` and `vendor_conf.d` all require the launch command to be rewritten, which
-is not available across an `ssh` hop into someone's own login shell. So the remote install takes the
-bargain the explicit local *install* already makes (one fenced region in the startup file, a copy
-taken first, Tervin's own hook in a directory Tervin owns) and adds consent: the whole script is
-shown before a byte is typed, and it is typed into the prompt the user is already sitting at rather
-than over a connection Tervin opened. `shell-integration/src/remote.rs` renders that text and
-contacts nothing.
-
-What has been driven end to end is a real nested `zsh` in `tervin-app/tests/blocks_end_to_end.rs`
-and real installs typed at real zsh, fish and nushell prompts in
-`shell-integration/tests/remote_install.rs`. **No test opens an SSH connection or starts a
-container**, which leaves a genuinely foreign host unobserved.
-
 ### Completion is the user's own shell answering, and three shells need three drivers
 
 Two alternatives were rejected: a shipped corpus of completion specs goes stale and knows nothing
@@ -798,11 +787,11 @@ Over the cap is a refusal naming both figures, never a truncation, because trunc
 means saving part of a file over the whole of it. A file that is not UTF-8 is refused by name for
 the same reason: a wrong round trip through Save is data loss with a green tick on it.
 
-## Sessions that are not Tervin's: tmux, zellij, and a saved connection
+## Sessions that are not Tervin's: tmux and a saved connection
 
-Three ways into a session this process did not create, ending in a protocol Tervin speaks, a CLI
-Tervin calls, and a record Tervin stores. What they share is that the far side is somebody else's
-program, and Tervin may not claim to know more about it than the far side said.
+Two ways into a session this process did not create, ending in a protocol Tervin speaks and a record
+Tervin stores. What they share is that the far side is somebody else's program, and Tervin may not
+claim to know more about it than the far side said.
 
 ### tmux control mode is spoken, not reimplemented
 
@@ -822,83 +811,15 @@ because neither registry may know the other exists. When the stream ends, the pa
 mode ended and nothing more, the `pane://supervisor-lost` pattern, because no process was observed
 exiting.
 
-### zellij gets its CLI, because there is no protocol to speak
-
-zellij has no machine-readable protocol streaming pane output and layout events the way `tmux -C`
-does, so the window-becomes-tab mapping has nothing to be built on and
-`session-manager/src/zellij.rs` holds a capability where `tmux_control.rs` holds a protocol. The
-bound is stated in zellij's name and not in Tervin's, and that is the decision rather than the
-manners: "Tervin does not map zellij windows to tabs" names the wrong party and reads as a backlog
-item, so the note ends at "until zellij ships one" and
-`the_stated_bound_is_zellijs_missing_protocol_and_not_a_tervin_limitation` holds the subject of that
-clause where it belongs. The four `Located` arms are answered the way `tmux_control::capability_for`
-documents, because collapsing an unproven absence into an established one told a user with a
-Homebrew install to go and install one.
-
-What zellij offers from outside a session is its CLI, carried here as a `Verb`: new tab, new pane,
-rename, go-to, and the two read verbs. `args_for` builds the argv and nothing else may, because an
-audit row, a gate and a spawn that each render "the same" command will drift, and the drift stays
-invisible until the words approved and the words run are different.
-
-**A verb reaches a session through Tervin Rules or it does not reach one at all.** `runZellijVerb` is
-the single caller of the actuator: it asks the host to render the line, puts that line through
-`rules_evaluate` as a user action, waits for the sheet when one is required, and calls
-`zellij_action` only on a final allow. The palette offers the four to a pane *Tervin opened* onto a
-session, reading the name off the pane's own `LaunchSpec`, because a pane where somebody typed
-`zellij attach work` is running bytes on a PTY and reading a session name out of them would be a
-guess. That is also the one consent case where a picker's safeguard, reading the line at your
-prompt, is unavailable, so the consent moves to the gate over one host-rendered command never
-composed from pane state.
-
-Two limits are written here rather than left to be found. **The audit records none of it:**
-`evaluate_action` writes its rows only for a trigger, and a `zellij action` line classifies `Low`
-with no shipped rule naming zellij, so the usual decision is `Allow` and nothing is written; what
-*is* recorded is a decision somebody took, by `resolve_request`. And **a sheet can be raised for an
-unobvious reason:** the shipped `RequireApproval` rules are unanchored patterns read against the
-whole line (`policy.rs` step 2) and a tab name is part of the line, so renaming a tab to `git push
---force` is held under the "Force push" rule's own sentence for an action that pushes nothing.
-`commands::tests::zellij_gate` pins the sheet it produces, with the risk chip at **low** because
-`risk` is still the classifier's while the reason says "Overwrites history on the remote." Reading
-inside a quoted argument is deliberate and stays, since `sh -c 'git push --force'` has to be caught,
-and over-matching fails towards asking; the palette's rename box says so before the name is typed.
-
-So the claim the route earns is that the line judged is the line run, and that the deny,
-denied-at-the-sheet, edited-command and word-we-do-not-know paths each send nothing, all four
-exercised in `palette.zellij.dom.test.tsx`. The half that needs a person and a real session has not
-been driven.
-
-### A zellij layout is geometry, and geometry is portable
-
-`session-manager/src/zellij_layout.rs` reads a KDL layout file into a pane tree, and it is the one
-zellij route that never touches zellij: a layout is the artefact zellij users commit and share, and
-what Tervin takes from one is the arrangement, opened as Tervin's own local panes with Blocks and
-the shell hook.
-
-The tree crosses IPC in `ui/src/lib/panes.ts`'s own vocabulary, `row`/`column`, a `type` tag, one
-fraction per child, so no translation step stands between the parser and the tree the window draws;
-Everything in the file that is not geometry is either named in a note or refused by name: a plugin
-pane, a floating pane, a swap layout and an absolute `size=5` each come back as a sentence, while a
-`pane_template` refuses the whole file, because expanding one is running zellij's layout engine and
-a reader that guessed would produce a shape the user never wrote. That refusal names the route that
-does work, importing what `zellij action dump-layout` writes. Building the nesting out of
-`splitPane` calls would have flattened the file's shape, because that operation splits a *leaf*.
-
-The window's half is `openZellijLayout`, which builds each tab through `fromShape` in `panes.ts`:
-the one way to build a tree from outside that module, and the only place its two invariants are
-restored. Building the nesting out of `splitPane` calls would have flattened the file's real shape,
-because that operation splits a *leaf* and a tab whose root is a column of two rows has no leaf to
-split at the top. A command a layout carries is typed at its pane's prompt and never submitted.
-
 ### A saved connection is stored, and a row this version cannot read survives the write
 
-`Connections::discover` re-reads `~/.ssh/config`, `/etc/shells`, tmux, zellij and `/dev` on every
-call, which is right for a list of what exists on the machine and useless for a list of what the
-user chose to keep. So `tervin-app/src/connection_profiles.rs` puts a named connection in the
-workspace database's key-value table rather than in a fourth config file to find, migrate and
-explain. What is stored is an id, a label, a kind and a directory: no host, user, port or
-credential, because `ssh` re-reads the same config and a copy taken at save time diverges the moment
-a `Match` block applies. The launch spec is resolved on read, so the row previews the command the
-current config produces.
+`Connections::discover` re-reads `~/.ssh/config`, `/etc/shells` and tmux on every call, which is
+right for a list of what exists on the machine and useless for a list of what the user chose to
+keep. So `tervin-app/src/connection_profiles.rs` puts a named connection in the workspace database's
+key-value table rather than in a fourth config file to find, migrate and explain. What is stored is
+an id, a label, a kind and a directory: no host, user, port or credential, because `ssh` re-reads
+the same config and a copy taken at save time diverges the moment a `Match` block applies. The
+launch spec is resolved on read, so the row previews the command the current config produces.
 
 **The stored value is parsed one element at a time, and a row that fails is carried through the next
 write untouched.** That is "do not drop what you cannot classify" applied to storage: the row is
@@ -984,7 +905,7 @@ macOS-specific assumptions will very likely work on Linux, and *very likely* is 
 means anywhere else here, so on a platform nobody has run **nothing reaches `Supported`**, however
 portable the implementation plainly is. A row moves when somebody runs it, and the table says what
 stands in meanwhile: ConPTY for the pseudo-terminal, a named pipe with a security descriptor for the
-socket, Windows Hello for Touch ID, WSL for tmux and zellij.
+socket, Windows Hello for Touch ID, WSL for tmux.
 
 ### Three traits, and what a trait is not
 
@@ -1294,65 +1215,6 @@ accepted here and swallowed before any application sees it, so the copy says "re
 system", never "working". `nothing_is_registered_until_the_system_has_taken_it` holds the flag to
 the call.
 
-## What Tervin can see of the machine it was opened on
-
-`tervin-app/src/onboarding.rs` is one read-only survey, composed from the subsystems that already
-answer these questions: `agent-runtime` for installs and agents, `shell-integration` for the hook,
-`session-manager` for shells, SSH hosts and multiplexers, `file-index` for the project walk.
-`tervin-app` is the only crate allowed to depend on all four at once. Nothing in it writes, and
-nothing in it leaves the machine.
-
-Four rules shape it, and all four are the honesty rule wearing different clothes. **A source that is
-not there is absent from the answer, never present with zero:** every field is an `Option` omitted
-from the JSON entirely, so there is no shape the interface could use to draw a row reading "VS Code:
-0 settings".
-**The items, never the counts:** "six folders added" can only ever be the length of a list of six real
-paths that came back with it, which is
-`every_number_the_survey_reports_is_the_length_of_a_list_it_also_returns`. **A probe that failed is
-not an absence:** `available: false` covers both an agent that is not installed and one whose search
-could not reach a conclusion, and only the first is an observation, so the second arrives as
-`Presence::Unknown` carrying its reason. And **reading and applying are two halves, deliberately not
-connected:** there is no shape in `Choices` meaning "everything you found", the apply path writes
-only what it was handed and names the file for each thing it wrote, and
-`declining_every_item_changes_nothing_on_disk` is the case that matters most.
-
-The ANSI palette is the part most likely to be mistaken for decoration. oh-my-zsh, powerlevel10k,
-starship and spaceship all draw themselves out of the sixteen ANSI colours, so **the palette is the
-user's prompt**: carrying a font across without it moves someone's prompt onto colours that are not
-theirs. `session-manager/src/palette.rs` reads iTerm2, Ghostty and Alacritty and converts **only
-from sRGB**, because a palette held in Display P3 rendered unchanged is a colour on screen that is
-not the one the user tuned, and a file naming another colour space is refused with the space quoted
-from it. Terminal.app is named and not read, since its colours are archived `NSColor` objects, and
-that refusal is an *entry* rather than a silence, because a terminal listed nowhere reads as one
-that was checked and found empty. Only the sixteen are taken, since a Tervin chrome is fourteen
-surface tokens with no equivalent in any of those files, and nothing here adopts a palette: it is
-offered, and the theme registry in the UI is where a choice makes it real.
-`a_palette_in_a_colour_space_tervin_cannot_convert_is_reported_rather_than_guessed` and
-`terminal_app_is_named_as_a_shortfall_rather_than_left_out` are read from real fixtures.
-
-## The update check is consented, Rust-side, and never a download
-
-`tervin-app/src/update.rs` is one `GET` to the GitHub releases API and the sentence composed from
-its answer, with the upgrade command for the route this copy came through. Three decisions shaped
-it, each a boundary rather than a feature.
-
-**The gate is inside the module, not in front of it.** The stored consent, off on a fresh install, is
-read by `update::check` itself before any HTTP client exists, so no caller including a compromised
-webview can put a request ahead of the answer. It is in Rust at all because the production CSP pins
-`connect-src` to the app's own origin, and loosening that for one request would hand every future
-XSS the same reach; the one outbound call lives where the OUTBOUND enumeration in
-`tests/nothing_leaves_this_machine.rs` names it, and `no_request_leaves_before_consent` counts
-connections against a real listener to prove the off state opens none.
-
-**The route is observed or admitted unknown, never guessed.** A canonical executable path through
-`Cellar/tervin` is evidence of a formula install, so that copy is told `brew upgrade tervin`. Every
-other location proves nothing, since the `curl` installer and a dragged `.dmg` both leave a bundle
-in `/Applications`, so the sentence says the route cannot be told and lists all three.
-
-**Nothing is downloaded, on any answer.** An unsigned app replacing itself is a security decision
-nobody made, and the module is shaped so it cannot drift into making it: there is no code in it that
-writes a file.
-
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
@@ -1398,10 +1260,10 @@ capability the product has declined. `tervin ctl disclosure` prints the whole ta
 lets a script tell "there was none" from "you are not shown that".
 
 The manual and the completions are *emitted* by the binary rather than shipped as files, because an
-emitted page cannot describe a build other than the one that wrote it. The Homebrew formula runs the
-freshly built binary during its install step, guarded on `cli.rs` existing in the tree it just
-compiled; the other routes print where the files go rather than writing into a user's `fpath` or
-`bashrc`.
+emitted page cannot describe a build other than the one that wrote it. `tervin man` and
+`tervin completions <shell>` print them from whatever binary a build from source produced, and
+nothing writes into a user's `fpath` or `bashrc` on their behalf: the output says where the file
+belongs and leaves putting it there to the reader.
 
 ## The UI
 
@@ -1474,15 +1336,13 @@ prompt with no newline, because the command was written at one time and read at 
 person at the keyboard gets the last word. The exception is not "some surfaces are trusted": it is
 that a picker's safeguard, reading the line at your prompt before you send it, is unavailable for a
 thing that cannot be read there, and then the consent moves earlier and covers the whole of what
-will be sent. There are two, and no third. `RemoteIntegration.tsx` sends four kilobytes of encoded
-install script and renders it in full above the button. `ui/src/lib/steprunner.ts` runs a sequence
-whose second step is meaningless until the first has run, so waiting for a Return per line would be
-the same sequence with the user made into its scheduler; the review screen lists every line the run
-will submit, rendered by the host, and `steprunner` appends the carriage return. Nothing else in
-`ui/src` does, and `writeToPane`'s doc comment names that as its single exception. The palette's
-four zellij rows are not a third exception: nothing is written to a pane and no carriage return is
-appended, because a `zellij action` is an argv on a socket. They *act* on a press for the same
-reason, one host-rendered command consented to whole.
+will be sent. There is one, and a second needs an argument this good. `ui/src/lib/steprunner.ts`
+runs a sequence whose second step is meaningless until the first has run, so waiting for a Return
+per line would be the same sequence with the user made into its scheduler; the review screen lists
+every line the run will submit, rendered by the host, and `steprunner` appends the carriage return.
+Nothing else in `ui/src` does, and `writeToPane`'s doc comment names that as its single exception.
+A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
+with the installer; judge a new surface by the argument above rather than by precedent.
 
 One carriage return per step is also a claim about the *shell*. A Warp `command:` is frequently
 several lines, and a newline at a prompt is accept-line to both zsh's ZLE and readline, so the

@@ -264,7 +264,7 @@ fn the_connections_payload_carries_the_control_mode_note_never_a_bare_level() {
     match json["level"].as_str() {
         Some("partial") => {
             let note = json["note"].as_str().unwrap_or("");
-            for named in ["tmux 3.7c", "Block capture", "zellij", "detach"] {
+            for named in ["tmux 3.7c", "Block capture", "detach"] {
                 assert!(
                     note.contains(named),
                     "the note stopped naming {named}: {note}"

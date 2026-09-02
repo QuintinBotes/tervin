@@ -18,7 +18,7 @@ that the region is genuinely there and genuinely chrome-dependent.
 
 The overlay has a pair of its own, because it is the surface every dialog draws:
 `ui/src/design/overlays.test.ts` walks the sources and the stylesheet, and
-`ui/src/components/overlays.dom.test.tsx` mounts twelve dialogs under each chrome and reads
+`ui/src/components/overlays.dom.test.tsx` mounts eleven dialogs under each chrome and reads
 the fill, the corner and the shadow back through the cascade — so a card that wears the
 class and then beats it inline fails there rather than in a screenshot nobody takes. The
 source walk is a floor and catches every card; the mounted set is enumerated by hand and a
@@ -521,45 +521,6 @@ reads as two things to do.
 
 38 tall, 13px inset, hairline bottom, an uppercase 10.5px `.label` plus a dim explanation on
 the same line.
-
-### Unicode picker — the picker card, and the one slot it adds
-
-A dialog rather than a class, and it is here because it is the one place in the interface
-where a fixed box has to hold a single glyph whose width Tervin does not choose.
-
-**The card is the picker placement, unchanged.** `.overlay-surface col` at
-**min(640px, 94vw)** and **72vh**, over the shared scrim with `place-items: start center`
-and **12vh** of headroom, at z-index 160. Eight dialogs open as a search field over a list
-and all eight write exactly that; the command palette is the ninth and differs in two values
-deliberately — the flex spelling of the same placement, and z-index **200**, because the
-palette has to open above the others. Its 640 is the narrowest card of the nine, which
-otherwise run 680 to 760, and the width is the row: a 2ch glyph, a name, a group and a
-codepoint, and none of them is a path.
-
-The search field is the card's own top edge rather than a control inside it — no border but
-a 1px `--line` bottom, **radius 0**, `--sp-3` padding, `--text-body`, transparent fill — and
-the footer is `.row` at `--sp-2` / `--sp-3` over a 1px `--line` top rule. Rows are
-`.block-row` with the line at **6 / 12** and `--sp-2` gaps on the baseline, selected as
-`--hover` plus a 2px `--accent` left border that every row reserves. All of that is the
-directory, paste-history, history and saved-command pickers verbatim, written down so the
-next picker copies a row from here rather than writing another one of its own.
-
-**The slot is the number this component adds: `.mono`, `display: inline-block`, 2ch wide,
-centred.** The character is drawn in the terminal's face, because that is the face it will
-land in — and a fixed pixel width in that face would be a number nobody can measure, for the
-reason the Fixed columns section gives. `ch` is the face's own unit, so 2ch is two of
-whatever advance is loaded, which is what a full-width glyph occupies. Without the slot, one
-CJK character pushes the name beside it a column right and the list stops being a list.
-
-The glyph carries `aria-hidden`: the row's accessible name is the character's *name*, and
-the glyph beside it is either read as nothing or read as the same name again.
-
-Its no-match state routes **out of Tervin**, which no other empty state does: the table is a
-curated few hundred entries by design, so the sentence names the system character viewer
-rather than implying that a search which failed would have succeeded on a longer list.
-`an_unknown_name_says_the_table_is_curated_and_names_the_fuller_tool` holds the sentence
-itself, beside that file's claims about what Enter types — exactly the character's UTF-8
-bytes, at the shell's cursor, and never a carriage return.
 
 ---
 

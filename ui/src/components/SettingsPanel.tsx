@@ -13,10 +13,8 @@ import {
   activeChromeId,
   describeError,
   describeHost,
-  remoteIntegrationKey,
   useKeymap,
   useWorkspace,
-  type RemoteIntegrationAnswer,
 } from "../lib/store";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 // The seal, worded once. The Ledger section below presses the same `ledger_verify` the
@@ -998,10 +996,10 @@ function AppearanceSection() {
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <SectionHead id="appearance" />
-      {/* Spec 19.4, and the row onboarding's third step sets. First in the section
-          because it is the coarsest thing here — it decides how much of everything else
-          Tervin says — and because a user who arrives looking for it arrives from the
-          status rail, which names the level and nothing else about where to change it.
+      {/* Spec 19.4, and first in the section for two reasons: it is the coarsest thing
+          here, deciding how much of everything else Tervin says, and a user who arrives
+          looking for it arrives from the status rail, which names the level and nothing
+          else about where to change it.
 
           No new section: Appearance already owns what the workspace looks like, and a
           section of one row would make the level look like a subsystem rather than a
@@ -1045,47 +1043,6 @@ function AppearanceSection() {
           style={{ maxWidth: "68ch", textWrap: "pretty" }}
         >
           {DISCLOSURE_READS_TODAY}
-        </div>
-      </Field>
-
-      {/* Here rather than in About, beside the level the dialog's closing line points
-          at: this is one of the two routes back into the flow once it has been left —
-          the command palette carries the other — and somebody looking for it is looking
-          for the setting they remember reading about.
-
-          Settings closes with it, because the flow is an overlay and two of them at
-          once would need a second answer to what Escape closes. Nothing is asked about
-          the stored row first — "Run setup again" is a request, and a button that
-          quietly declined because the profile had already been through it would be the
-          silent dead control `DESIGN.md` rejects outright. */}
-      {/* The hint said "it reads and reports; nothing on this machine is changed by
-          running it", which was true of the flow when only the reading half existed and
-          stopped being true when applying landed. A route back into a flow that can now
-          write `agents.toml` must not open with a promise that it cannot. What it says
-          instead is which control writes, because that is the fact somebody pressing
-          this button needs.
-
-          Four rows and not three steps since spec 21.7: the wizard implied an order
-          these four do not have — the shell hook, the project, the agents on this
-          machine, and what of your setup to bring across — and the level is not among
-          them. That enumeration used to open the hint and is a comment now: the four
-          rows are the first thing the dialog itself shows, and the fact a reader needs
-          before pressing this is which control writes. */}
-      <Field
-        label={t("settings.label.firstRunSetup")}
-        hint={t("settings.onboarding.hint")}
-      >
-        <div>
-          <button
-            className="btn"
-            data-testid="run-onboarding-again"
-            onClick={() => {
-              s.beginOnboarding();
-              s.setSettings(false);
-            }}
-          >
-            Run setup again
-          </button>
         </div>
       </Field>
 
@@ -3150,8 +3107,6 @@ function ShellSection() {
         )}
       </Field>
 
-      <RemoteHostsField />
-
       <Field
         label={t("settings.label.aliasesAndFunctions")}
         // The worked example — `deploy='kubectl apply --context prod'` is harmless until
@@ -3251,191 +3206,6 @@ function ShellSection() {
         </div>
       </Field>
     </div>
-  );
-}
-
-/**
- * What was answered about installing the hook on a host or in a container.
- *
- * The undo for both answers, and it has to exist for the same reason the clipboard host
- * list does: "Never for this host" and "Install" are both permanent otherwise, and a
- * permanent answer with no way back is the dead-end control DESIGN.md rejects. Drawn
- * whether or not it has anything in it, so it says what it would hold.
- *
- * The uninstall is shown rather than performed, and that is not a shortcut. Tervin opens
- * no connection of its own — the install went in through a pane that was already open on
- * that host, which is what keeps `SECURITY.md`'s "no passphrase beyond what your own ssh
- * asked for" true — and there may well be no such pane now. So this hands over the exact
- * text and says where to run it.
- */
-function RemoteHostsField() {
-  const s = useWorkspace();
-  const [showing, setShowing] = useState<string | null>(null);
-  const [plan, setPlan] = useState<api.RemoteIntegrationPlan | null>(null);
-  const [planProblem, setPlanProblem] = useState<string | null>(null);
-
-  function show(answer: RemoteIntegrationAnswer) {
-    const key = remoteIntegrationKey(answer.kind, answer.target);
-    if (showing === key) {
-      setShowing(null);
-      return;
-    }
-    setShowing(key);
-    setPlan(null);
-    setPlanProblem(null);
-    if (!answer.shell) return;
-    api
-      .remoteIntegrationPlan(answer.shell)
-      .then(setPlan)
-      // Local state, not only the notice rail: the rail is behind this dialog, and a
-      // catch that sets nothing here leaves the expanded row saying "Reading the
-      // uninstall text…" for as long as it is open. `UnclassifiedRow` and
-      // `TerminalProfilesSection` in this same file both keep a problem for this reason.
-      .catch((e) => setPlanProblem(describeError(e)));
-  }
-
-  return (
-    <Field
-      label={t("settings.label.remoteHosts")}
-      // The two claims out of four sentences: what the offer shows before it sends, and
-      // where this list came from. The provenance one is the honesty rule in a row —
-      // every entry looks like a report about a machine and is a record of an answer —
-      // so it survives whole. What went is that the answer is remembered per destination
-      // (which is what the list itself is) and that a second shell can only ever record
-      // a refusal, an edge case the row's own comment below carries.
-      hint={t("settings.remoteHosts.hint")}
-    >
-      <div className="field-list">
-        {s.remoteIntegrationHosts.length === 0 ? (
-          // Both halves an empty state owes: what is absent, and where the first entry
-          // comes from. The mechanism that triggers the offer — bytes back from inside a
-          // command with no prompt marks attached — is the pane's business at the moment
-          // it happens, not a thing to read here.
-          <div className="empty-row" data-testid="remote-answers-empty">
-            Nothing answered yet. Answering the offer in a pane once records the host
-            here.
-          </div>
-        ) : (
-          s.remoteIntegrationHosts.map((answer) => {
-            const key = remoteIntegrationKey(answer.kind, answer.target);
-            return (
-              <div key={key} className="col" style={{ padding: "var(--sp-2)", gap: "var(--sp-1)" }}>
-                <div className="row" style={{ gap: "var(--sp-2)" }}>
-                  <span
-                    className={`dot ${answer.answer === "installed" ? "dot-green" : "dot-muted"}`}
-                    aria-hidden="true"
-                  />
-                  <code className="mono truncate selectable" style={{ width: 180 }}>
-                    {answer.target}
-                  </code>
-                  <span className="chip">
-                    {answer.kind === "ssh"
-                      ? "host"
-                      : answer.kind === "container"
-                        ? "container"
-                        : "shell"}
-                  </span>
-                  {/* What Tervin did, never what the far side ended up in: the script was
-                      sent, and whether it worked is settled by a prompt mark arriving.
-                      A `subshell` row is only ever a decline — loading the hook into a
-                      second shell installs nothing, so it records nothing. */}
-                  <span className="meta grow">
-                    {answer.answer === "installed"
-                      ? `install script sent${answer.shell ? ` for ${answer.shell}` : ""}`
-                      : "declined, not offered again"}
-                  </span>
-                  {answer.answer === "installed" && answer.shell && (
-                    <button
-                      className="btn btn-xs"
-                      data-testid={`remote-host-uninstall-${answer.target}`}
-                      onClick={() => show(answer)}
-                    >
-                      {showing === key ? "Hide uninstall" : "Uninstall"}
-                    </button>
-                  )}
-                  <button
-                    className="btn btn-xs"
-                    data-testid={`remote-host-forget-${answer.target}`}
-                    title={t("settings.title.askAgain")}
-                    onClick={() => s.forgetRemoteIntegrationHost(answer.kind, answer.target)}
-                  >
-                    Forget
-                  </button>
-                </div>
-
-                {showing === key && (
-                  <div className="col" style={{ gap: "var(--sp-1)" }}>
-                    {/* Why Tervin opens no connection — the install went in through a
-                        pane that was already open on that host — is in this field's own
-                        doc comment. The claim is what stays: nothing here reaches out. */}
-                    <span className="meta">
-                      Run this on {answer.target}. Tervin opens no connection of its own.
-                    </span>
-                    {plan ? (
-                      <>
-                        {/* `.command-echo`: the product's named slab for a command shown
-                            back to the reader, drawn in the well's material so it looks
-                            the same under either chrome. This one had painted
-                            `--tervin-bg` — the *page* colour — inside a dialog card that
-                            is a step lighter than the page under Graphite and a step
-                            darker under Paper, so the script sank into the sheet under
-                            one chrome and floated on it under the other.
-
-                            `white-space: pre` overrides the component's `pre-wrap`, and
-                            only here: this is a shell script, and a wrapped line of one
-                            reads as two commands. The box scrolls sideways instead,
-                            which is why it also keeps its own bound. */}
-                        <pre
-                          className="command-echo selectable"
-                          data-testid="remote-uninstall-script"
-                          style={{
-                            margin: 0,
-                            maxHeight: 200,
-                            overflow: "auto",
-                            whiteSpace: "pre",
-                          }}
-                        >
-                          {plan.uninstall_script}
-                        </pre>
-                        <div className="row" style={{ gap: "var(--sp-2)" }}>
-                          {/* "Exactly that script" is the whole of it: the button hands
-                              over the block above, in one-line form, and does not
-                              compose something else. That any shell's prompt takes the
-                              encoding in one paste is why the form is what it is. */}
-                          <span className="meta grow">
-                            Copy takes the one-line form of exactly that script.
-                          </span>
-                          <button
-                            className="btn btn-xs"
-                            onClick={() =>
-                              void navigator.clipboard
-                                .writeText(plan.uninstall_text)
-                                .catch((e) => s.pushNotice(describeError(e)))
-                            }
-                          >
-                            Copy the line
-                          </button>
-                        </div>
-                      </>
-                    ) : planProblem ? (
-                      <span
-                        className="meta tone-red selectable"
-                        data-testid="remote-uninstall-failed"
-                      >
-                        The uninstall text could not be produced, so there is nothing to
-                        show and nothing to copy: {planProblem}
-                      </span>
-                    ) : (
-                      <span className="meta">Reading the uninstall text…</span>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })
-        )}
-      </div>
-    </Field>
   );
 }
 
@@ -4813,11 +4583,10 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
               body with it, or retention has already removed it.
             </div>
           )}
-          {/* `.command-echo`, the same slab the uninstall script takes: machine text
-              shown back verbatim, drawn in the well's material so it reads the same
-              under either chrome. It had painted `--tervin-bg` — the page colour —
-              inside a dialog card, which is a step lighter than the page under Graphite
-              and a step darker under Paper.
+          {/* `.command-echo`: machine text shown back verbatim, drawn in the well's
+              material so it reads the same under either chrome. It had painted
+              `--tervin-bg`, the page colour, inside a dialog card, which is a step
+              lighter than the page under Graphite and a step darker under Paper.
 
               The component already wraps rather than clips (`pre-wrap` and
               `overflow-wrap: anywhere`), which is what this needs: one long line of
@@ -5782,41 +5551,41 @@ function AboutSection() {
       <div>
         <div className="section-title">Tervin</div>
         <div className="meta">The agent-native terminal workspace.</div>
-        {/* The version, which until spec 30.1 nothing on any screen showed. It is half
-            of what the update check below compares, and it has to be visible without
-            that check being turned on — a user deciding whether to consent deserves to
-            know what they are running first. */}
+        {/* Which build this is. A tree built from source has no installer receipt to
+            read it off, so this line and the one in the application menu are the whole
+            of the answer, and the question is asked whenever somebody is about to
+            report something. */}
         {s.environment?.version && (
           <div className="meta" data-testid="about-version">
             Version {s.environment.version}
           </div>
         )}
       </div>
-      {/* The same claim onboarding closes on, at the same strength, because two screens
-          describing the network differently is how one of them ends up out of date.
-          `crates/tervin-app/tests/nothing_leaves_this_machine.rs` is what holds it: it
+      {/* The one place in the interface that makes this claim, and it is held by a test
+          rather than by care: `crates/tervin-app/tests/nothing_leaves_this_machine.rs`
           enumerates every outbound call in the Rust crates and asserts a real turn's body
           is exactly the prompt and its attachments. */}
       <Field label={t("settings.label.localFirst")} hint={t("settings.localFirst.hint")}>
         <div className="meta col" style={{ gap: "var(--sp-0)" }}>
           <span>Workspace database, Blocks, events, and audit log are stored locally.</span>
           <span>No telemetry. No cloud sync. No account.</span>
-          {/* The count and the record, not the list. `onboarding.privacyEnumerated` in
-              `strings.ts` is the long form and names all four; two copies of one
-              enumeration is how the pair ends up disagreeing, which it already had. The
-              Rust test above is what fails when a fifth appears. */}
+          {/* The record, and not a count of it. An enumeration spelled out here is a
+              second copy of the one in SECURITY.md, and two copies of one list is how the
+              pair ends up disagreeing, which it already had; a number is the same defect
+              in one word, and the one that stood here had been left behind by two specs
+              that added a call site. What the Rust test above holds is the document's
+              list and the document's own number, so the document is what this points at. */}
           <span>
-            Tervin itself reaches the network in four places, all listed in SECURITY.md,
-            and the update check below is off until you turn it on. An agent you run is a
-            separate program and talks to its own provider.
+            Tervin itself reaches the network only in the places SECURITY.md lists, each
+            with what it carries. An agent you run is a separate program and talks to its
+            own provider.
           </span>
           <span className="mono selectable">{s.environment?.home}/.local/share/tervin</span>
         </div>
       </Field>
-      <UpdatesField />
-      {/* Beside the version and the update check, which is where the question is asked:
-          a reader who has just been told what build this is asks next what vouches for
-          it. macOS, two sections up, already turns two capability rows down for this
+      {/* Beside the version, which is where the question is asked: a reader who has just
+          been told what build this is asks next what vouches for it. macOS, two sections
+          up, already turns two capability rows down for this
           reason — but it says so about *those* rows, and this is the fact itself.
 
           `SECURITY.md` is the record and this is one sentence of it, not a summary: the
@@ -5856,113 +5625,6 @@ function AboutSection() {
         </div>
       </Field>
     </div>
-  );
-}
-
-/**
- * The update check of spec 30.1: a switch, a button, and a sentence.
- *
- * The switch is consent and the button is the action, and they are separate on
- * purpose: turning the check on does not run one, so agreeing to a capability and
- * exercising it stay two decisions. Nothing here schedules anything — the only
- * request this feature ever makes is the one the button press makes.
- *
- * The gate this switch feeds is on the Rust side: `update::check` reads the stored
- * answer before any socket opens, so this component being wrong — or gone — cannot
- * send anything. What it must still get right is the direction of a failed write:
- * the box goes back rather than showing a state the database does not hold, the
- * same repair `MacosSection`'s Touch ID switch makes and for the same reason.
- */
-function UpdatesField() {
-  const s = useWorkspace();
-  const [consented, setConsented] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [report, setReport] = useState<api.UpdateReport | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-
-  useEffect(() => {
-    void api
-      .settingsGet(api.UPDATE_CHECK_KEY)
-      .then((stored) => setConsented(stored === "true"))
-      // A failed read is never evidence a setting was chosen, and the wrong guess
-      // here is the one that offers to open a socket.
-      .catch(() => setConsented(false));
-  }, []);
-
-  async function setConsentTo(on: boolean) {
-    setConsented(on);
-    try {
-      await api.settingsSet(api.UPDATE_CHECK_KEY, on ? "true" : "false");
-    } catch (e) {
-      setConsented(!on);
-      s.pushNotice(describeError(e));
-    }
-  }
-
-  async function checkNow() {
-    setChecking(true);
-    setFailed(null);
-    try {
-      setReport(await api.updateCheck());
-    } catch (e) {
-      // The Rust side's sentence, verbatim: it says what is unknown and why, which
-      // is the whole difference between a failed check and "you are up to date".
-      setReport(null);
-      setFailed(describeError(e));
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  return (
-    <Field
-      label={t("settings.label.updates")}
-      hint={t("settings.updates.hint")}
-    >
-      <Toggle
-        checked={consented}
-        onChange={(on) => void setConsentTo(on)}
-        label={t("settings.label.allowUpdateChecks")}
-        hint={t("settings.updateConsent.hint")}
-        testId="about-updates-consent"
-      />
-      <div className="row" style={{ gap: "var(--sp-3)" }}>
-        <button
-          className="btn btn-xs"
-          data-testid="about-check-now"
-          // Disabled with the reason beside it rather than silently: the switch above
-          // is the reason, and the row's copy says so. Running the press anyway would
-          // only surface the Rust refusal, which is a worse way to say the same thing.
-          disabled={!consented || checking}
-          title={
-            consented
-              ? t("settings.title.checkNow")
-              : t("settings.title.checkNowOff")
-          }
-          onClick={() => void checkNow()}
-        >
-          Check now
-        </button>
-        {checking && <span className="meta">Asking GitHub for the latest release…</span>}
-      </div>
-      {report && (
-        <div className="col" style={{ gap: "var(--sp-1)" }}>
-          <div className="meta" style={{ maxWidth: "76ch" }} data-testid="about-update-result">
-            {report.sentence}
-          </div>
-          {report.upgrade_commands.map((line) => (
-            <div key={line} className="mono selectable" data-testid="about-update-route">
-              {line}
-            </div>
-          ))}
-        </div>
-      )}
-      {failed && (
-        <div className="meta tone-amber" style={{ maxWidth: "76ch" }} data-testid="about-update-failed">
-          {failed}
-        </div>
-      )}
-    </Field>
   );
 }
 

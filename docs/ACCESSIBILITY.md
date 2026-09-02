@@ -196,14 +196,24 @@ progress count. The last of those has a rule of its own — see `docs/INDICATION
 ### Reasoned, not observed
 
 **Row actions revealed on hover are reachable by keyboard.** Rename and Forget on a Deck
-row, and the file tree's row actions, are `visibility: hidden` until
-`:hover`, `:focus-within` or `aria-selected`. A `visibility: hidden` element cannot be
-focused, so `:focus-within` can never be triggered by the action itself — it works because
-Tab reaches the row's own button first, which reveals the actions beside it, and Tab then
-continues into them. That is correct as written and is a claim about the cascade: jsdom
-computes neither pseudo-class, so no test in the unit lane can see it, and no e2e test
-covers it yet. **This is the one keyboard claim on this page that rests on reading the
-stylesheet rather than on running something.**
+row are `visibility: hidden` until `:hover`, `:focus-within` or `aria-selected`. A
+`visibility: hidden` element cannot be focused, so `:focus-within` can never be triggered
+by the action itself — it works because Tab reaches the row's own button first, which
+reveals the actions beside it, and Tab then continues into them. That is correct as
+written and is a claim about the cascade: jsdom computes neither pseudo-class, so no test
+in the unit lane can see it, and no e2e test covers it yet. **This is the one keyboard
+claim on this page that rests on reading the stylesheet rather than on running
+something.**
+
+**The file tree no longer relies on that argument**, and it is worth recording why it
+stopped. Its row actions — copy the path, insert it at the prompt, reveal it in Finder —
+were the second half of the sentence above until they moved onto a row menu. The menu is
+opened by `contextmenu`, by **Shift-F10**, or by the **`ContextMenu`** key on the focused
+row; it carries `role="menu"`, its items carry `role="menuitem"`, and it is labelled for
+the row it acts on ("Actions for README.md") so a rotor landing on it says which file.
+Escape closes it and is stopped there rather than continuing to the pane. All of that is
+asserted in `ui/src/components/explorer.marks.dom.test.tsx` — in the unit lane, against
+the DOM, with no pseudo-class involved. It is an observation rather than a reading.
 
 ### Missing
 
@@ -220,8 +230,8 @@ stylesheet rather than on running something.**
 
 `docs/DESIGN.md`'s rule is that colour never carries a state by itself, and the state's
 word is always beside it. Most of the product keeps it — the Deck's rows, the Tasks rows,
-the approval sheet's level, the inspector's status, the supervisor row, the remote hosts
-list all draw the word and colour it.
+the approval sheet's level, the inspector's status and the supervisor row all draw the
+word and colour it.
 
 A `.dot` is a 6px disc with no text in it, and as a bare `<span>` it is not in the
 accessibility tree at all — not even as an unnamed node. A `title` on one is therefore

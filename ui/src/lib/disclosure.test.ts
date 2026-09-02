@@ -4,10 +4,9 @@
  * The disclosure level: what a stored row means, and what survives a restart.
  *
  * Two claims, and the second is the one this slice exists to make true. The level is
- * chosen once — onboarding's third step asks for it, Settings changes it — and it is
- * read on every launch afterwards. A level that is not stored is a question the user is
- * asked twice; a stored value that is quietly replaced with the default is worse, since
- * nothing on screen says the answer went away.
+ * chosen once, in Settings, and it is read on every launch afterwards. A level that is
+ * not stored is a question the user is asked twice; a stored value that is quietly
+ * replaced with the default is worse, since nothing on screen says the answer went away.
  *
  * The settings database is the only thing stubbed, and it is stubbed the way
  * `keybindings.store.test.ts` stubs it: `settingsSet` writes into a map and

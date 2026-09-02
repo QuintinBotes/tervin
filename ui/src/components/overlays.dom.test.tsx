@@ -47,7 +47,6 @@ import { PasteHistory } from "./PasteHistory";
 import { SavedCommands } from "./SavedCommands";
 import { SearchOverlay } from "./SearchOverlay";
 import { SettingsPanel } from "./SettingsPanel";
-import { UnicodePicker } from "./UnicodePicker";
 import { UniversalSearch } from "./UniversalSearch";
 
 /**
@@ -181,13 +180,11 @@ afterEach(() => {
  * **This list is written by hand and that is the weakness it has to be read with.**
  * `design/overlays.test.ts` walks the sources, so a dialog written tomorrow is inside its
  * floor whether anybody remembers it or not; here each entry needs its own props and its
- * own store state, which no walk can supply. The Unicode picker is what that costs: it
- * shipped with spec 31, wore `.overlay-surface` from its first line, and sat outside this
- * set for a whole programme while `docs/COMPONENTS.md` went on saying the pair covers
- * every dialog in the product. It is the eleventh, and the next one has to be added the
- * same way.
+ * own store state, which no walk can supply. A component can wear `.overlay-surface` from
+ * its first line and still sit outside this hand-written set for a whole programme before
+ * anybody notices, so the next dialog has to be added here the same deliberate way.
  *
- * The twelfth is the application menu, and it is why there is a third member: its card is
+ * The eleventh is the application menu, and it is why there is a third member: its card is
  * drawn only while the menu is open, and `open` is what puts it there. Every other entry
  * renders its card on mount. The step is a press on the control the product ships rather
  * than a flag set on the component, so what is measured is the card a person actually
@@ -206,7 +203,6 @@ const OVERLAYS: Array<
   ["universal search", <UniversalSearch key="u" />],
   ["keyboard reference", <KeyReference key="k" />],
   ["find in pane", <SearchOverlay key="f" paneId={null} />],
-  ["unicode picker", <UnicodePicker key="c" />],
   [
     "application menu",
     <AppMenu key="m" keymap={keymapFor({}, [])} />,

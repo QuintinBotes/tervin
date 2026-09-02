@@ -73,7 +73,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
@@ -377,9 +377,9 @@ const SITES: Site[] = [
     kind: "prompt",
     because:
       "The rows are replaced by the question a row asked, and the question is the row's: " +
-      "`Ask.prompt`, written where the row is built. One row uses it — renaming a zellij " +
-      "tab, which has nowhere else to take a name from — and the sentence names the " +
-      "session it will rename a tab in, so it cannot be written here. What this file can " +
+      "`Ask.prompt`, written where the row is built. One row uses it, renaming the " +
+      "active tab, which has nowhere else to take a name from, and its sentence is " +
+      "written at that row rather than here. What this file can " +
       "still read is the branch beside it, which says that an empty box sends nothing " +
       "rather than leaving a Return that appears to have been ignored.",
   },
@@ -495,6 +495,21 @@ const SITES: Site[] = [
   },
 
   {
+    // The search failing, which is not the same as the search finding nothing. `says` is
+    // null because the sentence is the host's own — a failing `path_complete` or a
+    // failing `path_index_status` carries its reason back, and writing a replacement
+    // here would mean the panel guessing at what went wrong.
+    //
+    // No route: there is nothing for a reader to press. Retrying is typing another
+    // character, which they are already doing.
+    file: "components/FileExplorer.tsx",
+    says: null,
+    kind: "unavailable",
+    because:
+      "the sentence is whatever the host said the search failed with, through describeError",
+  },
+
+  {
     file: "components/GitPanel.tsx",
     says: "This project is not a git repository.",
     kind: "unavailable",
@@ -588,11 +603,6 @@ const SITES: Site[] = [
   },
 
   {
-    file: "components/UnicodePicker.tsx",
-    says: "No character here is named",
-    kind: "no-match",
-  },
-  {
     file: "components/PathComplete.tsx",
     says: "Type to search the project's files.",
     kind: "prompt",
@@ -674,16 +684,6 @@ const SITES: Site[] = [
     routes: [{ control: "Save a command" }],
   },
 
-  {
-    file: "components/SettingsPanel.tsx",
-    says: "Nothing answered yet.",
-    kind: "list",
-    routes: [{ path: "the offer in the pane" }],
-    because:
-      "The list is answers to a question Tervin asks in a pane when it sees a remote " +
-      "shell. Nothing in Settings can produce one, and a control that pretended to would " +
-      "be offering to fake the observation the whole feature rests on.",
-  },
   {
     file: "components/SettingsPanel.tsx",
     says: "No host is allowed without asking.",
@@ -886,11 +886,10 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/AppMenu.tsx": {
     lists: false,
     because:
-      "Six rows written out at the call site and an update block. The one list in it — " +
-      "the routes of an upgrade — is drawn only for a report that named more than one, " +
-      "and every other state of that block has its own sentence rather than an absence: " +
-      "the whole point of the component is that nothing on screen is the honest " +
-      "rendering of exactly one state and would otherwise stand for five.",
+      "Six rows written out at the call site, three of them links. Nothing in the card " +
+      "is gathered from anywhere, so there is no count that can come back zero: the one " +
+      "state a row has beyond being pressable is the build having no opener, and that " +
+      "is a refusal with its own sentence rather than an absence.",
   },
   "components/ApprovalSheet.tsx": {
     lists: false,
@@ -931,14 +930,6 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/Mark.tsx": { lists: false, because: "The wordmark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { lists: true },
   "components/Notebook.tsx": { lists: true },
-  "components/Onboarding.tsx": {
-    lists: false,
-    because:
-      "Every list it draws is something the survey found, and each is drawn only when it " +
-      "found something — a machine with no SSH config gets no SSH section rather than an " +
-      "empty one. `AppliedSummary` looks like the exception and is not: it reports what " +
-      "an action did, and it already says so when the answer is nothing.",
-  },
   "components/PaneTree.tsx": {
     lists: false,
     because:
@@ -951,10 +942,6 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/PlanSurface.tsx": { lists: true },
   "components/ProjectInstructions.tsx": { lists: true },
   "components/PromptHistory.tsx": { lists: true },
-  "components/RemoteIntegration.tsx": {
-    lists: false,
-    because: "One `<select>` over a constant of four shells, and a sheet about one host.",
-  },
   "components/ReviewPanel.tsx": { lists: true },
   "components/SavedCommands.tsx": { lists: true },
   "components/SearchOverlay.tsx": {
@@ -998,7 +985,6 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   },
   "components/ThreadPanel.tsx": { lists: true },
   "components/Triggers.tsx": { lists: true },
-  "components/UnicodePicker.tsx": { lists: true },
   "components/UniversalSearch.tsx": { lists: true },
   "components/Workflows.tsx": { lists: true },
   "components/WorkspaceDirectory.tsx": { lists: true },
@@ -1202,26 +1188,25 @@ describe("an empty state names one action and the route to it", () => {
   it("keeps_the_route_of_last_resort_rare_and_argued", () => {
     // `path` is the honest answer where Tervin refuses to write the thing that would fill
     // the list, and it is also the easiest route to reach for when writing a sentence is
-    // hard. Pinned at ten so an eleventh is a decision made here rather than a drift.
+    // hard. Pinned at nine so a tenth is a decision made here rather than a drift.
     //
-    // The ninth was added deliberately: the Tasks surface lists the same `.tervin/`
-    // workflows the Workflows panel does, so an empty Tasks list has the same refusal
-    // behind it — Tervin reads that directory and never writes it. Giving that one a
-    // control would mean inventing a writer for `.tervin/`, which is the thing the rule
-    // exists to stop.
+    // The Tasks surface's sequences list was added deliberately: it lists the same
+    // `.tervin/` workflows the Workflows panel does, so an empty Tasks list has the same
+    // refusal behind it, since Tervin reads that directory and never writes it. Giving
+    // that one a control would mean inventing a writer for `.tervin/`, which is the
+    // thing the rule exists to stop.
     //
-    // The tenth is the only one of them whose route is a *chord that is already drawn*.
-    // The triggers group states the division — Settings is the editor, this column
-    // watches — and prints the binding for `settings.open` in that line, which is on
-    // screen whether the list is empty or not. A cap in the empty state under it would
-    // be two caps for one action on one screen, and the `derived` kind exists precisely
-    // to name that as a failure one level up from the element.
+    // The triggers group is the only one of them whose route is a *chord that is already
+    // drawn*. It states the division, Settings is the editor and this column watches, and
+    // prints the binding for `settings.open` in that line, which is on screen whether the
+    // list is empty or not. A cap in the empty state under it would be two caps for one
+    // action on one screen, and the `derived` kind exists precisely to name that as a
+    // failure one level up from the element.
     const paths = SITES.filter((s) => (s.routes ?? []).some((r) => "path" in r));
     expect(paths.map((s) => `${s.file} — ${s.says ?? "(computed)"}`)).toEqual([
       "components/ConnectionsPanel.tsx — An arrangement is the tabs and panes you are in",
       "components/ProjectInstructions.tsx — No instruction files here.",
       "components/ReviewPanel.tsx — (computed)",
-      "components/SettingsPanel.tsx — Nothing answered yet.",
       "components/SettingsPanel.tsx — Nothing recorded yet.",
       "components/TasksSurface.tsx — This project has no runnable sequences.",
       "components/TasksSurface.tsx — No triggers.",
@@ -1561,7 +1546,6 @@ describe("a surface with no chord names a control that is on screen", () => {
         ssh_hosts: [],
         ssh_warnings: [],
         multiplexers: [],
-        serial: [],
         wsl: [],
       } as unknown as api.Connections,
       layouts: { configurations: [], unreadable: [] },
@@ -1647,34 +1631,7 @@ describe("a surface with no chord names a control that is on screen", () => {
   });
 });
 
-describe("skipping first run lands somewhere legible", () => {
-  it("dismissing_onboarding_lands_on_a_pane_and_not_on_a_blank_workspace", async () => {
-    // Spec 19 owns the guided path; this is the other one. A user who presses Skip setup
-    // on a fresh profile has answered nothing, and what is behind the scrim is the whole
-    // of the product's reply. The workspace opens its first pane before the flow is
-    // raised — deliberately, so first run is never the thing racing a shell — so what
-    // Skip lands on is a terminal, which is the surface this product is for.
-    resetWorkspace();
-    useWorkspace.setState({ onboardingOpen: true });
-    const view = await mountApp();
-
-    await act(async () => {
-      fireEvent.click(view.getByTestId("onboarding-skip"));
-    });
-
-    expect(useWorkspace.getState().onboardingOpen).toBe(false);
-    expect(view.queryByTestId("onboarding-skip")).toBeNull();
-
-    // A pane, and the well drawn around it. Asserted as both, because the store holding
-    // a tab and the workspace drawing one are different claims and it is the second one
-    // that decides whether anybody is looking at anything.
-    expect(useWorkspace.getState().tabs.length).toBe(1);
-    expect(view.container.querySelector("[data-pane]"), "no well was drawn").toBeTruthy();
-    // And the keyboard hint bar, which is what a terminal with a fresh prompt in it has
-    // to say. Without it the landing is a blinking cursor and no route at all.
-    expect(view.container.textContent).toContain("Split right");
-  });
-
+describe("a workspace with nothing in it lands somewhere legible", () => {
   it("a_workspace_with_no_pane_left_says_how_to_open_one", async () => {
     // The other landing, and the one that would otherwise be a blank rectangle: the last
     // pane closed, or a first pane that never opened. Reached here by emptying the store

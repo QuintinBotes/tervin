@@ -223,8 +223,8 @@ pub fn origin_of(base_url: &str) -> Option<String> {
 /// It takes a whole message rather than a URL because the dangerous string is rarely
 /// one Tervin wrote. `reqwest` puts the request URL into its own `Display` verbatim,
 /// credentials included, so a timeout against `https://svc:s3cr3t@models.corp/v1`
-/// reports itself as `error sending request for url (https://svc:s3cr3t@…)` — and that
-/// sentence becomes a note in Settings and a field in the onboarding survey.
+/// reports itself as `error sending request for url (https://svc:s3cr3t@…)`, and that
+/// sentence is drawn verbatim under the endpoint's row in Settings.
 /// [`crate::local::normalise_base_url`] accepts such a URL unchanged, because it is
 /// legal and some deployments need it, so the address is *carried* with the secret in
 /// it and *printed* without, on every branch and with no exceptions.
@@ -371,7 +371,7 @@ mod tests {
 
         // The message that matters is the one Tervin did not write. This is
         // `reqwest`'s own wording, which puts the request URL in the sentence
-        // verbatim, and it reaches a Settings row and the onboarding survey.
+        // verbatim, and it is drawn under the endpoint's row in Settings.
         let reqwest_says = "error sending request for url                             (https://someone:hunter2@models.example.com/v1/models)";
         let printed = without_credentials(reqwest_says);
         assert!(

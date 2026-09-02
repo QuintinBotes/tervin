@@ -88,22 +88,4 @@ describe("the disclosure control", () => {
     expect(DISCLOSURE_READS_TODAY).toContain("Guided");
     expect(DISCLOSURE_READS_TODAY).toContain("no level removes a safety confirmation");
   });
-
-  it("the_route_back_into_first_run_says_which_step_writes_rather_than_that_none_does", () => {
-    // The button that re-opens the flow used to be introduced with "it reads and
-    // reports; nothing on this machine is changed by running it". That was true while
-    // the flow only read, and the consent slice made it false without touching this
-    // line — a promise in one surface quietly invalidated by a feature in another,
-    // which is the failure mode the honesty rule is mostly about.
-    //
-    // Asserted from the panel rather than from a constant, because the sentence lives
-    // in the panel: what has to stay true is that a reader here is told a control in
-    // the flow writes, by name, before they press anything.
-    const settings = render(<SettingsPanel />);
-    const hint = settings.getByTestId("run-onboarding-again").closest("div")
-      ?.parentElement?.textContent;
-
-    expect(hint).toContain("Apply and continue");
-    expect(hint).not.toContain("nothing on this machine is changed");
-  });
 });

@@ -128,10 +128,10 @@ export const STRINGS = {
 
   /* ------------------------------------------------------------------ the application menu
    *
-   * Six rows and an update block. The four sentences under `menu.update.` are the ones
-   * that carry the honesty rule here: three of them separate *nobody asked* from *there
-   * is nothing newer*, and the fourth says outright that pressing the control types a
-   * command rather than performing an upgrade. `AppMenu.tsx`'s header is the argument. */
+   * Six rows and the build's version. `menu.external.none` is the one sentence here that
+   * carries the honesty rule: three of the six rows do nothing but hand a URL to a
+   * browser, and a build without the opener plugin draws them dim with that sentence
+   * above them rather than dropping them. `AppMenu.tsx`'s header is the argument. */
 
   "menu.label": "Application menu",
   "menu.title": "Tervin: this build, and where its settings, keyboard, log and documentation are.",
@@ -151,18 +151,6 @@ export const STRINGS = {
   "menu.issues": "Report an issue",
   "menu.external.title": "Opens {url} in your browser.",
   "menu.external.none": "This build has no opener, so a link cannot be handed to your browser.",
-
-  "menu.update.off":
-    "Update checks are off, so Tervin has not asked whether a newer release exists.",
-  "menu.update.allow": "Allow update checks",
-  "menu.update.unasked":
-    "Update checks are allowed and none has been made in this window yet, so whether a newer release exists is unknown.",
-  "menu.update.check": "Check now",
-  "menu.update.checking": "Asking GitHub for the latest release…",
-  "menu.update.notSelfUpdating":
-    "Tervin does not upgrade itself. The command is typed at the focused pane's prompt, and it does not run it.",
-  "menu.update.typed": "Types the command at the focused pane's prompt. It does not run it.",
-  "menu.update.noPane": "No pane is focused, so there is nowhere to type the command.",
 
   /* ------------------------------------------------------------------ the inspector */
 
@@ -1030,127 +1018,6 @@ export const STRINGS = {
   "debug.diagnostic.route.none":
     "The parser reported no file for this one, so there is no path to resolve.",
 
-  /* ------------------------------------------------------------------ first run */
-
-  "onboarding.title": "Set up Tervin",
-  "onboarding.count": "{done} of {total} done",
-  "onboarding.skip": "Skip setup",
-  "onboarding.skip.why":
-    "Leave setup. It will not open again; Settings → Appearance can run it.",
-  "onboarding.done": "Start working",
-  "onboarding.done.why": "Close setup. Anything left undone is reachable from Settings.",
-
-  "onboarding.importScope":
-    "What Tervin found on this machine, with a box beside each thing it can bring across.",
-  "onboarding.nothingChangedYet":
-    "Nothing has been changed yet. Uncheck what you would rather keep separate; nothing is written until you press Apply and continue.",
-  "onboarding.notCarriedAcross":
-    "Your shell, your prompt and your SSH hosts are read from their own files whenever they are used, so there is nothing to copy.",
-  "onboarding.privacy":
-    "Tervin sends nothing you did not attach: not your scrollback, not your files, not your environment. An agent turn carries your prompt and what you attached, and nothing else.",
-  "onboarding.privacyEnumerated":
-    "Tervin opens a network connection in four places, all listed in SECURITY.md: a model endpoint you configured, which is an address on this machine unless you changed it; an SSH host when you open a saved connection, told only that the pane is Tervin; that host again when you ask whether it is reachable, which sends nothing; and GitHub's releases API for an update check, which is off until you turn it on in Settings. An agent you run is a separate program and talks to its own provider. A test fails when a fifth place appears.",
-
-  "onboarding.row.shell": "Shell integration",
-  "onboarding.row.project": "Project",
-  "onboarding.row.agents": "Agents on this machine",
-  "onboarding.row.import": "Bring your setup across",
-
-  // The state word beside a row's name. "not read" and "none found" are two entries and
-  // not one wording twice: a survey that has not answered is not evidence of an empty
-  // machine, and a row that collapsed them would be claiming the second from the first.
-  "onboarding.word.reading": "reading this machine",
-  "onboarding.word.notRead": "not read",
-  "onboarding.word.installed": "installed",
-  "onboarding.word.notInstalled": "not installed",
-  "onboarding.word.open": "open",
-  "onboarding.word.agentsFound": "{n} found",
-  "onboarding.word.noneConfirmed": "none confirmed",
-  "onboarding.word.noneFound": "none found",
-  "onboarding.word.applied": "applied",
-  "onboarding.word.nothingTicked": "nothing was ticked",
-  "onboarding.word.toBringAcross": "{n} to bring across",
-  "onboarding.word.nothingToBring": "nothing found to bring across",
-
-  "onboarding.survey.running":
-    "Looking at this machine: Tervin runs a program per agent it knows about to ask whether that agent is installed.",
-  "onboarding.survey.failed":
-    "Tervin could not look at this machine: {reason}. Nothing was found and nothing is claimed; that is not the same as an empty machine.",
-  "onboarding.survey.retry": "Look again",
-  "onboarding.survey.empty":
-    "Tervin found none of the things it knows how to bring across: no agent installs, no SSH configuration, no VS Code, no terminal with a palette in a file. That is what it looked for, not everything that is here.",
-
-  "onboarding.shell.unknown":
-    "Tervin could not read which shell you run, so it has nothing to say about the hook. Settings → Shell integration lists every shell it knows about.",
-  "onboarding.shell.unread":
-    "Tervin could not read whether its hook is installed for {shell}, so it is not offering to install one. Settings → Shell integration shows the file and the exact line before anything is written.",
-  "onboarding.shell.destination": "Tervin writes this file. Nothing you own is edited: {line}",
-  "onboarding.shell.install": "Install",
-  "onboarding.shell.installing": "Installing…",
-  "onboarding.shell.install.vendor":
-    "Write Tervin's hook into {shell}'s own autoload directory. Nothing you own is edited.",
-  "onboarding.shell.install.rc":
-    "Append Tervin's hook to your startup file. Tervin backs the file up first.",
-  "onboarding.shell.blocks":
-    "Every command becomes a Block: its exact text, exit status, duration and working directory.",
-  "onboarding.shell.blocks.vendor":
-    "Optional. Every command becomes a Block: its exact text, exit status, duration and working directory. This shell loads whole files from its own autoload directory, so nothing you own is edited.",
-  "onboarding.shell.blocks.rc":
-    "Optional. Every command becomes a Block: its exact text, exit status, duration and working directory. One fenced line is appended and the file is backed up first.",
-  "onboarding.shell.failed": "The hook was not installed: {reason}.",
-  "onboarding.shell.failed.vendor": "Nothing of yours was edited either way.",
-  "onboarding.shell.failed.rc": "Your startup file is as it was.",
-
-  "onboarding.project.unknown":
-    "Tervin could not read which directory it opened. The command palette opens one, under Open a different project.",
-  "onboarding.project.truncated":
-    "The walk stopped at its limit, so the index holds part of this tree rather than all of it.",
-  "onboarding.project.note":
-    "A different one: the command palette, under Open a different project.",
-
-  "onboarding.agents.none":
-    "Tervin found no agent it knows how to run. It works as a terminal without one; Settings → Agents is where an install it could not see is pointed at.",
-  "onboarding.agents.note":
-    "Tervin does not install agents; it runs the ones already on this machine, at the tier each supports.",
-
-  "onboarding.apply": "Apply and continue",
-  "onboarding.applying": "Applying…",
-  "onboarding.apply.why": "Apply the ticked items.",
-  "onboarding.apply.busy": "Writing the items you left ticked.",
-  "onboarding.apply.failed":
-    "Nothing was applied: {reason}. This machine is exactly as it was.",
-  "onboarding.applied.none": "Nothing was applied, because nothing was left ticked.",
-  "onboarding.applied.header":
-    "What was changed, and where. Everything else Tervin found is still where it was.",
-  // A path is drawn after this one in `mono`, so the sentence stops here rather than
-  // carrying a `{path}` — the same split as the two VS Code entries below, and the same
-  // limit: a language whose word order puts the destination first has to move the span
-  // with the words, which a flat catalogue cannot express on its own.
-  "onboarding.applied.wrote": "Written to",
-
-  "onboarding.disclosure.note":
-    "Tervin explains at the {level} level. Settings → Appearance is where that changes.",
-
-  "onboarding.font.label": "Terminal font",
-  "onboarding.palette.label": "{name} palette",
-  "onboarding.section.prompt": "Prompt",
-  "onboarding.section.profiles": "Agent installs",
-  "onboarding.section.profiles.note":
-    "Kept apart, one profile each, so an account cannot answer for the other.",
-  "onboarding.section.ssh": "SSH hosts",
-  "onboarding.section.ssh.note":
-    "Read from the configuration file when you open a connection, and not contacted. Nothing to bring across: Tervin uses the file itself.",
-  "onboarding.section.sessions": "Sessions you can attach to",
-  "onboarding.section.vscode": "VS Code",
-  "onboarding.section.palettes": "Terminal colours",
-  "onboarding.section.folders": "Folders you have worked in",
-  "onboarding.section.folders.note":
-    "Read from the project list an agent keeps beside its own configuration. Accepting one adds it to the jump list and opens nothing.",
-  "onboarding.vscode.tabWidth":
-    "Tab width is {n} in VS Code. Tervin has no tab-width setting to put it in: a terminal's tab stops belong to the programs running in it.",
-  "onboarding.vscode.keybindings.lead": "Custom keybindings read from",
-  "onboarding.vscode.keybindings.tail": "Nothing has been mapped onto Tervin's keyboard.",
-
   /* ------------------------------------------------------------------ the palette */
 
   "palette.label": "Command palette",
@@ -1273,19 +1140,61 @@ export const STRINGS = {
   "explorer.reading": "Reading…",
   "explorer.symlink": "{path} (symlink)",
 
+  /* The search field. Two sources, named separately and never merged: a fuzzy path score
+     and a substring hit in a file's text are not comparable numbers, and `search_all`
+     already refuses to rank across sources for that reason. */
+  "explorer.search.placeholder": "Search files",
+  "explorer.search.label": "Search files by name, and open files by content",
+  "explorer.search.clear": "Clear",
+  "explorer.search.clear.why": "Clear the search and show the tree again",
+  "explorer.search.searching": "Searching…",
+  "explorer.search.paths": "Paths",
+  "explorer.search.content": "In open files",
+  /* What was searched, not merely that nothing was found. The index knows how many
+     files it walked, and a bare "no matches" hides the difference between a file that
+     is not there and a file the walk never reached. */
+  /* `count` carries the separator and `n` only picks the plural: `t` interpolates with
+     `String(value)`, so a `#` would print 24318 where a reader needs 24,318. */
+  "explorer.search.paths.none":
+    "No path matches, in {count} {n, plural, one {file} other {files}} indexed.",
+  "explorer.search.paths.unindexed":
+    "No path matches. The file index has not been built for this directory.",
+  /* Said whenever the walk was capped, match or no match: a result list from a
+     truncated index is a partial answer and may not present itself as a whole one. */
+  "explorer.search.truncated":
+    "The index was capped at {count} entries and did not reach every file. Rebuild it from Tasks.",
+  "explorer.search.content.none":
+    "No text matches, in {n, plural, one {# open file} other {# open files}}.",
+  "explorer.search.content.empty":
+    "No files are open, so there is no text to search. Opening a file adds it here.",
+  /* A file the panel would not read is named rather than dropped: a content search that
+     silently skipped the one file the answer was in is a search that lied about its
+     scope. `fs_read_text` returns the reason as a sentence and it is shown verbatim. */
+  "explorer.search.content.refused": "{name} was not searched. {reason}",
+  "explorer.search.content.line": "line {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {# more match in this file} other {# more matches in this file}}",
+
   "pane.copy.refused":
     "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
   "explorer.copyPath": "Copy path",
+  /* The row menu. Replaced two buttons that sat in the row and spent about 130px of a
+     column that floors at 180. */
+  "explorer.menu.label": "Actions for {name}",
+  "explorer.menu.open": "Open",
+  "explorer.menu.insert": "Insert path in terminal",
+  "explorer.menu.insert.nopane": "No pane is open, so there is nowhere to write the path.",
   "explorer.copyPath.why": "Copy the path to {name}.",
   "explorer.copyPath.done": "Copied {path}.",
   "explorer.copyPath.refused":
     "The clipboard refused the write, so nothing was copied. The path is in this row's tooltip.",
   "explorer.footer.click":
     "A click opens the file in a panel: markdown rendered, anything else as its own text, editable where Tervin can write it.",
-  "explorer.footer.writes":
-    "types the shell-quoted path into the focused pane, and runs nothing.",
-  "explorer.footer.writes.agents":
-    "types the shell-quoted path at the terminal's focused pane and takes you there, and runs nothing.",
+  /* The two labelled controls that used to sit in every row are a menu now. The footer
+     has to name the gesture, because a menu nobody right-clicks for is a menu that is
+     not there — and the keyboard half is named too, since it is the one nobody guesses. */
+  "explorer.footer.menu":
+    "Right-click a row, or press Shift-F10, for open, copy, insert and reveal. Insert writes at the prompt and runs nothing.",
 
   /* ------------------------------------------------------------------ the file viewer */
 
@@ -1455,8 +1364,6 @@ export const STRINGS = {
 
   "palette.id.fixed": "Fixed: it is the file name and what the workspace stores.",
   "palette.id.new": "The file name an export writes, and what the workspace stores.",
-  "palette.image.noCanvas": "The canvas could not be created, so nothing was generated.",
-  "palette.image.undecodable": "The file could not be decoded as an image.",
 
   "settings.acp.unconfirmed": "Tervin could not confirm the command runs.",
   "settings.binding.noChord":
@@ -1500,8 +1407,6 @@ export const STRINGS = {
     "xterm's built-in renderer. The slowest and the one with no GPU in the path.",
   "settings.renderer.none": "No pane has attached a renderer yet, so there is nothing to report.",
   "settings.renderer.webgl.why": "The fastest, and the one that can take the window down with it.",
-  "settings.title.checkNow": "Ask GitHub for the latest release.",
-  "settings.title.checkNowOff": "Off until the switch above is on. GitHub is asked nothing.",
   "settings.title.newPane": "Split the focused pane instead of opening a tab",
   "settings.title.newTab": "A new tab, with a shell in it",
   "settings.title.useAsDefault": "Use as the default",
@@ -1534,15 +1439,13 @@ export const STRINGS = {
    */
 
   "connections.field.arrangementName": "Arrangement name",
-  "connections.field.baudRate": "Baud rate",
   "connections.field.connectionName": "Connection name",
   "connections.field.workingDirectory": "Working directory",
   "connections.label.launchConfigurations": "Launch configurations",
   "connections.label.savedConnections": "Saved connections",
-  "connections.label.serial": "Serial",
   "connections.label.shells": "Shells",
   "connections.label.sshHosts": "SSH hosts",
-  "connections.label.tmuxAndZellij": "tmux and zellij",
+  "connections.label.tmux": "tmux",
   "connections.label.wsl": "WSL",
   "connections.placeholder.commandToTypeHere": "Command to type here (optional)",
   "connections.placeholder.name": "Name",
@@ -1586,7 +1489,6 @@ export const STRINGS = {
   "settings.label.agentProfiles": "Agent profiles",
   "settings.label.aliasesAndFunctions": "Aliases and functions",
   "settings.label.allowExternalControl": "Allow external control",
-  "settings.label.allowUpdateChecks": "Allow update checks",
   "settings.label.audibleBell": "Audible bell",
   "settings.label.auditLog": "Audit log",
   "settings.label.blinkingCursor": "Blinking cursor",
@@ -1606,7 +1508,6 @@ export const STRINGS = {
   "settings.lookAgain.foundNone":
     "Looked again: none of the {total} endpoints answered, and no agent binary resolved.",
   "settings.label.externalControl": "External control",
-  "settings.label.firstRunSetup": "First-run setup",
   "settings.label.flagCompletionFromHelp": "Flag completion from --help",
   "settings.label.followTheSystemLight": "Follow the system light/dark setting",
   "settings.label.foundOnThisMachine": "Found on this machine",
@@ -1626,7 +1527,6 @@ export const STRINGS = {
   "settings.label.policyRules": "Policy rules",
   "settings.label.projectInstructions": "What this project already tells agents",
   "settings.label.promptEditing": "Prompt editing",
-  "settings.label.remoteHosts": "Destinations you have answered about",
   "settings.label.reopenLastSession": "Reopen last session",
   "settings.label.retentionWindow": "Retention window",
   "settings.label.runHelp": "Run the command with --help when the shell offers nothing",
@@ -1641,7 +1541,6 @@ export const STRINGS = {
   "settings.label.terminalRenderer": "Terminal renderer",
   "settings.label.translucency": "Window opacity and background blur · not offered",
   "settings.label.unclassified": "Messages Tervin could not classify",
-  "settings.label.updates": "Updates",
   "settings.label.visualBell": "Visual bell",
   "settings.label.whatThisTabReports": "What this tab reports",
   "settings.label.yourBindings": "Your bindings",
@@ -1653,7 +1552,6 @@ export const STRINGS = {
   "settings.placeholder.workspace": "workspace",
   "settings.placeholder.workspaceFont": "workspace font",
   "settings.placeholder.yourLoginShell": "your login shell",
-  "settings.title.askAgain": "Ask again the next time a pane's prompt goes there",
   "settings.title.tervinGates": "This runtime asks Tervin before acting, so Tervin Rules decide.",
 
   "triggers.field.commandToRun": "Command to run",
@@ -1689,7 +1587,7 @@ export const STRINGS = {
   "settings.section.shell":
     "The hook that turns what you type into Blocks, and which shells here carry it.",
   "settings.section.terminals":
-    "A saved way to open a terminal: a shell, an SSH host, tmux, zellij, a serial port.",
+    "A saved way to open a terminal: a shell, an SSH host, or tmux.",
   "settings.section.ledger":
     "What the startup prune reaches, what a seal check can tell you, and why nothing here writes the ledger out.",
   "settings.section.agents":
@@ -1704,7 +1602,7 @@ export const STRINGS = {
     "How risk is classified, what the policy answers, and the append-only record of both.",
   "settings.section.macos": "What Tervin does natively on this machine, and what it does not.",
   "settings.section.about":
-    "What this build is, where it keeps your data, and the four places it reaches the network.",
+    "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
   // row of their own, and the control on it is named for the section rather than for the
   // state. "Show" seven times over is seven controls with one accessible name between
@@ -1736,10 +1634,6 @@ export const STRINGS = {
     "Nothing here writes the ledger out. The recent rows and a seal check are the whole of what the host offers, and proof is the one word a tamper-evident seal may not be described with.",
   "settings.export.control": "Export",
 
-  "settings.updateConsent.hint":
-    "Off, nothing is sent; on, pressing Check now sends one request naming only Tervin and its version.",
-  "settings.updates.hint":
-    "A check compares this build against the latest version on GitHub's releases API. Nothing is ever downloaded for you: the answer is a sentence and the command to run.",
   "settings.aboutKeyboard.hint":
     "The chords in force; the Keyboard section has every action and is where they are changed.",
   "settings.signature.refused":
@@ -1785,8 +1679,6 @@ export const STRINGS = {
     "Leave the program empty to use your login shell; arguments need a program to pass them to.",
   "settings.terminalProfiles.hint":
     "One profile per named terminal: program, arguments, directory, environment, appearance. A theme set here paints that pane only and leaves the window chrome alone.",
-  "settings.remoteHosts.hint":
-    "Where Tervin's hook does not reach, the pane offers to install it and shows the exact text first. Nothing here was contacted to build this list: it is what you answered, not what those machines report.",
   "settings.helpCompletion.hint":
     "Parse --help for commands your shell has no completions for. Off by default, because it runs the program to read its flags.",
   "settings.aliases.hint":
@@ -1826,8 +1718,6 @@ export const STRINGS = {
     "Both need a transparent window, which on macOS is a private API Tauri compiles in build-wide behind macOSPrivateApi. The stand-in, fading the terminal inside an opaque window, would show Tervin's background, not the desktop.",
   "settings.terminalFont.hint":
     "powerlevel10k and starship glyphs need a Nerd Font; without one, prompts show boxes.",
-  "settings.onboarding.hint":
-    "Nothing is written until you press Apply and continue, and then only what you left ticked.",
   "settings.disclosure.hint":
     "No level removes a safety confirmation or changes what an agent is allowed to do.",
   "settings.chrome.hint":
@@ -1837,7 +1727,6 @@ export const STRINGS = {
   "triggers.editing.hint": "Nothing here is in force until the set is saved.",
   "triggers.own.hint":
     "A regular expression over the output of every open pane, matched one line at a time. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below.",
-  "connections.serial.hint": "Devices for embedded work.",
   "connections.layouts.hint":
     "Named pane arrangements you can reopen. A command saved with a pane is typed at that pane's prompt when it opens. Pressing Return is yours.",
   "connections.wsl.hint": "Windows Subsystem for Linux distributions.",
@@ -2207,33 +2096,6 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "thread.event.observed",
   "thread.observed.chip.why",
   "thread.observed.line",
-  // First run: the two claims about what this dialog and this product send, the three
-  // refusals a survey can end in, and every sentence naming what an install writes.
-  // `privacy` and `privacyEnumerated` are the load-bearing pair — the second is the four
-  // exceptions to the first, and an enumeration that lost a member would make the first
-  // one false rather than shorter.
-  "onboarding.nothingChangedYet",
-  "onboarding.notCarriedAcross",
-  "onboarding.privacy",
-  "onboarding.privacyEnumerated",
-  "onboarding.survey.failed",
-  "onboarding.survey.empty",
-  "onboarding.shell.unknown",
-  "onboarding.shell.unread",
-  "onboarding.shell.destination",
-  "onboarding.shell.install.vendor",
-  "onboarding.shell.install.rc",
-  "onboarding.shell.blocks.vendor",
-  "onboarding.shell.blocks.rc",
-  "onboarding.shell.failed.vendor",
-  "onboarding.shell.failed.rc",
-  "onboarding.project.truncated",
-  "onboarding.agents.note",
-  "onboarding.apply.failed",
-  "onboarding.section.ssh.note",
-  "onboarding.section.folders.note",
-  "onboarding.vscode.tabWidth",
-  "onboarding.vscode.keybindings.tail",
   // The palette's one refusal, and the two ways a row can fail to reach a shell.
   "palette.detach.reason",
   "palette.detach.sentence",
@@ -2257,12 +2119,13 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "keys.unbound",
   "keys.unreadable",
   "keys.footer",
-  // The file panel: what Refresh does not do, what Copy path copies, and the two panes
-  // it can fail to reach.
+  // The file panel: what Refresh does not do, and the gesture that reaches the row menu
+  // — a sentence a translation cannot drop, because a menu nobody right-clicks for is a
+  // menu that is not there.
   "explorer.refresh.notice",
   "explorer.footer.click",
-  "explorer.footer.writes",
-  "explorer.footer.writes.agents",
+  "explorer.footer.menu",
+  "explorer.menu.insert.nopane",
   // The viewer: when a write happens, that an unsaved edit cannot be recovered, and the
   // three footers. "Nothing is coloured by language" is a refusal with its reason
   // attached — a translation that kept only the first half would read as "not yet".
@@ -2314,12 +2177,11 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.helpCompletion.hint",
   // Caveats: an answer on screen that must not read as more than it is. A claim by an
   // adapter rather than an observation, a list of what a session reported rather than of
-  // what is configured, what was kept rather than understood, what was answered rather
-  // than asked of a machine, and the pane that is never reported as exited.
+  // what is configured, what was kept rather than understood, and the pane that is never
+  // reported as exited.
   "settings.adapters.hint",
   "settings.mcpSessions.hint",
   "settings.unclassified.hint",
-  "settings.remoteHosts.hint",
   "settings.supervisor.hint",
   "settings.orphanBindings.hint",
   // Scope: where a setting stops. Each of these names a reach the row would otherwise be
@@ -2336,8 +2198,6 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.shellIntegration.hint",
   "settings.agentProfiles.hint",
   "settings.localFirst.hint",
-  "settings.updates.hint",
-  "settings.updateConsent.hint",
   "settings.disclosure.hint",
   "settings.keyHints.hint",
   "settings.policyRules.hint",
@@ -2363,7 +2223,6 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "connections.title.detach",
   "triggers.title.offInFile",
   "settings.title.tervinGates",
-  "settings.title.askAgain",
   // The one label that carries a verdict. "· not offered" is the refusal, in the row's
   // name, and `settings.translucency.dom.test.tsx` reads it there.
   "settings.label.translucency",
@@ -2382,7 +2241,6 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.field.binaryResolves",
   "settings.field.noBinary",
   "settings.acp.unconfirmed",
-  "settings.title.checkNowOff",
   "connections.forwards.idle",
   // Triggers: an action stated rather than offered, and the answer that has stopped
   // covering what it was given for.
@@ -2413,16 +2271,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "tasks.trigger.fromProject.why",
   "tasks.trigger.neverMatched",
   "tasks.unused.adoptedByNothing",
-  // The application menu. Three of these separate "nobody asked" from "there is nothing
-  // newer" — a shortening that dropped the clause about what was *not* asked would turn
-  // each into a claim the check never made — and the fourth is the one this menu exists
-  // to get right: the control types a command, and Tervin does not upgrade itself. The
-  // last two are refusals naming what is missing rather than saying a control is off.
-  "menu.update.off",
-  "menu.update.unasked",
-  "menu.update.notSelfUpdating",
-  "menu.update.typed",
-  "menu.update.noPane",
+  // The application menu. A refusal naming what is missing rather than a control that
+  // is merely off: the three rows it covers stay on screen and dim, so the sentence is
+  // the only thing carrying why they cannot be pressed.
   "menu.external.none",
 ]);
 

@@ -98,10 +98,6 @@ export function resetWorkspace(): void {
     finishedBlocks: {},
     clipboardRequests: [],
     clipboardAllowedHosts: [],
-    // A question left open by one test would take the keyboard in the next one, and a
-    // remembered answer would stop the next test's pane from ever being asked.
-    remoteIntegrationOffer: null,
-    remoteIntegrationHosts: [],
     // An override left behind by one test would decide which chords the next one
     // resolves, and it would do it from a file the next test never mentions.
     keybindings: {},
@@ -176,19 +172,6 @@ export function resetWorkspace(): void {
     // the panel it opens into is the one that says what a repository may do.
     workspaceDir: null,
     workspaceDirOpen: false,
-    // First run. Left open by one test it would hold the keyboard through the next one
-    // — every pane in the window stops taking keystrokes while it is up — and a survey
-    // left behind would draw the next test's rows out of a machine it never asked
-    // about.
-    onboardingOpen: false,
-    onboardingSurvey: { state: "unread" },
-    // A refusal left behind by one test would untick the next one's checklist, and a
-    // summary left behind would put its import row into the state where it reports
-    // writes instead of offering them.
-    onboardingDeclined: [],
-    onboardingApplied: null,
-    onboardingApplying: false,
-    onboardingApplyError: null,
     // The two panels that reach a prompt with a committed command line. Left open by one
     // test they would hold the keyboard through the next one, and a focus left behind
     // would open the next test's panel on a file that test never named.
@@ -199,13 +182,11 @@ export function resetWorkspace(): void {
     commandHistoryOpen: false,
     directoryJumpOpen: false,
     pasteHistoryOpen: false,
-    // The character picker and the file viewer, and they were the two overlays this
-    // list did not close. Both draw a modal dialog, so one left open by a test is a
-    // second dialog over the next test's own — which the sweeps that only count
-    // `.overlay-surface` cards never noticed, and which
-    // `tab_does_not_walk_out_of_directory_jump` found the moment a test asked how many
-    // dialogs were on screen at once.
-    unicodePickerOpen: false,
+    // The file viewer, the one overlay this list did not close. It draws a modal
+    // dialog, so one left open by a test is a second dialog over the next test's own,
+    // which the sweeps that only count `.overlay-surface` cards never noticed, and
+    // which `tab_does_not_walk_out_of_directory_jump` found the moment a test asked
+    // how many dialogs were on screen at once.
     markdownFile: null,
     completionMenu: null,
     referenceOpen: false,

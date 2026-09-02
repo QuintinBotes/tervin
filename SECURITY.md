@@ -1,14 +1,14 @@
 # Security
 
-> **Tervin v2.2.0 is released, and nothing here has been used in anger.** This threat model
-> has been tested against the suite and against nothing else. Three specifics:
+> **Tervin v2.2.0 was the last published release, and nothing here has been used in anger.**
+> The repository is private and built from source, this tree builds v2.2.0, and the `curl`
+> installer, Homebrew and the `.dmg` were removed on 2026-09-01. This threat model has been
+> tested against the suite and against nothing else. Three specifics:
 >
-> - **Every release build so far is unsigned and unnotarised**, so **the checksum is the only
-> thing vouching for a binary**: verifying against `SHA256SUMS.txt` is the actual security
-> boundary. The installer script verifies it and refuses to install without it; a manual
-> download is on you. The release workflow gained a signing path on 2026-08-27 and it stays
-> inert until the secrets exist, which they do not. See
-> [Why unsigned](#why-unsigned-was-a-decision-and-what-changed).
+> - **Every build so far is unsigned and unnotarised**, so nothing but the checkout it was
+> built from vouches for a binary. The release workflow that gained a signing path on
+> 2026-08-27 went with the release pipeline on 2026-09-01, and the secrets it waited on never
+> existed. See [Why unsigned](#why-unsigned-was-a-decision-and-what-changed).
 > - **Two Dependabot alerts are open and neither reaches a shipped macOS build.** Checked on
 > 2026-08-31 rather than assumed. `extract-zip`, high, unvalidated symlink path traversal,
 > arrives only through `@wdio/*`, which are `devDependencies` for the end-to-end harness, so
@@ -124,7 +124,7 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Seven, as of this writing, and the test above fails when an eighth appears.
+Six, as of this writing, and the test above fails when a seventh appears.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
@@ -132,7 +132,6 @@ Seven, as of this writing, and the test above fails when an eighth appears.
 | `agent-runtime/src/local/identify.rs` | The same host and port as the row above, on a product's own route (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than under `/v1`, which is the shared dialect and cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has answered. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs outside any turn and stops at the first reply carrying the key that names its product. |
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call: it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
-| `tervin-app/src/update.rs` | GitHub's releases API, `api.github.com`, when you press Check now in Settings → About, and only once you have turned the check on there. The switch ships off and the stored consent is read before any connection opens. This is the one destination Tervin chose rather than you, which is why it is the one behind a consent. A redirect is followed only while it stays on the same host and scheme. | A bare `GET` for this repository's latest release, with no body. The one header beyond the defaults is a User-Agent naming Tervin and its version, which GitHub requires of any API caller. Nothing is ever downloaded for you: an unsigned app replacing itself is a security decision nobody has made. |
 | `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, running `ssh -N -o ExitOnForwardFailure=yes <alias>`, the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through afterwards is the traffic your own programs put through the forwarded ports. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
 
@@ -153,8 +152,8 @@ name is on the command line every saved connection previews, the value is the li
 nothing of yours is read to produce it. It exists because `TERM_PROGRAM` does not cross an `ssh`
 hop, so a hook you installed there has no other way to know it is inside Tervin, and a host that
 does not accept `LC_*` learns nothing, loads nothing, and the pane then says Blocks are not
-forming. It goes to every host rather than only the ones you installed through Tervin, because a
-hook you put there by hand has no record here and would otherwise sit loaded and inert. Nothing
+forming. It goes to every host rather than only the ones a hook is on, because nothing here knows
+which hosts have one and a hook you put there by hand would otherwise sit loaded and inert. Nothing
 else in a pane's environment is ever forwarded, and `docker exec`, `kubectl exec` and a hand-typed
 `ssh` are given nothing at all.
 
@@ -256,10 +255,9 @@ app that can click, type, read the DOM and evaluate script in the webview, bound
 no different. It exists only behind the `e2e` Cargo feature, not in `default` and not enabled by
 `tauri dev` or `tauri build`; three tests in
 `crates/tervin-app/tests/e2e_feature_off_by_default.rs` hold that line, two asking `cargo tree`
-what a build resolves to and one reading the manifest so the failure names the edit, and the
-release workflow re-checks it before building either bundle. All of those read the source;
-**nothing yet inspects a published `.app` and confirms the plugin is not in it**, which is the
-stronger claim and is not being made here.
+what a build resolves to and one reading the manifest so the failure names the edit. All of
+those read the source; **nothing yet inspects a published `.app` and confirms the plugin is not
+in it**, which is the stronger claim and is not being made here.
 
 **The desktop lane runs in CI, and that is observed rather than hoped.** On 2026-08-24 the first run
 opened a window on `macos-14` and executed 49 scenarios, including the permission gate against the
@@ -289,22 +287,6 @@ anything.
 **Shell integration.** Tervin injects its hook via `ZDOTDIR`, `--init-file` and `vendor_conf.d`,
 writing only inside its own directory. **It never modifies a file you own**, asserted by test. Set
 `TERVIN_SHELL_INTEGRATION=0` to disable, or turn injection off in Settings.
-
-**Installing that hook on the machine at the other end of a pane.** When a pane running
-`ssh build-server` or `docker exec -it api bash` prints bytes with no prompt marks, Tervin offers
-to install its hook over there, arranged around one rule: **the script is shown in full before
-anything is sent, and Tervin never connects to run it.** `remote_integration_plan` is a
-synchronous command that reads no file and contacts no host, which is what lets the sheet print
-the whole install before any of it is agreed to, and the button sends that same string rather than
-a second rendering (`the_line_typed_into_a_pane_decodes_to_the_script_that_was_shown`). It goes
-over the connection you already opened, in the pane you are looking at, and Tervin opens no second
-connection and asks for no password. On the far side it writes one fenced region in one startup
-file, taking a copy first, and the uninstall names only that region. Nothing of this machine
-travels with it (`no_generated_script_carries_a_path_from_this_machine`).
-
-: `LC_TERVIN=1` is sent to every host an SSH pane opens, installed or not, for the reason given
-under
-[Data handling](#data-handling).
 
 **Alias enumeration** runs `$SHELL -ic alias`, which sources your rc files. The output is treated
 as untrusted input and only ever parsed, never executed, which is why discovered profiles are
@@ -409,27 +391,7 @@ whether a script may address Tervin at all and says nothing about what it may th
 is not consulted and cannot read the answer, and no test here observes any of it. The switch, the
 containment rule and the audit rows are Tervin's.
 
-### The update check, saved endpoints, and tmux control mode
-
-**The update check is one `GET` behind a consent, and its reply is bounded.** It is the
-`tervin-app/src/update.rs` row of [the network
-table](#every-place-tervins-own-process-reaches-the-network) above. What that row does not carry
-is the bound on the *answer*: the body is read in chunks against 256 KiB and refused at the first
-chunk that crosses it, and a reply whose declared length is already over is refused before any of
-it is read. Over-length is reported as a check that failed, never as up to date.
-`a_reply_too_large_to_be_a_release_is_refused_rather_than_read` drives three shapes at a real
-listener: a flood that declares its size, a flood that arrives chunked, and a peer that declares
-32 MiB and sends nothing, the case counting alone cannot refuse.
-
-**And the answer cannot move the request off that host.** reqwest's default policy would have followed
-up to ten redirects to anywhere, which would make the table's row true of the first hop and of
-nothing after it. A redirect is now followed only while it stays on the host and scheme that were
-asked, so a renamed repository, which `api.github.com` answers with a `301` to itself, still
-resolves, and one that leaves either is refused with the host it pointed at named.
-`a_redirect_to_another_host_is_refused_and_nothing_reaches_it` puts a good release on a second
-loopback server under a different host name and requires that server to see no connection at all,
-and `a_redirect_that_stays_on_the_host_is_followed_so_a_rename_still_answers` requires the rename
-to work.
+### Saved endpoints and tmux control mode
 
 **A saved model endpoint records a variable's name and never its value.** `agents.toml` keeps the
 address of an endpoint you added and, at most, the name of the environment variable its key is
@@ -601,42 +563,26 @@ from the one actor with nobody at the keyboard.
 
 ## Why unsigned was a decision, and what changed
 
-**The decision was reversed on 2026-08-27, and no artefact has moved yet.** The developer program is being paid for, the release workflow gained a signing and
-notarisation path that is inert without its secrets, and the certificate does not exist yet.
-**Everything you can download today is unsigned.**
+**The decision was reversed on 2026-08-27, and no artefact ever moved.** The developer program is
+being paid for, the certificate does not exist yet, and the release workflow that gained a signing
+and notarisation path went with the release pipeline on 2026-09-01. **Every build is unsigned, and
+nothing is published to download.**
 
-**What signing would buy.** `com.apple.quarantine` is set by the **downloading application**, not
-by the kernel, verified with `xattr` on real downloads: a browser sets it, while `curl` sets only
-`com.apple.provenance`, which Gatekeeper does not act on. So the routes Tervin recommends already
-launch with no dialog, and a Developer ID would improve exactly one route, a `.dmg` dragged out of
-a browser, which the README names as the worst way to install this. **What it costs** is $99 a
+**What signing would have bought.** `com.apple.quarantine` is set by the **downloading
+application**, not by the kernel, verified with `xattr` on real downloads: a browser sets it, while
+`curl` sets only `com.apple.provenance`, which Gatekeeper does not act on. So the routes Tervin
+recommended launched with no dialog, and a Developer ID would have improved exactly one route, a
+`.dmg` dragged out of a browser, which the README named as the worst way to install this. **What it
+costs** is $99 a
 year, forever, tied to one person's Apple ID: a recurring bill and a single point of failure for
 an open-source project. **What tipped it** is that "verify the checksum instead" is a boundary
 made of somebody choosing to run one more command, and the people who skip it are exactly the
 people a signature protects.
 
-A second reason was given here and it was wrong, which is worth leaving on the record. It read:
-Homebrew stops shipping unsigned casks on **1 September 2026**, so that route was going to stop
-existing. The date is real and the conclusion does not follow: Homebrew disables
-Gatekeeper-failing casks in its **own** repository, Tervin's cask is in this repository's tap, and
-Homebrew's maintainers say plainly that they do not check signing status on third-party taps, so
-the cask route survives the date. What it cannot avoid is the dialog, since `--no-quarantine` was
-removed in Homebrew 6, and that was always the stronger half of the argument.
-
-**What replaces it until a signed release exists.** The checksum, and it is stronger than people
-assume: every release publishes `SHA256SUMS.txt`, the installer verifies against it and **refuses
-to install without it** rather than warning and continuing, and the checksums are produced in the
-same CI run as the artefacts, in the public log.
-
-```sh
-shasum -a 256 -c SHA256SUMS.txt
-```
-
-**What that genuinely does not give you.** A signature attests to a stable identity Apple has
-verified, and a checksum does not: if this repository or its releases were compromised, an
-attacker could publish a matching checksum, exactly as they could obtain a Developer ID. What the
-checksum defends is the wire and the mirror, a corrupted or substituted download between GitHub
-and your disk, which is the realistic threat for a project this size.
+**What replaces it.** Nothing has to, since 2026-09-01: nothing is published, so there is no
+download for a checksum to defend and no wire between GitHub and a disk for one to be substituted
+on. A build from source is vouched for by the checkout it came from, and a signature would attest
+to an identity the only person building it already has.
 
 **What it decides elsewhere: there is no Keychain.** Keychain item ACLs bind to the application's
 code signature, so unsigned, with an ad-hoc signature that changes on every rebuild, a stored item
@@ -677,10 +623,9 @@ code is written for Unix generally and some of it would very likely run, which i
 sentence this entry exists to refuse: nobody has exercised it, so nothing here may be read as
 permission to promote it. *Closed by* nothing planned.
 - **Nothing inspects a published `.app` for the WebDriver plugin.** The three tests in
-`crates/tervin-app/tests/e2e_feature_off_by_default.rs` and the release workflow's re-check read
-the *source* and the resolved dependency graph, so "the bundle you downloaded contains no HTTP
-server" is an inference from the build inputs. *Closed by* a check that opens the released bundle
-and looks for the plugin in it.
+`crates/tervin-app/tests/e2e_feature_off_by_default.rs` read the *source* and the resolved
+dependency graph, so "the bundle you built contains no HTTP server" is an inference from the build
+inputs. *Closed by* a check that opens the built bundle and looks for the plugin in it.
 - **Two windows against one daemon-held pane is undecided.** The socket fans out and takes no
 view, so two windows in two processes would each record the same command into one database.
 Nothing drives two, so this is read out of the code rather than watched happening. *Closed by* an
@@ -697,7 +642,7 @@ transitive `unsafe-libyaml-norway` is a machine translation of libyaml, reached 
 what parses it. *Closed by* a pure-Rust YAML parser that reads Warp's published format, which does
 not exist today.
 - **Five known advisories sit in dependencies the green audit step does not read.** `cargo audit`
-runs over the 610 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
+runs over the 602 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
 `pnpm audit --prod` exits 0 while `pnpm audit` over the whole tree does not. Four of the five are
 in the WebdriverIO harness that drives the desktop suite and the fifth is under `vite`, so none is
 in `dependencies` and none is in what a user installs: the lane narrows its *subject* rather than

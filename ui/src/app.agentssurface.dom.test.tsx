@@ -310,8 +310,20 @@ describe("the file tree on the Agents surface", () => {
 
     const column = document.querySelector('[data-testid="explorer-column-agents"]')!;
     await waitFor(() => expect(column.textContent).toContain("main.rs"));
+    // Through the row menu, which is where the two labelled controls went. Copy is the
+    // row that reaches no shell and moves nobody; Insert is the one that does both, and
+    // the surface assertion below is what tells them apart.
+    //
+    // Two `act` blocks and not one: the menu is state, so it is not in the DOM until
+    // React has flushed the press that opened it.
     await act(async () => {
-      fireEvent.click(column.querySelector('[data-testid="explorer-type-path"]')!);
+      const row = [...column.querySelectorAll(".tree-row")].find((el) =>
+        el.textContent?.includes("main.rs"),
+      )!;
+      fireEvent.contextMenu(row);
+    });
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-testid="explorer-menu-copy"]')!);
     });
 
     await waitFor(() => expect(writeText).toHaveBeenCalled());

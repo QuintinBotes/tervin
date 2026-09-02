@@ -121,7 +121,6 @@ import { listPanes, paneNameId } from "../lib/panes";
 // import of it is type-only for the same reason. Nothing about a pane is imported *from*
 // there — this is the shape the two agree on, and the three functions below fill it.
 import type { PaneAccess } from "../lib/steprunner";
-import { RemoteIntegration, loadableShell, supportedShell } from "./RemoteIntegration";
 import {
   chooseRenderer,
   clearRendererAttempt,
@@ -1783,14 +1782,6 @@ export function paneObservability(paneId: string): PaneObservability {
  * it is true again.
  */
 function withdrawNoBlocks(paneId: string): void {
-  // The sheet goes with the sentence, and before the early return below: the offer
-  // outlives the state that raised it otherwise. `ssh build-server bash -c 'make'`
-  // used to reach `unreported` while the build ran and return to `reporting` when it
-  // finished, and only the sentence was taken back — leaving a modal question about
-  // installing a hook on a host nobody was sitting on, whose answer is then written
-  // down against that host for ever.
-  useWorkspace.getState().withdrawRemoteIntegration(paneId);
-
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.noBlocksReason === null) return;
   const reason = handles.noBlocksReason;
@@ -2610,7 +2601,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const requestClipboardWrite = useWorkspace((s) => s.requestClipboardWrite);
   const noteClipboardReadRefused = useWorkspace((s) => s.noteClipboardReadRefused);
   const setPaneNoBlocks = useWorkspace((s) => s.setPaneNoBlocks);
-  const offerRemoteIntegration = useWorkspace((s) => s.offerRemoteIntegration);
   const pushNotice = useWorkspace((s) => s.pushNotice);
   /** True while a dialog is layered over the workspace. */
   const blocked = useWorkspace(overlayOpen);
@@ -3311,7 +3301,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           cwd: pane?.cwd ?? cwd ?? null,
           cols: term.cols,
           rows: term.rows,
-          // Absent for a plain shell; set for SSH, tmux, serial and agent panes.
+          // Absent for a plain shell; set for SSH, tmux and agent panes.
           program: pane?.program ?? program,
           args: pane?.args ?? paneArgs ?? [],
           env: pane?.env ?? paneEnv ?? [],
@@ -3733,66 +3723,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // Withheld from a pane that was opened to run the handoff, on the same rule the
         // spawn above applies and for the same reason: a shell that stopped reporting
         // mid-session is a surprise, and an SSH pane the user opened deliberately is
-        // not. The rail still says it, and where an install would help the sheet below
-        // is louder than any notice.
+        // not. The rail still says it either way.
         // Read now rather than closed over: a pane's program is settled before its
         // first byte, but this handler outlives the spawn that set it.
         const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
         if (!openedOn) pushNotice(handles.noBlocksReason);
-
-        // And, where there is something to be done about it, the offer to do it.
-        //
-        // Raised from the confirmed state and never from `entered`, so nothing is
-        // offered on the strength of a command line that may yet reach a host with
-        // the hook already loaded. A `kubectl exec` pod is gone at the next restart
-        // and a `sudo -i` shell writes into another account's startup file, so
-        // neither is offered anything; both keep the sentence above.
-        //
-        // A destination with no name is skipped as well: an answer is remembered
-        // about a named host, and there is nothing to remember one about here.
-        //
-        // And so is a prompt the command line says is running a shell Tervin ships no
-        // hook for — `docker exec -it api sh`. Installing zsh's hook there would not
-        // make that prompt report anything, so the offer would be a control that
-        // claims a capability by existing. A shell the line did *not* name is a
-        // different case and is offered: `ssh build-server` may reach anything, and
-        // the sheet asks rather than guessing.
-        if (
-          (payload.kind === "ssh" || payload.kind === "container") &&
-          payload.target &&
-          (payload.shell === null || supportedShell(payload.shell) !== null)
-        ) {
-          offerRemoteIntegration({
-            paneId,
-            kind: payload.kind,
-            target: payload.target,
-            configuredTarget: payload.configuredTarget,
-            shell: payload.shell,
-            command: payload.command,
-          });
-        }
-
-        // A second shell on this machine is a different offer in the same sheet, and
-        // a much smaller one: nothing is installed, nothing is written, and the hook
-        // is already on this disk under this process's `TERM_PROGRAM`. One line
-        // reads it back.
-        //
-        // Only when the command line said which shell it started, and only when that
-        // shell is one a line can be handed to — see `loadableShell`. `nix-shell`
-        // and a bare `su` name no shell, and guessing bash for them would type a
-        // path into a prompt that may not be a POSIX shell at all.
-        if (payload.kind === "subshell" && loadableShell(payload.shell)) {
-          offerRemoteIntegration({
-            paneId,
-            kind: "subshell",
-            // The shell, because a second shell names no destination and this is the
-            // only thing "never ask about this again" could be about.
-            target: payload.shell as string,
-            configuredTarget: null,
-            shell: payload.shell,
-            command: payload.command,
-          });
-        }
       },
     );
 
@@ -4603,14 +4538,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           }}
         />
       )}
-
-      {/*
-        The offer to install the hook where this pane's prompt has gone. Drawn by the
-        pane rather than by `App` because only the pane can carry out the answer: the
-        script is typed into this terminal, through the id `pty_spawn` gave it. It
-        renders nothing unless the question in the store is this pane's own.
-      */}
-      <RemoteIntegration paneId={paneId} onSubmit={(text) => writeToPane(paneId, text)} />
     </div>
   );
 }
@@ -4679,10 +4606,10 @@ const PANE_HEAD_H = 29;
  *   at none; it is what the pane holds, said at the only precision Tervin has.
  * - The **transport** is how Tervin reaches the session, and every arm is something it
  *   did rather than something it inferred: a control-mode window it attached
- *   (`tmux -CC`), an `ssh` it spawned, a `picocom`/`screen` it spawned at a `/dev/`
- *   argument (`serial`), a pseudo-terminal it opened here (`local pty`). The fifth arm
- *   is the honest gap — a pane the connection layer marked as reaching beyond this
- *   machine by a route this row cannot name reads `remote`, not a guess at which.
+ *   (`tmux -CC`), an `ssh` it spawned, a pseudo-terminal it opened here (`local pty`).
+ *   The fourth arm is the honest gap: a pane the connection layer marked as reaching
+ *   beyond this machine by a route this row cannot name reads `remote`, not a guess at
+ *   which.
  * - **Whether the hook is in it** is `noBlocksReason`: the backend writes a sentence
  *   exactly when a prompt mark cannot be expected, so its absence is an observation and
  *   not an assumption. Said only once a session has actually answered, because before
@@ -4745,10 +4672,6 @@ function PaneHead({
     if (pane.tmuxCc) return "tmux -CC";
     const program = pane.program?.split("/").pop();
     if (program === "ssh") return "ssh";
-    // What `serial_launch` writes: `picocom --baud 115200 /dev/tty.usbserial` or
-    // `screen /dev/tty.usbserial 115200`. The device argument is the observation — the
-    // program alone is not, because `screen` is a multiplexer people run locally.
-    if (pane.args?.some((arg) => arg.startsWith("/dev/"))) return "serial";
     // Marked as reaching beyond this machine by a route this row cannot name. Left as
     // the gap it is rather than guessed into one of the two above it.
     if (pane.remote) return "remote";
@@ -5614,8 +5537,8 @@ function SupervisorLostStrip({
  * recovered — those words are all wrong here and one of them would be believed.
  *
  * `ssh` gets a sentence of its own because it is the case where "a new shell" is
- * exactly true and worth saying; a serial device gets one that claims only what
- * reopening it does, since what answers on the other end is the device's business.
+ * exactly true and worth saying; everything else gets one that claims only what
+ * running the command again does, since what it starts is the command's business.
  */
 function disconnectedDetail(command: string, exitCode: number | null): string {
   const ended =
@@ -5632,8 +5555,8 @@ function connectingDetail(command: string): string {
 /** What running the command a second time gets you — and what it does not. */
 function newSessionClause(command: string): string {
   // Matched on the program rather than the whole line, so `/usr/bin/ssh` is the same
-  // case as `ssh`. Anything else gets the sentence that claims only what reopening it
-  // does: what answers on the far side of a serial device is the device's business.
+  // case as `ssh`. Anything else gets the sentence that claims only what running the
+  // command again does, because what it starts is the command's business.
   return /(^|\/)ssh$/.test(command.split(" ")[0] ?? "")
     ? "a new shell on the host, below the output above. The previous shell and anything " +
         "running in it have ended, and nothing above is restored."

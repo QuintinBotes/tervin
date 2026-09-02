@@ -401,14 +401,10 @@ const THEME = EditorView.theme({
  *
  * Each name is one the standard, history or search keymaps below would otherwise
  * install: ⌘F ⌘G ⇧⌘G are the terminal's find, ⌘D splits a pane, ⌘[ and ⌘] move focus
- * between panes, ⇧⌘U opens the character picker, and Escape closes the panel.
+ * between panes, and Escape closes the panel.
  *
- * ⇧⌘U is the one nobody would have predicted, and it is why this list is checked rather
- * than reasoned about: CodeMirror binds it to `redoSelection`, which restores a previous
- * selection without touching the document. Nothing about "insert a character" and
- * "redo a selection" suggests a collision, and the cost of missing it would have been a
- * key that opens the picker over the editor while looking like an editor binding that
- * broke.
+ * ⇧⌘U was on this list until the character picker went. Nothing in `keymap.ts` claims
+ * that chord now, so the editor keeps CodeMirror's own binding for it, `redoSelection`.
  */
 const CLAIMED_BY_THE_APP = new Set([
   "Mod-f",
@@ -418,7 +414,6 @@ const CLAIMED_BY_THE_APP = new Set([
   "Mod-[",
   "Mod-]",
   "Mod-/",
-  "Mod-Shift-u",
   "Escape",
 ]);
 

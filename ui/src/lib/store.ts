@@ -23,11 +23,9 @@ import {
   wellIsDark,
 } from "../design/themes";
 import type { TerminalPalette } from "../design/themes";
-import { paletteFromImportedPalette, type ImportedPalette } from "../design/theme-file";
 import {
   closePane as closePaneNode,
   detachPane as detachPaneNode,
-  fromShape,
   leaf,
   listPanes,
   nextPane as nextPaneOf,
@@ -318,8 +316,8 @@ export interface Pane {
   /**
    * Program to run instead of the user's shell.
    *
-   * Set for SSH, tmux, serial, WSL, and Tier 3 agent panes — anything resolved
-   * through `session-manager` rather than opened as a plain shell.
+   * Set for SSH, tmux, WSL, and Tier 3 agent panes: anything resolved through
+   * `session-manager` rather than opened as a plain shell.
    */
   program?: string;
   args?: string[];
@@ -772,9 +770,6 @@ const MAX_CLIPBOARD_REQUESTS = 8;
 /** Settings key holding the hosts whose clipboard writes were answered "always". */
 const CLIPBOARD_HOSTS_KEY = "clipboardAllowedHosts";
 
-/** Settings key holding what was answered about installing the hook remotely. */
-const REMOTE_HOSTS_KEY = "remoteIntegrationHosts";
-
 /**
  * Settings key holding palettes the user authored or imported, as a JSON array.
  *
@@ -787,102 +782,6 @@ const REMOTE_HOSTS_KEY = "remoteIntegrationHosts";
  * stored fused theme forward and says what it dropped.
  */
 const CUSTOM_THEMES_KEY = "customThemes";
-
-/**
- * The three destinations Tervin will offer a pane something about.
- *
- * A subset of `NestedKind` on purpose. A `kubectl exec` pod and a `sudo -i` shell both
- * end up somewhere with no hook, and neither is a place to write a startup file: a pod's
- * filesystem is gone at the next restart, and root's `.zshrc` is a file the user owns
- * twice over. Those panes keep the sentence 04.4 gives them and are offered nothing.
- *
- * `subshell` is a different offer wearing the same sheet, and the difference is worth
- * knowing before reading either. Nothing is installed for it and nothing is written:
- * the hook is on this disk already, the second shell inherited this pane's
- * `TERM_PROGRAM`, and the whole repair is one line that reads a file. Which shells need
- * it at all is an observation — `Shell::hook_reaches_a_nested_shell` in
- * `shell-integration`, measured against real second shells in `tests/real_shells.rs`.
- */
-export type RemoteIntegrationKind = "ssh" | "container" | "subshell";
-
-/**
- * A pane asking whether to install the hook on the other side of what it is running.
- *
- * Raised from evidence, never from configuration: `pane://integration` says `unreported`
- * only after bytes have come back from inside the command with no prompt mark attached.
- * One at a time — two panes into the same host would otherwise ask the same question
- * twice, and the second sheet would replace the first while it was being read.
- */
-export interface RemoteIntegrationOffer {
-  /** The *store's* pane id: the sheet writes into the pane that raised it. */
-  paneId: string;
-  kind: RemoteIntegrationKind;
-  /**
-   * The host or container the command line named, as typed.
-   *
-   * For a subshell it is the shell that command line started — `zsh` — because a
-   * second shell names no destination and the shell is the only thing an answer about
-   * it could sensibly be remembered against.
-   */
-  target: string;
-  /** What `~/.ssh/config` expands `target` to, when it names it. A claim by a file. */
-  configuredTarget: string | null;
-  /** The shell the command line named, when it named one. Null means it did not. */
-  shell: string | null;
-  /** The command line that took the prompt there, as the shell reported it. */
-  command: string;
-}
-
-/**
- * What was answered about one host or container. Persisted.
- *
- * Kept per destination rather than as a global switch, for the reason
- * `clipboardAllowedHosts` is: a blanket "never ask" would answer for machines nobody has
- * seen yet. `installed` records that the script was *sent* — whether it worked is a fact
- * about the far side, which only a prompt mark can settle, so this is deliberately not
- * called `installed on`.
- */
-export interface RemoteIntegrationAnswer {
-  kind: RemoteIntegrationKind;
-  target: string;
-  answer: "installed" | "declined";
-  /** The shell the install was for, which the uninstall needs. Null for a decline. */
-  shell: string | null;
-  /** When it was answered, ISO 8601, so Settings can say how old an answer is. */
-  at: string;
-}
-
-/**
- * How a remembered answer is matched to a pane.
- *
- * Prefixed by kind, so a container called `prod` and a host called `prod` are two
- * different questions with two different answers.
- */
-export function remoteIntegrationKey(kind: RemoteIntegrationKind, target: string): string {
-  return `${kind}:${target}`;
-}
-
-/**
- * Whether a stored entry is one of these, checked field by field rather than cast.
- *
- * This list decides whether a pane is asked before a script is typed into it, so a
- * settings file edited by hand — or written by an older build — must not be able to put
- * something unrecognisable where a destination is compared. An entry that fails here is
- * dropped rather than repaired: the cost of dropping it is one question asked again, and
- * the cost of keeping it is an answer nobody gave.
- */
-function recognisedAnswer(value: unknown): value is RemoteIntegrationAnswer {
-  if (typeof value !== "object" || value === null) return false;
-  const { kind, target, answer, shell, at } = value as Partial<RemoteIntegrationAnswer>;
-  return (
-    (kind === "ssh" || kind === "container" || kind === "subshell") &&
-    typeof target === "string" &&
-    target.length > 0 &&
-    (answer === "installed" || answer === "declined") &&
-    (typeof shell === "string" || shell === null) &&
-    typeof at === "string"
-  );
-}
 
 /**
  * How to name a host in a sentence.
@@ -927,57 +826,6 @@ export interface PendingClose {
   /** Once per distinct reason a pane here cannot be observed, in that pane's own words. */
   unobserved: string[];
 }
-
-/**
- * What the machine survey has said so far.
- *
- * Four states rather than a survey and a boolean, because the two that would otherwise
- * collapse are the two that must not: a survey that has not been asked for yet and a
- * survey that came back with nothing found are both "no fields", and only one of them
- * is an observation. `failed` carries the host's own sentence, which is the only thing
- * on screen that can distinguish either of them from a backend that did not answer.
- *
- * Three of first run's four rows are built out of this, so the four states are also
- * four different state words on those rows: a row whose survey has not come back says
- * it is reading rather than claiming the thing it is about is absent.
- */
-export type SurveyState =
-  | { state: "unread" }
-  | { state: "running" }
-  | { state: "read"; survey: api.OnboardingSurvey }
-  | { state: "failed"; reason: string };
-
-/**
- * Everything the user left ticked on step 2, in the two halves that own their writes.
- *
- * The split is not cosmetic. `profiles` and `folders` go to the host, which writes a
- * file and a database table. `appearance` and `palettes` are settings rows the running
- * workspace owns and rewrites whole — `setAppearance` serialises the entire record from
- * memory on every change — so a host that wrote them behind the workspace's back would
- * lose whichever update landed first. Each half is applied by whoever owns it, and
- * `applyOnboardingChoices` reports both in one list.
- */
-export interface OnboardingSelection {
-  /** Agent installs, exactly as the survey offered them. See {@link api.OnboardingChoices}. */
-  profiles: api.AgentProfile[];
-  /** Absolute paths, never the abbreviated ones a screen shows. */
-  folders: string[];
-  /** The terminal font to adopt, or null when that row was unticked or absent. */
-  appearance: Pick<Partial<Appearance>, "fontFamily" | "fontSize"> | null;
-  /** Palettes to register as custom themes. Registering one does not apply it. */
-  palettes: ImportedPalette[];
-}
-
-/**
- * Settings key recording that first run has happened, and how it ended.
- *
- * The *presence* of the row is the whole question — see `openOnboardingIfUnseen` for
- * why an unrecognised value counts as "has been through it" — and the value says which
- * of the two ways it ended, for whoever reads the row later. A profile that skipped at
- * step 1 and one that chose a disclosure level at step 3 are different histories, and
- * collapsing them into `"true"` would throw that away for nothing.
- */
-export const ONBOARDING_KEY = "onboarding";
 
 /**
  * What the completion menu was opened about.
@@ -1680,65 +1528,6 @@ export function approvalSheetOpen(state: WorkspaceState): boolean {
 }
 
 /**
- * Wait for one permission request to be answered, however it is answered.
- *
- * `lastApprovalAnswer` has two writers and needs both.
- * {@link WorkspaceActions.resolveApproval} writes it for a decision taken in this window
- * — the sheet, or the inspector's card — before it re-reads the pending set, so a waiter
- * hears the host's word at the moment it is given rather than a round trip later.
- * {@link WorkspaceActions.noteApprovalAnswered} writes it for a decision taken where this
- * window could not see it: the macOS notification banner and the menu-bar Deck answer
- * through the host and come back on `rules://resolved`, which `App.tsx` subscribes to.
- * For a while only the first existed, and this comment claimed the second anyway — a
- * request approved from the banner refreshed the pending list and settled nothing, so the
- * caller waiting on it never ran, never said why, and never unsubscribed.
- *
- * **Deliberately untimed**, for `steprunner.ts`'s reason: there is a person on the other
- * end of this, and a wait that gave up on them after a minute would be answering its own
- * question. What is waiting is one closure; the request stays in the engine's pending set
- * and on screen until somebody decides.
- *
- * The caller must subscribe *before* the request can reach a screen. An answer is
- * published once, so a waiter that attached afterwards would be waiting for a second one
- * that is never coming.
- */
-function waitForApproval(requestId: string): Promise<ApprovalAnswer> {
-  return new Promise((settle) => {
-    const stop = useWorkspace.subscribe((state, previous) => {
-      const answer = state.lastApprovalAnswer;
-      if (!answer || answer === previous.lastApprovalAnswer) return;
-      if (answer.requestId !== requestId) return;
-      stop();
-      settle(answer);
-    });
-  });
-}
-
-/**
- * Whether the first-run dialog may be drawn.
- *
- * **Onboarding is never on screen while a request is waiting to be answered.** It is
- * the highest overlay in the product, so a dialog raised over a sheet would hide a
- * question the app is blocked on — the worst version of Tervin doing something and not
- * saying so, and the one thing spec 21.7 asks be asserted rather than assumed.
- *
- * `approvalSheetOpen` is the derivation and not `pendingApprovals.length`, because it
- * is the one that says whether a *sheet* is drawn: a request the user deliberately
- * moved into the inspector has already been seen, and it is answered in a column this
- * dialog is not covering.
- *
- * Yielded rather than closed, which is the whole reason this is derived. Closing would
- * have to either record the profile's one first run as spent — over a question the user
- * never asked for — or drop the flow with no row written and no way back except a
- * button in Settings they have not found yet. So `onboardingOpen` stays true, the
- * dialog steps aside for as long as the request is up, and it is back the moment the
- * request is answered.
- */
-export function onboardingVisible(state: WorkspaceState): boolean {
-  return state.onboardingOpen && !approvalSheetOpen(state);
-}
-
-/**
  * Whether anything is layered over the workspace.
  *
  * The terminal must not hold keyboard focus while it is. A pane holding focus
@@ -1758,15 +1547,6 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.connectionsOpen ||
     state.savedCommandsOpen ||
     state.workspaceDirOpen ||
-    // First run. It has to be here for the ordinary reason and for one of its own: it
-    // is the one overlay that can be on screen before the user has done anything at
-    // all, so the pane behind it is at a fresh prompt — and its controls are answered
-    // with Return, which that prompt would otherwise take as a command.
-    //
-    // Asked through `onboardingVisible` rather than the flag: while the dialog has
-    // stepped aside for an approval sheet it is drawing nothing, and the sheet below
-    // is what holds the keyboard for both of them.
-    onboardingVisible(state) ||
     // The panel that submits command lines into a pane. It has to be here for the
     // ordinary reason and for one of its own: Return in a fill field would otherwise
     // reach the shell under it, which is the pane the sequence is about to be typed at.
@@ -1780,7 +1560,6 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.commandHistoryOpen ||
     state.directoryJumpOpen ||
     state.pasteHistoryOpen ||
-    state.unicodePickerOpen ||
     state.completionMenu !== null ||
     state.referenceOpen ||
     state.profileMenuOpen ||
@@ -1789,11 +1568,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     // keyboard; a request being answered in the inspector instead has no dialog, and
     // muting the terminal for it would leave someone unable to type with nothing on
     // screen to explain why.
-    approvalSheetOpen(state) ||
-    // The remote-install sheet takes Return like every other question here. Without
-    // this the pane underneath still holds the keyboard, and answering "install" with
-    // the keyboard would run whatever is on the far side's command line instead.
-    state.remoteIntegrationOffer !== null
+    approvalSheetOpen(state)
   );
 }
 
@@ -1963,7 +1738,7 @@ interface WorkspaceState {
    */
   universalSearchOpen: boolean;
   settingsOpen: boolean;
-  /** The Connections overlay: SSH hosts, tmux sessions, serial ports. */
+  /** The Connections overlay: SSH hosts and tmux sessions. */
   connectionsOpen: boolean;
   /** The saved-commands overlay. */
   savedCommandsOpen: boolean;
@@ -1976,62 +1751,6 @@ interface WorkspaceState {
    * rail saying it is there and that nothing in it is enabled.
    */
   workspaceDirOpen: boolean;
-  /**
-   * Whether first run is up: one dialog with four rows, per spec 21.7.
-   *
-   * A boolean and not a step, because there is no order. Installing the shell hook and
-   * choosing a project do not block each other, and a wizard forced somebody who wanted
-   * one of the four through all of them — so the four rows are independent and the
-   * dialog's `n of 4 done` is counted off them at render rather than tracked here.
-   *
-   * An overlay rather than a sixth surface, and for the argument the five zones already
-   * make about universal search: it is something you do over the workspace and leave,
-   * and it puts you back where you were. A surface would also make it a place you can
-   * navigate *to*, which is the opposite of what a first-run flow is.
-   *
-   * Read through {@link onboardingVisible} by everything that draws or guards it — the
-   * flag says the flow is up, that function says whether it is on screen.
-   */
-  onboardingOpen: boolean;
-  /**
-   * What the machine survey found. See {@link SurveyState}.
-   *
-   * Held here rather than in the component so that leaving the flow and re-entering it
-   * from Settings does not re-run a survey that spawns a subprocess per agent adapter.
-   */
-  onboardingSurvey: SurveyState;
-  /**
-   * Offer ids the user has unticked in the import row, by {@link Offer.id}.
-   *
-   * What was *refused* rather than what was accepted, because everything found is
-   * offered ticked and a set of acceptances would have to be seeded when the survey
-   * arrives — one render after the state exists.
-   *
-   * Here rather than in the component for one reason, and it is a correctness one: the
-   * dialog unmounts whenever it steps aside for an approval sheet, and a refusal that
-   * died with the component would come back ticked. Silently re-accepting something
-   * somebody refused is the worst failure this row has available to it.
-   */
-  onboardingDeclined: string[];
-  /**
-   * What applying did, or `null` while the fourth row is still a list of offers.
-   *
-   * The presence of this list is what the row reads as "Apply has been pressed": it
-   * draws the checklist while it is null and the summary once it is not, so the same
-   * items cannot be applied twice by pressing the same button again. An empty list is a
-   * real answer — everything was unticked — and says so on screen rather than reading
-   * as nothing having happened.
-   */
-  onboardingApplied: api.AppliedItem[] | null;
-  /** True between pressing Apply and the last write coming back. */
-  onboardingApplying: boolean;
-  /**
-   * Why applying did not happen at all, when the host refused the call outright.
-   *
-   * Distinct from a failed row: a row means an item was attempted and something else
-   * was not, and this means nothing on the machine was touched.
-   */
-  onboardingApplyError: string | null;
   /**
    * The panel listing the workflows this project committed, and running one.
    *
@@ -2114,14 +1833,6 @@ interface WorkspaceState {
    */
   pasteHistoryOpen: boolean;
   /**
-   * The Unicode picker overlay.
-   *
-   * In `overlayOpen` below like the other pickers, for the same reason as paste
-   * history above it: a filter box with a list under it, so a pane still holding the
-   * keyboard would mean what was typed into the box reached the shell instead.
-   */
-  unicodePickerOpen: boolean;
-  /**
    * The command line the completion menu is open for, or null while it is closed.
    *
    * The subject rather than a boolean, and held here rather than in `App`, for the
@@ -2182,7 +1893,7 @@ interface WorkspaceState {
    *
    * Held beside `appearance` rather than inside it, and stored under its own settings
    * row for the same reason `customPalettes` is: the appearance record is rewritten whole
-   * on every font-size nudge, and this moves once during onboarding and then rarely.
+   * on every font-size nudge, and this one is set once in Settings and then rarely.
    * {@link DEFAULT_DISCLOSURE} until `loadAppearance` has read the row, so a component
    * mounted before startup finishes draws the default rather than nothing.
    */
@@ -2319,16 +2030,6 @@ interface WorkspaceState {
    * `build-server-07` is a decision someone made about `build-server-07`.
    */
   clipboardAllowedHosts: string[];
-  /**
-   * The remote-install question currently on screen, or null.
-   *
-   * In the store rather than in the pane's own state for the reason `pendingClose`
-   * is: it is a question, `overlayOpen` has to see it, and the keyboard has to be taken
-   * off the terminal while it is up.
-   */
-  remoteIntegrationOffer: RemoteIntegrationOffer | null;
-  /** What has already been answered about a host or container. Persisted. */
-  remoteIntegrationHosts: RemoteIntegrationAnswer[];
   /**
    * The user's changes to the default keybindings, by action id. Persisted.
    *
@@ -2969,72 +2670,6 @@ interface WorkspaceActions {
   setSettings: (open: boolean) => void;
   setConnections: (open: boolean) => void;
   setSavedCommands: (open: boolean) => void;
-  /**
-   * Open first run, from Settings, from the palette or from startup.
-   *
-   * Nothing is read here and nothing is written: this only puts the flow on screen.
-   * `openOnboardingIfUnseen` is the one that decides whether a profile has been through
-   * it, and Settings deliberately does not ask that question — "Run setup again" is a
-   * request, not a suggestion, and refusing it because a row already says `skipped`
-   * would be a control that does nothing.
-   */
-  beginOnboarding: () => void;
-  /**
-   * Tick or untick one offer in the import row. Neither writes anything.
-   *
-   * The refusal outlives the component; see {@link WorkspaceState.onboardingDeclined}.
-   */
-  setOnboardingOffer: (id: string, accept: boolean) => void;
-  /**
-   * Open first run only on a profile that has demonstrably never seen it.
-   *
-   * The distinction this exists for is between "the row is not there" and "the row
-   * could not be read", and only the first is evidence of a first launch. A read that
-   * threw says nothing about the profile — the database may be locked, the host may not
-   * have finished starting — and treating that silence as a fresh profile would put a
-   * setup dialog over the workspace of somebody who has used Tervin for a year.
-   * `loadAppearance` draws the same line about the system appearance, which is recorded
-   * as `"unreadable"` rather than assumed to be dark.
-   *
-   * Silent on failure, and that is the one place silence is right in this file: what a
-   * failed read costs is a screen the user was never going to be shown, and a sentence
-   * on the notice rail about a settings row nobody can act on is noise at the exact
-   * moment the workspace is first drawn.
-   */
-  openOnboardingIfUnseen: () => Promise<void>;
-  /**
-   * Ask the host what is on this machine — three of the four rows are built from it.
-   *
-   * The only slow thing in the flow — `onboarding_survey` spawns a probe per agent
-   * adapter — which is why the state it writes has a `running` member and why the
-   * dialog says so on screen while it runs. See {@link SurveyState}.
-   */
-  runOnboardingSurvey: () => Promise<void>;
-  /**
-   * Apply exactly what was left ticked, and record where every write landed.
-   *
-   * The one action in the flow that changes anything. It takes the accepted items
-   * rather than reading them out of the survey, so what is applied is what was on the
-   * screen when the question was asked — a re-read here could apply something nobody
-   * was shown.
-   *
-   * Never rejects. Either every accepted item comes back as a row saying where it went
-   * or why it did not — a summary with a missing line is the one thing this screen
-   * cannot afford — or the host refused the call before anything was written, and then
-   * `onboardingApplied` stays null and `onboardingApplyError` says so.
-   */
-  applyOnboardingChoices: (selection: OnboardingSelection) => Promise<void>;
-  /**
-   * Leave first run without finishing it, and do not offer it again.
-   *
-   * Called by `overlay.close` on every Escape, so it returns immediately when the
-   * dialog is not *drawn*: a keystroke that dismissed a palette must not write a
-   * settings row about a screen that was not on the screen, and neither must one
-   * aimed at an approval sheet the dialog has stepped aside for.
-   */
-  dismissOnboarding: () => void;
-  /** Leave first run by its own control. Same row, different word in it. */
-  completeOnboarding: () => void;
   setWorkspaceDirOpen: (open: boolean) => void;
   /**
    * Open or close the workflows panel, optionally on one named workflow.
@@ -3069,7 +2704,6 @@ interface WorkspaceActions {
   setCommandHistory: (open: boolean) => void;
   setDirectoryJump: (open: boolean) => void;
   setPasteHistory: (open: boolean) => void;
-  setUnicodePicker: (open: boolean) => void;
   /** Open the completion menu on a command line, or close it with null. */
   setCompletionMenu: (subject: CompletionSubject | null) => void;
   setReference: (open: boolean) => void;
@@ -3352,19 +2986,6 @@ interface WorkspaceActions {
    * using should not change what is on screen.
    */
   saveCustomPalette: (palette: TerminalPalette) => string | null;
-  /**
-   * Register a palette read from another terminal, and do not apply it.
-   *
-   * Offered, never adopted. The colours arrive from a file on this machine that the
-   * user has not been asked about yet, so importing them silently would be a workspace
-   * that changed colour because another application is installed. It goes into the
-   * picker with its source named, and `appearance.themeId` is untouched until somebody
-   * chooses it.
-   *
-   * Returns the sentence saying why it was refused, or null — the same contract as
-   * `saveCustomPalette`, which is what does the storing.
-   */
-  importPalette: (palette: ImportedPalette) => string | null;
   /**
    * Forget a palette the user wrote.
    *
@@ -3676,43 +3297,6 @@ interface WorkspaceActions {
    */
   noteClipboardReadRefused: (host: string) => void;
 
-  /**
-   * Ask whether to install the hook where this pane's prompt has gone.
-   *
-   * Declines to ask twice: once a host or container has been answered, and while another
-   * question is already up. Both are refusals to nag rather than optimisations — a sheet
-   * that reappeared after "Never" would make the answer meaningless, and a second one
-   * replacing the first mid-read would be answered without being read.
-   */
-  offerRemoteIntegration: (offer: RemoteIntegrationOffer) => void;
-  /**
-   * Close the question, and remember it unless the answer was "not now".
-   *
-   * `shell` is recorded for an install because the uninstall is rendered for a shell,
-   * and nothing else knows which one was chosen. Sending the script is the caller's:
-   * this records what was decided, and only the pane can write to the pane.
-   *
-   * `loaded` is a subshell answer and is deliberately not remembered either. Nothing
-   * was installed, so there is nothing for Settings to offer to remove — and the next
-   * second shell someone starts is a new pane in a new state, not the same question
-   * asked twice.
-   */
-  answerRemoteIntegration: (
-    answer: "installed" | "declined" | "later" | "loaded",
-    shell: string | null,
-  ) => void;
-  /**
-   * Take the question back, because the pane it was about has started reporting.
-   *
-   * Not an answer and not remembered: nothing was decided and nothing was sent. The
-   * question simply stopped being a true one — `ssh build-server bash -c 'make'`
-   * reaches `unreported` while the build runs and returns to `reporting` when it
-   * ends, and a sheet left standing there asks about a host nobody is on.
-   */
-  withdrawRemoteIntegration: (paneId: string) => void;
-  /** Drop a remembered answer, so the next pane that goes there is asked again. */
-  forgetRemoteIntegrationHost: (kind: RemoteIntegrationKind, target: string) => void;
-
   refreshAgents: () => Promise<void>;
   /**
    * Re-read the configured profiles, and nothing else.
@@ -3791,24 +3375,6 @@ interface WorkspaceActions {
    * reason.
    */
   openLayout: (config: LaunchConfiguration) => void;
-  /**
-   * Open a zellij layout that has been read: a tab per tab, in the shape of the file.
-   *
-   * Beside what is open, for the reason {@link WorkspaceState.openLayout} is: a layout
-   * is a thing you open *as well*.
-   *
-   * The panes are Tervin's own — a local shell each, in the directory the layout named,
-   * with Blocks, the shell hook and everything else a pane opened by hand has. Nothing
-   * here runs zellij or emulates it: what was imported is the geometry, because geometry
-   * is the portable part. A command the layout would have run arrives as the pane's
-   * `pendingCommand`, typed at its prompt and never submitted.
-   *
-   * Synchronous, and takes the import rather than a path: the file has already been read
-   * by the host, so there is nothing left to ask anyone. The import's own notes are
-   * raised as notices — they are the difference between an import a user can trust and
-   * one they have to diff against the file by eye.
-   */
-  openZellijLayout: (imported: api.ZellijLayoutImport) => void;
   /** Forget a pane's stored command, once it has been typed or given up on. */
   clearPendingCommand: (paneId: string) => void;
 
@@ -3843,9 +3409,9 @@ interface WorkspaceActions {
    * {@link WorkspaceActions.resolveApproval}, the only other writer of
    * {@link WorkspaceState.lastApprovalAnswer}, never runs for those. Without this the
    * pending list was re-read and nothing else happened, and every caller waiting on the
-   * request waited forever: a workflow step, or a zellij row, held for approval and then
-   * approved from the banner did nothing at all, said nothing about why, and left its
-   * subscription attached.
+   * request waited forever: a workflow step held for approval and then approved from the
+   * banner did nothing at all, said nothing about why, and left its subscription
+   * attached.
    *
    * The answer is published in the shape the sheet's own decisions arrive in, and with
    * the host's word untouched, for `resolveApproval`'s reason: a word this build does not
@@ -4055,56 +3621,6 @@ interface WorkspaceActions {
    * here rather than each deciding.
    */
   launchConnectionProfile: (entry: api.SavedConnection) => void;
-  /**
-   * Run one zellij action against the session a pane Tervin opened is attached to, if
-   * Tervin Rules allows it.
-   *
-   * The gate is here rather than in the palette because this is where the decision is
-   * made: `zellij_action` on the host is an actuator with no gate of its own, exactly as
-   * `pty_write` is, and the one thing that stands between a row and a session is this
-   * function. A second caller that skipped it would be an action taken on somebody's
-   * session with nobody asked, which is why nothing else in `ui/src` may call
-   * `api.zellijAction`.
-   *
-   * The line evaluated is the host's own rendering of the argv it will run
-   * ({@link api.zellijActionLine}), so what the sheet shows and what reaches the session
-   * are one command. `trigger` is null: a person pressed a row.
-   *
-   * **What the gate is worth here is smaller than the paragraph above sounds.** A
-   * `zellij action` line classifies Low and the shipped rules name no zellij, so the
-   * usual answer is allow; and because `evaluate_action` writes its audit rows for a
-   * command Tervin will submit into a pane — which this is not, the argv goes to a
-   * session's socket and forms no Block — an allowed row leaves **no record anywhere**.
-   * This comment said the opposite for a while. What the route earns is that the line
-   * judged is the line run and that every refusal sends nothing — not that somebody is
-   * asked, and not that these leave a trail.
-   *
-   * A sheet does get raised, and the way it happens is worth knowing before it surprises
-   * someone. The shipped `RequireApproval` rules are unanchored patterns matched against
-   * the whole line, and a tab name is part of that line — so renaming a tab to
-   * `git push --force` is held, and held under that rule's own sentence, over an action
-   * that talks to a local socket and pushes nothing. Matching inside an argument is
-   * deliberate (`sh -c 'git push --force'` has to be caught and is the same shape) and
-   * failing towards asking is the right direction, but the reason on that sheet describes
-   * the phrase rather than the rename. `commands::tests::zellij_gate` pins both halves.
-   *
-   * **A press here acts, where every picker in the product only fills a prompt** — and
-   * the argument for that is `RemoteIntegration`'s and `steprunner`'s. A picker's
-   * safeguard is that the line lands at your prompt where you read it before running it,
-   * and there is no prompt here to land on: a zellij action is an argv sent to a server
-   * on a socket, and the pane shows the session rather than a shell that could hold the
-   * text. So the consent moves to the gate, which is shown the whole line before anything
-   * is sent and can refuse it — one command, never composed from anything the pane is
-   * holding. It is not a third exception to "a picker fills the pane": nothing is written
-   * to a pane at all, and `steprunner` is still the only thing in `ui/src` that appends a
-   * carriage return.
-   *
-   * Resolves when there is nothing left to do — after the action ran, or after the
-   * reason it did not was said. Every path says something on a refusal and nothing on
-   * success: what a verb does is visible in the pane, which is the surface the person is
-   * already looking at.
-   */
-  runZellijVerb: (session: string, verb: api.ZellijVerb, cwd: string | null) => Promise<void>;
 
   pushNotice: (message: string) => void;
   /**
@@ -4478,115 +3994,6 @@ function paneFromSaved(
 }
 
 /**
- * Where a pane an imported zellij layout describes opens.
- *
- * An absolute directory is the file's own answer and is used as it is — the host has
- * already inherited the layout's and the tab's `cwd` down into each pane, so most panes
- * arrive with one. The other two cases are the ones worth writing down.
- *
- * A *relative* directory in a layout is relative to wherever zellij was started, which
- * is not a thing this window has. The project root stands in for it: it is the directory
- * the user is working in, and launching zellij from here is what would have resolved
- * `backend` to this project's `backend`.
- *
- * A `~` is not a path — it is something a shell expands — and zellij does not expand one
- * here either, so a layout carrying it is already awkward in zellij. It is expanded
- * against the home directory the host reported because a hand-written layout has one
- * often enough to be worth handling, and left exactly as written when there is no home
- * directory to expand it against: a pane that cannot start says so in red, naming the
- * directory, which is a better answer than one that quietly opens somewhere else.
- */
-function importedPaneCwd(cwd: string | null, root: string, home: string | null): string {
-  if (!cwd) return root;
-  if (cwd.startsWith("/")) return cwd;
-  if (cwd === "~" || cwd.startsWith("~/")) return home ? `${home}${cwd.slice(1)}` : cwd;
-  return `${root.replace(/\/+$/, "")}/${cwd}`;
-}
-
-/**
- * One imported tab's pane tree, with a Tervin pane made for each leaf of it.
- *
- * The host's tree is `panes.ts`'s tree under different field names — that is the whole
- * point of `zellij_layout`'s serde shape — so this renames `fractions` to `sizes` and
- * hands the result to {@link fromShape}, which is the one way to build a tree from
- * outside that module and the only place its two invariants are restored. Building the
- * nesting out of `splitPane` calls instead would have flattened the file's real shape:
- * that operation splits a *leaf*, and a tab whose root is a column of two rows has no
- * leaf to split at the top.
- *
- * The leaves are keyed by the order the walk meets them because nothing in a layout is
- * unique enough to key on — two panes with the same name in the same directory are an
- * ordinary layout, not a mistake.
- */
-function zellijPaneTree(
-  root: api.ImportedNode,
-  make: (pane: api.ImportedPane) => string,
-): PaneNode | null {
-  const leaves: api.ImportedPane[] = [];
-  const shape = (node: api.ImportedNode): unknown => {
-    if (node.type === "leaf") {
-      leaves.push(node);
-      return { type: "leaf", paneId: String(leaves.length - 1) };
-    }
-    return {
-      type: "split",
-      direction: node.direction,
-      sizes: node.fractions,
-      children: node.children.map(shape),
-    };
-  };
-  return fromShape(shape(root), (key) => make(leaves[Number(key)]!));
-}
-
-/**
- * The zellij session running in this pane, or null for every other pane.
- *
- * The only evidence there is, and it is the pane's own: `connectionPane` records the
- * `LaunchSpec` the host built for a zellij attach — `session_manager`'s
- * `MultiplexerSession::to_launch`, whose argv is `attach <name> --create` — so a pane
- * whose program is a `zellij` and whose first argument is `attach` is a pane a person is
- * looking at a session through. Nothing asks zellij: a verb aimed at a session that has
- * gone answers with zellij's own sentence, which is a better answer than a row that
- * disappeared because a poll came back empty.
- *
- * The name is the second argument and only when it is not a flag. `zellij attach` takes
- * options of its own — `--index` takes a value — so "the first argument that is not a
- * flag" would call an index a session name on a command line Tervin did not build.
- * Refusing to guess costs the rows on a launch configuration somebody wrote by hand with
- * the flags in a different order, and says nothing untrue about one.
- *
- * The larger absence is the ordinary one, and the capability note names it so nobody
- * hunts for a bug: typing `zellij attach work` at a Tervin prompt gets you a pane that is
- * every bit as attached, and no rows. That pane's `program` is the shell, and what is
- * running inside it is bytes on a PTY. Reading a session name out of those would be a
- * guess about somebody else's screen, and a row aimed at the wrong session is worse than
- * no row — so the answer is null, and `session_manager::zellij::capability_for` tells the
- * user to open the session from Connections instead.
- *
- * An exited pane is not attached to anything. A zellij session outlives the client that
- * was watching it, so the session may well still be there — but this pane is not a view
- * of it any more, and rows offering to act on "this session" would be claiming an
- * attachment that ended.
- *
- * Exported because the palette's rows and the tests that pin them have to ask the same
- * question: two spellings of "is this a zellij pane" would be rows offered under one
- * rule and acted on under another.
- */
-export function zellijSessionOf(pane: Pane | undefined | null): string | null {
-  if (!pane || pane.exited || !pane.program) return null;
-  // The basename, because `binaries::locate` hands a spawn an absolute path when it
-  // resolves one and the pane records what was launched.
-  const program = pane.program.split("/").pop();
-  if (program !== "zellij") return null;
-  const args = pane.args ?? [];
-  if (args[0] !== "attach") return null;
-  const session = args[1];
-  return session !== undefined && session.length > 0 && !session.startsWith("-")
-    ? session
-    : null;
-}
-
-/**
  * The pane a resolved connection becomes. The one place a connection becomes a pane.
  *
  * Everything in it is the host's answer: the command, its arguments, and the one
@@ -4901,15 +4308,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   tmuxConnections: {},
   savedCommandsOpen: false,
   workspaceDirOpen: false,
-  // False, and startup does not change that until it has read the settings row. A flow
-  // that opened optimistically and closed again once the row came back would put a
-  // setup dialog in front of every returning user for the length of one SQLite read.
-  onboardingOpen: false,
-  onboardingSurvey: { state: "unread" },
-  onboardingDeclined: [],
-  onboardingApplied: null,
-  onboardingApplying: false,
-  onboardingApplyError: null,
   workflowsOpen: false,
   workflowFocus: null,
   notebooksOpen: false,
@@ -4919,7 +4317,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   commandHistoryOpen: false,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
-  unicodePickerOpen: false,
   completionMenu: null,
   referenceOpen: false,
   profileMenuOpen: false,
@@ -4950,8 +4347,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   finishedBlocks: {},
   clipboardRequests: [],
   clipboardAllowedHosts: [],
-  remoteIntegrationOffer: null,
-  remoteIntegrationHosts: [],
   keybindings: {},
   customKeybindings: [],
   pendingKeyPrefix: null,
@@ -5103,157 +4498,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
   setWorkspaceDirOpen: (workspaceDirOpen) => set({ workspaceDirOpen }),
 
-  // The summary is cleared, so a second run is a list of offers again rather than a
-  // report of what a previous run did. The survey is deliberately *not* re-read here:
-  // it spawns a subprocess per agent adapter, and the dialog asks for it on open when
-  // it has never been read.
-  beginOnboarding: () =>
-    set({
-      onboardingOpen: true,
-      onboardingApplied: null,
-      onboardingApplyError: null,
-      // A second run is a fresh list of offers, so it is also a fresh set of answers
-      // about them: a box unticked last time is not an answer about this time's survey.
-      onboardingDeclined: [],
-    }),
-
-  setOnboardingOffer: (id, accept) =>
-    set((state) => ({
-      onboardingDeclined: accept
-        ? state.onboardingDeclined.filter((declined) => declined !== id)
-        : state.onboardingDeclined.includes(id)
-          ? state.onboardingDeclined
-          : [...state.onboardingDeclined, id],
-    })),
-
-  openOnboardingIfUnseen: async () => {
-    let stored: string | null;
-    try {
-      stored = await api.settingsGet(ONBOARDING_KEY);
-    } catch {
-      // Unknown, not absent. See the declaration for why this is the one silent
-      // failure here: what it costs is a screen nobody was going to be shown.
-      return;
-    }
-    // Any value at all closes the question, including one this build does not
-    // recognise. The row is only ever written by the two actions below, so something
-    // else in it means a different build or a hand edit — and re-running a first-run
-    // flow over somebody's workspace is a far worse answer to that than doing nothing.
-    if (stored !== null) return;
-    get().beginOnboarding();
-  },
-
-  runOnboardingSurvey: async () => {
-    set({ onboardingSurvey: { state: "running" } });
-    try {
-      set({ onboardingSurvey: { state: "read", survey: await api.onboardingSurvey() } });
-    } catch (e) {
-      // Into the dialog rather than onto the notice rail, which is the one place in this
-      // file that departs from the pattern. The rail is drawn *under* this overlay, so
-      // a sentence pushed there while the flow is up is a sentence nobody can read —
-      // and the reader who needs it is looking at the screen that has nothing on it.
-      set({ onboardingSurvey: { state: "failed", reason: describeError(e) } });
-    }
-  },
-
-  applyOnboardingChoices: async (selection) => {
-    set({ onboardingApplying: true, onboardingApplyError: null });
-
-    // The host first, and everything else only if it answered. Its half writes files;
-    // this half writes settings rows. A host that refused the call has touched nothing,
-    // and saying that whole is better than applying the rest of the list on top of a
-    // machine whose profiles did not arrive.
-    let report: api.ApplyReport;
-    try {
-      report = await api.onboardingApply({
-        profiles: selection.profiles,
-        folders: selection.folders,
-      });
-    } catch (e) {
-      // `onboardingApplied` stays null, which leaves the row showing the checklist and
-      // its button: nothing was applied, so the honest next screen is the one that can
-      // try again rather than a summary of an empty list.
-      set({ onboardingApplying: false, onboardingApplyError: describeError(e) });
-      return;
-    }
-
-    const items: api.AppliedItem[] = [...report.items];
-
-    // The row the setter above has already written best-effort, written again and
-    // waited for. Every other settings write in this file is fire-and-forget because
-    // what a refused one costs is the memory of a choice; here the same write is the
-    // evidence for a line that says "written to <file>", so it has to have been
-    // accepted before that line is drawn.
-    const confirm = async (key: string, value: string): Promise<api.ApplyOutcome> => {
-      try {
-        await api.settingsSet(key, value);
-        return { state: "wrote", path: report.settings_path };
-      } catch (e) {
-        return {
-          state: "failed",
-          reason:
-            `It is in force in this workspace and could not be stored: ${describeError(e)}. ` +
-            `It will be back to what it was after a restart.`,
-        };
-      }
-    };
-
-    const font = selection.appearance;
-    if (font && (font.fontFamily !== undefined || font.fontSize !== undefined)) {
-      get().setAppearance(font);
-      items.push({
-        id: "appearance:font",
-        label: "Terminal font",
-        detail: [font.fontFamily, font.fontSize !== undefined ? `${font.fontSize}` : null]
-          .filter(Boolean)
-          .join(" at "),
-        outcome: await confirm(APPEARANCE_KEY, JSON.stringify(get().appearance)),
-      });
-    }
-
-    for (const palette of selection.palettes) {
-      // Through the same setter a hand-written palette goes through, so an import is
-      // validated, capped and registered by machinery that already exists. It is
-      // registered and not applied: `themeId` is untouched, and the picker is where a
-      // choice makes it real.
-      const problem = get().importPalette(palette);
-      items.push({
-        id: `palette:${palette.source}`,
-        label: `${palette.source} palette`,
-        detail: palette.path,
-        outcome: problem
-          ? { state: "failed", reason: problem }
-          : await confirm(CUSTOM_THEMES_KEY, JSON.stringify(get().customPalettes)),
-      });
-    }
-
-    set({ onboardingApplied: items, onboardingApplying: false });
-  },
-
-  dismissOnboarding: () => {
-    // Every Escape in the workspace reaches this. Without the guard, dismissing a
-    // command palette would write a row saying first run was skipped.
-    //
-    // Asked through `onboardingVisible` rather than the flag, which is the second guard
-    // on the same one-way write: `overlay.close` already declines while anything else
-    // is layered over the workspace, and this one holds for any future caller — a
-    // dialog that has stepped aside for an approval sheet has not been seen, so nothing
-    // can record it as answered.
-    if (!onboardingVisible(get())) return;
-    set({ onboardingOpen: false });
-    // Best-effort like every settings write here. What a refused write costs is that
-    // the flow opens once more on the next launch, which is a repeated question rather
-    // than a lost setting — and the alternative, blocking the dismissal on a database,
-    // would make Escape the one key that does not work.
-    void api.settingsSet(ONBOARDING_KEY, "skipped").catch(() => {});
-  },
-
-  completeOnboarding: () => {
-    if (!get().onboardingOpen) return;
-    set({ onboardingOpen: false });
-    void api.settingsSet(ONBOARDING_KEY, "completed").catch(() => {});
-  },
-
   // The focus travels with the panel and is dropped when it closes, so a workflow named
   // once from the palette cannot decide what a later open — from the palette's own panel
   // row, or from anywhere else — puts on screen.
@@ -5285,7 +4529,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setCommandHistory: (commandHistoryOpen) => set({ commandHistoryOpen }),
   setDirectoryJump: (directoryJumpOpen) => set({ directoryJumpOpen }),
   setPasteHistory: (pasteHistoryOpen) => set({ pasteHistoryOpen }),
-  setUnicodePicker: (unicodePickerOpen) => set({ unicodePickerOpen }),
   setCompletionMenu: (completionMenu) => set({ completionMenu }),
   setReference: (referenceOpen) => set({ referenceOpen }),
   setProfileMenu: (profileMenuOpen) => set({ profileMenuOpen }),
@@ -5690,15 +4933,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           s.pendingClose && !tabs.some((t) => t.id === s.pendingClose!.tabId)
             ? null
             : s.pendingClose,
-        // And for the same reason exactly, one field further on. The install sheet is
-        // drawn by the `TerminalPane` whose id the offer names and by no other, so
-        // closing that pane unmounts the only thing that could answer it while
-        // `overlayOpen` stays true: every pane in the window stops taking keystrokes,
-        // every Tervin chord is swallowed, and there is nothing on screen to say why.
-        // Nothing was sent for the question either way — `answerRemoteIntegration`
-        // finds it gone and returns.
-        remoteIntegrationOffer:
-          s.remoteIntegrationOffer?.paneId === paneId ? null : s.remoteIntegrationOffer,
         // A closed pane leaves the broadcast. It has to leave from here rather than being
         // skipped at the write: a set that still named it would keep saying "3 panes"
         // over two, which is the one claim this feature must not make.
@@ -6300,20 +5534,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     return null;
   },
 
-  importPalette: (imported) => {
-    // The shipped default rather than whatever is in force. The foreground and the
-    // cursor have to come from a palette that was measured against the well; one in
-    // force may itself be an imported palette wearing borrowed text colours, and
-    // building the next one on it would compound.
-    const base = findPalette(DEFAULT_PALETTE_ID);
-
-    const built = paletteFromImportedPalette(imported, base);
-    if ("problem" in built) return built.problem;
-    // Through `saveCustomPalette`, so an imported palette is stored, capped, validated
-    // and persisted by exactly the machinery a hand-written one is. Nothing applies it.
-    return get().saveCustomPalette(built.palette);
-  },
-
   deleteCustomPalette: (id) => {
     const { registered } = registerCustomPalettes(
       get().customPalettes.filter((p) => p.id !== id),
@@ -6552,16 +5772,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         }
       }
 
-      const remote = await api.settingsGet(REMOTE_HOSTS_KEY);
-      if (remote) {
-        const parsedRemote: unknown = JSON.parse(remote);
-        // Element by element, for the reason the host list above is checked that way.
-        // See `recognisedAnswer` for what an unrecognised entry costs either way.
-        if (Array.isArray(parsedRemote)) {
-          set({ remoteIntegrationHosts: parsedRemote.filter(recognisedAnswer) });
-        }
-      }
-
       // Row by row inside `runRecordsFromStored`, for the reason the host list above is
       // checked that way. A record that cannot be read is dropped rather than repaired,
       // which puts its workflow back to saying it has never been run from Tervin — the
@@ -6736,7 +5946,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // is a task, so a project change produces a new row. Nothing here read it back, so
     // Tasks went on showing the previous project's index runs and never showed this
     // one's: `cd ~/Projects/resume` and the surface still said
-    // `Index /Users/quintinbotes/Projects/tervin`, three times, with no row for where the
+    // `Index ~/Projects/tervin`, three times, with no row for where the
     // reader actually was. Reported as "I am in a new folder and it still shows tervin
     // specific things".
     await get().refreshTasks();
@@ -7047,82 +6257,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return { clipboardAllowedHosts };
     }),
 
-  // ------------------------------------------------------- remote integration
-
-  offerRemoteIntegration: (offer) =>
-    set((s) => {
-      // One question at a time. Two panes into the same host raise the same question,
-      // and a second sheet replacing the first would be answered by someone reading
-      // the one it replaced.
-      if (s.remoteIntegrationOffer) return {};
-      const key = remoteIntegrationKey(offer.kind, offer.target);
-      if (
-        s.remoteIntegrationHosts.some((a) => remoteIntegrationKey(a.kind, a.target) === key)
-      ) {
-        return {};
-      }
-      return { remoteIntegrationOffer: offer };
-    }),
-
-  answerRemoteIntegration: (answer, shell) => {
-    const offer = get().remoteIntegrationOffer;
-    // Gone already — the pane closed under it, or a reload cleared it. Nothing was
-    // sent for it either way.
-    if (!offer) return;
-    set({ remoteIntegrationOffer: null });
-    // "Not now" is deliberately not a record. The question is worth asking again the
-    // next time someone is standing in front of that host, which is exactly when it
-    // can be answered properly.
-    //
-    // Neither is "load the hook here". It wrote nothing and installed nothing — the
-    // line it sent lives only in that shell process — so a record of it would put a
-    // row in Settings offering to undo something that ends when the shell does.
-    if (answer === "later" || answer === "loaded") return;
-
-    set((s) => {
-      const key = remoteIntegrationKey(offer.kind, offer.target);
-      const remoteIntegrationHosts = [
-        ...s.remoteIntegrationHosts.filter(
-          (a) => remoteIntegrationKey(a.kind, a.target) !== key,
-        ),
-        {
-          kind: offer.kind,
-          target: offer.target,
-          answer,
-          // Only an install chose a shell; a decline chose nothing, and storing the
-          // suggested one would make Settings offer to uninstall something nobody
-          // installed.
-          shell: answer === "installed" ? shell : null,
-          at: new Date().toISOString(),
-        },
-      ];
-      // Best-effort like the other settings writes: a failed write leaves the answer in
-      // force for this run rather than blocking the UI on a database.
-      void api
-        .settingsSet(REMOTE_HOSTS_KEY, JSON.stringify(remoteIntegrationHosts))
-        .catch(() => {});
-      return { remoteIntegrationHosts };
-    });
-  },
-
-  withdrawRemoteIntegration: (paneId) =>
-    set((s) =>
-      s.remoteIntegrationOffer?.paneId === paneId ? { remoteIntegrationOffer: null } : {},
-    ),
-
-  forgetRemoteIntegrationHost: (kind, target) =>
-    set((s) => {
-      const key = remoteIntegrationKey(kind, target);
-      const remoteIntegrationHosts = s.remoteIntegrationHosts.filter(
-        (a) => remoteIntegrationKey(a.kind, a.target) !== key,
-      );
-      if (remoteIntegrationHosts.length === s.remoteIntegrationHosts.length) return {};
-      void api
-        .settingsSet(REMOTE_HOSTS_KEY, JSON.stringify(remoteIntegrationHosts))
-        .catch(() => {});
-      return { remoteIntegrationHosts };
-    }),
-
   noteClipboardReadRefused: (host) =>
     get().pushNotice(
       `A program on ${describeHost(host)} asked to read the clipboard. Tervin never answers a clipboard read: the reply goes back to the program, which over SSH is another machine.`,
@@ -7329,85 +6463,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
     // After the panes exist, so the sentence arrives beside the thing it is about.
     plan.missingProfiles.forEach((sentence) => get().pushNotice(sentence));
-  },
-
-  openZellijLayout: (imported) => {
-    const state = get();
-    const projectRoot = state.environment?.project_root ?? ".";
-    const home = state.environment?.home ?? null;
-    // A layout says where a pane opens and what it would have run, and nothing at all
-    // about which shell runs there — so the shell is whatever every other new pane gets,
-    // which is the default terminal profile when one is set and the login shell when
-    // none is. Read once: it cannot change while this loop runs.
-    const profile = defaultPaneFields(state);
-    // What an unnamed tab is called. zellij numbers them "Tab #1"; that numbering is
-    // zellij's own and is not in the file, so the file is named instead of inventing it.
-    const fromFile = imported.source.split("/").pop() || imported.source;
-
-    const panes: Record<string, Pane> = {};
-    const opened: Tab[] = [];
-
-    for (const tab of imported.tabs) {
-      // Per tab, and merged only once the tab exists. A record for a pane no tree
-      // references would be a shell nothing ever renders — `openLayout`'s care about the
-      // same thing, one level down.
-      const made: Record<string, Pane> = {};
-      const root = zellijPaneTree(tab.root, (leafPane) => {
-        const pane: Pane = {
-          id: crypto.randomUUID(),
-          title: "Shell",
-          ...profile,
-          // After the profile, because the layout's own name for a pane outranks the
-          // profile's name for the shell in it.
-          ...(leafPane.name ? { title: leafPane.name } : {}),
-          cwd: importedPaneCwd(leafPane.cwd, projectRoot, home),
-          threadId: null,
-          exited: false,
-          exitCode: null,
-          bell: false,
-          // Typed at the prompt when the pane reports one, and never submitted. A layout
-          // arrives with a `git clone`; reading its command out is not consent to run it.
-          ...(leafPane.command ? { pendingCommand: leafPane.command } : {}),
-        };
-        made[pane.id] = pane;
-        return pane.id;
-      });
-      if (!root) continue;
-      Object.assign(panes, made);
-      opened.push({
-        id: nextTabId(),
-        title: tab.name || fromFile,
-        titlePinned: false,
-        root,
-        // The first pane in focus order. A layout can mark one `focus=true` and the
-        // import does not carry it, so this is a position rather than a claim about
-        // which pane the file wanted.
-        activePaneId: listPanes(root)[0] ?? null,
-        zoomedPaneId: null,
-      });
-    }
-
-    if (opened.length === 0) {
-      // The host refuses a layout with no importable pane in it, so this is a shape
-      // nothing can currently send. Said rather than returned in silence, because the
-      // alternative to a sentence here is a button that did nothing.
-      get().pushNotice(
-        `${imported.source} describes no pane that can be opened, so nothing was opened.`,
-      );
-      return;
-    }
-
-    set((s) => ({
-      tabs: [...s.tabs, ...opened],
-      panes: { ...s.panes, ...panes },
-      // The layout's first tab. zellij's `focus` is not imported, so landing on the
-      // first is the file's order rather than a guess at which one it meant.
-      activeTabId: opened[0]!.id,
-    }));
-
-    // After the panes exist, so a note about what did not come with them arrives beside
-    // what did. Each is the host's own sentence, shown as written.
-    imported.notes.forEach((note) => get().pushNotice(note));
   },
 
   clearPendingCommand: (paneId) =>
@@ -8098,13 +7153,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       get().pushNotice(describeError(e));
       return;
     }
-    // An ssh or serial session reaches beyond this machine, and the two local kinds do
-    // not. Read off the kind here and nowhere else.
+    // An ssh session reaches beyond this machine, and the local kinds do not. Read off
+    // the kind here and nowhere else.
     get().addPane(
       connectionPane(
         spec,
         title,
-        kind.kind === "ssh" || kind.kind === "serial",
+        kind.kind === "ssh",
         get().environment?.project_root ?? ".",
       ),
     );
@@ -8119,92 +7174,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         get().environment?.project_root ?? ".",
       ),
     );
-  },
-
-  runZellijVerb: async (session, verb, cwd) => {
-    let line: string;
-    try {
-      line = await api.zellijActionLine(session, verb);
-    } catch (e) {
-      // Nothing was sent, and the reason is that Tervin could not say what it would
-      // send. A run that carried on from here would be gating one description of an
-      // action and performing another.
-      get().pushNotice(
-        `Tervin could not work out what that zellij action would run, so it did not ` +
-          `run it. ${describeError(e)}`,
-      );
-      return;
-    }
-
-    let evaluation: api.EvaluationResult;
-    try {
-      evaluation = await api.rulesEvaluate(line, cwd, null);
-    } catch (e) {
-      get().pushNotice(
-        `Tervin Rules could not be asked about \`${line}\`, so it was not run. ` +
-          `${describeError(e)}`,
-      );
-      return;
-    }
-
-    const decision = evaluation.decision;
-    if (decision.decision === "deny") {
-      get().pushNotice(`Tervin Rules denied \`${line}\`. ${decision.reason}`);
-      return;
-    }
-
-    if (decision.decision === "require_approval") {
-      const requestId = decision.request.id;
-      // Subscribed before the request can be put on screen, for `steprunner`'s reason:
-      // an answer is published to every subscriber once, and a waiter that attached
-      // after the answer would wait for a second one that is never coming. Ids are
-      // unique, so an answer already recorded belongs to an earlier request and the
-      // filter drops it.
-      const answered = waitForApproval(requestId);
-      // `PolicyEngine::evaluate` has already put the request in its pending set; this is
-      // what puts it on screen. The workspace learns about new requests from
-      // `permission.requested`, which is a *Thread* event, and a row a person pressed
-      // belongs to nobody's conversation — so without this read the sheet never mounts
-      // and the wait below is a wait on a question nobody was shown.
-      await get().refreshApprovals();
-      const answer = await answered;
-
-      if (answer.result === "denied") {
-        get().pushNotice(`\`${line}\` was denied, so nothing was sent to zellij.`);
-        return;
-      }
-      if (answer.result === "re_evaluate") {
-        // The sheet offers an edited command line, and this is the one caller that
-        // cannot honour one: the host runs an argv built from the verb, so a different
-        // line is a different action and there is nothing here to build it from.
-        // Refused by name rather than run as written, which would be answering "run this
-        // instead" with "I ran the other one".
-        get().pushNotice(
-          `The edited command was not run. A zellij row sends an action to the session ` +
-            `rather than a command line, so \`${line}\` is the only thing it could have ` +
-            `sent, and it was not sent.`,
-        );
-        return;
-      }
-      if (answer.result !== "approved") {
-        // The host's own word for something this build has no case for — `unknown`, or
-        // a word added later. Named rather than read as either answer, because it is
-        // neither.
-        get().pushNotice(
-          `The permission request for \`${line}\` came back as “${answer.result}”, ` +
-            `which is not an answer this build can act on. Nothing was sent to zellij.`,
-        );
-        return;
-      }
-    }
-
-    try {
-      await api.zellijAction(session, verb);
-    } catch (e) {
-      // zellij's own sentence, carried through — "Session 'x' not found." says more
-      // about what went wrong than anything this layer could add to it.
-      get().pushNotice(`\`${line}\` did not run. ${describeError(e)}`);
-    }
   },
 
   attachTmuxAsTabs: (attached) => {

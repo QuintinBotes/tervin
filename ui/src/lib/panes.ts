@@ -416,20 +416,20 @@ export function deserialise(
 /**
  * Build a tree from a value shaped like one, remapping pane ids.
  *
- * {@link deserialise} without the JSON, for a caller that already holds the shape rather
- * than a string of it: a pane arrangement the *host* read out of a file — a zellij
- * layout — arrives as a value, and stringifying it here so this could parse it back
- * would be a round trip to reach the same function.
+ * {@link deserialise} without the JSON, and separate from it because the parse and the
+ * build fail for different reasons: a string that is not JSON and a value that is not a
+ * tree are two answers, and one function returning null for both hides which happened
+ * from anyone reading it.
  *
- * The same contract in both directions. The input is unknown and anything it does not
- * understand becomes null rather than a half-built tree; every leaf goes through the
- * caller's factory, which returns the pane id this tree should hold or null to leave the
- * pane out; and `normalise` runs on the way up, so a caller cannot produce the
- * single-child split or the same-direction nesting the rest of this module's operations
- * are careful never to leave behind. That is why `normalise` is still private: this is
- * the one way in from outside, and it already applies it.
+ * The input is unknown and anything it does not understand becomes null rather than a
+ * half-built tree; every leaf goes through the caller's factory, which returns the pane
+ * id this tree should hold or null to leave the pane out; and `normalise` runs on the
+ * way up, so this cannot produce the single-child split or the same-direction nesting
+ * the rest of this module's operations are careful never to leave behind. That is why
+ * `normalise` is private and stays that way: every build from an outside shape goes
+ * through here, and {@link deserialise} is this function's one caller.
  */
-export function fromShape(
+function fromShape(
   shape: unknown,
   freshPaneId: (savedPaneId: string) => string | null,
 ): PaneNode | null {

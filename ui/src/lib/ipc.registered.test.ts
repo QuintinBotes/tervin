@@ -135,7 +135,11 @@ describe("the IPC surface", () => {
       // it, which is what the command's own note ("a rebuild started from Settings
       // appears in the rail exactly as the startup walk does") had been describing for a
       // control that did not exist.
-      "path_index_status",
+      //
+      // `path_index_status` left for the same kind of reason: the explorer's search reads
+      // it to say how many files it searched and whether the walk was capped. A count the
+      // command could always answer was the difference between "no matches" and "no
+      // matches in what was reached", and only the second is true of a bounded walk.
       "rules_add",
       "rules_remove",
       "threads_list",

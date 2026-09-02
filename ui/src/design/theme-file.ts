@@ -35,7 +35,6 @@
  */
 
 import {
-  ANSI_ORDER,
   ANSI_REQUIRED,
   PALETTE_REQUIRED,
   bringForwardStoredTheme,
@@ -226,76 +225,4 @@ export function readPaletteFile(
   if (problem !== null) return { problem };
   const palette = ordered(candidate as TerminalPalette);
   return forward ? { palette, carried: forward.note } : { palette };
-}
-
-/**
- * A palette read out of another terminal's configuration.
- *
- * The shape `session_manager::palette` hands back, narrowed to what building a palette
- * needs. Structural rather than imported from `lib/api`, because `design/` does not know
- * the IPC boundary exists and should not learn: the caller maps one onto the other, and
- * this stays a function of sixteen colours and the file they came from.
- */
-export interface ImportedPalette {
-  /** The terminal's own name for itself — "iTerm2", "Ghostty", "Alacritty". */
-  source: string;
-  /** The file the colours were read from, abbreviated. The evidence for the claim. */
-  path: string;
-  /** The profile inside that file, when the format has profiles in it. */
-  profile?: string;
-  /** Sixteen `#rrggbb` colours in `ANSI_ORDER`'s order. */
-  colors: readonly string[];
-}
-
-/**
- * A palette carrying imported colours, or the sentence saying why there is not one.
- *
- * **The sixteen colours are the user's; the foreground and the cursor are `base`'s.**
- * That split is the point rather than a shortcut. The sixteen are what a prompt
- * framework draws itself out of — oh-my-zsh, powerlevel10k and starship all do, which is
- * why importing them is worth doing at all — so those have to be exact. The other two
- * have no reliable equivalent across the formats this reads, and a foreground guessed
- * wrong is a terminal you cannot read.
- *
- * The background is nobody's here any more: it is the chrome's, so an import cannot
- * bring one across and there is nothing to explain away. The note says what did come.
- */
-export function paletteFromImportedPalette(
-  imported: ImportedPalette,
-  base: TerminalPalette,
-): PaletteOrProblem {
-  if (imported.colors.length !== ANSI_ORDER.length) {
-    // Refused rather than padded or truncated. A palette is exactly sixteen: fifteen
-    // leaves the terminal drawing the sixteenth out of a palette that is not the user's,
-    // and a seventeenth silently dropped is a colour they set and cannot find.
-    return {
-      problem:
-        `A palette is ${ANSI_ORDER.length} colours and ${imported.source} gave ` +
-        `${imported.colors.length}, so nothing was imported from ${imported.path}.`,
-    };
-  }
-
-  const name = imported.profile
-    ? `${imported.source} · ${imported.profile}`
-    : `${imported.source} palette`;
-  // One palette per source, so re-importing after retuning a colour replaces the entry
-  // rather than adding a second one beside it with no way to tell them apart.
-  const draft = draftFrom(base, `imported-${themeIdFromName(imported.source) || "palette"}`, name);
-  ANSI_ORDER.forEach((key, index) => {
-    draft.ansi[key] = imported.colors[index] ?? "";
-  });
-  draft.note =
-    `Sixteen ANSI colours from ${imported.source}, ${imported.path}. ` +
-    `The foreground and the cursor are ${base.name}'s: only the sixteen came across, ` +
-    `and the background is the chrome's under either theme.`;
-
-  const built = paletteFromDraft(draft);
-  if ("problem" in built) {
-    // Wrapped rather than passed through: `paletteFromDraft` answers about a field, and
-    // whoever is reading this needs to know which file the field came out of.
-    return {
-      problem: `The palette from ${imported.source} (${imported.path}) was not imported: ${built.problem}`,
-    };
-  }
-  return built;
 }

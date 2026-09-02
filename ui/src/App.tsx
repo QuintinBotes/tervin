@@ -30,8 +30,6 @@ import {
   inspectorVisible,
   keyContextFor,
   NO_INSPECTOR_ON_AGENTS,
-  onboardingVisible,
-  overlayOpen,
   profileAppearance,
   runningInPanes,
   runningTasks,
@@ -124,14 +122,12 @@ import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
 import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
-import { Onboarding } from "./components/Onboarding";
 import { Shortcut } from "./components/Shortcut";
 import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
 import { CommandHistory } from "./components/CommandHistory";
 import { PasteHistory } from "./components/PasteHistory";
-import { UnicodePicker } from "./components/UnicodePicker";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
@@ -537,14 +533,6 @@ export default function App() {
       // wrote an empty session over the one this restore was about to read. See
       // `saveSession`.
       s.markBootstrapped();
-
-      // Last, and after the pane, which is the whole of what makes the flow skippable.
-      // Escape at any step has to land in a working terminal, and the cheapest way to
-      // guarantee that is for the terminal to already be there — the overlay is then
-      // only ever in front of a session that is running, and dismissing it uncovers
-      // rather than starts one. Asked here rather than in the `Promise.all` above for
-      // the same reason: onboarding must never be the thing racing the first pane.
-      await s.openOnboardingIfUnseen();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -580,8 +568,8 @@ export default function App() {
       // `noteApprovalAnswered`, which re-reads the pending set — what is still pending is
       // the rules engine's to know — and, first, publishes the host's word where anything
       // waiting on that request can hear it. Refreshing alone was what this used to do,
-      // and it left every waiter hanging: a step sequence or a zellij row held for
-      // approval and then approved from the banner sat there having done nothing.
+      // and it left every waiter hanging: a step sequence held for approval and then
+      // approved from the banner sat there having done nothing.
       //
       // A press that decided nothing — a dismissed banner — says so and leaves the set
       // alone, because re-reading it would be a round trip to learn that nothing moved,
@@ -1123,21 +1111,11 @@ export default function App() {
       {s.connectionsOpen && <ConnectionsOverlay />}
       {s.savedCommandsOpen && <SavedCommands />}
       {s.workspaceDirOpen && <WorkspaceDirectory />}
-      {/* First run. An overlay for the same reason universal search is one, and last of
-          the workspace's own overlays because it is the only one that can be up before
-          the user has asked for anything — the terminal behind it is already running.
-
-          Drawn through `onboardingVisible` and not the flag: this is the highest dialog
-          in the product, so it steps aside for a pending approval rather than covering
-          the question the app is waiting on. See the derivation for why it yields
-          instead of closing. */}
-      {onboardingVisible(s) && <Onboarding />}
       {s.workflowsOpen && <Workflows />}
       {s.notebooksOpen && <Notebook />}
       {s.markdownFile !== null && <MarkdownView />}
       {s.commandHistoryOpen && <CommandHistory />}
       {s.pasteHistoryOpen && <PasteHistory />}
-      {s.unicodePickerOpen && <UnicodePicker />}
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
       {s.referenceOpen && <KeyReference />}
@@ -3663,8 +3641,8 @@ function useKeyContext(): KeyContext {
 /**
  * The bindings in force where the keyboard currently is.
  *
- * From zellij, and the reason it can exist at all is that the keymap is data with
- * context scoping: the bar asks the same object the key handler resolves against, in
+ * The reason it can exist at all is that the keymap is data with context scoping: the
+ * bar asks the same object the key handler resolves against, in
  * the same context, so it cannot name a chord that would not fire. Actions
  * `ACTION_STATUS` marks as reaching nothing are left out —
  * `keymap.ts` has the argument, and a row here would be the same fake parity in the
@@ -4049,8 +4027,8 @@ function SurfaceDock() {
 
       {/* The application menu, on this side of the divider with Settings and for the same
           reason: neither is a place to be. What it holds is the rows that are about
-          Tervin rather than about what is in the window — which build this is, whether a
-          newer release exists, and where the keyboard, the log and the documentation are.
+          Tervin rather than about what is in the window: which build this is, and where
+          the keyboard, the log and the documentation are.
           `AppMenu`'s own header argues the rows it deliberately does not have.
 
           **Here rather than in the command bar, and the reason is a measurement.** The
@@ -4408,9 +4386,8 @@ export function StatusRail() {
 
           No tone: a disclosure level is a preference the user set, not a state worth
           noticing. Capitalised, unlike the mode beside it, because it is a name rather
-          than a word in a sentence — "Guided" is what Settings calls it and what
-          onboarding asked about, and the rail must use the same word or it is a second
-          vocabulary for one setting. */}
+          than a word in a sentence: "Guided" is what Settings calls it, and the rail
+          must use the same word or it is a second vocabulary for one setting. */}
       <span
         className="truncate"
         data-testid="rail-disclosure"
@@ -4987,7 +4964,7 @@ function makePane(cwd?: string): Pane {
  *
  * Built from the source record rather than through `makePane`, because a pane is more
  * than a directory. `program`, `args`, `env` and `remote` are what make it an SSH
- * session, a tmux attach, a serial device or a Tier 3 agent pane, and a duplicate that
+ * session, a tmux attach or a Tier 3 agent pane, and a duplicate that
  * dropped them opened a local login shell labelled "Shell" — an action naming itself
  * duplicate and quietly giving you something else. `profileId` and the three appearance
  * fields travel for the same reason: a duplicate of a profile's pane that came back in
@@ -5354,12 +5331,6 @@ export function dispatchAction(
       s.setReference(true);
       return "done";
     case "overlay.close": {
-      // Answered before anything is closed. `s` is the snapshot `runAction` took and
-      // zustand replaces the state object rather than mutating it, so the setters below
-      // would leave it saying the truth anyway — but a decision that depends on reading
-      // a stale object fifteen lines later is one the next edit gets wrong.
-      const onlyFirstRun = !overlayOpen({ ...s, onboardingOpen: false });
-
       s.setPalette(false);
       s.setSearch(false);
       // Universal search, and this is the only place it can be answered: this handler
@@ -5378,8 +5349,6 @@ export function dispatchAction(
       // `window` in capture and consumes the key, so an Escape branch inside the
       // overlay's own filter box would never be reached.
       s.setPasteHistory(false);
-      // The Unicode picker, for exactly the reason paste history is here.
-      s.setUnicodePicker(false);
       // Workflows, for the same reason and with one of its own: its first screen is a
       // list with no text field in it, so there is nothing else Escape could reach.
       // Closing it does not stop a run — a step already submitted is running in a shell
@@ -5414,30 +5383,10 @@ export function dispatchAction(
       // had nothing else Escape could have reached even in principle.
       s.setSavedCommands(false);
       s.setConnections(false);
-      // First run, and this is the only place it can be answered from the keyboard —
-      // this handler runs on `window` in capture, so an Escape branch inside the flow
-      // would never be reached. Escape here *is* an answer, unlike the remote-install
-      // question below: the flow is skippable by design and its own control says the
-      // same thing, so leaving is recorded and it does not open again.
-      //
-      // Only when first run is the thing on screen, though, and that is not the same
-      // question as "is first run up". `Keymap.resolve` falls back to the `global`
-      // bindings from the `overlay` context, so every chord still fires while the flow
-      // is drawn: ⌘P puts the palette over it, ⌘, and ⌘J mount *behind* its scrim and
-      // hold the keyboard where nobody can see them. Without this guard the Escape that
-      // dismisses one of those spends the profile's one first run, and the only way back
-      // in is a button in Settings the user has not reached yet. Asked through
-      // `overlayOpen` with the flow itself taken out, so an overlay added later is
-      // covered without anybody remembering this line.
-      if (onlyFirstRun) s.dismissOnboarding();
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.
       s.setPendingClose(null);
-      // The same for the remote-install question, and Escape is "not now" rather than
-      // "never": a key pressed to get a sheet off the screen is not an answer about a
-      // machine, and recording one would be putting words in someone's mouth.
-      s.answerRemoteIntegration("later", null);
       return "done";
     }
 
@@ -5479,13 +5428,6 @@ export function dispatchAction(
     case "paste.history":
       s.setPasteHistory(true);
       return "done";
-    // Opened with or without a pane, and the accept path is what says when there is
-    // nowhere to type: the picker is also for *reading* what a character is called,
-    // and a chord that silently did nothing with no pane focused would be the silent
-    // disabled control `docs/DESIGN.md` rejects.
-    case "unicode.picker":
-      s.setUnicodePicker(true);
-      return "done";
     case "directory.jump":
       s.setDirectoryJump(true);
       return "done";
@@ -5510,8 +5452,8 @@ export function dispatchAction(
       return "done";
     }
     case "connections.open":
-      // Previously switched surface, which quietly meant the Connections panel — SSH
-      // hosts, tmux sessions, serial ports — was written and never reachable.
+      // Previously switched surface, which quietly meant the Connections panel, SSH
+      // hosts and tmux sessions, was written and never reachable.
       s.setConnections(true);
       return "done";
     // Handled either way, including on the surface where it refuses: the store says

@@ -358,18 +358,14 @@ pub fn support_on(platform: Platform) -> Support {
         },
         Row {
             id: "terminal_multiplexers",
-            label: "tmux control mode and zellij",
+            label: "tmux control mode",
             level: match platform {
                 Platform::Windows => CapabilityLevel::unsupported(
-                    "Neither runs natively on Windows. Under WSL both work as they do on \
-                     any Unix, and that is the full-fidelity path rather than a \
+                    "tmux does not run natively on Windows. Under WSL it works as it does \
+                     on any Unix, and that is the full-fidelity path rather than a \
                      workaround.",
                 ),
-                other => observed(
-                    other,
-                    "Tervin speaks tmux control mode, lists and attaches zellij sessions, \
-                     and imports a zellij layout.",
-                ),
+                other => observed(other, "Tervin speaks tmux control mode."),
             },
         },
         Row {

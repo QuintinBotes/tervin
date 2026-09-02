@@ -155,10 +155,10 @@ crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection, 
 crates/block-engine       commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
 crates/git-service        porcelain v2, hunk-level diffs and apply, Thread worktrees
 crates/file-index         gitignore-aware walk, fzf-style fuzzy matching
-crates/session-manager    shells, terminal profiles, palette import, SSH, tmux/zellij, serial
+crates/session-manager    shells, terminal profiles, SSH, tmux
 crates/rules-engine       risk classification, policy, approvals, audit, the Guided sentence
 crates/agent-runtime      the AgentRuntime interface and every adapter
-crates/tervin-app         Tauri host, IPC, application state, macOS, onboarding, the CLI, ctl, updates, tmux -CC
+crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
 ui/                       React 19 + xterm.js workspace
 ```
 
@@ -244,25 +244,17 @@ Breaking one of these looks harmless and is not.
 - **Overlays take the keyboard and the terminal gives it up.** `overlayOpen()` is the
   single guard. Without it, `Return` in an approval sheet runs a command instead of
   answering a question about running one.
-- **A picker fills the pane; only a sequence consented to in full submits.** The short
-  form of this rule — "Enter fills the pane and does not run" — is still what every
-  picker's own footer says and still what `writeToPane` does. The exception is not that
-  some surfaces are trusted: it is that a picker's safeguard is *reading the line at your
-  prompt*, and where the thing cannot be read there, the consent moves earlier and covers
-  everything that will be sent. Exactly two do that, and a third needs an argument this
-  good: `RemoteIntegration.tsx`, four kilobytes of encoded install script shown in full
-  above the button, and `ui/src/lib/steprunner.ts`, a workflow or notebook sequence whose
-  every line is listed before it runs. `steprunner` appends the carriage return; nothing
-  else in `ui/src` does.
-  The palette's four zellij rows are the case that tests whether that count is about the
-  right thing. They act on a press — `runZellijVerb` sends `zellij --session s action …`
-  to a session — and they are **not** a third exception here, because nothing is written
-  to a pane and no carriage return is appended: the argv goes to zellij's socket. What
-  they share is the *reason* the two above exist. A picker's safeguard is reading the line
-  at your prompt, a zellij pane has no prompt to read it at, so the consent moves earlier
-  and is given over the whole of the one command — rendered by the host from the argv it
-  will run, put to Tervin Rules, never composed from what the pane is holding. Judge a new
-  surface by that argument rather than by which list it lands on.
+- **A picker fills the pane; only a sequence consented to in full submits.** The short form
+  of this rule, "Enter fills the pane and does not run", is still what every picker's own
+  footer says and still what `writeToPane` does. The exception is not that some surfaces are
+  trusted: it is that a picker's safeguard is *reading the line at your prompt*, and where
+  the thing cannot be read there, the consent moves earlier and covers everything that will
+  be sent. Exactly one does that, and a second needs an argument this good:
+  `ui/src/lib/steprunner.ts`, a workflow or notebook sequence whose every line is listed
+  before it runs, rendered by the host. `steprunner` appends the carriage return; nothing
+  else in `ui/src` does. A second exception existed until 2026-09-02, the remote
+  shell-integration installer, and it went with the installer; judge a new surface by the
+  argument above rather than by precedent.
 - **The OSC scanner is hand-rolled and non-destructive**, markers can split across
   reads, and the alternate screen pauses Block capture. See ARCHITECTURE.md before
   touching `terminal-core`.
@@ -371,11 +363,12 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v2.2.0 is released. `curl`, Homebrew and the `.dmg` are the ways in; the npm channel was
-removed at 2.0.0 and `npx tervin` answers `E404`. The number is
-not a stability promise: local data formats are still not stable and the SQLite schema
-gains columns as features land. macOS is the only exercised platform, and Linux and
-Windows are not claimed.
+v2.2.0 was the last published release. The repository is private and built from source:
+this tree builds v2.2.0 with `pnpm app:build`, and the `curl` installer, Homebrew and the
+`.dmg` were removed on 2026-09-01; the npm channel had gone at 2.0.0. The number is not a
+stability promise: local data formats are still not stable and the SQLite schema gains
+columns as features land. macOS is the only exercised platform, and Linux and Windows are
+not claimed.
 
 ## Further reading
 
@@ -388,5 +381,5 @@ Windows are not claimed.
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
 - [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) — why there is no plugin API, what the tree already offers instead, and the bar a revisit has to clear
 - [docs/UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) — why one box never guesses between a command and a prompt, and the form that ships
-- [CONTRIBUTING.md](CONTRIBUTING.md) — the honesty rule, the testing standard, and the release runbook
+- [CONTRIBUTING.md](CONTRIBUTING.md) — the honesty rule and the testing standard
 - [SECURITY.md](SECURITY.md)

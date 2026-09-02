@@ -697,10 +697,8 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
         ],
         ssh_warnings: [],
         multiplexers: [],
-        serial: [],
         wsl: [],
         tmux_control_mode: { level: "unknown" },
-        zellij: { level: "unknown" },
       },
       layouts: { configurations: [], unreadable: [] },
     });

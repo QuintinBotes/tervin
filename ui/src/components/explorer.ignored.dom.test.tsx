@@ -126,13 +126,13 @@ describe("what the explorer does with entries git ignores", () => {
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    const copyPath = (name: string) =>
-      fireEvent.click(
-        screen
-          .getByText(name)
-          .closest(".tree-row")!
-          .querySelector('[data-testid="explorer-type-path"]')!,
-      );
+    // Through the row menu, which is where the two labelled controls went: they spent
+    // about 130px of a column that floors at 180, and the filename was truncated to make
+    // room for them.
+    const copyPath = (name: string) => {
+      fireEvent.contextMenu(screen.getByText(name).closest(".tree-row")!);
+      fireEvent.click(screen.getByTestId("explorer-menu-copy"));
+    };
 
     // The raw path, not `quoteForShell`'s. A clipboard that hands back `'my notes.txt'`
     // with quotes on it surprises anybody pasting somewhere that is not a shell.

@@ -73,7 +73,6 @@ const OVERLAYS: { field: string; open: () => void }[] = [
   { field: "commandHistoryOpen", open: () => useWorkspace.getState().setCommandHistory(true) },
   { field: "directoryJumpOpen", open: () => useWorkspace.getState().setDirectoryJump(true) },
   { field: "pasteHistoryOpen", open: () => useWorkspace.getState().setPasteHistory(true) },
-  { field: "unicodePickerOpen", open: () => useWorkspace.getState().setUnicodePicker(true) },
   { field: "referenceOpen", open: () => useWorkspace.getState().setReference(true) },
   { field: "profileMenuOpen", open: () => useWorkspace.getState().setProfileMenu(true) },
 ];
@@ -81,10 +80,9 @@ const OVERLAYS: { field: string; open: () => void }[] = [
 /**
  * The overlays deliberately not driven above, each with the reason.
  *
- * `markdownFile` and `completionMenu` are not booleans, and `pendingClose`,
- * `remoteIntegrationOffer` and the first-run flow are questions rather than panels:
- * Escape answers each of them, and what that answer *means* is argued at their own call
- * sites in `App.tsx` and asserted in their own files. What this file is about is the
+ * `markdownFile` and `completionMenu` are not booleans, and `pendingClose` is a question
+ * rather than a panel: Escape answers it, and what that answer *means* is argued at its
+ * own call site in `App.tsx` and asserted in its own file. What this file is about is the
  * mechanical pairing, so a value-carrying overlay would only make the loop below take a
  * shape that hides it.
  */
@@ -92,8 +90,6 @@ const ARGUED_ELSEWHERE = [
   "markdownFile",
   "completionMenu",
   "pendingClose",
-  "remoteIntegrationOffer",
-  "onboardingOpen",
 ];
 
 describe("Escape leaves every overlay that took the keyboard", () => {
