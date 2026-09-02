@@ -1762,9 +1762,10 @@ describe("a surface the v3 build has not written yet", () => {
     // is covered by this the moment its `UNBUILT` entry goes.
     const { all, absent } = lists();
     const built = all.filter((id) => !absent.includes(id));
-    expect(built.length, "the complement is empty, so this test asserts nothing").toBe(
-      all.length - absent.length,
-    );
+    // A floor rather than the arithmetic identity: `built` is derived as the complement, so
+    // asserting it equals `all` minus `absent` is true by construction and would let an
+    // absence list that grew to cover every surface pass this test over a zero-iteration loop.
+    expect(built.length, "the complement is empty, so this test asserts nothing").toBeGreaterThan(0);
     for (const surface of built) {
       const { container } = render(<UnbuiltSurface surface={surface} />);
       expect(container.textContent, `${surface} was drawn as unbuilt`).toBe("");

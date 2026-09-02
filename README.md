@@ -61,7 +61,7 @@ Anything that speaks ACP or the OpenAI dialect can be added from Settings. The t
 
 ## Twelve surfaces
 
-Terminal ⌘1, Board ⌘2, Agents ⌘3, Specs ⌘4 and Settings ⌘5 are the five marked `tab: true`, which the shell's tab row reads. Overview ⌘6, Runs ⌘7, Insights ⌘8, Review ⌘9 and Ledger ⌘0 are the rest of the digits; History ⇧⌘8 and Debug ⇧⌘9 are the two you go to deliberately.
+Terminal ⌘1, Board ⌘2, Agents ⌘3, Specs ⌘4 and Settings ⌘5 are the five marked `tab: true`, which the shell's tab row reads once the shell task lands; nothing in the tree reads the flag yet. Overview ⌘6, Runs ⌘7, Insights ⌘8, Review ⌘9 and Ledger ⌘0 are the rest of the digits; History ⇧⌘8 and Debug ⇧⌘9 are the two you go to deliberately.
 
 - **Agents** is where something is waiting on you. Its badge counts decisions, not running agents.
 - **Ledger** is every command and every refusal in order, each row sealed against the one before it. Tamper-evident, not signed.

@@ -1294,8 +1294,8 @@ thing anyone does in a terminal, a list cannot express it.
 Specs, Runs, Insights, Review, Ledger, History, Debug and Settings; `SURFACES` in `App.tsx` is
 exported and the switcher, the palette and the surface dispatch read it rather than a literal of
 their own, which is how History came to be the one surface a search could not find. Five carry a
-`tab` flag, which the shell's tab row reads and which is a second *rendering* rather than a second
-list; four of the twelve, Overview, Board, Runs and Insights, are not written in this tree and say
+`tab` flag, which the shell's tab row reads once the shell task lands (nothing reads it yet) and
+which is a second *rendering* rather than a second list; four of the twelve, Overview, Board, Runs and Insights, are not written in this tree and say
 so on their own faces. Plan's component draws Specs until phase 3 folds the plan review into it;
 Tasks was retired in phase 2b, its background work now drawn by the Deck.
 
