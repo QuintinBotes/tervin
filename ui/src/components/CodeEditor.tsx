@@ -36,7 +36,7 @@
  *
  * No syntax theme ships here. The palette is six of Paper Chrome's existing tokens —
  * comment, keyword, string, literal, punctuation, invalid — and nothing else, so the
- * editor is legible under both chromes without this component ever asking which one is
+ * editor is legible under every chrome without this component ever asking which one is
  * on, and a reader who has learnt that amber is a value and red is wrong elsewhere in
  * Tervin has already learnt it here. A seventh role would be a colour that means one
  * thing inside this box and nothing outside it, which is the "colour as decoration"

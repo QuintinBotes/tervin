@@ -1028,15 +1028,33 @@ a:hover {
    * loop that can legally exist, including the ones `ui/src/design/glow/glow.css` has not
    * written yet. `every_loop_has_a_reduced_motion_rule_that_stops_it` asserts both halves
    * of that: this list is complete, and every loop found sits under something in it.
+   *
+   * **Each state is written twice, as itself and as `S *`, because a loop is routinely on
+   * a child of the element that carries the state.** The pill's dot is the case that found
+   * this: `.glow-pill[data-live] .glow-pill-dot` pulses, the attribute is on the pill, and
+   * a bare `[data-live]` sets `animation: none` on the pill while the dot goes on running.
+   * Both scans read it as stopped, because both paired a loop with a stop by asking whether
+   * the loop's selector contained the stop's text. It did, and the cascade disagreed. The
+   * pair `S, S *` is the element and every descendant of it, which is the whole of what a
+   * state selector can be the subject of, and `design/live.ts`'s `stopsAnimationOn` is now
+   * what both scans ask instead.
    */
   .is-running,
+  .is-running *,
   .is-waiting,
+  .is-waiting *,
   .is-selected,
+  .is-selected *,
   [data-live],
+  [data-live] *,
   :focus-visible,
+  :focus-visible *,
   [aria-current],
+  [aria-current] *,
   [aria-pressed="true"],
-  [aria-selected="true"] {
+  [aria-pressed="true"] *,
+  [aria-selected="true"],
+  [aria-selected="true"] * {
     animation: none !important;
   }
 }

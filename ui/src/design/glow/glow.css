@@ -2095,16 +2095,26 @@
   filter: drop-shadow(0 0 10px color-mix(in srgb, var(--tervin-amber) 67%, transparent));
 }
 
+/*
+ * The two strings inside a node, on the scale rather than at the design's own numbers.
+ *
+ * The design file draws the tag at 11 and the label at 12, and neither 11 nor 12 is a rung:
+ * the scale runs 22 / 17 / 16 / 15 / 14 / 12.5 / 12 / 11.5 / 10.5, and `docs/DESIGN.md` says
+ * it is one set for the three chromes with no per-surface override anywhere. A literal here
+ * is a rung the product has that nothing can find. The tag takes `--text-meta`, half a pixel
+ * over the design's 11 and the rung the meta face is written for; the label takes
+ * `--text-secondary`, which is the design's 12 exactly.
+ */
 .glow-graph-node-tag {
   font-family: var(--font-meta);
-  font-size: 11px;
+  font-size: var(--text-meta);
   font-weight: 500;
   letter-spacing: 0.06em;
   fill: var(--tervin-ink);
 }
 
 .glow-graph-node-label {
-  font-size: 12px;
+  font-size: var(--text-secondary);
   fill: var(--tervin-ink);
 }
 
@@ -2466,6 +2476,14 @@
  * this and nothing else, and they were the last two names on `design/tokens.test.ts`'s
  * defined-but-unread list. Each is already a `color-mix` at 14% under every chrome, so the
  * fill is the token itself rather than a mix of a mix.
+ *
+ * **The container sits on `--tervin-well-alt`, the alt-screen floor, and that is the design
+ * file's own pixel.** `Components.dc.html` draws the diff on its own `--wellalt`, so the second
+ * reader of the floor token is a decision taken there rather than here. It is worth naming
+ * because the token's whole argument is that nothing any chrome writes is darker: a diff is
+ * source code, read the way the terminal's grid is read, and putting it on the same ground
+ * says so. The alternative, `--tervin-well`, is the ordinary well and is a different claim,
+ * which `themes.ts` and `docs/DESIGN.md` both record beside this one.
  */
 .glow-diff {
   border: 1px solid var(--tervin-line);

@@ -31,12 +31,15 @@
  * transition the product had. Spec 20.11 removed it; the box-model ban below is what
  * stops it coming back as `left` rather than as the transform the design asks for.
  *
- * **Three of the loop assertions pass over an empty set today**, which is why each has a
- * positive control beside it: the same predicate is run over a stylesheet written to fail
- * it, so a green run is evidence the scan works rather than evidence the sheet is empty.
- * `base.css` declares the loop keyframes and the rule that stops them; the components
- * that read them arrive with `ui/src/design/glow/glow.css`, and this file picks that up
- * the moment it exists because it walks the directory rather than naming a file.
+ * **The three loop assertions now run over two real loops**, and each still has a positive
+ * control beside it: the same predicate is run over a stylesheet written to fail it, so a
+ * green run is evidence the scan works rather than evidence it found nothing to check.
+ * They passed over an empty set for as long as `base.css` declared the loop keyframes and
+ * nothing read them; `ui/src/design/glow/glow.css` brought the readers, the status pill's
+ * dot and the graph's live edge, and this file picked them up without being told because it
+ * walks the directory rather than naming a file. `LOOPS` is counted below for that reason:
+ * a parse that stopped recognising `infinite` would send all three scans back over an empty
+ * set and report the same green.
  *
  * Three things this cannot say, all of them the same shape. Nothing here renders: jsdom
  * performs no layout, resolves no `var()`, and runs no clock, so "the hover settles in
@@ -52,7 +55,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { LIVE_STATE_SELECTORS } from "./live";
+import { LIVE_STATE_SELECTORS, stopsAnimationOn, withoutNegations } from "./live";
 
 const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
@@ -503,10 +506,10 @@ const STOPPED = stoppedSelectors(ALL_RULES);
  * The three loop predicates, as functions rather than as expressions inside their tests.
  *
  * Each is called twice: once over the product's own stylesheets, where all three answer
- * with an empty list today, and once over a fixture written to fail it. That is the only
- * reason the green above is worth reading, and it only works if the two calls run the same
- * code. Written inline in both places, the control would have been a second implementation
- * free to agree with a broken original.
+ * with an empty list, and once over a fixture written to fail it. That is the only reason
+ * the green above is worth reading, and it only works if the two calls run the same code.
+ * Written inline in both places, the control would have been a second implementation free
+ * to agree with a broken original.
  */
 
 /** A loop whose period is outside the band, or which declares no period at all. */
@@ -524,17 +527,34 @@ function loopsOutsideTheBand(loops: Started[]): string[] {
     );
 }
 
-/** A loop on a selector that does not say the element is doing anything. */
+/**
+ * A loop on a selector that does not say the element is doing anything.
+ *
+ * `withoutNegations` first, because `:not(.is-running)` is the one place a state name means
+ * the opposite of itself and `includes` cannot tell the two apart. A state anywhere else in
+ * the selector counts, including on an ancestor: the pill's dot pulses under
+ * `.glow-pill[data-live] .glow-pill-dot`, and a loop on a child of something live is live.
+ */
 function loopsOnSomethingIdle(loops: Started[]): string[] {
   return loops
-    .filter(({ rule }) => !LIVE.some((state) => rule.selector.includes(state)))
+    .filter(({ rule }) => {
+      const selector = withoutNegations(rule.selector);
+      return !LIVE.some((state) => selector.includes(state));
+    })
     .map(({ rule, animation }) => `${rule.where} { ${animation.name} }`);
 }
 
-/** A loop with no rule in the reduced-motion block that names a selector it sits under. */
+/**
+ * A loop with no rule in the reduced-motion block that reaches the element it is on.
+ *
+ * `stopsAnimationOn` and not `includes`, which is the difference between a claim about text
+ * and a claim about the cascade: `.glow-pill[data-live] .glow-pill-dot` contains
+ * `[data-live]`, and a rule on `[data-live]` stops the pill rather than the dot inside it.
+ * `design/live.ts` argues the matcher where it is written.
+ */
 function unstoppedLoops(loops: Started[], stopped: Set<string>): string[] {
   return loops
-    .filter(({ rule }) => ![...stopped].some((selector) => rule.selector.includes(selector)))
+    .filter(({ rule }) => ![...stopped].some((selector) => stopsAnimationOn(rule.selector, selector)))
     .map(({ rule, animation }) => `${rule.where} { ${animation.name} }`);
 }
 
@@ -672,6 +692,26 @@ describe("what the stylesheet is allowed to animate", () => {
     expect(over, `A rung of the motion scale is above the ceiling.`).toEqual([]);
   });
 
+  it("finds_both_of_the_loops_the_shipped_stylesheets_declare", () => {
+    // The non-vacuity guard for the three scans below, and it is not hypothetical: all
+    // three answered with an empty list for four specs, and a parse that stopped
+    // recognising `infinite` would put them back there and report exactly the same green.
+    // Two, counted from a run rather than reasoned about: `glow-pulse` on the status pill's
+    // dot and `edge-flow` on a graph edge carrying a handoff still in flight. A third
+    // keyframe, `accent-pulse`, is declared in `base.css` and read by nothing until phase
+    // 2c, which is why the number here is two and not three.
+    expect(
+      LOOPS.map(({ rule, animation }) => `${rule.selector} { ${animation.name} }`).sort(),
+      `The loops the shipped stylesheets declare changed. A loop arriving is a decision ` +
+        `docs/DESIGN.md's motion table has to carry; a loop disappearing from this list ` +
+        `without leaving the sheets is a parse that has stopped seeing them, and the ` +
+        `three scans below would go green over nothing.`,
+    ).toEqual([
+      ".glow-graph-edge[data-live] { edge-flow }",
+      ".glow-pill[data-live] .glow-pill-dot { glow-pulse }",
+    ]);
+  });
+
   it("every_infinite_keyframe_runs_between_one_and_two_seconds", () => {
     expect(
       loopsOutsideTheBand(LOOPS),
@@ -700,11 +740,13 @@ describe("what the stylesheet is allowed to animate", () => {
     // the first reader. The second half is the pairing itself, for a loop written under
     // some longer selector that the block would have to name.
     expect(
-      LIVE.filter((state) => !STOPPED.has(state)),
+      LIVE.flatMap((state) => [state, `${state} *`]).filter((form) => !STOPPED.has(form)),
       `The reduced-motion block no longer sets animation: none on every live-state ` +
-        `selector. A loop is only ever declared under one of them, so this rule is what ` +
-        `stops all of them at once; a selector missing here is a loop that keeps running ` +
-        `for somebody who asked for less motion.`,
+        `selector in both of its forms. A loop is only ever declared under one of them, so ` +
+        `this rule is what stops all of them at once; a selector missing here is a loop ` +
+        `that keeps running for somebody who asked for less motion. The descendant form is ` +
+        `half of that: the loop is as often on a child of the element carrying the state ` +
+        `as on the element itself, and the pill's dot is the case that proved it.`,
     ).toEqual([]);
 
     expect(
@@ -720,19 +762,34 @@ describe("what the stylesheet is allowed to animate", () => {
     // it is what keeps the stylesheet from being a third copy of the list: the selectors
     // `base.css` sets `animation: none` on are the exported array and nothing else. A name
     // here that is not there is a state nothing else in the product knows about.
-    expect([...STOPPED].sort()).toEqual([...LIVE_STATE_SELECTORS].sort());
+    //
+    // **Each state twice, as itself and as `S *`, and the expected set is derived rather
+    // than typed out.** Hand-listing sixteen strings here would be the third copy this
+    // assertion exists to prevent. The shape is what `base.css` writes and what
+    // `stopsAnimationOn` reads: `S` is the element, `S *` is every descendant of it, and
+    // between them they cover everything a loop under that state can sit on.
+    const expected = [...LIVE_STATE_SELECTORS].flatMap((state) => [state, `${state} *`]);
+    expect([...STOPPED].sort()).toEqual(expected.sort());
   });
 
   it("the_same_three_scans_fail_on_a_stylesheet_written_to_break_them", () => {
     // The positive control, and it is what makes the three green results above worth
-    // reading: `base.css` declares the loop keyframes and nothing reads them yet, so all
-    // three pass over an empty set until `design/glow/glow.css` lands.
+    // reading: two of these branches are taken by no rule the product ships, so without a
+    // fixture a scan that had stopped working would look exactly like a sheet that was
+    // clean.
     //
-    // Six rules, one per branch each predicate can take, and the last is correct so the
-    // control cannot pass by rejecting everything. The band has three ways to fail and all
-    // three are here: below the floor, above the ceiling, and no period at all, which is
-    // the one a filter written as `ms < floor || ms > ceiling` would let through as a
+    // Eight rules, one per branch each predicate can take, and one of them is correct so
+    // the control cannot pass by rejecting everything. The band has three ways to fail and
+    // all three are here: below the floor, above the ceiling, and no period at all, which
+    // is the one a filter written as `ms < floor || ms > ceiling` would let through as a
     // `null` that compares false both ways.
+    //
+    // **The last two rules are the two defects this file could not previously see.**
+    // `.ghost:not(.is-running)` names a live state and says the element is *not* in it, and
+    // `includes` read that as live; `.is-running .inner` is a loop on a child of the live
+    // element, which a reduce block naming `.is-running` alone does not reach, and
+    // `includes` read that as stopped. Both are in the control because both were true of
+    // the shipped sheets on the day they were written.
     //
     // The three assertions call the same functions the three tests above call. Written
     // inline here, this would be a second implementation free to agree with a broken
@@ -746,6 +803,8 @@ describe("what the stylesheet is allowed to animate", () => {
         .badge { animation: glow-pulse 1.6s ease-in-out infinite; }
         .card.is-waiting { animation: glow-pulse 1.6s ease-in-out infinite; }
         .bar.is-running { animation: accent-pulse 1.2s ease-in-out infinite; }
+        .ghost:not(.is-running) { animation: glow-pulse 1.6s ease-in-out infinite; }
+        .is-running .inner { animation: glow-pulse 1.6s ease-in-out infinite; }
         @media (prefers-reduced-motion: reduce) {
           .is-running { animation: none; }
         }
@@ -753,7 +812,7 @@ describe("what the stylesheet is allowed to animate", () => {
     );
     const loops = started(broken).filter(({ animation }) => animation.infinite);
 
-    expect(loops.length, "the control stylesheet parsed as no loops at all").toBe(6);
+    expect(loops.length, "the control stylesheet parsed as no loops at all").toBe(8);
 
     expect(loopsOutsideTheBand(loops)).toEqual([
       "control.css:2 .spinner { edge-flow: 800ms }",
@@ -764,12 +823,15 @@ describe("what the stylesheet is allowed to animate", () => {
     expect(loopsOnSomethingIdle(loops)).toEqual([
       "control.css:2 .spinner { edge-flow }",
       "control.css:5 .badge { glow-pulse }",
+      "control.css:8 .ghost:not(.is-running) { glow-pulse }",
     ]);
 
     expect(unstoppedLoops(loops, stoppedSelectors(broken))).toEqual([
       "control.css:2 .spinner { edge-flow }",
       "control.css:5 .badge { glow-pulse }",
       "control.css:6 .card.is-waiting { glow-pulse }",
+      "control.css:8 .ghost:not(.is-running) { glow-pulse }",
+      "control.css:9 .is-running .inner { glow-pulse }",
     ]);
   });
 

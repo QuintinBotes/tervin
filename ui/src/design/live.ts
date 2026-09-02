@@ -20,6 +20,12 @@
  * states: something is running, waiting, chosen, focused or current. The three in
  * `GRADIENT_AT_REST_SELECTORS` are not states at all, and what they may carry is
  * different, so a single list would have quietly licensed a loop on an idle button.
+ *
+ * **The two functions at the foot are here for the same reason the lists are.** Both scans
+ * have to read a selector rather than only compare it, and both were doing it with
+ * `String.includes`, which cannot tell `.is-running` from `:not(.is-running)` and cannot
+ * tell an element from its descendant. One implementation, read by both, is what stops the
+ * two answers drifting apart.
  */
 
 /**
@@ -75,3 +81,59 @@ export const GRADIENT_AT_REST_SELECTORS = [
   ".tervin-mark",
   ".glow-bar-fill",
 ] as const;
+
+/**
+ * One complex selector with every `:not(...)` argument taken out.
+ *
+ * `:not(.is-selected)` says the element is *not* selected, and a scan asking whether a
+ * selector names a live state read it as one: `.glow-chip:not(.is-selected):hover` was
+ * licensed to paint the gradient by the very class that says it is idle. Negation is the
+ * one place a state name means the opposite of itself, so it is removed before either
+ * question is asked. Read by `chrome.test.ts` and by `motion.test.ts`, each with a line in
+ * its own positive control proving a negated state no longer counts.
+ *
+ * Four passes rather than a loop to exhaustion: `:not(:not(x))` is legal and nothing here
+ * nests further, and an unresolved remainder leaves the state visible, which fails the
+ * scans loudly rather than passing them quietly.
+ */
+export function withoutNegations(selector: string): string {
+  let out = selector;
+  for (let pass = 0; pass < 4 && out.includes(":not("); pass++) {
+    out = out.replace(/:not\([^()]*\)/g, "");
+  }
+  return out;
+}
+
+/**
+ * Whether a reduced-motion rule on `stopSelector` reaches a loop declared on `loopSelector`.
+ *
+ * The pairing used to be `loopSelector.includes(stopSelector)`, which is true by text and
+ * can be false in the cascade. `.glow-pill[data-live] .glow-pill-dot` contains
+ * `[data-live]` and the pill is what carries the attribute; a rule on `[data-live]` sets
+ * `animation: none` on the *pill*, and the dot goes on pulsing. So the question asked here
+ * is the one the browser asks: does the stopping selector match the element the loop is on,
+ * or an ancestor of it.
+ *
+ * `S` matches the element, so it has to appear in the loop selector's last compound; `S *`
+ * matches a descendant, so it has to appear in one of the compounds before it. `base.css`
+ * writes both forms for every live state, which between them cover the element and every
+ * ancestor of it, and that is what `the_reduced_motion_block_stops_exactly_the_live_states`
+ * holds the block to.
+ *
+ * Split on the combinators, which is enough for the selectors this product writes and is
+ * deliberately not a selector parser: an attribute value containing a space would be split
+ * wrongly, and there is none here.
+ */
+export function stopsAnimationOn(loopSelector: string, stopSelector: string): boolean {
+  const descendant = stopSelector.endsWith(" *");
+  const state = descendant ? stopSelector.slice(0, -2).trim() : stopSelector;
+
+  return loopSelector.split(",").every((branch) => {
+    const compounds = withoutNegations(branch)
+      .split(/\s*[>+~]\s*|\s+/)
+      .filter(Boolean);
+    if (compounds.length === 0) return false;
+    const where = descendant ? compounds.slice(0, -1) : compounds.slice(-1);
+    return where.some((compound) => compound.includes(state));
+  });
+}

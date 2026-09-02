@@ -20,6 +20,14 @@
  * mix of a mix, and the three chromes disagree about the hue in a way a component must never
  * have to know: Paper's red is `#D77D79` and Glow's is `#F0716B`.
  *
+ * **The container sits on `--tervin-well-alt`, which is the alt-screen floor.**
+ * `Components.dc.html` draws it on its own `--wellalt`, so the second reader of the darkest
+ * value any chrome writes is the design file's choice rather than this component's. It fits
+ * the token's own argument rather than stretching it: a diff is somebody's source, read the
+ * way a full-screen program's grid is read, and the floor is how the product says a surface
+ * is being read that way. `themes.ts` records it at `wellAlt` and `docs/DESIGN.md` where the
+ * two wells are argued.
+ *
  * **The line is set in the *terminal's* face and not the chrome's.** `--font-mono` and not
  * `--font-meta`, which is the opposite call `.glow-field` makes about a variable's name and
  * is right for the same reason turned around: a variable's name is Tervin's chrome, and a

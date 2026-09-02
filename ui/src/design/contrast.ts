@@ -180,7 +180,7 @@ const BOLD = 700;
  *
  * It returns AA rather than AAA because AA is the level 1.4.3 makes a floor and 1.4.6
  * makes an enhancement — a measurement that reported everything below 7:1 as a problem
- * would fire on both chromes' secondary text, which is the always-on warning
+ * would fire on every chrome's secondary text, which is the always-on warning
  * `docs/DESIGN.md` refuses.
  *
  * Worth knowing before reading a table of results: **no rung on Tervin's type scale is
@@ -245,8 +245,8 @@ function pair(name: string, foreground: string, background: string): ContrastPai
  * This is the half of the old `themeContrast` that survived the split intact, and it
  * moved rather than being deleted: `ink` is primary text and `muted` is secondary
  * information, and whether the workspace can be read is now a property of the chrome
- * alone. There are exactly two chromes, so there are exactly four numbers here and
- * `contrast.test.ts` pins all four.
+ * alone. There are exactly three chromes, so there are exactly six numbers here and
+ * `contrast.test.ts` pins all six.
  *
  * Deliberately not exhaustive. `line` on `panel` is a divider, not text, and measuring
  * it against a text threshold would produce a number that means nothing.

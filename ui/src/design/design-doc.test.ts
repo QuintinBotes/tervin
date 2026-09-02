@@ -27,11 +27,12 @@
  *
  * The spec's other half could not be done as written. 20.15 says to land
  * `Tervin Workspace v3.dc.html` in `docs/reference/` and repoint the document at it;
- * that file is not in this repository and nothing here is it under another name. The
- * pointer therefore stays on the v2 mockup with the warning that it is superseded, and
- * the last describe block below is what keeps the warning honest — the pointer has to
- * resolve, it has to say the build is superseded, and the absence of v3 has to be
- * stated in the document rather than papered over.
+ * that file is not in this repository under that name, and the directory it named is
+ * gone with the v2 mockup that was in it. What ships instead is two design files under
+ * `docs/superpowers/specs/assets/claude-design/`, which the document now names as the
+ * pixel authority. So the last describe block below holds the absence rather than a
+ * pointer: `docs/reference/` is not in the tree, and neither this document nor
+ * `CLAUDE.md` may send anybody to it.
  */
 
 import { describe, expect, it } from "vitest";
@@ -349,11 +350,11 @@ describe("the layout thresholds docs/DESIGN.md publishes", () => {
 });
 
 describe("the materials docs/DESIGN.md publishes", () => {
-  it("names_the_one_elevation_and_the_one_scrim_the_stylesheet_reads", () => {
+  it("names_the_rung_the_base_stylesheet_raises_with_and_the_one_scrim", () => {
     // Both were re-authored in spec 20.7 because a value picked against a dark page is
-    // wrong on a light one, and both are single points of failure: one elevation and one
-    // scrim in the whole product, so a stale claim here is the only place a reader would
-    // find the wrong one.
+    // wrong on a light one, and the scrim is still a single point of failure: one scrim in
+    // the whole product, so a stale claim here is the only place a reader would find the
+    // wrong one.
     //
     // **The document quoted two values and now names two tokens, because there are three
     // of each.** A chrome states its own scrim and its own elevation rungs: the flat two
@@ -362,8 +363,14 @@ describe("the materials docs/DESIGN.md publishes", () => {
     // chromes and wrong about the third. The three values are in the token table above and
     // `holds_the_three_values_applyChrome_writes_for_every_row` checks each of them; what
     // this test holds is the sentence a reader acts on: which token the rule reads.
+    //
+    // **The elevation sentence used to say one rule read one rung and this is the pin that
+    // moved with it.** It was written when nothing but `.overlay-surface` cast a shadow;
+    // the Glow library brought eleven more rules across all three rungs, so the true
+    // sentence is narrower and names the file it is about. `geometry.test.ts` enumerates
+    // every raised rule in both stylesheets and is the other half of the claim.
     const elevation = claim(
-      /One elevation exists in the entire product:\*\* `([^`]+)` on overlays, which is each\s+chrome's `([^`]+)`/,
+      /`base\.css` raises exactly one thing: `([^`]+)` on `\.overlay-surface`, which is each\s+chrome's `([^`]+)`/,
       "the elevation",
     );
     expect(elevation[1]).toBe("--shadow-overlay");
@@ -866,13 +873,19 @@ describe("the prose budgets docs/DESIGN.md publishes", () => {
 });
 
 describe("the reference pointer", () => {
-  it("points_at_no_mockup_at_all_now_that_none_ships", () => {
+  it("sends_nobody_to_the_superseded_build_directory_that_no_longer_exists", () => {
     // Two rules stood here: one holding the pointer paragraph to naming the v2 build and
     // calling it superseded, and one recording that the v3 build was absent. Both existed
     // because a pointer that resolves can still lead an implementer to dark-first chrome
     // with the well painted the same colour as the panel — a defect invisible to a link
     // check. `docs/reference/` is gone, so the honest guard is the opposite one: the
     // document must not send anybody to a directory that is not there.
+    //
+    // **The name is what this holds and not what it used to claim.** It read
+    // `points_at_no_mockup_at_all_now_that_none_ships`, which was a claim about the whole
+    // repository that this test never made and that the tree contradicts: two design files
+    // ship, under `docs/superpowers/specs/assets/claude-design/`, and they are the pixel
+    // authority the document now names. The absence checked here is one directory's.
     expect(existsSync(join(DOCS, "reference"))).toBe(false);
     expect(
       DESIGN_MD,
@@ -892,7 +905,7 @@ describe("the reference pointer", () => {
 
     expect(
       asserted,
-      `docs/DESIGN.md calls itself dark-first. Two chromes ship and one of them is ` +
+      `docs/DESIGN.md calls itself dark-first. Three chromes ship and one of them is ` +
         `light; a rule written for a dark page is a rule that has to be argued again ` +
         `for a light one, and every value re-picked in spec 20 was re-picked for that.`,
     ).toEqual([]);

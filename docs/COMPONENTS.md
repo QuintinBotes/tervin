@@ -457,7 +457,11 @@ by `n - 1`. This is not the bar `docs/INDICATION.md` refuses and carries none of
 
 `DiffView({ hunks, mode, attribution })`. Rows tinted from `--tervin-diff-add` and
 `--tervin-diff-del`, the two tokens `applyChrome` writes for this and nothing else, with the
-line in green or red. **Attribution is required and `null` is the caller saying nobody
+line in green or red. **The container sits on `--tervin-well-alt`**, the darkest value any
+chrome writes and otherwise the ground a full-screen program takes: `Components.dc.html` draws
+the diff on its own `--wellalt`, so this is the design file's pixel, and the argument that carries
+it is that a diff is somebody's source read the way a terminal grid is read.
+**Attribution is required and `null` is the caller saying nobody
 knows**: one badge per hunk, on the hunk's first drawn row, outlined in the role's colour at
 40% of `currentColor` through `.glow-role-*`, with the role's name in it, because five hues
 are five hues nobody has a key for. In two columns it goes on whichever half that row has:
@@ -740,7 +744,7 @@ A command quoted inside chrome. Radius 12, 1px `--well-line`, filled `--well`, t
 is a unit of scrollback. **It is not the well** — the well is a live surface a program is
 drawing into, and this is a quotation of one line. It takes the well's material rather than
 the chrome's so a command quoted in a card reads the same as the command in the pane, under
-either chrome. `--well-line` and not `--line`, because a chrome hairline around a dark slab
+any chrome. `--well-line` and not `--line`, because a chrome hairline around a dark slab
 under Paper is a bevel. This component is where the secret-value rule above lives.
 
 ### Changed-file link — `.file-link`

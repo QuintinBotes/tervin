@@ -10,9 +10,9 @@
  * second failure is the one a screenshot cannot tell from the first.
  *
  * Spec 20.4 took the chrome out of the editor. Fourteen surface fields are gone because
- * there are exactly two chromes and neither is authorable; what is left is the sixteen
+ * there are exactly three chromes and none is authorable; what is left is the sixteen
  * slots, the foreground and the cursor, all of which are drawn on a well the palette
- * does not own. So every measurement here is against *both* wells and the weaker is what
+ * does not own. So every measurement here is against *every* well and the weakest is what
  * the report shows — a palette is not chosen per chrome, and a number that changed when
  * the room got dark would be a number nobody could act on.
  *
@@ -102,7 +102,7 @@ describe("a palette that fails the contrast check", () => {
    *
    * Four of the five are the palettes drawn for a light page, and the flag is the honest
    * outcome of spec 20.4 rather than a defect: their ink colours are dark by design and
-   * the well is dark under both chromes. Spec 20.4 chose to keep them selectable — a
+   * the well is dark under every chrome. Spec 20.4 chose to keep them selectable, since a
    * palette is somebody's prompt — and this warning is the other half of that choice.
    * Nocturne is the fifth and predates the split: its `brightBlack` measures 2.90.
    */

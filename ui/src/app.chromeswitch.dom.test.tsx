@@ -1,13 +1,13 @@
 /**
  * @vitest-environment jsdom
  *
- * Switching between any two chromes moves custom properties and nothing else.
+ * Switching between any two of the three chromes moves custom properties and nothing else.
  *
  * Spec 20.4's exit criterion, and the reason it is worth a test rather than a
  * convention: *"a component never branches on theme — only tokens do"* is the kind of
  * rule that holds until the first `appearance === "light" ? … : …` in a `style` prop,
  * and that line looks completely reasonable in review. What it costs is not obvious
- * either — it is that every surface has to be re-checked under both chromes for ever,
+ * either: it is that every surface has to be re-checked under every chrome for ever,
  * because any of them might now be drawing something the tokens do not describe.
  *
  * So the whole mounted workspace is walked once per chrome, and every element's class list
@@ -63,7 +63,7 @@ function drawnWith(): string[] {
     // xterm's own viewport is the one element that has to move, and it is not a
     // component of Tervin: xterm paints it from the `background` in `toXtermTheme`,
     // which is the chrome's well. It gets its own assertion below rather than an
-    // exemption — the well *is* the difference between the two chromes inside the
+    // exemption, because the well *is* the difference between the chromes inside the
     // terminal, and a test that let it pass unexamined would be excusing the only
     // colour there.
     .filter((el) => !el.classList.contains("xterm-viewport"))

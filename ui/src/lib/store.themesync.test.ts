@@ -179,8 +179,8 @@ describe("an observed change in the system setting", () => {
     expect(reported).toEqual([true]);
   });
 
-  it("both_chromes_measure_dark_so_the_report_is_a_measurement_and_not_a_constant", () => {
-    // Said out loud because the answer is the same under both chromes today, and a
+  it("every_chrome_measures_dark_so_the_report_is_a_measurement_and_not_a_constant", () => {
+    // Said out loud because the answer is the same under every chrome today, and a
     // reader is entitled to ask whether the call is doing anything. It measures the
     // well: a chrome shipping a light one would change this answer, and `chrome.test.ts`
     // is what forbids that. Two facts, and the code holds only the first.

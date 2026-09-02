@@ -199,7 +199,7 @@ export function ApprovalInbox() {
         // replacing it.
         // The accent edge, at the alpha `.notice-strip` already carries. A mix rather than
         // a token because there is no accent-line token to reach for, and a second hex
-        // would have to be kept in step with the accent by hand under both chromes.
+        // would have to be kept in step with the accent by hand under every chrome.
         border: "1px solid color-mix(in srgb, var(--tervin-accent) 30%, transparent)",
         // `--radius-panel` at 8, where the reference build draws 12. The argument is the
         // one `.data-table` settled in `base.css`: the larger corner is what *floats over*

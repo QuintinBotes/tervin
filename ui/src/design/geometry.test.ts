@@ -273,13 +273,13 @@ describe("the one shadow", () => {
     // with the shadow property because a border would have changed the box — the bell's
     // ring, which xterm would have read as a resize.
     //
-    // **A chrome declares three elevation rungs now and this stylesheet reads one.**
-    // `--shadow-overlay` is `var(--tervin-elevation-3)`, the modal rung; rungs 1 and 2
-    // belong to the Glow components of the later phase-2 tasks and `tokens.test.ts`
-    // carries them as unread until those land. So the claim here is unchanged in force
-    // and narrower in wording: the *stylesheet* raises one thing, and a rule that reached
-    // for another rung directly would fail the loop below rather than pass because the
-    // vocabulary grew.
+    // **A chrome declares three elevation rungs and this stylesheet reads one.**
+    // `--shadow-overlay` is `var(--tervin-elevation-3)`, the modal rung. Rungs 1 and 2 have
+    // readers now and they are all in `design/glow/glow.css`, which is why the test below
+    // exists and why `tokens.test.ts` no longer carries either as unread. So the claim here
+    // is unchanged in force and narrower in wording: the *stylesheet* raises one thing, and
+    // a rule that reached for another rung directly would fail the loop below rather than
+    // pass because the vocabulary grew.
     const chrome = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
     const shadows = [...chrome.matchAll(/box-shadow:\s*([^;]+);/g)].map((m) =>
       m[1]!.replace(/\s+/g, " ").trim(),

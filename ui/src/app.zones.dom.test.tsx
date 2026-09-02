@@ -363,7 +363,7 @@ describe("zone 1 and zone 5, and the asymmetry between them", () => {
     ).toEqual([]);
   });
 
-  it("never_makes_the_floor_the_brightest_surface_either_chrome_paints", async () => {
+  it("never_makes_the_floor_the_brightest_surface_any_chrome_paints", async () => {
     await mountApp();
     const { rail } = zones();
     // Whatever the rail actually names, measured — rather than the token this expects
@@ -378,7 +378,8 @@ describe("zone 1 and zone 5, and the asymmetry between them", () => {
         (a, b) => relativeLuminance(b[1]) - relativeLuminance(a[1]),
       )[0]!;
       // A floor is not the brightest thing in a room. The rail was `--tervin-panel`
-      // until spec 20.8, which is the brightest surface under both chromes — and under
+      // until spec 20.8, which was the brightest surface under each of the two chromes that
+      // shipped then, and under
       // Paper that is `#F8F6F1` against a `#F2EFE8` page, so the zone whose whole job
       // is to read as the floor was the one band lighter than everything around it.
       expect(
@@ -394,9 +395,9 @@ describe("zone 1 and zone 5, and the asymmetry between them", () => {
       );
     }
 
-    // And the token itself, because two chromes both happening to satisfy the two
+    // And the token itself, because three chromes all happening to satisfy the two
     // measurements above is not the same as the rail being painted `panel2`, which is
-    // what Paper Chrome names and what a third chrome would have to honour.
+    // what Paper Chrome names and what a fourth chrome would have to honour.
     expect(railToken).toBe("--tervin-raised");
   });
 });

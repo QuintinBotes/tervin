@@ -1,5 +1,5 @@
 /**
- * What the contrast maths says, and what the two chromes and fifteen palettes measure.
+ * What the contrast maths says, and what the three chromes and fifteen palettes measure.
  *
  * Three halves, and they check different things.
  *
@@ -11,8 +11,8 @@
  * fails here rather than shipping as a slightly optimistic ratio.
  *
  * The second is the chrome's own text. It used to be a per-theme claim across fifteen;
- * since spec 20.4 there are two chromes, so there are four numbers and all four are
- * pinned. A chrome is not authorable, which means a regression here is somebody editing
+ * since spec 20.4 a chrome is not a theme, and there are three of them now, so there are
+ * six numbers and all six are pinned. A chrome is not authorable, which means a regression here is somebody editing
  * a constant rather than a user's own choice, and the number is what stops it.
  *
  * The third is the palette on the well, and it is **re-measured per pair** rather than
@@ -476,7 +476,7 @@ describe("the palettes, measured against every well", () => {
     // What the picker prints under every card. `ansi black` is left out of the ranking
     // for the reason the test above states — it is a fill measuring around 1.1 in every
     // palette — and leaving it *in* is what this pins against. It was the minimum of
-    // every palette's pairs under both chromes, so the picker printed the same 1.0–1.3
+    // every palette's pairs under every chrome, so the picker printed the same 1.0–1.3
     // for all fifteen and ranked them by which black was darkest.
     const dark = PALETTES.find((p) => p.id === "tervin-dark")!;
     const graphite = findChrome("graphite");
@@ -956,7 +956,7 @@ describe("the chrome's text at the size it is drawn", () => {
   }
 
   /**
-   * The two chromes' custom properties, by running the shipped `applyChrome`.
+   * Every chrome's custom properties, by running the shipped `applyChrome`.
    *
    * A recording object rather than a real element, and that is the point: the mapping
    * from a design name to a CSS property name lives in exactly one place — the body of
@@ -1090,7 +1090,7 @@ describe("the chrome's text at the size it is drawn", () => {
     {
       name: "the chrome",
       why:
-        "Every surface either chrome paints behind ordinary interface text. A panel, " +
+        "Every surface any chrome paints behind ordinary interface text. A panel, " +
         "the page under it, the raised rail and rows, a dialog's card, a hovered Block.",
       inks: [
         "--tervin-ink",
@@ -1140,7 +1140,7 @@ describe("the chrome's text at the size it is drawn", () => {
     {
       name: "the well",
       why:
-        "The well's interior is the same graphite under both chromes, which is spec " +
+        "The well's interior is the same graphite under every chrome, which is spec " +
         "20.5's rule and what makes a screenshot of output one artefact rather than " +
         "two. `design/well.test.ts` refuses a chrome colour inside a `.well-strip`, so " +
         "these three inks and those two surfaces genuinely never meet the set above.",
@@ -1261,12 +1261,15 @@ describe("the chrome's text at the size it is drawn", () => {
    * the chrome split doing what it was built to do, and it is why nothing here derives one
    * chrome's floor from another's.
    *
-   * **Glow's column is the quietest of the three, and one of its inks is under AA.**
-   * `dim` reaches only 3.55 on the surface it reads weakest against, where the flat
-   * chromes reach 4.59 and 4.71; `muted` clears at 4.52 and the accent at 4.29 does not.
-   * That is a finding rather than a fix: the design pins `ink`, `ink2` and `muted`, this
-   * file measures them, and `BELOW_AA` at the foot of this block enumerates every pair
-   * with its number.
+   * **Glow's column is the quietest of the three, and three of its own inks are under
+   * AA.** `dim` reaches only 3.55 on the surface it reads weakest against, where the flat
+   * chromes reach 4.59 and 4.71; `muted` clears at 4.52 and the accent at 4.29 does not;
+   * and `accent-ink`, a primary button's label, is 3.88 on the hover fill. A fourth entry
+   * in this column is under AA and is not Glow's: `--tervin-well-accent` at 3.93 is the
+   * well's interior, one pinned set shared by all three chromes, so it reads the same
+   * everywhere. That is a finding rather than a fix: the design pins `ink`, `ink2` and
+   * `muted`, this file measures them, and `BELOW_AA` at the foot of this block enumerates
+   * every pair with its number.
    */
   const WORST: Record<string, { glow: number; graphite: number; paper: number }> = {
     "--tervin-ink": { glow: 16.4, graphite: 16.73, paper: 16.97 },
@@ -1301,14 +1304,14 @@ describe("the chrome's text at the size it is drawn", () => {
     // Graphite had to give up: it clears AA on the resting fill and misses on the hover
     // fill at 3.88, and that one pair is enumerated in `BELOW_AA` below.
     "--tervin-accent-ink": { glow: 3.88, graphite: 4.67, paper: 6.86 },
-    // The three that are the same under both chromes by construction: the well's
+    // The three that are the same under every chrome by construction: the well's
     // interior is one pinned set, and the surface that produces the worst of them is
     // `--tervin-well-raised`, which is that set's own. Whichever well is under it, the bar
     // is the harder ground.
     "--tervin-well-ink": { glow: 16.73, graphite: 16.73, paper: 16.73 },
     "--tervin-well-ink-2": { glow: 10.82, graphite: 10.82, paper: 10.82 },
     // `WELL_INTERIOR.wellAcc` is `BRAND.accent`, so this is the same 5.20-to-3.93 fall
-    // one row up, arriving twice because the well's interior is shared by both chromes.
+    // one row up, arriving three times because the well's interior is shared by them all.
     "--tervin-well-accent": { glow: 3.93, graphite: 3.93, paper: 3.93 },
   };
 

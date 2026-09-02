@@ -914,7 +914,7 @@ function ChromeChoice() {
             // dropping the sentence cannot make Tervin look more capable than it is —
             // and the fact behind it is that there would be nothing to tell: a program
             // that set 2031 asked to hear about the *well* it draws in, and the well is
-            // dark under both chromes, so this control moves nothing it can see.
+            // dark under every chrome, so this control moves nothing it can see.
             <div className="meta" data-testid="chrome-followed">
               Paper while the system is light, Graphite while it is dark. The system is
               choosing, so the buttons above are disabled.
@@ -4584,7 +4584,7 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
             </div>
           )}
           {/* `.command-echo`: machine text shown back verbatim, drawn in the well's
-              material so it reads the same under either chrome. It had painted
+              material so it reads the same under any chrome. It had painted
               `--tervin-bg`, the page colour, inside a dialog card, which is a step
               lighter than the page under Graphite and a step darker under Paper.
 

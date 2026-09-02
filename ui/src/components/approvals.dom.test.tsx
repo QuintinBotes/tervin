@@ -346,7 +346,7 @@ describe("what the sheet says before a decision is taken", () => {
   it("quotes_the_line_on_the_wells_material_under_a_label_that_says_it_is_verbatim", async () => {
     // The command is terminal text quoted inside a card, so it is drawn on the material
     // terminal text is drawn on — `.command-echo`, which `design/components.test.ts`
-    // holds to the well's fill under both chromes. The label above it is the claim:
+    // holds to the well's fill under every chrome. The label above it is the claim:
     // this is the line as it will run, which means a variable is shown as the variable.
     const { container } = render(<ApprovalSheet />);
     const box = container.querySelector<HTMLTextAreaElement>('[data-testid="approval-action"]')!;

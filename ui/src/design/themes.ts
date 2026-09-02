@@ -172,6 +172,14 @@ export interface ChromeTokens {
    * own pair; under Paper it is the consequence of Paper's well not having migrated to
    * white yet, so the two wells there are one step apart rather than the design's full
    * inversion. `docs/DESIGN.md` says so where a reader will meet it.
+   *
+   * **There is a second reader and it is not a pane: the Glow diff view sits on this
+   * value.** `Components.dc.html` draws the diff container on its own `--wellalt`, so the
+   * choice is the design file's rather than the stylesheet's, and it is recorded here
+   * because the name says *alt screen* and the second reader is not one. The argument that
+   * makes it consistent is the ordering claim above: a diff is somebody's source, read the
+   * way a full-screen program's grid is read, and the floor is the ground the product uses
+   * to say that. `.glow-diff` in `design/glow/glow.css` carries the same sentence.
    */
   wellAlt: string;
   /**
@@ -627,7 +635,7 @@ export const CHROMES: ChromeTheme[] = [
       // sunk band, and a rail is a floor. The obvious value here is `#171922`, which is
       // the opaque form of the glass in the design's own component file and reads as the
       // design's `--raised`. Taking it makes the floor the brightest surface Glow writes,
-      // which is what `never_makes_the_floor_the_brightest_surface_either_chrome_paints`
+      // which is what `never_makes_the_floor_the_brightest_surface_any_chrome_paints`
       // caught the last time this mapping was made. It costs two contrast findings as
       // well: `muted` on the rail measured 4.36 there and 4.75 here.
       panel2: "#0E0F16",
@@ -708,7 +716,7 @@ export const CHROMES: ChromeTheme[] = [
       // it is darker than `panel`, which is a recess rather than a lift whatever the CSS
       // name says — and the rail is painted from it. Mapped to `--raised` it became the
       // brightest surface Graphite writes, which makes the floor the brightest thing in
-      // the room; `never_makes_the_floor_the_brightest_surface_either_chrome_paints` is
+      // the room; `never_makes_the_floor_the_brightest_surface_any_chrome_paints` is
       // what caught it. `--raised` is a lifted surface and lands on `overlay` below.
       panel2: "#0A0A0C",
       line: BRAND.line,

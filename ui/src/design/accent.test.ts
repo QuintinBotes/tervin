@@ -3,7 +3,7 @@
  *
  * Spec 20.8 states it as a closed list. Teal is the only non-semantic colour in the
  * product and it appears as a 2px nav underline, a 2px left border on a selected row, a
- * 1px button outline, a prompt glyph, a fill on a control no taller than 30px, and the
+ * 1px button outline, a prompt glyph, a fill on a control no taller than 44px, and the
  * seam in the mark. Green, amber and red are states and never emphasis. No second
  * accent, no glows, no tinted section backgrounds.
  *
@@ -15,12 +15,14 @@
  * it plays, and adding one takes this file red until the role is written down.
  *
  * **The exit criterion this file owns is a grep**: the accent in a `background`
- * position must find only controls at or below 30px. A grep is something somebody has
+ * position must find only controls at or below 44px. A grep is something somebody has
  * to remember to run, so it is an assertion instead, and it is resolved rather than
  * read — each fill site names the rule whose box bounds it, and that rule's height is
- * followed through the `--h-*` rungs to a number.
+ * followed through the `--h-*` rungs to a number. The bound was 30 for as long as 30 was
+ * the top of the button set; the Glow scale's rungs are 20 / 28 / 32 / 36 / 44 / 56, and
+ * `keeps_every_accent_fill_inside_the_pill_rung` argues 44 where it is written.
  *
- * **The one deliberate reading of the rule.** "No taller than 30px" measures a control.
+ * **The one deliberate reading of the rule.** "No taller than 44px" measures a control.
  * A vertical drag handle is 5px wide and as tall as the column it divides, so measuring
  * it by height measures the wrong axis: it is a line whose long axis happens to be
  * vertical, and a line is measured across. What the rule is protecting against is the
@@ -559,8 +561,8 @@ describe("the accent as a fill", () => {
     // `line`/`well` step measures 1.2649:1 against a floor of 1.2914:1. It misses by 0.03,
     // which is a smaller margin than Graphite's 0.05, and it is here for the same reason:
     // the entry carries its measured value, so any further erosion fails rather than being
-    // renumbered. The chip is the one control in the product that draws two chromes' worth
-    // of surfaces in 26 pixels, and it is the first place a chrome with a very short value
+    // renumbered. The chip is the one control in the product that draws a whole chrome's
+    // worth of surfaces in 26 pixels, and it is the first place a chrome with a very short value
     // range shows that it has one.
     const BELOW_THE_RULE: Record<string, number> = {
       "glow line/well": 1.2649,

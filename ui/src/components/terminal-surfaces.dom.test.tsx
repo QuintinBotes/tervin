@@ -217,10 +217,14 @@ describe("the face a bar over the grid is drawn in", () => {
 });
 
 describe("the bars a pane draws outside its well", () => {
-  it("the_two_bars_framing_a_pane_are_one_colour_under_both_chromes", async () => {
+  it("the_two_bars_framing_a_pane_are_one_colour_under_every_chrome", async () => {
     // A remote pane whose process has exited draws both at once: the `remote` label
     // along the top and the exit notice along the bottom, in one box.
-    for (const chromeId of ["graphite", "paper"]) {
+    //
+    // `CHROMES` rather than a literal pair: this listed the two that shipped when it was
+    // written and went on listing them after Glow arrived, so the chrome a new workspace
+    // starts on was the one chrome whose bars nothing measured.
+    for (const { id: chromeId } of CHROMES) {
       withChrome(chromeId);
       useWorkspace.setState({
         panes: { [REMOTE]: pane(REMOTE, { remote: true, exited: true, exitCode: 0 }) },
@@ -275,12 +279,12 @@ describe("the bars a pane draws outside its well", () => {
     }
   });
 
-  it("the_two_fills_those_bars_used_to_carry_are_different_colours_under_both_chromes", () => {
+  it("the_two_fills_those_bars_used_to_carry_are_different_colours_under_every_chrome", () => {
     // The measurement behind the claim above, so it is a defect that was closed rather
     // than a preference that was applied. The top bar painted `--tervin-raised` and the
     // bottom one `--tervin-panel`; if those two happened to be one value, the sweep
     // would have been cosmetic and this test would say so.
-    for (const chromeId of ["graphite", "paper"]) {
+    for (const { id: chromeId } of CHROMES) {
       const tokens = chromeTokens(chromeId);
       const raised = tokens.get("--tervin-raised")!;
       const panel = tokens.get("--tervin-panel")!;

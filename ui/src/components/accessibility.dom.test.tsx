@@ -38,6 +38,8 @@ import { SURFACES as DOCK_SURFACES } from "../App";
 import type * as api from "../lib/api";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
 import { containTab } from "../lib/focustrap";
+import { LIVE_STATE_SELECTORS, stopsAnimationOn } from "../design/live";
+import { Pill } from "../design/glow/Pill";
 import { CodeEditor } from "./CodeEditor";
 
 /**
@@ -1701,7 +1703,13 @@ describe("motion under the system setting", () => {
         .map((r) => {
           const value = r.rule.style.getPropertyValue("animation");
           const loops = value.split(/\s+/).includes("infinite");
-          const stop = stopped.find((selector) => r.rule.selectorText.includes(selector));
+          // `stopsAnimationOn` and not `includes`: `.glow-pill[data-live] .glow-pill-dot`
+          // contains `[data-live]`, and a rule on `[data-live]` stops the pill rather than
+          // the dot inside it. The census printed "stopped by [data-live]" for a loop
+          // nothing in the reduce block reached. `design/live.ts` argues the matcher.
+          const stop = stopped.find((selector) =>
+            stopsAnimationOn(r.rule.selectorText, selector),
+          );
           const under = r.media ? ` under ${r.media}` : "";
           if (loops) {
             return `${name}: loops on ${r.rule.selectorText}${under}, stopped by ${stop ?? "nothing"}`;
@@ -1742,11 +1750,105 @@ describe("motion under the system setting", () => {
       "glow-modal-in: once on .glow-modal, reduced to fade-in",
       "glow-modal-out: once on .glow-modal.is-leaving, reduced to fade-in",
       "glow-node-in: once on .glow-graph-node, reduced to fade-in",
-      "glow-pulse: loops on .glow-pill[data-live] .glow-pill-dot, stopped by [data-live]",
+      // The descendant form, and it is the line that changed when the pairing stopped
+      // being a substring match: the attribute is on the pill and the loop is on the dot
+      // inside it, so `[data-live] *` is the rule that reaches it and `[data-live]` alone
+      // never did.
+      "glow-pulse: loops on .glow-pill[data-live] .glow-pill-dot, stopped by [data-live] *",
       "glow-toast-in: once on .glow-toast, reduced to fade-in",
       "glow-toast-out: once on .glow-toast.is-leaving, reduced to fade-in",
       "overlay-scrim-in: once on .overlay-scrim",
     ]);
+  });
+
+  it("the_stop_rule_reaches_the_dot_inside_a_live_pill_and_not_only_the_pill", () => {
+    // The census above is a pairing of two rules by their selectors. This is the element
+    // the pairing is about, mounted: a live pill, whose loop is on the dot inside it and
+    // whose `data-live` is on the pill. A rule naming `[data-live]` alone stops the pill
+    // and leaves the dot pulsing, which is what the sheet said for the whole of Task 4 and
+    // what both text scans reported as stopped.
+    const { container } = render(<Pill state="running" label="running" />);
+    const dot = container.querySelector<HTMLElement>(".glow-pill-dot")!;
+    expect(dot, "the pill drew no dot, so there is nothing to stop").not.toBeNull();
+    expect(container.querySelector("[data-live]"), "the pill is not live").not.toBeNull();
+
+    // **Whether the computed reading means anything is established rather than assumed.**
+    // `glow.css` alone starts the loop on this element with no media query around it, so an
+    // engine applying the cascade answers `glow-pulse` here. jsdom answers `none`: it
+    // implements no expansion of the `animation` shorthand into `animation-name`, quite
+    // apart from evaluating a media query only when its text is `all` or `screen`
+    // (`MediaList-impl.js:128`). Reading `none` off the dot in this environment is therefore
+    // not evidence that anything stopped it, which is the trap the header of this file
+    // describes: an assertion that passes against a stylesheet with the reduce block
+    // deleted is worse than no test.
+    const unguarded = document.createElement("style");
+    unguarded.textContent = glowCss();
+    document.head.append(unguarded);
+    const started = getComputedStyle(dot).animationName;
+    unguarded.remove();
+
+    const style = document.createElement("style");
+    style.textContent = baseCss() + glowCss();
+    document.head.append(style);
+
+    if (started === "glow-pulse") {
+      // The engine resolves the loop, so the computed reading is the real claim: with
+      // `base.css` in the document the reduce block has to take it back to `none`. This
+      // branch is dead under today's jsdom and is what the test becomes when that changes.
+      expect(getComputedStyle(dot).animationName).toBe("none");
+    } else {
+      // The fallback, and it is a claim about the same rule one level up: the reduce block
+      // names a selector that *selects the dot*, which is what the browser would use. Read
+      // through the CSSOM rather than the text, so a rule that parsed into nothing fails
+      // here rather than passing as a string in a file.
+      const stopping = rules()
+        .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
+        .filter((r) => r.rule.style.getPropertyValue("animation") === "none")
+        .flatMap((r) => r.rule.selectorText.split(",").map((s) => s.trim()))
+        // `matches` throws on a selector this engine cannot parse, and `:focus-visible` is
+        // the one in that list old engines refuse. A selector nothing can evaluate is not
+        // the selector this test is about, so it is skipped rather than allowed to fail the
+        // run for a reason unrelated to the claim.
+        .filter((selector) => {
+          try {
+            return dot.matches(selector);
+          } catch {
+            return false;
+          }
+        });
+
+      expect(
+        stopping,
+        `No selector in the reduced-motion block matches the dot inside a live pill, so ` +
+          `the loop on it keeps running for somebody who asked for less motion. The pill ` +
+          `carries data-live and the dot is a child of it: the block needs the descendant ` +
+          `form, [data-live] *, and not only [data-live].`,
+      ).toContain("[data-live] *");
+    }
+
+    style.remove();
+  });
+
+  it("every_live_state_stops_a_loop_on_a_child_as_well_as_on_the_element", () => {
+    // The general form of the pill's case, over `design/live.ts`'s whole list rather than
+    // over the one component that found it. Every state is written twice in the block, as
+    // itself and as a descendant, and a state that lost its second form would take every
+    // future loop on a child with it, silently, since the substring pairing the text scans
+    // used to do would go on calling it stopped.
+    const stopping = new Set(
+      rules()
+        .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
+        .filter((r) => r.rule.style.getPropertyValue("animation") === "none")
+        .flatMap((r) => r.rule.selectorText.split(",").map((s) => s.trim())),
+    );
+
+    expect(
+      [...LIVE_STATE_SELECTORS]
+        .flatMap((state) => [state, `${state} *`])
+        .filter((form) => !stopping.has(form)),
+      `A live state is missing one of its two forms from the reduced-motion block, read ` +
+        `through the CSSOM rather than out of the file.`,
+    ).toEqual([]);
   });
 
   it("no_stylesheet_shouts_a_motion_declaration_the_setting_cannot_overrule", async () => {

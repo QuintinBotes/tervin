@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Every overlay, mounted, under both chromes.
+ * Every overlay, mounted, under every chrome.
  *
  * `design/overlays.test.ts` reads the sources and the stylesheet as text: it says no
  * dialog *writes* a card of its own. That is the guard against the next one being

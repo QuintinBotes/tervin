@@ -4282,7 +4282,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // and a paste into it is not being kept. The strip says what; the border is what
         // makes the pane findable in a split without reading four strips. Amber rather
         // than red: nothing has gone wrong. The well's amber, because this pixel is read
-        // against the well on the inside under both chromes.
+        // against the well on the inside under every chrome.
         border: secureInput
           ? "1px solid var(--tervin-well-amber)"
           : "1px solid var(--tervin-well-line)",

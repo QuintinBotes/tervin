@@ -10,7 +10,7 @@
  *
  * The two halves catch different things. A stylesheet rule for a component nothing
  * renders is dead code that reads as a system; a component that renders differently
- * under two chromes is the failure Paper Chrome is built to prevent — *a component never
+ * under two of them is the failure Paper Chrome is built to prevent: *a component never
  * branches on theme, only tokens do.* So the markup under one chrome is compared against
  * the markup under the other, character for character, and a `chromeId` reaching a `? :`
  * anywhere in a component fails here rather than in a screenshot nobody takes.
@@ -216,8 +216,8 @@ function palettePreviews(container: HTMLElement): HTMLElement[] {
  * the chrome, which is the distinction Paper Chrome's rule actually draws:
  *
  *  - The chrome picker. Saying which chrome is in force is the whole reason it exists,
- *    and its swatches draw both chromes' colours whichever one is on, so the swatch is
- *    the same markup either way and only `aria-pressed` moves.
+ *    and its swatches draw every chrome's colours whichever one is on, so the swatch is
+ *    the same markup whichever is on and only `aria-pressed` moves.
  *  - The terminal-palette previews, which spec 20.4 deliberately draws on the *real*
  *    well: a palette shown on a surface the terminal never has is a preview of something
  *    the user will not get, and the four light palettes' problem is only visible on the

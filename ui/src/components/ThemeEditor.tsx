@@ -6,9 +6,9 @@
  * already draws each palette on the well, so this is that preview made editable.
  *
  * Spec 20.4 took the chrome away from it, and the subtraction is the point rather than a
- * loss. There are exactly two chromes and neither is authorable, so a form that offered
- * fourteen surface colours would have been offering to author a third — and the well the
- * palette is drawn on is the chrome's under both. What is left is what a palette actually
+ * loss. There are exactly three chromes and none is authorable, so a form that offered
+ * fourteen surface colours would have been offering to author a fourth, and the well the
+ * palette is drawn on is the chrome's under all of them. What is left is what a palette actually
  * is: the sixteen slots a program picks from, the foreground the well is read through,
  * and the cursor.
  *
@@ -183,7 +183,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           {/* "Every colour is a hex value" is what the eighteen fields below show, and
               "so a prompt framework follows this palette" is one instance of the clause
               before it. The boundary is the half that stays: a palette does not reach the
-              background, and both chromes put the same dark well under it. */}
+              background, and every chrome puts the same dark well under it. */}
           <div className="meta" style={{ maxWidth: "68ch" }}>
             These are what programs draw themselves with. The background behind them is the
             chrome's, and a palette cannot change it.
@@ -207,8 +207,8 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           // An inner card inside the Settings dialog, so the inner-card corner and not
           // the button rung it was written at. The fill stays `--tervin-raised`: this is
           // the one thing on the surface that has to be noticed, and Paper Chrome's
-          // `panel2` is a step off the card under both chromes — darker under Paper,
-          // lighter under Graphite — which is the only fill in the token set that reads
+          // `panel2` is a step off the card under every chrome, darker under Paper and
+          // lighter under the two dark ones, which is the only fill in the token set that reads
           // as *a different surface* rather than as more of the same one.
           style={{
             padding: "var(--sp-3)",
@@ -269,7 +269,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           {/* The measurements below are what say by how much, which is the report's own
               job rather than something this field has to promise. */}
           <span className="meta">
-            Says what these hues were chosen against. The well is dark under both chromes,
+            Says what these hues were chosen against. The well is dark under every chrome,
             so a palette drawn for a light page reads low here.
           </span>
         </label>
@@ -459,7 +459,7 @@ function formatRatio(ratio: number): string {
 }
 
 /**
- * What the palette measures, under both chromes, and what about it is actually wrong.
+ * What the palette measures, under every chrome, and what about it is actually wrong.
  *
  * A flag, never a gate: the spec says so, and it is right — a low-contrast palette is a
  * legitimate thing to author, and a Save that refuses would be the dead end DESIGN.md

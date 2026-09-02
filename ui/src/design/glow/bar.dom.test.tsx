@@ -13,8 +13,11 @@
  * progress is a count with no total, `TaskProgress` carries no `total` field, and no bar
  * can be drawn from it. This bar is the one exception in the product, and it earns it by
  * having a denominator a person typed. With nothing typed there is no denominator, so
- * there is no bar: the component renders nothing at all rather than an empty track, which
- * would be a picture of a measurement that does not exist.
+ * there is no bar: the component draws no track at all, and says *no acceptance criteria
+ * written* in its place. Not nothing, which is what this paragraph used to claim and what
+ * the first test below has always disproved: a card with no meter and a card whose meter
+ * has not loaded look identical, and an empty track at 0% is a picture of a measurement
+ * that does not exist. The sentence is the honest third answer.
  */
 
 import { afterEach, describe, expect, it } from "vitest";

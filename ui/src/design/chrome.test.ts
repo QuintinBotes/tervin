@@ -70,7 +70,7 @@ import {
   wellIsDark,
 } from "./themes";
 import { composite, relativeLuminance } from "./contrast";
-import { GRADIENT_AT_REST_SELECTORS, LIVE_STATE_SELECTORS } from "./live";
+import { GRADIENT_AT_REST_SELECTORS, LIVE_STATE_SELECTORS, withoutNegations } from "./live";
 
 /** Every custom property `applyChrome` wrote, as name to value. */
 function written(chromeId: string): Map<string, string> {
@@ -307,12 +307,15 @@ describe("the two wells against the chrome around them", () => {
  * a board column that faked depth behind it would be drawing a material that is not
  * there.
  *
- * **Today this passes over a stylesheet with none of them in it**, which is why the
- * positive control below is not optional: it runs the same scan over a sheet written to
- * fail, so a green run here is evidence the scan works rather than evidence the sheet is
- * empty. The components that read these tokens arrive with `glow.css`, and the scan picks
- * that file up the moment it exists because it walks the directory rather than naming a
- * file.
+ * **`glow.css` paints all four shapes and every one of them is under a selector that
+ * allows it**, so the list this scan returns is empty for the reason the rule is about
+ * rather than because there was nothing to read: the gradient on a primary button, a
+ * chosen chip and the criteria bar; the three glows on the pill's live states, a stat
+ * badge and the graph's node; the bloom as a `drop-shadow` on an SVG circle; the blur on
+ * the panel, the card, the modal, the toast, the kebab and the select's list. The positive
+ * control below is still not optional, because an empty answer is what a broken scan gives
+ * too: it runs the same code over a sheet written to fail. The scan found the file without
+ * being told, because it walks the directory rather than naming one.
  */
 describe("where a gradient, a glow and a blur are allowed to appear", () => {
   /**
@@ -380,7 +383,15 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
    */
   const LIVE = [...LIVE_STATE_SELECTORS, ...GRADIENT_AT_REST_SELECTORS];
 
-  /** The surfaces the design says are made of glass, and which may therefore blur. */
+  /**
+   * The surfaces the design says are made of glass, and which may therefore blur.
+   *
+   * Every name here has a rule that blurs, which is the whole point of an allowlist: a
+   * name with no rule behind it is permission granted in advance, and the two that had
+   * none, `.glow-palette` and `.glow-dock`, were removed rather than left waiting. Phase
+   * 2b rebuilds the shell and brings both back with the rules that need them, and adding a
+   * name here at that moment is one line in the commit that draws it.
+   */
   const GLASS = [
     ".glow-panel",
     ".glow-card",
@@ -388,8 +399,6 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
     ".glow-toast",
     ".glow-kebab",
     ".glow-select-list",
-    ".glow-palette",
-    ".glow-dock",
   ];
 
   /**
@@ -412,8 +421,13 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
   function offences(sheet: { name: string; text: string }): string[] {
     const found: string[] = [];
     for (const rule of rulesOf(sheet.text)) {
-      const allowedHere = LIVE.some((state) => rule.selector.includes(state));
-      const glassHere = GLASS.some((surface) => rule.selector.includes(surface));
+      // `withoutNegations` first: `:not(.is-selected)` says the element is *not* selected,
+      // and reading it as a live state licensed the gradient on exactly the elements the
+      // rule is about. `design/live.ts` owns the stripper, so `motion.test.ts` asks the
+      // same question the same way.
+      const selector = withoutNegations(rule.selector);
+      const allowedHere = LIVE.some((state) => selector.includes(state));
+      const glassHere = GLASS.some((surface) => selector.includes(surface));
 
       for (const [, property] of rule.body.matchAll(
         /(background|background-image|border|border-image|border-color)\s*:[^;]*var\(--tervin-gradient\)/g,
@@ -460,13 +474,36 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
     expect(LIVE).toHaveLength(11);
   });
 
+  it("every_surface_named_as_glass_has_a_rule_in_the_sheets_that_blurs", () => {
+    // The allowlist above is permission, and permission granted before a rule exists is
+    // permission nobody is holding to anything: `.glow-palette` and `.glow-dock` sat in it
+    // for a whole task with no rule anywhere in the tree, so the scan was pre-authorising
+    // two surfaces it could not see. Phase 2b writes both, and this is what asks for the
+    // name to arrive in the same commit as the rule that needs it.
+    const blurring = SHEETS.flatMap((sheet) =>
+      rulesOf(sheet.text)
+        .filter((rule) => /backdrop-filter\s*:/.test(rule.body))
+        .map((rule) => rule.selector),
+    );
+    expect(
+      GLASS.filter((surface) => !blurring.some((selector) => selector.includes(surface))),
+      `A surface is named as glass and no rule blurs it. Glass is a material rather than ` +
+        `a state, so a name here exempts that surface from the live-state rule above; a ` +
+        `name with nothing behind it exempts a surface nobody has drawn yet.`,
+    ).toEqual([]);
+  });
+
   it("the_same_scan_fails_on_a_stylesheet_written_to_break_the_rule", () => {
-    // The positive control, and it is what makes the green above worth reading: every
-    // stylesheet the product ships today has none of these declarations in it, so the
-    // assertion passes over an empty set until `glow.css` lands. One rule per shape the
-    // scan looks for, plus three that are allowed so the control cannot pass by rejecting
-    // everything: a blur on a named glass surface, a gradient under a live state, and a
-    // bloom under one.
+    // The positive control, and it is what makes the green above worth reading: an empty
+    // list of offences is also what a scan that has stopped reading anything returns, and
+    // the corpus cannot tell the two apart. One rule per shape the scan looks for, plus
+    // three that are allowed so the control cannot pass by rejecting everything: a blur on
+    // a named glass surface, a gradient under a live state, and a bloom under one.
+    //
+    // **The last rule is the negation case.** `:not(.is-selected)` names a live state and
+    // says the element is not in it, and the scan read that as permission until
+    // `withoutNegations` was put in front of the question, which made the rule about
+    // *unselected* chips the one licensed to paint the chosen chip's gradient.
     const broken = {
       name: "control.css",
       text: `
@@ -478,10 +515,12 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
         .glow-modal { backdrop-filter: var(--tervin-glass-blur); }
         .tab.is-selected { background: var(--tervin-gradient); }
         .node.is-running { filter: drop-shadow(0 0 10px var(--x)); }
+        .chip:not(.is-selected) { background: var(--tervin-gradient); }
       `,
     };
     expect(offences(broken).sort()).toEqual([
       "control.css .board-column { backdrop-filter }",
+      "control.css .chip:not(.is-selected) { background: gradient }",
       "control.css .w { filter: drop-shadow }",
       "control.css .x { background: gradient }",
       "control.css .y { border: gradient }",

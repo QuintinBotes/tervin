@@ -3,7 +3,7 @@
  *
  * What the well is made of, and what the chrome is not allowed to do to it.
  *
- * `chrome.test.ts` measures the token set: nothing either chrome writes is darker than
+ * `chrome.test.ts` measures the token set: nothing any chrome writes is darker than
  * the well. `app.well.dom.test.tsx` measures the mounted workspace: nothing painted
  * behind the well is as dark as it. This file measures the half neither can reach — the
  * stylesheet — and the claim spec 20.5 adds to 20.4's:
@@ -12,7 +12,7 @@
  * > everything drawn *inside* it is the same colour under Paper as under Graphite.
  *
  * That is the brief's own reason for pinning six well-content values: a screenshot of
- * output is the same artefact under either chrome. Tervin's own bars sit on that same
+ * output is the same artefact under any chrome. Tervin's own bars sit on that same
  * dark rectangle — the sticky command header, the broadcast and secure-input marks, the
  * scrollback and jump-to-bottom strips, and the two that speak for a stopped session —
  * so they are part of the artefact and not of the furniture around it.
@@ -136,7 +136,7 @@ describe("what the stylesheet draws on the well", () => {
       for (const name of tokensIn(rule.body)) {
         if (name.startsWith("--tervin-well")) continue;
         // Spacing, type, radius and the user's mono face carry no colour, so they are
-        // the same instruction under either chrome.
+        // the same instruction under any chrome.
         if (!name.startsWith("--tervin-") || name === "--tervin-font-mono") continue;
         chromeColours.push(`${rule.selector} reads ${name}`);
       }
@@ -215,7 +215,7 @@ describe("what a chrome may change about the well", () => {
     // Ordering says a bar lifts off the well. It does not say the text on the bar can be
     // read, and the two come apart the moment somebody picks a darker grey for one of
     // them. Every pinned interior colour is measured against both surfaces it is drawn
-    // on — the well itself and the bar on it — under both chromes, because the interior
+    // on, the well itself and the bar on it, under every chrome, because the interior
     // is one set of values serving two wells.
     for (const chrome of CHROMES) {
       const properties = written(chrome.id);
@@ -252,7 +252,7 @@ describe("what a chrome may change about the well", () => {
       expect(
         relativeLuminance(properties.get("--tervin-well")!),
         `${chrome.name}'s well is light, so the six pinned well-content colours are ` +
-          `light-on-light. The well is dark under both chromes by decree.`,
+          `light-on-light. The well is dark under every chrome by decree.`,
       ).toBeLessThan(relativeLuminance(properties.get("--tervin-well-ink")!) / 10);
     }
   });

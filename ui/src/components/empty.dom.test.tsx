@@ -1011,7 +1011,7 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   },
   "components/ThemeEditor.tsx": {
     lists: false,
-    because: "Sixteen fixed ANSI slots and two chromes. Neither can be empty.",
+    because: "Sixteen fixed ANSI slots and three chromes. Neither can be empty.",
   },
   "components/ThreadPanel.tsx": { lists: true },
   "components/Triggers.tsx": { lists: true },

@@ -316,7 +316,7 @@ describe("the one overlay card", () => {
   it("pins_the_material_the_card_is_made_of_under_every_chrome", () => {
     // The values themselves, so that "every dialog reads one rule" and "the rule says
     // the right thing" are two failures rather than one. The fill is `--tervin-overlay`
-    // and not `--tervin-panel`: `overlay` is the token both chromes declare *for* this
+    // and not `--tervin-panel`: `overlay` is the token every chrome declares *for* this
     // surface, and under Paper it sits between the page and the panel, which is what
     // makes a floating card read as floating rather than as a brighter panel.
     //

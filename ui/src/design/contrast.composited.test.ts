@@ -403,7 +403,7 @@ const BOUNDARIES: { name: string; line: string; against: string; required: boole
     name: "the focused pane's edge",
     // `--tervin-well-accent` and not `--tervin-accent`, and the difference is the whole
     // point of that token existing. `outline-offset: -1` draws this on the well's own
-    // border pixel, so it is read against the well under both chromes, and Paper's chrome
+    // border pixel, so it is read against the well under every chrome, and Paper's chrome
     // accent is a dark indigo that all but vanishes there: 2.77:1, which this test found
     // by using the wrong token and which base.css had already argued its way out of.
     // Left as a comment rather than deleted, because the wrong token gives a plausible

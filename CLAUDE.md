@@ -344,7 +344,10 @@ have and others do not is a branch waiting to be written.
 draws into; `--tervin-well-alt` replaces it on a pane the moment a program claims the
 alternate screen, and *that* is the darkest colour any chrome writes, strictly, with
 no exceptions, which `chrome.test.ts` holds by compositing a translucent token over its
-own chrome's page before measuring it. This sentence used to read "the well is
+own chrome's page before measuring it. The floor has one reader that is not a pane, and
+the diff view sits on the same value, the design's choice: `Components.dc.html` draws the
+diff container on its own `--wellalt`, and the argument is that a diff is somebody's source
+read the way a full-screen program's grid is read. This sentence used to read "the well is
 always the darkest surface on screen" and it was overturned deliberately: the product was
 painting the alt-screen value all the time, so it had nowhere darker to go and `vim`
 arrived on the same rectangle the prompt had been on. Under Graphite the ordinary well
