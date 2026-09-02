@@ -1191,7 +1191,12 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
       className="col grow"
       style={{ gap: "var(--sp-4)", padding: "var(--sp-4)", minWidth: 0, minHeight: 0 }}
     >
-      <SurfaceHeader kicker="plan" title={thread.title} line={provenance} />
+      {/* "specs", not "plan": the kicker is the *surface's* name in the machine
+          vocabulary, and this component draws Specs from phase 2b on. The component keeps
+          its own name because phase 3 folds it into Specs' proposed tasks rather than
+          renaming it here, but a kicker naming a surface the switcher does not have would
+          tell a reader they were somewhere that does not exist. */}
+      <SurfaceHeader kicker="specs" title={thread.title} line={provenance} />
 
       {/* The control row, which is the surface's own state before it is its controls: what
           the agent is doing, and when the plan on screen was proposed. Both are drawn

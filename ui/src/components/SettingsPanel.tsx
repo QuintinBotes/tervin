@@ -510,7 +510,7 @@ function Choice({
  * It was a dialog over whatever surface you were on until phase 2b, and the change is a
  * decision rather than a re-skin: a dialog is an interruption you answer and dismiss, and
  * this is a place with a five-page sub-nav and twelve sections in it. Three things left
- * with the dialog and each was part of being one — the scrim, the fixed 940 by 660 box,
+ * with the dialog and each was part of being one: the scrim, the fixed 940 by 660 box,
  * and the Close button, which a place has no need of because the way out is the surface
  * you go to next.
  *
@@ -537,9 +537,9 @@ export function SettingsSurface() {
       // between the rail and the section, in place of `.row`'s own 8. The rule that used
       // to stand there is gone with it: the reference draws no divider at all, and it
       // does not need one, because the selected row of the rail is a filled shape rather
-      // than an edge. Until that fill lands the selection is still marked —
+      // than an edge. Until that fill lands the selection is still marked:
       // `.nav-col > .nav-item[aria-selected]` reserves a 2px accent edge on the leading
-      // side — so removing the divider takes nothing away that says where you are.
+      // side, so removing the divider takes nothing away that says where you are.
       style={{ alignItems: "stretch", gap: "var(--sp-7)", minWidth: 0, minHeight: 0 }}
     >
       <nav
@@ -563,7 +563,7 @@ export function SettingsSurface() {
           <button
             key={id}
             className="nav-item"
-            // Both, and neither is redundant — the same pair the surface switcher
+            // Both, and neither is redundant: the same pair the surface switcher
             // carries. `aria-selected` is what the accent fill is drawn from and what
             // this panel's own tests read, but it is not supported on a button's role
             // and assistive technology drops it. Only that half was written here once,
@@ -589,8 +589,8 @@ export function SettingsSurface() {
 
           Keyed on the page so switching rails unmounts what was open. Every section here
           reads on mount, and a page that kept a closed group's state would answer a
-          second visit with the first visit's data — the thing this panel is least
-          allowed to do, since half of what it reports is what a machine said. */}
+          second visit with the first visit's data, which is the thing this panel is
+          least allowed to do, since half of what it reports is what a machine said. */}
       <div
         className="grow"
         key={page}

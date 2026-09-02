@@ -52,7 +52,7 @@ The whole-branch review then found seventeen things to fix and one commit landed
 
 Twelve surfaces in one list drawn as a tab row and a rail, the 56px top bar with the mark and the right cluster, toasts in place of the notice rail, the status bar under the well, the dock and the workspace frame gone, Board as home. The first commit where the app looks like the design.
 
-- [ ] `SURFACES` to twelve with the `tab` flag; tab row; rail with collapse; keymap chords. in progress — the list, the flag and the chords landed 2026-09-02, "Twelve surfaces in one list, and every chord and document that names them moves with it"; the tab row and the rail are task 2's.
+- [ ] `SURFACES` to twelve with the `tab` flag; tab row; rail with collapse; keymap chords. in progress: the list, the flag and the chords landed 2026-09-02, "Twelve surfaces in one list, and every chord and document that names them moves with it"; the tab row and the rail are task 2's.
 - [ ] Top bar: default agent and model chip, git chip, token sparkline, health dot, bell, identity. open.
 - [ ] The mark: `Mark.tsx` from `assets/tervin-mark.svg`; app icons regenerated. open.
 - [x] `TasksSurface` retired: background tasks stay in the Deck, `.tervin/` workflows move to Board automation. done, 2026-09-02, "Twelve surfaces in one list, and every chord and document that names them moves with it".

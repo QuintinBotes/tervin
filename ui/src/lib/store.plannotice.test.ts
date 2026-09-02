@@ -4,7 +4,7 @@
  * The plan notice said `⌘2` and had said it for the life of the surface. `⌘2` was
  * Agents; the plan review was `⌘5`. A reader who followed the instruction landed on the
  * wrong surface, and nothing went red, because a chord written as a string literal is not
- * a claim anything can check — `docs.chords.test.ts` scans the *documents* and stops at
+ * a claim anything can check: `docs.chords.test.ts` scans the *documents* and stops at
  * the repository's Markdown.
  *
  * So the assertion here is not "the notice says ⌘4". That would be the same literal one

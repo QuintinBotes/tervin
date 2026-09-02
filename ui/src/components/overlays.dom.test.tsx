@@ -189,8 +189,8 @@ afterEach(() => {
  * sees.
  *
  * Settings left this list in phase 2b. It is a surface now rather than a card over one,
- * so it has no card to hold to the shared recipe — which is a dialog becoming a place,
- * not a dialog escaping the rule.
+ * so it has no card to hold to the shared recipe, which is a dialog becoming a place
+ * rather than a dialog escaping the rule.
  */
 const OVERLAYS: Array<
   [name: string, element: React.ReactNode, open?: (view: RenderResult) => void]

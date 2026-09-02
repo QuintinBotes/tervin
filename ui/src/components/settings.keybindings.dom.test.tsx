@@ -129,7 +129,7 @@ describe("recording a chord in Settings", () => {
     // situation the recording has to survive. The editor is on screen and the window
     // handler answers the chord from the global bindings anyway. ⌘T takes the workspace
     // to the Terminal surface as well as opening a pane, which is what a live chord
-    // doing its whole job looks like — and is why the editor has to be reopened before
+    // doing its whole job looks like, and is why the editor has to be reopened before
     // the half this test is about.
     const before = Object.keys(useWorkspace.getState().panes).length;
     pressKey(document.body, "t", { meta: true });
@@ -551,7 +551,7 @@ describe("bindings the user authors whole", () => {
     // ⌘P, which `palette.open.previous` holds globally. It has been ⌘K and it is not
     // again: ⌘K is `palette.open` globally *and* `terminal.clear` in a pane, and a
     // global binding on the same chord as a pane-scoped one is shadowing rather than a
-    // clash — so a custom binding on ⌘K would collide with the palette and the question
+    // clash, so a custom binding on ⌘K would collide with the palette and the question
     // would be about the wrong one of the two. A collision is the same keys in the same
     // scope, and ⌘P is a chord with exactly one holder in that scope.
     pressKey(document.body, "p", { meta: true });

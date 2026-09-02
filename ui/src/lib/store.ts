@@ -4304,10 +4304,14 @@ export function planReadyNotice(state: WorkspaceState): string {
 }
 
 export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get) => ({
-  // Board, not Terminal: the v3 build's home is the work in flight rather than the well,
-  // and a fresh workspace opens on it. A stored surface still wins — session restore
-  // writes `surface` from the saved session, so this is the answer for a profile that
-  // has none rather than a surface anybody is returned to.
+  // Board, not Terminal: the v3 build's home is the work in flight rather than the well.
+  //
+  // **This is every launch, not only a first one.** No surface is persisted: `session.ts`'s
+  // `SnapshotSource` has no `surface` field, and `restoreSession` writes `tabs`, `panes`,
+  // `activeTabId` and `broadcast` and nothing else. So a window that reopens six panes
+  // still opens on Board, and somebody who spent yesterday in the Ledger starts here
+  // tomorrow. Whether the surface should be remembered is a decision phase 2b has not
+  // taken; what this comment must not do is describe a restore that no code performs.
   surface: "board",
   listColumnWidth: 320,
   // Unified until the user says otherwise, and unified is also what an unreadable

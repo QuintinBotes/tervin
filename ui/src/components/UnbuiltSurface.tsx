@@ -1,11 +1,11 @@
 /**
- * What a surface on the rail says while it has not been written yet.
+ * What a surface in the switcher says while it has not been written yet.
  *
  * The v3 shell draws twelve surfaces and four of them are built by later phases. There
- * were two other ways to spend the interval and both are worse. Leaving them off the rail
- * re-creates the defect CLAUDE.md records — a surface bound to a chord and named nowhere,
- * which is the one a search cannot find — and drawing a rail item that switches to a blank
- * rectangle is the silent disabled control `docs/DESIGN.md` rejects by name.
+ * were two other ways to spend the interval and both are worse. Leaving them out of the
+ * switcher re-creates the defect CLAUDE.md records, a surface bound to a chord and named
+ * nowhere, which is the one a search cannot find; and drawing a switcher item that goes
+ * to a blank rectangle is the silent disabled control `docs/DESIGN.md` rejects by name.
  *
  * So the surface is real, reachable, and honest about being empty: it says the tree does
  * not have it and names the section of the specification that describes what will be
@@ -13,40 +13,47 @@
  * to press: nothing a reader can do from here builds the surface, and offering a key that
  * moved them somewhere else would be advice about a different problem.
  *
- * **Nothing here claims a capability.** No counts, no chips, no controls — the whole of
+ * **Nothing here claims a capability.** No counts, no chips, no controls: the whole of
  * the surface is the absence and the reference, because every other element would be a
  * picture of a feature the tree does not have.
+ *
+ * **The list below holds ids and nothing else, and the label comes from `SURFACES`.** It
+ * carried its own copy of the four labels for one commit, which is the two-lists defect
+ * in miniature: a surface renamed in `SURFACES` would have gone on being called by its
+ * old name in the one sentence drawn on its face. `components/empty.dom.test.tsx` holds
+ * the other half, that no id here is one `App.tsx` renders a built component for: this
+ * component is mounted unconditionally, so an entry left behind would draw the absence
+ * over whatever was built.
  *
  * Each entry leaves with the phase that writes its surface, and the last one takes this
  * file with it.
  */
 
+import { SURFACES } from "../App";
 import { Empty } from "../design/glow/Empty";
 import type { Surface } from "../lib/store";
 
 /** The specification every one of these sentences points at. */
 const SPEC = "docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md";
 
-/** A surface the rail offers, the specification describes, and this tree does not have. */
+/** A surface the switcher offers, the specification describes, and this tree lacks. */
 interface Unbuilt {
   surface: Surface;
-  /** The name on the rail, repeated here so the sentence reads as the label does. */
-  label: string;
   /** Which phase of the v3 build writes it, from the specification's section 14. */
   phase: string;
 }
 
 /**
- * The four, in rail order.
+ * The four, in `SURFACES` order.
  *
  * Specs is deliberately not among them: it is drawn by `PlanSurface` until phase 3 folds
  * the plan review into it, so it has content rather than an absence.
  */
 export const UNBUILT: Unbuilt[] = [
-  { surface: "overview", label: "Overview", phase: "phase 5" },
-  { surface: "board", label: "Board", phase: "phase 3" },
-  { surface: "runs", label: "Runs", phase: "phase 3" },
-  { surface: "insights", label: "Insights", phase: "phase 5" },
+  { surface: "overview", phase: "phase 5" },
+  { surface: "board", phase: "phase 3" },
+  { surface: "runs", phase: "phase 3" },
+  { surface: "insights", phase: "phase 5" },
 ];
 
 /**
@@ -63,6 +70,14 @@ export function unbuilt(surface: Surface): Unbuilt | null {
 export function UnbuiltSurface({ surface }: { surface: Surface }) {
   const entry = unbuilt(surface);
   if (!entry) return null;
+  // Read here rather than at module scope, and that is load-bearing: `App.tsx` imports
+  // this file, so this file is evaluated first and `SURFACES` is not yet assigned when
+  // the module body runs. At render time the cycle has closed and the list is there.
+  const label = SURFACES.find((row) => row.id === entry.surface)?.label;
+  // An id this list holds and the one list does not. Nothing rather than "The undefined
+  // surface is not built": a sentence naming no surface is worse than a blank rectangle,
+  // and `empty.dom.test.tsx` is what turns the state itself into a failure.
+  if (label === undefined) return null;
   return (
     <div
       className="grow col"
@@ -70,7 +85,7 @@ export function UnbuiltSurface({ surface }: { surface: Surface }) {
       style={{ minWidth: 0, minHeight: 0 }}
     >
       <Empty
-        absent={`The ${entry.label} surface is not built in this tree yet`}
+        absent={`The ${label} surface is not built in this tree yet`}
         route={{
           kind: "path",
           path: `${SPEC} section 6`,

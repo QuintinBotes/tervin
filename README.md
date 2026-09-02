@@ -61,14 +61,14 @@ Anything that speaks ACP or the OpenAI dialect can be added from Settings. The t
 
 ## Twelve surfaces
 
-Terminal ⌘1, Board ⌘2, Agents ⌘3, Specs ⌘4 and Settings ⌘5 are the five the tab row draws. Overview ⌘6, Runs ⌘7, Insights ⌘8, Review ⌘9 and Ledger ⌘0 are the rest of the digits; History ⇧⌘8 and Debug ⇧⌘9 are the two you go to deliberately.
+Terminal ⌘1, Board ⌘2, Agents ⌘3, Specs ⌘4 and Settings ⌘5 are the five marked `tab: true`, which the shell's tab row reads. Overview ⌘6, Runs ⌘7, Insights ⌘8, Review ⌘9 and Ledger ⌘0 are the rest of the digits; History ⇧⌘8 and Debug ⇧⌘9 are the two you go to deliberately.
 
 - **Agents** is where something is waiting on you. Its badge counts decisions, not running agents.
 - **Ledger** is every command and every refusal in order, each row sealed against the one before it. Tamper-evident, not signed.
 - **Settings** is a surface rather than a dialog over one: a place with a five-page sub-nav, not an interruption.
-- **Overview, Board, Runs and Insights are not built in this tree yet.** Each is on the rail, reachable by its chord, and says on its own face that it is not written and which phase of the v3 build writes it. Nothing on them claims a capability.
+- **Overview, Board, Runs and Insights are not built in this tree yet.** Each is in the switcher, reachable by its chord, and says on its own face that it is not written and which phase of the v3 build writes it. Nothing on them claims a capability.
 
-The rail, the tab row, the command palette and the layout modes read one list, so a surface cannot be in the navigation and missing from a search.
+The switcher, the command palette and the layout modes read one list, so a surface cannot be in the navigation and missing from a search.
 
 ## Keys
 

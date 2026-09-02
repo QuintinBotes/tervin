@@ -1418,7 +1418,7 @@ export interface SurfaceRef {
    * Measure the one element the match *wraps* rather than the match itself.
    *
    * Every dialog in the product is a card inside a full-window scrim, and it is the
-   * scrim that carries the testid — so `[data-testid="palette-dialog"]` is the whole
+   * scrim that carries the testid, so `[data-testid="palette-dialog"]` is the whole
    * viewport and the thing worth measuring is its only child. This is the same walk
    * `components/overlays.dom.test.tsx` makes for the same reason, and it is why a card
    * needs no testid of its own: it is found through the dialog that owns it.

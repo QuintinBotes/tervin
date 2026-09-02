@@ -124,7 +124,7 @@ describe("loading bindings at startup", () => {
     // History has now moved three times: `mod+5` until Debug and Tasks went into the nav
     // ahead of it, `mod+7` until the redesign put Agents and the Ledger at the front,
     // `mod+8` until the v3 shell numbered twelve surfaces, and `mod+shift+8` now. That it
-    // has moved three times is the point — a user who had already moved History to ⇧⌘7
+    // has moved three times is the point: a user who had already moved History to ⇧⌘7
     // must keep ⇧⌘7 through all of them, and must *not* acquire the new default as well.
     // An override is a replacement, and a merge that added the new default beside the old
     // override would leave the surface on two chords, one of which the user never asked

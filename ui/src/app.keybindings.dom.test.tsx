@@ -329,10 +329,16 @@ describe("which bindings actually do something", () => {
     // dispatch pasted from the row above it, would pass every other assertion in this
     // file.
     //
-    // **The digits are the specification's, not the rail's order.** ⌘1 to ⌘5 are the five
-    // the tab row draws, in tab order; ⌘6 to ⌘0 are the rest in rail order. The run has
-    // no hole in it any more: ⌘6 was empty for as long as Tasks was out of the dock, and
-    // Overview took it.
+    // **The digits are the specification's, not the switcher's order.** ⌘1 to ⌘5 are the
+    // five marked `tab: true`, in tab order; ⌘6 to ⌘0 are the rest in rail order. The run
+    // has no hole in it any more: ⌘6 was empty for as long as Tasks was out of the dock,
+    // and Overview took it.
+    //
+    // **⌘, is the thirteenth press and is not a digit.** It is a second action id,
+    // `settings.open`, reaching the same surface ⌘5 reaches, and it is here rather than
+    // taken on trust because two ids landing on one surface is exactly the arrangement
+    // where one of them can quietly stop landing. It is pressed last, from Debug, so the
+    // move it makes is a real one rather than a surface that was already showing.
     const order: [string, Surface, boolean][] = [
       ["1", "terminal", false],
       ["2", "board", false],
@@ -346,12 +352,13 @@ describe("which bindings actually do something", () => {
       ["0", "ledger", false],
       ["8", "history", true],
       ["9", "debug", true],
+      [",", "settings", false],
     ];
 
     await mountApp();
-    for (const [digit, surface, shift] of order) {
-      const chord = `mod+${shift ? "shift+" : ""}${digit}`;
-      const { reachedTarget } = pressKey(document.body, digit, { meta: true, shift });
+    for (const [key, surface, shift] of order) {
+      const chord = `mod+${shift ? "shift+" : ""}${key}`;
+      const { reachedTarget } = pressKey(document.body, key, { meta: true, shift });
       expect(
         { chord, surface: useWorkspace.getState().surface, reachedTarget },
         `${formatChord(chord)} did not land on ${surface}`,
@@ -752,8 +759,8 @@ describe("the bar that names the bindings in force", () => {
     //
     // A wide window, and that is load-bearing rather than incidental: the bar draws as
     // many hints as it estimates will fit, and Find in terminal is the seventeenth global
-    // in the table — it was the sixteenth until the palette's previous chord took a row
-    // of its own. At the 1400px this file otherwise runs at the bar stops long before it,
+    // in the table, having been the sixteenth until the palette's previous chord took a
+    // row of its own. At the 1400px this file otherwise runs at the bar stops long before it,
     // and every absence asserted below would hold because the row ran out of room.
     setWindowWidth(2600);
     withHintBar();

@@ -722,13 +722,13 @@ defect as a key that does nothing.
 `⌘K` is the palette everywhere and `terminal.clear` inside a pane, which is the one chord in the
 product bound in two contexts. The pane wins it, because a scoped binding shadows a global one; the
 pill in the top bar draws a `⌘K` cap and the palette is what it opens from everywhere else. `⌘P`
-opens it too, under `palette.open.previous`, so a hand that learned the previous chord still works —
-a second row rather than a second chord on the same row, because a binding is rebound by its id and
-one row holding two chords would move both and put back one.
+opens it too, under `palette.open.previous`, so a hand that learned the previous chord still works.
+That is a second row rather than a second chord on the same row, because a binding is rebound by
+its id and one row holding two chords would move both and put back one.
 
-**The twelve surfaces have twelve chords.** ⌘1 to ⌘5 are the five the tab row draws, in tab order;
-⌘6 to ⌘0 are the rest in rail order; History and Debug are shifted, because there are ten digits and
-twelve surfaces and those two are the ones anybody goes to deliberately.
+**The twelve surfaces have twelve chords.** ⌘1 to ⌘5 are the five marked `tab: true`, in tab order;
+⌘6 to ⌘0 are the rest in rail order; History and Debug are shifted, because there are ten digits
+and twelve surfaces and those two are the ones anybody goes to deliberately.
 
 | Key | Action |
 |---|---|

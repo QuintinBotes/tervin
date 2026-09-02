@@ -1081,9 +1081,10 @@ which is why `waitForAnswer` is untimed. A trigger fails that test.
 **Every route in is that press, and it was checked rather than assumed.** Three call sites reach
 `startStepRun`: `Workflows.tsx` and `Notebook.tsx`, each a button under a listed sequence, and
 `lib/triggers.ts`, the one caller with nobody at the keyboard and the one that sets `trigger`. A
-fourth was the Tasks surface's own listing until phase 2b retired the surface. A trigger cannot reach a committed sequence, since `TriggerAction`'s `Run` carries a
-command line rather than a workflow's name, and AppleScript's `run workflow` resolves a name and
-*opens that workflow's consent surface*, submitting nothing.
+fourth was the Tasks surface's own listing, until phase 2b retired the surface. A trigger cannot
+reach a committed sequence, since `TriggerAction`'s `Run` carries a command line rather than a
+workflow's name, and AppleScript's `run workflow` resolves a name and *opens that workflow's
+consent surface*, submitting nothing.
 
 **A fifth `Actor` arm was declined.** `Actor` is the same four actors `rules_engine::ActionContext`
 distinguishes, because a ledger that grouped them differently from the gate that classified them
@@ -1289,14 +1290,14 @@ open.
 **Panes are a tree, not a list.** The moment someone splits one half of an existing split, the second
 thing anyone does in a terminal, a list cannot express it.
 
-**There are twelve surfaces and exactly one list of them.** Overview, Terminal, Board, Agents, Specs,
-Runs, Insights, Review, Ledger, History, Debug and Settings; `SURFACES` in `App.tsx` is exported and
-the switcher, the palette and the surface dispatch read it rather than a literal of their own, which
-is how History came to be the one surface a search could not find. Five carry a `tab` flag, which is
-the second *rendering* rather than a second list, and four — Overview, Board, Runs and Insights — are
-not written in this tree and say so on their own faces. Plan's component draws Specs until phase 3
-folds the plan review into it; Tasks was retired in phase 2b, its background work now drawn by the
-Deck.
+**There are twelve surfaces and exactly one list of them.** Overview, Terminal, Board, Agents,
+Specs, Runs, Insights, Review, Ledger, History, Debug and Settings; `SURFACES` in `App.tsx` is
+exported and the switcher, the palette and the surface dispatch read it rather than a literal of
+their own, which is how History came to be the one surface a search could not find. Five carry a
+`tab` flag, which the shell's tab row reads and which is a second *rendering* rather than a second
+list; four of the twelve, Overview, Board, Runs and Insights, are not written in this tree and say
+so on their own faces. Plan's component draws Specs until phase 3 folds the plan review into it;
+Tasks was retired in phase 2b, its background work now drawn by the Deck.
 
 **Chrome and palette are two types, and the well belongs to the chrome.** A `ChromeTheme` is the
 workspace furniture and there are exactly two, Paper and Graphite; a `TerminalPalette` is the

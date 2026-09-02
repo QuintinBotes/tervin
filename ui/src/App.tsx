@@ -241,7 +241,7 @@ const triggerFirePorts: TriggerFirePorts = {
 };
 
 /**
- * The surfaces, in the order the rail shows them, and which five the tab row draws.
+ * The surfaces, in the order the switcher shows them, and which five carry `tab`.
  *
  * Exported because the palette lists them too, and it used to list them from a literal
  * of its own: that copy had four members to this one's five, so History — bound to ⌘5,
@@ -249,32 +249,32 @@ const triggerFirePorts: TriggerFirePorts = {
  * find. Two lists cannot disagree if there is one. That is why adding a surface here is
  * the whole of adding it to the palette, the keymap's table and the switcher as well.
  *
- * **`tab` is the second rendering, not a second list.** The v3 shell draws the whole
+ * **`tab` is a second rendering, not a second list.** The v3 shell draws the whole
  * twelve on a rail and the five most-used of them as a tab row over the surface, so the
- * flag says which member appears twice. `TAB_SURFACES` below is that filter and is what
- * the tab row reads; a literal of five ids anywhere would be the same defect one list
- * higher up.
+ * flag says which member appears twice. `TAB_SURFACES` below is that filter, and the
+ * shell's tab row reads it when the shell task lands; nothing in this tree reads it yet,
+ * and a literal of five ids anywhere would be the same defect one list higher up.
  *
- * **Four of these are not built in this tree yet** — Overview, Board, Runs and Insights —
+ * **Four of these are not built in this tree yet**, Overview, Board, Runs and Insights,
  * and each draws an `Empty` naming the specification. Specs is not among them: it draws
  * the plan review `PlanSurface` has always drawn, until phase 3 folds it in. All four are
- * on the rail rather than absent from it, because a surface reachable by a chord and
+ * in the switcher rather than absent from it, because a surface reachable by a chord and
  * named nowhere is precisely the defect this one-list rule exists to prevent.
  */
 export const SURFACES: { id: Surface; label: string; tab: boolean }[] = [
-  // First on the rail and not in the tab row: Overview is the morning read, and the tab
-  // row is for what a working session moves between.
+  // First, and not one of the five: Overview is the morning read, and the tab row is for
+  // what a working session moves between.
   { id: "overview", label: "Overview", tab: false },
   { id: "terminal", label: "Terminal", tab: true },
   // The home surface. A fresh workspace opens here, which is `store.ts`'s default and
   // the reason Board sits between the well and the agents rather than after them.
   { id: "board", label: "Board", tab: true },
-  // The question this surface answers — *what is waiting on you* — is the one with a
+  // The question this surface answers, *what is waiting on you*, is the one with a
   // deadline attached: an ACP agent waits indefinitely, and a Claude Code hook waits
   // about three and a half seconds.
   { id: "agents", label: "Agents", tab: true },
-  // Specs, drawn by `PlanSurface` until phase 3. The label is the surface the rail
-  // names, because a tab reading "Plan" would name a component rather than a place.
+  // Specs, drawn by `PlanSurface` until phase 3. The label is the surface the switcher
+  // names, because a row reading "Plan" would name a component rather than a place.
   { id: "specs", label: "Specs", tab: true },
   { id: "runs", label: "Runs", tab: false },
   { id: "insights", label: "Insights", tab: false },
@@ -295,9 +295,9 @@ export const SURFACES: { id: Surface; label: string; tab: boolean }[] = [
 /**
  * The five the tab row draws, in tab order, derived rather than written out.
  *
- * The tab row's order is the rail's order filtered, which is a decision: the two
- * renderings disagreeing about where Board sits would be two lists again, differing in
- * the one property a reader would never think to check.
+ * The five arrive in the order the list holds them, which is a decision rather than a
+ * convenience: two renderings disagreeing about where Board sits would be two lists
+ * again, differing in the one property a reader would never think to check.
  */
 export const TAB_SURFACES = SURFACES.filter((surface) => surface.tab);
 
@@ -1973,7 +1973,7 @@ function finishedElsewhere(finished: Record<string, FinishedBlock>): string {
 /**
  * The count drawn beside a surface label, and what that count is.
  *
- * Four surfaces carry one, and only while it is above zero — a badge that is always
+ * Four surfaces carry one, and only while it is above zero. A badge that is always
  * present and sometimes says nothing teaches the eye to stop reading it, which is the
  * same argument the waiting chip is absent under.
  *
@@ -4057,7 +4057,7 @@ function SurfaceDock() {
       {/* The application menu, past the divider because it is not a place to be. It kept
           that side when Settings left it: Settings became a surface in phase 2b and joined
           the list above, and what stays here is the rows that are about Tervin rather than
-          about what is in the window — which build this is, and where the keyboard, the
+          about what is in the window: which build this is, and where the keyboard, the
           log and the documentation are.
           `AppMenu`'s own header argues the rows it deliberately does not have.
 
@@ -5149,8 +5149,8 @@ export function dispatchAction(
   const s = useWorkspace.getState();
 
   // The twelve surface moves, answered from the one list before the switch rather than
-  // as twelve cases inside it. Written out, the pair that has to agree — the action id
-  // and the surface it moves to — was a copied line away from disagreeing, and that is
+  // as twelve cases inside it. Written out, the pair that has to agree, the action id
+  // and the surface it moves to, was a copied line away from disagreeing, and that is
   // the defect the one-list rule exists to stop. `keymap.ts` builds `DEFAULT_BINDINGS`'
   // surface rows and their `ACTION_STATUS` entries from the same twelve, so a surface
   // added to `SURFACES` is bound, statused and dispatched by that one edit.

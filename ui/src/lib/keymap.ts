@@ -169,8 +169,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // Overlays.
   //
   // **⌘K, and ⌘P beside it.** This was ⌘K, moved to ⌘P, and is both. The move was made
-  // because ⌘K is `terminal.clear` in a pane — the macOS terminal convention every other
-  // one of them keeps — and the terminal was Tervin's default surface, so the palette's
+  // because ⌘K is `terminal.clear` in a pane, the macOS terminal convention every other
+  // one of them keeps, and the terminal was Tervin's default surface, so the palette's
   // advertised chord cleared the screen from the place it was read most. The v3 shell
   // changes both halves of that: Board is the default surface, and the design draws a
   // ⌘K keycap inside the palette pill in the top bar, which is a promise about a key.
@@ -267,7 +267,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // and a hand should not have to know where Overview sits on the rail to reach Agents.
   // ⌘6 to ⌘0 are the rest in rail order. `SURFACES` in `App.tsx` is the list; this table
   // is the one place its ids are written a second time, because `App.tsx` imports this
-  // module and the reverse would be a cycle — so
+  // module and the reverse would be a cycle. So
   // `every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does` in
   // `app.keybindings.dom.test.tsx` holds the two together from a file that can see both.
   //
@@ -341,7 +341,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "terminal.zoomOut", label: "Decrease font size", keys: "mod+-", when: "global" },
   // ⇧⌘0 and not ⌘0, which is what every terminal puts this on and what this was. The v3
   // shell gives the ten unshifted digits to the ten surfaces the specification numbers,
-  // and the Ledger takes ⌘0 — so the pair a hand actually reaches for, ⌘= and ⌘-, is
+  // and the Ledger takes ⌘0, so the pair a hand actually reaches for, ⌘= and ⌘-, is
   // unmoved and only the reset is shifted. ⇧⌘0 is unclaimed by the rest of this table
   // and by macOS. A user who had already rebound this keeps their chord, for the reason
   // the surface block above gives.

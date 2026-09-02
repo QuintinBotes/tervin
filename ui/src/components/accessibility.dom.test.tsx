@@ -55,8 +55,8 @@ import { CodeEditor } from "./CodeEditor";
  * this removes the possibility of.
  *
  * `tasks` used to be appended by name, because it was built and out of the dock at the
- * same time. It is neither now — phase 2b retired the surface — so the list is the one
- * list and nothing is added to it.
+ * same time. It is neither now, because phase 2b retired the surface, so the list is the
+ * one list and nothing is added to it.
  */
 const SURFACES: Surface[] = DOCK_SURFACES.map((s) => s.id);
 

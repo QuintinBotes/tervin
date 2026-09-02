@@ -3,8 +3,8 @@
  *
  * A surface saying what it is, to a reader who did not write the code.
  *
- * Spec 39.2, from finding #14. It is not about the words being wrong — the surface
- * already said something true. What was wrong was where it sat: a correct paragraph in
+ * Spec 39.2, from finding #14. It is not about the words being wrong: the surface
+ * already said something true. What was wrong was where it sat, since a correct paragraph in
  * the top-left corner of a blank window reads as content that happened to be short.
  *
  * Spec 39.4's half of this file was the Tasks surface, which put its list above its

@@ -358,9 +358,11 @@ describe("the section label, at the eleven call sites this slice owns", () => {
     // Two of the Plan surface's three went with its supporting column and one arrived
     // with the redesign. "Expected to touch" and "Step" titled a pane that showed the
     // selected step; the files it named are chips on the row now and the description was
-    // always the row's own text. "plan" is the surface kicker `SurfaceHeader` draws, and
+    // always the row's own text. "specs" is the surface kicker `SurfaceHeader` draws, and
     // it is a `.label` rather than a rule of its own precisely so that this census sees
-    // it: the kicker is the section-label role in a new position, not a new role.
+    // it: the kicker is the section-label role in a new position, not a new role. It read
+    // "plan" until phase 2b moved this component on to the Specs surface; the kicker is
+    // the surface's name, not the component's.
     //
     // History made the same trade Plan did, one surface later: "Commands" was a
     // `.panel-header` label over the list, and the surface it titled now opens with
@@ -377,7 +379,7 @@ describe("the section label, at the eleven call sites this slice owns", () => {
         "Running",
         "Slowest here",
         "history",
-        "plan",
+        "specs",
       ].sort(),
     );
 

@@ -377,8 +377,8 @@ describe("naming a pane", () => {
     //
     // ⌘K holds both meanings again: `terminal.clear` inside a pane and `palette.open`
     // everywhere else, which is what the v3 top bar's palette pill promises. In the
-    // rename field the pane's meaning is the one that must not fire — a chord aimed at a
-    // text box that wiped the buffer behind it is the whole finding — and the field is a
+    // rename field the pane's meaning is the one that must not fire: a chord aimed at a
+    // text box that wiped the buffer behind it is the whole finding, and the field is a
     // `composer`, so the global one answers instead.
     //
     // ⌘P is asserted beside it because it is the claim that outlives a binding decision:

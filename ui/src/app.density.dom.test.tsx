@@ -353,8 +353,8 @@ const SURFACES: { id: Surface; label: string; present: string; collapses: string
   { id: "debug", label: "Debug", present: "No log lines yet.", collapses: null },
   // The four the v3 build has not written yet, and Settings, which became a surface in
   // phase 2b. The four draw one `Empty` naming the specification, and what they have to
-  // prove at 720 is that the sentence is still there and still fits — the same claim
-  // every row above makes, and the only one they can make. Specs is not among them: it
+  // prove at 720 is that the sentence is still there and still fits, which is the same
+  // claim every row above makes and the only one they can make. Specs is not among them: it
   // draws the plan review and has its own row above.
   {
     id: "overview",
@@ -386,7 +386,7 @@ const SURFACES: { id: Surface; label: string; present: string; collapses: string
   // chrome is on. Settings' Appearance page is the chrome *picker*: the chosen chrome
   // takes the accent pair, and the theme previews under it are drawn on the chrome's own
   // well. That is a selection differing between three runs that each select a different
-  // thing, not a component branching — and folding it into this comparison would mean
+  // thing, not a component branching, and folding it into this comparison would mean
   // filtering out the swatches, which is the half of the page worth comparing.
   // `app.chromeswitch.dom.test.tsx` holds the no-branch claim over the mounted workspace,
   // and `columns.test.ts` holds the page rail's fixed 186px column.

@@ -95,6 +95,9 @@ import { PromptHistory } from "./PromptHistory";
 import { SavedCommands } from "./SavedCommands";
 import { ThreadPanel } from "./ThreadPanel";
 import { UNBUILT, UnbuiltSurface } from "./UnbuiltSurface";
+// Aliased, because this file already has a `SURFACES` of its own: the accounting table
+// below, which is a component census rather than the shell's list of places.
+import { SURFACES as SHELL_SURFACES } from "../App";
 
 // ------------------------------------------------------------------ the source scan
 
@@ -722,8 +725,8 @@ const SITES: Site[] = [
       "read as one: the sentence says what writes an entry.",
   },
 
-  // The Tasks surface had three sites here — its sequences list, its triggers column and
-  // its background-work list — and they went with the surface in phase 2b. The background
+  // The Tasks surface had three sites here, its sequences list, its triggers column and
+  // its background-work list, and they went with the surface in phase 2b. The background
   // work is drawn by the Deck, whose own empty state is recorded above; the other two were
   // second readings of `.tervin/` that the Workflows panel and Settings → Triggers each
   // already draw, and both of those are still here with their `path` routes intact.
@@ -968,12 +971,12 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
     lists: false,
     because:
       "The four surfaces the v3 build has not written yet, each drawing the Glow " +
-      "library's `Empty` rather than a `.empty` of its own — so the sentence is a prop " +
+      "library's `Empty` rather than a `.empty` of its own, so the sentence is a prop " +
       "and the block the scan above reads is `design/glow/Empty.tsx`'s, recorded there. " +
       "What holds the words is the mounted claim below, " +
       "`every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification`, " +
-      "which reads each absence and its route off the rendered surface — stronger than a " +
-      "recorded fragment, because it is what a reader sees.",
+      "which reads each absence and its route off the rendered surface. That is stronger " +
+      "than a recorded fragment, because it is what a reader sees.",
   },
   "components/TerminalPane.tsx": {
     lists: false,
@@ -1654,12 +1657,76 @@ describe("a workspace with nothing in it lands somewhere legible", () => {
 
 describe("a surface the v3 build has not written yet", () => {
   /**
+   * Every id `SURFACES` holds, and the four `UNBUILT` claims are not written.
+   *
+   * Aliased to `SHELL_SURFACES` on the import, because this file's own `SURFACES` is the
+   * component census further up. Read through a function rather than once at the top of
+   * the `describe` for a second reason: `UnbuiltSurface.tsx` imports `App.tsx` and
+   * `App.tsx` imports it back, and the component reads the list at render time for that
+   * same reason, which its own comment gives.
+   */
+  const lists = () => ({
+    all: SHELL_SURFACES.map((surface) => surface.id),
+    absent: UNBUILT.map((entry) => entry.surface),
+  });
+
+  /**
+   * Every `s.surface === "id"` comparison `App.tsx` writes, which is how the surface area
+   * decides what to render.
+   *
+   * Read as source rather than by mounting, because the claim is about the *set* of
+   * surfaces the switch has a case for, and mounting answers one surface at a time. A
+   * couple of these comparisons are outside the switch, which makes this a superset of
+   * the switch's own ids and so makes the assertion below stronger rather than weaker: an
+   * id in `UNBUILT` must not be compared against anywhere in that file.
+   */
+  function comparedInApp(): Set<string> {
+    const source = read("App.tsx");
+    const found = [...source.matchAll(/s\.surface === "([a-z]+)"/g)].map(([, id]) => id!);
+    // A regex that had stopped matching would make the emptiness assertion below pass
+    // against nothing at all, which is the one way this guard can go quiet.
+    expect(found.length, "no surface comparison was found in App.tsx").toBeGreaterThan(5);
+    return new Set(found);
+  }
+
+  /**
+   * The list and the one list agree.
+   *
+   * `App.tsx` mounts `UnbuiltSurface` unconditionally, on every surface, and the component
+   * decides for itself whether to draw. That is deliberate, so the set of unwritten
+   * surfaces lives in one place; the cost is that an entry left behind when its surface is
+   * built would paint "not built in this tree yet" over the thing that was built. Nothing
+   * about that would look wrong in a diff, so it is a test.
+   */
+  it("names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for", () => {
+    const { all, absent } = lists();
+    expect(
+      absent.filter((id) => !all.includes(id)),
+      "UNBUILT names a surface that is not in SURFACES, so nothing would ever reach it",
+    ).toEqual([]);
+
+    const rendered = comparedInApp();
+    expect(
+      absent.filter((id) => rendered.has(id)),
+      "a surface is both in UNBUILT and rendered by App.tsx, so the absence is drawn " +
+        "over whatever was built. Delete the UNBUILT entry in the commit that builds it.",
+    ).toEqual([]);
+
+    // And the four are still four, in rail order, so the set moving is a decision made
+    // here rather than a line that drifted.
+    expect(absent).toEqual(["overview", "board", "runs", "insights"]);
+  });
+
+  /**
    * Each of the four, mounted, read for the two things it is allowed to say.
    *
    * The source scan cannot reach these: they draw the Glow library's `Empty`, so the
    * `.empty` block on disk is that component's and the words arrive as props. What is
-   * asserted instead is what a reader sees — the absence names the surface, the route
+   * asserted instead is what a reader sees: the absence names the surface, the route
    * names the specification, and the phase says when it arrives.
+   *
+   * **The label is the one list's**, looked up here the way the component looks it up, so
+   * a surface renamed on the rail is renamed in the sentence on its face.
    *
    * **And that nothing else is on them.** The honesty rule's failure mode here is not a
    * missing sentence; it is a surface that looks built. A chip, a count or a control on
@@ -1667,19 +1734,13 @@ describe("a surface the v3 build has not written yet", () => {
    * that the whole surface is the sentence.
    */
   it("every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification", () => {
-    expect(UNBUILT.map((entry) => entry.surface)).toEqual([
-      "overview",
-      "board",
-      "runs",
-      "insights",
-    ]);
-
     for (const entry of UNBUILT) {
+      const label = SHELL_SURFACES.find((surface) => surface.id === entry.surface)!.label;
       const { container } = render(<UnbuiltSurface surface={entry.surface} />);
       const empty = container.querySelector(".empty") as HTMLElement;
       expect(empty, `${entry.surface} drew no empty state`).toBeTruthy();
       const text = empty.textContent ?? "";
-      expect(text).toContain(`The ${entry.label} surface is not built in this tree yet`);
+      expect(text).toContain(`The ${label} surface is not built in this tree yet`);
       // The route: the specification, its section, and which phase writes the surface.
       expect(text).toContain(
         "docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md section 6",
@@ -1695,9 +1756,16 @@ describe("a surface the v3 build has not written yet", () => {
   });
 
   it("draws_nothing_at_all_on_a_surface_the_tree_does_have", () => {
-    // The other direction, and the one that would be invisible: a component that drew
-    // its absence over a built surface would put "not built yet" on top of the Ledger.
-    for (const surface of ["terminal", "agents", "specs", "review", "ledger"] as const) {
+    // The other direction, and the one that would be invisible: a component that drew its
+    // absence over a built surface would put "not built yet" on top of the Ledger. The
+    // eight are the complement rather than a list written here, so a surface built later
+    // is covered by this the moment its `UNBUILT` entry goes.
+    const { all, absent } = lists();
+    const built = all.filter((id) => !absent.includes(id));
+    expect(built.length, "the complement is empty, so this test asserts nothing").toBe(
+      all.length - absent.length,
+    );
+    for (const surface of built) {
       const { container } = render(<UnbuiltSurface surface={surface} />);
       expect(container.textContent, `${surface} was drawn as unbuilt`).toBe("");
       cleanup();

@@ -396,8 +396,8 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
  * entry it held earns re-reading before a second is added. The Tasks surface listed
  * commands out of `.tervin/`, which arrives with `git clone` from whoever wrote the
  * repository, and its second sentence said that opening the project had run none of them
- * — a safety sentence, exempt from the count and never from the budget. That surface is
- * retired. Nothing else in the product has made the argument.
+ * That was a safety sentence, exempt from the count and never from the budget. The
+ * surface is retired. Nothing else in the product has made the argument.
  */
 const TWO_SENTENCE_SURFACES: Record<string, string> = {};
 

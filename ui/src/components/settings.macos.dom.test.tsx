@@ -178,7 +178,7 @@ describe("the macOS section", () => {
       "Open Appearance",
     ]);
 
-    // The rail is still five rows, and every section is still reachable — the claim
+    // The rail is still five rows, and every section is still reachable, which is the claim
     // `settings.nav.dom.test.tsx` owns in full, checked here only far enough that a rail
     // which had quietly lost a row would fail this too. The Close beneath them went with
     // the dialog in phase 2b: Settings is a surface, and the way out is another surface.

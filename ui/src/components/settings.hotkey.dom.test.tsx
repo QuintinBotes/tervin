@@ -111,7 +111,7 @@ describe("the global hotkey", () => {
     const view = await keyboardSection();
 
     // The control: ⌘T opens a pane from Settings, because `resolve` falls back to the
-    // global bindings from any context. That is the situation to survive — and the
+    // global bindings from any context. That is the situation to survive, and the
     // action takes the workspace to the Terminal surface with it, which is why the
     // section has to be reopened before the half this test is about.
     const before = Object.keys(useWorkspace.getState().panes).length;

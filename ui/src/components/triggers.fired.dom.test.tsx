@@ -5,7 +5,7 @@
  *
  * This file was `tasks.triggers.dom.test.tsx` and made these claims by reading the Tasks
  * surface's trigger rows. That surface is retired; the claims are not, because none of
- * them was ever about the rows — every one is about `runTriggerCommands`, the gate it
+ * them was ever about the rows: every one is about `runTriggerCommands`, the gate it
  * goes through and the Thread it can start. So the readouts moved to the facts they were
  * a proxy for: the engine's pending set, what reached `pty_write`, and what `thread_start`
  * was asked for. Reading them there is stronger than reading a row that restated them.

@@ -171,8 +171,8 @@ describe("Keymap", () => {
 
   it("lets a context binding shadow a global one", () => {
     // Built rather than taken from the defaults, and it stays built. ⌘K is this pair
-    // again in the shipped keymap — `terminal.clear` in a pane, `palette.open`
-    // everywhere else — but it has been away once, and while it was away a test reading
+    // again in the shipped keymap, `terminal.clear` in a pane and `palette.open`
+    // everywhere else, but it has been away once, and while it was away a test reading
     // the defaults would have been asserting that nothing shadows anything, which is a
     // fact about a binding decision rather than about resolution. The mechanism is what
     // has to keep working, so the pair is constructed here and cannot be taken away by
@@ -194,7 +194,7 @@ describe("Keymap", () => {
     //
     // ⌘K is the one, and it is back on purpose. It was this pair, then the palette moved
     // to ⌘P and the product had no doubly bound chord at all, and the v3 top bar draws a
-    // ⌘K cap in its palette pill — a promise about a key, which a binding on ⌘P would
+    // ⌘K cap in its palette pill, which is a promise about a key that a binding on ⌘P would
     // make false. The pane keeps its own ⌘K because `resolve` checks the scoped binding
     // first, which is the test above.
     //
@@ -363,7 +363,7 @@ describe("Keymap", () => {
 
     expect(ids).toContain("terminal.clear");
     expect(map.resolve(key("k", { meta: true }), "terminal")).toBe("terminal.clear");
-    // ⌘K is taken by the pane, so `palette.open` is the global this list drops — that is
+    // ⌘K is taken by the pane, so `palette.open` is the global this list drops, and that is
     // what stops the hint bar printing, inside a pane, a chord that clears the screen.
     // ⌘P is taken by nothing there, so the palette is still reachable from a pane and
     // still listed, under the id that holds that chord.

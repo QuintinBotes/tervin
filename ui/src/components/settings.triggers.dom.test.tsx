@@ -531,7 +531,7 @@ describe("the project's own triggers", () => {
    *
    * **What this section does that the retired column did not, written down rather than
    * asserted away.** It draws the empty-list sentence *beside* the refusal, because the
-   * two are decided separately — the refusal from `unreadable`, the sentence from the
+   * two are decided separately: the refusal from `unreadable`, the sentence from the
    * length of the draft list. So a reader of an unreadable set is told both things. That
    * is worth fixing and it is not this commit's to fix; recording it here is what stops
    * the migration from quietly losing the difference.

@@ -1484,8 +1484,8 @@ function kbdBox(keys: string): number {
 /**
  * The switcher's drawn width: every surface's row, then the application menu.
  *
- * A function rather than a block inside one test because two claims are made about it —
- * that it fits the narrowest window, and that the status slots beside it do not — and two
+ * A function rather than a block inside one test, because two claims are made about it,
+ * that it fits the narrowest window and that the status slots beside it do not, and two
  * copies of an arithmetic this long would drift on the first row added.
  */
 function switcherWidth(): number {
@@ -1493,13 +1493,13 @@ function switcherWidth(): number {
   const size = rung("--text-control");
   const labels = surfaceLabels();
 
-  // Each item is its label and then either a badge or a chord — never both, because a
+  // Each item is its label and then either a badge or a chord, never both, because a
   // badged item draws no cap. The badge is the wider, so it is what a floor is measured
   // with; the chord is measured on the rest.
   //
   // **Which items can badge is read out of `badgeFor` rather than assumed**, and that is
-  // the difference between a floor and a guess. Four surfaces can carry one — Specs,
-  // Agents, Review and Debug — and the other eight never do; a measurement that badged
+  // the difference between a floor and a guess. Four surfaces can carry one, Specs,
+  // Agents, Review and Debug, and the other eight never do; a measurement that badged
   // every item over-counted and reported a switcher that fits as one that does not. A
   // fifth arm added to `badgeFor` moves this number here, which is the point of reading
   // it.
@@ -1527,7 +1527,7 @@ function switcherWidth(): number {
   // The application menu, past the divider and the same shape: a `.dock-item` with a
   // label and neither a badge nor a chord. Its label is read out of the catalogue rather
   // than written here, because it is the product's own name and this file is not a second
-  // place to keep that. Settings is no longer measured beside it — it became a surface in
+  // place to keep that. Settings is no longer measured beside it: it became a surface in
   // phase 2b and is one of the labels above.
   const appMenu = dockBox + width(SANS, STRINGS["menu.heading"], size);
   const divider = 1 + sp(1) * 2;
@@ -1573,7 +1573,7 @@ describe("the top bar, at the narrowest window the config permits", () => {
   });
 
   it("cannot fit twelve surface labels at the narrowest window, which is what the rail is for", () => {
-    // **A failure, named rather than summarised, in the direction it fails** — the same
+    // **A failure, named rather than summarised, in the direction it fails.** The same
     // shape as the well's two columns further down, and for the same reason: the numbers
     // belong in the tree rather than in a document, and the commit that fixes it turns
     // this red.
@@ -1583,7 +1583,7 @@ describe("the top bar, at the narrowest window the config permits", () => {
     // drawn past the window's right edge and the last surfaces in the row are the ones
     // that go. What answers it is phase 2b's second task, which replaces this row with
     // the design's collapsible rail and takes `tauri.conf.json`'s minimum to 1280 by 760
-    // — the width the design is drawn at. `MIN_WINDOW` is read from that file, so the
+    // which is the width the design is drawn at. `MIN_WINDOW` is read from that file, so the
     // day the minimum moves this assertion fails and is rewritten in the other direction
     // rather than quietly continuing to pass.
     //
