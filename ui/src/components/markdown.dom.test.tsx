@@ -580,7 +580,7 @@ describe("the file explorer's route into the viewer", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/README.md"));
     expect(writeToPane).not.toHaveBeenCalled();
     // Instead of the row's own action, not as well as it. `contextmenu` raises no
-    // `click`, so the row's open never ran — one gesture does one thing.
+    // `click`, so the row's open never ran, and one gesture does one thing.
     expect(useWorkspace.getState().markdownFile).toBeNull();
   });
 

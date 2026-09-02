@@ -48,7 +48,6 @@ function rule(selector: string): string {
   return found[1]!.replace(/\s+/g, " ").trim();
 }
 
-
 describe("the Glow card", () => {
   it("is_idle_with_no_state_class_when_nothing_is_happening_to_it", () => {
     const { container } = render(<Card>Implement auth service</Card>);

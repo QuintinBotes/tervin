@@ -5,13 +5,13 @@
  * definition and a rename in Rust breaks the build rather than failing at
  * runtime. The types mirror the `serde` shapes on the other side.
  *
- * This is deliberately *not* a mirror of every registered Tauri command. A wrapper
- * exists when something calls it and is deleted when nothing does — fourteen were
- * removed at once after each had sat here uncalled long enough for a survey to read
- * the file and conclude the feature existed. Restoring one is a single line against
- * a command that is still registered; keeping it against no caller is how a list of
- * function names becomes a claim about what Tervin can do. `exports.reachable.test.ts`
- * is what holds the line.
+ * This is deliberately *not* a mirror of every registered Tauri command. A
+ * wrapper exists when something calls it and is deleted when nothing does:
+ * fourteen were removed at once after each had sat here uncalled long enough
+ * for a survey to read the file and conclude the feature existed. Restoring
+ * one is a single line against a command that is still registered; keeping it
+ * against no caller is how a list of function names becomes a claim about what
+ * Tervin can do. `exports.reachable.test.ts` is what holds the line.
  */
 
 import { invoke, Channel } from "@tauri-apps/api/core";

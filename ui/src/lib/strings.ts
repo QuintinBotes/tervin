@@ -1192,7 +1192,7 @@ export const STRINGS = {
     "A click opens the file in a panel: markdown rendered, anything else as its own text, editable where Tervin can write it.",
   /* The two labelled controls that used to sit in every row are a menu now. The footer
      has to name the gesture, because a menu nobody right-clicks for is a menu that is
-     not there — and the keyboard half is named too, since it is the one nobody guesses. */
+     not there, and the keyboard half is named too, since it is the one nobody guesses. */
   "explorer.footer.menu":
     "Right-click a row, or press Shift-F10, for open, copy, insert and reveal. Insert writes at the prompt and runs nothing.",
 
@@ -2119,9 +2119,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "keys.unbound",
   "keys.unreadable",
   "keys.footer",
-  // The file panel: what Refresh does not do, and the gesture that reaches the row menu
-  // — a sentence a translation cannot drop, because a menu nobody right-clicks for is a
-  // menu that is not there.
+  // The file panel: what Refresh does not do, and the gesture that reaches the row menu.
+  // That gesture is a sentence a translation cannot drop, because a menu nobody
+  // right-clicks for is a menu that is not there.
   "explorer.refresh.notice",
   "explorer.footer.click",
   "explorer.footer.menu",

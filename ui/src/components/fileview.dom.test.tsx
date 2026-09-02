@@ -718,7 +718,7 @@ describe("the explorer's one-click contract, after the second route arrived", ()
     // not change. Its absence is the claim: a control that moved you for a clipboard
     // write would be moving you for nothing.
     //
-    // The menu's *Insert path* row is the one that does move you, and deliberately — it
+    // The menu's *Insert path* row is the one that does move you, and deliberately: it
     // writes at a prompt that is off screen from here, and a line typed where nobody is
     // looking is a silent write. The two rows differ on exactly this, which is why the
     // claim is worth keeping now that they sit next to each other.

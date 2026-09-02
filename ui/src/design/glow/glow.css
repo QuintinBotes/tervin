@@ -13,9 +13,11 @@
  *
  * 1. **Every colour is a `--tervin-*` token or a `color-mix` of one.** No hex, no `rgb()`,
  *    no named colour. `design/components.test.ts` scans this directory for a literal.
- *    Where the design writes an eight-digit hex, `#22D3EE14` for a pill's fill, the
- *    value here is a `color-mix` percentage instead, and the note at the pill says what
- *    that cost.
+ *    Where the design writes an eight-digit hex, a running pill's fill is the coder
+ *    role's hue with an alpha byte of `0x14`, the value here is the token the hue has,
+ *    `--tervin-role-coder`, mixed at the percentage that byte is: 20 of 255, or 7.8%.
+ *    The note at the pill derives it and says which of the design's two tint levels a
+ *    fill under text takes.
  * 2. **No keyframe is declared here.** `glow-pulse`, `accent-pulse`, `edge-flow` and
  *    `fade-in` are `base.css`'s, declared once, and
  *    `no_keyframe_is_declared_twice_across_the_stylesheets` is what keeps the loop this

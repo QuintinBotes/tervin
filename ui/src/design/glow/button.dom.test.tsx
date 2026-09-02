@@ -50,7 +50,6 @@ function rule(selector: string): string {
   return found[1]!.replace(/\s+/g, " ").trim();
 }
 
-
 describe("the Glow button", () => {
   it("draws_a_primary_button_with_the_class_the_gradient_and_the_glow_are_keyed_on", () => {
     // `.is-primary` is one of the three selectors `design/live.ts` lets carry the gradient

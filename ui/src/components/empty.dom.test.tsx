@@ -511,7 +511,7 @@ const SITES: Site[] = [
 
   {
     // The search failing, which is not the same as the search finding nothing. `says` is
-    // null because the sentence is the host's own — a failing `path_complete` or a
+    // null because the sentence is the host's own: a failing `path_complete` or a
     // failing `path_index_status` carries its reason back, and writing a replacement
     // here would mean the panel guessing at what went wrong.
     //

@@ -51,7 +51,6 @@ function rule(selector: string): string {
   return found[1]!.replace(/\s+/g, " ").trim();
 }
 
-
 describe("the Glow field", () => {
   it("draws_a_text_field_with_no_note_and_no_state_class", () => {
     const { container } = render(
