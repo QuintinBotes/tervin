@@ -341,9 +341,29 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
     }));
   }
 
-  const SHEETS = readdirSync(DESIGN)
-    .filter((name) => name.endsWith(".css"))
-    .map((name) => ({ name, text: readFileSync(join(DESIGN, name), "utf8") }));
+  /**
+   * Every stylesheet under `ui/src/design`, at any depth.
+   *
+   * Recursive, and it was not until `glow.css` landed. The docblock above has said since
+   * this scan was written that it "picks that file up the moment it exists because it
+   * walks the directory rather than naming a file", and a flat `readdirSync` does not
+   * walk into `design/glow/`, which is where every rule this scan exists to check now
+   * lives. A scan that reads none of the files it is about reports a clean result, which
+   * is the failure the positive control below was written to rule out and could not have,
+   * because the control runs over a fixture rather than over the corpus.
+   */
+  function sheetsUnder(dir: string, prefix = ""): Array<{ name: string; text: string }> {
+    const out: Array<{ name: string; text: string }> = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      const label = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) out.push(...sheetsUnder(path, label));
+      else if (entry.name.endsWith(".css")) out.push({ name: label, text: readFileSync(path, "utf8") });
+    }
+    return out;
+  }
+
+  const SHEETS = sheetsUnder(DESIGN);
 
   /**
    * The selectors a gradient, a glow or a blur may appear under.

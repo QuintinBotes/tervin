@@ -872,11 +872,20 @@ describe("what the stylesheet is allowed to animate", () => {
     // them. The counts are the ones the product has today: seven transitions before
     // 20.11 and six after, since the knob's was the one deleted, and seven again now
     // that `.terminal-surface` times the switch between the two wells. That one is also
-    // the only duration in the sheet that is not `--motion-fast`: 160ms is the redesign's
+    // the only duration in `base.css` that is not `--motion-fast`: 160ms is the redesign's
     // own figure for it and the reason is written at the rule.
-    expect(SHEETS.length).toBeGreaterThanOrEqual(2);
+    //
+    // **Fourteen now, because `design/glow/glow.css` brought seven of its own**, and the
+    // count is deliberately still an equality rather than a floor: a transition arriving is
+    // the thing this file exists to notice, and a floor would let the eighth through in
+    // silence. The Glow seven are the card's edge and lift, the pill's colour change at
+    // `--motion-pill`, the chip's, the button's six properties, the segment's fill, the
+    // switch track's colour and the switch thumb's travel at `--motion-modal-in`. Two
+    // stylesheets is now three; `SHEETS.length` stays a floor because that is a count of
+    // files rather than of decisions.
+    expect(SHEETS.length).toBeGreaterThanOrEqual(3);
     expect(ROOT.size).toBeGreaterThan(40);
-    expect(TRANSITIONS.length).toBe(7);
+    expect(TRANSITIONS.length).toBe(14);
     expect(DECLARATIONS.length).toBeGreaterThan(200);
 
     // Six keyframes, and the walk reaches inside every one. `@keyframes` nests, so a
@@ -902,6 +911,12 @@ describe("what the stylesheet is allowed to animate", () => {
 
     // The one-shot animations the product declares, so the loop census above is read
     // against a sheet whose other animations are known rather than against silence.
+    //
+    // The third is the Glow kebab menu's enter, and it is `fade-in` itself rather than a
+    // keyframe of its own. That is why `glow.css` declares no `prefers-reduced-motion`
+    // block: the reduced form of a fade is the same fade with no time in it, which the
+    // blanket rule in `base.css` already produces. The Glow components that enter by
+    // moving, the Modal and the Toast, bring the block with them.
     expect(
       ANIMATED.filter(({ animation }) => !animation.infinite).map(
         ({ rule, animation }) => `${rule.selector} { ${animation.name} }`,
@@ -909,6 +924,7 @@ describe("what the stylesheet is allowed to animate", () => {
     ).toEqual([
       ".overlay-scrim { overlay-scrim-in }",
       ".terminal-surface[data-bell] { bell-pulse }",
+      ".glow-kebab { fade-in }",
     ]);
 
     // The parser resolves and takes apart real declarations, rather than being trusted

@@ -17,7 +17,7 @@
  * hand instead, and both exports below have readers named in their own comments.
  *
  * **The lists are two rather than one, and the split is the point.** The eight below are
- * states: something is running, waiting, chosen, focused or current. The two in
+ * states: something is running, waiting, chosen, focused or current. The three in
  * `GRADIENT_AT_REST_SELECTORS` are not states at all, and what they may carry is
  * different, so a single list would have quietly licensed a loop on an idle button.
  */
@@ -46,16 +46,32 @@ export const LIVE_STATE_SELECTORS = [
 ] as const;
 
 /**
- * The two elements that carry the gradient at rest, which is not the same permission.
+ * The three elements that carry the gradient at rest, which is not the same permission.
  *
  * A primary button is filled with the accent because that is what a primary button is,
  * and the mark is the one place the gradient is the product's identity rather than a
  * state: it is Tervin's own glyph and it is drawn once. `chrome.test.ts` reads these
  * beside the eight above, because the rule it holds is about paint.
  *
- * **`motion.test.ts` deliberately does not.** Neither of these says anything is
- * happening, and an animation running forever on an idle button is exactly the ambient
- * motion `CLAUDE.md` lists as an instant reject. A loop may sit on a state; it may not
- * sit on an identity.
+ * **`.glow-bar-fill` is the third and it was added with the Glow primitives**, so the
+ * argument for it is written here rather than left as a precedent somebody infers. The bar
+ * is the acceptance-criteria meter: its denominator is the number of criteria a person
+ * wrote in the spec, and with none written there is no bar at all. What the gradient draws
+ * there is a *proportion*, which is what the element is, in the same way the fill is what a
+ * primary button is, not a state it has entered and not focus. The alternative readings
+ * were both worse: keying it on `[data-live]` would make the meter appear only while the
+ * task runs, which is when a reader least needs to check it, and painting it in the flat
+ * accent would leave the one measurement in the product drawn in the colour that everywhere
+ * else means *this needs you*.
+ *
+ * **`motion.test.ts` deliberately does not read this list.** None of these three says
+ * anything is happening, and an animation running forever on an idle button is exactly the
+ * ambient motion `CLAUDE.md` lists as an instant reject. A loop may sit on a state; it may
+ * not sit on an identity. That is what keeps this list from being the loophole a growing
+ * one would otherwise become: a name added here buys paint and never movement.
  */
-export const GRADIENT_AT_REST_SELECTORS = [".is-primary", ".tervin-mark"] as const;
+export const GRADIENT_AT_REST_SELECTORS = [
+  ".is-primary",
+  ".tervin-mark",
+  ".glow-bar-fill",
+] as const;

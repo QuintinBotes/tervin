@@ -1,0 +1,948 @@
+/*
+ * The Glow component library: every `.glow-*` class the primitives draw.
+ *
+ * `base.css` is the vocabulary: the tokens, the six height rungs, the five corners, the
+ * type scale, the motion table and the three loop keyframes. This sheet is the first set
+ * of readers for it, and it is a second file rather than more of the first for one reason
+ * worth stating: the components here replace the surface vocabulary of
+ * `ui/src/components/`, and a replacement that shares a file with the thing it replaces
+ * cannot be finished by deleting anything. When the last legacy reader goes, that half of
+ * `base.css` goes with it and this sheet stays.
+ *
+ * Four rules hold over every rule below, and each of them is asserted somewhere:
+ *
+ * 1. **Every colour is a `--tervin-*` token or a `color-mix` of one.** No hex, no `rgb()`,
+ *    no named colour. `design/components.test.ts` scans this directory for a literal.
+ *    Where the design writes an eight-digit hex, `#22D3EE14` for a pill's fill, the
+ *    value here is a `color-mix` percentage instead, and the note at the pill says what
+ *    that cost.
+ * 2. **No keyframe is declared here.** `glow-pulse`, `accent-pulse`, `edge-flow` and
+ *    `fade-in` are `base.css`'s, declared once, and
+ *    `no_keyframe_is_declared_twice_across_the_stylesheets` is what keeps the loop this
+ *    sheet reads the loop that was measured.
+ * 3. **A gradient, a glow and a blur appear only where `design/live.ts` allows.** The
+ *    eight live-state selectors, plus the three elements that carry the gradient at rest
+ *    because it is what they are rather than something they are doing.
+ *    `design/chrome.test.ts` holds it over this file as text.
+ * 4. **A height is a rung.** `var(--h-20)` through `var(--h-56)`, with exactly two
+ *    exceptions, the switch track and the kebab's hit target, each enumerated with its
+ *    reason in `design/components.test.ts` rather than left to be discovered.
+ *
+ * **There is no `prefers-reduced-motion` block here, and that is a decision rather than
+ * an omission.** `base.css` already answers the query twice: the blanket rule collapses
+ * every duration to 0.01ms, and the rule under it sets `animation: none` on all eight
+ * live-state selectors, which is the whole of what a loop in this sheet may sit under. A
+ * second list here would be the drift `design/live.ts` exists to prevent. What a component
+ * sheet would owe the block is a *substitute* for a one-shot enter that moves something,
+ * and this sheet has one enter, the kebab menu's, which is `fade-in` already: the reduced
+ * form of a fade is the same fade with no time in it. Task 5's Modal and Toast do move on
+ * enter, and the block arrives with them.
+ */
+
+/* ---------------------------------------------------------------- the panel */
+
+/*
+ * The frame everything else sits in: the design's glass, its border and its corner.
+ *
+ * `--tervin-glass` under Glow is `panel` at 0.72 and under the flat chromes is the panel
+ * itself, so this rule is one recipe for three chromes and no component ever asks which
+ * one is on. The blur is separate for the same reason the design gives: blur over a flat
+ * background is invisible, so it is opt-in per panel rather than a property of the class.
+ */
+.glow-panel {
+  border: 1px solid var(--tervin-glass-border);
+  border-radius: var(--radius-panel);
+  background: var(--tervin-glass);
+}
+
+/*
+ * Glass, where the panel is over something worth blurring.
+ *
+ * `design/chrome.test.ts` allows `backdrop-filter` on the surfaces the design calls glass
+ * and on nothing else, and `.glow-panel` is one of them, so this needs no exception. The
+ * modifier exists because most panels in the product are drawn on the page, where the
+ * filter costs a compositing layer and shows nothing.
+ */
+.glow-panel.is-glass {
+  backdrop-filter: var(--tervin-glass-blur);
+}
+
+.glow-panel.is-elevated-1 {
+  box-shadow: var(--tervin-elevation-1);
+}
+
+.glow-panel.is-elevated-2 {
+  box-shadow: var(--tervin-elevation-2);
+}
+
+.glow-panel.is-elevated-3 {
+  box-shadow: var(--tervin-elevation-3);
+}
+
+/* ----------------------------------------------------------------- the card */
+
+/*
+ * The task card, which is the component the board is made of.
+ *
+ * Glass without a modifier, unlike the panel: a card is always drawn over a column that is
+ * itself over the page, and the design's own component sheet draws the blur on every one
+ * of the five card states. 16px of padding is written as `--sp-7`, the rung that holds it.
+ *
+ * The corner is `--radius-card` and not the panel's, which is the split the chrome tokens
+ * make: a card is inside a panel and takes the tighter corner of the two.
+ */
+.glow-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-7);
+  border: 1px solid var(--tervin-glass-border);
+  border-radius: var(--radius-card);
+  background: var(--tervin-glass);
+  backdrop-filter: var(--tervin-glass-blur);
+  box-shadow: var(--tervin-elevation-1);
+  transition: border-color var(--motion-fast) var(--ease),
+    box-shadow var(--motion-fast) var(--ease);
+}
+
+/*
+ * Hover: the second elevation rung and a half-pixel more edge.
+ *
+ * The border widening is the design's own and it is the one thing in this rule worth
+ * arguing about, because 1px to 1.5px moves the card's contents by half a pixel under the
+ * pointer. It is kept because the alternative, reserving 1.5px at rest and colouring it,
+ * draws a visibly thicker hairline on every idle card in a board of thirty, which is the
+ * more expensive of the two. It is not transitioned: `design/motion.test.ts` refuses a
+ * transition on `border-width` outright, so the width arrives at once and only the colour
+ * and the lift are timed.
+ */
+.glow-card:hover {
+  border-width: 1.5px;
+  border-color: color-mix(in srgb, var(--tervin-ink) 14%, transparent);
+  box-shadow: var(--tervin-elevation-2);
+}
+
+/*
+ * Running, waiting, selected: the three states a card carries in its edge.
+ *
+ * Cyan for running and amber for waiting, at the design's 38% on the border, and the glow
+ * beside it. `--tervin-role-coder` is where the cyan lives: it is `#22D3EE` under every
+ * chrome, and no chrome token carries that hue alone, so the running colour and the Coder
+ * role colour are one value read under two names. If cyan ever gains a token of its own,
+ * this is one of the places that changes.
+ */
+.glow-card.is-running {
+  border-color: color-mix(in srgb, var(--tervin-role-coder) 38%, transparent);
+  box-shadow: var(--tervin-glow-cyan);
+}
+
+.glow-card.is-waiting {
+  border-color: color-mix(in srgb, var(--tervin-amber) 38%, transparent);
+  box-shadow: var(--tervin-glow-amber);
+}
+
+/*
+ * Selected, and focused, at the same 40% violet ring the design draws.
+ *
+ * `base.css`'s `:focus-visible` already rings every control in the accent at full
+ * strength; a card is a large surface and the full-strength ring around one reads as a
+ * fill rather than as a mark, which is why the design softens it here and nowhere else.
+ * Only the colour is overridden, so the width and the offset stay the product's.
+ */
+.glow-card.is-selected,
+.glow-card:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--tervin-accent) 40%, transparent);
+  outline-offset: 2px;
+}
+
+/*
+ * Disabled: half opacity, and the reason is beside the card rather than inside it.
+ *
+ * A class rather than the `:disabled` pseudo-class, because a card is a `div` and only a
+ * form control can be disabled. `aria-disabled` carries the fact to a screen reader; this
+ * carries it to everyone else.
+ */
+.glow-card.is-disabled {
+  opacity: 0.5;
+}
+
+/* ----------------------------------------------------------------- the pill */
+
+/*
+ * The status pill: a word, a dot, and one colour read three ways.
+ *
+ * `--pill-ink` is a local property rather than three declarations per state, so a state is
+ * one line here, and the recipe (the ink, the fill under it, the border around it) is
+ * written once. That is the whole of what makes eleven states readable in this file.
+ *
+ * **The two percentages are the brief's and not the design file's, and the difference is
+ * recorded rather than smoothed over.** `Components.dc.html` writes the fill as
+ * `color + "14"` and the border as `color + "59"`, which are eight-digit hex colours whose
+ * alpha bytes are 0x14 and 0x59, which is 7.8% and 34.9%. The task brief reads them
+ * as percentages and specifies 14% and 35%. 35 and 34.9 are the same value; 14 against 7.8
+ * is a fill about twice as strong as the design file draws. The brief is followed because
+ * it is the requirement that was written down, and this note is what a later reader needs
+ * to change it back on purpose rather than by accident.
+ */
+.glow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--h-20);
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-chip);
+  border: 1px solid color-mix(in srgb, var(--pill-ink) 35%, transparent);
+  background: color-mix(in srgb, var(--pill-ink) 14%, transparent);
+  color: var(--pill-ink);
+  font-size: var(--text-meta);
+  font-weight: 500;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  transition: background var(--motion-pill) var(--ease),
+    border-color var(--motion-pill) var(--ease), color var(--motion-pill) var(--ease);
+}
+
+/*
+ * The eleven states, as eleven inks.
+ *
+ * Six colours across eleven names, which is the design's own table: held and draft are
+ * paused's grey, clarifying is waiting's amber, approved is running's cyan. They are
+ * eleven rules rather than six because the word beside the dot is what the reader
+ * actually reads, and two states sharing a colour must still be able to stop sharing it
+ * without the other one moving.
+ */
+.glow-pill.is-running {
+  --pill-ink: var(--tervin-role-coder);
+}
+
+.glow-pill.is-approved {
+  --pill-ink: var(--tervin-role-coder);
+}
+
+.glow-pill.is-waiting {
+  --pill-ink: var(--tervin-amber);
+}
+
+.glow-pill.is-clarifying {
+  --pill-ink: var(--tervin-amber);
+}
+
+.glow-pill.is-done {
+  --pill-ink: var(--tervin-green);
+}
+
+.glow-pill.is-failed {
+  --pill-ink: var(--tervin-red);
+}
+
+.glow-pill.is-paused {
+  --pill-ink: var(--tervin-muted);
+}
+
+.glow-pill.is-held {
+  --pill-ink: var(--tervin-muted);
+}
+
+.glow-pill.is-draft {
+  --pill-ink: var(--tervin-muted);
+}
+
+.glow-pill.is-executing {
+  --pill-ink: var(--tervin-accent);
+}
+
+/*
+ * The glow, and the dot's pulse, on the three states that are the statement.
+ *
+ * `[data-live]` rather than the state class, and that is the point of the attribute: three
+ * of the eleven states glow and pulse (running, waiting on you, executing) and
+ * `.is-executing` is not one of `design/live.ts`'s eight, so a rule keyed on it alone
+ * would be a gradient or a glow on something the scan cannot see is live. The component
+ * writes `data-live` for exactly those three, which is one decision in one place, and it
+ * is the selector `base.css`'s reduced-motion block already stops.
+ *
+ * 1.6s is the design's own period for a status dot and sits inside the 1s to 2s band
+ * `design/motion.test.ts` holds. The pulse is on the dot rather than on the pill, so the
+ * word never dims: a state that reads as a word must stay readable while it says so.
+ */
+.glow-pill.is-running[data-live] {
+  box-shadow: var(--tervin-glow-cyan);
+}
+
+.glow-pill.is-waiting[data-live] {
+  box-shadow: var(--tervin-glow-amber);
+}
+
+.glow-pill.is-executing[data-live] {
+  box-shadow: var(--tervin-glow-violet);
+}
+
+.glow-pill[data-live] .glow-pill-dot {
+  animation: glow-pulse 1.6s ease-in-out infinite;
+}
+
+/*
+ * The dot takes `base.css`'s `.dot` for its 6px geometry and only its colour from here.
+ *
+ * Wearing the shared class is what puts it inside `design/dots.test.ts`'s walk, which
+ * requires every dot in the product to declare whether it is the state or only the colour
+ * on it. This one is decorative, because the word is beside it always, and it says so
+ * with `aria-hidden`.
+ */
+.glow-pill-dot {
+  background: var(--pill-ink);
+}
+
+/* ----------------------------------------------------------------- the chip */
+
+/*
+ * Three chips at two rungs: a filter you press, and two tags that are labels.
+ *
+ * The filter is 28 and set in the interface face; the runtime tag and the task key are 20
+ * and set in the chrome's mono at the chip rung, uppercase with the design's 0.06em. The
+ * difference is not decoration: one is a control and two are machine vocabulary, and
+ * `base.css` already argues that machine vocabulary should look like it.
+ */
+.glow-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  border-radius: var(--radius-chip);
+  border: 1px solid var(--tervin-line);
+  background: transparent;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  transition: background var(--motion-fast) var(--ease),
+    border-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
+}
+
+.glow-chip.is-filter,
+.glow-chip.is-stat {
+  height: var(--h-28);
+  padding: 0 var(--sp-4);
+  color: var(--tervin-ink-2);
+  font-size: var(--text-meta);
+  font-weight: 500;
+}
+
+.glow-chip.is-runtime,
+.glow-chip.is-key {
+  height: var(--h-20);
+  padding: 0 var(--sp-4);
+  color: var(--tervin-muted);
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.glow-chip.is-filter:hover:not(.is-selected) {
+  color: var(--tervin-ink);
+}
+
+/*
+ * Chosen: the accent as a fill and the label as the hole it leaves.
+ *
+ * The same recipe the primary button uses, for the same reason `base.css` gives at
+ * `.filter-chip[aria-pressed="true"]`, a chip that is chosen and a button that is the one
+ * action are the same claim about a control in a row of them. `.is-selected` is one of
+ * `design/live.ts`'s eight, so the gradient is allowed here by the rule rather than by an
+ * exception.
+ */
+.glow-chip.is-filter.is-selected {
+  background: var(--tervin-gradient);
+  border-color: transparent;
+  color: var(--tervin-accent-ink);
+}
+
+/*
+ * A stat chip's count: tinted, and never a coloured circle with a glyph in it.
+ *
+ * `CLAUDE.md` lists an icon in a coloured circle as an instant reject and admits exactly
+ * this, a tinted badge carrying a number. It glows only while the count is live, which is
+ * the rule one line down and the reason the badge is not simply filled.
+ */
+.glow-chip-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--h-20);
+  height: var(--h-20);
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-chip);
+  background: color-mix(in srgb, var(--tervin-amber) 14%, transparent);
+  color: var(--tervin-amber);
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+}
+
+.glow-chip-badge[data-live] {
+  box-shadow: var(--tervin-glow-amber);
+}
+
+/* --------------------------------------------------------------- the button */
+
+/*
+ * The button, at three rungs and one corner.
+ *
+ * 32 inline, 36 in a form, 44 for the action that ends a dialog: the same three roles
+ * `base.css` pins `.btn`, `.btn-lg` and the dialog rung to, read from the same tokens.
+ * `--text-control` at 500 is the Glow control label; the legacy `.btn` stays at 400 until
+ * it is retired, and `docs/DESIGN.md`'s 12.5px row says so.
+ */
+.glow-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  border-radius: var(--radius-button);
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: var(--text-control);
+  font-weight: 500;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  transition: background var(--motion-fast) var(--ease),
+    border-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease),
+    box-shadow var(--motion-fast) var(--ease), filter var(--motion-fast) var(--ease),
+    transform var(--motion-fast) var(--ease);
+}
+
+/*
+ * The three paddings are the design's two plus `base.css`'s own inline one. 11px is what
+ * `.btn` has always carried and is what keeps a Glow inline button the same width as the
+ * legacy one it replaces in a row; 16 and 22 are the design's ghost and primary.
+ */
+.glow-button.is-inline {
+  height: var(--h-32);
+  padding: 0 11px;
+}
+
+.glow-button.is-form {
+  height: var(--h-36);
+  padding: 0 var(--sp-7);
+}
+
+.glow-button.is-modal {
+  height: var(--h-44);
+  padding: 0 22px;
+}
+
+/*
+ * The primary action: the gradient as a fill and the violet glow around it, at rest.
+ *
+ * `.is-primary` is one of the two elements `design/live.ts` lets carry the gradient
+ * without being live, and the argument there is the one that applies here: a primary
+ * button is filled with the accent because that is what a primary button *is*. The glow
+ * rides with the fill for the same reason. What it may not do is loop, and
+ * `design/motion.test.ts` deliberately does not read this list.
+ *
+ * 600 rather than the control weight, which is the design's own and the one place a Glow
+ * label is heavier than 500: there is at most one of these in a view.
+ */
+.glow-button.is-primary {
+  background: var(--tervin-gradient);
+  color: var(--tervin-accent-ink);
+  box-shadow: var(--tervin-glow-violet);
+  font-weight: 600;
+}
+
+/*
+ * Hover is brightness rather than a second fill, because the fill is a gradient and a
+ * gradient has no hover value: `--tervin-accent-fill-hover` is one colour and would flatten
+ * the control at the moment somebody is pointing at it. 1.08 is the design's figure.
+ *
+ * The design also widens the glow on hover, from 24px at 35% to 28px at 50%. That is not
+ * done here: the glow is a chrome token, the widened form has no token, and writing the
+ * literal would put a colour in this sheet that no chrome can reach. The brightness is the
+ * half that survives the rule.
+ */
+.glow-button.is-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.glow-button.is-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/*
+ * Disabled, and the fill goes grey rather than dim.
+ *
+ * `base.css` dims a disabled control with opacity, which is right for an outlined one and
+ * wrong for this one: a gradient at 40% is still a gradient, and the loudest control in the
+ * view would go on looking like the thing to press. So the fill is replaced, the glow is
+ * removed, and the opacity is restored to 1. The reason is rendered beside the button as a
+ * sentence, which is what `.glow-reason` is for and what the design prompt's 2.6 requires.
+ */
+.glow-button.is-primary:disabled {
+  background: color-mix(in srgb, var(--tervin-ink) 6%, transparent);
+  color: var(--tervin-muted);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.glow-button.is-ghost {
+  border-color: var(--tervin-line);
+  color: var(--tervin-ink-2);
+}
+
+.glow-button.is-ghost:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tervin-panel) 40%, transparent);
+}
+
+.glow-button.is-ghost:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/*
+ * Why a disabled control is never silent.
+ *
+ * The design prompt's 2.6 and `CLAUDE.md`'s instant rejects agree: a control that cannot
+ * be pressed says why, in words, beside itself. A `title` is not that: it is invisible to
+ * a reader who never hovers, unreachable from a keyboard, and absent on a touch device.
+ * 11.5px amber is the design's own treatment, and amber because the reason is a condition
+ * that has not been met rather than a failure.
+ */
+.glow-reason {
+  display: block;
+  color: var(--tervin-amber);
+  font-size: var(--text-meta);
+  line-height: 1.35;
+}
+
+/* ------------------------------------------------------------ the segmented */
+
+/*
+ * The segmented control: one form rung, one corner, and a shared edge.
+ *
+ * `overflow: hidden` is what lets the selected option's fill reach the group's corner
+ * without each option carrying a radius of its own, which is the version that goes wrong
+ * the first time the selection is in the middle.
+ */
+.glow-segmented {
+  display: flex;
+  height: var(--h-36);
+  border: 1px solid var(--tervin-line);
+  border-radius: var(--radius-button);
+  overflow: hidden;
+}
+
+.glow-segmented-option {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 var(--sp-4);
+  background: transparent;
+  color: var(--tervin-muted);
+  font-size: var(--text-control);
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
+}
+
+.glow-segmented-option:hover:not(.is-selected):not(.is-unmet) {
+  background: color-mix(in srgb, var(--tervin-ink) 5%, transparent);
+}
+
+.glow-segmented-option.is-selected {
+  background: var(--tervin-gradient);
+  color: var(--tervin-accent-ink);
+}
+
+/*
+ * The ring goes inward, because the group clips it.
+ *
+ * `overflow: hidden` on the group would cut a ring drawn at the product's 2px outset, and
+ * a focus ring that is half there is worse than one drawn tight. Only the offset changes;
+ * the colour and the width stay `base.css`'s.
+ */
+.glow-segmented-option:focus-visible {
+  outline-offset: -2px;
+}
+
+/*
+ * A segment whose need is unmet says so on its own face.
+ *
+ * Not hidden, not greyed without a word: the label *becomes* the reason, "No image set in
+ * Settings" where "Container" would have been, at the chip rung so a sentence fits in a
+ * segment. That is the honesty rule at the smallest scale the interface has: an option
+ * that cannot be chosen and does not say why is a control the reader will keep trying.
+ */
+.glow-segmented-option.is-unmet {
+  color: var(--tervin-amber);
+  font-size: var(--text-chip);
+  cursor: not-allowed;
+}
+
+.glow-segmented.is-disabled {
+  opacity: 0.5;
+}
+
+/* --------------------------------------------------------------- the toggle */
+
+/*
+ * The switch: a 40 by 22 track with a 16px thumb that travels 18px by transform.
+ *
+ * Neither dimension is a rung and neither should be. The height scale is control heights:
+ * what a button, a chip or a field is. A switch track is a graphic the size of the
+ * thumb inside it plus its air. `design/components.test.ts` enumerates this 22 and the
+ * kebab's 24 as the two heights in this sheet that are not rungs, each with its reason, so
+ * a third has to be argued rather than written.
+ *
+ * The travel is arithmetic and not a number to be adjusted on its own: 40 − 16 − 3 = 21 is
+ * where the thumb's left edge ends up, and it starts at 3, so it moves 18. Changing the
+ * track or the thumb changes this, and `base.css`'s note on the legacy `.toggle` records
+ * the same three numbers.
+ */
+.glow-toggle {
+  position: relative;
+  display: inline-block;
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  border: none;
+  background: color-mix(in srgb, var(--tervin-ink) 10%, transparent);
+  flex: 0 0 40px;
+  transition: background var(--motion-fast) var(--ease);
+}
+
+.glow-toggle::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--tervin-muted);
+  transition: transform var(--motion-modal-in) var(--ease),
+    background var(--motion-fast) var(--ease);
+}
+
+.glow-toggle:hover:not(:disabled)::after {
+  background: var(--tervin-ink-2);
+}
+
+/*
+ * On, and the class is `.is-selected` rather than `.is-on`.
+ *
+ * `design/live.ts` closes the class vocabulary at three states (running, waiting,
+ * selected) and a switch that is on is the chosen one of its two positions, so it takes
+ * the selected class. The alternative was a ninth live-state selector for one control,
+ * which would have to be added to that array, to `base.css`'s reduced-motion block and to
+ * both scans that read them; a state class that only one component uses is exactly the
+ * drift the closed list prevents. The truth a screen reader is told is `aria-checked` on
+ * `role="switch"`, which is the attribute that actually means this.
+ */
+.glow-toggle.is-selected {
+  background: var(--tervin-gradient);
+}
+
+.glow-toggle.is-selected::after {
+  background: var(--tervin-ink);
+  box-shadow: var(--tervin-glow-violet);
+  transform: translateX(18px);
+}
+
+.glow-toggle:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------- the field */
+
+/*
+ * A field, and the one it exists for: the name of an environment variable.
+ *
+ * The mono face is `--font-meta`, the chrome's own, and not `--font-mono`, which is the
+ * user's terminal face: a secret's *name* is Tervin's chrome and must not change shape
+ * when somebody changes their terminal font. `base.css` makes the same call at
+ * `.section-label` for the same reason.
+ *
+ * **No value is ever held here.** The field takes `ANTHROPIC_API_KEY`, never
+ * `sk-ant-...`, and the note under it says what that name resolves to with the value
+ * masked. That is a component rule because the component is where it gets violated.
+ */
+.glow-field {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--h-36);
+  padding: 0 11px;
+  border: 1px solid var(--tervin-line);
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--tervin-ink);
+  font-family: var(--font-meta);
+  font-size: var(--text-control);
+}
+
+.glow-field.is-idle {
+  color: var(--tervin-muted);
+}
+
+/*
+ * Unset: a red edge at 40% and the sentence in red under it.
+ *
+ * 40% rather than the full state colour, which is the same reading `base.css` gives the
+ * notice strip: at full strength a red border reads as a control rather than as a
+ * condition, and the sentence under the field is what actually carries the fact.
+ */
+.glow-field.is-unset {
+  border-color: color-mix(in srgb, var(--tervin-red) 40%, transparent);
+}
+
+.glow-field-note {
+  font-size: var(--text-meta);
+  color: var(--tervin-muted);
+}
+
+.glow-field-note.is-resolved {
+  font-family: var(--font-meta);
+  color: var(--tervin-green);
+}
+
+.glow-field-note.is-unset {
+  color: var(--tervin-red);
+}
+
+/* ---------------------------------------------------------------- the kebab */
+
+/*
+ * The row's overflow menu: a 24px target and a 240px sheet.
+ *
+ * 24 is the hit target and not a control height: the design draws the trigger as a bare
+ * glyph in a 24px square, which is what a pointer has to reach rather than what the control
+ * is. It is the second of the two non-rung heights this sheet declares and is enumerated
+ * with the switch track in `design/components.test.ts`.
+ */
+.glow-kebab-trigger {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  border-radius: var(--radius-chip);
+  color: var(--tervin-muted);
+}
+
+.glow-kebab-trigger:hover {
+  color: var(--tervin-ink);
+}
+
+/*
+ * The menu itself: the modal elevation, because it floats over everything.
+ *
+ * `fade-in` is `base.css`'s and is the one enter this sheet declares. It is already the
+ * shape a reduced-motion substitute would take, opacity and nothing else, which is why
+ * there is no `prefers-reduced-motion` block here; the blanket rule collapses its duration
+ * and what is left is the menu simply being there, which is what somebody who asked for
+ * less motion wants.
+ */
+.glow-kebab {
+  width: 240px;
+  border: 1px solid var(--tervin-line);
+  border-radius: var(--radius-card);
+  background: var(--tervin-overlay);
+  backdrop-filter: var(--tervin-glass-blur);
+  box-shadow: var(--tervin-elevation-3);
+  overflow: hidden;
+  animation: fade-in var(--motion-fast) var(--ease);
+}
+
+.glow-kebab-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: var(--h-32);
+  padding: var(--sp-2) 11px;
+  color: var(--tervin-ink);
+  font-size: var(--text-control);
+  text-align: left;
+}
+
+.glow-kebab-row + .glow-kebab-row {
+  border-top: 1px solid var(--tervin-hairline);
+}
+
+.glow-kebab-row:hover:not(:disabled) {
+  background: var(--tervin-hover);
+}
+
+.glow-kebab-row.is-danger {
+  color: var(--tervin-red);
+}
+
+.glow-kebab-row:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.glow-kebab-key {
+  margin-left: auto;
+  font-family: var(--font-meta);
+  font-size: var(--text-chip);
+  color: var(--tervin-muted);
+}
+
+/*
+ * The footer carries the first disabled row's reason, in the menu rather than beside it.
+ *
+ * A menu row has no room for a sentence and no space beside it to put one, so the reason
+ * moves to the foot of the sheet where it is still on screen at the moment the row is read.
+ * `.glow-reason` gives it the ink and the size; this gives it the rule above it and the air.
+ */
+.glow-kebab-reason {
+  padding: var(--sp-3) 11px;
+  border-top: 1px solid var(--tervin-hairline);
+}
+
+/* ---------------------------------------------------------- the empty state */
+
+/*
+ * The absence, and the way out of it.
+ *
+ * The box is `base.css`'s `.empty` (26px of air, a 62ch measure, muted ink), which is what
+ * keeps this inside `components/empty.dom.test.tsx`'s scan of every empty state in the
+ * product. What is added here is the design's two-line shape: the absence at the subsection
+ * rung in 600, and the route under it in the control rung at the second ink.
+ *
+ * The route's size is the design's 13px mapped onto the scale, which has no 13: the same
+ * mapping the Glow button label takes, since the design sets both at 13 and the product's
+ * control rung is 12.5. `docs/DESIGN.md`'s Type section is where that scale is argued.
+ */
+.glow-empty-absent {
+  font-size: var(--text-subsection);
+  font-weight: 600;
+  color: var(--tervin-ink);
+}
+
+.glow-empty-route {
+  margin-top: var(--sp-3);
+  font-size: var(--text-control);
+  color: var(--tervin-ink-2);
+}
+
+/* ------------------------------------------------------------------ the bar */
+
+/*
+ * Progress against criteria somebody wrote, which is the only denominator this product has.
+ *
+ * `docs/INDICATION.md` and `CLAUDE.md` both refuse a bar whose denominator is invented: a
+ * task's progress is a count with no total, and `TaskProgress` carries no `total` field for
+ * exactly that reason. This bar is the exception that proves it: the denominator is the
+ * number of acceptance criteria in the spec, which a person typed. With none written there
+ * is no bar at all, and the component renders nothing rather than an empty track.
+ */
+.glow-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--tervin-ink) 8%, transparent);
+  overflow: hidden;
+}
+
+/*
+ * The fill, and it carries the gradient while standing still.
+ *
+ * `design/live.ts`'s `GRADIENT_AT_REST_SELECTORS` names it beside the primary button and
+ * the mark, and the argument is the one made there: this is not a state the element is in,
+ * it is what the element *is*. A proportion drawn as the product's own accent run is the
+ * design's spelling for "this much of what you asked for is done", and it does not blink,
+ * pulse or move; `design/motion.test.ts` reads only the eight state selectors, so no loop
+ * can ever be attached here.
+ */
+.glow-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--tervin-gradient);
+}
+
+.glow-bar-label {
+  display: block;
+  margin-bottom: var(--sp-1);
+  font-family: var(--font-meta);
+  font-size: var(--text-meta);
+  color: var(--tervin-muted);
+  text-align: right;
+}
+
+/* ------------------------------------------------------------ the sparkline */
+
+/*
+ * A series, or the sentence that says there is none.
+ *
+ * The sparkline appears only where a runtime actually reported tokens. A runtime that
+ * reports nothing gets the words rather than a flat line at zero, because a flat line is a
+ * measurement and "nothing was reported" is not one. That is the honesty rule in a
+ * component: an absent series and a series of zeroes are different facts and must not draw
+ * the same picture.
+ */
+.glow-sparkline {
+  display: block;
+}
+
+/*
+ * The filled variant's area, drawn in the line's own colour at low alpha rather than
+ * through an SVG gradient definition. The design uses a `<linearGradient>` for it; a def
+ * has to be in the document exactly once, which makes it a page-level concern rather than
+ * a component one, and `fill-opacity` gets the same reading with nothing to keep unique.
+ */
+.glow-sparkline-area {
+  fill-opacity: 0.28;
+}
+
+.glow-sparkline-absent {
+  font-size: var(--text-meta);
+  color: var(--tervin-muted);
+}
+
+/* ----------------------------------------------------------------- the role */
+
+/*
+ * The five role colours, as classes rather than as a colour prop.
+ *
+ * A component under `design/glow/` may not write a colour literal, and a role colour is a
+ * token, so the icon draws in `currentColor` and the class says which. That also keeps the
+ * five tokens readable from one place when a sixth role arrives.
+ */
+.glow-role-planner {
+  color: var(--tervin-role-planner);
+}
+
+.glow-role-coder {
+  color: var(--tervin-role-coder);
+}
+
+.glow-role-tester {
+  color: var(--tervin-role-tester);
+}
+
+.glow-role-reviewer {
+  color: var(--tervin-role-reviewer);
+}
+
+.glow-role-custom {
+  color: var(--tervin-role-custom);
+}
+
+/*
+ * The kebab glyph, in a slot wide enough that the fallback face cannot move what is beside
+ * it.
+ *
+ * `⋮` is in neither bundled latin subset, so it is drawn by whatever the platform supplies
+ * and its advance is not this repository's to know. `glyphs.test.ts` records that; the
+ * fixed width is what makes it harmless, and it is the same treatment `base.css` gives the
+ * tab's close affordance for the same reason.
+ */
+.glow-glyph-kebab {
+  display: inline-block;
+  width: 14px;
+  text-align: center;
+  letter-spacing: 0.08em;
+}

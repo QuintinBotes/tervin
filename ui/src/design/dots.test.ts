@@ -152,6 +152,16 @@ describe("the status dots", () => {
       FILES.filter((f) => /\.test\.tsx$/.test(f)),
       "a test file entered the scan, and its markup quotes the product rather than being it",
     ).toEqual([]);
+
+    // And the walk reaches the Glow library, which is a second directory rather than a
+    // second component: the pill's dot is the design's status marker and it is the one
+    // dot in the product that is not under `components/`. A walk that stopped recursing
+    // would go on passing every assertion above, because a scan that reads nothing agrees
+    // with an empty list, so the file is named.
+    expect(
+      DOTS.filter((d) => d.file === "./design/glow/Pill.tsx").map((d) => d.classes),
+      "the walk no longer reaches design/glow/, where the Glow status pill's dot is",
+    ).toEqual(["dot glow-pill-dot"]);
   });
 
   it("finds_a_dot_written_as_a_ternary_and_ignores_one_written_in_a_comment", () => {

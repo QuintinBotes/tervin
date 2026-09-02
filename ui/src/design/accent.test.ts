@@ -47,6 +47,7 @@ import { CHROMES, type ChromeTokens } from "./themes";
 const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
 const BASE_CSS = readFileSync(join(DESIGN, "base.css"), "utf8");
+const GLOW_CSS = readFileSync(join(DESIGN, "glow", "glow.css"), "utf8");
 
 /** Every shipped source file under `ui/src`, tests excluded. */
 function walk(dir: string, out: string[] = []): string[] {
@@ -609,6 +610,174 @@ describe("the accent as a fill", () => {
 });
 
 /* ------------------------------------------------ states, and only states */
+
+/* ------------------------------------------- the Glow library, enumerated apart */
+
+/**
+ * Every rule in `glow.css` that reaches for the gradient, the accent or a state colour.
+ *
+ * **A second census rather than an addition to the one above, and the split is the point.**
+ * `ENUMERATED` is bound to `base.css`: the fill sites it measures resolve their bounds
+ * through `--h-*` rungs declared in that sheet, and the roles it names ("2px nav
+ * underline", "fill on a control at or below 30px") are Paper Chrome's vocabulary. The
+ * Glow library is a different vocabulary answering a different rule. Its colours are
+ * enumerated for the same reason and by the same mechanism: the failure this file exists
+ * to stop is not one bad rule, it is the twentieth good one, and a set nothing closes is
+ * open.
+ *
+ * The rule the Glow half is held to is `design/chrome.test.ts`'s, not spec 20.8's: gradient
+ * and glow encode state and focus only. That is asserted over selectors there and is a
+ * different question from this one, which is *how many places reach for these colours at
+ * all*. Both are worth having, and neither can be derived from the other.
+ */
+describe("the Glow components' accent and state colours, enumerated", () => {
+  /** Every top-level rule in `glow.css`, comments blanked so its prose is not scanned. */
+  function glowRules(): Array<{ selector: string; body: string }> {
+    const css = GLOW_CSS.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+    return [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
+      selector: selector!.trim().replace(/\s+/g, " "),
+      body: body!,
+    }));
+  }
+
+  /**
+   * The rule, and the role it plays, for every Glow rule that names a colour with meaning.
+   *
+   * Five colours are in scope: the gradient, the violet accent, the three glows, green,
+   * amber and red, plus `--tervin-role-coder`, which is here for a reason rather than as
+   * a sixth role of its own. Cyan is the design's *running* colour and no chrome token carries that
+   * hue alone, so three state rules read it through the Coder role's name; the role's own
+   * `color` rule is listed beside them so the scan reaches all four at once.
+   *
+   * The other four role colours are deliberately out of scope. Each is an identity per
+   * agent role rather than a state, each is read by exactly one rule that does nothing but
+   * set `color`, and folding them in would lengthen the list while saying nothing about the
+   * discipline. `--tervin-muted` is out for the opposite reason: three pills read it
+   * (paused, held and draft), and so does most of the secondary text in the product, so a
+   * scan wide enough to catch the pills would drown this list. What keeps those three
+   * honest is the word beside the dot.
+   */
+  const GLOW_ENUMERATED: Record<string, string> = {
+    // The card's three state edges, and the glow beside each. Cyan and amber at 38% on the
+    // border, which is the design's own figure; the violet ring is the selection and the
+    // focus ring together, softened to 40% because at full strength a ring around a
+    // 300px card reads as a fill.
+    ".glow-card.is-running": "state edge and glow, running",
+    ".glow-card.is-waiting": "state edge and glow, waiting on you",
+    ".glow-card.is-selected, .glow-card:focus-visible": "selection ring and focus ring",
+    // The pill's eleven inks, which are one declaration each: a local property the pill's
+    // fill, border and text are all mixed from. They are the state-as-a-word rule's
+    // colours, and the word is always beside them.
+    ".glow-pill.is-running": "state ink, running",
+    ".glow-pill.is-approved": "state ink, a spec that is approved",
+    ".glow-pill.is-waiting": "state ink, waiting on you",
+    ".glow-pill.is-clarifying": "state ink, a spec with open questions",
+    ".glow-pill.is-done": "state ink, done",
+    ".glow-pill.is-failed": "state ink, failed",
+    ".glow-pill.is-executing": "state ink, a spec that is running",
+    // `paused`, `held` and `draft` are the other three and are deliberately absent: all
+    // three are `--tervin-muted`, which is the product's secondary-text grey and is read
+    // by well over a hundred rules that say nothing about state. Widening the scan to
+    // catch three pills would put every one of those in this list and the discipline
+    // would be unreadable. What keeps them honest is the word beside the dot, which
+    // `design/glow/pill.dom.test.tsx` asserts for all eleven.
+    ".glow-role-coder": "role identity, Coder",
+    // The three glows, on the three states that are the statement rather than a record of
+    // one. Keyed on `[data-live]` as well as the state, because `.is-executing` is not one
+    // of `design/live.ts`'s eight and a glow keyed on it alone would be invisible to the
+    // scan that holds the rule.
+    ".glow-pill.is-running[data-live]": "glow, running",
+    ".glow-pill.is-waiting[data-live]": "glow, waiting on you",
+    ".glow-pill.is-executing[data-live]": "glow, a spec that is running",
+    // A chip that is chosen: the gradient as the fill and the label as the hole it leaves,
+    // which is the recipe the primary button uses one entry down.
+    ".glow-chip.is-filter.is-selected": "gradient fill on a chosen control",
+    // A stat chip's count, tinted, and the glow it carries only while the count is live.
+    ".glow-chip-badge": "state tint on a count",
+    ".glow-chip-badge[data-live]": "glow, a count that is still moving",
+    // The primary action, and it is the design's one at-rest gradient besides the mark and
+    // the criteria bar. `design/live.ts` argues it: a primary button is filled with the
+    // accent because that is what a primary button is.
+    ".glow-button.is-primary": "gradient fill and glow on the one action",
+    // A disabled control's reason, in amber because it is a condition that has not been met
+    // rather than a failure. Every component with a reason shares this one rule.
+    ".glow-reason": "state ink on a disabled control's reason",
+    // The chosen segment, the same fill recipe as the chip.
+    ".glow-segmented-option.is-selected": "gradient fill on a chosen control",
+    // A segment whose need is unmet: the reason on its own face, in the same amber.
+    ".glow-segmented-option.is-unmet": "state ink on an unmet condition",
+    // The switch that is on: the gradient as the track, and the violet glow on the thumb.
+    ".glow-toggle.is-selected": "gradient fill on a control that is on",
+    ".glow-toggle.is-selected::after": "glow on a control that is on",
+    // A field whose variable is not set: a red edge at 40% and the sentence under it in
+    // red. Two rules because one is the edge and one is the fact.
+    ".glow-field.is-unset": "state edge, a variable that is not set",
+    ".glow-field-note.is-resolved": "state ink, a variable that resolved",
+    ".glow-field-note.is-unset": "state ink, a variable that is not set",
+    // A destructive menu row. The one place in this library red is a label rather than a
+    // condition, and it is the design's own treatment for Delete.
+    ".glow-kebab-row.is-danger": "state ink on a destructive action",
+    // The criteria meter's fill: the third at-rest gradient, argued in `design/live.ts`.
+    // A proportion drawn as the product's own accent run, and it never moves.
+    ".glow-bar-fill": "gradient fill on a proportion",
+  };
+
+  it("names_every_glow_rule_that_reaches_for_the_gradient_the_accent_or_a_state_colour", () => {
+    const meaningful =
+      /var\(--tervin-(gradient|accent|accent-hi|accent-fill-hover|green|amber|red|glow-[a-z]+|role-coder)\)/;
+    const found = glowRules()
+      .filter((rule) => meaningful.test(rule.body))
+      .map((rule) => rule.selector);
+
+    expect(
+      found.sort(),
+      `A rule in glow.css names the gradient, the accent or a state colour and is not in ` +
+        `the list above. The list is the discipline: every one of these colours means ` +
+        `something, and a rule that reaches for one without a role is how a state colour ` +
+        `becomes emphasis. Add the rule with the role it plays, or find the role it has.`,
+    ).toEqual(Object.keys(GLOW_ENUMERATED).sort());
+  });
+
+  it("reads_cyan_through_the_coder_role_because_no_chrome_token_carries_it_alone", () => {
+    // The one indirection in the library worth asserting rather than describing. The
+    // design's running colour and its Coder role colour are the same `#22D3EE` under every
+    // chrome, and `applyChrome` writes it once, under the role's name. So a rule that wants
+    // the running colour reads the role token, and if cyan ever gains a name of its own
+    // these are the rules that change.
+    const cyan = glowRules()
+      .filter((rule) => rule.body.includes("var(--tervin-role-coder)"))
+      .map((rule) => rule.selector);
+    expect(cyan.sort()).toEqual([
+      ".glow-card.is-running",
+      ".glow-pill.is-approved",
+      ".glow-pill.is-running",
+      ".glow-role-coder",
+    ]);
+
+    for (const chrome of CHROMES) {
+      expect(
+        chrome.tokens.roleCoder,
+        `${chrome.id} no longer writes the design's cyan as the Coder role colour, so ` +
+          `three state rules in glow.css are drawing a colour that is not the running one.`,
+      ).toBe("#22D3EE");
+    }
+  });
+
+  it("writes_no_colour_literal_of_its_own_in_any_of_those_rules", () => {
+    // The whole library's colour rule, checked here as well as in
+    // `design/components.test.ts` because this is the file a reader comes to with the
+    // question "where may this colour appear". A hex in glow.css would be a colour no
+    // chrome can reach, which is a rule with no role and no owner.
+    //
+    // Comments blanked first, for the reason every scan in this directory gives: the prose
+    // in that sheet quotes the design file's own `#22D3EE14` while explaining why the rule
+    // beside it is a `color-mix` instead, and a scan that read comments would fail the
+    // file against its own documentation.
+    const css = GLOW_CSS.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+    const literals = [...css.matchAll(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/g)].map((m) => m[0]);
+    expect(literals, `glow.css writes a colour literal.`).toEqual([]);
+  });
+});
 
 describe("green, amber and red", () => {
   it("appear_only_where_they_report_a_state_and_never_as_emphasis", () => {

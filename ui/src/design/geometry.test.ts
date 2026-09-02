@@ -285,6 +285,45 @@ describe("the one shadow", () => {
     expect(raised).toEqual([".overlay-surface"]);
   });
 
+  it("names_every_glow_rule_that_raises_a_surface_and_the_rung_it_raises_it_to", () => {
+    // The other half of the claim above, and it is a second test rather than a wider scan
+    // for the reason the comment there gives: that one is about `base.css`, which raises
+    // one thing. `glow.css` is the component sheet and it draws the two rungs `base.css`
+    // never had a reader for (a card sitting off its column, the same card lifted under
+    // the pointer), plus the modal rung on the one surface in this half of the library
+    // that floats over everything.
+    //
+    // Enumerated rather than counted, because "how many surfaces are raised" is the
+    // question `docs/DESIGN.md` answers with a number and "which ones, and to what" is the
+    // question a reviewer actually has. A fourth entry here is a third raised surface,
+    // which is a decision; a rung moving between two entries is a card that now casts a
+    // modal's shadow, which is a mistake, and only this shape catches the second.
+    const css = readFileSync(join(DESIGN, "glow", "glow.css"), "utf8").replace(
+      /\/\*[\s\S]*?\*\//g,
+      (m) => m.replace(/[^\n]/g, " "),
+    );
+    const raised = [...css.matchAll(/([^{}]+)\{([^}]*?)\}/g)]
+      .flatMap(([, selector, body]) => {
+        const shadow = /box-shadow:\s*var\((--tervin-elevation-\d)\)/.exec(body!);
+        return shadow ? [`${selector!.trim().replace(/\s+/g, " ")} → ${shadow[1]}`] : [];
+      })
+      .sort();
+
+    expect(
+      raised,
+      `Which Glow rules raise a surface, or the rung one of them raises to, changed. ` +
+        `Elevation is three rungs and the design spends them on a panel, a card and an ` +
+        `overlay; a fourth raised surface is a decision docs/DESIGN.md has to make first.`,
+    ).toEqual([
+      ".glow-card → --tervin-elevation-1",
+      ".glow-card:hover → --tervin-elevation-2",
+      ".glow-kebab → --tervin-elevation-3",
+      ".glow-panel.is-elevated-1 → --tervin-elevation-1",
+      ".glow-panel.is-elevated-2 → --tervin-elevation-2",
+      ".glow-panel.is-elevated-3 → --tervin-elevation-3",
+    ]);
+  });
+
   it("the_only_shadow_a_component_writes_is_the_tab_insertion_line", () => {
     // One allowed writer, named. `insertionLine` returns an `inset` 2px accent rule on
     // the edge a dragged tab would land against; it is a border drawn with the shadow

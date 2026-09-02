@@ -32,6 +32,7 @@ import { join } from "node:path";
 const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
 const BASE_CSS = readFileSync(join(DESIGN, "base.css"), "utf8");
+const GLOW_CSS = readFileSync(join(DESIGN, "glow", "glow.css"), "utf8");
 
 /** Every shipped source file under `ui/src`, tests excluded. */
 function walk(dir: string, out: string[] = []): string[] {
@@ -203,6 +204,122 @@ describe("the control heights, which is one closed set and not an open one", () 
     // Without this a path mistake makes the scan above walk nothing and report success.
     expect(SOURCES.length).toBeGreaterThan(40);
     expect(CSS.length).toBeGreaterThan(10_000);
+  });
+});
+
+/* -------------------------------------------------- the Glow component sheet */
+
+/**
+ * The two rules the Glow library is held to that its own tests cannot state.
+ *
+ * A component's dom test can say what class arrives and what text is drawn; neither of
+ * these is visible from there. The colour rule is about a file that no component test
+ * reads, and the height rule is about a *set*, which is only checkable by enumerating it.
+ */
+describe("the Glow component sheet, which is one closed set of colours and heights", () => {
+  /** `glow.css` with its comments blanked, offsets and line numbers preserved. */
+  const GLOW = GLOW_CSS.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+
+  /** Every `.ts` and `.tsx` under `design/glow/`, tests excluded. */
+  const GLOW_SOURCES = SOURCES.filter((source) => source.name.startsWith("design/glow/"));
+
+  it("writes_no_colour_literal_in_the_stylesheet_or_in_any_component_beside_it", () => {
+    // Every colour in the Glow library is a `--tervin-*` token or a `color-mix` of one.
+    // The reason is the same one `no_component_writes_a_colour_literal` gives one describe
+    // up and it is sharper here: this library is the vocabulary the whole product is about
+    // to be re-composed from, so a literal in it is a colour no chrome can reach, in a
+    // component every surface will draw.
+    //
+    // Both halves are scanned, because a colour that cannot be written in the sheet gets
+    // written at the call site. `fill=`, `stroke=` and a `style` object are how it would
+    // arrive in a `.tsx`, and the icons are the obvious place: twenty-four SVG glyphs
+    // whose design file gives each of them a hex. They draw in `currentColor` instead.
+    const literal = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/g;
+    const offenders: string[] = [];
+
+    for (const found of GLOW.matchAll(literal)) {
+      offenders.push(`${at("design/glow/glow.css", GLOW, found.index)} ${found[0]}`);
+    }
+    for (const source of GLOW_SOURCES) {
+      // Line comments as well as block ones: the prose in these files quotes the design's
+      // own values while explaining which token replaced them, and a scan that read
+      // comments would fail each file against its own documentation.
+      const text = source.text
+        .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+        .replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length));
+      for (const found of text.matchAll(literal)) {
+        offenders.push(`${at(source.name, text, found.index)} ${found[0]}`);
+      }
+    }
+
+    expect(
+      offenders,
+      `The Glow library writes a colour literal. Every colour here is a --tervin-* token ` +
+        `or a color-mix of one, so that a component never asks which chrome it is in and ` +
+        `a chrome can never be handed a surface it cannot paint.`,
+    ).toEqual([]);
+  });
+
+  it("reads_a_rung_for_every_height_but_the_two_that_are_not_control_heights", () => {
+    // The height scan one describe up covers `base.css` and every `.tsx`; this is the same
+    // rule over the component sheet, with the difference that makes it a separate test.
+    // Two heights in `glow.css` are literals on purpose, and neither is a control height:
+    //
+    // - **22px, the switch track.** The height scale is what a button, a chip or a field
+    //   *is*. A switch track is a graphic sized by the thumb inside it plus its air, and
+    //   its three numbers are arithmetic: 40 wide, a 16px thumb, 3px of air, so 18px of
+    //   travel. Putting 22 on the scale would make a seventh rung out of a number no
+    //   control will ever be.
+    // - **24px, the kebab's hit target.** What a pointer has to reach rather than what the
+    //   control is: the trigger draws a bare glyph, and the square around it exists to be
+    //   aimed at. `--h-24` was on the scale once and spec 20.9 deleted it precisely
+    //   because it was a size rather than a role.
+    //
+    // Enumerated with the value, so a third literal fails and so does either of these
+    // moving. That is what makes this an exemption for two numbers rather than for a file.
+    const NOT_CONTROL_HEIGHTS: Record<string, number> = {
+      ".glow-toggle": 22,
+      ".glow-kebab-trigger": 24,
+    };
+
+    // The scale's own range, exactly as `is_read_rather_than_written_at_every_height_in_
+    // its_range` uses it. Below 20 is not a control at all: a 16px switch thumb and a 6px
+    // progress track are graphics, and a rule that made those name a rung would be asking
+    // for a seventh one. The range is what makes this a check on control heights rather than on
+    // every number in the sheet.
+    const literals: Array<{ selector: string; px: number }> = [];
+    for (const [, selector, body] of GLOW.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+      for (const found of body!.matchAll(/(?<![-A-Za-z])height\s*:\s*(\d+)px/g)) {
+        const px = Number(found[1]);
+        if (px < 20 || px > 56) continue;
+        literals.push({ selector: selector!.trim().replace(/\s+/g, " "), px });
+      }
+    }
+
+    const unexplained = literals.filter(
+      ({ selector, px }) => NOT_CONTROL_HEIGHTS[selector] !== px,
+    );
+    expect(
+      unexplained.map(({ selector, px }) => `${selector} { height: ${px}px }`),
+      `A height in glow.css is written as a number rather than read from a rung. The set ` +
+        `is --h-20 / --h-28 / --h-32 / --h-36 / --h-44 / --h-56 and docs/COMPONENTS.md ` +
+        `says what each is for. If this is genuinely not a control height, add it to ` +
+        `NOT_CONTROL_HEIGHTS with the argument, the way the switch track and the kebab's ` +
+        `hit target are.`,
+    ).toEqual([]);
+
+    // And both exemptions are still exercised, so one that stopped being drawn is deleted
+    // rather than left as permission nothing uses.
+    expect(
+      Object.entries(NOT_CONTROL_HEIGHTS).filter(
+        ([selector, px]) => !literals.some((l) => l.selector === selector && l.px === px),
+      ),
+      `An exempted height is no longer drawn. Delete the entry.`,
+    ).toEqual([]);
+
+    // Non-vacuity: the sheet does read rungs, and a parse that found none of them would
+    // agree with the empty list above.
+    expect([...GLOW.matchAll(/height:\s*var\(--h-\d+\)/g)].length).toBeGreaterThan(6);
   });
 });
 

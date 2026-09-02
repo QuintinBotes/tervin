@@ -28,6 +28,12 @@ import App from "./App";
 // is a face the first frame paints without.
 import "./design/fonts.css";
 import "./design/base.css";
+// The Glow components after the vocabulary they read: `glow.css` names `--h-32`,
+// `--radius-card` and `--motion-pill` and defines none of them, and it relies on being
+// later in the cascade in one place: a `.glow-card` and `base.css`'s `:focus-visible`
+// have the same specificity, and the card keeps its own corner because this sheet wins
+// the tie.
+import "./design/glow/glow.css";
 import { clearRendererAttempt } from "./lib/renderer";
 import {
   clearFileDropPreview,

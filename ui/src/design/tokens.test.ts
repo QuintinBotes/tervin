@@ -394,14 +394,21 @@ describe("the design tokens the interface reads", () => {
       // and each leaves this list when that component lands. A name still here when the
       // Glow library is finished is a duration the design specified and nothing times.
       //
+      // **Two of the seven have gone that way and the Glow primitives are why.**
+      // `--motion-pill` is `.glow-pill`'s colour change, which is the row the design's
+      // table names it for. `--motion-modal-in` left by a route the paragraph above did not
+      // predict and that is worth recording: it is the switch thumb's travel, not a modal's
+      // enter. 180ms is the duration the design gives both, and the thumb was built first,
+      // so the rung found its second reader before its first. The name is the modal's
+      // because that is the row of the table it was cut from; if the modal ever wants a
+      // different figure, this is the note that says the toggle is reading it too.
+      //
       // `--motion-fast` is not here and never was: every transition in `base.css` reads
       // it. The loops are not here either, because a keyframe's period is written at the
       // rule that starts it rather than as a token, and `design/motion.test.ts` holds the
       // 1s to 2s band over those directly.
-      "--motion-modal-in",
       "--motion-modal-out",
       "--motion-node",
-      "--motion-pill",
       "--motion-toast-in",
       "--motion-toast-out",
       "--motion-underline",
@@ -490,32 +497,29 @@ describe("the design tokens the interface reads", () => {
       // Glow component reads it, and if a name is still here when that work is finished
       // it is a token the design specified and the product does not draw.
       //
-      // **Seven of the twenty-three have gone that way already and the geometry pass is
-      // why.** The five `--tervin-radius-*` have readers in `base.css`, which names them by
-      // role, `--radius-panel` is `var(--tervin-radius-panel)` and so on, so the corners
-      // a rule can ask for are the chrome's now. `--tervin-elevation-3` is
+      // **Seven of the twenty-three had gone that way before this task and the geometry
+      // pass was why.** The five `--tervin-radius-*` have readers in `base.css`, which
+      // names them by role, `--radius-panel` is `var(--tervin-radius-panel)` and so on, so
+      // the corners a rule can ask for are the chrome's now. `--tervin-elevation-3` is
       // `--shadow-overlay`, the rung a modal casts. `--tervin-scrim` is `.overlay-scrim`'s
       // background, which was the one entry here with the task that would claim it named
-      // beside it. What is left below is glass, gradient, the glows, the diff inks, the
-      // role colours and the two lower elevation rungs, and every one of those is a
-      // material rather than a measurement: they arrive with the components that draw
-      // them.
+      // beside it.
+      //
+      // **Fourteen more went with the Glow primitives, which is what this whole entry was
+      // waiting for.** `design/glow/glow.css` is the first component sheet in the product
+      // and it reads glass, its border and its blur on the panel, the card and the kebab;
+      // the gradient on the primary button, the chosen chip, the chosen segment, the
+      // switch that is on and the criteria bar; all three glows on the states that are the
+      // statement; elevations 1 and 2 on the panel and on a card under the pointer; and all
+      // five role colours as the classes `RoleIcon` draws through.
+      //
+      // **What is left is the diff pair, and it is now the whole of the entry.** Both are
+      // the DiffView row's line tints and both arrive with it in the next task. If either
+      // is still here when the Glow library is finished, it is a colour the design
+      // specified and the product does not draw, and the honest answer then is to delete
+      // it from `ChromeTokens` rather than to keep the reason.
       "--tervin-diff-add",
       "--tervin-diff-del",
-      "--tervin-elevation-1",
-      "--tervin-elevation-2",
-      "--tervin-glass",
-      "--tervin-glass-blur",
-      "--tervin-glass-border",
-      "--tervin-glow-amber",
-      "--tervin-glow-cyan",
-      "--tervin-glow-violet",
-      "--tervin-gradient",
-      "--tervin-role-coder",
-      "--tervin-role-custom",
-      "--tervin-role-planner",
-      "--tervin-role-reviewer",
-      "--tervin-role-tester",
     ]);
   });
 

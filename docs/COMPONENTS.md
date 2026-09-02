@@ -56,6 +56,167 @@ credential on screen and into every screenshot of that screen.
 
 ---
 
+## The Glow library
+
+Twelve primitives in [`ui/src/design/glow/`](../ui/src/design/glow/), drawn from
+`Components.dc.html`, which is the pixel authority for components. They are the vocabulary
+every surface from phase 2 on is composed out of; everything below this section is the set
+they replace, kept while its readers are re-composed one at a time.
+
+Three rules hold over all twelve, and each has a test rather than a paragraph:
+
+- **Every colour is a `--tervin-*` token or a `color-mix` of one.** No hex, no `rgb()`, no
+  literal in any `.tsx` beside the sheet.
+  `writes_no_colour_literal_in_the_stylesheet_or_in_any_component_beside_it` scans the
+  directory. That is what keeps a component from ever asking which chrome it is in.
+- **Every height is a rung** except two, which are enumerated with their arguments in
+  `reads_a_rung_for_every_height_but_the_two_that_are_not_control_heights`: the 22px switch
+  track and the 24px kebab hit target. Neither is a control height.
+- **A disabled control renders its reason as text beside itself**, in
+  `<span class="glow-reason">` at 11.5px amber, never as a `title`. Every component that can
+  be disabled asserts both halves: the text is there and the tooltip is not.
+
+Gradient, glow and the loop keyframes are read only from the selectors `design/live.ts`
+names, which is what `design/chrome.test.ts` and `design/motion.test.ts` hold over
+`glow.css`. Three elements carry the gradient at rest: the primary button, the mark, and the
+criteria bar's fill.
+
+### Panel: `.glow-panel`
+
+`Panel({ elevation?: 0|1|2|3, glass?, className?, children })`. Radius **12**
+(`--radius-panel`), 1px `--tervin-glass-border`, `--tervin-glass` fill. Elevation 0 is the
+absence of a shadow and wears no class; 1, 2 and 3 wear `.is-elevated-1..3` and read the
+chrome's three rungs. `glass` adds `backdrop-filter` and is opt-in because blur over the
+flat page shows nothing and still costs a compositing layer.
+`panel.dom.test.tsx`: five states.
+
+### Card: `.glow-card`
+
+`Card({ state?, disabledReason?, onKebab?, children })`. Radius **10** (`--radius-card`),
+**16** padding (`--sp-7`), glass with the blur always on, elevation 1 at rest and 2 under
+the pointer with the border going 1px → 1.5px. `.is-running` is a cyan edge at 38% with the
+cyan glow, `.is-waiting` amber at 38% with the amber glow, `.is-selected` and
+`:focus-visible` a 2px violet ring at 40% at offset 2, `.is-disabled` 0.5 opacity. Focusable
+at `tabindex=0` so the design's Focus swatch is reachable at all; not focusable and no kebab
+while disabled, because a menu of actions that will not run is worse than none.
+`card.dom.test.tsx`: ten states.
+
+### Pill: `.glow-pill`
+
+`Pill({ state, label })`. Height **20** (`--h-20`), radius **6**, 11.5px at 500, a 6px
+`aria-hidden` dot and the word, always. Eleven states across six colours: running and
+approved cyan, waiting and clarifying amber, done green, failed red, paused / held / draft
+grey, executing violet. The fill is the state colour at 14% and the border at 35%. Three of
+the eleven glow and pulse at 1.6s (running, waiting, executing) and the component marks
+those with `data-live`, because `.is-executing` is not one of the eight live-state selectors
+and a glow keyed on it alone would be invisible to the scan that holds the rule.
+`pill.dom.test.tsx`: all eleven, plus the live set.
+
+### Chip: `.glow-chip`
+
+`Chip({ kind, label, selected?, badge?, live?, sparkline?, onPress? })`. Filter and stat at
+**28** (`--h-28`), 11.5px; runtime and key tags at **20** (`--h-20`) in the chrome's mono at
+10.5px, uppercase, 0.06em. Filter and stat are `<button>`; the two tags are `<span>`, because
+a tag rendered as a button is a focus stop that does nothing. Chosen is the gradient fill with
+`--tervin-accent-ink` as the label. A stat chip's badge is tinted amber and glows only while
+`live`. `chip.dom.test.tsx`: nine states.
+
+### Button: `.glow-button`
+
+`Button({ variant, size?, disabled?, disabledReason?, onClick, children })`. Three rungs by
+role: inline **32** at 11px padding, form **36** at 16, modal **44** at 22, all radius **8**.
+12.5px at 500, and 600 on the primary. Primary is the gradient fill with the violet glow at
+rest (`.is-primary` is one of the three at-rest gradient carriers), hovering to
+`brightness(1.08)` and pressing to `scale(0.98)`; disabled it goes to a grey fill at full
+opacity rather than dimming, because a gradient at 40% is still a gradient. Ghost is a 1px
+`--tervin-line` border hovering to the panel at 40%, disabled at 0.4. The reason is joined to
+the control with `aria-describedby` and its id is per instance.
+`button.dom.test.tsx`: eleven states.
+
+### Segmented: `.glow-segmented`
+
+`Segmented({ options, value, onChange, disabled?, disabledReason? })`. Height **36**, radius
+**8**, `overflow: hidden` so the chosen option's fill reaches the group's corner. Chosen is
+the gradient fill; the focus ring goes to `outline-offset: -2px` because the group clips it.
+An option with `unmet` renders **the reason on its own face** at 10.5px amber, keeps its own
+name in `aria-label`, and is not selectable. `tablist` / `tab`, not a radio group.
+`segmented.dom.test.tsx`: eight states.
+
+### Toggle: `.glow-toggle`
+
+`Toggle({ on, onChange, disabled?, disabledReason?, label })`. A **40 by 22** track with a
+**16px** thumb at `top: 3px; left: 3px`, moved by `transform: translateX(18px)` over
+`--motion-modal-in` (180ms). On is the gradient track with the violet glow on the thumb.
+`role="switch"` with `aria-checked`; the class is `.is-selected` rather than `.is-on`,
+because the live-state vocabulary is closed at three and on is the chosen one of two
+positions. A `<button>` and not a checkbox, so the thumb can be `::after`.
+`toggle.dom.test.tsx`: eight states.
+
+### Field: `.glow-field`
+
+`Field({ label, value, onChange, kind, state?, note? })`. Height **36**, radius **8**, 11px
+padding, the chrome's mono at 12.5. `resolved` shows the caller's already-masked note in
+green mono; `unset` shows "not set in your environment" in red with a red edge at 40%.
+**A secret field holds the name of an environment variable and never a value**, and there is
+no code path here that could resolve one. `type` stays `text` even for a secret name: the
+name is not the secret. `field.dom.test.tsx`: ten states.
+
+### Kebab: `.glow-kebab`
+
+`Kebab({ items, disabledReason? })`. A **24px** hit target opening a **240px** sheet at
+radius **10** with elevation 3, glass, and `fade-in` over 120ms. Rows are **32**
+(`--h-32`) at 12.5px with a hairline between them, a chord at the right in mono 10.5, and a
+destructive row in red. **The first disabled row's reason is in the menu's footer**, not
+beside the row, because a row is 32px of a 240px sheet with nowhere beside it, and
+`aria-describedby` joins the two. Escape closes it. `kebab.dom.test.tsx`: ten states.
+
+### Empty: `.empty` plus `.glow-empty-absent` / `.glow-empty-route`
+
+`Empty({ absent, route, children? })`. The absence at **15/600**, an optional sentence, and
+the route beneath at 12.5 in `--tervin-ink-2`. `route` is a union of three, which is what
+makes an empty state with no way out unwritable: a `chord` prints the reader's own binding
+through `Shortcut` and carries the noun phrase for when the action is unbound, a `control`
+draws a ghost button, and a `path` names a file and carries the `because` that says why
+there is no control. It draws `<div class="empty">` deliberately, so every site built from
+it stays inside `components/empty.dom.test.tsx`'s product-wide census.
+`empty.dom.test.tsx`: eight states.
+
+### Bar: `.glow-bar`
+
+`Bar({ met, written })`. A **6px** track at radius 3 with the gradient fill and the
+percentage above it, right-aligned, in mono 11.5. **With no criteria written it renders
+nothing at all**, not an empty track and not the design file's own "no criteria" label,
+because a track at 0% is a picture of a measurement that does not exist. It is the one bar
+in the product, and `docs/INDICATION.md` §8 argues the exemption: both halves of the
+fraction are things a person typed into a spec. `aria-valuemax` is the criteria count and
+not 100. `bar.dom.test.tsx`: seven states.
+
+### Sparkline: `.glow-sparkline`
+
+`Sparkline({ series, width, height, colour, filled? })`. An SVG path built by
+`sparkline-path.ts`, which is `Components.dc.html` line 302 ported verbatim and checked
+against the design file's own twelve-point sample at 88 by 26. `filled` adds the closed area
+under it at `fill-opacity: 0.28`. **A `null` series, or one shorter than two, renders the
+words "no tokens reported"** rather than a flat line: an absent series and a series of
+zeroes are different facts. `colour` is a token reference, never a literal.
+`sparkline.dom.test.tsx`: four path claims and four component states.
+
+### Icons: `icons.tsx`
+
+Twenty-four inline SVG glyphs and one character, taken from `Tervin.dc.html`'s `RAIL` and
+`ROLES` tables and the header's own glyphs. Ten surface icons, five role icons and the
+warning triangle sit in a 24-unit box at a 1.6 stroke; the eight chrome glyphs (bell,
+branch, plus, close, chevron, search, play, pause) sit in a 16-unit box at the weight the
+design gives each. Every one is `aria-hidden`,
+because an icon never stands in for a word, and every one draws in `currentColor`, because a
+role's colour is `.glow-role-<id>` rather than an attribute. `IconKebab` is the character
+`⋮` in a fixed 14px slot: the design draws the affordance twice and this is the one the
+component sheet uses, and neither bundled face has the glyph.
+
+No icon package is added. `lucide-react` is permitted and nothing here needs it.
+
+---
+
 ## Controls
 
 Six heights exist for a control and there is no seventh: **20** (state chip), **28**

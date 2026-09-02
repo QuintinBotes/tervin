@@ -327,10 +327,23 @@ the mono stack from Settings, which Tervin does not bundle.
 | 16px | 600, −0.01em | A dialog's heading, and the query line in a picker |
 | 15px | 600 | Subsection |
 | 14px | 400 | Body |
-| 12.5px | 400 | Control labels, list titles |
+| 12.5px | 500 | Control labels, list titles |
 | 12px | 400 | Secondary body |
 | 11.5px | 400 | Metadata |
 | 10.5px | uppercase, .08em, monospace | Section labels, chips, event tags, keyboard hints |
+
+The control rung is 500, and two vocabularies read it at two weights while one replaces the
+other. (No bold in this section: it is reserved for a typeface name, which is what lets
+`design/fonts.test.ts` read the two families out of the prose.)
+The Glow controls are the readers the row is written for: `.glow-button`,
+`.glow-chip` and a segment's option label, all at `--text-control` in 500, which is the
+design's own weight for a control that is meant to be pressed rather than read. The legacy
+`.btn`, `.ctl` and `.dock-item` are still on the same rung at 400 and stay there until they
+are retired with the surfaces that draw them, which is phases 2b and 2c. Saying that here is
+better than a table that describes half the product: the row names the weight the system is
+moving to, and this sentence is what stops a reader concluding the other half is a defect.
+Weight 500 of the interface face is bundled, so neither half falls back to a synthesised
+one.
 
 The scale is one set of rungs for the three chromes, with no per-chrome override anywhere: a
 chrome is a material and a palette, not a different document, and a size that moved with it
