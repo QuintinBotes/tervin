@@ -21,7 +21,7 @@ Last updated: 2026-09-02, by the implementing session, after the Claude Design o
 - [x] Unicode picker and `unicode-table.ts`. done, 2026-09-02, "The Unicode picker goes".
 - [x] Serial port paths in `session-manager`. done, 2026-09-02, "Serial ports and zellij go, and tmux keeps the multiplexer row".
 - [x] zellij integration and its palette rows and CLAUDE.md paragraph. done, 2026-09-02, same commit.
-- [ ] `ROADMAP.md` marked superseded by this specification. open.
+- [x] `ROADMAP.md` marked superseded by this specification. done, 2026-09-02, "ROADMAP.md says it is superseded".
 
 ## Phase 2: the design system and the shell (spec 4, 5, 11, 15)
 

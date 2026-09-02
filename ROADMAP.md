@@ -1,5 +1,11 @@
 # Tervin v2 — the Run, the inbox, the fleet
 
+> **Superseded on 2026-09-02.** This document planned Tervin v2 and describes nothing that
+> is being built. The specification that replaces it is
+> `docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md`, and the live list of the
+> work is `docs/superpowers/TODO.md`. The text below is kept as a record of what was
+> planned and is not corrected.
+
 Working spec for the plan in `TERVIN.md`, corrected against the tree at `62d1050`
 (v1.0.2, 1894 Rust tests green, 3355/3359 vitest green). `TERVIN.md` is not in the
 repository; it was the strategy document this was written against.
