@@ -5,25 +5,65 @@ its own surface with its own ink, and chrome is furniture around it.* Read this 
 Tervin surface. It is dense, quiet and keyboard-driven. **When in doubt, remove something.**
 
 There are **two** wells, one a shell draws into and a darker one that takes the pane while a program
-owns the alternate screen, and the rule is that the alt-screen well is the darkest colour either
-chrome writes. **It is not dark-first.** Two chrome themes ship, Paper (light furniture) and
-Graphite (dark), and both wells are near-black under both. A light chrome is not a dark one
-inverted, and every rule written against a dark page had to be argued again for a light one. **A
-component never branches on the chrome; only tokens do**, and `ui/src/app.chromeswitch.dom.test.tsx`
-proves a switch writes custom properties on the root and touches no class and no inline style.
+owns the alternate screen, and the rule is that the alt-screen well is the darkest colour any
+chrome writes. **It is not dark-first.** Three chrome themes ship: **Glow**, the near-black glass
+chrome the v3 design is drawn in and the one a new workspace starts on, and beside it the two flat
+chromes, Graphite (dark) and Paper (light furniture). Every well is near-black under all three. A
+light chrome is not a dark one inverted, and every rule written against a dark page had to be
+argued again for a light one. **A component never branches on the chrome; only tokens do**, and
+`ui/src/app.chromeswitch.dom.test.tsx` proves a switch writes custom properties on the root and
+touches no class and no inline style.
 
-**No mockup ships with this repository, and this document is the reference.** Where a value below cites
-the design brief rather than a rendered build, that is why. The document is checked against the code
-instead: [`ui/src/design/design-doc.test.ts`](../ui/src/design/design-doc.test.ts) reads the scales,
+**Glow's glass, gradient and glow are a superset of the chrome tokens, not a set of its own.** The
+flat chromes fill every one of them with a flat answer: glass is the panel, because nothing sits
+behind a flat chrome's panel to show through; gradient is the accent, because a flat chrome has one
+accent and no blend; the three glows are `none`, because a flat chrome never glows. That is what
+keeps the no-branching rule true. A token that some chromes have and others do not is a branch
+waiting to be written, and the branch is the thing being forbidden.
+
+**Two design files ship and they are the pixel authority; this document is the reference for what
+the tree does.** `Tervin.dc.html` and `Components.dc.html` are under
+[`superpowers/specs/assets/claude-design/`](./superpowers/specs/assets/claude-design/), with the
+support script and the logo beside them, and where a value below cites the design rather than a
+rendered build it is one of those two being cited. The split is the useful one: a design file says
+what a surface should look like and cannot say what was built, and this document says what was built
+and is checked against the code for it.
+[`ui/src/design/design-doc.test.ts`](../ui/src/design/design-doc.test.ts) reads the scales,
 the rungs, the chrome heights, the fixed surface dimensions, the shadow, the scrim, the motion
-duration, the focus ring, the disabled opacity, the collapse threshold and every hex in the colour
-table back out of `base.css`, `themes.ts`, `keymap.ts` and `App.tsx`.
+table and its ceiling, the focus ring, the disabled opacity, the collapse threshold and every hex in
+the colour table back out of `base.css`, `themes.ts`, `keymap.ts` and `App.tsx`. No superseded build
+is in the tree for an implementer to find first, and none may be pointed at from here.
 
 **What that does not cover is stated rather than implied.** The measured numbers in the prose, the
 contrast ratios, the glyph advances and the pixel widths in the Layout section, belong to
 `contrast.test.ts`, `columns.test.ts` and `app.density.dom.test.tsx`, and each is written beside the
 claim it supports. A few are illustrative and checked by nobody, such as "about 7.1px per character"
 and "~30% of the window"; those are argument rather than specification.
+
+**Where the components are, and which test holds which claim below.** Three chromes ship, Glow is
+the one `DEFAULT_CHROME_ID` names, and the vocabulary a new surface is built out of is the Glow
+library under [`ui/src/design/glow/`](../ui/src/design/glow/): twelve primitives and twelve
+composites, each documented control by control in [`COMPONENTS.md`](./COMPONENTS.md). No single scan
+holds this document. The colour table, the type scale, the height rungs, the corner rungs, the
+chrome heights and the motion table are read back out of the code by
+[`design-doc.test.ts`](../ui/src/design/design-doc.test.ts), cell by cell against what `applyChrome`
+writes. The alt-screen well being the darkest colour any chrome writes, and gradient, glow and blur
+appearing only under a live-state selector, are [`chrome.test.ts`](../ui/src/design/chrome.test.ts),
+which measures the first by compositing every translucent token over its own chrome's page and reads
+the second off the stylesheets as text. Every ratio in the contrast tables, including the pairs that
+fall below AA and are listed rather than rounded away, is
+[`contrast.test.ts`](../ui/src/design/contrast.test.ts). The motion table has a second half in
+[`motion.test.ts`](../ui/src/design/motion.test.ts), which holds the eight durations, the 400ms
+ceiling on anything that runs once and the one-to-two-second band a loop must sit in, against
+`base.css` and `glow.css` rather than against this page. The six control heights are
+[`components.test.ts`](../ui/src/design/components.test.ts) alone, which defines the rungs as a set
+and fails on a height or a corner written anywhere in `ui/src` outside them and the graphics
+enumerated with their reasons; the five corners are that file and
+[`token-values.test.ts`](../ui/src/design/token-values.test.ts), which follows each `var()` chain to
+the literal at the end of it. The pairing here used to name both files for both sets, and
+`token-values.test.ts` holds no height at all.
+And every state a Glow component draws is held by the `*.dom.test.tsx` beside that component, which
+is where a claim about one control rather than about the system belongs.
 
 ## What Tervin is
 
@@ -33,56 +73,101 @@ the centre; plans, diffs, tests, permissions and agent state are progressive dis
 
 ## Colour tokens
 
-**These tokens and no others**, and each has two values because there are two chromes. A surface may use
-no colour outside this set, and a component may not read which chrome is on. Both columns are
-written out as hex in [`ui/src/design/themes.ts`](../ui/src/design/themes.ts) rather than derived
-from four anchors by `color-mix`, which is what makes every one of them measurable: a mixed value
-cannot be held above a contrast floor or below the well's luminance by a test.
+**These tokens and no others**, and each has three values because there are three chromes. A surface
+may use no colour outside this set, and a component may not read which chrome is on. Every column is
+written out in [`ui/src/design/themes.ts`](../ui/src/design/themes.ts) rather than derived from four
+anchors by `color-mix`, which is what makes each of them measurable: a mixed value cannot be held
+above a contrast floor or below the well's luminance by a test.
+
+**Nine of the tokens are not colours**, and they sit in the second table below rather than this one:
+a filter function, three glows and three elevations written as box-shadows, and five corners written
+as lengths. They are chrome tokens anyway, because the set `applyChrome` writes is the set
+`chrome.test.ts` measures and `design-doc.test.ts` reads back, and a value defined outside it is one
+nothing is asked to hold. `chrome.test.ts` names each of them as `NOT_A_COLOUR` and skips it; a
+token in neither the colour scan nor that list fails.
 
 The property names are what a call site writes. Where Paper Chrome's own name differs it is in
 brackets: the brief's `raised`, `hairline` and `accent` are 167 call sites' `--tervin-raised`,
 `--tervin-hairline` and `--tervin-accent`, and renaming a CSS property is a legitimate change that
 is not this one.
 
-| Property | Graphite | Paper | Use |
-|---|---|---|---|
-| `--tervin-bg` | `#08080A` | `#FAFAFC` | App background |
-| `--tervin-panel` | `#0D0D10` | `#FFFFFF` | Panels and surfaces |
-| `--tervin-raised` (`panel2`) | `#0A0A0C` | `#F4F4F7` | Popovers, hovered controls, a selected row, the status rail |
-| `--tervin-line` | `#28282A` | `#DBDBDD` | Dividers between regions |
-| `--tervin-hairline` (`line2`) | `#19191B` | `#ECECED` | Borders inside lists and panels |
-| `--tervin-ink` | `#F4F4F6` | `#12121A` | Primary text |
-| `--tervin-ink-2` | `#C6C6CE` | `#3B3B48` | Secondary body text |
-| `--tervin-muted` | `#8D8D99` | `#63636E` | Labels, metadata |
-| `--tervin-dim` | `#80808B` | `#6E6E79` | Timestamps, keyboard hints, placeholder text |
-| `--tervin-accent` (`acc`) | `#625CFF` | `#4442D0` | Focus, selection, primary action, the caret in the mark |
-| `--tervin-accent-hi` | `#8B84FF` | `#3534B4` | Hover on accent *text*: a link, a file path |
-| `--tervin-accent-fill-hover` | `#5750E8` | `#3534B4` | Hover on an accent *fill*: the primary button |
-| `--tervin-accent-ink` | `#FFFFFF` | `#FAFAFC` | Text drawn *on* the accent |
-| `--tervin-overlay` | `#141418` | `#F7F7FA` | The overlay surface: dialogs, palette, menus |
-| `--tervin-block-hover` | `#101014` | `#F4F4F7` | A hovered Block row |
-| `--tervin-amber-bg` | `#221F17` | `#F7EEDC` | The fill of an amber block |
-| `--tervin-amber-line` | `#4A4030` | `#E4CD9E` | Its outline |
-| `--tervin-amber-ink` | `#E0C48F` | `#6B4E14` | Text inside one |
-| `--tervin-amber` (`amDot`) | `#D5AB68` | `#B98A3A` | Waiting, plan mode, pending review |
-| `--tervin-green` (`grn`) | `#4ADE80` | `#137A40` | Passing test or command |
-| `--tervin-red` | `#D77D79` | `#A4504C` | Failure, destructive action |
-| `--tervin-well` | `#0F0E13` | `#0A0A0C` | The terminal well |
-| `--tervin-well-alt` | `#050506` | `#050506` | The well while a program owns the grid |
-| `--tervin-well-line` | `#0D0D10` | `#0A0A0C` | The well's outline |
+| Property | Glow | Graphite | Paper | Use |
+|---|---|---|---|---|
+| `--tervin-bg` | `#0A0B0F` | `#08080A` | `#FAFAFC` | App background |
+| `--tervin-panel` | `#12131A` | `#0D0D10` | `#FFFFFF` | Panels and surfaces. Under Glow this is the opaque colour under the glass |
+| `--tervin-raised` (`panel2`) | `#0E0F16` | `#0A0A0C` | `#F4F4F7` | Popovers, hovered controls, a selected row, the status rail |
+| `--tervin-line` | `#232530` | `#28282A` | `#DBDBDD` | Dividers between regions |
+| `--tervin-hairline` (`line2`) | `#1B1C25` | `#19191B` | `#ECECED` | Borders inside lists and panels |
+| `--tervin-ink` | `#F2F3F7` | `#F4F4F6` | `#12121A` | Primary text |
+| `--tervin-ink-2` | `#B8BAC6` | `#C6C6CE` | `#3B3B48` | Secondary body text |
+| `--tervin-muted` | `#7C7E8C` | `#8D8D99` | `#63636E` | Labels, metadata |
+| `--tervin-dim` | `#6B6D7A` | `#80808B` | `#6E6E79` | Timestamps, keyboard hints, placeholder text |
+| `--tervin-accent` (`acc`) | `#8B5CF6` | `#625CFF` | `#4442D0` | Focus, selection, primary action, the caret in the mark |
+| `--tervin-accent-hi` | `#A78BFA` | `#8B84FF` | `#3534B4` | Hover on accent *text*: a link, a file path |
+| `--tervin-accent-fill-hover` | `#7C4FE8` | `#5750E8` | `#3534B4` | Hover on an accent *fill*: the primary button |
+| `--tervin-accent-ink` | `#0A0B0F` | `#FFFFFF` | `#FAFAFC` | Text drawn *on* the accent |
+| `--tervin-overlay` | `#0F1017` | `#141418` | `#F7F7FA` | The overlay surface: dialogs, palette, menus |
+| `--tervin-block-hover` | `#14151D` | `#101014` | `#F4F4F7` | A hovered Block row |
+| `--tervin-amber-bg` | `#221B12` | `#221F17` | `#F7EEDC` | The fill of an amber block |
+| `--tervin-amber-line` | `#4A3A1E` | `#4A4030` | `#E4CD9E` | Its outline |
+| `--tervin-amber-ink` | `#F5B860` | `#E0C48F` | `#6B4E14` | Text inside one |
+| `--tervin-amber` (`amDot`) | `#F5B860` | `#D5AB68` | `#B98A3A` | Waiting, plan mode, pending review |
+| `--tervin-green` (`grn`) | `#4ADE80` | `#4ADE80` | `#137A40` | Passing test or command |
+| `--tervin-red` | `#F0716B` | `#D77D79` | `#A4504C` | Failure, destructive action |
+| `--tervin-well` | `#0D0E14` | `#0F0E13` | `#0A0A0C` | The terminal well |
+| `--tervin-well-alt` | `#050506` | `#050506` | `#050506` | The well while a program owns the grid |
+| `--tervin-well-line` | `#0D0E14` | `#0D0D10` | `#0A0A0C` | The well's outline |
+| `--tervin-glass` | `rgba(18,19,26,0.72)` | `#0D0D10` | `#FFFFFF` | The panel fill, with its alpha. Opaque under the flat chromes |
+| `--tervin-glass-border` | `rgba(255,255,255,0.08)` | `#19191B` | `#ECECED` | The idle border of a glass surface |
+| `--tervin-scrim` | `rgba(6,6,9,0.55)` | `rgba(4,4,6,0.42)` | `rgba(4,4,6,0.42)` | The wash behind a modal |
+| `--tervin-diff-add` | `color-mix(in srgb, #4ADE80 14%, transparent)` | `color-mix(in srgb, #4ADE80 14%, transparent)` | `color-mix(in srgb, #137A40 14%, transparent)` | An added diff row |
+| `--tervin-diff-del` | `color-mix(in srgb, #F0716B 14%, transparent)` | `color-mix(in srgb, #D77D79 14%, transparent)` | `color-mix(in srgb, #A4504C 14%, transparent)` | A removed diff row |
+| `--tervin-role-planner` | `#5B8DEF` | `#5B8DEF` | `#5B8DEF` | The Planner role |
+| `--tervin-role-coder` | `#22D3EE` | `#22D3EE` | `#22D3EE` | The Coder role |
+| `--tervin-role-tester` | `#4ADE80` | `#4ADE80` | `#4ADE80` | The Tester role |
+| `--tervin-role-reviewer` | `#8B5CF6` | `#8B5CF6` | `#8B5CF6` | The Reviewer role |
+| `--tervin-role-custom` | `#B8BAC6` | `#B8BAC6` | `#B8BAC6` | A role the product did not name |
 
-Four of those rows carry a decision rather than a value.
+And the nine that are not colours. They are in the same set, written by the same function, and
+`chrome.test.ts` skips each by name rather than by pattern.
+
+| Property | Glow | Graphite | Paper | Use |
+|---|---|---|---|---|
+| `--tervin-glass-blur` | `blur(20px) saturate(1.2)` | `none` | `none` | The backdrop filter a glass surface applies |
+| `--tervin-gradient` | `linear-gradient(135deg, #22D3EE 0%, #8B5CF6 100%)` | `#625CFF` | `#4442D0` | The accent as a fill: a blend under Glow, flat under the others |
+| `--tervin-glow-cyan` | `0 0 24px rgba(34,211,238,0.35)` | `none` | `none` | What a running element casts |
+| `--tervin-glow-violet` | `0 0 24px rgba(139,92,246,0.35)` | `none` | `none` | What a selected or focused element casts |
+| `--tervin-glow-amber` | `0 0 18px rgba(245,184,96,0.30)` | `none` | `none` | What a waiting or pending chip casts |
+| `--tervin-elevation-1` | `0 1px 2px rgba(0,0,0,0.4)` | `none` | `none` | A card at rest |
+| `--tervin-elevation-2` | `0 4px 12px rgba(0,0,0,0.5)` | `none` | `none` | A card under the pointer |
+| `--tervin-elevation-3` | `0 24px 64px rgba(0,0,0,0.6)` | `0 24px 60px rgba(4,4,6,0.28)` | `0 24px 60px rgba(4,4,6,0.28)` | A modal, and the one elevation the flat chromes have |
+| `--tervin-radius-panel` | `12px` | `12px` | `12px` | A panel's corner |
+| `--tervin-radius-card` | `10px` | `10px` | `10px` | A card's |
+| `--tervin-radius-chip` | `6px` | `6px` | `6px` | A chip's and a pill's. The status dot is 6px across and round |
+| `--tervin-radius-modal` | `16px` | `16px` | `16px` | A modal's |
+| `--tervin-radius-button` | `8px` | `8px` | `8px` | A button's |
+
+**The five corners are identical under all three chromes, and that is a decision.** Three chromes,
+one layout, one type scale, one radius scale: a corner that moved with the chrome would make a
+screenshot under one of them stop describing the others, which is the same argument the well's
+interior is pinned on. So is the role set, for a different reason on the same principle: a role's
+colour is the role's and not the chrome's, and a Planner card that changed hue with the furniture
+would make the colour a decoration.
+
+Six of those rows carry a decision rather than a value.
 
 **There are two wells, and the darker one is the floor.** A rule making the ordinary well the floor
 would forbid the second well, so the claim moved down one surface and got *stronger*:
-**`--tervin-well-alt` is the darkest colour either chrome writes, strictly, with no exceptions**, which
-`chrome.test.ts` measures against every property `applyChrome` writes.
+**`--tervin-well-alt` is the darkest colour any chrome writes, strictly, with no exceptions**, which
+`chrome.test.ts` measures against every property `applyChrome` writes. A translucent value is
+resolved over its own chrome's page before it is measured, because a colour with an alpha is not a
+colour until something is behind it.
 
 **Under Graphite the ordinary well now sits above `panel`**, with four of the chrome's colours darker
-than it. A well is identified by being a bounded surface with its own edge, corner and interior
-palette, not by being the darkest thing in the room.
+than it, and under Glow the page itself is below the well. A well is identified by being a bounded
+surface with its own edge, corner and interior palette, not by being the darkest thing in the room.
 `the_ordinary_well_is_free_to_sit_above_the_chrome_around_it` names which surfaces are below it
-under each chrome, so either moving is a decision rather than a drift.
+under each chrome, so any of them moving is a decision rather than a drift.
 
 **The two wells are one step apart under Paper and a real step apart under Graphite.** The design makes
 Paper's ordinary well *white*; Paper here keeps a dark well and takes the same `#050506` floor,
@@ -98,8 +183,10 @@ puts a floor above that cap, so a white ordinary well would have to follow the p
 3.06 to 3.32:1, and the dark ink each was drawn with is still in the file as its own `brightWhite`,
 at 13.24 to 15.31:1 against white.
 
-**`--tervin-well-line` equals the well under Paper on purpose**, because a lighter rim around a dark slab
-on a light page reads as a bevel and Paper Chrome has no bevels. Under Graphite it is a seam.
+**`--tervin-well-line` equals the well under Paper and under Glow on purpose**, because a lighter rim
+around a dark slab reads as a bevel wherever the value gap already draws the edge, and this system
+has no bevels. Under Paper the page is lighter than the well and under Glow it is darker, and in
+both cases the seam is already there. Under Graphite alone the outline is a step of its own.
 
 **`--tervin-line` and `--tervin-hairline` hold the same value under Graphite and different values under
 Paper.** They are two roles rather than two colours, a region boundary against a row boundary inside
@@ -107,7 +194,7 @@ one region, and reading the Graphite column as interchangeable is how a list end
 divider colour: invisible under Graphite and a grid under Paper.
 
 **What the inside of the well is drawn with does not move with the chrome**, so a screenshot of output is
-the same artefact under either chrome and on either well. Six properties, one value each:
+the same artefact under any chrome and on either well. Six properties, one value each:
 `--tervin-well-raised` `#141418`, `--tervin-well-hairline` `#19191B`, `--tervin-well-ink` `#F4F4F6`,
 `--tervin-well-ink-2` `#C6C6CE`, `--tervin-well-accent` `#625CFF`, `--tervin-well-amber` `#D5AB68`.
 They sit in the chrome table even though no chrome varies them, because that is the set
@@ -115,30 +202,52 @@ They sit in the chrome table even though no chrome varies them, because that is 
 unnoticed. `--tervin-well-raised` moved with the two-well change, since at `#0D0D10` a bar drawn on
 the well was a step *below* the lifted well.
 
-The selection colour is the chrome's too, and it is **two** values, the only two here that are not
-opaque: `rgba(98,92,255,0.33)` under Graphite and `rgba(68,66,208,0.22)` under Paper, each with an
-inactive companion at roughly half the alpha, `rgba(98,92,255,0.18)` and `rgba(68,66,208,0.12)`, for
-a pane holding a selection without focus. All four are handed to xterm.js beside a palette's
-sixteen. They are chrome-owned because a palette that could set them could make selected text
+The selection colour is the chrome's too, and it is **three** values: `rgba(139,92,246,0.35)` under
+Glow, `rgba(98,92,255,0.33)` under Graphite and `rgba(68,66,208,0.22)` under Paper, each with an
+inactive companion at roughly half the alpha, `rgba(139,92,246,0.18)`, `rgba(98,92,255,0.18)` and
+`rgba(68,66,208,0.12)`, for a pane holding a selection without focus. All six are handed to
+xterm.js beside a palette's sixteen. They are chrome-owned because a palette that could set them could make selected text
 unreadable in a rectangle it does not own, and the inactive pair exists because the alternative is
 xterm's own flat grey. Neither pair is a custom property, and `chrome.test.ts` names both as
 deliberate omissions.
 
-The overlay scrim is `rgba(4,4,6,0.42)` and is **not** a chrome token: it is one fixed value in
-`.overlay-scrim`, because a scrim mixed from a chrome colour inverts under a light chrome. See
-Geometry.
+The overlay scrim is `--tervin-scrim`, and it became a chrome token when Glow arrived: the flat
+chromes both pin the `rgba(4,4,6,0.42)` that used to be a literal in `.overlay-scrim`, and Glow pins
+a deeper `rgba(6,6,9,0.55)`, because the same wash that dims an off-white page leaves a near-black
+one barely changed. What the literal was guarding against is unchanged and is a different thing: a
+scrim *mixed from* a chrome colour inverts under a light chrome. A value each chrome pins is not a
+value derived from the chrome, and `geometry.test.ts` still measures the ink against every surface
+each chrome paints. See Geometry.
 
-A diff row is a **14% tint of `--tervin-green` or `--tervin-red` over the surface it sits on**,
-mixed at the call site with `color-mix(… 14%, transparent)`, and its text is the ink of that
-surface. A tint written as an opaque colour only works on the background it was picked against.
+A diff row is a **14% tint of the chrome's own green or red over the surface it sits on**, held as
+`--tervin-diff-add` and `--tervin-diff-del`. A tint written as an opaque colour only works on the
+background it was picked against. Its text is the ink of that surface on a context line and the
+chrome's own green or red on the two that changed, which `.glow-diff-row.is-add` and `.is-del` set:
+the tint says a row changed at a glance and the ink says which way when the row is read, and one
+statement without the other is the colour-only state this document rejects. The container the rows
+sit in is `--tervin-well-alt`, the alt-screen floor and the darkest value any chrome writes:
+`Components.dc.html` draws the diff on its own `--wellalt`, so that pixel is the design's, and the
+argument that carries it is that a diff is somebody's source read the way a terminal grid is read.
 
-**No** gradients, glassmorphism, purple/blue "AI" styling, neon, or glow. Colour is never decoration:
-only state, focus, or brand.
+**Gradient and glow encode state and focus only.** An idle, unselected, not-running element carries
+neither, and glass is honest about where it shows: blur over a flat background is invisible, so the
+material reads on overlays, the palette, modals, the dock and anything drawn over the terminal well,
+and a board column that faked depth behind it would be drawing a material that is not there. Colour
+is never decoration: only state, focus, or brand.
+`a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` in `chrome.test.ts` is what
+holds it, over the stylesheets as text: a rule that paints with `--tervin-gradient`, casts a
+`--tervin-glow-*` or sets a `backdrop-filter` has to carry a selector that says the element is
+running, waiting, selected, focused or current, and `backdrop-filter` is additionally allowed on the
+enumerated glass surfaces because glass is a material rather than a state.
 
 **The accent is a line or a fill, never text, with one exception, and it is named.** It appears as a 2px
 nav underline, a 2px left border on a selected row, a 1px button outline, a prompt glyph, a fill on
-a button no taller than 30px, and the caret in the mark. The rule is about the token, `#625CFF`, and
-not about the colour: it said *teal* through two accents. The exception is `.file-link`, the
+a control no larger across than 44px, and the caret in the mark. 44 is the rung the design gives
+its primary action, the one control a person is meant to aim at, and above it there is only the
+command bar's 56: an accent-filled bar is a tinted region rather than a control. The bound was 30 for
+as long as 30 was the top of the button set, and `accent.test.ts` measures it, resolving each fill
+site through the height rungs rather than reading a number off the rule. The rule is about the token,
+`#625CFF`, and not about the colour: it said *teal* through two accents. The exception is `.file-link`, the
 changed-file rows in the context inspector and the paths in the diagnostics dock that Tervin has
 seen on disk, which are the rows that leave the surface they are drawn on; the argument is in
 [`COMPONENTS.md`](./COMPONENTS.md), written in both places because an exception nobody can find is an
@@ -175,8 +284,9 @@ window server for nothing.
 
 ## Terminal palettes, including the ones Tervin did not write
 
-**The table above is the chrome, and the chrome is not a theme.** Two chromes ship and there will not be
-a third from a user, because a chrome somebody wrote could put a light rectangle where the well is.
+**The table above is the chrome, and the chrome is not a theme.** Three chromes ship and there will not
+be a fourth from a user, because a chrome somebody wrote could put a light rectangle where the well
+is. The third one is a product decision taken in the v3 specification, not a stored row.
 What a user chooses is the **terminal palette**, the sixteen ANSI colours, the foreground and the
 cursor, and fifteen of those ship. A palette carries no background of any kind, so no palette,
 shipped or authored, can move the well.
@@ -201,30 +311,53 @@ being *identical* to the terminal background, which would make a `setab 0` block
 contrast warning never disables Save.** A theme that is hard to read is the user's to choose; a
 control that refuses without saying why is the silent disabled control this document rejects.
 
-**What a chrome must clear to ship**, measured rather than asserted. Both chromes put `ink` on panel at
-AAA, 13.72 under Graphite and 15.69 under Paper, and `muted` on panel at AA, 5.73 and 5.14. Every
-palette's own foreground clears AAA on both wells, narrowest 11.62, and `contrast.test.ts` holds all
-of those. Seventeen *palette* entries are below AA large and are named there rather than hidden
-behind a lowered threshold; eleven belong to the four palettes drawn for a light page, and each of
-those four says so in the picker. Only `tervin-contrast` makes a contrast claim in words, and that
-claim is about the sixteen slots alone: it leads the fifteen on its weakest slot under both wells,
-at 5.96 and 5.68.
+**What a chrome must clear to ship**, measured rather than asserted. All three put `ink` on panel at
+AAA, 16.99 under Glow, 17.67 under Graphite and 18.63 under Paper, and `muted` on panel at AA, 4.68,
+5.92 and 5.93. Glow's is taken on the composited glass rather than on the opaque token, because its
+panel carries an alpha and a ratio read off the hex would be a claim about a surface nobody sees; at
+4.68 it clears AA by 0.18 and is the narrowest floor of the three, which is the design's third grey
+being a step quieter than either flat chrome's. Every palette's own foreground clears AAA on every
+ground a chrome paints, both wells under each of the three, narrowest 12.20 on Graphite's ordinary
+well, which is the lightest ground of them all. `contrast.test.ts` holds all of those. Eighteen
+*palette* entries are below AA large and are named there rather than hidden behind a lowered
+threshold; fifteen belong to the four palettes drawn for a light page, and each of those four says so
+in the picker. Only `tervin-contrast` makes a contrast claim in words, and that claim is about the
+sixteen slots alone: it leads the fifteen on its weakest slot under every chrome, at 5.98, 5.96 and
+6.14.
 
-**Every text colour is measured at the size it is drawn, and three of them do not reach AA.** No rung on
-the type scale reaches WCAG's large-text allowance, since the top of it is the 18px section title at
-600, so 4.5:1 is the bar at every size and `requiredRatio` derives that rather than assuming it.
-Sixteen pairs fall under it, in three groups:
+**Every text colour is measured at the size it is drawn, and five of them do not reach AA.** No rung on
+the type scale reaches WCAG's large-text allowance, since the top of it is the 22px surface title at
+600 with the section at 17 under it: 24px is the allowance, 18.67px is the bold form of it and 600 is
+not the weight the standard means by bold. So 4.5:1 is the bar at every size and `requiredRatio`
+derives that rather than assuming it.
+Twenty-eight pairs fall under it, twelve under Glow, eight under Graphite and eight under Paper, in
+five groups by ink. `contrast.test.ts`'s `BELOW_AA` is the list and it asserts these counts against
+itself, so this paragraph cannot drift from it the way it did for a release:
 
-- `--dim` at 2.63 to 2.98:1 on every surface under **both** chromes, drawn at the 10.5px floor by `kbd`
+- `--tervin-accent` as text at 3.93 to 4.48:1, **eight** pairs, five under Graphite and three under
+  Glow. The chrome surfaces a link, `.tone-teal` or a focus ring lands on. Both accents are violet
+  and both land in the marginal band; under Paper the same hue is darker and measures 6.52.
+- `--tervin-well-accent` at 3.93 to 4.36:1, **nine** pairs, three under each chrome. One finding
+  rather than three: the well's interior is one pinned set for every chrome, so the accent inside
+  the well produces the same three misses three times over.
+- `--tervin-dim` at 3.55 to 3.83:1, **five** pairs, **Glow** only, drawn at the 10.5px floor by `kbd`
   and `.nav-badge`. It is a third grey chosen to recede, and it recedes further than the rule allows.
-- `--amber` at 2.56 to 2.88:1 under **Paper** only, against 7.95 to 8.59 under Graphite. The pair that
-  matters is `.chip-waiting`, the top bar's "N agents waiting on you".
-- `--green` on `panel2` under Paper at 4.27, the only marginal one of the sixteen.
+  The flat chromes are no longer here: theirs sat under AA until they moved to `#80808B` and
+  `#6E6E79`, and the two now measure 4.71 under Graphite and 4.59 under Paper on their worst
+  surface, both of which `contrast.test.ts`'s `WORST` table asserts.
+- `--tervin-amber` at 2.83 to 3.11:1, **five** pairs, **Paper** only, against 9.28 under Graphite.
+  The reader that matters is `.tone-amber`, every amber sentence in the product; `.chip-waiting` is
+  drawn from the amber block instead and measures 6.69 there.
+- `--tervin-accent-ink` on `--tervin-accent-fill-hover` at 3.88:1, **one** pair, **Glow** only. A
+  primary button's own label on its hover fill. It clears AA on the resting fill, so the miss is a
+  state rather than the control, and Graphite had the same miss and fixed it by taking its label
+  white.
 
 They are **reported, not corrected**, which is this document's own rule about contrast applied to
-the chrome, and because the values are Paper Chrome's own, so re-picking them is the design
-authority's call. The narrowest pair that *passes* is the 10.5px section label on `panel2` under
-Paper, at 4.58:1. The three have not been looked at by eye.
+the chrome, and because the values are the design's own, so re-picking them is the design
+authority's call. The narrowest pair that *passes* is the 10.5px section label on `panel2`, at
+4.75:1 under Glow, 5.40 under Paper and 6.03 under Graphite. None of the five has been looked at by
+eye.
 
 ## Type
 
@@ -237,33 +370,62 @@ the mono stack from Settings, which Tervin does not bundle.
 
 | Size | Weight | Use |
 |---|---|---|
-| 23px | 500 | Surface title: one per surface, and the largest text on the page |
-| 18px | 600 | Section |
+| 22px | 600 | Surface title: one per surface, and the largest text on the page |
+| 17px | 600 | Section |
 | 16px | 600, −0.01em | A dialog's heading, and the query line in a picker |
-| 14px | 600 | Subsection |
-| 13px | 400 | Body |
-| 12.5px | 400 | Control labels, list titles |
+| 15px | 600 | Subsection |
+| 14px | 400 | Body |
+| 12.5px | 500 | Control labels, list titles |
 | 12px | 400 | Secondary body |
 | 11.5px | 400 | Metadata |
 | 10.5px | uppercase, .08em, monospace | Section labels, chips, event tags, keyboard hints |
+
+The control rung is 500, and two vocabularies read it at two weights while one replaces the
+other. (No bold in this section: it is reserved for a typeface name, which is what lets
+`design/fonts.test.ts` read the two families out of the prose.)
+The Glow controls are the readers the row is written for: `.glow-button` and a segment's
+option label, both at `--text-control` in 500, which is the design's own weight for a
+control that is meant to be pressed rather than read. Not `.glow-chip`, which the design
+sets a rung down at 11.5 for a filter and at 10.5 in mono for a tag. The legacy
+`.btn`, `.ctl` and `.dock-item` are still on the same rung at 400 and stay there until they
+are retired with the surfaces that draw them, which is phases 2b and 2c. Saying that here is
+better than a table that describes half the product: the row names the weight the system is
+moving to, and this sentence is what stops a reader concluding the other half is a defect.
+Weight 500 of the interface face is bundled, so neither half falls back to a synthesised
+one.
+
+The scale is one set of rungs for the three chromes, with no per-chrome override anywhere: a
+chrome is a material and a palette, not a different document, and a size that moved with it
+would make a column measured under one chrome wrong under the other two. Four rungs moved
+with the Glow scale and none was added or deleted: body 13 → 14, the surface title 23 → 22
+at 600 rather than 500, the section 18 → 17, the subsection 14 → 15. The bottom four are the
+values the design already named, which is why most of the chrome-side text did not move.
+
+That leaves 15, 16 and 17 inside three pixels, which is the one uncomfortable stretch of
+this scale. 16 is the rung the Glow scale does not have: its readers are a dialog's
+heading, the command palette's query line and Universal Search's, and the design's table
+steps 15 to 17 with nothing between, so there is no rung to move them to that the design
+chose. It is written down as unsettled rather than left to look settled; the phase that
+re-composes those surfaces is where it is answered.
 
 Never below 10.5px anywhere, and 10.5px only for section labels, chips, event tags and keyboard
 hints.
 
 Terminal text is not on this scale and cannot be, and two sizes are in play. `--font-mono-size` is
-15px, from 12.5px, with `--font-mono-line-height` at 1.4 from 1.55, because the leading tightens as
-the size grows: 1.55 of 15px is more air between two lines of output than there is ink on either.
-That is chrome-side machine text, a Block's command, a diff line, a path. The grid's own size is the
-appearance setting, which `⌘=` and `⌘-` move between 9 and 32, and every terminal profile may set
-its own.
+14px, with `--font-mono-line-height` at 1.5, which is the Glow scale's pair: 14 is where chrome-side
+machine text lands beside a 14px body rung rather than one pixel over it, and the leading opens as
+the size comes down so that the line box does not. 1.4 of 15px and 1.5 of 14px are both 21px, so no
+column measured against the old pair moved. That is chrome-side machine text, a Block's command, a
+diff line, a path. The grid's own size is the appearance setting, which `⌘=` and `⌘-` move between 9
+and 32, and every terminal profile may set its own.
 
 The two are less separate than it sounds. `App.tsx` writes `appearance.fontSize` and
 `appearance.lineHeight` onto the root as `--font-mono-size` and `--font-mono-line-height` on every
 appearance change, so at runtime the token holds the grid's size and the stylesheet's value applies
-only before that effect runs. The appearance default is still 13, so the running product draws
-chrome-side mono text at 13px and the 15px above is the stylesheet's number until that default moves
-with it; `--font-mono-line-height` already agrees, since 1.4 is both the token and
-`DEFAULT_APPEARANCE.lineHeight`. So no measurement in this document may be taken against the
+only before that effect runs. The appearance default is 13 and 1.4, so the running product draws
+chrome-side mono text at 13px and the 14px above is the stylesheet's number until that default moves
+with it; the leading is now in the same position, since the token is 1.5 and the default is 1.4. So
+no measurement in this document may be taken against the
 terminal's face or size. Where a box holding mono text has to be sized at all it is a floor rather
 than a width, because a floor cannot clip; [`COMPONENTS.md`](./COMPONENTS.md) names the three of
 those and the em ceiling each is safe to.
@@ -286,14 +448,15 @@ headings wrote `fontSize: var(--text-subsection)` on a `<strong>`. Every dialog 
 `ui/src` that carries a size of its own, and `ui/src/design/token-values.test.ts` reads each rule
 back out of the stylesheet.
 
-The 23px rung is drawn once per surface, by `.surface-title`, and it is not the 16px rung moved up:
+The 22px rung is drawn once per surface, by `.surface-title`, and it is not the 16px rung moved up:
 that one stays where it is, for a dialog's heading and the query line in a picker. A card's heading
 is read after the card has appeared and is already the largest thing inside it, while the surface
 title's job is to say which of the seven surfaces you are on, so one rung serving both would set a
-Settings dialog's heading at the size of the surface behind it. It is 500 rather than 600, and it
-costs no font file, since the interface face is bundled at that weight for the logotype.
+Settings dialog's heading at the size of the surface behind it. It is 600, from the 500 it shipped
+at: at 500 the largest text on the page was no heavier than the body under it, which reads as a
+caption that happens to be big, and every other heading role is 600 with the size to separate them.
 
-The 18px section rung had no chrome call site until the design pass reached Settings, where it fixed
+The 17px section rung had no chrome call site until the design pass reached Settings, where it fixed
 an inversion rather than a gap: "macOS" and "Tervin" were drawn at 14 above forty `Field` labels at
 16. Both alternatives were worse, since `.label` uppercases and "MACOS" is not an improvement, and
 moving forty group names to 14 leaves a form whose headings and body text are one step apart. So the
@@ -330,7 +493,8 @@ named.
 
 *Weights.* The brief asks for 400, 500 and 600 of both faces. What ships is Sans at 400, 500, 600 and 700
 and Mono at 400, one face per weight something in `ui/src` renders. 500 has two readers, `.wordmark`
-and `.surface-title`, both set at the weight they were drawn at; 700 is in no brief and is the user
+and the keyboard reference's cap row, both set at the weight they were drawn at, with
+`.surface-title` the third until the Glow scale took it to 600; 700 is in no brief and is the user
 agent's `bolder` on `<strong>`, which without a real face is drawn out of the 600 file.
 `ui/src/design/fonts.test.ts` compares the bundled set against the rendered set in both directions.
 
@@ -346,9 +510,9 @@ any more: it is an alias of the 10.5px chip rung, its one inline reader is the n
 any rung or call site under the floor. Deleting the name would move a size that is already right.
 
 Two rungs the brief names are also absent, and that is a judgement rather than a refusal: it puts
-the project name at 13.5px and body text at 12.5px, where Tervin's body rung is 13 and its 12.5 is
+the project name at 13.5px and body text at 12.5px, where Tervin's body rung is 14 and its 12.5 is
 the control rung. Adopting both would leave one size doing two jobs and nothing between a paragraph
-and the button under it, and 13.5 would be a third rung within a pixel of two others.
+and the button under it, and 13.5 would be a third rung inside a pixel and a half of two others.
 
 ## Geometry
 
@@ -358,26 +522,28 @@ the padding of every input and every list row and renumbering them would have mo
 declarations in a diff where nothing appeared to change. **13 is the one rung off Paper Chrome's own
 list**, kept by name because it is the panel padding.
 
-Controls inside a surface are **20 / 22 / 26 / 28 / 30** px tall and there is no sixth: a state
-chip, an inline control, the shell rung which is the default, a filter chip, and a dialog's
-decisions. 28 is the filter chip and nothing else, set four pixels under the 32px search field the
-chips narrow; a rung arrives with a role attached or it does not arrive.
-`ui/src/design/surface-vocabulary.test.ts` names its one reader. [`COMPONENTS.md`](./COMPONENTS.md)
-has the roles and the two places this departs from Paper Chrome's own 24 / 26 / 30.
+Controls are **20 / 28 / 32 / 36 / 44 / 56** px tall and there is no seventh: a state chip, a filter
+chip, an inline button and a tab, a form control, the search pill and the primary action, and the
+command bar. One set shared by the three chromes, because the geometry is global: a control that
+changed height with the chrome would make a screenshot under one of them stop describing the other
+two. [`COMPONENTS.md`](./COMPONENTS.md) has the role for each rung and every component pinned to it.
 
-Controls inside a **chrome band** are **31 / 32** and are not rungs on that scale: a rung is a value
-somebody may re-decide for how a control reads, and a chrome height is a value the band's geometry
-decides. 32 is the command bar's chip, 52 less ten above and below, and 31 is the dock item, 54 less
-the dock's own border and padding and the air around it. A surface may not read them and a band may
-not read the four.
+This used to be two sets: four surface rungs beside two chrome heights, on the argument that a
+control inside a surface is chosen for how it reads while a control inside a band is the band's
+height less the air the band leaves. That was true of those bands, whose 52 and 54 no surface rung
+could reach. The bar is 56 now and the dock item is 32, which is a rung, so the split has nothing
+left to hold and both families are on the one scale. What the split protected is unchanged and is
+the whole of the sentence above: a system acquires a seventh button height the way it acquired a
+fifth, one correct call site at a time.
 
-Chrome: top bar **52**, tab strip **29**, panel header **38**, status rail **54**, keyboard hint bar
-**26**. The top bar is 52 now that the navigation has gone to the dock and what is left is a row of 32px
-chips. The rail is 54 because it is the dock, a place you press rather than a line you read, and a
-floor thinner than the ceiling would read as the dock having been squeezed into a rail; it is also
-the only zone painted at all, `panel2`, see Colour tokens. The hint bar sits on the rail when it is
-asked for, and 26 is its own content, a 22px inline control with 2px above and below to keep it off
-the hairline at each edge.
+Chrome: top bar **56**, tab strip **29**, panel header **38**, status rail **42**, keyboard hint bar
+**32**. The bar carries no navigation (that is the dock), so what is left is a row of 32px chips
+with 12px above and below, plus the 44px search pill, which is the one control in the row meant to
+be aimed at. The rail is exactly the dock inside it: a 32px item, the dock frame's 4px of padding
+on each edge and its 1px border on each, which is 42; it is also the only zone painted at all,
+`panel2`, see Colour tokens. The hint bar sits on the rail when it is asked for, and 32 is its own
+content, a 28px inline control with 2px above and below to keep it off the hairline at each edge.
+Both the rail and the hint bar go with the dock in the phase that rebuilds the shell.
 
 One height is not chrome and is pinned here anyway, because it is pinned *to* one: the pane header
 **29**, the line of metadata on the inside of the well's top edge, is `--tabstrip-h` and has to be.
@@ -400,22 +566,36 @@ the same **14**, so the gutter beside the terminal reads like the gutter around 
 the scale above and is deliberately not one of the `--sp-N` names: it is chrome geometry, and it is
 what the collapse thresholds are measured from.
 
-Radius: 4 (chips) / 5 (buttons, inputs) / 6 (inner cards, a dialog's decisions, and a settings row's
-control) / 8 (panels, a command quoted inside chrome, and the section rail's selected pill) / 10
-(the well) / 12 (overlays, and system notifications) / 14 (the workspace frame). **8 and 12 are one
-decision, not a band**: an overlay is a card over the app, a panel is part of it, and they cannot
-share a corner. Only a state dot is round.
+Radius: 6 (chips, inner cards) / 8 (buttons, inputs) / 10 (cards, the well) / 12 (panels, a command
+quoted inside chrome, and the section rail's selected pill) / 14 (the workspace frame) / 16
+(overlays and modals). **12 and 16 are one decision, not a band**: an overlay is a card over the
+app, a panel is part of it, and they cannot share a corner. Only a state dot is round.
 
-The well kept a name of its own, `--radius-well`, while it and `--radius-lg` were equal, on the
-argument that overlays would move and the well must not travel with them. They have: `--radius-lg`
-is **12** and the pane did not move a pixel. `--radius-system` is also 12 and is not that rung,
-since it is Apple's corner on a native notification, and `--radius-frame` is a ninth name rather
-than a second reader of either neighbour, because a split puts four `--radius-well` corners inside
-one of these.
+Five of those are the chrome's: `applyChrome` writes `--tervin-radius-panel` and its four
+neighbours under every chrome at one set of values, and `base.css` names them by role on top, so a
+rule asks for `--radius-button` and never asks which chrome it is in. It replaced four size names,
+large / medium / small / control, which is the shape a scale takes when nobody can say what a rung
+is for. `--radius-system` went with them: 12 was Apple's corner on a native notification,
+deliberately outside Tervin's scale, and nothing had read it for four specs: an unread name is a
+decision with no consequence, and if a native notification is ever drawn from this stylesheet the
+corner comes back with its call site.
 
-**Every dialog reads that rule and none of them restates it.** The card is `.overlay-surface`; the call site keeps its width and its height and nothing
-else. The one permitted deviation is the approval sheet, which moves its `borderColor` to the risk
-level. `ui/src/design/overlays.test.ts` fails on a fourteenth card written the old way.
+The well kept a name of its own, `--radius-well`, on the argument that overlays would move and the
+well must not travel with them. They have moved twice, 10 → 12 → 16, and the pane's corner has not
+moved at all; it is an alias of the card's 10 rather than a literal, because the design has one 10
+and it is a card's. `--radius-frame` is the seventh name rather than a second reader of either
+neighbour, because a split puts four `--radius-well` corners inside one of these, and it is the one
+corner here the chrome does not write. Both it and the frame go in the phase that rebuilds the
+shell.
+
+**Every dialog reads one of two cards and none of them restates it.** `.overlay-surface` is the recipe
+thirteen dialogs each used to write for themselves; `.glow-modal` is the Glow library's, and the two
+stand side by side for as long as the transition lasts, because a vocabulary that replaces another
+cannot be finished by deleting anything until the last reader of the old one has moved. Either way
+the call site keeps its width and its height and nothing else. The one permitted deviation is the
+approval sheet, which moves its `borderColor` to the risk level.
+`ui/src/design/overlays.test.ts` fails on a dialog wearing neither, naming its file and its line, and
+it requires both names to still have a reader so that neither is permission nothing exercises.
 
 Borders are 1px hairlines and they are named by role, never by value: `--tervin-hairline` inside a
 list or a panel, `--tervin-line` between regions and on overlays and inputs. Cards, thick borders
@@ -423,13 +603,26 @@ and big rounded containers are forbidden: separate with a hairline and space. No
 this position, because a hex here is either a value some chrome writes, in which case the table
 above owns it, or a number nobody can check.
 
-**One shadow exists in the entire product:** `0 24px 60px rgba(4,4,6,0.28)` on overlays. Nothing else
-casts one. `rgb(4,4,6)` sits below the alt-screen well and is the same ink the scrim is drawn from,
-so an overlay's wash and its edge are one material at two alphas.
+**Elevation is three rungs and twelve rules read them.** `base.css` raises exactly one thing:
+`--shadow-overlay` on `.overlay-surface`, which is each chrome's `--tervin-elevation-3`. The other
+eleven are the Glow library's, in `ui/src/design/glow/glow.css`, and they are what the two lower
+rungs were written for: a card rests at rung 1 and lifts to rung 2 under the pointer, a panel takes
+whichever of the three `.is-elevated-N` asks for, and the modal, the toast, the kebab and the
+select's list are all at rung 3 because all four have left the page. There is no fourth rung for
+*over an overlay*, and there should not be: elevation says a surface has left the page, and a scale
+ranking three things that have all left it would be measuring stacking order rather than material.
+`geometry.test.ts` enumerates all twelve with the rung each raises to, because which surfaces are
+raised and to what is the question a reviewer has and a count is not. The flat chromes state
+`0 24px 60px rgba(4,4,6,0.28)`, where `rgb(4,4,6)` sits below the alt-screen well and is the same ink
+their scrim is drawn from, so an overlay's wash and its edge are one material at two alphas; Glow
+states a deeper one, because a card has to lift off a near-black glass page. The table above carries
+all three.
 
-**One scrim exists, at one value:** `rgba(4,4,6,0.42)`, in `.overlay-scrim`, and every dialog uses it. A
-scrim mixed from `--bg` is mixed from the chrome, which under a light chrome brightens the app
-instead of pushing it back.
+**One scrim exists, in one rule:** `--tervin-scrim`, in `.overlay-scrim`, and every dialog uses it.
+A scrim mixed from `--bg` is mixed from the page, which under a light chrome brightens the app
+instead of pushing it back, so this is a near-black each chrome *states* rather than one derived
+from anything it paints, and `ui/src/design/geometry.test.ts` holds every chrome's to being no
+lighter than any surface that chrome draws.
 
 ## Components
 
@@ -538,7 +731,12 @@ Every action is in the palette, including those two, and a palette row for an un
 
 **Focus is `outline: 2px solid` the accent at `outline-offset: 2px`, and it is not suppressed.** One
 geometry everywhere; only the colour changes, to `--well-accent` on a bar inside the well, because
-the chrome's accent is a dark violet on a near-black slab under Paper.
+the chrome's accent is a dark violet on a near-black slab under Paper. Two Glow controls depart and
+each says why at its own rule: a card rings at the accent mixed to 40%, because a full-strength ring
+around a surface that large reads as a fill; and a segment's ring goes to `outline-offset: -2px`,
+because the group clips it and half a ring is worse than a tight one. Both keep the width and the
+2px is the only thing either changes. [`COMPONENTS.md`](./COMPONENTS.md) carries them control by
+control.
 
 There are exactly two exemptions and both are stated in `base.css` where they are written. **xterm's
 text area**, because the terminal draws its own cursor and a ring around the element that cursor
@@ -553,50 +751,112 @@ The hairline marking the **focused pane** is not this and did not move with it: 
 to rather than which control a press acts on.
 
 **A disabled control is 45% opacity, and it still explains itself.** Opacity rather than a dimmed
-label and border, which left a filled primary button looking enabled with muddy text in it. Paper
-Chrome also asks for `pointer-events: none` and Tervin does not do it: every disabled control here
+label and border, which left a filled primary button looking enabled with muddy text in it. The Glow
+library departs from the number in four places and one of them departs from the mechanism: a card and
+a disabled segmented group go to 0.5, a ghost button, a toggle and a kebab row to 0.4, a select row
+holds the 0.45, and a disabled *primary* button stays at opacity 1 with its gradient replaced by a
+grey fill, because a gradient at 40% is still a gradient and the loudest control in the view would
+go on looking like the thing to press. [`COMPONENTS.md`](./COMPONENTS.md) has each with its argument.
+What none of them departs from is the second half of the sentence: every one renders its reason as a
+word beside itself. Paper Chrome also asks for `pointer-events: none` and Tervin does not do it:
+every disabled control here
 is natively `disabled`, so the browser already refuses the click and every hover rule is already
 written `:not(:disabled)`, and turning pointer events off would buy none of that and would cost
 `cursor: not-allowed` and the `title` two controls carry their reason in. See `docs/INDICATION.md`
 §5, which records that a tooltip on a disabled element may never open and that nobody has yet
 checked in the shipped webview.
 
-Motion is **120ms, for colour, border and opacity only**, and nothing anywhere may exceed 180ms.
-This was a 150 to 220ms band, and Paper Chrome's strictness is the point: a duration long enough to
-be watched rather than felt makes the interface feel like it is deciding. No looping or ornamental
-animation. Respect `prefers-reduced-motion`.
+Motion is a table rather than a sentence, and these nine rows are the whole of it:
 
-**One duration is not 120, and it is the switch between the two wells.** A pane going to the alt-screen
-well and back takes `background-color 160ms linear`, which is the redesign's own figure for that one
-moment. It is under the 180 ceiling, so it is a rung rather than an exemption, and `motion.test.ts`
-holds both facts. It costs one thing worth stating, because it contradicts "a theme switch is
+| Interaction | Duration | Curve | Notes |
+|---|---|---|---|
+| Modal enter / exit | 180ms / 140ms | ease-out / ease-in | scale 0.96 to 1, opacity |
+| Card pill change | 240ms | ease-in-out | crossfade; the glow fades in over a further 300ms |
+| Graph node appear | 320ms | spring, damping 0.7 | overshoot to 1.05 |
+| Active edge flow | 1.2s loop | linear | dash-offset, 8px dash, 6px gap |
+| Sparkline point | 200ms | ease-out | slides in from the right |
+| Toast | 240ms in / 200ms out | ease-out / ease-in | slide up and fade; dwell derived, floor 5s |
+| Tab underline | 200ms | ease-in-out | slides between tabs |
+| Rail active border | 200ms | ease-in-out | slides between items |
+| Running block accent | 1.2s loop | ease-in-out | opacity pulse, stops on exit |
+
+**No motion exceeds 400ms.** A hover is still 120ms, `--motion-fast`, and it is still what every
+transition in `base.css` reads: short enough to be felt rather than watched. The three rows above
+200ms are the three the design asks to be watched, a pill changing, a toast arriving and a graph
+node appearing, and 320 is the longest of them. This replaces Paper Chrome's 180ms bound, which was
+written when nothing in the product moved at all.
+
+**Movement is by transform only.** No box-model property may be animated, because animating one
+relays out the page for the length of the animation and drags text somebody is reading with it,
+which is the one thing a terminal must never do. That is why the inspector appears rather than
+sliding, and why a pane drag follows the pointer with no easing: both are columns beside the
+terminal. A transform is composited and moves nothing else on the page, so the design expresses
+every row above that travels as one.
+
+**No loop is faster than 1s or slower than 2s, and a loop runs only on something live.** Live means
+the element carries `.is-running`, `.is-waiting`, `.is-selected`, `[data-live]`, `:focus-visible` or
+an ARIA state attribute, which is the same list the gradient and the glow are held to. Two rows above
+loop, and the stylesheet declares a third that is not a row of this table: `glow-pulse`, 1.6s, the
+opacity pulse a live status dot makes. An idle element loops at nothing, which is the narrower form
+of Paper Chrome's outright ban, and it is the one a test can hold: a census of `@keyframes` could say
+a loop exists and never say whether the element carrying it was doing anything.
+
+**Under `prefers-reduced-motion` every loop becomes its static state and every enter is a fade.**
+`base.css` sets `animation: none` on every live-state selector inside the reduce block, which stops
+every loop that can legally exist, and declares one `fade-in` that an enter is replaced by; the
+enters themselves arrive with the components that make them. **Each state is written twice, as `S`
+and as `S *`**, because the loop is as often on a child of the element carrying the state as on the
+element itself: the status pill's `data-live` is on the pill and the pulse is on the dot inside it,
+so a bare `[data-live]` stopped the pill and left the dot running. The pair is the element and every
+descendant of it, which is the whole of what a state selector can be the subject of. The blanket rule
+above it collapses every remaining transition and animation to 0.01ms with `!important`, which is
+what reaches an inline style.
+
+**What of this table the code carries today, and what it does not.** Seven of the durations are
+`--motion-*` tokens in `base.css` and the three loop keyframes are declared there; the components
+that read them are `ui/src/design/glow/`, and all seven have readers now, which is what emptied
+`design/tokens.test.ts`'s defined-but-unread list. The edge's 8px dash and 6px gap are checked
+through the offset `edge-flow` steps by, which is two whole periods of the two of them, and the
+pattern itself now reaches a painted edge: `.glow-graph-edge[data-live]` sets `stroke-dasharray: 8 6`
+on the rule that starts the keyframe. **One loop period is checked only as a band, and one is checked
+by nothing.** `edge-flow` is started at 1.2s by that rule and is asserted to fall between 1s and 2s
+and against nothing narrower, because a period is written at the rule that starts an animation rather
+than as a token; `accent-pulse`, the running Block's accent bar, is declared and started by no rule
+at all until phase 2c, so its 1.2s is a figure this table publishes and nothing holds. The third
+loop, the pill dot's `glow-pulse`, runs at 1.6s and is in the band. The curves, the 0.96 and 1.05
+scales, the 0.7 damping and the 300ms glow fade are specified here and held by nothing at all; each
+becomes checkable with the component that draws it.
+
+**The toast's dwell is the one row where the product refuses the design's number, and it is refused
+in both directions.** The design asks for a flat 4s. `ui/src/lib/dwell.ts` derives the time from the
+sentence at 200 words per minute and puts a 5s floor under it, which `lib/toasts.ts` and the notice
+rail both read, so the two surfaces that raise a sentence nobody asked for take it away on one rule.
+One number cannot be right for both ends of what those surfaces carry: 4s is generous for "Copied."
+and short for a two-line account of why a path was refused. The floor is 5 rather than 4 because that
+is what the rail has always used, and moving it would change every notice in the product to make one
+new surface match a figure in a mockup. Hovering restarts the clock and the clock does not run while
+the document is hidden, both of which belong to the caller rather than to the rule.
+
+**One duration is not on the table, and it is the switch between the two wells.** A pane going to the
+alt-screen well and back takes `background-color 160ms linear`, which is the redesign's own figure
+for that one moment. It costs one thing worth stating, because it contradicts "a theme switch is
 instant" below: `--tervin-well` also moves when the *chrome* changes, so the well fades while
 everything around it snaps, across five levels of near-black. What it does not time is xterm's own
 grid, which is a canvas and has no transition, so `TerminalPane` hands xterm the new well on the
 same buffer-change event that sets the attribute.
 
-**Never animate layout, and the inspector is not the exception it used to be.** It is a column beside the
-terminal, so animating its width or its position reflows output for the length of the animation,
-moving text somebody is in the middle of reading, which is the one thing a terminal must never do.
-The rule is now general rather than one surface's carve-out: a pane drag follows the pointer with no
-easing, and a toggle's knob arrives in one frame rather than sliding across its track. Colour and
-opacity may change; no layout property may, and a `transform` that moves a control counts as one
-even though it triggers no reflow.
-
 An overlay's scrim fades 0 to 0.42 over 120ms and the card it covers does not fade with it: every
 dialog is a child of the scrim, so fading opacity there would hold the card's own text at partial
-contrast while somebody is reading it, and the wash animates its colour instead. A pending approval
-pulses nothing, it is amber and it stays amber. A theme switch is instant, because a crossfade of
-eighteen custom properties is eighteen simultaneous repaints and it reads as a fault rather than as
-a transition.
+contrast while somebody is reading it, and the wash animates its colour instead. A theme switch is
+instant, because a crossfade of eighteen custom properties is eighteen simultaneous repaints and it
+reads as a fault rather than as a transition.
 
-**The seam beside a running run does not move either, and the redesign asks that it should.** The brief
-specifies a striped gradient scrolling on a `0.8s linear infinite` loop, the one place in that
-design where something animates forever. It is refused on the waiting dot's precedent, that a
-perpetual animation in the margin of what somebody is reading is where a loop costs most, so the
-state is carried the way every state here is, the word `running` on the row with the seam in the
-accent while that is true. The product's whole animation vocabulary is two keyframes, neither
-looping, and `motion.test.ts` reads them out of the stylesheet by name.
+**The seam beside a running run does not move, and the redesign asks that it should.** The brief
+specifies a striped gradient scrolling on a `0.8s linear infinite` loop. It is refused twice over
+now: 0.8s is below the one-second floor, and `.run-seam-running` is a class of its own rather than
+one of the live-state selectors a loop may sit under. The state is carried the way every state here
+is, the word `running` on the row with the seam in the accent while that is true. What the loop rule
+allows instead is the row above it, the accent bar of a Block whose command has not exited.
 
 `ui/src/design/motion.test.ts` enforces all of this over the stylesheet and the call sites;
 `components/accessibility.dom.test.tsx` owns the reduced-motion half.
@@ -679,12 +939,22 @@ change that widens it.
 
 ## Instant rejects
 
-Gradients · Glassmorphism · Purple-blue AI styling · Glowing orbs · Emoji · Big rounded cards ·
-Icons in coloured circles · Chat bubbles · Dashboard card clutter · Looping animation · Colour as
-decoration · Fake feature parity · Silent disabled controls · Body text below 12px
+Emoji · Chat bubbles · Icons in coloured circles as decoration (a stat chip badge is tinted, and
+glows only while its count is live) · Ambient gradient or glow on anything idle · Looping animation
+on anything not live · Colour as the only statement of a state · Fake feature parity · Silent
+disabled controls · Body text below 12px · A progress bar whose denominator is not the criteria you
+wrote · Gradient on text (the one accent-as-text exception is cyan on file paths)
+
+**The first three entries used to be *Gradients*, *Glassmorphism* and *Glowing orbs*, flat**, and
+the v3 design replaced the ban with a rule about where those things may appear: gradient and glow
+encode state and focus only. That is a narrower list rather than a looser one, and it is the one a
+test can hold. "No gradients" was enforced by a census of `linear-gradient` in the source, which
+could say a value exists and could never say whether the element carrying it was running; *ambient
+gradient or glow on anything idle* is checked over the stylesheets by selector, which is the thing
+the rule was always about.
 
 **Body text below 12px** is the one of those that reads as a contradiction and is not, and the Type section
-settles it: *body* text is the 13px rung and the 12px secondary rung under it, and it may not go
+settles it: *body* text is the 14px rung and the 12px secondary rung under it, and it may not go
 lower. 11.5px metadata, 10.5px section labels, chips, event tags and key caps are not body text and
 are not governed by this line; 10.5px is the floor for anything at all. Two rules, one about a role
 and one about the scale, and `ui/src/design/type-floor.test.ts` enforces the second over every rung

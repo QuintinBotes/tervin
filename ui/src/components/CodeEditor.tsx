@@ -36,7 +36,7 @@
  *
  * No syntax theme ships here. The palette is six of Paper Chrome's existing tokens —
  * comment, keyword, string, literal, punctuation, invalid — and nothing else, so the
- * editor is legible under both chromes without this component ever asking which one is
+ * editor is legible under every chrome without this component ever asking which one is
  * on, and a reader who has learnt that amber is a value and red is wrong elsewhere in
  * Tervin has already learnt it here. A seventh role would be a colour that means one
  * thing inside this box and nothing outside it, which is the "colour as decoration"
@@ -310,7 +310,7 @@ const THEME = EditorView.theme({
     color: "var(--tervin-ink)",
     backgroundColor: "var(--tervin-bg)",
     border: "1px solid var(--tervin-line)",
-    borderRadius: "var(--radius-md)",
+    borderRadius: "var(--radius-chip)",
     // The editor fills whatever the caller gave it and scrolls inside itself. Without a
     // height CodeMirror grows with the document, which would put a five-thousand-line
     // file's scrollbar on the panel and lose the header with it.
@@ -371,7 +371,7 @@ const THEME = EditorView.theme({
     color: "var(--tervin-ink)",
     backgroundColor: "var(--tervin-raised)",
     border: "1px solid var(--tervin-line)",
-    borderRadius: "var(--radius-control)",
+    borderRadius: "var(--radius-button)",
     padding: "var(--sp-1) var(--sp-2)",
   },
   ".cm-panel.cm-search label": {

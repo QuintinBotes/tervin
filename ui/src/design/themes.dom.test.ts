@@ -10,11 +10,11 @@
  * That was the state these overlays shipped in — the name was undefined, so the
  * declaration was dropped and only a 2px teal left border marked the selection.
  *
- * Both chromes are checked rather than the default. Two is a small enough number that
+ * Every chrome is checked rather than the default. Three is a small enough number that
  * "the light one was never run" is an easy thing to leave behind, and Paper moves every
- * one of these relationships in the opposite direction from Graphite: a raised surface
- * gets *darker* rather than lighter, so a rule that happened to hold by arithmetic under
- * one of them could fail under the other.
+ * one of these relationships in the opposite direction from the two dark chromes: a raised
+ * surface gets *darker* rather than lighter, so a rule that happened to hold by arithmetic
+ * under one of them could fail under another.
  */
 
 import { describe, expect, it } from "vitest";

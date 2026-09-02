@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * The three agent surfaces, mounted, under both chromes and under every mono face the
+ * The three agent surfaces, mounted, under every chrome and under every mono face the
  * product offers.
  *
  * Spec 20.10.3 is the restyle of `ThreadPanel`, `AgentDeck` and the inspector, and it
@@ -543,7 +543,7 @@ describe("the permission card is a component rather than an inline style object"
     expect(card.classList.contains("permission-card")).toBe(true);
 
     const style = getComputedStyle(card);
-    expect(style.borderRadius).toBe("var(--radius-md)");
+    expect(style.borderRadius).toBe("var(--radius-chip)");
     expect(style.borderWidth, "the card's edge width is at the call site again").toBe("1px");
     expect(card.style.borderRadius, "the call site writes a corner of its own").toBe("");
   });
@@ -586,24 +586,35 @@ describe("the permission card is a component rather than an inline style object"
 });
 
 describe("no agent surface branches on the chrome", () => {
-  it("renders_the_same_markup_under_paper_and_graphite", () => {
-    // Paper Chrome's one component rule. Every difference between the two chromes is a
-    // token, so the tree these surfaces build must not know which chrome is on — and a
+  it("renders_the_same_markup_under_every_pair_of_chromes", () => {
+    // Paper Chrome's one component rule. Every difference between the chromes is a
+    // token, so the tree these surfaces build must not know which chrome is on, and a
     // ternary on `chromeId` is the shape that breaks it, which reads as reasonable at
     // the call site and is invisible in any single-chrome test.
+    //
+    // **Every chrome `themes.ts` ships, and every pair of them.** This compared Paper with
+    // Graphite while those were the two, and went on comparing exactly those two after Glow
+    // arrived, so the chrome a new workspace starts on was the one this claim never opened.
+    // `mount` already takes a chrome by id and looks it up in `CHROMES`, so Glow needed
+    // nothing of its own. Rendered once per chrome and compared pairwise, which is three
+    // renders and three comparisons rather than six renders.
     for (const [name, element] of SURFACES) {
-      const paper = mount(element, "paper", DEFAULT_APPEARANCE.fontFamily);
-      const under_paper = paper.container.innerHTML;
-      cleanup();
-      const graphite = mount(element, "graphite", DEFAULT_APPEARANCE.fontFamily);
-      const under_graphite = graphite.container.innerHTML;
-      cleanup();
+      const markup = new Map<string, string>();
+      for (const chrome of CHROMES) {
+        const view = mount(element, chrome.id, DEFAULT_APPEARANCE.fontFamily);
+        markup.set(chrome.id, view.container.innerHTML);
+        cleanup();
+      }
 
-      expect(
-        under_graphite,
-        `The ${name} renders different markup under Paper than under Graphite. A ` +
-          `component never branches on the chrome; only tokens do.`,
-      ).toBe(under_paper);
+      for (const [index, chrome] of CHROMES.entries()) {
+        for (const other of CHROMES.slice(index + 1)) {
+          expect(
+            markup.get(other.id),
+            `The ${name} renders different markup under ${chrome.id} than under ` +
+              `${other.id}. A component never branches on the chrome; only tokens do.`,
+          ).toBe(markup.get(chrome.id));
+        }
+      }
     }
   });
 });

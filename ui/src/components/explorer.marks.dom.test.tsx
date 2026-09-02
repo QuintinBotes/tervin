@@ -157,7 +157,7 @@ describe("the file explorer's marks", () => {
 
   it("offers_every_row_action_on_a_menu_the_right_button_opens", async () => {
     // The two labelled buttons this replaced spent about 130px of a column that floors
-    // at 180, so the filename — the only thing a tree row exists to show — was truncated
+    // at 180, so the filename, the only thing a tree row exists to show, was truncated
     // to make room for controls pressed once a session. `contextmenu` is a separate
     // event from `click`, which is why it can carry them without touching the row's own
     // act: the argument that ruled out a double-click and Return does not reach it.

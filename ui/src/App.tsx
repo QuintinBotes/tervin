@@ -51,6 +51,7 @@ import {
 } from "./lib/store";
 import { applyChrome, findChrome } from "./design/themes";
 import { disclosureRailLabel, disclosureRailTitle } from "./lib/disclosure";
+import { dwellFor } from "./lib/dwell";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
 import { t } from "./lib/strings";
@@ -1195,7 +1196,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
                   padding: "var(--sp-4)",
                   background: "var(--tervin-bg)",
                   border: "1px solid var(--tervin-line)",
-                  borderRadius: "var(--radius-control)",
+                  borderRadius: "var(--radius-button)",
                   maxHeight: 180,
                   overflow: "auto",
                   fontSize: "var(--font-mono-size)",
@@ -2885,7 +2886,7 @@ export function TabStrip({
                   // The accent border, which is the whole of the field's chrome. The
                   // fill and the ink are the element rule's in `base.css` and were
                   // repeated here; the corner was a `2` on no scale this product has,
-                  // and dropping it lets the field take `--radius-control` like every
+                  // and dropping it lets the field take `--radius-button` like every
                   // other input.
                   border: "1px solid var(--tervin-accent)",
                   // The face comes from `.mono`, which carries the ligature setting
@@ -2896,7 +2897,7 @@ export function TabStrip({
                   // — 21, a height derived from the strip rather than chosen, and one
                   // pixel off the rung the rest of the product's small controls sit on.
                   padding: "0 var(--sp-1)",
-                  height: "var(--h-22)",
+                  height: "var(--h-28)",
                 }}
               />
             </div>
@@ -3231,8 +3232,8 @@ export function TabStrip({
         // spacing decision — the inset is zero and the glyph is centred in the box.
         style={{
           flex: "none",
-          width: "var(--h-26)",
-          height: "var(--h-26)",
+          width: "var(--h-32)",
+          height: "var(--h-32)",
           padding: 0,
           justifyContent: "center",
           fontSize: "var(--text-title)",
@@ -3389,9 +3390,9 @@ function TabMenu({
           className="row truncate"
           style={{
             width: "100%",
-            // The shell rung, read rather than written: a menu item is a control and
+            // The default rung, read rather than written: a menu item is a control and
             // spec 20.9 pins the set it may be one of.
-            height: "var(--h-26)",
+            height: "var(--h-32)",
             padding: "0 var(--sp-6)",
             fontSize: "var(--text-control)",
             color: "var(--tervin-ink)",
@@ -4826,29 +4827,13 @@ export function Notices() {
   );
 }
 
-/**
- * A reading speed, in words per minute.
- *
- * 200 is the usual figure for prose on a screen and is deliberately on the slow side of
- * the range quoted for it, because a notice is read cold: nobody is expecting the
- * sentence and it is often about something that just went wrong.
+/*
+ * The reading speed, the floor under it and `dwellFor` itself moved to `lib/dwell.ts` when
+ * the Glow toast arrived. A toast and a notice are the same act, Tervin saying something
+ * nobody asked for and taking it away again, and two copies of that rule is two numbers for
+ * one question with nothing to say which surface a sentence came from. The argument for the
+ * derivation, and for the floor being 5s where the design's toast says 4, is written there.
  */
-const NOTICE_WORDS_PER_MINUTE = 200;
-
-/**
- * The least time any notice stays, however short it is.
- *
- * "Copied." is two words and would otherwise be given about half a second, which reads
- * as a flicker rather than as an answer. Five seconds is long enough to notice something
- * appeared, look at it, and finish it.
- */
-const NOTICE_MIN_DWELL_MS = 5_000;
-
-/** How long this sentence is worth, at the speed above and never under the floor. */
-function dwellFor(text: string): number {
-  const words = text.trim().split(/\s+/).length;
-  return Math.max(NOTICE_MIN_DWELL_MS, Math.round((words / NOTICE_WORDS_PER_MINUTE) * 60_000));
-}
 
 /**
  * One notice, which takes itself away once it has been on screen long enough to read.

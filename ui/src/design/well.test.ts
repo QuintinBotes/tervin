@@ -3,7 +3,7 @@
  *
  * What the well is made of, and what the chrome is not allowed to do to it.
  *
- * `chrome.test.ts` measures the token set: nothing either chrome writes is darker than
+ * `chrome.test.ts` measures the token set: nothing any chrome writes is darker than
  * the well. `app.well.dom.test.tsx` measures the mounted workspace: nothing painted
  * behind the well is as dark as it. This file measures the half neither can reach — the
  * stylesheet — and the claim spec 20.5 adds to 20.4's:
@@ -12,7 +12,7 @@
  * > everything drawn *inside* it is the same colour under Paper as under Graphite.
  *
  * That is the brief's own reason for pinning six well-content values: a screenshot of
- * output is the same artefact under either chrome. Tervin's own bars sit on that same
+ * output is the same artefact under any chrome. Tervin's own bars sit on that same
  * dark rectangle — the sticky command header, the broadcast and secure-input marks, the
  * scrollback and jump-to-bottom strips, and the two that speak for a stopped session —
  * so they are part of the artefact and not of the furniture around it.
@@ -136,7 +136,7 @@ describe("what the stylesheet draws on the well", () => {
       for (const name of tokensIn(rule.body)) {
         if (name.startsWith("--tervin-well")) continue;
         // Spacing, type, radius and the user's mono face carry no colour, so they are
-        // the same instruction under either chrome.
+        // the same instruction under any chrome.
         if (!name.startsWith("--tervin-") || name === "--tervin-font-mono") continue;
         chromeColours.push(`${rule.selector} reads ${name}`);
       }
@@ -173,30 +173,49 @@ describe("what the stylesheet draws on the well", () => {
 
 describe("what a chrome may change about the well", () => {
   it("moves_the_wells_background_by_one_step_and_nothing_else_about_it", () => {
-    const [first, second] = CHROMES.map((c) => written(c.id));
-    const names = [...first!.keys()].filter((n) => n.startsWith("--tervin-well"));
+    // **Every pair rather than the first two.** This destructured `CHROMES` into two and
+    // compared them, which was the whole set while there were two chromes and became a
+    // silent gap the moment there were three: a Glow that moved `--tervin-well-ink` would
+    // have been compared against nothing, because Paper was never the `second`. What the
+    // claim is about is the *set* of properties any chrome moves, so the comparison is
+    // over every pair and the union of what they disagree on.
+    const written_ = CHROMES.map((c) => ({ id: c.id, properties: written(c.id) }));
+    const names = [...written_[0]!.properties.keys()].filter((n) =>
+      n.startsWith("--tervin-well"),
+    );
+    expect(names.length, "no well properties were read at all").toBeGreaterThan(5);
+
+    const moves = new Set<string>();
+    for (const a of written_) {
+      for (const b of written_) {
+        if (a.id === b.id) continue;
+        for (const name of names) {
+          if (a.properties.get(name) !== b.properties.get(name)) moves.add(name);
+        }
+      }
+    }
 
     // The two that are allowed to move, and they are the two that describe the well's
     // own boundary with the chrome rather than its contents.
-    const moves = names.filter((n) => first!.get(n) !== second!.get(n));
     expect(
-      moves.sort(),
+      [...moves].sort(),
       `Which of the well's properties the chrome moves changed. Only the well's own ` +
-        `background and its outline against the chrome may differ between Paper and ` +
-        `Graphite; everything else drawn in the well is the same colour under both, ` +
-        `which is what makes a screenshot of a pane one artefact rather than two.`,
+        `background and its outline against the chrome may differ between the chromes; ` +
+        `everything else drawn in the well is the same colour under all of them, which ` +
+        `is what makes a screenshot of a pane one artefact rather than three.`,
     ).toEqual(["--tervin-well", "--tervin-well-line"]);
 
-    // And they really do move, so the assertion above is not passing on a chrome set
-    // where nothing differs at all.
-    expect(first!.get("--tervin-well")).not.toBe(second!.get("--tervin-well"));
+    // And they really do move, in every pair, so the assertion above is not passing on a
+    // chrome set where nothing differs at all. Three distinct wells, three distinct ids.
+    const wells = written_.map((c) => c.properties.get("--tervin-well"));
+    expect(new Set(wells).size).toBe(CHROMES.length);
   });
 
   it("keeps_every_word_on_the_well_readable_on_both_of_the_surfaces_it_can_land_on", () => {
     // Ordering says a bar lifts off the well. It does not say the text on the bar can be
     // read, and the two come apart the moment somebody picks a darker grey for one of
     // them. Every pinned interior colour is measured against both surfaces it is drawn
-    // on — the well itself and the bar on it — under both chromes, because the interior
+    // on, the well itself and the bar on it, under every chrome, because the interior
     // is one set of values serving two wells.
     for (const chrome of CHROMES) {
       const properties = written(chrome.id);
@@ -233,7 +252,7 @@ describe("what a chrome may change about the well", () => {
       expect(
         relativeLuminance(properties.get("--tervin-well")!),
         `${chrome.name}'s well is light, so the six pinned well-content colours are ` +
-          `light-on-light. The well is dark under both chromes by decree.`,
+          `light-on-light. The well is dark under every chrome by decree.`,
       ).toBeLessThan(relativeLuminance(properties.get("--tervin-well-ink")!) / 10);
     }
   });

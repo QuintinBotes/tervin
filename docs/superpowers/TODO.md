@@ -5,7 +5,11 @@ exceptions.** A session that ends without updating it has not finished. States: 
 `in progress`, `done <commit>`, `blocked <why>`. Numbers refer to sections of
 `specs/2026-09-01-tervin-v3-glow-design.md`.
 
-Last updated: 2026-09-02, by the implementing session, after phase 1's deletions landed and the workspace was re-run green. No decision is open.
+Last updated: 2026-09-02, by the implementing session, after phase 2a's whole-branch review and the one fix commit it asked for: the three chromes with Glow as the default, one geometry, the motion table and the twenty-four Glow components are in the tree, `CLAUDE.md`, `docs/DESIGN.md` and `docs/COMPONENTS.md` say what shipped, and the whole suite was re-run green. Nothing is mounted on a surface: the app still draws the old furniture in Glow's colours until 2b.
+
+Ten decisions are recorded rather than open. Glow's `panel2` is `#0E0F16`, a recess between the page and the panel, and not the `#171922` the task brief named, because that value made the status rail the brightest surface Glow writes and `never_makes_the_floor_the_brightest_surface_any_chrome_paints` forbids it; the reasoning is in `themes.ts` beside the token. `--statusrail-h` is 42 rather than the brief's 40, because the arithmetic the brief carried assumed a 3px dock padding and `.dock` declares `--sp-1`, which is 4. `--text-title` stays at 16, a rung the Glow scale does not name, because its three readers have no rung the design chose to move to and phase 2c owns them. `--h-56` is the top bar's own height, `--topbar-h: var(--h-56)`, after the first form of that commit defined the rung with no reader at all. `design/live.ts`'s `GRADIENT_AT_REST_SELECTORS` gained `.glow-bar-fill`, so a criteria meter carries the gradient at rest: it is what the element is, a proportion, in the way a primary button's fill is what that button is, and the list buys paint and never movement because `motion.test.ts` deliberately does not read it. `docs/INDICATION.md` §8 narrowed from "no progress bar, anywhere" to "none over work in flight" and names two exemptions per attribute, the criteria meter and the run timeline's slider value. The Glow pill's fill is 7.8% and not the 14% the task brief read off `#22D3EE14`: the trailing byte of an eight-digit hex is alpha, `0x14` is 20 of 255, and the design file wins on pixels. The graph node's active ring stays flat while its bloom is drawn, because `stroke` takes a paint and a CSS gradient is not one, and a `box-shadow` on a circle is a glowing square, so the bloom is a `drop-shadow` at the design's own 10px and alpha rather than one of the three glow tokens. The toast reads `lib/dwell.ts`, the notice rail's own rule moved out of `App.tsx`, so the product has one answer to how long a sentence it raised by itself stays: derived from the words with a 5s floor, where the design's toast says a flat 4. And the em-dash sweep was scoped rather than run whole: the census under `ui/src`, `crates` and `tests` is 10,540 lines in 545 files, almost all of it comment prose in crates this phase never opened, so what task 6 removed is the set the reviews named and no line this phase added carries one.
+
+**Two defects the 2a preview showed are older than this phase, and nothing in 2a changed either.** The console error `undefined is not an object (evaluating 'this._renderer.value.dimensions')` is xterm's own, named and caught in `TerminalPane.tsx`'s `safeFit` since the first commit in this repository; it belongs to **2d**, which replaces the renderer ladder and takes xterm to 6.0. A `<button>` nested in a `<button>` is reported in the running window and is not reproducible here: no `.tsx` under `ui/src` nests one in source, and the whole UI suite raises no React DOM-nesting warning, so it comes of composition in a subtree no test mounts. It belongs to **2b**, which replaces the furniture that draws it. Neither is a Glow component: nothing under `ui/src/design/glow/` is mounted yet.
 
 **The pixel authority arrived on 2026-09-02** under `specs/assets/claude-design/`: `Components.dc.html` is the component sheet of design update 3 section 1, `Tervin.dc.html` is the five-surface redesign with the launch modal, palette, dock and toasts, `tervin-logo.png` is the wordmark it draws, and `support.js` is the canvas runtime the two files render through (generated, not a design). Per spec section 1 those two files now win on pixels; the specification wins on facts. The Nocturne bundle in the same project is a different design system and is not imported.
 
@@ -27,23 +31,49 @@ Phase 1 verified 2026-09-02: `cargo test --workspace --no-fail-fast` reported 19
 
 ## Phase 2: the design system and the shell (spec 4, 5, 11, 15)
 
-- [ ] `ChromeTokens` superset with glass, gradient, glow, scrim, diff, role colours, elevations, radii. open.
-- [ ] Glow component library in `ui/src/design/glow/`, every component of spec 4.2 in every state of the matrix, one dom test each. open.
-- [ ] Glow chrome in `themes.ts`, default; Paper and Graphite set the new tokens to none. open.
-- [ ] `chrome.test.ts` live-state clause; `design-doc.test.ts` third column; DESIGN.md colour table. open.
-- [ ] `motion.test.ts` rewritten per spec 4.3; DESIGN.md Interaction table. open.
+Phase 2 runs as four parts, each with its own plan under `plans/`, each executed task by task with a review per task and a whole-branch review at the end, all on the branch `v3-phase-2`.
+
+### 2a: the design system (plan `2026-09-02-v3-phase-2a-design-system.md`)
+
+The tokens, the three chromes with Glow as the default, one geometry, the motion table, and the Glow component library with a test per state. Nothing here is mounted on a surface: the app shows Glow's colours on the old furniture until 2b.
+
+Phase 2a verified 2026-09-02: `cargo test --workspace --no-fail-fast` reported 1973 passed, 0 failed, 0 ignored over 75 `test result` lines, which is the Rust floor to the test and the binary, since nothing under `crates/` changed in this phase and the run is the claim rather than a check of a change; `pnpm exec vitest run` reported "Test Files  310 passed (310)", "Tests  4257 passed (4257)", 383 above the recorded floor, and `docs/test-counts.json` was re-recorded with it; `pnpm typecheck` clean over both projects; `cargo clippy --workspace --all-targets` clean, no warning and no error; `cargo fmt --check` clean; `pnpm lint` reported 0 errors and the three pre-existing `exhaustive-deps` warnings, under the configured maximum of four; the twelve document readers, `docs.claudemd`, `docs.readme`, `docs-consistency`, `docs.evidence`, `docs.chords`, `docs.security`, `docs.cratemap`, `docs.citations`, `docs.references`, `design-doc`, `emdash` and `prose`, reported 113 passed over 12 files against the rewritten documents; the NUL-byte sweep named only `ui/src/lib/markdown.test.ts`, which is the deliberate case. Nothing was rendered: no claim about a pixel, a resolved colour or a duration on screen has been observed in this phase, which the task reports state per task.
+
+The whole-branch review then found seventeen things to fix and one commit landed all of them, "The documents describe the tree that shipped, every chrome is asserted, and the stop rule reaches a descendant". Re-verified 2026-09-02: `pnpm exec vitest run` reported "Test Files  310 passed (310)", "Tests  4303 passed (4303)", 46 more than the phase left, and `docs/test-counts.json` was re-recorded at that number; `pnpm typecheck` clean over both projects; `pnpm lint` reported 0 errors and the same three pre-existing `exhaustive-deps` warnings; and the em-dash count over every added line of `git diff ef76755` was 0. No Rust changed, so no cargo command was run and the Rust figures above are the phase's, not this commit's. The defect worth naming is the third one: the reduced-motion block stopped a live element and not the loop on its child, and both scans called it stopped because both paired a loop with a stop by substring. `base.css` now writes each state as `S` and as `S *`, `design/live.ts` owns the matcher both scans ask, and `accessibility.dom.test.tsx` mounts a live pill to check it. Still nothing rendered.
+
+- [x] `ChromeTokens` superset with glass, gradient, glow, scrim, diff, role colours, elevations, radii. done, 2026-09-02, "Glow is the third chrome and the default, and the token table says what the flat chromes fill in".
+- [x] Glow component library in `ui/src/design/glow/`, every component of spec 4.2 in every state of the matrix, one dom test each. done, 2026-09-02, "The Glow composites: select, modal, toast, table, tabs, rail, top bar, stat chip, graph, timeline, chart and diff". Two commits: task 4 landed `glow.css`, the icon set, the sparkline port and twelve primitives, in "The Glow primitives: twelve components, each with every state and a test of it"; task 5 landed the twelve composites, the toast store slice in `ui/src/lib/toasts.ts`, and `dagre` as the one dependency the plan adds. Six decisions were recorded rather than left open. `design/live.ts`'s `GRADIENT_AT_REST_SELECTORS` gained `.glow-bar-fill` as a third entry, argued there, and the run timeline's elapsed portion wears that class rather than the list gaining a fourth. `docs/INDICATION.md` §8's "no progress bar, anywhere" narrowed to "over work in flight" and now names two exemptions per attribute: `Bar`, and `Timeline`'s slider value, which is a position the reader set rather than a claim about work. The helper module is `sparkline-path.ts` rather than the brief's `sparkline.ts`, because on a case-insensitive filesystem `./Sparkline` resolves it before `Sparkline.tsx`. `design/overlays.test.ts` now names two overlay cards rather than counting one, because the Glow modal is the vocabulary that replaces `.overlay-surface` and both stand until the last legacy dialog moves. The graph node's spring is a `cubic-bezier` that overshoots once, because CSS has no spring and the design's damping figure has no CSS form. And the toast reads `lib/dwell.ts`, which is the notice rail's own rule moved out of `App.tsx`, so the product has one answer to how long a sentence it raised by itself stays: derived from the words with a 5s floor, where the design's toast says a flat 4.
+- [x] Glow chrome in `themes.ts`, default; Paper and Graphite set the new tokens to none. done, 2026-09-02, "Glow is the third chrome and the default, and the token table says what the flat chromes fill in".
+- [x] `chrome.test.ts` live-state clause; `design-doc.test.ts` third column; DESIGN.md colour table. done, 2026-09-02, "Glow is the third chrome and the default, and the token table says what the flat chromes fill in".
+- [x] Six control heights, five radii and the Glow type scale, shared by the three chromes. done, 2026-09-02, "One geometry for three chromes: six heights, five radii, the Glow type scale".
+- [x] `motion.test.ts` rewritten per spec 4.3; DESIGN.md Interaction table. done, 2026-09-02, "Motion is a table with a 400ms ceiling, and a loop runs only on something live".
+
+### 2b: the shell (plan `2026-09-02-v3-phase-2b-shell.md`)
+
+Twelve surfaces in one list drawn as a tab row and a rail, the 56px top bar with the mark and the right cluster, toasts in place of the notice rail, the status bar under the well, the dock and the workspace frame gone, Board as home. The first commit where the app looks like the design.
+
 - [ ] `SURFACES` to twelve with the `tab` flag; tab row; rail with collapse; keymap chords. open.
 - [ ] Top bar: default agent and model chip, git chip, token sparkline, health dot, bell, identity. open.
 - [ ] The mark: `Mark.tsx` from `assets/tervin-mark.svg`; app icons regenerated. open.
-- [ ] Every existing surface re-composed from the Glow components, one folder each under `ui/src/surfaces/`. open.
 - [ ] `TasksSurface` retired: background tasks stay in the Deck, `.tervin/` workflows move to Board automation. open.
+
+### 2c: the surfaces (plan `2026-09-02-v3-phase-2c-surfaces.md`)
+
+Every existing surface re-composed from the Glow components, one folder each, and the code split measured.
+
+- [ ] Every existing surface re-composed from the Glow components, one folder each under `ui/src/surfaces/`. open.
+- [ ] Code-split surfaces with `React.lazy`; bundle evaluation measured before and after. open.
+
+### 2d: the terminal well (plan `2026-09-02-v3-phase-2d-terminal-well.md`)
+
+xterm.js 6.0 and the renderer ladder, then the two forms of the Block well built and measured, and the owner choosing between them on the numbers.
+
 - [ ] xterm.js to 6.0; `renderer.ts` ladder becomes webgl then dom; addons re-pinned. open.
 - [ ] Terminal well form A: per-row bottom decorations, portal-hosted header per Block, cyan path decorations, glass panel around the well. open.
 - [ ] Form A measurements into PERFORMANCE.md: blur frame cost under a streaming build; 10,000 per-row decorations and the `handles.marks` bound; translucent tint under glyphs; selection, copy, search and IME under the overlaid header; reflow churn; 60 fps of `yes` at twelve panes. open.
 - [ ] Terminal well form B: one xterm instance per finished Block, live shell in the last; measured for mount cost, vi-mode scrollback, search, reattach replay, mid-Block TUI. open.
 - [ ] Both forms shown to the owner running; the owner chooses; the choice and its numbers recorded in DESIGN.md and PERFORMANCE.md. open.
 - [ ] Rust-owned grid: only if both forms fail the look; then its own phase, planned separately. open.
-- [ ] Code-split surfaces with `React.lazy`; bundle evaluation measured before and after. open.
 
 ## Phase 3: the work model and the board (spec 7, 8, worktree tier of 9)
 

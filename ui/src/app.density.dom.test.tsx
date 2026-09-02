@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Every surface at 720, 1440 and 2560, under both chromes.
+ * Every surface at 720, 1440 and 2560, under every chrome.
  *
  * Spec 20.14's exit criterion, and it is written as a *record* rather than as a single
  * verdict: each surface is checked at each width and the failures are named. 720 is the
@@ -40,7 +40,7 @@ import { act, cleanup } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import * as api from "./lib/api";
 import { useWorkspace, type Surface, type ThreadView } from "./lib/store";
-import { GRAPHITE_CHROME_ID, PAPER_CHROME_ID } from "./design/themes";
+import { CHROMES, GRAPHITE_CHROME_ID } from "./design/themes";
 
 /** The three sizes the slice names, and the reason each one is in the list. */
 const SIZES = [
@@ -49,7 +49,28 @@ const SIZES = [
   { width: 2560, what: "a 27\" display" },
 ] as const;
 
-const CHROMES = [PAPER_CHROME_ID, GRAPHITE_CHROME_ID] as const;
+/**
+ * Every chrome the product ships, read from `themes.ts` rather than listed here.
+ *
+ * It was a literal of two for as long as there were two, and Glow arriving made it a list
+ * that agreed with nothing: the default chrome, the one a new workspace starts on, was the
+ * one this slice never opened. A fourth chrome would have been invisible here for the same
+ * reason, which is the defect `CLAUDE.md` calls two lists that cannot disagree if there is
+ * one.
+ */
+const CHROME_IDS = CHROMES.map((chrome) => chrome.id);
+
+/**
+ * Every unordered pair of chromes, which is three for the three that ship.
+ *
+ * The comparison below is *this chrome draws what that chrome draws*, and with two chromes
+ * "the other one" was a well-defined phrase. With three it is not: a component that branched
+ * on Glow alone passes a Paper-against-Graphite comparison, so the claim has to be made of
+ * every pair rather than of one.
+ */
+const CHROME_PAIRS = CHROME_IDS.flatMap((first, index) =>
+  CHROME_IDS.slice(index + 1).map((second) => [first, second] as const),
+);
 
 /**
  * Zone 2's padding, as the token declares it.
@@ -356,9 +377,9 @@ const SURFACES: { id: Surface; label: string; present: string; collapses: string
   },
 ];
 
-describe.each(SURFACES)("$label, across the three sizes and both chromes", (surface) => {
+describe.each(SURFACES)("$label, across the three sizes and every chrome", (surface) => {
   describe.each(SIZES)("at $width — $what", ({ width }) => {
-    it.each(CHROMES)("declares no box wider than the window it is in, under %s", async (chromeId) => {
+    it.each(CHROME_IDS)("declares no box wider than the window it is in, under %s", async (chromeId) => {
       await open(surface.id, width, chromeId);
 
       // The surface area is the window less its own padding on both sides; a column
@@ -372,23 +393,28 @@ describe.each(SURFACES)("$label, across the three sizes and both chromes", (surf
       ).toEqual([]);
     });
 
-    it.each(CHROMES)("draws itself the same way under %s as under the other chrome", async (chromeId) => {
-      // The chrome-switch invariant, re-checked at each width rather than only at the
-      // one `app.chromeswitch.dom.test.tsx` mounts at. A component that branched on the
-      // chrome *and* on the width — a narrow layout written twice — would pass there.
-      await open(surface.id, width, chromeId);
-      const first = drawnWith();
-      expect(first.length, "nothing was mounted, so the comparison is vacuous")
-        .toBeGreaterThan(40);
+    it.each(CHROME_PAIRS)(
+      "draws itself the same way under %s as under %s",
+      async (from, to) => {
+        // The chrome-switch invariant, re-checked at each width rather than only at the
+        // one `app.chromeswitch.dom.test.tsx` mounts at. A component that branched on the
+        // chrome *and* on the width, a narrow layout written twice, would pass there.
+        //
+        // Every pair rather than one switch: with three chromes, a branch on the default
+        // one survives a comparison between the other two, and the default is the chrome
+        // most of this product will be looked at in.
+        await open(surface.id, width, from);
+        const first = drawnWith();
+        expect(first.length, "nothing was mounted, so the comparison is vacuous")
+          .toBeGreaterThan(40);
 
-      await act(async () => {
-        useWorkspace.getState().setAppearance({
-          chromeId: chromeId === PAPER_CHROME_ID ? GRAPHITE_CHROME_ID : PAPER_CHROME_ID,
+        await act(async () => {
+          useWorkspace.getState().setAppearance({ chromeId: to });
         });
-      });
 
-      expect(drawnWith()).toEqual(first);
-    });
+        expect(drawnWith()).toEqual(first);
+      },
+    );
   });
 
   it("is still on screen and still says what it is at the narrowest window", async () => {

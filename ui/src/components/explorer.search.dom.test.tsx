@@ -5,7 +5,7 @@
  *
  * The claim worth testing here is not "typing filters the list". It is that **the panel
  * never reports an absence it did not establish**. A file tree is lazy, so the obvious
- * implementation — filter the rows that happen to be loaded — answers "nothing here" for
+ * implementation, filtering the rows that happen to be loaded, answers "nothing here" for
  * a file that is plainly in the repository, and answers it confidently. That is the
  * honesty rule failing at the exact keystroke somebody asked for help, and it is what
  * these tests exist to prevent regressing into.

@@ -21,7 +21,7 @@
  *
  * The second claim is the one 20.4 made structurally and this one makes observably: a
  * palette cannot light the well, because the colour xterm.js is handed for its background
- * is the chrome's and every palette is drawn on it. Fifteen palettes, both chromes, read
+ * is the chrome's and every palette is drawn on it. Fifteen palettes, every chrome, read
  * off the viewport xterm painted.
  *
  * What jsdom cannot do, said plainly: it applies no stylesheet — `css` is off in

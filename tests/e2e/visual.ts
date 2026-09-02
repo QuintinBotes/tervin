@@ -306,13 +306,19 @@ export const WIDEST_WIDTH_THE_DESIGN_PASS_NAMES = 2560;
 /**
  * How long a window is left alone before a frame is taken.
  *
- * Longer than anything the design system lets move: `--motion-fast` is 120ms and is the
- * only transition duration in `base.css`, and the longest one-shot animation is the
- * visual bell's 180ms pulse. 250 clears both with room. It is also the gap `capture`
- * leaves between the two readings that decide whether the crop is still, so it has to be
- * long enough that a transition which is running has visibly moved between them.
+ * Longer than anything the design system lets run once. The longest one-shot in the two
+ * stylesheets is `--motion-node` at 320ms, the graph node's enter spring in `glow.css`,
+ * and the motion table's ceiling is 400ms, which
+ * `nothing_that_runs_once_is_timed_longer_than_the_ceiling` holds over every duration and
+ * every delay in `base.css` and `glow.css`. This takes the ceiling rather than 320 plus a
+ * margin, so retiming a rung underneath it does not move this constant.
+ *
+ * It was 250 while `--motion-fast` was the only transition the product had, and 250 sat
+ * under the spring from the moment one was written. It is also the gap `capture` leaves
+ * between the two readings that decide whether the crop is still, so it has to be long
+ * enough that a transition which is running has visibly moved between them.
  */
-const SETTLE_MS = 250;
+const SETTLE_MS = 400;
 
 /**
  * How long the window manager is given to grant a size.
@@ -324,7 +330,10 @@ const SETTLE_MS = 250;
  */
 const RESIZE_TIMEOUT_MS = 10_000;
 
-/** The two chromes that ship. See `ui/src/design/themes.ts`. */
+/**
+ * The two chromes this suite photographs. Three ship, and Glow is the default; it has no
+ * baseline because nobody has captured one. See `ui/src/design/themes.ts`.
+ */
 export type ChromeId = "paper" | "graphite";
 
 /** What the chrome pin observed, rather than what it asked for. */
@@ -887,16 +896,23 @@ async function photograph(
  * statement about the harness rather than about Tervin.
  *
  * So the animations are finished rather than waited out. `finish()` seeks each one to its
- * effect end, which is the value a window somebody is looking at reaches in 120ms —
- * `--motion-fast`, the only transition duration in `base.css`. That is the state a
+ * effect end, which is the value a window somebody is looking at reaches inside the
+ * motion table's 400ms ceiling; a hover is still `--motion-fast`'s 120ms, and that is now
+ * the shortest of eight rungs rather than the only one. That is the state a
  * baseline is supposed to be a picture of, and it is what makes these pictures independent
  * of the *route* the window took to a width: photographed without it, 1440 after 720 is a
  * different picture from 1440 from cold, and only one of them is what the product looks
  * like.
  *
  * **An animation that refuses to finish is a failure, not a shrug.** `finish()` throws on
- * an animation with no end — an infinite iteration count — and a looping animation is one
- * of the interface's instant rejects.
+ * an animation with no end, meaning an infinite iteration count. That used to be read as
+ * a design violation on sight, because a looping animation was an instant reject flat.
+ * The rule is narrower now and the test that holds it is
+ * `a_loop_runs_only_on_something_live`: a loop under one of `design/live.ts`'s eight
+ * live-state selectors is legal, and it is exactly as unfinishable as an illegal one. So
+ * the throw says a loop reached this crop, and whether that is the interface breaking the
+ * table or a live element sitting inside a committed picture has to be established rather
+ * than assumed.
  *
  * **Except inside the terminal, and that exemption was forced by a measurement.** On
  * 2026-08-17 every capture in both visual specs failed here with `blink_block_1 (The
@@ -932,7 +948,7 @@ async function settleAnimations(): Promise<number> {
         `${settled.refused.map((a) => `${a.name} (${a.why})`).join(", ")}. finish() throws ` +
         `only on an animation with no end. Animations inside xterm's own element are ` +
         `exempt and are not in that list, so this is either something in ui/src that ` +
-        `loops — which is one of the interface's instant rejects — or a second dependency ` +
+        `loops, which the motion table allows only on a live element, or a second dependency ` +
         `that animates the way xterm's DOM-renderer cursor does. Which one it is, is the ` +
         `first thing to establish: search ui/src for the name above before reading it as a ` +
         `design violation.`,
@@ -1007,10 +1023,10 @@ function finishTheAnimations() {
 /**
  * How many settles a crop is given to stop moving.
  *
- * Four, which is a second at `SETTLE_MS`: eight times the only transition duration in
- * `base.css` and five times the visual bell's pulse. Anything still advancing after that
- * is looping, and a looping animation is one of the interface's instant rejects — so
- * failing here is reporting a design violation rather than being impatient.
+ * Four, which is 1.6 seconds at `SETTLE_MS` and four times the motion table's ceiling.
+ * Anything still advancing after that is looping, and the table allows a loop only under
+ * a live-state selector, so failing here reports either a loop where the table forbids
+ * one or a live element inside a committed crop. Neither is impatience.
  */
 const MAX_STILLNESS_ATTEMPTS = 4;
 
@@ -1684,7 +1700,7 @@ export interface OverlayCorners {
 
 /** The corner every overlay is supposed to draw, and what each one drew. */
 export interface CornerReading {
-  /** `--radius-lg` as the document root resolves it — the string, not a guess at it. */
+  /** `--radius-modal` as the document root resolves it: the string, not a guess at it. */
   readonly token: string;
   /**
    * What `.overlay-surface`'s own rule declares for `border-radius`, out of the CSSOM.
@@ -1709,7 +1725,7 @@ export interface CornerReading {
  * What this catches that the static scans cannot: a card whose corner disagrees with the
  * token at the moment it is drawn. That covers a dialog that beat the shared rule with
  * an inline radius, and it covers a token that is no longer a length the browser can
- * use — `--radius-lg: 4` without a unit makes `border-radius: var(--radius-lg)` invalid
+ * use: `--radius-modal: 4` without a unit makes `border-radius: var(--radius-modal)` invalid
  * at computed-value time, so every card silently falls back to a square corner while the
  * custom property still reads back as "4". jsdom expands no `var()`, so neither failure
  * is visible to `design/overlays.test.ts`, which says as much in its own header.
@@ -1746,7 +1762,7 @@ export async function readOverlayCorners(
 function probeForOverlayCorners(
   refs: Array<{ what: string; selector: string; card: boolean }>,
 ) {
-  const token = getComputedStyle(document.documentElement).getPropertyValue("--radius-lg").trim();
+  const token = getComputedStyle(document.documentElement).getPropertyValue("--radius-modal").trim();
 
   // What the shared rule says, out of the stylesheet the browser parsed rather than out
   // of the file on disk. A cross-origin sheet throws on `cssRules`; there is none here,
@@ -1913,7 +1929,7 @@ function probeForRenderedText(floorPx: number) {
  * run is allowed to compare a frame against it.
  *
  * The measuring half above answers questions the design system can state — a corner is
- * `--radius-lg`, the well is a surface of its own, no chrome text is under
+ * `--radius-modal`, the well is a surface of its own, no chrome text is under
  * 10.5px. What it cannot see is the defect `ui/src/design/overlays.test.ts` was written
  * for and says in its own header it cannot reach: a shadow that stopped being drawn, a
  * card that no longer lifts off the page. Nothing states the correct answer to that. The

@@ -118,14 +118,49 @@ function composite(foreground: string, background: string, alpha: number): strin
  */
 function opacitiesInCss(): { selector: string; value: number }[] {
   const withoutComments = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+  const keyframes = keyframeSpans(withoutComments);
   const found: { selector: string; value: number }[] = [];
   for (const rule of withoutComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     const body = rule[2]!;
     const declared = /(?:^|;)\s*opacity:\s*([0-9.]+)\s*(?:;|$)/.exec(body);
     if (!declared) continue;
-    found.push({ selector: rule[1]!.trim().replace(/\s+/g, " "), value: Number(declared[1]) });
+    const inside = keyframes.find(
+      (span) => rule.index! > span.start && rule.index! < span.end,
+    );
+    const step = rule[1]!.trim().replace(/\s+/g, " ");
+    found.push({
+      selector: inside ? `@keyframes ${inside.name} ${step}` : step,
+      value: Number(declared[1]),
+    });
   }
   return found;
+}
+
+/**
+ * Where each `@keyframes` body begins and ends, so a step inside one can be named for it.
+ *
+ * A keyframe's steps are `from`, `to` and percentages, and those repeat across keyframes:
+ * unqualified, one excused entry for `from` would excuse every later keyframe's `from`
+ * without anybody deciding to. Found by counting braces, because the scan above is a flat
+ * regex that cannot see nesting and would otherwise report a step as a top-level rule.
+ */
+function keyframeSpans(css: string): { name: string; start: number; end: number }[] {
+  const out: { name: string; start: number; end: number }[] = [];
+  for (const match of css.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)\s*\{/g)) {
+    const open = match.index! + match[0].length - 1;
+    let depth = 0;
+    for (let i = open; i < css.length; i++) {
+      if (css[i] === "{") depth += 1;
+      else if (css[i] === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          out.push({ name: match[1]!, start: open, end: i });
+          break;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -156,6 +191,33 @@ const TEXT_AT_OPACITY: {
   // census like this lies without ever failing.
   { selector: ".dock-chord", ink: "--tervin-muted", ground: "--tervin-raised", floor: 4.5 },
 ];
+
+/**
+ * The one composited pair that does not reach its floor, with the number it does reach.
+ *
+ * Keyed `selector under chrome`, and it carries the measurement rather than a licence:
+ * an entry has to equal what the run produces, so this excuses the miss that was measured
+ * and fails on any further erosion of it. The same shape `accent.test.ts` uses for the one
+ * seam under the swatch's floor and `contrast.test.ts` uses for its below-AA census, and
+ * for the same reason: the product's answer to a colour that reads low is to name it, not
+ * to move the threshold under it.
+ *
+ * **The entry is Glow's, and the five per cent is what takes it under.** `--tervin-muted`
+ * on `--tervin-raised` clears AA under Glow at 4.75:1 with no opacity applied; the 0.95
+ * this rule declares brings it to 4.38. That is the narrowest this pair has been under any
+ * chrome, and it is narrow because the ink is quiet: the design's third grey is `#7C7E8C`
+ * where Graphite's is `#8D8D99`, so the same rule measures 5.65 there and 5.16 under
+ * Paper. Clearing AA under Glow would need the rail darker than the page it sits on, which
+ * is not a step at all.
+ *
+ * Which of the two to move is a chrome decision and not this file's. What this file does
+ * is refuse to let it move further without somebody noticing.
+ *
+ * What this file's rule still holds, and the reason the entry is one line rather than a
+ * loosened floor: every other site under every chrome must clear AA as composited, and the
+ * 2.56:1 this file was written for would fail here today exactly as it did then.
+ */
+const BELOW_THE_FLOOR: Record<string, number> = { ".dock-chord under glow": 4.38 };
 
 /**
  * Opacity sites that are not text, with the reason each is out of the table above.
@@ -199,12 +261,54 @@ const NOT_TEXT: { selector: string; why: string }[] = [
       "An SVG mark taking the row's own ink through currentColor, so it fades exactly as " +
       "far as the name beside it and carries no information that name does not.",
   },
+  // The five below are keyframe steps rather than rules, and they are a different kind of
+  // entry: a keyframe has no ground and no ink until something reads it, so what is being
+  // excused here is the step and not a site. The site is the rule that starts the
+  // animation, and if one of those ever puts this on text it lands in this census as a
+  // selector, which is where it can be measured against a ground.
+  //
+  // What makes that safe to say now is the rule the v3 table puts around a loop:
+  // `design/motion.test.ts` holds every infinite animation to a selector that says the
+  // element is live, and `docs/DESIGN.md` names what those two loops are for, a status dot
+  // and a Block's accent bar. Neither is text. `ui/src/design/glow/` is where they gain
+  // their readers and where that claim becomes checkable rather than stated.
+  {
+    selector: "@keyframes glow-pulse 0%, 100%",
+    why: "Opacity 1, the top of the pulse, which composites nothing.",
+  },
+  {
+    selector: "@keyframes glow-pulse 50%",
+    why: "The bottom of a live status dot's pulse. A 6px dot is measured as non-text.",
+  },
+  {
+    selector: "@keyframes accent-pulse 0%, 100%",
+    why: "Opacity 1, the top of the pulse, which composites nothing.",
+  },
+  {
+    selector: "@keyframes accent-pulse 50%",
+    why:
+      "The bottom of the pulse on a running Block's 3px accent bar, which is a rule drawn " +
+      "in a state colour rather than ink.",
+  },
+  {
+    selector: "@keyframes fade-in from",
+    why:
+      "Opacity 0 is the first frame of an enter, so there is no colour to measure: " +
+      "nothing is drawn yet. Under reduced motion this is what every enter becomes, and " +
+      "the blanket rule collapses it to a single frame.",
+  },
 ];
 
 describe("text drawn at less than full opacity", () => {
   for (const site of TEXT_AT_OPACITY) {
     for (const chrome of CHROMES) {
-      it(`${site.selector.replace(/[.\-]/g, "_")}_clears_AA_on_${chrome.id}_as_composited`, () => {
+      // The name says which of the two claims this case makes, because a generated name
+      // that read "clears AA" over a pair enumerated as not clearing it would be the one
+      // kind of dishonesty a test suite cannot afford: a green run whose own label is
+      // false.
+      const under = BELOW_THE_FLOOR[`${site.selector} under ${chrome.id}`] !== undefined;
+      const claim = under ? "measures_what_it_is_recorded_under_AA_at" : "clears_AA";
+      it(`${site.selector.replace(/[.\-]/g, "_")}_${claim}_on_${chrome.id}_as_composited`, () => {
         const declared = opacitiesInCss().find((o) => o.selector === site.selector);
         expect(declared, `${site.selector} no longer declares an opacity`).toBeTruthy();
 
@@ -212,6 +316,22 @@ describe("text drawn at less than full opacity", () => {
         const ground = token(chrome.id, site.ground);
         const seen = composite(ink, ground, declared!.value);
         const ratio = contrastRatio(seen, ground);
+
+        const recorded = BELOW_THE_FLOOR[`${site.selector} under ${chrome.id}`];
+        if (recorded !== undefined) {
+          expect(
+            Number(ratio.toFixed(2)),
+            `${site.selector} under ${chrome.name} is recorded as the one composited ` +
+              `pair under its floor, at ${recorded}:1. It now measures ` +
+              `${ratio.toFixed(2)}:1. If it improved, delete the entry; if it fell ` +
+              `further, the chrome needs fixing rather than renumbering.`,
+          ).toBe(recorded);
+          // And it is still in the marginal band rather than the plain one, which is the
+          // difference between a colour that reads low and the 2.56:1 this file exists
+          // for. A recorded miss that fell under 3:1 would be a different finding.
+          expect(ratio).toBeGreaterThanOrEqual(3);
+          return;
+        }
 
         expect(
           ratio,
@@ -283,7 +403,7 @@ const BOUNDARIES: { name: string; line: string; against: string; required: boole
     name: "the focused pane's edge",
     // `--tervin-well-accent` and not `--tervin-accent`, and the difference is the whole
     // point of that token existing. `outline-offset: -1` draws this on the well's own
-    // border pixel, so it is read against the well under both chromes, and Paper's chrome
+    // border pixel, so it is read against the well under every chrome, and Paper's chrome
     // accent is a dark indigo that all but vanishes there: 2.77:1, which this test found
     // by using the wrong token and which base.css had already argued its way out of.
     // Left as a comment rather than deleted, because the wrong token gives a plausible

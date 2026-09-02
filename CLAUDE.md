@@ -326,24 +326,70 @@ Breaking one of these looks harmless and is not.
 
 ## Interface rules
 
-The design system is **Paper Chrome**: the terminal well is its own surface with its own
-ink, and chrome is furniture around it. Two chrome themes ship — Paper (light) and
-Graphite (dark) — and a component never branches on which is on; only tokens do.
+The design system is **Glow**, and Paper and Graphite are the flat chromes beside it. Glow
+is the near-black glass chrome the v3 design is drawn in and the one a new workspace starts
+on; Graphite is dark and Paper is light, and all three carry the rule DESIGN.md is still
+named for, Paper Chrome: the terminal well is its own surface with its own ink, and chrome
+is furniture around it. A component never branches on which is on; only tokens do, which
+`ui/src/app.chromeswitch.dom.test.tsx` holds by proving a switch writes custom properties on
+the root and touches no class and no inline style.
+
+**Glow's glass, gradient and glow are a superset of the chrome tokens, not a set of its
+own**, and the flat chromes fill every one of them with a flat answer: glass is the panel,
+because nothing is behind it to blur; gradient is the accent, because a flat chrome has one
+accent; the glows are `none`, because a flat chrome never glows. A token that some chromes
+have and others do not is a branch waiting to be written.
 
 **There are two wells, and the second one is the floor.** `--tervin-well` is what a shell
 draws into; `--tervin-well-alt` replaces it on a pane the moment a program claims the
-alternate screen, and *that* is the darkest colour either chrome writes — strictly, with
-no exceptions, which `chrome.test.ts` holds. This sentence used to read "the well is
+alternate screen, and *that* is the darkest colour any chrome writes, strictly, with
+no exceptions, which `chrome.test.ts` holds by compositing a translucent token over its
+own chrome's page before measuring it. The floor has one reader that is not a pane, and
+the diff view sits on the same value, the design's choice: `Components.dc.html` draws the
+diff container on its own `--wellalt`, and the argument is that a diff is somebody's source
+read the way a full-screen program's grid is read. This sentence used to read "the well is
 always the darkest surface on screen" and it was overturned deliberately: the product was
 painting the alt-screen value all the time, so it had nowhere darker to go and `vim`
 arrived on the same rectangle the prompt had been on. Under Graphite the ordinary well
-now sits *above* `panel`. That is the trade, and DESIGN.md argues it where the table is.
+now sits *above* `panel`, and under Glow it sits above the page. That is the trade, and
+DESIGN.md argues it where the table is.
+
+**Gradient and glow encode state and focus only.** An idle, unselected, not-running element
+carries neither, and glass is honest about where it shows: blur over a flat background is
+invisible, so the material reads on overlays, modals, the palette, the dock and anything
+over the terminal well.
+`a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` in `chrome.test.ts`
+holds it over the stylesheets as text, by selector rather than by whether the value exists.
+
+**One geometry, and the three chromes share it.** Six control heights, `--h-20` through
+`--h-56`, and five corners, 6 for a chip, 8 for a button, 10 for a card, 12 for a panel and
+16 for a modal, each written once by every chrome as a `--tervin-radius-*` and read through
+`base.css`. There is no per-chrome override of either, and there is no size name: a rung is
+its own pixel count, because `--radius-sm` next to `--radius-md` said which was bigger and
+never which surface it was for. `defines_six_rungs_shared_by_the_three_chromes_and_no_others`
+and `reads_a_rung_for_every_height_but_the_nine_that_are_not_control_heights` in
+`components.test.ts` fail on a height written anywhere in `ui/src` outside the six and the
+enumerated graphics, `reads_a_role_token_for_every_corner_but_the_graphics_that_are_not_surfaces`
+does the same for corners, and `token-values.test.ts` pins the corners to what `applyChrome`
+writes, following each `var()` chain to the literal at its end. Only the corners: the six
+heights are `components.test.ts`'s alone, because `--h-20` through `--h-56` are `base.css`'s
+own and no chrome writes one of them.
+
+**The component vocabulary is `ui/src/design/glow/`**, twelve primitives and twelve
+composites, each with a dom test asserting every state the design draws for it. That is what
+a new surface is built out of. The surface vocabulary in `ui/src/components/Surface.tsx` is
+what it replaces, and it is retired one reader at a time as phase 2c re-composes them, which
+is why both sets are in the tree and why `docs/COMPONENTS.md` documents both.
 
 Full system in [docs/DESIGN.md](docs/DESIGN.md), which is the authority. Much of it is
 machine-checked: `ui/src/design/design-doc.test.ts` reads the scales, the rungs, the
-chrome heights, the fixed surface dimensions, the materials and every hex in the colour
-table back out of `base.css`, `themes.ts`, `keymap.ts` and `App.tsx`, and fails when
-either side moves. **Not all of it, and the document says which parts** — read
+chrome heights, the fixed surface dimensions, the materials, the motion table with its
+400ms ceiling and every hex in the colour table back out of `base.css`, `themes.ts`,
+`keymap.ts` and `App.tsx`, and fails when either side moves. `motion.test.ts` is the
+other half of the motion claim and reads the stylesheets rather than the document:
+`nothing_that_runs_once_is_timed_longer_than_the_ceiling` and
+`a_loop_runs_only_on_something_live` are what make a loop under a live-state selector the
+only loop the product may draw. **Not all of it, and the document says which parts.** Read
 "What that does not cover" there before treating a number as settled. The contrast
 ratios, the glyph advances and the Layout section's pixel widths are checked elsewhere
 or, in a few cases, by nobody: those are written as approximations because they are
@@ -351,10 +397,17 @@ argument rather than specification. Correcting code to match an unchecked number
 an illustration becomes a spec with nothing failing.
 The instant rejects:
 
-> Gradients · Glassmorphism · Purple-blue AI styling · Glowing orbs · **Emoji** · Big
-> rounded cards · Icons in coloured circles · Chat bubbles · Dashboard card clutter ·
-> Looping animation · Colour as decoration · Fake feature parity · Silent disabled
-> controls · Body text below 12px
+> **Emoji** · Chat bubbles · Icons in coloured circles as decoration (a stat chip badge is
+> tinted, and glows only while its count is live) · Ambient gradient or glow on anything
+> idle · Looping animation on anything not live · Colour as the only statement of a state ·
+> Fake feature parity · Silent disabled controls · Body text below 12px · A progress bar
+> whose denominator is not the criteria you wrote · Gradient on text (the one
+> accent-as-text exception is cyan on file paths)
+
+The first three used to be *Gradients*, *Glassmorphism* and *Glowing orbs*, flat. The v3
+design replaced the ban with the rule above, which is narrower rather than looser and is
+the one a test can hold: a census of `linear-gradient` could say a value exists and never
+say whether the element carrying it was running.
 
 Copy is precise, candid, calm, technical. "Agent is waiting for approval", not "AI
 needs your attention!". "23 passed, 1 failed", not "Almost there!". Never *magical*,
@@ -373,7 +426,7 @@ not claimed.
 ## Further reading
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the crate graph and the decisions that were hard to get right
-- [docs/DESIGN.md](docs/DESIGN.md) — Paper Chrome: the two chromes' tokens, the scales, the geometry, and what the interface may not do
+- [docs/DESIGN.md](docs/DESIGN.md): Paper Chrome, the three chromes' tokens, the scales, the geometry, and what the interface may not do
 - [docs/COMPONENTS.md](docs/COMPONENTS.md) — every component and its pinned geometry, including the ones the design brief never names
 - [docs/INDICATION.md](docs/INDICATION.md) — what the interface may say about work in progress, and why the progress rule above has no bar behind it
 - [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) — what a screen reader and a keyboard can reach, what the terminal's canvas publishes instead, and the honest list of what nobody has listened to

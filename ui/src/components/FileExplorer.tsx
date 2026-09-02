@@ -28,7 +28,7 @@
  *
  * They were two labelled buttons in the row itself, and the reason they moved is width:
  * the column floors at 180px, *Copy path* and *Reveal* together spent about 130 of it,
- * and the filename — the only thing a tree row exists to show — was truncated to make
+ * and the filename, the only thing a tree row exists to show, was truncated to make
  * room for controls pressed once a session.
  *
  * The argument those buttons were built on ruled out the two obvious alternatives, and
@@ -59,12 +59,12 @@
  * the reader asked for help, which is worse than having no search.
  *
  * So a non-empty query replaces the tree with results from `path_complete`, over the
- * file index that walked the whole project — and the empty query puts the tree back
+ * file index that walked the whole project, and the empty query puts the tree back
  * with its expansion intact, because `expanded` is never cleared.
  *
  * **The index is bounded and says so.** It caps entries, depth and wall-clock time, so a
  * file the walk never reached is routine rather than exceptional. Every result list
- * therefore carries what was searched — `path_index_status` supplies the count — and a
+ * therefore carries what was searched (`path_index_status` supplies the count), and a
  * capped walk is named whether or not anything matched. "No matches" is a claim this
  * panel is not entitled to make; "no matches in the 24,318 files this walk reached" is.
  *
@@ -75,17 +75,17 @@
  *
  * ## Content search is the open files, and only those
  *
- * The second section searches the text of the files in `openFiles` — the ones already
- * opened in the panel — by reading each through `fs_read_text` and matching lines.
+ * The second section searches the text of the files in `openFiles`, the ones already
+ * opened in the panel, by reading each through `fs_read_text` and matching lines.
  *
  * Bounded to those on purpose. Searching the project's *text* is a different feature
  * with a different cost: it needs a content index or a ripgrep subprocess, it has to
  * decide about binary files and huge ones, and it is not something to grow into a file
  * tree by accident. What this is instead is the question a reader actually has with four
- * files open — "which of these mentioned that" — answered from bytes the app has already
+ * files open, "which of these mentioned that", answered from bytes the app has already
  * been given permission to read.
  *
- * A file `fs_read_text` refuses — over the size cap, or not UTF-8 — is **named** rather
+ * A file `fs_read_text` refuses, over the size cap or not UTF-8, is **named** rather
  * than skipped. A content search that silently dropped the one file the answer was in
  * would be lying about its own scope, and the host already returns the reason as a
  * sentence.
@@ -299,7 +299,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
 
   // Closed by anything that moves the window or the rows under it. A menu pinned to a
   // coordinate is wrong the moment either changes, and a stale menu still acts on the
-  // row it was opened for — so it goes rather than follows.
+  // row it was opened for, so it goes rather than follows.
   useEffect(() => {
     if (menu === null) return;
     const close = () => setMenu(null);
@@ -315,7 +315,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
     window.addEventListener("resize", close);
     window.addEventListener("blur", close);
     // Capture, so a click that lands on another control closes this before that control
-    // runs — the ordering every platform menu has.
+    // runs, which is the ordering every platform menu has.
     window.addEventListener("mousedown", close, true);
     window.addEventListener("keydown", onKey, true);
     return () => {
@@ -331,7 +331,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
    *
    * Shift-F10 is the WAI-ARIA binding and `ContextMenu` is the key some keyboards carry;
    * both are what a screen-reader user reaches for. This is the half that makes replacing
-   * two visible buttons with a menu an even trade rather than a loss — see the header.
+   * two visible buttons with a menu an even trade rather than a loss; see the header.
    */
   const menuKeyDown = useCallback(
     (e: React.KeyboardEvent, path: string, name: string, isDir: boolean) => {
@@ -357,7 +357,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
    * A search that failed, shown where the results would be.
    *
    * Not pushed to the notice rail: the rail is for things that happened once, and a
-   * search re-runs on every keystroke — a failing index would write a line per character.
+   * search re-runs on every keystroke, so a failing index would write a line per keypress.
    * Shown in place and replaced by the next answer.
    */
   const [failure, setFailure] = useState<string | null>(null);
@@ -409,7 +409,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
 
           // The open files, read in parallel. Each is already inside the project and
           // already subject to `fs_read_text`'s own size and encoding limits, so this
-          // adds no reach — it reads what the panel would read if you clicked the row.
+          // adds no reach: it reads what the panel would read if you clicked the row.
           const answers = await Promise.all(
             openFiles.map(async (path) => {
               try {
@@ -685,7 +685,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             // Escape clears the field and stops there. This is an inline control and not
-            // an overlay, so `overlayOpen()` does not cover it — without the stop the key
+            // an overlay, so `overlayOpen()` does not cover it, and without the stop the key
             // would carry on to the focused pane, where Escape is a real keystroke that
             // `vim` and every readline binding depend on. Clearing a search box and
             // leaving insert mode are not the same act and must not be one press.
@@ -983,8 +983,8 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
  *
  * This replaced two labelled buttons that sat in the row itself, and the trade is about
  * width rather than taste. The column floors at 180px and *Copy path* and *Reveal*
- * together spent about 130 of it, so the filename — the only thing the row exists to
- * show — was truncated to make space for two controls that are pressed rarely.
+ * together spent about 130 of it, so the filename, the only thing the row exists to
+ * show, was truncated to make space for two controls that are pressed rarely.
  *
  * The argument the buttons were built on ruled out a double-click and Return, because
  * both begin with the row's own primary act and would fire it on the way past. Neither
@@ -1019,7 +1019,7 @@ function RowMenu({
   const s = useWorkspace();
   const items: { label: string; testid: string; run: () => void }[] = [];
 
-  // Directories are not opened in the panel — there is nothing to render — so the row
+  // Directories are not opened in the panel, since there is nothing to render, so the row
   // that would do nothing is absent rather than present and dim. Expanding one is what
   // the click already does.
   if (!state.isDir) {
@@ -1096,9 +1096,9 @@ function RowMenu({
           className="row truncate"
           style={{
             width: "100%",
-            // The shell rung, read rather than written: `design/components.test.ts`
+            // The default rung, read rather than written: `design/components.test.ts`
             // fails on a literal in this range.
-            height: "var(--h-26)",
+            height: "var(--h-32)",
             padding: "0 var(--sp-6)",
             gap: "var(--sp-2)",
             fontSize: "var(--text-control)",

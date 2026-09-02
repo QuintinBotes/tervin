@@ -1,0 +1,40 @@
+/**
+ * The 56px band, as three slots and nothing else.
+ *
+ * This component is layout. It draws no search pill, no git chip, no bell and no avatar,
+ * and that is the whole design of it: every one of those needs a store, a keymap lookup or
+ * a git poll, and a bar that reached for those would make the one piece of chrome every
+ * surface sits under impossible to render in a test without the whole workspace behind it.
+ * Phase 2b fills the slots.
+ *
+ * **The centre is centred on the window rather than between the clusters.** `margin: 0 auto`
+ * on a fixed-width child, not `justify-content: center` on the row: the left and right
+ * clusters are different widths, and a centred row would put the search pill wherever their
+ * difference happened to leave it, which is to say it would drift every time the branch
+ * name changed.
+ *
+ * **`role="banner"` and not a bare `<header>` nested somewhere.** The element only carries
+ * that role implicitly when it is not inside another landmark, and this one is drawn at the
+ * root of the window, so the role is written rather than assumed.
+ */
+
+import type { ReactNode } from "react";
+
+export interface TopBarProps {
+  /** The window controls, the mark, and whatever else is fixed to the left edge. */
+  left: ReactNode;
+  /** The search pill. One thing, at a width of its own. */
+  centre: ReactNode;
+  /** The status cluster: the default model, git, tokens, the daemon dot, the bell, the account. */
+  right: ReactNode;
+}
+
+export function TopBar({ left, centre, right }: TopBarProps) {
+  return (
+    <header className="glow-topbar" role="banner">
+      <div className="glow-topbar-left">{left}</div>
+      <div className="glow-topbar-centre">{centre}</div>
+      <div className="glow-topbar-right">{right}</div>
+    </header>
+  );
+}

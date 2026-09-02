@@ -28,7 +28,7 @@ import { act, cleanup, waitFor } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
-import { GRAPHITE_CHROME_ID, findChrome } from "../design/themes";
+import { DEFAULT_CHROME_ID, findChrome } from "../design/themes";
 import { paneObservability, paneUsesAltScreen, serialisePane } from "./TerminalPane";
 
 /** Whatever the pane last handed `ptySpawn` to deliver PTY output through. */
@@ -176,7 +176,9 @@ describe("a program taking the grid, and what the workspace says about it", () =
 
   it("drops_the_pane_to_the_darker_well_and_brings_the_first_one_back", async () => {
     const paneId = await openWorkspace();
-    const chrome = findChrome(GRAPHITE_CHROME_ID);
+    // The chrome a fresh workspace is in rather than a named one, so this measures the
+    // wells the pane is actually drawn with when the default moves.
+    const chrome = findChrome(DEFAULT_CHROME_ID);
     const surface = () => document.querySelector<HTMLElement>('[data-testid="pane-well"]')!;
     // What xterm actually painted, which is the half a stylesheet cannot reach: the grid
     // is a canvas drawn from `theme.background`, so the pane's own rectangle changing

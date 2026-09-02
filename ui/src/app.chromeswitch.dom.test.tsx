@@ -1,21 +1,24 @@
 /**
  * @vitest-environment jsdom
  *
- * Paper to Graphite moves custom properties and nothing else.
+ * Switching between any two of the three chromes moves custom properties and nothing else.
  *
  * Spec 20.4's exit criterion, and the reason it is worth a test rather than a
  * convention: *"a component never branches on theme — only tokens do"* is the kind of
  * rule that holds until the first `appearance === "light" ? … : …` in a `style` prop,
  * and that line looks completely reasonable in review. What it costs is not obvious
- * either — it is that every surface has to be re-checked under both chromes for ever,
+ * either: it is that every surface has to be re-checked under every chrome for ever,
  * because any of them might now be drawing something the tokens do not describe.
  *
- * So the whole mounted workspace is walked twice, under each chrome, and every element's
- * class list and inline style is compared. The only element allowed to differ is
- * `document.documentElement`, which is where `applyChrome` writes.
+ * So the whole mounted workspace is walked once per chrome, and every element's class list
+ * and inline style is compared against the first. Every chrome rather than a pair: with
+ * three of them a comparison of two would leave the third free to branch, and a walk that
+ * covers all of them fails naming the one that differed. The only element allowed to
+ * differ is `document.documentElement`, which is where `applyChrome` writes.
  *
  * What this cannot reach: whether the *values* it wrote look right. There is no headless
- * browser here, so nothing verifies that Paper's panel is a pleasant off-white. That is
+ * browser here, so nothing verifies that Paper's panel is a pleasant off-white or that
+ * Glow's glass reads as glass. That is
  * `chrome.test.ts` for the measurable half and a screenshot for the rest.
  */
 
@@ -24,7 +27,7 @@ import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { useWorkspace } from "./lib/store";
-import { GRAPHITE_CHROME_ID, PAPER_CHROME_ID, findChrome } from "./design/themes";
+import { CHROMES, GRAPHITE_CHROME_ID, PAPER_CHROME_ID } from "./design/themes";
 
 beforeAll(() => {
   installBrowserGaps();
@@ -60,7 +63,7 @@ function drawnWith(): string[] {
     // xterm's own viewport is the one element that has to move, and it is not a
     // component of Tervin: xterm paints it from the `background` in `toXtermTheme`,
     // which is the chrome's well. It gets its own assertion below rather than an
-    // exemption — the well *is* the difference between the two chromes inside the
+    // exemption, because the well *is* the difference between the chromes inside the
     // terminal, and a test that let it pass unexamined would be excusing the only
     // colour there.
     .filter((el) => !el.classList.contains("xterm-viewport"))
@@ -83,45 +86,59 @@ function rgb(hex: string): string {
 describe("switching the chrome", () => {
   it("changes_custom_properties_on_the_root_and_no_components_class_or_inline_style", async () => {
     await mountApp();
-    act(() => useWorkspace.getState().setAppearance({ chromeId: GRAPHITE_CHROME_ID }));
-    const underGraphite = drawnWith();
+
+    const first = CHROMES[0]!;
+    act(() => useWorkspace.getState().setAppearance({ chromeId: first.id }));
+    const reference = drawnWith();
     // Enough of a workspace for the comparison to mean something: an empty body would
     // make two empty lists equal and the test would pass while checking nothing.
-    expect(underGraphite.length).toBeGreaterThan(50);
+    expect(reference.length).toBeGreaterThan(50);
+    expect(viewportBackground()).toBe(rgb(first.tokens.well));
 
-    expect(viewportBackground()).toBe(rgb(findChrome(GRAPHITE_CHROME_ID).tokens.well));
+    // Every chrome against the first, rather than one pair. Three chromes ship and the
+    // rule is about all of them; a walk that compared two would leave the third free to
+    // branch on which chrome is in force with nothing to say so.
+    for (const chrome of CHROMES.slice(1)) {
+      act(() => useWorkspace.getState().setAppearance({ chromeId: chrome.id }));
 
-    act(() => useWorkspace.getState().setAppearance({ chromeId: PAPER_CHROME_ID }));
-    const underPaper = drawnWith();
+      expect(
+        drawnWith(),
+        `A surface draws itself differently under ${chrome.name} than under ` +
+          `${first.name}. The one rule of this design system is that a chrome is one ` +
+          `layout and one type scale with a different token set: a component that ` +
+          `branches on the chrome is a surface that has to be judged three times for ever.`,
+      ).toEqual(reference);
 
-    expect(
-      underPaper,
-      `A surface draws itself differently under Paper than under Graphite. Paper Chrome ` +
-        `is one layout and one type scale with a different token set — a component that ` +
-        `branches on the chrome is a surface that has to be judged twice for ever.`,
-    ).toEqual(underGraphite);
+      // The one thing that did move, and it moved to the right place: xterm repaints its
+      // viewport in the new chrome's well. A pane still showing the old well would be the
+      // failure that hides behind the assertion above passing.
+      expect(viewportBackground()).toBe(rgb(chrome.tokens.well));
+    }
 
-    // The one thing that did move, and it moved to the right place: xterm repaints its
-    // viewport in the new chrome's well. A pane still showing the old well would be the
-    // failure that hides behind the assertion above passing.
-    expect(viewportBackground()).toBe(rgb(findChrome(PAPER_CHROME_ID).tokens.well));
+    // And the wells really are three distinct colours, so the repaint above could have
+    // been observed rather than being three comparisons against one value.
+    expect(new Set(CHROMES.map((c) => c.tokens.well)).size).toBe(CHROMES.length);
   });
 
   it("repaints_the_root_rather_than_only_moving_the_stored_id", async () => {
     await mountApp();
     const root = document.documentElement;
 
-    act(() => useWorkspace.getState().setAppearance({ chromeId: GRAPHITE_CHROME_ID }));
-    expect(root.dataset.appearance).toBe("dark");
-    expect(root.style.getPropertyValue("--tervin-panel")).toBe(
-      findChrome(GRAPHITE_CHROME_ID).tokens.panel,
-    );
-
-    act(() => useWorkspace.getState().setAppearance({ chromeId: PAPER_CHROME_ID }));
-    expect(root.dataset.appearance).toBe("light");
-    expect(root.style.getPropertyValue("--tervin-panel")).toBe(
-      findChrome(PAPER_CHROME_ID).tokens.panel,
-    );
+    for (const chrome of CHROMES) {
+      act(() => useWorkspace.getState().setAppearance({ chromeId: chrome.id }));
+      expect(root.dataset.appearance, chrome.id).toBe(chrome.appearance);
+      expect(root.style.getPropertyValue("--tervin-panel"), chrome.id).toBe(
+        chrome.tokens.panel,
+      );
+      // One of the superset's tokens as well, so a switch that repainted the colours and
+      // left the material behind would fail here rather than inside a component.
+      expect(root.style.getPropertyValue("--tervin-glass-blur"), chrome.id).toBe(
+        chrome.tokens.glassBlur,
+      );
+    }
+    // Two dark chromes and one light one, so `data-appearance` above is not one answer
+    // repeated three times.
+    expect(new Set(CHROMES.map((c) => c.appearance)).size).toBe(2);
   });
 
   it("leaves_the_palette_exactly_where_it_was", async () => {
@@ -133,6 +150,10 @@ describe("switching the chrome", () => {
       useWorkspace.getState().setAppearance({ themeId: "nocturne", chromeId: GRAPHITE_CHROME_ID }),
     );
 
+    for (const chrome of CHROMES) {
+      act(() => useWorkspace.getState().setAppearance({ chromeId: chrome.id }));
+      expect(useWorkspace.getState().appearance.themeId, chrome.id).toBe("nocturne");
+    }
     act(() => useWorkspace.getState().setAppearance({ chromeId: PAPER_CHROME_ID }));
     expect(useWorkspace.getState().appearance.themeId).toBe("nocturne");
 

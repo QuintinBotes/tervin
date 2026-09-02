@@ -243,7 +243,22 @@ type Kind =
    * broken at. The list owns the route; the summary says what it will hold and points
    * at the column that offers the way in.
    */
-  | "derived";
+  | "derived"
+  /**
+   * Not a site at all: the Glow library's `Empty`, which draws the class and holds no
+   * prose of its own.
+   *
+   * One entry, and it is a kind rather than an exemption because the difference is real.
+   * Every other row here is a place in the product where somebody wrote a sentence, and
+   * this file's job is to read those sentences back. `design/glow/Empty.tsx` has none to
+   * read, because the absence, the sentence and the route all arrive as props, so the
+   * checks that measure prose would be measuring an empty string. What it contributes instead is
+   * the rule as a type: its `route` prop is a union of the same three shapes recorded
+   * above, so a surface built from it cannot omit the way out, where a hand-written site
+   * can and six of them did. As the surfaces are re-composed on to it, each arrives here
+   * as an ordinary site with the words it passes in.
+   */
+  | "component";
 
 type Route =
   /** An id in `DEFAULT_BINDINGS`, printed through `Shortcut` as the user's own chord. */
@@ -496,7 +511,7 @@ const SITES: Site[] = [
 
   {
     // The search failing, which is not the same as the search finding nothing. `says` is
-    // null because the sentence is the host's own — a failing `path_complete` or a
+    // null because the sentence is the host's own: a failing `path_complete` or a
     // failing `path_index_status` carries its reason back, and writing a replacement
     // here would mean the panel guessing at what went wrong.
     //
@@ -865,6 +880,21 @@ const SITES: Site[] = [
       "The same refusal again, one level in. The sentence names which of the four kinds " +
       "of file is written by a control — notebooks — and that control is on another panel.",
   },
+
+  {
+    file: "design/glow/Empty.tsx",
+    says: null,
+    kind: "component",
+    because:
+      "The Glow library's `Empty`, and the one entry in this list that is not a site. It " +
+      "draws `.empty` with no prose of its own: the absence, the sentence and the route " +
+      "all arrive as props, which is why `says` is null and why the two kinds of check " +
+      "below skip it. What it enforces instead is stronger than what this file can read " +
+      "off a call site: its `route` prop is a union of the same three this table records, " +
+      "so an empty state built from it cannot be written without one, where a hand-written " +
+      "site can and six of them were. Every surface re-composed on to it lands here as a " +
+      "site of its own with the sentence it passes in.",
+  },
 ];
 
 /**
@@ -981,7 +1011,7 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   },
   "components/ThemeEditor.tsx": {
     lists: false,
-    because: "Sixteen fixed ANSI slots and two chromes. Neither can be empty.",
+    because: "Sixteen fixed ANSI slots and three chromes. Neither can be empty.",
   },
   "components/ThreadPanel.tsx": { lists: true },
   "components/Triggers.tsx": { lists: true },

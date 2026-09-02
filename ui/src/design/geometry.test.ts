@@ -11,12 +11,16 @@
  *
  * The scrim's opacity was the smaller half of the bug. Every one of the thirteen was
  * `color-mix(in srgb, var(--tervin-bg) N%, transparent)`, which derives the wash from
- * the *chrome*; under Paper the chrome is `#F2EFE8`, so all thirteen would have laid a
- * light film over the app and brightened the thing a scrim exists to push back. That
- * failure is not visible in any single call site and it is not visible in the token
- * either, which is why the third test below measures it: the scrim's ink is compared
- * against every colour `applyChrome` writes, under both chromes, and has to be no
- * lighter than any of them.
+ * the *chrome*; under a light chrome the page is nearly white, so all thirteen would have
+ * laid a light film over the app and brightened the thing a scrim exists to push back.
+ * That failure is not visible in any single call site and it is not visible in the token
+ * either, which is why the third test below measures it: each chrome's scrim is compared
+ * against every colour that chrome writes and has to be no lighter than any of them.
+ *
+ * The scrim is a chrome token since phase 2 and that measurement is what makes the change
+ * safe rather than a repeat of the bug. A wash *derived* from the page follows the page; a
+ * wash the chrome *states* is a value this file can hold to the same claim the literal
+ * made, one chrome at a time, and a chrome that stated a light one fails here by name.
  *
  * What this cannot say. Nothing here renders: jsdom performs no layout and does not
  * resolve `var()`, so "the overlay's corner is 10 device-independent pixels" and "the
@@ -29,7 +33,7 @@
  * instead. Under jsdom `new URL("./", import.meta.url)` misresolves and this file
  * cannot find the stylesheet or the sources it exists to read. The coverage that buys
  * `chrome.test.ts` — a property `applyChrome` writes from outside the token set — is
- * that file's claim already, and it is asserted there for both chromes.
+ * that file's claim already, and it is asserted there for every chrome.
  */
 
 import { describe, expect, it } from "vitest";
@@ -88,8 +92,20 @@ describe("the one scrim", () => {
     // paints its own backdrop is exactly the drift this slice removed. Nineteen of them
     // today, and the count is not asserted — a new dialog should not have to edit this
     // file, it should have to wear the class.
+    //
+    // **One file puts the role on the card and the scrim on its parent, and it is named
+    // here rather than let through by a looser pattern.** Every legacy dialog in this
+    // product writes `role="dialog"` on the scrim element itself, so the attribute and the
+    // class are on one tag. `design/glow/Modal.tsx` does not: a backdrop is not part of the
+    // dialog, and the ring `lib/focustrap.ts` builds from the element carrying the role is
+    // the card's contents rather than the whole window's wash. It still draws the shared
+    // scrim, which is the thing this test is actually about, and the assertion under the
+    // loop is what says so: an exemption for a file that stopped drawing one would be an
+    // exemption for a file drawing its own backdrop.
+    const CARD_CARRIES_THE_ROLE = "design/glow/Modal.tsx";
     const offenders: string[] = [];
     for (const { name, text } of SOURCES) {
+      if (name === CARD_CARRIES_THE_ROLE) continue;
       // JSX only, which is `.tsx`. A `.ts` file cannot draw a dialog, so a match in one
       // is the attribute being *talked about* rather than written: `lib/focustrap.ts`
       // holds the selector that finds every modal dialog on screen, and `openingTag`
@@ -111,6 +127,15 @@ describe("the one scrim", () => {
         `backdrop or has none. One scrim at one value is the rule; a dialog that needs ` +
         `to sit above another sets zIndex inline, which is what the class leaves open.`,
     ).toEqual([]);
+
+    // The exempt file's own half of the claim, so the exemption cannot outlive the
+    // structure it was written for: the Glow modal draws the shared scrim and the card is
+    // the first thing inside it.
+    const modal = SOURCES.find((source) => source.name === CARD_CARRIES_THE_ROLE);
+    expect(modal, `${CARD_CARRIES_THE_ROLE} is exempt above and is not in the tree`).toBeTruthy();
+    expect(modal!.text, `${CARD_CARRIES_THE_ROLE} no longer draws the shared scrim`).toContain(
+      'className="overlay-scrim"',
+    );
   });
 
   it("no_surface_mixes_a_scrim_out_of_a_chrome_colour", () => {
@@ -129,97 +154,110 @@ describe("the one scrim", () => {
     expect(
       offenders,
       `A surface is deriving a colour from --tervin-bg with color-mix. That is the ` +
-        `chrome, and the two chromes sit on opposite sides of mid-grey, so whatever ` +
-        `this is meant to do it does the opposite of under one of them.`,
+        `chrome, and the chromes sit on both sides of mid-grey, so whatever this is ` +
+        `meant to do it does the opposite of under at least one of them.`,
     ).toEqual([]);
   });
 
-  it("the_scrim_darkens_the_app_under_both_chromes", () => {
-    // The measurement, and the reason the scrim is a literal rather than a token. Its
-    // ink has to be no lighter than anything either chrome paints, or the wash lifts
-    // the surface it covers instead of pushing it back — which is what a --bg-derived
-    // scrim did under Paper. Read out of the stylesheet rather than written here, so
-    // moving the value moves what is measured.
-    const declared = /\.overlay-scrim\s*\{[^}]*background:\s*([^;]+);/.exec(BASE_CSS);
-    expect(declared, ".overlay-scrim declares no background").toBeTruthy();
-
-    const channels = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/.exec(
-      declared![1]!.trim(),
+  it("the_scrim_darkens_the_app_under_every_chrome", () => {
+    // The measurement, and it is the reason a scrim may be a token at all. Each chrome's
+    // ink has to be no lighter than anything that chrome paints, or the wash lifts the
+    // surface it covers instead of pushing it back, which is what a `--bg`-derived scrim
+    // did under a light chrome.
+    //
+    // **This used to read the literal out of `.overlay-scrim` and refuse a token
+    // outright**, on the argument that a scrim naming a token is a scrim that moves with
+    // the chrome. That argument was about a value *derived* from what the chrome paints;
+    // `--tervin-scrim` is a near-black each chrome states, and the check below is what
+    // makes the difference real rather than asserted: a chrome that stated a scrim
+    // lighter than its own well fails here by name. What the rule reads is checked in
+    // `token-values.test.ts`, so a rule that stopped reading the token fails there.
+    const reads = /\.overlay-scrim\s*\{[^}]*background:\s*([^;]+);/.exec(BASE_CSS);
+    expect(reads?.[1]?.trim(), ".overlay-scrim does not read the chrome's scrim").toBe(
+      "var(--tervin-scrim)",
     );
-    expect(
-      channels,
-      `The scrim is not a plain rgba() literal, so its ink cannot be measured against ` +
-        `the chromes. A scrim that names a token is a scrim that moves with the chrome, ` +
-        `which is the bug this replaced.`,
-    ).toBeTruthy();
 
-    const [r, g, b] = [channels![1]!, channels![2]!, channels![3]!].map(Number);
-    const hex = `#${[r, g, b].map((v) => v!.toString(16).padStart(2, "0")).join("")}`;
-    const ink = relativeLuminance(hex);
-
-    // The well is measured separately below, and the exception is real rather than
-    // convenient: the scrim's ink *is* Paper's well, and Graphite's well is one step
-    // below it. Every other surface either chrome paints is lighter than the ink, which
-    // is the claim that a `--bg`-derived scrim broke.
     for (const chrome of CHROMES) {
+      const channels = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/.exec(
+        chrome.tokens.scrim.replace(/\s+/g, " ").trim(),
+      );
+      expect(
+        channels,
+        `${chrome.id}'s scrim is "${chrome.tokens.scrim}", which is not a plain rgba() ` +
+          `literal, so its ink cannot be measured against what the chrome paints.`,
+      ).toBeTruthy();
+
+      const [r, g, b] = [channels![1]!, channels![2]!, channels![3]!].map(Number);
+      const hex = `#${[r, g, b].map((v) => v!.toString(16).padStart(2, "0")).join("")}`;
+      const ink = relativeLuminance(hex);
+
+      // The three well tokens are measured separately below, by a bound rather than by
+      // this comparison, and the exception is real rather than convenient: Glow's scrim
+      // ink sits one step above its alt-screen well, which is a shift of two levels out of
+      // 255 and is what the bound is for. Every other surface any chrome paints is lighter
+      // than that chrome's ink, which is the claim a `--bg`-derived scrim broke.
       const measured = Object.entries(chrome.tokens).filter(
         ([name, value]) =>
-          /^#[0-9a-fA-F]{6}$/.test(value) && name !== "well" && name !== "wellLine",
+          /^#[0-9a-fA-F]{6}$/.test(value) &&
+          name !== "well" &&
+          name !== "wellLine" &&
+          name !== "wellAlt",
       );
       // A chrome whose values stopped being hex would make the loop below vacuous, and
       // an empty loop is how a measurement quietly stops measuring. `chrome.test.ts`
-      // asserts every one of them is hex; this only has to notice that some arrived.
+      // asserts which of them are colours; this only has to notice that some arrived.
       expect(measured.length, `${chrome.id} exposes no hex tokens to measure`).toBeGreaterThan(15);
 
       for (const [name, value] of measured) {
         expect(
           ink,
-          `${chrome.id}'s ${name} (${value}) is darker than the scrim (${hex}), so the ` +
+          `${chrome.id}'s ${name} (${value}) is darker than its scrim (${hex}), so the ` +
             `scrim lightens it rather than dimming it.`,
         ).toBeLessThanOrEqual(relativeLuminance(value));
       }
-    }
 
-    // And it has to be a wash rather than a blackout: what sits behind a Tervin dialog
-    // is usually the terminal output the dialog is asking a question about.
-    const alpha = Number(channels![4]);
-    expect(alpha).toBeGreaterThan(0.3);
-    expect(alpha).toBeLessThan(0.6);
+      // And it has to be a wash rather than a blackout: what sits behind a Tervin dialog
+      // is usually the terminal output the dialog is asking a question about.
+      const alpha = Number(channels![4]);
+      expect(alpha, `${chrome.id}'s scrim is ${alpha} opaque`).toBeGreaterThan(0.3);
+      expect(alpha, `${chrome.id}'s scrim is ${alpha} opaque`).toBeLessThan(0.6);
+    }
   });
 
-  it("never_lightens_either_chromes_well_by_more_than_the_display_can_resolve", () => {
+  it("never_lightens_any_chromes_well_by_more_than_the_display_can_resolve", () => {
     // The case the test above cannot reach, stated as a measurement rather than excluded.
+    // A dialog opened over a full-bleed terminal must not *lighten* the thing it exists to
+    // push back, and the well is where that is closest to happening under every chrome:
+    // the well is the darkest thing on screen, so it is the surface a near-black wash has
+    // the least room over.
     //
-    // One fixed scrim under two chromes is what Paper Chrome asks for, and the ink it
-    // picks — `rgb(4, 4, 6)` — has to sit below every well, or a dialog opened over a
-    // full-bleed terminal *lightens* the thing it exists to push back.
+    // **This block has recorded a small failure of that, then none, and now one again.**
+    // The flat chromes' ink was once one step above Graphite's well; both their wells are
+    // above it now and the lift comes back negative. Glow's scrim is `rgb(6,6,9)` and its
+    // alt-screen well is `#050506`, so a scrim over `vim` under Glow composites two levels
+    // *lighter* on the blue channel. Two out of 255 is under the bound and is why the
+    // bound is three rather than zero: what it guards is the direction and the size, not
+    // the sign of a rounding.
     //
-    // **This block used to record a small failure of that and now records none.** The ink
-    // was one step above Graphite's `#0E0F0E` well, so a scrim over a Graphite terminal
-    // composited very slightly lighter and the bound below was what made the trade
-    // explicit. Both wells are now above the ink — the ordinary one at `#0F0E13` and
-    // `#0A0A0C`, the alt-screen one at `#050506` — so the scrim darkens in every case and
-    // `Math.max(...lift)` comes back negative.
-    //
-    // The bound is kept at three levels out of 255 per channel rather than tightened to
-    // zero, because what it is really guarding is the direction: a chrome whose well went
-    // under the scrim's ink would start lightening the terminal, and this is where that
-    // choice — one scrim or two — comes back.
-    const declared = /\.overlay-scrim\s*\{[^}]*background:\s*rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)/.exec(
-      BASE_CSS,
-    )!;
-    const ink = [Number(declared[1]), Number(declared[2]), Number(declared[3])];
-    const alpha = Number(declared[4]);
-
+    // Per chrome rather than one ink for all of them, which is the change: each chrome
+    // states its own scrim, so each is measured against its own wells and a chrome cannot
+    // be excused by a neighbour's headroom.
     for (const chrome of CHROMES) {
-      // Both wells, because either can be under a dialog: an approval sheet can open over
-      // a pane that is running `vim`, and the well beneath it is the alt-screen one.
-      for (const well of [chrome.tokens.well, chrome.tokens.wellAlt]) {
+      const declared = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/.exec(
+        chrome.tokens.scrim.replace(/\s+/g, " ").trim(),
+      )!;
+      const ink = [Number(declared[1]), Number(declared[2]), Number(declared[3])];
+      const alpha = Number(declared[4]);
+
+      // All three well tokens, because any of them can be under a dialog: an approval
+      // sheet can open over a pane running `vim`, and the well beneath it is the
+      // alt-screen one. `wellLine` is here because the test above excuses it to this one.
+      for (const well of [chrome.tokens.well, chrome.tokens.wellAlt, chrome.tokens.wellLine]) {
         const channels = [1, 3, 5].map((i) => parseInt(well.slice(i, i + 2), 16));
         const lift = channels.map((c, i) => Math.round(c + alpha * (ink[i]! - c)) - c);
         expect(
           Math.max(...lift),
-          `The scrim shifts ${chrome.id}'s well (${well}) by ${Math.max(...lift)}/255. A ` +
+          `${chrome.id}'s scrim shifts its well (${well}) by ${Math.max(...lift)}/255. A ` +
             `scrim that visibly lightens the terminal it covers is not a scrim.`,
         ).toBeLessThanOrEqual(3);
       }
@@ -228,12 +266,20 @@ describe("the one scrim", () => {
 });
 
 describe("the one shadow", () => {
-  it("elevation_is_one_token_and_only_an_overlay_carries_it", () => {
+  it("elevation_is_three_tokens_and_only_an_overlay_carries_one_of_them", () => {
     // Every `box-shadow` the stylesheet declares, with the comments taken out first so
     // the prose about shadows is not read as one. Two shapes are allowed and they are
     // different things: `--shadow-overlay` is elevation, and an `inset` is a line drawn
     // with the shadow property because a border would have changed the box — the bell's
     // ring, which xterm would have read as a resize.
+    //
+    // **A chrome declares three elevation rungs and this stylesheet reads one.**
+    // `--shadow-overlay` is `var(--tervin-elevation-3)`, the modal rung. Rungs 1 and 2 have
+    // readers now and they are all in `design/glow/glow.css`, which is why the test below
+    // exists and why `tokens.test.ts` no longer carries either as unread. So the claim here
+    // is unchanged in force and narrower in wording: the *stylesheet* raises one thing, and
+    // a rule that reached for another rung directly would fail the loop below rather than
+    // pass because the vocabulary grew.
     const chrome = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
     const shadows = [...chrome.matchAll(/box-shadow:\s*([^;]+);/g)].map((m) =>
       m[1]!.replace(/\s+/g, " ").trim(),
@@ -243,16 +289,76 @@ describe("the one shadow", () => {
     for (const value of shadows) {
       expect(
         value === "var(--shadow-overlay)" || value.startsWith("inset "),
-        `base.css declares "${value}". The product has one elevation, ` +
+        `base.css declares "${value}". The one elevation this sheet draws is ` +
           `--shadow-overlay on an overlay; anything else that casts must be an inset ` +
           `line, and a second raised surface is a decision docs/DESIGN.md forbids.`,
       ).toBe(true);
     }
 
+    // And the rung it names, so "one elevation" cannot become "whichever rung somebody
+    // pointed the alias at" without this saying so.
+    const declared = /--shadow-overlay:\s*([^;]+);/.exec(chrome)?.[1]?.trim();
+    expect(declared).toBe("var(--tervin-elevation-3)");
+
     // Exactly one rule is raised, and it is the overlay card.
     const raised = [...chrome.matchAll(/([^{}]+)\{([^}]*box-shadow:\s*var\(--shadow-overlay\)[^}]*)\}/g)]
       .map((m) => m[1]!.trim());
     expect(raised).toEqual([".overlay-surface"]);
+  });
+
+  it("names_every_glow_rule_that_raises_a_surface_and_the_rung_it_raises_it_to", () => {
+    // The other half of the claim above, and it is a second test rather than a wider scan
+    // for the reason the comment there gives: that one is about `base.css`, which raises
+    // one thing. `glow.css` is the component sheet and it draws the two rungs `base.css`
+    // never had a reader for (a card sitting off its column, the same card lifted under
+    // the pointer), plus the modal rung on the one surface in this half of the library
+    // that floats over everything.
+    //
+    // Enumerated rather than counted, because "how many surfaces are raised" is the
+    // question `docs/DESIGN.md` answers with a number and "which ones, and to what" is the
+    // question a reviewer actually has. A fourth entry here is a third raised surface,
+    // which is a decision; a rung moving between two entries is a card that now casts a
+    // modal's shadow, which is a mistake, and only this shape catches the second.
+    const css = readFileSync(join(DESIGN, "glow", "glow.css"), "utf8").replace(
+      /\/\*[\s\S]*?\*\//g,
+      (m) => m.replace(/[^\n]/g, " "),
+    );
+    // The rung is looked for anywhere inside the `box-shadow` value rather than only at its
+    // head, which is the difference between finding two of the readers and finding all six.
+    // A running card's shadow is `0 0 0 1px color-mix(...), var(--tervin-elevation-1)`: the
+    // ring comes first and the elevation is restated after it, precisely because a
+    // single-value shadow would replace the card's resting one.
+    const raised = [...css.matchAll(/([^{}]+)\{([^}]*?)\}/g)]
+      .flatMap(([, selector, body]) => {
+        const shadow = /box-shadow:[^;]*var\((--tervin-elevation-\d)\)/.exec(body!);
+        return shadow ? [`${selector!.trim().replace(/\s+/g, " ")} → ${shadow[1]}`] : [];
+      })
+      .sort();
+
+    expect(
+      raised,
+      `Which Glow rules raise a surface, or the rung one of them raises to, changed. ` +
+        `Elevation is three rungs and the design spends them on a panel, a card and an ` +
+        `overlay; a fourth raised surface is a decision docs/DESIGN.md has to make first.`,
+    ).toEqual([
+      ".glow-card → --tervin-elevation-1",
+      ".glow-card.is-running → --tervin-elevation-1",
+      ".glow-card.is-waiting → --tervin-elevation-1",
+      ".glow-card:hover → --tervin-elevation-2",
+      ".glow-kebab → --tervin-elevation-3",
+      // The three the composites brought, and all three are at the overlay rung because all
+      // three float over something else: the dialog over the workspace, the toast over the
+      // dialog that raised it, and the select's list over the dialog it is inside. There is
+      // no fourth rung for "over an overlay" and there should not be one: elevation says
+      // *this has left the page*, and a scale that tried to rank three things that have all
+      // left it would be measuring stacking order rather than material.
+      ".glow-modal → --tervin-elevation-3",
+      ".glow-panel.is-elevated-1 → --tervin-elevation-1",
+      ".glow-panel.is-elevated-2 → --tervin-elevation-2",
+      ".glow-panel.is-elevated-3 → --tervin-elevation-3",
+      ".glow-select-list → --tervin-elevation-3",
+      ".glow-toast → --tervin-elevation-3",
+    ]);
   });
 
   it("the_only_shadow_a_component_writes_is_the_tab_insertion_line", () => {

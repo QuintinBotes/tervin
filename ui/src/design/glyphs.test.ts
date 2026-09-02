@@ -320,6 +320,7 @@ const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   "”": { bundled: true, note: "Closing quote, the same seven." },
   "…": { bundled: true, note: "Ellipsis for truncation and for in-progress labels." },
   "−": { bundled: true, note: "Minus sign, not a hyphen, on removed-line counts in ReviewPanel so it aligns with the plus beside it." },
+  "•": { bundled: true, note: "Bullet, and it is a mask rather than a list marker: the Glow Field's resolved note reads `resolves to sk-ant-••••4f2a`, which is the design's own way of showing which key is in play without showing the key. The string arrives already masked from the call site, so this character is what a reader sees and not what the component computes; Field.tsx writes it only in the example in its own docblock." },
   "§": { bundled: true, note: "Section sign. Drawn never: every one of them is a comment citing a section of a document, and there are over a hundred. The note used to say \"written once\" and name the single comment it came from, which stopped being true long before anyone looked. Listed because the scan does not read comments out, and because it is bundled either way." },
   "↑": { bundled: true, note: "Ahead-of-upstream count and a keyboard hint. One of only two arrows Plex has." },
   "↓": { bundled: true, note: "Behind-upstream count and a keyboard hint." },
@@ -342,6 +343,7 @@ const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   "▸": { bundled: false, note: "Disclosure triangle, closed. Same column, same reason." },
   "✓": { bundled: false, note: "The selected agent profile. Alone in its span." },
   "✕": { bundled: false, note: "Close: the search overlay's button, where it is alone, and each tab's close affordance, where it sits after a title in the same line. The title is Plex Mono and this is not, so the two are measured together — it is given a fixed 14px slot so the fallback's advance cannot move the tab beside it." },
+  "⋮": { bundled: false, note: "The kebab, in design/glow/icons.tsx. The design draws the overflow affordance twice, as this character on the task card and as three SVG circles on the Threads row's button, and the card's is the one that ships, because Components.dc.html is the pixel authority for components. Being absent from both bundled faces is why `.glow-glyph-kebab` gives it a fixed 14px slot: the same treatment ✕ gets above, for the same reason, since the glyph sits at the end of a card's title row and a fallback advance would move the title beside it." },
   "─": { bundled: false, note: "Written into xterm as a session-restore rule, so it is terminal content in the user's own mono face and never touches a bundled one." },
   "❯": { bundled: false, note: "Prompt caret in the theme swatch, a miniature of a terminal, drawn in .mono — the user's face, not a bundled one." },
 

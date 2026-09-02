@@ -32,7 +32,7 @@
  * The corner, at least, is no longer only a declaration.
  * `tests/e2e/appearance.e2e.ts`'s `an_overlay_draws_the_corner_its_token_specifies`
  * opens the palette, Settings and the keyboard reference in the real window and reads
- * the computed `border-radius` off each card, against `--radius-lg` as that same
+ * the computed `border-radius` off each card, against `--radius-modal` as that same
  * document resolves it. That is the half neither this file nor jsdom can reach, since
  * neither expands a `var()`; what it costs is a desktop run, which is why the scan here
  * stays as the fast check that a fourteenth dialog has not written its own four lines.
@@ -59,7 +59,7 @@ const SRC = join(DESIGN, "..");
  *
  * Blanking matters more here than in most scans: the prose in this repository quotes
  * the very declarations it is explaining — `.overlay-surface`'s own comment names
- * `--radius-panel`, and the note beside `--radius-lg` names both tokens — so a scan
+ * `--radius-panel`, and the note beside `--radius-modal` names both tokens, so a scan
  * that read comments would fail the stylesheet against its own documentation.
  */
 function blankComments(text: string, lineComments: boolean): string {
@@ -84,6 +84,18 @@ const SOURCES = walk(SRC).map((path) => ({
 }));
 
 const CSS = blankComments(readFileSync(join(DESIGN, "base.css"), "utf8"), false);
+
+/**
+ * The Glow component sheet, read for the second overlay card the product now has.
+ *
+ * A separate constant rather than concatenating the two, because every assertion above is
+ * about `base.css` and a rule found in the wrong file would be a failure nobody could
+ * locate from the message.
+ */
+const GLOW_CSS = blankComments(
+  readFileSync(join(DESIGN, "glow", "glow.css"), "utf8"),
+  false,
+);
 
 /** `file:line` for an index into a file's text, so a failure names where to look. */
 function at(name: string, text: string, index: number): string {
@@ -176,7 +188,17 @@ function declares(style: string): string[] {
 
 /** A declaration's value in a `base.css` rule, whitespace collapsed. */
 function property(selector: string, name: string): string | null {
-  const rule = new RegExp(`(?:^|\\})[^{}]*${selector}\\s*\\{([^}]*)\\}`, "m").exec(CSS);
+  return declared(CSS, selector, name);
+}
+
+/** The same, in the Glow component sheet. */
+function glowProperty(selector: string, name: string): string | null {
+  return declared(GLOW_CSS, selector, name);
+}
+
+/** One declaration in one rule of one sheet, whitespace collapsed. */
+function declared(css: string, selector: string, name: string): string | null {
+  const rule = new RegExp(`(?:^|\\})[^{}]*${selector}\\s*\\{([^}]*)\\}`, "m").exec(css);
   if (rule === null) return null;
   const found = new RegExp(`(?:^|;)\\s*${name}\\s*:([^;]*)`).exec(rule[1]!);
   return found === null ? null : found[1]!.replace(/\s+/g, " ").trim();
@@ -206,17 +228,39 @@ describe("the one overlay card", () => {
     );
   });
 
-  it("draws_every_one_of_them_on_the_shared_surface_rather_than_a_card_of_its_own", () => {
-    const rogue = CARDS.filter((c) => !c.className.includes("overlay-surface")).map(
-      (c) => `${c.where} ${JSON.stringify(c.className)}`,
-    );
+  it("draws_every_one_of_them_on_one_of_the_two_cards_this_product_has", () => {
+    // **Two recipes, and this test says so rather than counting one.** `.overlay-surface`
+    // is the card thirteen dialogs each used to write for themselves; `.glow-modal` is the
+    // Glow library's, and the two stand side by side for as long as the transition lasts,
+    // because a vocabulary that replaces another cannot be finished by deleting anything
+    // until the last reader of the old one has moved. When the last legacy dialog is
+    // re-composed, `.overlay-surface` goes and this list is one name again.
+    //
+    // What has not been relaxed is the thing the file exists for: a dialog still may not
+    // write its own fill, edge, corner and shadow. Two named classes is two recipes each
+    // held in a stylesheet and each asserted below; a fourteenth dialog with four inline
+    // declarations still fails here naming its file and line.
+    const CARDS_IN_USE = ["overlay-surface", "glow-modal"];
+    const rogue = CARDS.filter(
+      (c) => !CARDS_IN_USE.some((known) => c.className.includes(known)),
+    ).map((c) => `${c.where} ${JSON.stringify(c.className)}`);
     expect(
       rogue,
-      `A dialog opened over the scrim without wearing .overlay-surface, so it has a ` +
-        `fill, an edge, a corner and a shadow of its own. Thirteen did, in three ` +
+      `A dialog opened over the scrim wearing neither ${CARDS_IN_USE.join(" nor ")}, so ` +
+        `it has a fill, an edge, a corner and a shadow of its own. Thirteen did, in three ` +
         `different fills and with the shadow on none of them, and under Paper that ` +
         `left two of nineteen overlays darker than the page they float over.`,
     ).toEqual([]);
+
+    // Both recipes are in use, so neither name is permission nothing exercises. The Glow
+    // one is a single card today and it is the one the surfaces are being re-composed onto.
+    for (const known of CARDS_IN_USE) {
+      expect(
+        CARDS.some((c) => c.className.includes(known)),
+        `no dialog wears .${known} any more; delete it from CARDS_IN_USE and from the ` +
+          `stylesheet, or restore the dialog it was written for`,
+      ).toBe(true);
+    }
   });
 
   it("leaves_the_fill_the_edge_the_corner_and_the_shadow_to_the_stylesheet", () => {
@@ -253,13 +297,13 @@ describe("the one overlay card", () => {
 
   it("writes_the_overlay_corner_and_the_one_shadow_in_the_stylesheet_and_nowhere_else", () => {
     // The complement of the assertion above, over the whole tree rather than over the
-    // cards: `--radius-lg` and `--shadow-overlay` name an overlay, so a component
+    // cards: `--radius-modal` and `--shadow-overlay` name an overlay, so a component
     // reading either is a component drawing an overlay somewhere this scan does not
-    // walk. Both were live in production before this slice — seven dialogs wrote
-    // `borderRadius: var(--radius-lg)` inline, which is how the product carried two
-    // overlay corners at once until spec 20.7 merged them.
+    // walk. Both were live in production before this slice: seven dialogs wrote the
+    // overlay corner inline, which is how the product carried two overlay corners at once
+    // until spec 20.7 merged them.
     const reached = SOURCES.flatMap(({ name, text }) =>
-      [...text.matchAll(/--(?:radius-lg|shadow-overlay)/g)].map((m) => at(name, text, m.index)),
+      [...text.matchAll(/--(?:radius-modal|shadow-overlay)/g)].map((m) => at(name, text, m.index)),
     );
     expect(
       reached,
@@ -269,27 +313,54 @@ describe("the one overlay card", () => {
     ).toEqual([]);
   });
 
-  it("pins_the_material_the_card_is_made_of_under_both_chromes", () => {
+  it("pins_the_material_the_card_is_made_of_under_every_chrome", () => {
     // The values themselves, so that "every dialog reads one rule" and "the rule says
     // the right thing" are two failures rather than one. The fill is `--tervin-overlay`
-    // and not `--tervin-panel`: `overlay` is the token both chromes declare *for* this
+    // and not `--tervin-panel`: `overlay` is the token every chrome declares *for* this
     // surface, and under Paper it sits between the page and the panel, which is what
     // makes a floating card read as floating rather than as a brighter panel.
     //
-    // The shadow's ink is `rgb(4, 4, 6)`, which sits below the alt-screen well — the
-    // darkest colour either chrome paints — and is the same ink the scrim is mixed from.
-    // One overlay's wash and its edge are therefore one material at two alphas rather
-    // than two greys, which is the whole reason the value is written out here rather
-    // than derived. This comment said `rgb(20, 21, 20)` and named it Paper's well, which
-    // was two values out of date and disagreed with the assertion three lines down.
+    // The shadow is the chrome's third elevation rung, and the flat chromes still write
+    // the exact `0 24px 60px rgba(4, 4, 6, 0.28)` this line used to pin: `rgb(4, 4, 6)`
+    // sits below the alt-screen well and is the same ink their scrim is drawn from, so an
+    // overlay's wash and its edge are one material at two alphas. Glow states a deeper one
+    // because a card has to lift off a near-black glass page, and a literal here would
+    // have forced one answer on three chromes that do not have the same page.
+    //
+    // So the name is asserted rather than the value. `design/token-values.test.ts` holds
+    // which rung `--shadow-overlay` points at, `design/geometry.test.ts` holds that this
+    // is the only rule in the stylesheet raised at all, and `docs/DESIGN.md`'s token table
+    // carries the three values.
     expect(property(".overlay-surface", "background")).toBe("var(--tervin-overlay)");
     expect(property(".overlay-surface", "border")).toBe("1px solid var(--tervin-line)");
     expect(property(".overlay-surface", "box-shadow")).toBe("var(--shadow-overlay)");
-    expect(property(":root", "--shadow-overlay")).toBe("0 24px 60px rgba(4, 4, 6, 0.28)");
+    expect(property(":root", "--shadow-overlay")).toBe("var(--tervin-elevation-3)");
     // The corner is pinned in `token-values.test.ts`, which owns the radius vocabulary
-    // and records why `--radius-lg` and `--radius-panel` survive as two names. Asserted
+    // and records why the modal's corner and the panel's survive as two names. Asserted
     // here only as the link between the two files, not as a second copy of the number.
-    expect(property(".overlay-surface", "border-radius")).toBe("var(--radius-lg)");
+    expect(property(".overlay-surface", "border-radius")).toBe("var(--radius-modal)");
+  });
+
+  it("pins_the_glow_card_to_the_same_corner_and_the_same_rung_from_its_own_sheet", () => {
+    // The second recipe, held to the same four questions as the first: what is it made of,
+    // where does its corner come from, and how far off the page does it sit. The values are
+    // deliberately the *same names* rather than the same numbers, `--radius-modal` and
+    // `--tervin-elevation-3`, because a second card at a second corner would be the drift
+    // this file exists to catch arriving as a whole vocabulary rather than as one dialog.
+    //
+    // What differs from `.overlay-surface`, and differs on purpose, is the edge: the Glow
+    // dialog is outlined in the accent at 35%, which is `Tervin.dc.html`'s own
+    // `1px solid rgba(139,92,246,.35)`. A modal is the one surface in the product that has
+    // taken the whole window, and the accent on its edge is what says so.
+    expect(glowProperty(".glow-modal", "border-radius")).toBe("var(--radius-modal)");
+    expect(glowProperty(".glow-modal", "box-shadow")).toBe("var(--tervin-elevation-3)");
+    expect(glowProperty(".glow-modal", "background")).toBe("var(--tervin-overlay)");
+    expect(glowProperty(".glow-modal", "border")).toBe(
+      "1px solid color-mix(in srgb, var(--tervin-accent) 35%, transparent)",
+    );
+    // And the wash under it is `base.css`'s, at one value, with one fade on it. This is the
+    // half that makes two cards a transition rather than a second overlay system.
+    expect(property(".overlay-scrim", "background")).toBe("var(--tervin-scrim)");
   });
 });
 

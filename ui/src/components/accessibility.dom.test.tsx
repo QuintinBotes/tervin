@@ -38,6 +38,8 @@ import { SURFACES as DOCK_SURFACES } from "../App";
 import type * as api from "../lib/api";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
 import { containTab } from "../lib/focustrap";
+import { LIVE_STATE_SELECTORS, stopsAnimationOn } from "../design/live";
+import { Pill } from "../design/glow/Pill";
 import { CodeEditor } from "./CodeEditor";
 
 /**
@@ -72,6 +74,25 @@ function baseCss(): string {
     if (existsSync(path)) return readFileSync(path, "utf8");
   }
   throw new Error(`base.css was not found from ${process.cwd()}`);
+}
+
+/**
+ * The Glow component sheet, found the same two ways.
+ *
+ * The keyframe census below reads both sheets. It read `base.css` alone for as long as
+ * `base.css` was the only file that declared a keyframe, and that stopped being true with
+ * the Glow composites: a modal, a toast and a graph node each declare their own enter, and
+ * each has a `prefers-reduced-motion` rule in that same sheet replacing it with `fade-in`.
+ * A census over one file would have reported three of `base.css`'s keyframes as read by
+ * nothing while the readers sat one directory over, and would never have seen the
+ * substitutions at all.
+ */
+function glowCss(): string {
+  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`glow.css was not found from ${process.cwd()}`);
 }
 
 /**
@@ -1541,10 +1562,10 @@ describe("a control that is dim", () => {
 });
 
 describe("motion under the system setting", () => {
-  /** Every rule in the shipped sheet, paired with the media query it sits under. */
-  function rules(): { media: string; rule: CSSStyleRule; index: number }[] {
+  /** Every rule in a shipped sheet, paired with the media query it sits under. */
+  function rules(css: string = baseCss()): { media: string; rule: CSSStyleRule; index: number }[] {
     const style = document.createElement("style");
-    style.textContent = baseCss();
+    style.textContent = css;
     document.head.append(style);
     const out: { media: string; rule: CSSStyleRule; index: number }[] = [];
     let index = 0;
@@ -1614,15 +1635,220 @@ describe("motion under the system setting", () => {
       .map((r) => r.rule.selectorText);
     expect(survivors).toEqual([]);
 
-    // The bell is the one animation in the product, and it is declared under the
-    // opposite preference rather than left to be shortened to nothing: an animation
-    // that fades a border out in 0.01ms would leave the mark timed by its attribute
-    // alone, which is what `base.css` says it wants.
+    // The bell is the one animation declared under the *opposite* preference rather than
+    // left to be shortened to nothing: an animation that fades a border out in 0.01ms
+    // would leave the mark timed by its attribute alone, which is what `base.css` says it
+    // wants. It is the only one that may be, and the census below is what says so.
     const pulses = all.filter((r) => r.rule.style.getPropertyValue("animation").includes("bell"));
     expect(pulses.length).toBeGreaterThan(0);
     for (const pulse of pulses) {
       expect(pulse.media).toBe("(prefers-reduced-motion: no-preference)");
     }
+  });
+
+  it("every_keyframe_is_named_with_the_rule_that_reads_it_and_the_rule_that_stops_it", () => {
+    // The v3 table allows three looping animations, on the three states where the loop is
+    // the statement, and the whole of what keeps that from becoming ambient motion is a
+    // pair of rules per loop: the selector it is read from says the element is live, and
+    // the reduced-motion block stops that selector. `design/motion.test.ts` holds both
+    // over the stylesheet as text. What is added here is the mounted cascade: the sheet is
+    // parsed by a real CSSOM, so a keyframe that no rule reaches, or a stop rule that
+    // parsed into nothing, shows up as a census line that no longer matches.
+    //
+    // Written as one enumeration rather than as a filter with a name in it, because the
+    // thing that goes wrong is a keyframe *arriving* without its pair of rules, and a
+    // filter cannot fail on an addition it does not know about.
+    // Both shipped sheets, in the order the app imports them. `base.css` owns the loops and
+    // `fade-in`; `glow.css` owns the composites' one-shot enters and the reduced-motion
+    // rules that replace them. Reading one and not the other reported three of `base.css`'s
+    // keyframes as read by nothing while the readers sat one directory over.
+    const all = [...rules(), ...rules(glowCss())];
+    const stopped = all
+      .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
+      .filter((r) => r.rule.style.getPropertyValue("animation") === "none")
+      .flatMap((r) => r.rule.selectorText.split(",").map((s) => s.trim()));
+
+    /**
+     * The rule that answers `prefers-reduced-motion` for this selector by swapping the
+     * animation for another, or null where none does.
+     *
+     * `animation-name` rather than the shorthand, and that is what makes the substitution
+     * visible at all: a rule that restated the whole shorthand would also restate the
+     * duration and the easing, which would be two more copies of a value written above.
+     */
+    const substitute = (selector: string): string | null => {
+      const found = all
+        .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
+        .filter((r) => r.rule.selectorText.split(",").some((s) => s.trim() === selector))
+        .map((r) => r.rule.style.getPropertyValue("animation-name"))
+        .filter(Boolean);
+      return found[0] ?? null;
+    };
+
+    // The names come from the text and the readers from the CSSOM, because jsdom exposes
+    // no `CSSKeyframesRule` through the walk above: a keyframe declared and read by
+    // nothing would otherwise be invisible from both sides at once.
+    const declared = [
+      ...`${baseCss()}\n${glowCss()}`.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)/g),
+    ]
+      .map((match) => match[1]!)
+      .sort();
+
+    const census = declared.map((name) => {
+      const readers = all.filter((r) =>
+        r.rule.style.getPropertyValue("animation").split(/\s+/).includes(name),
+      );
+      if (readers.length === 0) return `${name}: read by no rule`;
+      return readers
+        .map((r) => {
+          const value = r.rule.style.getPropertyValue("animation");
+          const loops = value.split(/\s+/).includes("infinite");
+          // `stopsAnimationOn` and not `includes`: `.glow-pill[data-live] .glow-pill-dot`
+          // contains `[data-live]`, and a rule on `[data-live]` stops the pill rather than
+          // the dot inside it. The census printed "stopped by [data-live]" for a loop
+          // nothing in the reduce block reached. `design/live.ts` argues the matcher.
+          const stop = stopped.find((selector) =>
+            stopsAnimationOn(r.rule.selectorText, selector),
+          );
+          const under = r.media ? ` under ${r.media}` : "";
+          if (loops) {
+            return `${name}: loops on ${r.rule.selectorText}${under}, stopped by ${stop ?? "nothing"}`;
+          }
+          const swap = substitute(r.rule.selectorText);
+          const instead = swap === null ? "" : `, reduced to ${swap}`;
+          return `${name}: once on ${r.rule.selectorText}${under}${instead}`;
+        })
+        .join("; ");
+    });
+
+    expect(
+      census,
+      `The animations the two shipped stylesheets declare, or what stops them, changed. ` +
+        `Every keyframe needs a line here: a loop names the reduced-motion rule that stops ` +
+        `it, a one-shot that moves names the animation it is reduced to, and one that only ` +
+        `fades is collapsed by the blanket rule.`,
+    ).toEqual([
+      // **One keyframe is still read by nothing, and it is the only one.** `accent-pulse`
+      // is the running Block's 3px accent bar, which is phase 2c's. It stays declared
+      // because `base.css` argues the two pulses apart: they are the same curve at two
+      // periods, specified for two roles, and retiming one must not silently retime the
+      // other.
+      "accent-pulse: read by no rule",
+      "bell-pulse: once on .terminal-surface[data-bell] under (prefers-reduced-motion: no-preference)",
+      // The two loops that now have readers, each on a selector that says the element is
+      // doing something and each stopped by `[data-live]` in the reduce block. That is the
+      // whole of what keeps "no ambient animation" true: a handoff still in flight, and a
+      // status dot on a Thread that is working or waiting.
+      "edge-flow: loops on .glow-graph-edge[data-live], stopped by [data-live]",
+      // The fade two surfaces use as their own enter, because appearing is all they do.
+      // It is also what the five that move are reduced to, which is why it has no
+      // "reduced to" clause of its own: reducing a fade is the same fade with no time in it.
+      "fade-in: once on .glow-kebab; fade-in: once on .glow-select-list",
+      // The five that move, each naming the animation it becomes for somebody who asked for
+      // less motion. A missing "reduced to" here is a transform that still runs under the
+      // query, which is the one failure the blanket duration rule hides rather than fixes.
+      "glow-modal-in: once on .glow-modal, reduced to fade-in",
+      "glow-modal-out: once on .glow-modal.is-leaving, reduced to fade-in",
+      "glow-node-in: once on .glow-graph-node, reduced to fade-in",
+      // The descendant form, and it is the line that changed when the pairing stopped
+      // being a substring match: the attribute is on the pill and the loop is on the dot
+      // inside it, so `[data-live] *` is the rule that reaches it and `[data-live]` alone
+      // never did.
+      "glow-pulse: loops on .glow-pill[data-live] .glow-pill-dot, stopped by [data-live] *",
+      "glow-toast-in: once on .glow-toast, reduced to fade-in",
+      "glow-toast-out: once on .glow-toast.is-leaving, reduced to fade-in",
+      "overlay-scrim-in: once on .overlay-scrim",
+    ]);
+  });
+
+  it("the_stop_rule_reaches_the_dot_inside_a_live_pill_and_not_only_the_pill", () => {
+    // The census above is a pairing of two rules by their selectors. This is the element
+    // the pairing is about, mounted: a live pill, whose loop is on the dot inside it and
+    // whose `data-live` is on the pill. A rule naming `[data-live]` alone stops the pill
+    // and leaves the dot pulsing, which is what the sheet said for the whole of Task 4 and
+    // what both text scans reported as stopped.
+    const { container } = render(<Pill state="running" label="running" />);
+    const dot = container.querySelector<HTMLElement>(".glow-pill-dot")!;
+    expect(dot, "the pill drew no dot, so there is nothing to stop").not.toBeNull();
+    expect(container.querySelector("[data-live]"), "the pill is not live").not.toBeNull();
+
+    // **Whether the computed reading means anything is established rather than assumed.**
+    // `glow.css` alone starts the loop on this element with no media query around it, so an
+    // engine applying the cascade answers `glow-pulse` here. jsdom answers `none`: it
+    // implements no expansion of the `animation` shorthand into `animation-name`, quite
+    // apart from evaluating a media query only when its text is `all` or `screen`
+    // (`MediaList-impl.js:128`). Reading `none` off the dot in this environment is therefore
+    // not evidence that anything stopped it, which is the trap the header of this file
+    // describes: an assertion that passes against a stylesheet with the reduce block
+    // deleted is worse than no test.
+    const unguarded = document.createElement("style");
+    unguarded.textContent = glowCss();
+    document.head.append(unguarded);
+    const started = getComputedStyle(dot).animationName;
+    unguarded.remove();
+
+    const style = document.createElement("style");
+    style.textContent = baseCss() + glowCss();
+    document.head.append(style);
+
+    if (started === "glow-pulse") {
+      // The engine resolves the loop, so the computed reading is the real claim: with
+      // `base.css` in the document the reduce block has to take it back to `none`. This
+      // branch is dead under today's jsdom and is what the test becomes when that changes.
+      expect(getComputedStyle(dot).animationName).toBe("none");
+    } else {
+      // The fallback, and it is a claim about the same rule one level up: the reduce block
+      // names a selector that *selects the dot*, which is what the browser would use. Read
+      // through the CSSOM rather than the text, so a rule that parsed into nothing fails
+      // here rather than passing as a string in a file.
+      const stopping = rules()
+        .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
+        .filter((r) => r.rule.style.getPropertyValue("animation") === "none")
+        .flatMap((r) => r.rule.selectorText.split(",").map((s) => s.trim()))
+        // `matches` throws on a selector this engine cannot parse, and `:focus-visible` is
+        // the one in that list old engines refuse. A selector nothing can evaluate is not
+        // the selector this test is about, so it is skipped rather than allowed to fail the
+        // run for a reason unrelated to the claim.
+        .filter((selector) => {
+          try {
+            return dot.matches(selector);
+          } catch {
+            return false;
+          }
+        });
+
+      expect(
+        stopping,
+        `No selector in the reduced-motion block matches the dot inside a live pill, so ` +
+          `the loop on it keeps running for somebody who asked for less motion. The pill ` +
+          `carries data-live and the dot is a child of it: the block needs the descendant ` +
+          `form, [data-live] *, and not only [data-live].`,
+      ).toContain("[data-live] *");
+    }
+
+    style.remove();
+  });
+
+  it("every_live_state_stops_a_loop_on_a_child_as_well_as_on_the_element", () => {
+    // The general form of the pill's case, over `design/live.ts`'s whole list rather than
+    // over the one component that found it. Every state is written twice in the block, as
+    // itself and as a descendant, and a state that lost its second form would take every
+    // future loop on a child with it, silently, since the substring pairing the text scans
+    // used to do would go on calling it stopped.
+    const stopping = new Set(
+      rules()
+        .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
+        .filter((r) => r.rule.style.getPropertyValue("animation") === "none")
+        .flatMap((r) => r.rule.selectorText.split(",").map((s) => s.trim())),
+    );
+
+    expect(
+      [...LIVE_STATE_SELECTORS]
+        .flatMap((state) => [state, `${state} *`])
+        .filter((form) => !stopping.has(form)),
+      `A live state is missing one of its two forms from the reduced-motion block, read ` +
+        `through the CSSOM rather than out of the file.`,
+    ).toEqual([]);
   });
 
   it("no_stylesheet_shouts_a_motion_declaration_the_setting_cannot_overrule", async () => {

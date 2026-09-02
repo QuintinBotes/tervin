@@ -50,10 +50,10 @@
  * cannot fail is decoration, so each was made to fail on purpose and the message it
  * produced is recorded beside it:
  *
- * - `--radius-lg: 4` (the unit dropped, which is the way this token realistically
+ * - `--radius-modal: 4` (the unit dropped, which is the way this token realistically
  *   breaks): every card falls back to a square corner while the property still reads
  *   back as `4`, and the corner scenario goes red with `the command palette draws 0px
- *   and --radius-lg is 4`. Note what does *not* turn it red, deliberately: changing the
+ *   and --radius-modal is 4`. Note what does *not* turn it red, deliberately: changing the
  *   token to a different **length**. The token is read off the running document rather
  *   than restated here, so a design system that moves its overlay corner moves this
  *   expectation with it — `design/token-values.test.ts` is where the value is pinned
@@ -518,7 +518,7 @@ describe("Three claims a token file cannot make", () => {
         const card = reading.cards[0]!;
         console.log(
           `[e2e] ${chromeId}: ${card.what} is ${Math.round(card.width)}x` +
-            `${Math.round(card.height)} and draws ${cornerOf(card)}; --radius-lg is ` +
+            `${Math.round(card.height)} and draws ${cornerOf(card)}; --radius-modal is ` +
             `${reading.token}; .overlay-surface declares ${reading.declared ?? "(unreadable)"}`,
         );
 
@@ -527,7 +527,7 @@ describe("Three claims a token file cannot make", () => {
         // CSSOM, so this is the stylesheet the browser parsed rather than the file on
         // disk that `design/overlays.test.ts` scans.
         expect(`.overlay-surface declares ${reading.declared ?? "(unreadable)"}`).toBe(
-          ".overlay-surface declares var(--radius-lg)",
+          ".overlay-surface declares var(--radius-modal)",
         );
 
         // A card measured while closed would be a measurement of nothing, and a zero-
@@ -536,8 +536,8 @@ describe("Three claims a token file cannot make", () => {
           `${card.what} is drawn`,
         );
 
-        expect(`${card.what} draws ${cornerOf(card)} and --radius-lg is ${reading.token}`).toBe(
-          `${card.what} draws ${reading.token} and --radius-lg is ${reading.token}`,
+        expect(`${card.what} draws ${cornerOf(card)} and --radius-modal is ${reading.token}`).toBe(
+          `${card.what} draws ${reading.token} and --radius-modal is ${reading.token}`,
         );
       }
     }
@@ -549,7 +549,7 @@ describe("Three claims a token file cannot make", () => {
     for (const chromeId of PINNED_CHROMES) {
       const pinned = await pinChrome(chromeId);
       // The floor read out of the chrome the window is actually on, not restated here,
-      // for the same reason the corner scenario reads `--radius-lg` off the running
+      // for the same reason the corner scenario reads `--radius-modal` off the running
       // document: a design system that moves its alt-screen well moves this expectation
       // with it, and a scenario carrying its own copy would go on asserting a colour the
       // product no longer paints.

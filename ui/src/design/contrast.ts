@@ -79,6 +79,51 @@ export function relativeLuminance(hex: string): number {
   return 0.2126 * linearise(r) + 0.7152 * linearise(g) + 0.0722 * linearise(b);
 }
 
+/** `rgba(r, g, b, a)` or `rgb(r, g, b)`, with whitespace anywhere a browser allows it. */
+const RGBA =
+  /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([\d.]+)\s*)?\)$/;
+
+/**
+ * A translucent colour resolved against the colour behind it, as an opaque hex.
+ *
+ * Every ratio in this module needs two opaque colours, and the Glow chrome's panel is
+ * not one: it is `rgba(18,19,26,0.72)` over the app background, with a blur behind it.
+ * Nothing could measure it, so before this existed the honest options were to leave the
+ * darkest chrome's most-drawn surface unmeasured or to pretend it was the opaque colour
+ * underneath the alpha, which is a different colour and reads about a tenth of a point
+ * lighter.
+ *
+ * Alpha-blended per channel, source-over, which is what a compositor does: each channel
+ * is `a * source + (1 - a) * backdrop`, rounded to the 8-bit value a screen can show.
+ * The blur is not modelled and cannot be, since what a blur samples is whatever the
+ * window happens to be over, so this is the colour the glass would be over a flat backdrop,
+ * which is the one case a test can pin.
+ *
+ * A hex passes straight through, because a fully opaque colour composited over anything
+ * is itself. That is what lets a caller composite every chrome's token without first
+ * asking which chrome it is holding.
+ */
+export function composite(colour: string, over: string): string {
+  const backdrop = parseHex(over);
+  if (HEX.test(colour)) {
+    const [r, g, b] = parseHex(colour);
+    return hex([r, g, b]);
+  }
+  const parts = RGBA.exec(colour.trim());
+  if (!parts) {
+    throw new TypeError(`Not a colour this module can composite: ${JSON.stringify(colour)}`);
+  }
+  // A bare `rgb()` is opaque, which is the same rule CSS itself applies.
+  const alpha = parts[4] === undefined ? 1 : Number(parts[4]);
+  const source = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+  return hex(source.map((c, i) => Math.round(alpha * c + (1 - alpha) * backdrop[i]!)));
+}
+
+/** Three 0-255 channels as `#RRGGBB`, in the case the chrome file is written in. */
+function hex(channels: number[]): string {
+  return `#${channels.map((c) => c.toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+}
+
 /**
  * WCAG 2.1 contrast ratio between two colours, from 1 (identical) to 21
  * (black against white).
@@ -135,14 +180,17 @@ const BOLD = 700;
  *
  * It returns AA rather than AAA because AA is the level 1.4.3 makes a floor and 1.4.6
  * makes an enhancement — a measurement that reported everything below 7:1 as a problem
- * would fire on both chromes' secondary text, which is the always-on warning
+ * would fire on every chrome's secondary text, which is the always-on warning
  * `docs/DESIGN.md` refuses.
  *
  * Worth knowing before reading a table of results: **no rung on Tervin's type scale is
- * large scale.** The top of the scale is the 18px section title, which is under 24 and
- * under 18.67 even at 600 — and 600 is not bold. So every text colour in the chrome is
+ * large scale.** The top of it is the 22px surface title, `--text-surface`, with the 17px
+ * section, `--text-section`, under it. 22 is under the 24 the standard sets for large text,
+ * and the bold allowance at 18.67 does not apply, because it wants a weight the CSS side
+ * defines as 700 and the title is drawn at 600. So every text colour in the chrome is
  * held to 4.5:1 whatever rung it lands on, and `contrast.test.ts` derives that from
- * `base.css` rather than taking it on faith here.
+ * `base.css` rather than taking it on faith here. This paragraph named an 18px section as
+ * the top for four specs, which was the scale before the Glow pass moved four rungs.
  */
 export function requiredRatio(px: number, weight: number = 400): number {
   const large = px >= LARGE_SCALE_PX || (weight >= BOLD && px >= LARGE_SCALE_BOLD_PX);
@@ -200,8 +248,8 @@ function pair(name: string, foreground: string, background: string): ContrastPai
  * This is the half of the old `themeContrast` that survived the split intact, and it
  * moved rather than being deleted: `ink` is primary text and `muted` is secondary
  * information, and whether the workspace can be read is now a property of the chrome
- * alone. There are exactly two chromes, so there are exactly four numbers here and
- * `contrast.test.ts` pins all four.
+ * alone. There are exactly three chromes, so there are exactly six numbers here and
+ * `contrast.test.ts` pins all six.
  *
  * Deliberately not exhaustive. `line` on `panel` is a divider, not text, and measuring
  * it against a text threshold would produce a number that means nothing.

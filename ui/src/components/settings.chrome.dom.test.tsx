@@ -304,10 +304,10 @@ describe("a field's list", () => {
     const view = open();
     fireEvent.click(view.getByTestId("settings-nav-keys"));
     const list = view.getByTestId("settings-dialog").querySelector(".field-list")!;
-    // `--radius-sm` is `--radius-control`, a button's corner, and all six framed lists
-    // wrote it. This is a card of rows inside a dialog's card. Same rung-by-proximity
+    // All six framed lists were written at a button's corner. This is a card of rows
+    // inside a dialog's card rather than a box you press. Same rung-by-proximity
     // correction spec 20.10.3 made on `.permission-card`.
-    expect(getComputedStyle(list).borderRadius).toBe("var(--radius-md)");
+    expect(getComputedStyle(list).borderRadius).toBe("var(--radius-chip)");
   });
 });
 
@@ -340,7 +340,7 @@ describe("the terminal font picker", () => {
   });
 });
 
-describe("the whole panel under both chromes", () => {
+describe("the whole panel under every chrome", () => {
   /** Every element, as tag, classes, testid and order — the shape, without the paint. */
   function shape(root: HTMLElement): string[] {
     return [...root.querySelectorAll("*")].map((el) => {
@@ -350,7 +350,7 @@ describe("the whole panel under both chromes", () => {
     });
   }
 
-  it("draws_the_same_elements_in_paper_as_in_graphite_on_every_section", async () => {
+  it("draws_the_same_elements_under_every_chrome_on_every_section", async () => {
     // Spec 20.10's exit criterion over the surface with the most branches in it: no
     // component branches on the theme.
     //
@@ -404,13 +404,13 @@ describe("the whole panel under both chromes", () => {
         // finished renderings rather than of two races.
         await settle();
         drawn[chrome.id]!.push(shape(dialog));
-        if (chrome.id === "paper") walked.push(page);
+        if (chrome.id === CHROMES[0]!.id) walked.push(page);
 
         for (const group of groupsOn(dialog)) {
           fireEvent.click(view.getByTestId(`settings-nav-${group}`));
           await settle();
           drawn[chrome.id]!.push(shape(dialog));
-          if (chrome.id === "paper") walked.push(group);
+          if (chrome.id === CHROMES[0]!.id) walked.push(group);
           // Shut it again, so the next group is compared against the same page rather
           // than against a page that has grown whatever the last one drew.
           fireEvent.click(view.getByTestId(`settings-nav-${group}`));
@@ -419,15 +419,24 @@ describe("the whole panel under both chromes", () => {
       cleanup();
     }
 
-    for (const [i, id] of walked.entries()) {
-      expect(
-        drawn["paper"]![i],
-        `the ${id} section draws different elements under Paper than under Graphite`,
-      ).toEqual(drawn["graphite"]![i]);
-      expect(
-        drawn["graphite"]![i]!.length,
-        `the ${id} section rendered nothing, so the comparison proved nothing`,
-      ).toBeGreaterThan(3);
+    // **Every pair, which is three for the three chromes that ship.** The walk already
+    // opened all three and the comparison read two of them, so a branch on the chrome a new
+    // workspace actually starts on was drawn twice and compared with nothing. With three
+    // chromes there is no "the other one", and a claim made of one pair is a claim about
+    // two thirds of the product.
+    for (const [index, chrome] of CHROMES.entries()) {
+      for (const other of CHROMES.slice(index + 1)) {
+        for (const [i, id] of walked.entries()) {
+          expect(
+            drawn[chrome.id]![i],
+            `the ${id} section draws different elements under ${chrome.id} than under ${other.id}`,
+          ).toEqual(drawn[other.id]![i]);
+          expect(
+            drawn[other.id]![i]!.length,
+            `the ${id} section rendered nothing, so the comparison proved nothing`,
+          ).toBeGreaterThan(3);
+        }
+      }
     }
 
     // And the walk really reached every section, rather than proving twelve things about
@@ -452,12 +461,19 @@ describe("the whole panel under both chromes", () => {
         const path = resolve(process.cwd(), candidate);
         if (!existsSync(path)) continue;
         const text = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+        // Symmetric across every chrome that ships, which it was not: the alternation
+        // named `paper`, `graphite` and `PAPER_CHROME_ID` alone, so a component comparing
+        // against `"glow"` or `GLOW_CHROME_ID` walked straight past a test whose name says
+        // no chrome is named anywhere. A guard that covers part of the set is a guard
+        // whose name is false, and the id it would miss is the default chrome's.
         expect(
           text,
           `${file} decides something by asking which chrome is in force. A chrome is a ` +
             `token set on the document root; a component that reads its id is a surface ` +
-            `that has to be re-checked every time either chrome moves.`,
-        ).not.toMatch(/chromeId\s*===|===\s*["'](?:paper|graphite)["']|PAPER_CHROME_ID\s*===/);
+            `that has to be re-checked every time any chrome moves.`,
+        ).not.toMatch(
+          /chromeId\s*===|===\s*["'](?:glow|graphite|paper)["']|(?:GLOW|GRAPHITE|PAPER)_CHROME_ID\s*===/,
+        );
         break;
       }
     }

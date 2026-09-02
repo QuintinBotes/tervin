@@ -55,12 +55,26 @@ function baseCss(): string {
  * `getComputedStyle(el).height` comes back as the literal `var(--topbar-h)` in jsdom;
  * the token itself resolves, so the chain is walked by hand rather than asserted as a
  * string, which would pass while the token said any number at all.
+ *
+ * A chain and not one hop, since the bar's height is `--topbar-h` is `--h-56`: the band
+ * reads the rung rather than repeating its number, so a reader that stopped after one
+ * substitution would come back holding a token name and compare it against a pixel value.
+ * The bound is what stops a cycle in a stylesheet hanging the run, and a name that resolves
+ * to nothing is returned as written so the assertion fails on the `var()` rather than on an
+ * empty string.
  */
 function declaredHeight(el: Element): string {
-  const declared = getComputedStyle(el).height;
-  const token = /^var\((--[\w-]+)\)$/.exec(declared);
-  if (!token) return declared;
-  return getComputedStyle(document.documentElement).getPropertyValue(token[1]!).trim();
+  let value = getComputedStyle(el).height;
+  for (let depth = 0; depth < 8; depth++) {
+    const token = /^var\((--[\w-]+)\)$/.exec(value);
+    if (!token) break;
+    const next = getComputedStyle(document.documentElement)
+      .getPropertyValue(token[1]!)
+      .trim();
+    if (next === "") break;
+    value = next;
+  }
+  return value;
 }
 
 function topBar(): HTMLElement {
@@ -171,14 +185,14 @@ beforeEach(resetWorkspace);
 afterEach(cleanup);
 
 describe("the top command bar", () => {
-  it("measures 52px on every surface, and on none of them measures anything else", async () => {
+  it("measures 56px on every surface, and on none of them measures anything else", async () => {
     await mountApp();
 
     for (const surface of SURFACES) {
       act(() => useWorkspace.getState().setSurface(surface));
       expect({ surface, height: declaredHeight(topBar()) }).toEqual({
         surface,
-        height: "52px",
+        height: "56px",
       });
     }
 
@@ -186,7 +200,7 @@ describe("the top command bar", () => {
     // one control in the bar that changes appearance while it is open — the height is
     // asserted with it open because that is the change that could have moved it.
     act(() => useWorkspace.getState().setSettings(true));
-    expect(declaredHeight(topBar())).toBe("52px");
+    expect(declaredHeight(topBar())).toBe("56px");
   });
 
   it("leaves no waiting chip in the bar while nothing is waiting", async () => {

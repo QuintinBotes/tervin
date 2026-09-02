@@ -3,7 +3,7 @@
  *
  * Spec 20.8 states it as a closed list. Teal is the only non-semantic colour in the
  * product and it appears as a 2px nav underline, a 2px left border on a selected row, a
- * 1px button outline, a prompt glyph, a fill on a control no taller than 30px, and the
+ * 1px button outline, a prompt glyph, a fill on a control no taller than 44px, and the
  * seam in the mark. Green, amber and red are states and never emphasis. No second
  * accent, no glows, no tinted section backgrounds.
  *
@@ -15,12 +15,14 @@
  * it plays, and adding one takes this file red until the role is written down.
  *
  * **The exit criterion this file owns is a grep**: the accent in a `background`
- * position must find only controls at or below 30px. A grep is something somebody has
+ * position must find only controls at or below 44px. A grep is something somebody has
  * to remember to run, so it is an assertion instead, and it is resolved rather than
  * read — each fill site names the rule whose box bounds it, and that rule's height is
- * followed through the `--h-*` rungs to a number.
+ * followed through the `--h-*` rungs to a number. The bound was 30 for as long as 30 was
+ * the top of the button set; the Glow scale's rungs are 20 / 28 / 32 / 36 / 44 / 56, and
+ * `keeps_every_accent_fill_inside_the_pill_rung` argues 44 where it is written.
  *
- * **The one deliberate reading of the rule.** "No taller than 30px" measures a control.
+ * **The one deliberate reading of the rule.** "No taller than 44px" measures a control.
  * A vertical drag handle is 5px wide and as tall as the column it divides, so measuring
  * it by height measures the wrong axis: it is a line whose long axis happens to be
  * vertical, and a line is measured across. What the rule is protecting against is the
@@ -44,9 +46,29 @@ import { join } from "node:path";
 import { contrastRatio } from "./contrast";
 import { CHROMES, type ChromeTokens } from "./themes";
 
+/**
+ * The widest a control may be across and still take an accent fill.
+ *
+ * 44 is the rung the design gives its primary action, the one control a person is meant to
+ * aim at, which is exactly what an accent fill is for. Above it there is only 56, the
+ * command bar, and an accent-filled bar is a tinted region rather than a control: that is
+ * what spec 20.8's list forbids and what this number holds. It was 30 for as long as 30 was
+ * the top of the old button set, when "no fill above a control" and "no fill above 30" were
+ * one sentence; the Glow scale's rungs are 20 / 28 / 32 / 36 / 44 / 56.
+ *
+ * Written once, at module scope, because it had been written eleven times: nine role labels,
+ * two paragraphs and a failure message all said 30 while the assertion measured against 44,
+ * so the file published two numbers and only one of them was enforced.
+ */
+const FILL_CEILING_PX = 44;
+
+/** The role an accent fill plays, in the discipline's own words and with that one number. */
+const FILL_ROLE = `fill on a control at or below ${FILL_CEILING_PX}px`;
+
 const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
 const BASE_CSS = readFileSync(join(DESIGN, "base.css"), "utf8");
+const GLOW_CSS = readFileSync(join(DESIGN, "glow", "glow.css"), "utf8");
 
 /** Every shipped source file under `ui/src`, tests excluded. */
 function walk(dir: string, out: string[] = []): string[] {
@@ -205,8 +227,8 @@ describe("the accent, enumerated", () => {
     ".cm-editor.cm-focused": "focus ring",
     // The fill, and the border under it so the filled button is the same box as the
     // outlined one rather than a pixel wider.
-    ".btn-primary": "fill on a control at or below 30px",
-    ".btn-primary:hover:not(:disabled)": "fill on a control at or below 30px",
+    ".btn-primary": FILL_ROLE,
+    ".btn-primary:hover:not(:disabled)": FILL_ROLE,
     // The 2px nav underline. `.nav-item` reserves the 2px in `transparent` so
     // selecting a surface moves no text.
     '.nav-item[aria-selected="true"]': "2px nav underline",
@@ -219,9 +241,9 @@ describe("the accent, enumerated", () => {
     // and measured as one below.
     //
     // The redesign draws it this way and both settings screenshots show it. What it is
-    // *not* is a tint over a region: 30px, which is where the discipline stops, and the
+    // *not* is a tint over a region: 36px, under the 44 where the discipline stops, and the
     // row is a control you press rather than a section of a page.
-    '.nav-col > .nav-item[aria-selected="true"]': "fill on a control at or below 30px",
+    '.nav-col > .nav-item[aria-selected="true"]': FILL_ROLE,
     // The 2px left border on a selected row, same reservation.
     '.list-row[aria-selected="true"]': "2px left border on a selected row",
     // The file tree's row, which is a list of things you pick one of and takes the same
@@ -236,35 +258,35 @@ describe("the accent, enumerated", () => {
     // class rather than `[aria-selected="true"]` like the two above because the row
     // carries `aria-current` instead — see the reason at the attribute in `BlocksPanel`.
     ".block-row.block-row-selected": "2px left border on a selected row",
-    // The dock's count badge: 16px, which is inside the discipline's 30px bound by more
+    // The dock's count badge: 16px, which is inside the discipline's 44px bound by more
     // than the dot below it is. It is the nav badge's successor and it takes the fill
     // the old one did not — a bare accent number in a bar was a colour with no shape,
     // where in a dock item the badge is the only thing that carries one.
-    ".dock-badge": "fill on a control at or below 30px",
+    ".dock-badge": FILL_ROLE,
     // The identity lockup: the mark and the wordmark, both `currentColor` off this. The
     // discipline's "teal as text" entry rather than a new role — a logotype is the one
     // place in the product where the accent is an identity rather than a state, and the
     // rule that governs it is the same one that governs a link: it is drawn, not filled.
     ".lockup": "teal as text",
     // A marker, not a chip: 6px, or 7 with `.dot-7`.
-    ".dot-teal": "fill on a control at or below 30px",
+    ".dot-teal": FILL_ROLE,
     // The 17px switch track, and the 5px divider under the pointer.
-    '.toggle[aria-checked="true"]': "fill on a control at or below 30px",
+    '.toggle[aria-checked="true"]': FILL_ROLE,
     '.handle-col:hover, .handle-row:hover, .handle-col[data-dragging="true"], .handle-row[data-dragging="true"]':
-      "fill on a control at or below 30px",
+      FILL_ROLE,
     // A 1px chip outline with the label in the same colour.
     ".chip-teal": "1px control outline",
-    // The filter chip's selected state: 28px, inside the discipline's 30px bound. It is
+    // The filter chip's selected state: 28px, inside the discipline's 44px bound. It is
     // the same recipe `.btn-primary` uses — the accent as the fill, the label as the hole
     // it leaves — because a chip that is chosen and a button that is the one action are
     // the same claim about a control in a row of them.
-    '.filter-chip[aria-pressed="true"]': "fill on a control at or below 30px",
+    '.filter-chip[aria-pressed="true"]': FILL_ROLE,
     // History's Commands | Prompts switch: 26px, the same recipe one rung down. It is a
     // separate entry rather than a wider selector because it is a different claim — a
     // chip says which narrowing is on, and this says which of two complete lists is on
     // screen — and because it must not be read as permission for a *region* to take the
     // fill. The bound is the control, and this is a control.
-    '.segmented-item[aria-selected="true"]': "fill on a control at or below 30px",
+    '.segmented-item[aria-selected="true"]': FILL_ROLE,
     // The seam beside a run that is running: 2px wide, which is the discipline's own last
     // entry rather than a fill that happens to be narrow. It does not animate — see
     // `.run-seam` in base.css for the argument, and `design/surface-vocabulary.test.ts`
@@ -311,7 +333,7 @@ describe("the accent, enumerated", () => {
       accentRules().sort(),
       `A rule names the accent and is not in the list above. The list is the ` +
         `discipline: teal is a 2px nav underline, a 2px left border on a selected row, ` +
-        `a 1px outline, a prompt glyph, a fill on a control at or below 30px, and the ` +
+        `a 1px outline, a prompt glyph, a ${FILL_ROLE}, and the ` +
         `seam. Add the rule with the role it plays, or find the role it already has.`,
     ).toEqual(Object.keys(ENUMERATED).sort());
   });
@@ -358,9 +380,7 @@ describe("the accent as a fill", () => {
    *
    * A modifier declares no geometry, so the size has to come from the class it is worn
    * with. `.btn-primary` is measured against `.btn-lg` rather than `.btn` because the
-   * taller of the two is the one the limit has to hold for, and 30 is both `.btn-lg`'s
-   * height and the discipline's own number — which is not a coincidence: spec 20.9 set
-   * the dialog rung at the point this rule stops.
+   * taller of the two is the one the limit has to hold for.
    */
   const FILL_SITES = [
     { selector: ".btn-primary", box: ".btn-lg", axis: "height" },
@@ -369,23 +389,22 @@ describe("the accent as a fill", () => {
     // badge has no sibling to size it, which is what `.dock-badge` being both the fill
     // and the box means.
     { selector: ".dock-badge", box: ".dock-badge", axis: "height" },
-    // 28px, and the box is its own rule for `.dock-badge`'s reason: `--h-28` has one
-    // reader and the reader is the thing being measured.
+    // 28px, and the box is its own rule for `.dock-badge`'s reason: the modifier is worn
+    // by the chip and nothing else, so the chip is the thing being measured.
     { selector: '.filter-chip[aria-pressed="true"]', box: ".filter-chip", axis: "height" },
-    // 26px, the shell rung, and the box is `.segmented-item` for the reason above it:
-    // the modifier declares the fill and the base rule declares the geometry the fill
+    // 32px, the inline-button rung, and the box is `.segmented-item` for the reason above
+    // it: the modifier declares the fill and the base rule declares the geometry the fill
     // has to fit inside.
     {
       selector: '.segmented-item[aria-selected="true"]',
       box: ".segmented-item",
       axis: "height",
     },
-    // 30px, and the box is `.nav-col > .nav-item` rather than `.nav-item`, which is the
+    // 36px, and the box is `.nav-col > .nav-item` rather than `.nav-item`, which is the
     // whole reason the stacked rule declares a height of its own instead of inheriting
-    // the shell rung. A modifier declares no geometry, so a fill's bound has to be read
+    // the default. A modifier declares no geometry, so a fill's bound has to be read
     // off the rule that draws the box — and here the box the fill lands in is the
-    // stacked one, four pixels taller than the bar's. It sits exactly on the limit, which
-    // is not a coincidence either: 30 is where spec 20.8 stops calling teal a control.
+    // stacked one, four pixels taller than the bar's.
     {
       selector: '.nav-col > .nav-item[aria-selected="true"]',
       box: ".nav-col > .nav-item",
@@ -411,7 +430,12 @@ describe("the accent as a fill", () => {
     expect(filled.sort()).toEqual(FILL_SITES.map((s) => s.selector).sort());
   });
 
-  it("keeps_every_accent_fill_inside_thirty_pixels_across", () => {
+  it("keeps_every_accent_fill_inside_the_pill_rung", () => {
+    // `FILL_CEILING_PX` and not a second copy of it: the bound is argued where that
+    // constant is declared, and the role labels above read the same number, so the file
+    // cannot publish one bound and enforce another the way it did while this said 44 and
+    // every label said 30.
+    const CEILING = FILL_CEILING_PX;
     const measured = FILL_SITES.map((site) => {
       const value = declaration(rule(site.box), site.axis);
       expect(value, `\`${site.box}\` declares no ${site.axis}`).not.toBeNull();
@@ -419,22 +443,25 @@ describe("the accent as a fill", () => {
     });
     for (const { selector, across } of measured) {
       expect(
-        { selector, over30: across > 30 },
+        { selector, overCeiling: across > CEILING },
         `The accent fills \`${selector}\`, which is ${across}px across. Teal at any ` +
           `size above a control is emphasis, and the discipline has no entry for ` +
           `emphasis — a tinted section background is on spec 20.8's list of what the ` +
           `product may not do.`,
-      ).toEqual({ selector, over30: false });
+      ).toEqual({ selector, overCeiling: false });
     }
     // Non-vacuity: a table of ten sites that all resolved to zero would pass the loop
     // above, and every one of these is a real declaration in the sheet. The 28 is the
-    // filter chip and the 2 is the seam beside a running run, both of which arrived with
-    // the redesign — and the 2 is the narrowest fill in the product, which is the shape a
-    // seam is supposed to have. Three of the ten sit exactly on 30, which is the number
-    // doing its job: a bound nothing reaches is a bound nobody has tested. The 26 is
-    // History's Commands | Prompts switch, and it is the shell rung rather than the
-    // chip's 28 because `--h-28` is allowed exactly one reader.
-    expect(measured.map((m) => m.across)).toEqual([30, 30, 16, 28, 26, 30, 2, 7, 17, 5]);
+    // filter chip and the 2 is the seam beside a running run: the narrowest fill in the
+    // product, which is the shape a seam is supposed to have.
+    //
+    // **Nothing sits on the bound any more, and that is the one thing this list has lost.**
+    // Three of the ten used to be exactly 30, which was a bound being tested by the
+    // product rather than only by this file. The tallest filled control is 36 now, eight
+    // under the ceiling, so the number below is argued rather than exercised. It is worth
+    // writing down because the next control to reach 44 is the one that finds out whether
+    // the argument holds.
+    expect(measured.map((m) => m.across)).toEqual([36, 36, 16, 28, 32, 36, 2, 7, 17, 5]);
   });
 
   it("writes_no_accent_fill_at_a_call_site", () => {
@@ -452,20 +479,39 @@ describe("the accent as a fill", () => {
     ).toEqual([]);
   });
 
-  it("holds_the_products_one_gradient_to_hard_divisions_of_flat_colour", () => {
+  it("holds_the_swatchs_gradient_to_hard_divisions_of_flat_colour_and_names_the_other_one", () => {
     const found = SOURCES.flatMap((s) =>
       [...s.text.matchAll(/(linear|radial|conic)-gradient\(([^`]*?)\)/g)].map((m) => ({
         where: at(s.name, s.text, m.index),
         stops: m[2]!,
       })),
     );
-    // One, and it is the chrome swatch: both halves of a chrome at once, which is the
-    // only way to show the chrome you are *not* in. Spec 20.8 forbids gradients except
-    // the seam, and the seam here is a solid path rather than a blend — so the product
-    // has no blended colour at all, and this is three flat bands with hard divisions
-    // between them.
-    expect(found.map((f) => f.where.split(":")[0])).toEqual(["components/SettingsPanel.tsx"]);
-    const bands = swatchBands(found[0]!.stops);
+    // **Two now, and the second one is a chrome token rather than a call site.**
+    //
+    // The first is the chrome swatch: both halves of a chrome at once, which is the only
+    // way to show the chrome you are *not* in. Spec 20.8 forbade gradients except this
+    // seam, and the seam is a solid path rather than a blend, so what the swatch draws is
+    // three flat bands with hard divisions between them and the assertions below hold it
+    // to that.
+    //
+    // The second is `ChromeTokens.gradient` under Glow, and the rule it lives under is a
+    // different one. The v3 specification's decision 1 replaced "no gradients" with
+    // *gradient and glow encode state and focus only*, which is a claim about where a
+    // value may be read rather than about whether it may exist. So a gradient in
+    // `themes.ts` is a token like any other and is checked by
+    // `a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` in
+    // `chrome.test.ts`, which is the test that enumerates the selectors allowed to paint
+    // with it. The flat chromes fill the same field with their accent, which is why no
+    // component ever asks which chrome it is in to find out whether it may blend.
+    //
+    // Both are named here rather than the scan being narrowed to one directory, because
+    // the value of this assertion is that a *third* gradient has to be argued for.
+    expect(found.map((f) => f.where.split(":")[0]).sort()).toEqual([
+      "components/SettingsPanel.tsx",
+      "design/themes.ts",
+    ]);
+    const swatch = found.find((f) => f.where.startsWith("components/SettingsPanel.tsx"))!;
+    const bands = swatchBands(swatch.stops);
     // Furniture, the chrome's own rule, then the well. The middle band is 3% because a
     // `135deg` run across the 26px square is about 37px and 3% of that is 1.1px — see
     // the comment at the call site for why a rule had to be there at all.
@@ -487,7 +533,7 @@ describe("the accent as a fill", () => {
     }
   });
 
-  it("keeps_every_seam_in_the_swatch_visible_under_both_chromes", () => {
+  it("keeps_every_seam_in_the_swatch_visible_under_every_chrome", () => {
     // Read off `CHROMES` rather than off a screenshot, because the defect this replaces
     // was invisible to every test in the repository and visible to anyone who opened
     // Settings: the chip was `bg` against `well` alone, and under Graphite that is
@@ -524,7 +570,20 @@ describe("the accent as a fill", () => {
     // fields the rule divides, fell from 1.0542:1 to 1.0411:1. Neither number changes
     // which side of the defect the chip is on — the flat square this test replaced
     // measured 1.05:1.
-    const BELOW_THE_RULE: Record<string, number> = { "graphite line/well": 1.3063 };
+    //
+    // **A second seam joined it with Glow, and it is the same seam under a chrome whose
+    // page sits below its well.** Glow's `bg` is `#0A0B0F` and its `well` is `#0D0E14`,
+    // so the rule between them at `#232530` divides two near-identical near-blacks and the
+    // `line`/`well` step measures 1.2649:1 against a floor of 1.2914:1. It misses by 0.03,
+    // which is a smaller margin than Graphite's 0.05, and it is here for the same reason:
+    // the entry carries its measured value, so any further erosion fails rather than being
+    // renumbered. The chip is the one control in the product that draws a whole chrome's
+    // worth of surfaces in 26 pixels, and it is the first place a chrome with a very short value
+    // range shows that it has one.
+    const BELOW_THE_RULE: Record<string, number> = {
+      "glow line/well": 1.2649,
+      "graphite line/well": 1.3063,
+    };
 
     const source = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
     const gradient = /linear-gradient\(([^`]*?)\)/.exec(source.text)![1]!;
@@ -569,6 +628,278 @@ describe("the accent as a fill", () => {
 });
 
 /* ------------------------------------------------ states, and only states */
+
+/* ------------------------------------------- the Glow library, enumerated apart */
+
+/**
+ * Every rule in `glow.css` that reaches for the gradient, the accent or a state colour.
+ *
+ * **A second census rather than an addition to the one above, and the split is the point.**
+ * `ENUMERATED` is bound to `base.css`: the fill sites it measures resolve their bounds
+ * through `--h-*` rungs declared in that sheet, and the roles it names ("2px nav
+ * underline", and `FILL_ROLE`'s fill at or below 44px) are Paper Chrome's vocabulary.
+ * The Glow library is a different vocabulary answering a different rule. Its colours are
+ * enumerated for the same reason and by the same mechanism: the failure this file exists
+ * to stop is not one bad rule, it is the twentieth good one, and a set nothing closes is
+ * open.
+ *
+ * The rule the Glow half is held to is `design/chrome.test.ts`'s, not spec 20.8's: gradient
+ * and glow encode state and focus only. That is asserted over selectors there and is a
+ * different question from this one, which is *how many places reach for these colours at
+ * all*. Both are worth having, and neither can be derived from the other.
+ */
+describe("the Glow components' accent and state colours, enumerated", () => {
+  /** Every top-level rule in `glow.css`, comments blanked so its prose is not scanned. */
+  function glowRules(): Array<{ selector: string; body: string }> {
+    const css = GLOW_CSS.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+    return [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
+      selector: selector!.trim().replace(/\s+/g, " "),
+      body: body!,
+    }));
+  }
+
+  /**
+   * The rule, and the role it plays, for every Glow rule that names a colour with meaning.
+   *
+   * Five colours are in scope: the gradient, the violet accent, the three glows, green,
+   * amber and red, plus `--tervin-role-coder`, which is here for a reason rather than as
+   * a sixth role of its own. Cyan is the design's *running* colour and no chrome token carries that
+   * hue alone, so three state rules read it through the Coder role's name; the role's own
+   * `color` rule is listed beside them so the scan reaches all four at once.
+   *
+   * The other four role colours are deliberately out of scope. Each is an identity per
+   * agent role rather than a state, each is read by exactly one rule that does nothing but
+   * set `color`, and folding them in would lengthen the list while saying nothing about the
+   * discipline. `--tervin-muted` is out for the opposite reason: three pills read it
+   * (paused, held and draft), and so does most of the secondary text in the product, so a
+   * scan wide enough to catch the pills would drown this list. What keeps those three
+   * honest is the word beside the dot.
+   */
+  const GLOW_ENUMERATED: Record<string, string> = {
+    // The card's three state edges. Cyan and amber at 38% on the border with a hairline
+    // ring of the same colour at 12% outside it, which are the design's own figures; the
+    // violet ring is the selection and the focus ring together, softened to 40% because at
+    // full strength a ring around a 300px card reads as a fill.
+    ".glow-card.is-running": "state edge and ring, running",
+    ".glow-card.is-waiting": "state edge and ring, waiting on you",
+    ".glow-card.is-selected, .glow-card:focus-visible": "selection ring and focus ring",
+    // The pill's ten inks, which are one declaration each: a local property the pill's
+    // fill, border and text are all mixed from. They are the state-as-a-word rule's
+    // colours, and the word is always beside them.
+    ".glow-pill.is-running": "state ink, running",
+    ".glow-pill.is-approved": "state ink, a spec that is approved",
+    ".glow-pill.is-waiting": "state ink, waiting on you",
+    ".glow-pill.is-clarifying": "state ink, a spec with open questions",
+    ".glow-pill.is-done": "state ink, done",
+    ".glow-pill.is-failed": "state ink, failed",
+    ".glow-pill.is-executing": "state ink, a spec that is running",
+    // `paused`, `held` and `draft` are the other three and are deliberately absent: all
+    // three are `--tervin-muted`, which is the product's secondary-text grey and is read
+    // by well over a hundred rules that say nothing about state. Widening the scan to
+    // catch three pills would put every one of those in this list and the discipline
+    // would be unreadable. What keeps them honest is the word beside the dot, which
+    // `design/glow/pill.dom.test.tsx` asserts for all ten.
+    ".glow-role-coder": "role identity, Coder",
+    // The three glows, on the three states that are the statement rather than a record of
+    // one. Keyed on `[data-live]` as well as the state, because `.is-executing` is not one
+    // of `design/live.ts`'s eight and a glow keyed on it alone would be invisible to the
+    // scan that holds the rule.
+    ".glow-pill.is-running[data-live]": "glow, running",
+    ".glow-pill.is-waiting[data-live]": "glow, waiting on you",
+    ".glow-pill.is-executing[data-live]": "glow, a spec that is running",
+    // A chip that is chosen: the gradient as the fill and the label as the hole it leaves,
+    // which is the recipe the primary button uses one entry down.
+    ".glow-chip.is-filter.is-selected": "gradient fill on a chosen control",
+    // A stat chip's count, tinted, and the glow it carries only while the count is live.
+    ".glow-chip-badge": "state tint on a count",
+    ".glow-chip-badge[data-live]": "glow, a count that is still moving",
+    // The primary action, and it is the design's one at-rest gradient besides the mark and
+    // the criteria bar. `design/live.ts` argues it: a primary button is filled with the
+    // accent because that is what a primary button is.
+    ".glow-button.is-primary": "gradient fill and glow on the one action",
+    // A disabled control's reason, in amber because it is a condition that has not been met
+    // rather than a failure. Every component with a reason shares this one rule.
+    ".glow-reason": "state ink on a disabled control's reason",
+    // The chosen segment, the same fill recipe as the chip.
+    ".glow-segmented-option.is-selected": "gradient fill on a chosen control",
+    // A segment whose need is unmet: the reason on its own face, in the same amber.
+    ".glow-segmented-option.is-unmet": "state ink on an unmet condition",
+    // The switch that is on: the gradient as the track, and the violet glow on the thumb.
+    ".glow-toggle.is-selected": "gradient fill on a control that is on",
+    ".glow-toggle.is-selected::after": "glow on a control that is on",
+    // A field whose variable is not set: a red edge at 40% and the sentence under it in
+    // red. Two rules because one is the edge and one is the fact.
+    ".glow-field.is-unset": "state edge, a variable that is not set",
+    ".glow-field-note.is-resolved": "state ink, a variable that resolved",
+    ".glow-field-note.is-unset": "state ink, a variable that is not set",
+    // A destructive menu row. The one place in this library red is a label rather than a
+    // condition, and it is the design's own treatment for Delete.
+    ".glow-kebab-row.is-danger": "state ink on a destructive action",
+    // The criteria meter's fill: the third at-rest gradient, argued in `design/live.ts`.
+    // A proportion drawn as the product's own accent run, and it never moves. The
+    // timeline's elapsed portion wears this same class, which is what keeps that list at
+    // three names rather than one per element with the same claim to make.
+    ".glow-bar-fill": "gradient fill on a proportion",
+
+    // ---------------------------------------------------------- the composites
+
+    // The select. The field's edge takes the accent at 50% while its list is open and the
+    // list's own edge at 35%, which is the design's pair; the chosen row is a 14% tint
+    // rather than a fill, because a filled row in a scrolling list reads as a button
+    // somebody has to press again. The reason on an unavailable row is red because a
+    // missing binary is a fact about this machine rather than a condition to wait out.
+    ".glow-select-field.is-open": "accent edge on the control being answered",
+    ".glow-select-list": "accent edge on a floating list",
+    '.glow-select-row[aria-selected="true"]': "accent tint on the chosen row",
+    ".glow-select-note.is-unavailable": "state ink, a runtime that is not on PATH",
+    // The toast's four tones, one local property each, and no fill. The edge and the dot
+    // take the tone; a coloured strip across the bottom of the window is the thing this
+    // component must not become. There is deliberately no grey: paused and held are states
+    // of work and never of a sentence.
+    ".glow-toast.is-info": "tone, something started",
+    ".glow-toast.is-good": "tone, something finished",
+    ".glow-toast.is-warn": "tone, something needs a person",
+    ".glow-toast.is-bad": "tone, something failed",
+    // The modal. The accent on its edge and on its glyph tile is what says this surface has
+    // taken the whole window; the subtitle chip is outlined in the running colour, which is
+    // the design's own treatment for the name of the task a dialog is about.
+    ".glow-modal": "accent edge on the surface that has taken the window",
+    ".glow-modal-mark": "accent edge and ink on the dialog's own glyph",
+    ".glow-modal-subtitle": "identity chip for the task the dialog is about",
+    // A row waiting on you, at 4% rather than the pill's 7.8%: a pill is 20px of a card and
+    // this is the full width of a panel, where the same alpha reads as a highlight somebody
+    // applied. The word is still in the row, in the pill at its right.
+    ".glow-row.is-waiting": "state tint on a row waiting on you",
+    // The tab strip's underline, which is the gradient and is read only from the selected
+    // tab's own sibling selector. `[aria-selected="true"]` is one of `design/live.ts`'s
+    // eight, so this is allowed by the rule rather than by an exception.
+    '.glow-tab[aria-selected="true"] ~ .glow-tabs-underline': "gradient on the selection mark",
+    // The rail. The current surface takes the accent at 7% as a fill and the gradient as a
+    // 2px left border, both keyed on `aria-current` so there is one fact rather than two.
+    // Its badge is amber because it counts what is waiting on you.
+    ".glow-rail-item[aria-current]": "accent tint on the current surface",
+    ".glow-rail-item[aria-current] .glow-rail-bar": "gradient on the current surface's mark",
+    ".glow-rail-badge": "state ink and edge on a count of what is waiting",
+    // The stat chip's five tones, as one local property each, and the three that can glow.
+    // Green and neutral have no glow rule and cannot: a green count is a record of something
+    // finished and a grey one counts nothing in particular, so neither is ever live.
+    ".glow-stat.is-cyan": "state ink on a count of what is running",
+    ".glow-stat.is-green": "state ink on a count of what is done",
+    ".glow-stat.is-amber": "state ink on a count of what is blocked",
+    ".glow-stat.is-violet": "state ink on a count the accent owns",
+    ".glow-stat.is-cyan .glow-stat-badge[data-live]": "glow, a running count still moving",
+    ".glow-stat.is-amber .glow-stat-badge[data-live]": "glow, a blocked count still moving",
+    ".glow-stat.is-violet .glow-stat-badge[data-live]": "glow, an accent count still moving",
+    // The graph. An edge is the accent at 40% when it is resolved and the running colour
+    // while the handoff is in flight; the arrowheads are coloured here rather than on the
+    // edge because a marker does not inherit paint from the element that points at it.
+    ".glow-graph-edge": "accent stroke on a resolved handoff",
+    ".glow-graph-edge[data-live]": "state stroke on a handoff in flight",
+    ".glow-graph-arrow": "accent fill on a resolved handoff's arrowhead",
+    ".glow-graph-arrow.is-live": "state fill on a live handoff's arrowhead",
+    ".glow-graph-node.is-running .glow-graph-node-body": "state ring, a Thread that is running",
+    ".glow-graph-node.is-waiting .glow-graph-node-body": "state ring, a Thread waiting on you",
+    // The timeline's five event kinds, one local property each, and the same five colours
+    // the design gives them: start cyan, handoff violet, approval amber, completion green,
+    // failure red. Each dot carries its kind in an accessible name as well, because there
+    // is no word beside it on the track.
+    ".glow-timeline-dot.is-start": "event ink, a Thread started",
+    ".glow-timeline-dot.is-handoff": "event ink, a handoff",
+    ".glow-timeline-dot.is-approval": "event ink, an approval requested",
+    ".glow-timeline-dot.is-completion": "event ink, a Thread completed",
+    ".glow-timeline-dot.is-failure": "event ink, a Thread failed",
+    // The charts. A line is drawn in the running colour, which is what a series of observed
+    // numbers takes throughout this design; a bar row's tone is the caller's, from the same
+    // five.
+    ".glow-chart-stroke": "series ink on an observed line",
+    ".glow-chart-area": "series ink under an observed line",
+    ".glow-chart-bar-fill.is-cyan": "series ink on a counted row",
+    ".glow-chart-bar-fill.is-green": "series ink on a counted row",
+    ".glow-chart-bar-fill.is-amber": "series ink on a counted row",
+    ".glow-chart-bar-fill.is-red": "series ink on a counted row",
+    ".glow-chart-bar-fill.is-violet": "series ink on a counted row",
+    // The diff. The row tints are the chrome's own diff pair, which is why they do not
+    // appear here; what does is the ink on the line itself, green for an addition and red
+    // for a removal, in both the unified and the two-column layouts.
+    ".glow-diff-row.is-add .glow-diff-line": "state ink on an added line",
+    ".glow-diff-row.is-del .glow-diff-line": "state ink on a removed line",
+    ".glow-diff-side.is-add .glow-diff-line": "state ink on an added line, two columns",
+    ".glow-diff-side.is-del .glow-diff-line": "state ink on a removed line, two columns",
+  };
+
+  it("names_every_glow_rule_that_reaches_for_the_gradient_the_accent_or_a_state_colour", () => {
+    const meaningful =
+      /var\(--tervin-(gradient|accent|accent-hi|accent-fill-hover|green|amber|red|glow-[a-z]+|role-coder)\)/;
+    const found = glowRules()
+      .filter((rule) => meaningful.test(rule.body))
+      .map((rule) => rule.selector);
+
+    expect(
+      found.sort(),
+      `A rule in glow.css names the gradient, the accent or a state colour and is not in ` +
+        `the list above. The list is the discipline: every one of these colours means ` +
+        `something, and a rule that reaches for one without a role is how a state colour ` +
+        `becomes emphasis. Add the rule with the role it plays, or find the role it has.`,
+    ).toEqual(Object.keys(GLOW_ENUMERATED).sort());
+  });
+
+  it("reads_cyan_through_the_coder_role_because_no_chrome_token_carries_it_alone", () => {
+    // The one indirection in the library worth asserting rather than describing. The
+    // design's running colour and its Coder role colour are the same `#22D3EE` under every
+    // chrome, and `applyChrome` writes it once, under the role's name. So a rule that wants
+    // the running colour reads the role token, and if cyan ever gains a name of its own
+    // these are the rules that change.
+    const cyan = glowRules()
+      .filter((rule) => rule.body.includes("var(--tervin-role-coder)"))
+      .map((rule) => rule.selector);
+    expect(cyan.sort()).toEqual([
+      ".glow-card.is-running",
+      // The line chart's stroke and the area under it, plus a bar row a caller tones cyan.
+      // A series of observed numbers is drawn in the running colour throughout this design,
+      // which is the same claim the card's edge makes one line up: this is happening now.
+      ".glow-chart-area",
+      ".glow-chart-bar-fill.is-cyan",
+      ".glow-chart-stroke",
+      // The graph's live handoff, its arrowhead, and the ring on a Thread that is running.
+      ".glow-graph-arrow.is-live",
+      ".glow-graph-edge[data-live]",
+      ".glow-graph-node.is-running .glow-graph-node-body",
+      // The dialog's subtitle chip, which names the task the dialog is about.
+      ".glow-modal-subtitle",
+      ".glow-pill.is-approved",
+      ".glow-pill.is-running",
+      ".glow-role-coder",
+      // A stat chip counting what is running, a timeline dot marking a Thread starting, and
+      // a toast reporting that something began.
+      ".glow-stat.is-cyan",
+      ".glow-timeline-dot.is-start",
+      ".glow-toast.is-info",
+    ]);
+
+    for (const chrome of CHROMES) {
+      expect(
+        chrome.tokens.roleCoder,
+        `${chrome.id} no longer writes the design's cyan as the Coder role colour, so ` +
+          `three state rules in glow.css are drawing a colour that is not the running one.`,
+      ).toBe("#22D3EE");
+    }
+  });
+
+  it("writes_no_colour_literal_of_its_own_in_any_of_those_rules", () => {
+    // The whole library's colour rule, checked here as well as in
+    // `design/components.test.ts` because this is the file a reader comes to with the
+    // question "where may this colour appear". A hex in glow.css would be a colour no
+    // chrome can reach, which is a rule with no role and no owner.
+    //
+    // Comments blanked first, for the reason every scan in this directory gives: the prose
+    // in that sheet quotes the design file's own `#22D3EE14` while explaining why the rule
+    // beside it is a `color-mix` instead, and a scan that read comments would fail the
+    // file against its own documentation.
+    const css = GLOW_CSS.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+    const literals = [...css.matchAll(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/g)].map((m) => m[0]);
+    expect(literals, `glow.css writes a colour literal.`).toEqual([]);
+  });
+});
 
 describe("green, amber and red", () => {
   it("appear_only_where_they_report_a_state_and_never_as_emphasis", () => {

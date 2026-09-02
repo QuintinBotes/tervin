@@ -10,9 +10,9 @@
  * second failure is the one a screenshot cannot tell from the first.
  *
  * Spec 20.4 took the chrome out of the editor. Fourteen surface fields are gone because
- * there are exactly two chromes and neither is authorable; what is left is the sixteen
+ * there are exactly three chromes and none is authorable; what is left is the sixteen
  * slots, the foreground and the cursor, all of which are drawn on a well the palette
- * does not own. So every measurement here is against *both* wells and the weaker is what
+ * does not own. So every measurement here is against *every* well and the weakest is what
  * the report shows — a palette is not chosen per chrome, and a number that changed when
  * the room got dark would be a number nobody could act on.
  *
@@ -30,7 +30,6 @@ import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { SettingsPanel } from "./SettingsPanel";
 import { PaletteEditor } from "./ThemeEditor";
 import {
-  GRAPHITE_CHROME_ID,
   PALETTES,
   findChrome,
   findPalette,
@@ -103,7 +102,7 @@ describe("a palette that fails the contrast check", () => {
    *
    * Four of the five are the palettes drawn for a light page, and the flag is the honest
    * outcome of spec 20.4 rather than a defect: their ink colours are dark by design and
-   * the well is dark under both chromes. Spec 20.4 chose to keep them selectable — a
+   * the well is dark under every chrome. Spec 20.4 chose to keep them selectable, since a
    * palette is somebody's prompt — and this warning is the other half of that choice.
    * Nocturne is the fifth and predates the split: its `brightBlack` measures 2.90.
    */
@@ -270,7 +269,12 @@ describe("a palette the user writes", () => {
 describe("the picker", () => {
   it("draws every palette on the well it will actually be read on", () => {
     const settings = render(<SettingsPanel />);
-    const well = rgb(findChrome(GRAPHITE_CHROME_ID).tokens.well);
+    // The chrome the workspace is actually in rather than a named one. These three sites
+    // said `graphite` while Graphite was the default; when Glow took that place two of
+    // them failed and the third passed by coincidence, because the two wells produce the
+    // same figure at one decimal place. A test that names a chrome the panel is not
+    // drawn in is a test that measures the wrong thing whenever it happens to agree.
+    const well = rgb(findChrome(DEFAULT_APPEARANCE.chromeId).tokens.well);
 
     // Every swatch, not the selected one. A preview drawn on the palette's own idea of a
     // background would show a light card for the four that were inked for a light page —
@@ -293,11 +297,11 @@ describe("the picker", () => {
     // that measures near 1:1 against any dark well — so the picker ranked the palettes
     // backwards and its own test could not tell. A number a user chooses by has to be
     // asserted as a number.
-    const graphite = findChrome(GRAPHITE_CHROME_ID);
+    const inForce = findChrome(DEFAULT_APPEARANCE.chromeId);
     const printed = (id: string) =>
       settings.getByTestId(`palette-weakest-${id}`).textContent;
     const measured = (id: string) =>
-      `weakest ${weakestPair(findPalette(id), graphite).ratio.toFixed(1)}:1`;
+      `weakest ${weakestPair(findPalette(id), inForce).ratio.toFixed(1)}:1`;
 
     expect(printed("tervin-light")).toBe(measured("tervin-light"));
     expect(printed("tervin-dark")).toBe(measured("tervin-dark"));
@@ -486,7 +490,7 @@ describe("the preview", () => {
     expect(preview.textContent).toContain("cargo test");
     // The background is the chrome's, read off the chrome object rather than from a
     // token: this element has to show the well even while sitting inside a light panel.
-    const well = rgb(findChrome(GRAPHITE_CHROME_ID).tokens.well);
+    const well = rgb(findChrome(DEFAULT_APPEARANCE.chromeId).tokens.well);
     expect(preview.querySelector<HTMLElement>("div")!.style.background).toBe(well);
     // The workspace underneath keeps what it had. A preview on the document root would
     // repaint every pane on every keystroke, and would leave the terminal in a

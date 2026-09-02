@@ -73,10 +73,21 @@ function baseCss(): string {
  * string would pass while the token said any number at all.
  */
 function declared(el: Element, property: string): string {
-  const value = getComputedStyle(el).getPropertyValue(property).trim();
-  const token = /^var\((--[\w-]+)\)$/.exec(value);
-  if (!token) return value;
-  return getComputedStyle(document.documentElement).getPropertyValue(token[1]!).trim();
+  let value = getComputedStyle(el).getPropertyValue(property).trim();
+  // A chain rather than one hop: `--radius-well` is `--radius-card` is
+  // `--tervin-radius-card`, which `applyChrome` writes on the root. The bound is what
+  // stops a cycle in a stylesheet hanging the run, and an unresolvable name is returned as
+  // written so the assertion fails on the `var()` rather than on an empty string.
+  for (let depth = 0; depth < 8; depth++) {
+    const token = /^var\((--[\w-]+)\)$/.exec(value);
+    if (!token) break;
+    const next = getComputedStyle(document.documentElement)
+      .getPropertyValue(token[1]!)
+      .trim();
+    if (next === "") break;
+    value = next;
+  }
+  return value;
 }
 
 /**
@@ -352,7 +363,7 @@ describe("zone 1 and zone 5, and the asymmetry between them", () => {
     ).toEqual([]);
   });
 
-  it("never_makes_the_floor_the_brightest_surface_either_chrome_paints", async () => {
+  it("never_makes_the_floor_the_brightest_surface_any_chrome_paints", async () => {
     await mountApp();
     const { rail } = zones();
     // Whatever the rail actually names, measured — rather than the token this expects
@@ -367,7 +378,8 @@ describe("zone 1 and zone 5, and the asymmetry between them", () => {
         (a, b) => relativeLuminance(b[1]) - relativeLuminance(a[1]),
       )[0]!;
       // A floor is not the brightest thing in a room. The rail was `--tervin-panel`
-      // until spec 20.8, which is the brightest surface under both chromes — and under
+      // until spec 20.8, which was the brightest surface under each of the two chromes that
+      // shipped then, and under
       // Paper that is `#F8F6F1` against a `#F2EFE8` page, so the zone whose whole job
       // is to read as the floor was the one band lighter than everything around it.
       expect(
@@ -383,9 +395,9 @@ describe("zone 1 and zone 5, and the asymmetry between them", () => {
       );
     }
 
-    // And the token itself, because two chromes both happening to satisfy the two
+    // And the token itself, because three chromes all happening to satisfy the two
     // measurements above is not the same as the rail being painted `panel2`, which is
-    // what Paper Chrome names and what a third chrome would have to honour.
+    // what Paper Chrome names and what a fourth chrome would have to honour.
     expect(railToken).toBe("--tervin-raised");
   });
 });
@@ -434,7 +446,7 @@ describe("zone 2, the surface area", () => {
     // value is a `var()` — `padding` goes, `gap` and `height` survive — so the element
     // reports a padding of 0 whatever the source says. Asserting the token instead
     // would be asserting nothing about the element. The painted inset is spec 22's
-    // screenshot, which is also where `--topbar-h`'s 44 real pixels are settled.
+    // screenshot, which is also where `--topbar-h`'s 56 real pixels are settled.
     expect(
       getComputedStyle(document.documentElement).getPropertyValue("--surface-pad").trim(),
     ).toBe("14px");
@@ -457,7 +469,7 @@ describe("zone 2, the surface area", () => {
     expect(surface.contains(notice)).toBe(false);
     expect(bar.contains(notice)).toBe(false);
     expect(rail.contains(notice)).toBe(false);
-    expect(declared(bar, "height")).toBe("52px");
+    expect(declared(bar, "height")).toBe("56px");
     expect(rail.parentElement!.lastElementChild).toBe(rail);
 
     // And where it now is: below the surface area and above the footer.
@@ -798,11 +810,11 @@ describe("zone 3, the terminal canvas", () => {
     // Paper drew a light hairline around a dark slab. What the ordering that token now
     // carries is worth is `well.dom.test.tsx`'s subject; this is the geometry.
     //
-    // 10 rather than the 8 this said for the life of the two-chrome split: the redesign
-    // draws the pane at `border-radius:10px` and puts a control at 8, and the well is not
-    // a control. `--radius-well` is its own name at the redesign's value — see
-    // `design/token-values.test.ts`, which holds the vocabulary and why the number is not
-    // simply `--radius-lg`.
+    // 10 rather than the 8 this said for the life of the two-chrome split: the design
+    // draws the pane at `border-radius:10px` and puts a button at 8, and the well is not
+    // a button. `--radius-well` is its own name: an alias of the card's corner, which is
+    // where the design's one 10 lives: see `design/token-values.test.ts`, which holds the
+    // vocabulary and why the well does not simply read the overlay's.
     expect(declared(well, "border-radius")).toBe("10px");
     expect(well.style.border).toBe("1px solid var(--tervin-well-line)");
 

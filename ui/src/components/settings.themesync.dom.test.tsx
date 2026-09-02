@@ -23,7 +23,13 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, activeChromeId, useWorkspace } from "../lib/store";
 import { SettingsPanel } from "./SettingsPanel";
-import { GRAPHITE_CHROME_ID, PAPER_CHROME_ID, registerCustomPalettes } from "../design/themes";
+import {
+  CHROMES,
+  DEFAULT_CHROME_ID,
+  GRAPHITE_CHROME_ID,
+  PAPER_CHROME_ID,
+  registerCustomPalettes,
+} from "../design/themes";
 
 beforeEach(() => {
   registerCustomPalettes([]);
@@ -48,7 +54,7 @@ describe("choosing the chrome", () => {
   it("pressing_a_chrome_repaints_the_workspace_rather_than_filing_a_preference", () => {
     // Appearance is the section Settings opens on, so no navigation.
     const view = render(<SettingsPanel />);
-    expect(inForce()).toBe(GRAPHITE_CHROME_ID);
+    expect(inForce()).toBe(DEFAULT_CHROME_ID);
 
     fireEvent.click(view.getByTestId(`chrome-${PAPER_CHROME_ID}`));
 
@@ -59,9 +65,15 @@ describe("choosing the chrome", () => {
     expect(useWorkspace.getState().appearance.themeId).toBe(DEFAULT_APPEARANCE.themeId);
   });
 
-  it("exactly_two_chromes_are_offered_and_neither_is_a_theme_picker", () => {
+  it("exactly_three_chromes_are_offered_and_none_is_a_theme_picker", () => {
     const view = render(<SettingsPanel />);
 
+    // Every chrome that ships, read off `CHROMES` rather than named, so a fourth arrives
+    // in this panel or fails here. Three today: Glow, Graphite, Paper.
+    for (const chrome of CHROMES) {
+      expect(view.getByTestId(`chrome-${chrome.id}`), chrome.id).toBeTruthy();
+    }
+    expect(CHROMES).toHaveLength(3);
     expect(view.getByTestId(`chrome-${PAPER_CHROME_ID}`)).toBeTruthy();
     expect(view.getByTestId(`chrome-${GRAPHITE_CHROME_ID}`)).toBeTruthy();
     // The pair of selects the fused theme needed. Their absence is the point: two

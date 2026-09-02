@@ -8,11 +8,17 @@
  *
  * So there are now two types and they are chosen independently.
  *
- * 1. **{@link ChromeTheme} — exactly two.** Paper and Graphite: the same layout and the
- *    same type with a different token set. Everything the workspace draws itself with
- *    lives here, including the well's own background and outline, and every value is
+ * 1. **{@link ChromeTheme}, exactly three.** Glow, Graphite and Paper: the same layout
+ *    and the same type with a different token set. Everything the workspace draws itself
+ *    with lives here, including the well's own background and outline, and every value is
  *    pinned rather than derived so that nothing about the chrome is a colour nobody
  *    chose. A component never branches on which chrome is active — only tokens do.
+ *
+ *    **Glow is the default and the design's own chrome**, and its glass, gradient and
+ *    glow are a *superset* of the chrome tokens rather than a set of its own: the flat
+ *    chromes fill every one of them with a flat answer. That is what keeps the rule in
+ *    the paragraph above true. A token some chromes have and others do not is a branch
+ *    somebody has to write, and the branch is the thing being forbidden.
  *
  * 2. **{@link TerminalPalette} — fifteen, and more can be added.** The sixteen ANSI
  *    colours plus the foreground and the cursor. This is not decoration: prompt
@@ -33,7 +39,7 @@
  * `vim` on exactly the same rectangle as the shell above it.
  *
  * So the rule moved rather than went. It used to read *the well is the darkest surface on
- * screen*; it now reads **the alt-screen well is the darkest colour either chrome writes**,
+ * screen*; it now reads **the alt-screen well is the darkest colour any chrome writes**,
  * and `chrome.test.ts` holds that with no exceptions where the old one needed two. Under
  * Graphite the ordinary well is now *lighter* than `panel`, and that is the point rather
  * than a cost: a well is identified by being a bounded surface with its own ink, not by
@@ -85,7 +91,7 @@ export interface AnsiPalette {
  *
  * Every value is a hex colour with no derivation behind it. Fourteen of the fifteen
  * fused themes mixed their secondary tokens out of four anchors, which kept each theme a
- * short list; with exactly two chromes that trade is gone, and pinning them buys
+ * short list; with three chromes that trade is gone, and pinning them buys
  * something the mix could not — every colour the chrome writes can be *measured*, which
  * is what lets a test assert the alt-screen well is the darkest of them.
  */
@@ -155,16 +161,25 @@ export interface ChromeTokens {
   /**
    * The alt-screen well: what `well` becomes while a program owns the grid.
    *
-   * The floor, and the one ordering claim the chrome still makes: nothing either chrome
+   * The floor, and the one ordering claim the chrome still makes: nothing any chrome
    * writes is as dark as this. `vim`, `less` and `top` take the whole rectangle and stop
    * Tervin recording it, and the surface going darker is what says so before any word
    * does — which only works if there is somewhere darker to go, and until this token
    * existed there was not.
    *
-   * The same value under both chromes, unlike `well`. Under Graphite that is the design's
+   * The same value under all three chromes, unlike `well`. Under Graphite and Glow that
+   * is the design's
    * own pair; under Paper it is the consequence of Paper's well not having migrated to
    * white yet, so the two wells there are one step apart rather than the design's full
    * inversion. `docs/DESIGN.md` says so where a reader will meet it.
+   *
+   * **There is a second reader and it is not a pane: the Glow diff view sits on this
+   * value.** `Components.dc.html` draws the diff container on its own `--wellalt`, so the
+   * choice is the design file's rather than the stylesheet's, and it is recorded here
+   * because the name says *alt screen* and the second reader is not one. The argument that
+   * makes it consistent is the ordering claim above: a diff is somebody's source, read the
+   * way a full-screen program's grid is read, and the floor is the ground the product uses
+   * to say that. `.glow-diff` in `design/glow/glow.css` carries the same sentence.
    */
   wellAlt: string;
   /**
@@ -214,7 +229,7 @@ export interface ChromeTokens {
    *
    * The same hue at roughly half the alpha, and it exists because the alternative is not
    * "no inactive colour" — it is xterm.js's own default, a flat grey that has nothing to
-   * do with either chrome. A split with a selection in each pane drew one violet and one
+   * do with any chrome. A split with a selection in each pane drew one violet and one
    * grey, and the grey read as a different kind of thing rather than as the same
    * selection somewhere else.
    *
@@ -223,10 +238,142 @@ export interface ChromeTokens {
    * would later close by writing it.
    */
   selectionInactive: string;
+
+  /*
+   * ------------------------------------------------------- the Glow superset
+   *
+   * Everything below arrived with the third chrome, and every one of them is required
+   * of all three. That is the whole shape of the decision: Glow's glass, gradient and
+   * glow are a *superset* of the chrome tokens rather than a set of their own, and the
+   * flat chromes fill them with flat values, because the alternative is a component
+   * asking which chrome is on. A component never branches on the chrome; only tokens
+   * do, and a token that exists under one chrome and not the others is a branch waiting
+   * to be written.
+   *
+   * So each of the three answers below is a value rather than an absence, and each has
+   * a reason: glass is the panel colour under a flat chrome because nothing is behind
+   * it to blur; gradient is the accent because a flat chrome has one accent and no
+   * blend; the glows are `none` because a flat chrome never glows.
+   *
+   * Nine of them are not colours at all, which is new here and is why
+   * `chrome.test.ts` now names them rather than requiring every written value to be a
+   * hex: a length, a filter and a box-shadow cannot be held above the well's floor and
+   * are listed there as `NOT_A_COLOUR` instead of being quietly skipped.
+   */
+
+  /**
+   * The panel fill, including its alpha under Glow.
+   *
+   * Separate from `panel`, which stays opaque and stays the colour a measurement is
+   * taken against: `panel` is what this glass resolves to over a flat backdrop, so the
+   * pair is one surface written twice rather than two surfaces. Under Paper and Graphite
+   * it *is* `panel`, because nothing sits behind a flat chrome's panel to show through.
+   */
+  glass: string;
+  /**
+   * The idle border of a glass surface.
+   *
+   * Under Glow a hairline of white at low alpha, which is how a near-black glass panel
+   * gets an edge without a second colour; under the flat chromes it is `line2`, the
+   * border those chromes already draw inside a panel, so a component asking for the
+   * glass edge gets the right edge everywhere.
+   */
+  glassBorder: string;
+  /**
+   * The backdrop filter a glass surface applies, or `none`.
+   *
+   * `none` under the flat chromes because there is nothing to blur: their panels are
+   * opaque. The design's own sentence is the reason this is a token rather than a
+   * literal at each call site: blur over a flat background is invisible, so glass reads
+   * only where something is actually behind it, and `chrome.test.ts` holds the list of
+   * surfaces allowed to declare it.
+   */
+  glassBlur: string;
+  /**
+   * The accent as a fill: a blend under Glow, a flat colour under the others.
+   *
+   * The one token here that is a different *kind* of value per chrome, and deliberately
+   * so. Glow's accent is cyan to violet at 135 degrees; a flat chrome has one accent and no
+   * blend, so it fills this with `acc` and every call site that paints the accent gets a
+   * flat field instead of a gradient with nothing said. What governs where it may be
+   * read is not the token but the selector, and that is
+   * `a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector`.
+   */
+  gradient: string;
+  /** The glow a running element casts, or `none`. Cyan is the design's running colour. */
+  glowCyan: string;
+  /** The glow a selected or focused element casts, or `none`. */
+  glowViolet: string;
+  /** The glow a waiting or pending chip casts, or `none`. */
+  glowAmber: string;
+  /**
+   * The wash behind a modal.
+   *
+   * A token now, where it was one fixed literal in `.overlay-scrim`. It became a token
+   * because Glow's scrim is deeper than the flat chromes' and the reason the literal
+   * existed does not forbid that: what it was guarding against is a scrim *mixed from a
+   * chrome colour*, which inverts under a light chrome. A value each chrome pins is a
+   * different thing from a value derived from the chrome, and `geometry.test.ts` still
+   * measures the ink against every surface the chrome paints.
+   */
+  scrim: string;
+  /** The tint on an added diff row: 14% of this chrome's green over the surface under it. */
+  diffAdd: string;
+  /** The tint on a removed diff row: 14% of this chrome's red, the same way. */
+  diffDel: string;
+  /**
+   * The five agent roles, as colours.
+   *
+   * The same five hexes under all three chromes, and that is the decision rather than an
+   * oversight: a role's colour is the role's, not the chrome's. A Planner card that
+   * changed hue with the furniture would make the colour a decoration; the design gives
+   * one set and all three chromes take it. They are still per-chrome fields rather than
+   * a module constant so that a chrome which one day cannot carry them says so in the
+   * only place a chrome says anything.
+   */
+  rolePlanner: string;
+  /** See `rolePlanner`. */
+  roleCoder: string;
+  /** See `rolePlanner`. */
+  roleTester: string;
+  /** See `rolePlanner`. */
+  roleReviewer: string;
+  /** See `rolePlanner`. The colour of a role the product did not name. */
+  roleCustom: string;
+  /** A card at rest, or `none`. The flat chromes cast no shadow below an overlay. */
+  elevation1: string;
+  /** A card under the pointer, or `none`. */
+  elevation2: string;
+  /**
+   * A modal, and the one elevation the flat chromes have.
+   *
+   * `docs/DESIGN.md` allowed exactly one shadow and it was an overlay's; that value is
+   * this rung under Paper and Graphite, so nothing about what those chromes draw moved
+   * when the scale arrived. Glow's is deeper because it is cast on a near-black page.
+   */
+  elevation3: string;
+  /**
+   * The five corners, identical under all three chromes.
+   *
+   * Geometry is global by decision: the three chromes are one layout and one type scale
+   * with different token sets, so a corner that moved with the chrome would make a
+   * screenshot under one of them stop describing the others. They are chrome tokens
+   * anyway because that is the set `applyChrome` writes and `design-doc.test.ts` reads
+   * back, and a radius defined outside it is one the document is not asked to hold.
+   */
+  radiusPanel: string;
+  /** See `radiusPanel`. */
+  radiusCard: string;
+  /** See `radiusPanel`. Also the status dot, which is round at 6px across. */
+  radiusChip: string;
+  /** See `radiusPanel`. */
+  radiusModal: string;
+  /** See `radiusPanel`. */
+  radiusButton: string;
 }
 
 /**
- * One of exactly two chrome themes.
+ * One of exactly three chrome themes.
  *
  * `appearance` is the chrome's, and after the split it is the only appearance in the
  * product: a palette has no light or dark of its own because it is always drawn on a
@@ -359,11 +506,75 @@ export const BRAND = {
 
 /** Paper: the light chrome. */
 export const PAPER_CHROME_ID = "paper";
-/** Graphite: the dark chrome, and the one a new workspace starts on. */
+/** Graphite: the flat dark chrome. */
 export const GRAPHITE_CHROME_ID = "graphite";
+/** Glow: the near-black glass chrome the v3 design is drawn in, and the default. */
+export const GLOW_CHROME_ID = "glow";
 
 /**
- * What the inside of the well is drawn with, under both chromes.
+ * The five agent roles, as one set shared by every chrome.
+ *
+ * Spread rather than written three times, for the reason `WELL_INTERIOR` gives about
+ * copies of a value that must not differ. What makes them shareable is a decision and not
+ * an arithmetic accident: a role's colour is the role's, not the chrome's, so a Planner
+ * card is the same blue under Paper as under Glow. The design gives one set and all three
+ * take it.
+ *
+ * They are hexes rather than references to `acc` and friends even where they coincide,
+ * because a role and an accent are different subjects: `roleCoder` and Glow's cyan are
+ * the same value today and either may move without the other.
+ */
+const ROLE_COLOURS = {
+  rolePlanner: "#5B8DEF",
+  roleCoder: "#22D3EE",
+  roleTester: "#4ADE80",
+  roleReviewer: "#8B5CF6",
+  roleCustom: "#B8BAC6",
+} as const;
+
+/**
+ * The five corners, as one set shared by every chrome.
+ *
+ * Geometry is global: three chromes, one layout, one type scale, one radius scale. A
+ * corner that moved with the chrome would make a screenshot under one of them stop
+ * describing the others, which is the same argument the well's interior is pinned on.
+ *
+ * These are the design's own five and they do not map onto `base.css`'s `--radius-*`
+ * block, which is a different scale with different names; the two exist side by side
+ * until the components that read these arrive.
+ */
+const RADII = {
+  radiusPanel: "12px",
+  radiusCard: "10px",
+  radiusChip: "6px",
+  radiusModal: "16px",
+  radiusButton: "8px",
+} as const;
+
+/**
+ * What a chrome with no glass and no glow fills the material tokens with.
+ *
+ * Shared by Paper and Graphite because the two agree exactly here, and written once for
+ * the reason the two sets above are. Every value is an answer rather than an absence:
+ * there is nothing behind a flat chrome's panel to blur, a flat chrome never glows, and
+ * the one shadow `docs/DESIGN.md` used to allow is elevation 3 with the other two rungs
+ * empty. The scrim is the literal `.overlay-scrim` carried for the whole life of the
+ * two-chrome split, now held as a token so Glow can be deeper without either of these
+ * moving.
+ */
+const FLAT_MATERIAL = {
+  glassBlur: "none",
+  glowCyan: "none",
+  glowViolet: "none",
+  glowAmber: "none",
+  scrim: "rgba(4,4,6,0.42)",
+  elevation1: "none",
+  elevation2: "none",
+  elevation3: "0 24px 60px rgba(4,4,6,0.28)",
+} as const;
+
+/**
+ * What the inside of the well is drawn with, under every chrome.
  *
  * Paper Chrome's one idea has a second half that outlived the first: the well does not
  * move with the chrome, so a screenshot of output is the same artefact under Paper as
@@ -372,7 +583,7 @@ export const GRAPHITE_CHROME_ID = "graphite";
  * are the ones the design brief pins for well content, and they are not invented: they are
  * `tervin-dark`'s, which is what the brief was written against.
  *
- * Spread into both chromes rather than written twice, because two copies of a value
+ * Spread into every chrome rather than written out three times, because copies of a value
  * that must not differ is a drift waiting to happen; and held in `ChromeTokens` rather
  * than in `base.css` even though no chrome varies it, because `chrome.test.ts` measures
  * everything `applyChrome` writes against the alt-screen well. A well-interior colour
@@ -400,6 +611,99 @@ const WELL_INTERIOR = {
 
 export const CHROMES: ChromeTheme[] = [
   {
+    id: GLOW_CHROME_ID,
+    name: "Glow",
+    appearance: "dark",
+    note: "Near-black glass, with gradient and glow reserved for what is live.",
+    tokens: {
+      bg: "#0A0B0F",
+      // The opaque colour under the glass, and not a second surface: `glass` is this
+      // value at 0.72 over `bg`, so a measurement taken on `panel` is a measurement of
+      // the same field. The pair exists because a ratio needs an opaque colour and a
+      // `backdrop-filter` needs an alpha, and one string cannot be both.
+      panel: "#12131A",
+      // The four greys below, `overlay` and `blockHover` are not in the design files.
+      // They are chosen here to sit one step from their neighbours, and
+      // `contrast.test.ts` measures them: the design gives a page, a glass panel and
+      // three inks, and the product needs a sunk surface, two weights of rule, a third
+      // grey and a hovered row as well.
+      //
+      // **This one sits between the page and the panel and not above them, which is the
+      // same correction Graphite's `panel2` carries and is worth making twice.** Paper
+      // Chrome's `panel2` is a *recess*: `--tervin-raised` is what the CSS calls it and
+      // 167 call sites read that name, but what it paints is the status rail and the
+      // sunk band, and a rail is a floor. The obvious value here is `#171922`, which is
+      // the opaque form of the glass in the design's own component file and reads as the
+      // design's `--raised`. Taking it makes the floor the brightest surface Glow writes,
+      // which is what `never_makes_the_floor_the_brightest_surface_any_chrome_paints`
+      // caught the last time this mapping was made. It costs two contrast findings as
+      // well: `muted` on the rail measured 4.36 there and 4.75 here.
+      panel2: "#0E0F16",
+      line: "#232530",
+      line2: "#1B1C25",
+      ink: "#F2F3F7",
+      ink2: "#B8BAC6",
+      muted: "#7C7E8C",
+      // A step below `muted`, chosen here rather than given: see `panel2`.
+      dim: "#6B6D7A",
+      // The gradient's second stop, drawn flat. Cyan is the first, and it is the running
+      // colour rather than the accent, which is why the accent is the violet end.
+      acc: "#8B5CF6",
+      accHi: "#A78BFA",
+      accFill: "#7C4FE8",
+      // The page, and under this chrome that is the honest reading: text on the accent is
+      // a hole in the accent, and the hole is the colour the chrome sits on. Unlike
+      // Graphite, where the same reading measured 4.28:1 and had to go white, the violet
+      // here is light enough that the near-black label clears AA on the resting fill. It
+      // does *not* clear it on `accFill`, where the pair measures 3.88 and is enumerated
+      // in `contrast.test.ts`'s `BELOW_AA`: the miss is a state of the button rather than
+      // the button, which is why this stays the page rather than following Graphite.
+      accInk: "#0A0B0F",
+      // The opaque base of the modal's `rgba(15,16,23,0.97)`. Chosen here rather than
+      // given: see `panel2`.
+      overlay: "#0F1017",
+      // One step above the panel it sits on. Chosen here rather than given: see `panel2`.
+      blockHover: "#14151D",
+      // The amber block's fill and outline, chosen here rather than given: see `panel2`.
+      // The design names one amber and no block, and the product draws a pending approval
+      // as a filled block in a hundred and forty-five places.
+      amBg: "#221B12",
+      amLine: "#4A3A1E",
+      amInk: "#F5B860",
+      amDot: "#F5B860",
+      grn: "#4ADE80",
+      red: "#F0716B",
+      well: "#0D0E14",
+      wellAlt: "#050506",
+      // Equal to the well, which under this chrome is Paper's argument rather than
+      // Graphite's: the page is *below* the well here, so the value gap already draws the
+      // edge and a lighter rim would read as a bevel.
+      wellLine: "#0D0E14",
+      ...WELL_INTERIOR,
+      // The accent at roughly a third, the same proportion Graphite's pair holds.
+      selection: "rgba(139,92,246,0.35)",
+      selectionInactive: "rgba(139,92,246,0.18)",
+      // `panel` at 0.72, which is the design's own `rgba(18, 19, 26, 0.72)`.
+      glass: "rgba(18,19,26,0.72)",
+      glassBorder: "rgba(255,255,255,0.08)",
+      glassBlur: "blur(20px) saturate(1.2)",
+      gradient: "linear-gradient(135deg, #22D3EE 0%, #8B5CF6 100%)",
+      glowCyan: "0 0 24px rgba(34,211,238,0.35)",
+      glowViolet: "0 0 24px rgba(139,92,246,0.35)",
+      glowAmber: "0 0 18px rgba(245,184,96,0.30)",
+      // Deeper than the flat chromes' 0.42, because this scrim is cast on a near-black
+      // page: the same wash that dims an off-white one leaves this one barely changed.
+      scrim: "rgba(6,6,9,0.55)",
+      diffAdd: "color-mix(in srgb, #4ADE80 14%, transparent)",
+      diffDel: "color-mix(in srgb, #F0716B 14%, transparent)",
+      ...ROLE_COLOURS,
+      elevation1: "0 1px 2px rgba(0,0,0,0.4)",
+      elevation2: "0 4px 12px rgba(0,0,0,0.5)",
+      elevation3: "0 24px 64px rgba(0,0,0,0.6)",
+      ...RADII,
+    },
+  },
+  {
     id: GRAPHITE_CHROME_ID,
     name: "Graphite",
     appearance: "dark",
@@ -412,7 +716,7 @@ export const CHROMES: ChromeTheme[] = [
       // it is darker than `panel`, which is a recess rather than a lift whatever the CSS
       // name says — and the rail is painted from it. Mapped to `--raised` it became the
       // brightest surface Graphite writes, which makes the floor the brightest thing in
-      // the room; `never_makes_the_floor_the_brightest_surface_either_chrome_paints` is
+      // the room; `never_makes_the_floor_the_brightest_surface_any_chrome_paints` is
       // what caught it. `--raised` is a lifted surface and lands on `overlay` below.
       panel2: "#0A0A0C",
       line: BRAND.line,
@@ -479,6 +783,19 @@ export const CHROMES: ChromeTheme[] = [
       selection: "rgba(98,92,255,0.33)",
       // Roughly half of it — the spec's `#625CFF2D` against its `#625CFF55`.
       selectionInactive: "rgba(98,92,255,0.18)",
+      // The glass is the panel, because nothing sits behind a flat chrome's panel to
+      // show through, and the edge is the border this chrome already draws inside one.
+      glass: BRAND.ink900,
+      glassBorder: BRAND.hair,
+      // The accent, because a flat chrome has one accent and no blend.
+      gradient: BRAND.accent,
+      ...FLAT_MATERIAL,
+      // The 14% tint `docs/DESIGN.md` pins for a diff row, now a token rather than a
+      // literal at the call site, written from this chrome's own state colours.
+      diffAdd: "color-mix(in srgb, #4ADE80 14%, transparent)",
+      diffDel: "color-mix(in srgb, #D77D79 14%, transparent)",
+      ...ROLE_COLOURS,
+      ...RADII,
     },
   },
   {
@@ -530,9 +847,13 @@ export const CHROMES: ChromeTheme[] = [
       accInk: "#FAFAFC",
       // Between `panel` and `panel2`, which under a light chrome is a step down.
       overlay: "#F7F7FA",
-      // A hovered row darkens under both chromes. Under Paper that means a step *down*
-      // in value, which is the same move Graphite makes and looks like the same
-      // gesture even though the arithmetic runs the other way.
+      // A hovered row steps away from the surface under it, and the direction is the
+      // chrome's rather than the gesture's. Under Paper that is a step *down* in value,
+      // `#F4F4F7` beneath a `#FFFFFF` panel; under Glow and Graphite it is a step *up*,
+      // `#14151D` over `#12131A` and `#101014` over `#0D0D10`. This comment said the row
+      // darkens under both chromes, which was never true of a dark one: there is no room
+      // below a near-black panel to darken into, which is the whole reason the two dark
+      // chromes lift instead.
       blockHover: "#F4F4F7",
       amBg: "#F7EEDC",
       amLine: "#E4CD9E",
@@ -590,6 +911,19 @@ export const CHROMES: ChromeTheme[] = [
       selection: "rgba(68,66,208,0.22)",
       // The same proportion Graphite's pair holds — a little over half the active alpha.
       selectionInactive: "rgba(68,66,208,0.12)",
+      // The panel and the border inside one, for the reason Graphite's pair gives.
+      glass: "#FFFFFF",
+      glassBorder: "#ECECED",
+      // The accent, for the reason Graphite's gives. This chrome's accent is the darker
+      // of the two violets, which is what a fill on a light page wants.
+      gradient: "#4442D0",
+      ...FLAT_MATERIAL,
+      // This chrome's own green and red at 14%, which are the deep pair a light page
+      // needs rather than the values Graphite tints from.
+      diffAdd: "color-mix(in srgb, #137A40 14%, transparent)",
+      diffDel: "color-mix(in srgb, #A4504C 14%, transparent)",
+      ...ROLE_COLOURS,
+      ...RADII,
     },
   },
 ];
@@ -626,7 +960,7 @@ function palette(
  *
  * What that does *not* fix, and what is reported rather than hidden: their sixteen hues
  * are dark-on-light hues and read low against the well. `contrast.test.ts` carries the
- * measured floor for every palette under both chromes, the picker prints the weakest
+ * measured floor for every palette under every chrome, the picker prints the weakest
  * slot beside the name, and each of the four says so in its own note.
  */
 export const PALETTES: TerminalPalette[] = [
@@ -1077,11 +1411,19 @@ export const DEFAULT_PALETTE_ID = "tervin-dark";
 /**
  * The chrome a workspace starts on, and the one "follow the system" resolves dark to.
  *
- * Graphite rather than Paper because it is the chrome every screenshot, every doc and
- * every reviewer of this product has ever seen, and a first launch that arrives in the
- * other one would be a change nobody asked for dressed as a default.
+ * Glow, because the v3 design is drawn in it: every component of the new design system
+ * is specified against near-black glass with a cyan-to-violet accent, so a product that
+ * opened in a flat chrome would be showing a rendering of the design rather than the
+ * design. This used to be Graphite on the argument that it was the chrome every
+ * screenshot had ever been taken in, which is exactly the argument that now points the
+ * other way.
+ *
+ * **The flat chromes remain a choice in Settings and nothing migrates a user's own.**
+ * A workspace that stored `graphite` opens in Graphite: this constant is what a *new*
+ * profile takes, and `activeChromeId` is what "follow the system" reads. Repointing a
+ * default is not the same act as overwriting a preference, and only the first is here.
  */
-export const DEFAULT_CHROME_ID = GRAPHITE_CHROME_ID;
+export const DEFAULT_CHROME_ID = GLOW_CHROME_ID;
 
 /*
  * ---------------------------------------------------------------- the registry
@@ -1095,8 +1437,8 @@ export const DEFAULT_CHROME_ID = GRAPHITE_CHROME_ID;
  * The registry is replaced wholesale rather than appended to. The persisted list is the
  * whole truth about what the user has, so loading it twice must not produce thirty.
  *
- * There is no registry for chromes. Two is the number, `CHROMES` is the list, and a
- * third would be a product decision rather than a stored row.
+ * There is no registry for chromes. Three is the number, `CHROMES` is the list, and a
+ * fourth would be a product decision rather than a stored row.
  */
 
 /** Palettes registered at runtime. Replaced by `registerCustomPalettes`, never mutated. */
@@ -1213,6 +1555,29 @@ export const CHROME_REQUIRED = keysOf<RequiredKeys<ChromeTokens>>({
   wellAmber: true,
   selection: true,
   selectionInactive: true,
+  glass: true,
+  glassBorder: true,
+  glassBlur: true,
+  gradient: true,
+  glowCyan: true,
+  glowViolet: true,
+  glowAmber: true,
+  scrim: true,
+  diffAdd: true,
+  diffDel: true,
+  rolePlanner: true,
+  roleCoder: true,
+  roleTester: true,
+  roleReviewer: true,
+  roleCustom: true,
+  elevation1: true,
+  elevation2: true,
+  elevation3: true,
+  radiusPanel: true,
+  radiusCard: true,
+  radiusChip: true,
+  radiusModal: true,
+  radiusButton: true,
 });
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -1392,7 +1757,7 @@ export function findPalette(id: string): TerminalPalette {
   return resolvePalette(id).palette;
 }
 
-/** Resolve a chrome id, falling back to the default. There are two; there is no registry. */
+/** Resolve a chrome id, falling back to the default. There are three; there is no registry. */
 export function findChrome(id: string): ChromeTheme {
   return CHROMES.find((c) => c.id === id) ?? CHROMES[0]!;
 }
@@ -1463,6 +1828,34 @@ export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documen
   set("--tervin-well-accent", t.wellAcc);
   set("--tervin-well-amber", t.wellAmber);
 
+  // The Glow superset. Written under every chrome, not only Glow: a component reads
+  // `--tervin-glow-cyan` and gets `none` under a flat chrome, which is what keeps the
+  // component from asking which chrome it is in. Nine of these are not colours, which is
+  // why `chrome.test.ts` names them rather than measuring them.
+  set("--tervin-glass", t.glass);
+  set("--tervin-glass-border", t.glassBorder);
+  set("--tervin-glass-blur", t.glassBlur);
+  set("--tervin-gradient", t.gradient);
+  set("--tervin-glow-cyan", t.glowCyan);
+  set("--tervin-glow-violet", t.glowViolet);
+  set("--tervin-glow-amber", t.glowAmber);
+  set("--tervin-scrim", t.scrim);
+  set("--tervin-diff-add", t.diffAdd);
+  set("--tervin-diff-del", t.diffDel);
+  set("--tervin-role-planner", t.rolePlanner);
+  set("--tervin-role-coder", t.roleCoder);
+  set("--tervin-role-tester", t.roleTester);
+  set("--tervin-role-reviewer", t.roleReviewer);
+  set("--tervin-role-custom", t.roleCustom);
+  set("--tervin-elevation-1", t.elevation1);
+  set("--tervin-elevation-2", t.elevation2);
+  set("--tervin-elevation-3", t.elevation3);
+  set("--tervin-radius-panel", t.radiusPanel);
+  set("--tervin-radius-card", t.radiusCard);
+  set("--tervin-radius-chip", t.radiusChip);
+  set("--tervin-radius-modal", t.radiusModal);
+  set("--tervin-radius-button", t.radiusButton);
+
   root.dataset.appearance = c.appearance;
   root.style.colorScheme = c.appearance;
 }
@@ -1478,7 +1871,7 @@ export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documen
  * **Both wells, and it takes no argument saying which.** The program asking is usually the
  * one about to claim the grid, so the well it is answered about and the well it will draw
  * on are not the same rectangle — and the answer has to be right for both. It is, because
- * every well either chrome writes is dark; `chrome.test.ts` holds that rather than leaving
+ * every well any chrome writes is dark; `chrome.test.ts` holds that rather than leaving
  * it as an assumption this function quietly rests on. If a light well ever ships, this
  * needs the argument, and the test is what will say so.
  */

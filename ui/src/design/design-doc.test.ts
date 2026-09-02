@@ -27,11 +27,12 @@
  *
  * The spec's other half could not be done as written. 20.15 says to land
  * `Tervin Workspace v3.dc.html` in `docs/reference/` and repoint the document at it;
- * that file is not in this repository and nothing here is it under another name. The
- * pointer therefore stays on the v2 mockup with the warning that it is superseded, and
- * the last describe block below is what keeps the warning honest — the pointer has to
- * resolve, it has to say the build is superseded, and the absence of v3 has to be
- * stated in the document rather than papered over.
+ * that file is not in this repository under that name, and the directory it named is
+ * gone with the v2 mockup that was in it. What ships instead is two design files under
+ * `docs/superpowers/specs/assets/claude-design/`, which the document now names as the
+ * pixel authority. So the last describe block below holds the absence rather than a
+ * pointer: `docs/reference/` is not in the tree, and neither this document nor
+ * `CLAUDE.md` may send anybody to it.
  */
 
 import { describe, expect, it } from "vitest";
@@ -93,11 +94,41 @@ function rootDeclarations(): Map<string, string> {
 
 const DECLARATIONS = rootDeclarations();
 
+/**
+ * The `--tervin-*` properties every chrome writes at one value.
+ *
+ * The radius scale left `base.css` in phase 2: `--radius-panel` is
+ * `var(--tervin-radius-panel)`, so a chain that stopped at `:root` could not reach the
+ * literal the document publishes. Agreement is the condition: the geometry is global, and
+ * a corner the chromes disagreed on would be a number this document could not print once.
+ * A property they disagree on is absent here, so `resolve` fails by name rather than
+ * taking the first chrome's answer; the elevation and the scrim are that case, and the
+ * materials block below reads them per chrome instead.
+ */
+const CHROME_TOKENS = ((): Map<string, string> => {
+  const written = CHROMES.map((chrome) => {
+    const seen = new Map<string, string>();
+    const recorder = {
+      style: { setProperty: (k: string, v: string) => void seen.set(k, v) },
+      dataset: {} as Record<string, string>,
+    };
+    applyChrome(chrome, recorder as unknown as HTMLElement);
+    return seen;
+  });
+  const shared = new Map<string, string>();
+  for (const [name, value] of written[0]!) {
+    if (written.every((w) => w.get(name) === value)) shared.set(name, value);
+  }
+  return shared;
+})();
+
 /** The literal a token ends at, with every `var()` on the way substituted. */
 function resolve(name: string, seen: string[] = []): string {
   if (seen.includes(name)) throw new Error(`${name} resolves through itself`);
-  const declared = DECLARATIONS.get(name);
-  if (declared === undefined) throw new Error(`${name} is not declared in base.css :root`);
+  const declared = DECLARATIONS.get(name) ?? CHROME_TOKENS.get(name);
+  if (declared === undefined) {
+    throw new Error(`${name} is neither in base.css :root nor written by every chrome`);
+  }
   return declared
     .replace(/var\(\s*(--[A-Za-z0-9_-]+)\s*\)/g, (_, ref: string) => resolve(ref, [...seen, name]))
     .replace(/\s+/g, " ")
@@ -118,10 +149,6 @@ function numbers(list: string): number[] {
   return [...list.matchAll(/[\d.]+/g)].map(([n]) => Number.parseFloat(n));
 }
 
-/** `rgba(20, 21, 20, 0.42)` and `rgba(20,21,20,0.42)` are one value written two ways. */
-function tight(value: string): string {
-  return value.replace(/\s+/g, "");
-}
 
 /** A declaration inside one rule of `base.css`, comments stripped first. */
 function ruleProperty(selector: string, property: string): string {
@@ -163,47 +190,34 @@ describe("the scales docs/DESIGN.md publishes", () => {
     ).toEqual(scale("--text-"));
   });
 
-  it("prints_both_height_sets_base_css_declares_and_no_member_outside_them", () => {
-    // Two sentences rather than one, because the document now publishes two closed sets:
-    // four rungs for a control inside a surface, and two chrome heights for a control
-    // inside a band. Read separately and compared as a union, so a chrome height
-    // wandering into the surface sentence fails here rather than passing as a set that
-    // still adds up.
-    const surface = claim(
-      /Controls inside a surface are \*\*([\d /]+)\*\* px tall/,
-      "the surface control height set",
-    );
-    const chrome = claim(
-      /Controls inside a \*\*chrome band\*\* are \*\*([\d /]+)\*\*/,
-      "the chrome control height set",
+  it("prints_the_one_height_set_base_css_declares_and_no_member_outside_it", () => {
+    // One sentence, because the document publishes one closed set. It was two: four
+    // rungs for a control inside a surface, two chrome heights for a control inside a
+    // band, and the split went with the Glow scale, which puts both families on one
+    // scale of six. The union check that guarded the seam between the two sentences is
+    // now the whole assertion.
+    const stated = claim(
+      /Controls are \*\*([\d /]+)\*\* px tall/,
+      "the control height set",
     );
 
-    // Five since the redesign, and the fifth arrived in the document and the stylesheet
-    // together, which is the whole shape this test enforces. 28 is the filter chip and
-    // it has one reader; the argument for admitting it — a rung arrives with a role
-    // attached or not at all — is at `--h-28` in `base.css` and in COMPONENTS.md.
     expect(
-      numbers(surface[1]!),
-      `The surface control heights in docs/DESIGN.md are not the five rungs. The ` +
-        `document says there is no sixth, so a sixth token has to either arrive in ` +
-        `that sentence or not exist.`,
-    ).toEqual([20, 22, 26, 28, 30]);
-    expect(
-      numbers(chrome[1]!),
-      `The chrome control heights in docs/DESIGN.md are not --h-31 and --h-32.`,
-    ).toEqual([31, 32]);
-
-    expect(
-      [...numbers(surface[1]!), ...numbers(chrome[1]!)].sort((a, b) => a - b),
-      `The two height sentences in docs/DESIGN.md do not together account for every ` +
-        `--h-* token base.css declares.`,
+      numbers(stated[1]!),
+      `The control heights in docs/DESIGN.md are not the six rungs base.css declares. ` +
+        `The document says there is no seventh, so a seventh token has to either arrive ` +
+        `in that sentence or not exist.`,
     ).toEqual(scale("--h-"));
+    expect(scale("--h-"), "the height scale is no longer six rungs").toHaveLength(6);
   });
 
   it("prints_the_radius_rungs_base_css_declares", () => {
-    // The document writes them as `4 (chips) / 5 (buttons, inputs) / …`, so only a
-    // number immediately before a parenthesised role is a rung — which keeps the "8
-    // and 10 are one decision" sentence after it out of the list.
+    // The document writes them as `6 (chips, inner cards) / 8 (buttons, inputs) / …`, so
+    // only a number immediately before a parenthesised role is a rung, which keeps the
+    // "12 and 16 are one decision" sentence after it out of the list.
+    //
+    // Five of the seven resolve through the chrome's own `--tervin-radius-*`, which is
+    // what `CHROME_TOKENS` above exists for: a corner the document prints is one
+    // `applyChrome` writes, and the two are joined here rather than copied.
     const stated = claim(/Radius: ((?:[\d.]+ \([^)]*\) ?\/? ?)+)\. /, "the radius scale");
     const rungs = [...stated[1]!.matchAll(/([\d.]+) \(/g)].map(([, n]) => Number(n));
 
@@ -336,16 +350,48 @@ describe("the layout thresholds docs/DESIGN.md publishes", () => {
 });
 
 describe("the materials docs/DESIGN.md publishes", () => {
-  it("quotes_the_one_shadow_and_the_one_scrim_from_the_stylesheet", () => {
-    // Both were re-authored in spec 20.7 because a value picked against a dark page
-    // is wrong on a light one, and both are single points of failure: one shadow and
-    // one scrim in the whole product, so a stale quotation here is the only place a
-    // reader would find the old value.
-    const shadow = claim(/One shadow exists in the entire product:\*\* `([^`]+)`/, "the shadow");
-    expect(tight(shadow[1]!)).toBe(tight(resolve("--shadow-overlay")));
+  it("names_the_rung_the_base_stylesheet_raises_with_and_the_one_scrim", () => {
+    // Both were re-authored in spec 20.7 because a value picked against a dark page is
+    // wrong on a light one, and the scrim is still a single point of failure: one scrim in
+    // the whole product, so a stale claim here is the only place a reader would find the
+    // wrong one.
+    //
+    // **The document quoted two values and now names two tokens, because there are three
+    // of each.** A chrome states its own scrim and its own elevation rungs: the flat two
+    // still state exactly what this sentence used to quote, and Glow states a deeper pair
+    // for a near-black glass page, so a single quotation here would have been true of two
+    // chromes and wrong about the third. The three values are in the token table above and
+    // `holds_the_three_values_applyChrome_writes_for_every_row` checks each of them; what
+    // this test holds is the sentence a reader acts on: which token the rule reads.
+    //
+    // **The elevation sentence used to say one rule read one rung and this is the pin that
+    // moved with it.** It was written when nothing but `.overlay-surface` cast a shadow;
+    // the Glow library brought eleven more rules across all three rungs, so the true
+    // sentence is narrower and names the file it is about. `geometry.test.ts` enumerates
+    // every raised rule in both stylesheets and is the other half of the claim.
+    const elevation = claim(
+      /`base\.css` raises exactly one thing: `([^`]+)` on `\.overlay-surface`, which is each\s+chrome's `([^`]+)`/,
+      "the elevation",
+    );
+    expect(elevation[1]).toBe("--shadow-overlay");
+    expect(ruleProperty("\\.overlay-surface", "box-shadow")).toBe(`var(${elevation[1]})`);
+    expect(DECLARATIONS.get(elevation[1]!)).toBe(`var(${elevation[2]})`);
 
-    const scrim = claim(/One scrim exists, at one value:\*\* `([^`]+)`/, "the scrim");
-    expect(tight(scrim[1]!)).toBe(tight(ruleProperty("\\.overlay-scrim", "background")));
+    const scrim = claim(/One scrim exists, in one rule:\*\* `([^`]+)`, in `\.overlay-scrim`/, "the scrim");
+    expect(ruleProperty("\\.overlay-scrim", "background")).toBe(`var(${scrim[1]})`);
+
+    // And every chrome writes both, so the two names the document hands a reader resolve
+    // under whichever chrome they are in rather than under one of them.
+    for (const chrome of CHROMES) {
+      const written = new Map<string, string>();
+      const recorder = {
+        style: { setProperty: (k: string, v: string) => void written.set(k, v) },
+        dataset: {} as Record<string, string>,
+      };
+      applyChrome(chrome, recorder as unknown as HTMLElement);
+      expect(written.get(elevation[2]!), `${chrome.id} writes no ${elevation[2]}`).toBeTruthy();
+      expect(written.get(scrim[1]!), `${chrome.id} writes no ${scrim[1]}`).toBeTruthy();
+    }
   });
 
   it("draws_the_focus_ring_and_the_disabled_state_at_the_values_the_rules_hold", () => {
@@ -363,25 +409,137 @@ describe("the materials docs/DESIGN.md publishes", () => {
     expect(ruleProperty(":disabled", "opacity")).toBe(String(Number(disabled[1]) / 100));
   });
 
-  it("states_a_motion_duration_and_a_ceiling_the_stylesheet_stays_under", () => {
-    const stated = claim(
-      /Motion is \*\*(\d+)ms,.*?nothing anywhere may exceed (\d+)ms/,
-      "the motion duration and its ceiling",
-    );
-    expect(`${stated[1]}ms`).toBe(resolve("--motion-fast"));
+  it("states_a_motion_ceiling_the_stylesheet_stays_under", () => {
+    const stated = claim(/\*\*No motion exceeds (\d+)ms\.\*\*/, "the motion ceiling");
+
+    // The hover is the one duration the document prints as a number *and* names the token
+    // for, so it is read back rather than quoted here: a literal in this file would let
+    // the document and the token drift together past a test that agreed with neither.
+    const hover = claim(/A hover is still (\d+)ms, `(--motion-[a-z-]+)`/, "the hover duration");
+    expect(`${hover[1]}ms`).toBe(resolve(hover[2]!));
+
+    // And the scrim, which is the same token again under a different sentence. The two
+    // both read `--motion-fast`, so a change to it has to move two paragraphs, and this is
+    // what says so rather than leaving the second as an unchecked repetition.
+    const scrim = claim(/An overlay's scrim fades 0 to ([\d.]+) over (\d+)ms/, "the scrim fade");
+    expect(`${scrim[2]}ms`).toBe(resolve("--motion-fast"));
+    expect(ruleProperty("\\.overlay-scrim", "animation")).toContain("var(--motion-fast)");
 
     // The ceiling is a bound rather than a rung, so it is checked the way a bound has
     // to be: against every duration in the stylesheet rather than against a token.
     // `design/motion.test.ts` owns the same rule over the call sites; what is added
     // here is that the number the *document* prints is the one being enforced.
+    //
+    // Milliseconds only, and that is exact rather than lucky: a loop is written in
+    // seconds and is not what this bound is about, so a period of `1.2s` is out of this
+    // scan by its unit. One written `1200ms` would be caught here and would be a false
+    // alarm, which is the safe direction for a scan to be wrong in.
     const css = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
     const durations = [...css.matchAll(/([\d.]+)ms\b/g)].map(([, ms]) => Number(ms));
     expect(durations.length, "base.css declares no durations; the scan is broken")
       .toBeGreaterThan(2);
     expect(
-      durations.filter((ms) => ms > Number(stated[2])),
+      durations.filter((ms) => ms > Number(stated[1])),
       `A duration in base.css is longer than the ceiling docs/DESIGN.md publishes.`,
     ).toEqual([]);
+  });
+
+  it("prints_the_motion_table_and_every_duration_in_it_is_one_the_code_carries", () => {
+    // The table is the design's section 12 and it is nine rows. Parsed from the raw
+    // document rather than from `FLOW`, because a markdown table is the one structure in
+    // this file whose line breaks are the syntax.
+    const table = claim(
+      /Motion is a table rather than a sentence[^\n]*\n\n(\| Interaction[\s\S]*?)\n\n/,
+      "the motion table",
+      DESIGN_MD,
+    );
+    const rows = table[1]!
+      .split("\n")
+      .slice(2)
+      .map((line) => line.split("|").map((cell) => cell.trim()))
+      .map((cells) => ({ interaction: cells[1]!, duration: cells[2]! }));
+
+    expect(
+      rows.map((row) => row.interaction),
+      `The rows of the motion table changed. It is the design's section 12 verbatim; a ` +
+        `row added here is an interaction nothing has been measured against.`,
+    ).toEqual([
+      "Modal enter / exit",
+      "Card pill change",
+      "Graph node appear",
+      "Active edge flow",
+      "Sparkline point",
+      "Toast",
+      "Tab underline",
+      "Rail active border",
+      "Running block accent",
+    ]);
+
+    // Every millisecond figure in the Duration column is a rung `base.css` declares.
+    // Not which token, for every row: the sparkline's 200 and the underline's 200 are
+    // one number under two roles and only one of them has a name, so the claim that can
+    // be made of all nine is that the table invents no duration. The rows whose token is
+    // unambiguous are pinned by name below.
+    const rungs = new Set(
+      [...DECLARATIONS.entries()]
+        .filter(([name]) => name.startsWith("--motion-"))
+        .map(([, value]) => value),
+    );
+    const invented: string[] = [];
+    for (const row of rows) {
+      for (const [, ms] of row.duration.matchAll(/(\d+)ms/g)) {
+        if (!rungs.has(`${ms}ms`)) invented.push(`${row.interaction}: ${ms}ms`);
+      }
+      // A loop is not a rung and has no token: its period is written at the rule that
+      // starts it. What is checked is the band, whose two numbers `design/motion.test.ts`
+      // owns and holds over every loop in the stylesheet.
+      for (const [, seconds] of row.duration.matchAll(/([\d.]+)s loop/g)) {
+        const ms = Number(seconds) * 1000;
+        if (ms < 1000 || ms > 2000) invented.push(`${row.interaction}: ${seconds}s`);
+      }
+    }
+    expect(
+      invented,
+      `A duration in the motion table is not one base.css declares. Either add the ` +
+        `rung with its reason or correct the document.`,
+    ).toEqual([]);
+
+    const rung = (interaction: string): string =>
+      rows.find((row) => row.interaction === interaction)!.duration;
+    expect(rung("Modal enter / exit")).toBe(
+      `${resolve("--motion-modal-in")} / ${resolve("--motion-modal-out")}`,
+    );
+    expect(rung("Card pill change")).toBe(resolve("--motion-pill"));
+    expect(rung("Graph node appear")).toBe(resolve("--motion-node"));
+    expect(rung("Toast")).toBe(
+      `${resolve("--motion-toast-in")} in / ${resolve("--motion-toast-out")} out`,
+    );
+    expect(rung("Tab underline")).toBe(resolve("--motion-underline"));
+    expect(rung("Rail active border")).toBe(resolve("--motion-underline"));
+
+    // The two looping rows name a keyframe each, and the third loop the stylesheet
+    // declares is named in the prose below the table rather than in it. All three are
+    // asserted here so a loop cannot be declared without the document saying it exists.
+    for (const name of ["edge-flow", "accent-pulse", "glow-pulse"]) {
+      expect(BASE_CSS, `base.css declares no @keyframes ${name}`).toContain(
+        `@keyframes ${name}`,
+      );
+    }
+    expect(claim(/`glow-pulse`, ([\d.]+)s, the/, "the third loop's period")[1]).toBe("1.6");
+
+    // The edge's dash pattern is two numbers in a Notes cell, and the keyframe is where
+    // they are spent: `edge-flow` offsets by two whole periods of dash plus gap, which is
+    // what makes the loop seamless. Cheap to check and worth checking, because -28 is the
+    // kind of number that survives a change to either figure beside it and stops meaning
+    // what its comment says. The dash and the gap themselves reach a painted edge as
+    // `stroke-dasharray` on the rule that reads this keyframe, which is Task 5's Graph.
+    const dash = claim(/dash-offset, (\d+)px dash, (\d+)px gap/, "the edge's dash pattern");
+    const offset = /@keyframes edge-flow \{[^}]*stroke-dashoffset:\s*(-?\d+)/.exec(
+      BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " "),
+    );
+    expect(offset, "base.css no longer offsets edge-flow by a number this can read")
+      .not.toBeNull();
+    expect(Number(offset![1])).toBe(-2 * (Number(dash[1]) + Number(dash[2])));
   });
 });
 
@@ -416,18 +574,38 @@ describe("the colour table docs/DESIGN.md publishes", () => {
 
   const COLOURS = colourSection();
 
-  /** Every row of the four-column chrome table: property, Graphite, Paper. */
-  const ROWS = [...COLOURS.matchAll(/^\| `(--[\w-]+)`[^|]*\| `(#[0-9A-Fa-f]{6})` \| `(#[0-9A-Fa-f]{6})` \|/gm)]
-    .map(([, property, graphite, paper]) => ({ property: property!, graphite: graphite!, paper: paper! }));
+  /**
+   * Every row of the five-column token tables: property, Glow, Graphite, Paper.
+   *
+   * **Any cell text rather than a hex, and three value columns rather than two.** Both
+   * changed when Glow arrived and both had to. A third chrome is a third column, and the
+   * document publishes values that are not colours at all now: a filter function, three
+   * box-shadows, a `color-mix`, five lengths, and a gradient whose own text contains two
+   * hexes. A regex that required `#RRGGBB` would not have failed on those rows, it would
+   * have *skipped* them, which is the quiet direction: the table would have grown
+   * thirteen rows nothing checked while every assertion here stayed green.
+   *
+   * So a cell is matched as whatever sits between the backticks and compared to what
+   * `applyChrome` writes by exact string. The section holds two tables of this shape, the
+   * colours and the materials, and one regex reads both.
+   */
+  const ROWS = [
+    ...COLOURS.matchAll(/^\| `(--[\w-]+)`[^|]*\| `([^`|]+)` \| `([^`|]+)` \| `([^`|]+)` \|/gm),
+  ].map(([, property, glow, graphite, paper]) => ({
+    property: property!,
+    glow: glow!,
+    graphite: graphite!,
+    paper: paper!,
+  }));
 
-  it("holds_the_two_values_applyChrome_writes_for_every_row", () => {
-    expect(ROWS.length, "the chrome colour table in docs/DESIGN.md is unreadable")
-      .toBeGreaterThan(15);
+  it("holds_the_three_values_applyChrome_writes_for_every_row", () => {
+    expect(ROWS.length, "the chrome token tables in docs/DESIGN.md are unreadable")
+      .toBeGreaterThan(30);
 
     const wrong = ROWS.flatMap((row) =>
       CHROMES.flatMap((chrome) => {
         const written = WRITES.get(chrome.id)!.get(row.property);
-        const stated = chrome.id === "paper" ? row.paper : row.graphite;
+        const stated = row[chrome.id as "glow" | "graphite" | "paper"];
         return written !== undefined && written.toLowerCase() === stated.toLowerCase()
           ? []
           : [`${row.property} under ${chrome.id}: document ${stated}, chrome ${written ?? "nothing"}`];
@@ -436,7 +614,7 @@ describe("the colour table docs/DESIGN.md publishes", () => {
 
     expect(
       wrong,
-      `The chrome colour table in docs/DESIGN.md does not hold the values ` +
+      `The chrome token tables in docs/DESIGN.md do not hold the values ` +
         `themes.ts writes. This table was one dark column for the whole life of the ` +
         `two-chrome split, and its border row printed #323634 — a colour that is in ` +
         `the v2 mockup and has never been in the app.`,
@@ -479,6 +657,10 @@ describe("the colour table docs/DESIGN.md publishes", () => {
 
     expect(printed.length, "the colour section prints no hexes; the scan is broken")
       .toBeGreaterThan(20);
+    // Every hex inside a `linear-gradient(...)` or a `color-mix(...)` cell has to be a
+    // value some chrome writes on its own too, which is what makes the check below reach
+    // inside those cells rather than past them: Glow's gradient prints `#22D3EE`, and the
+    // reason that passes is `--tervin-role-coder`, not the gradient it is written in.
     expect(
       [...new Set(printed)].filter((hex) => !painted.has(hex)),
       `docs/DESIGN.md's colour section prints a hex no chrome writes. A colour in ` +
@@ -487,9 +669,10 @@ describe("the colour table docs/DESIGN.md publishes", () => {
   });
 
   it("says_the_well_interior_does_not_move_between_the_chromes", () => {
-    // The document's claim is that a screenshot of output is the same artefact under
-    // either chrome. That is only true while every well-interior property is equal
-    // across the two, so the claim is checked rather than repeated.
+    // The document's claim is that a screenshot of output is the same artefact under any
+    // chrome. That is only true while every well-interior property is equal across all
+    // three, so the claim is checked rather than repeated, and it is checked over
+    // `CHROMES` rather than over a pair.
     // Two of the `--tervin-well-*` family are excluded because they are *grounds* rather
     // than things drawn on a ground, and both have their own row in the table with both
     // columns printed. `--tervin-well-line` is the well's boundary with the chrome and
@@ -691,13 +874,19 @@ describe("the prose budgets docs/DESIGN.md publishes", () => {
 });
 
 describe("the reference pointer", () => {
-  it("points_at_no_mockup_at_all_now_that_none_ships", () => {
+  it("sends_nobody_to_the_superseded_build_directory_that_no_longer_exists", () => {
     // Two rules stood here: one holding the pointer paragraph to naming the v2 build and
     // calling it superseded, and one recording that the v3 build was absent. Both existed
     // because a pointer that resolves can still lead an implementer to dark-first chrome
     // with the well painted the same colour as the panel — a defect invisible to a link
     // check. `docs/reference/` is gone, so the honest guard is the opposite one: the
     // document must not send anybody to a directory that is not there.
+    //
+    // **The name is what this holds and not what it used to claim.** It read
+    // `points_at_no_mockup_at_all_now_that_none_ships`, which was a claim about the whole
+    // repository that this test never made and that the tree contradicts: two design files
+    // ship, under `docs/superpowers/specs/assets/claude-design/`, and they are the pixel
+    // authority the document now names. The absence checked here is one directory's.
     expect(existsSync(join(DOCS, "reference"))).toBe(false);
     expect(
       DESIGN_MD,
@@ -717,7 +906,7 @@ describe("the reference pointer", () => {
 
     expect(
       asserted,
-      `docs/DESIGN.md calls itself dark-first. Two chromes ship and one of them is ` +
+      `docs/DESIGN.md calls itself dark-first. Three chromes ship and one of them is ` +
         `light; a rule written for a dark page is a rule that has to be argued again ` +
         `for a light one, and every value re-picked in spec 20 was re-picked for that.`,
     ).toEqual([]);

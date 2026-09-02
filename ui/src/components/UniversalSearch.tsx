@@ -1224,7 +1224,7 @@ function Chip({
  */
 function pickerStyle(on: boolean) {
   return {
-    height: "var(--h-22)",
+    height: "var(--h-28)",
     padding: "0 var(--sp-3)",
     fontSize: "var(--text-meta)",
     borderColor: on ? "var(--tervin-accent)" : undefined,

@@ -495,9 +495,9 @@ so the next sweep does not "fix" them.
 - **A runtime with nothing unclassified draws no row in Settings.** "0 unclassified"
   would claim Tervin models everything that runtime can send. It knows only that it
   classified everything that runtime *has* sent.
-- **No progress bar, anywhere.** Not for a background task, not for a Block, not for an
-  agent turn. The refusal has not moved since this list was written; the argument for it
-  has, and the argument is the part that has to survive a reader who objects to it. What
+- **No progress bar over work in flight.** Not for a background task, not for a Block, not
+  for an agent turn. The refusal has not moved since this list was written; the argument for
+  it has, and the argument is the part that has to survive a reader who objects to it. What
   it used to say is that nothing Tervin runs can be asked how far through it is — which
   remains true, since none of these has anything to ask — but that was only ever shorthand
   for *no number exists*, and one does. Spec 31 taught the scanner OSC 9;4: a program
@@ -519,6 +519,47 @@ so the next sweep does not "fix" them.
   drawn from it would be a true number in the wrong one. Elapsed time is the thing Tervin
   itself knows, and it is still what ticks.
 
+  **This entry said "anywhere" until the Glow component library, and the word was doing two
+  jobs.** One of them it still does: no bar may be drawn over work in flight, in any voice,
+  from any of the three sources above. The other was an accident of when the list was
+  written, because at the time there was no number in the product with a denominator at
+  all. There is now. `Bar` in `ui/src/design/glow/Bar.tsx` draws acceptance criteria met
+  against acceptance criteria written, and both halves of that fraction are things a person
+  typed into a spec. Nothing about it is an estimate, nothing about it is somebody else's
+  claim rendered in Tervin's geometry, and it does not move under Tervin's hand: it changes
+  when a criterion is checked off, which is a fact rather than a projection. `CLAUDE.md`'s
+  instant reject has always been worded for exactly this shape, *a progress bar whose
+  denominator is not the criteria you wrote*, and the sentence carves the exception out by
+  naming what a legitimate denominator is.
+
+  The component carries the same discipline in the one place it could be lost: **with no
+  criteria written it draws no track at all** and says "no acceptance criteria written"
+  instead, in the muted mono the percentage above a real meter is set in, with no `title`.
+  A track at 0% would be a picture of a measurement that does not exist, which is why the
+  design file's own fourth swatch, a track labelled "no criteria", is not followed. Drawing
+  nothing whatsoever was the first answer and it is wrong for the same reason: a card with no
+  meter and a card whose meter has not loaded then look identical, and "this spec has no
+  acceptance criteria" is a fact worth reading. `no_component_outside_the_criteria_meter_renders_a_bar_element` is the scan, and it
+  is the "anywhere" half kept: a named file may draw a bar and every other file in `ui/src`
+  may not, so a second one is a decision somebody makes in this document rather than a commit.
+
+  **The Glow composites made that second decision, and it is a narrower one than the
+  first.** `Timeline` in `ui/src/design/glow/Timeline.tsx` draws a playhead over a recorded
+  run, and a playhead is a `role="slider"`, which cannot exist without the attribute that
+  states its current value. That attribute is one of the four the scan looks for, so the
+  exemption is written per attribute rather than per file: `Timeline` may state a slider's
+  value and may not draw a progress bar, a `<progress>` or a `<meter>`, and a scan that
+  exempted the whole file would have licensed all four.
+
+  What earns it is the relationship the number describes. Everything this entry refuses is
+  Tervin narrating somebody else's work: an estimate of when a command will finish, a
+  program's own percentage in Tervin's geometry, a count with no total drawn as though it
+  had one. A playhead is the reader's own hand. The value is a position they set by
+  dragging, moving it undoes nothing and predicts nothing, and what changes is which moment
+  of a run that already happened the graph beside it renders. Refusing the attribute would
+  have left the one scrub control in the product unreachable from a screen reader and
+  changed nothing about the claim this section makes.
+
 ## Further reading
 
 - [`DESIGN.md`](./DESIGN.md) — the instant rejects this list enforces one of
@@ -539,8 +580,13 @@ so the next sweep does not "fix" them.
   number and its attribution, `draws_no_track_beside_the_number` and
   `sizes_nothing_on_the_row_by_the_number_the_program_stated` for the half §8 asserts, the
   second by rendering the same row at 7% and at 93% and requiring every element to lay
-  out identically — a track needs no role to be one. The word "anywhere" is a claim about
-  `ui/src` rather than about one row, and
-  `no_component_anywhere_in_the_tree_renders_a_bar_element` is what holds it.
+  out identically, a track needs no role to be one. The refusal is a claim about `ui/src`
+  rather than about one row, and
+  `no_component_outside_the_criteria_meter_renders_a_bar_element` is what holds it, together
+  with the two named exemptions §8 argues for and the assertion beside them that each exempt
+  file still writes the thing its entry was written for. Their own evidence is
+  `ui/src/design/glow/bar.dom.test.tsx` for the meter and
+  `ui/src/design/glow/timeline.dom.test.tsx`'s
+  `is_a_slider_that_reports_where_the_reader_put_it` for the playhead.
   Where the number's own behaviour is covered, from the event through the tab to the row,
   is `ui/src/app.progress.dom.test.tsx`.

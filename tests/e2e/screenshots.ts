@@ -106,7 +106,7 @@ nothing compares them under any.
 
 Three further claims go red for what the window looked like, and they are measured off
 the live window rather than off anything stored. tests/e2e/appearance.e2e.ts asserts,
-under both chromes, that every overlay draws the corner --radius-lg specifies, that the
+under both chromes, that every overlay draws the corner --radius-modal specifies, that the
 well is a surface of its own and nothing the window paints reaches the floor, and that no
 text outside the terminal renders below 10.5px. They read the running document and the frame it produced and compare
 them against the design system's own tokens, never against a stored picture.

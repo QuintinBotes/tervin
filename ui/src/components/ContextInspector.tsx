@@ -680,7 +680,7 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
       {/*
         The command echo: spec 20.9's named slab, drawn on the well's material inside
         chrome so a command quoted here reads the same as the command in the pane, under
-        either chrome.
+        any chrome.
 
         `{request.action}` and nothing else. The string is the runtime's, unexpanded —
         `sqlx migrate run --database-url $DATABASE_URL` shows the variable and never its

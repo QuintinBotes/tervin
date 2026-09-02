@@ -6,6 +6,19 @@ Every component Tervin draws, with its pinned geometry. One file, one set of num
 is the authority on *controls*, and its Components section points here rather than
 repeating a value that could then drift.
 
+**What this file describes is being replaced, and it says so while that is happening.** The
+vocabulary from phase 2 on is the Glow library under `ui/src/design/glow/`, and all of it is
+built: twenty-four components, twelve primitives and twelve composites, each with a dom test
+of every state the design draws for it, documented in the section below before the vocabulary
+they replace. The surface vocabulary of
+[`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx), the header, the filter
+chip, the data table and the rows below it, is retired as phase 2c re-composes each of its
+readers. Nothing here is stale on that account: every number below is one the stylesheet holds
+and a test reads back today, and the legacy set is what the product draws right now, because
+no Glow component is mounted anywhere until phase 2b puts the first one on a surface. What the
+notice buys is the thing a reader would otherwise have to guess, which is whether to build a
+new surface out of these. Build it out of the Glow set.
+
 **The numbers here are enforced, not published.** `ui/src/design/components.test.ts` reads
 them out of `ui/src/design/base.css` and fails when they move; it also fails on a control
 height written anywhere in `ui/src` outside the pinned set.
@@ -47,42 +60,477 @@ credential on screen and into every screenshot of that screen.
 
 ---
 
+## The Glow library
+
+Twenty-four components in [`ui/src/design/glow/`](../ui/src/design/glow/), drawn from
+`Components.dc.html`, which is the pixel authority for components, and from
+`Tervin.dc.html` for the four that are surfaces' furniture rather than controls: the rail,
+the top bar, the graph and the run timeline. They are the vocabulary every surface from
+phase 2 on is composed out of; everything below this section is the set they replace, kept
+while its readers are re-composed one at a time.
+
+Twelve are **primitives**, which is a control or a mark a reader acts on directly: Panel,
+Card, Pill, Chip, Button, Segmented, Toggle, Field, Kebab, Empty, Bar, Sparkline. Twelve are
+**composites**, which are made of the primitives and of layout: Select, Modal, Toast, Table,
+Tabs, Rail, TopBar, StatChip, Graph, Timeline, Chart, DiffView. The split is a reading aid
+rather than a rule, and it holds in one direction only: a composite may use a primitive and
+no primitive imports a composite.
+
+Five rules hold over all twenty-four of those components, the twelve primitives and the
+twelve composites named above, and each has a test rather than a paragraph:
+
+- **Every colour is a `--tervin-*` token or a `color-mix` of one.** No hex, no `rgb()`, no
+  literal in any `.tsx` beside the sheet.
+  `writes_no_colour_literal_in_the_stylesheet_or_in_any_component_beside_it` scans the
+  directory. That is what keeps a component from ever asking which chrome it is in. There is
+  exactly one prop in the library that carries a colour value, `Select`'s `colour`, and it
+  is a provider's brand hue rather than a chrome's: its entry argues it.
+- **Every height is a rung** except nine, which are enumerated with their arguments in
+  `reads_a_rung_for_every_height_but_the_nine_that_are_not_control_heights`. Two are the
+  switch's 22px track and the 24px square a bare glyph is aimed at; two more are squares a
+  glyph sits in, the select's provider tile and the rail's icon slot; two are panels above
+  the scale rather than controls, the stat chip's 96 and the chart's 120; and three are named
+  properties drawn in more than one place, `--glow-row-h` at 48, `--glow-badge-h` at 40 and
+  `--glow-list-row-h` at 40. None of the nine is a control height, and the scan has a floor
+  at 20 and no ceiling: the two panels sat above the old one and outside the enumeration at
+  the same time, which is the state the check exists to prevent.
+- **Every corner is one of the five role tokens** except thirteen graphics corners, held the
+  same way by `reads_a_role_token_for_every_corner_but_the_graphics_that_are_not_surfaces`:
+  the switch track's 11 (half its own height), two 50% circles, four 3px halves of a 6px
+  track, five 2px capsules on the thinnest marks in the library, and the rail's asymmetric
+  `0 2px 2px 0`, which is flush to the panel's edge so only the two corners inside it are
+  rounded.
+- **A disabled control renders its reason as text beside itself**, in
+  `<span class="glow-reason">` at 11.5px amber, never as a `title`. Every component that can
+  be disabled asserts both halves: the text is there and the tooltip is not. A Select row is
+  the one place the reason is per *offer* rather than per control, because
+  "codex not found on PATH" is true of one row and false of the four around it.
+- **A one-shot enter belongs to the component that enters.** `base.css` declares the three
+  loops and `fade-in`, because a loop's period is a system-wide decision and every enter in
+  the product collapses to that one fade; `glow.css` declares the five keyframes the
+  composites move with, and a `prefers-reduced-motion` block replacing each of them by name.
+  `every_keyframe_is_named_with_the_rule_that_reads_it_and_the_rule_that_stops_it` reads
+  both sheets through a real CSSOM and prints the pairing.
+
+Gradient, glow and the loop keyframes are read only from the selectors `design/live.ts`
+names, which is what `design/chrome.test.ts` and `design/motion.test.ts` hold over
+`glow.css`. Three elements carry the gradient at rest: the primary button, the mark, and the
+criteria bar's fill, whose class the run timeline's elapsed portion also wears because it is
+the same claim about the same kind of element.
+
+### Panel: `.glow-panel`
+
+`Panel({ elevation?: 0|1|2|3, glass?, className?, children })`. Radius **12**
+(`--radius-panel`), 1px `--tervin-glass-border`, `--tervin-glass` fill. Elevation 0 is the
+absence of a shadow and wears no class; 1, 2 and 3 wear `.is-elevated-1..3` and read the
+chrome's three rungs. `glass` adds `backdrop-filter` and is opt-in because blur over the
+flat page shows nothing and still costs a compositing layer.
+`panel.dom.test.tsx`: 5 tests.
+
+### Card: `.glow-card`
+
+`Card({ state?, disabledReason?, onKebab?, children })`. Radius **10** (`--radius-card`),
+**16** padding (`--sp-7`), glass with the blur always on, elevation 1 at rest and 2 under
+the pointer with the border going 1px → 1.5px. `.is-running` is a cyan edge at 38% with a
+hairline ring of the same colour at 12% and elevation 1 restated under it, `.is-waiting` the
+same shape in amber. The ring is not the glow: `--tervin-glow-cyan` is a 24px bloom at 35%
+and belongs to the pill, and a single-value `box-shadow` would replace the card's resting
+elevation so the one card that is doing something would be the one casting no shadow.
+`.is-selected` and
+`:focus-visible` a 2px violet ring at 40% at offset 2, `.is-disabled` 0.5 opacity. Focusable
+at `tabindex=0` so the design's Focus swatch is reachable at all; not focusable and no kebab
+while disabled, because a menu of actions that will not run is worse than none.
+`card.dom.test.tsx`: 12 tests.
+
+### Pill: `.glow-pill`
+
+`Pill({ state, label })`. Height **20** (`--h-20`), radius **6**, 11.5px at 500, a 6px
+`aria-hidden` dot and the word, always. **Ten** states across six colours: running and
+approved cyan, waiting and clarifying amber, done green, failed red, paused / held / draft
+grey, executing violet. The design's `V.pills` has eleven rows and this has ten states,
+which is not one missing: `done` appears in that table twice, once for a task and once for
+a spec, and both draw the same word in the same green. The fill is the state colour at
+**7.8%** and the border at **35%**, which are the alpha bytes of the design's own
+`color + "14"` and `color + "59"` read as the eight-digit hex they are. Three of the ten
+glow and pulse at 1.6s (running, waiting, executing) and the component marks those with
+`data-live`, because `.is-executing` is not one of the eight live-state selectors and a glow
+keyed on it alone would be invisible to the scan that holds the rule.
+`pill.dom.test.tsx`: 13 tests, one per state plus the live set, the caller's own word
+and a non-vacuity check against the union.
+
+### Chip: `.glow-chip`
+
+`Chip({ kind, label, selected?, badge?, live?, sparkline?, onPress? })`. Filter and stat at
+**28** (`--h-28`), 11.5px; runtime and key tags at **20** (`--h-20`) in the chrome's mono at
+10.5px, uppercase, 0.06em. Filter and stat are `<button>`; the two tags are `<span>`, because
+a tag rendered as a button is a focus stop that does nothing. Chosen is the gradient fill with
+`--tervin-accent-ink` as the label. A stat chip's badge is tinted amber and glows only while
+`live`. `chip.dom.test.tsx`: 9 tests.
+
+### Button: `.glow-button`
+
+`Button({ variant, size?, disabled?, disabledReason?, label?, onClick, children })`. Three rungs by
+role: inline **32** at 11px padding, form **36** at 16, modal **44** at 22, all radius **8**.
+12.5px at 500, and 600 on the primary. Primary is the gradient fill with the violet glow at
+rest (`.is-primary` is one of the three at-rest gradient carriers), hovering to
+`brightness(1.08)` and pressing to `scale(0.98)`; disabled it goes to a grey fill at full
+opacity rather than dimming, because a gradient at 40% is still a gradient. Ghost is a 1px
+`--tervin-line` border hovering to the panel at 40%, disabled at 0.4. The reason is joined to
+the control with `aria-describedby` and its id is per instance. `label` is the accessible name
+for a button whose child is a glyph, which the run timeline's transport is the library's
+first of; it is optional and must stay so, because an `aria-label` beside visible words
+replaces what the reader sees with what the author wrote.
+`button.dom.test.tsx`: 13 tests.
+
+### Segmented: `.glow-segmented`
+
+`Segmented({ options, value, onChange, disabled?, disabledReason? })`. Height **36**, radius
+**8**, `overflow: hidden` so the chosen option's fill reaches the group's corner. Chosen is
+the gradient fill; the focus ring goes to `outline-offset: -2px` because the group clips it.
+An option with `unmet` renders **the reason on its own face** at 10.5px amber, keeps its own
+name in `aria-label`, and is not selectable. `tablist` / `tab`, not a radio group.
+`segmented.dom.test.tsx`: 8 tests.
+
+### Toggle: `.glow-toggle`
+
+`Toggle({ on, onChange, disabled?, disabledReason?, label })`. A **40 by 22** track with a
+**16px** thumb at `top: 3px; left: 3px`, moved by `transform: translateX(18px)` over
+`--motion-modal-in` (180ms). On is the gradient track with the violet glow on the thumb.
+`role="switch"` with `aria-checked`; the class is `.is-selected` rather than `.is-on`,
+because the live-state vocabulary is closed at three and on is the chosen one of two
+positions. A `<button>` and not a checkbox, so the thumb can be `::after`.
+`toggle.dom.test.tsx`: 8 tests.
+
+### Field: `.glow-field`
+
+`Field({ label, value, onChange, kind, state?, note? })`. Height **36**, radius **8**, 11px
+padding, the chrome's mono at 12.5. `resolved` shows the caller's already-masked note in
+green mono; `unset` shows "not set in your environment" in red with a red edge at 40%.
+**A secret field holds the name of an environment variable and never a value**, and there is
+no code path here that could resolve one. `type` stays `text` even for a secret name: the
+name is not the secret. The mono face is the secret name's alone: an ordinary `text` field
+stays in the interface face, because mono is what says *a program will look this up*.
+`field.dom.test.tsx`: 11 tests.
+
+### Kebab: `.glow-kebab`
+
+`Kebab({ items, disabledReason? })`. A **24px** hit target opening a **240px** sheet at
+radius **10** with elevation 3, glass, and `fade-in` over 120ms. Rows are **32**
+(`--h-32`) at 12.5px with a hairline between them, a chord at the right in mono 10.5, and a
+destructive row in red. **The first disabled row's reason is in the menu's footer**, not
+beside the row, because a row is 32px of a 240px sheet with nowhere beside it, and
+`aria-describedby` joins the two. Escape closes it from the menu as well as from the
+trigger, and puts the keyboard back on the trigger. `kebab.dom.test.tsx`: 11 tests.
+
+### Empty: `.empty` plus `.glow-empty-absent` / `.glow-empty-route`
+
+`Empty({ absent, route, children? })`. The absence at **15/600**, an optional sentence, and
+the route beneath at 12.5 in `--tervin-ink-2`. `route` is a union of three, which is what
+makes an empty state with no way out unwritable: a `chord` prints the reader's own binding
+through `Shortcut` and carries the noun phrase for when the action is unbound, a `control`
+draws a ghost button, and a `path` names a file and carries the `because` that says why
+there is no control. It draws `<div class="empty">` deliberately, so every site built from
+it stays inside `components/empty.dom.test.tsx`'s product-wide census.
+`empty.dom.test.tsx`: 8 tests.
+
+### Bar: `.glow-bar`
+
+`Bar({ met, written })`. A **6px** track at radius 3 with the gradient fill and the
+percentage above it, right-aligned, in mono 11.5. **With no criteria written it draws no
+track at all and says "no acceptance criteria written"** in the same muted mono at the meta
+rung, with no `title`: a track at 0% is a picture of a measurement that does not exist, and
+drawing nothing at all makes a card with no meter and a card whose meter has not loaded look
+identical. That is where the design file's own fourth swatch, a track labelled "no
+criteria", is not followed. It is the one bar in the product, and `docs/INDICATION.md` §8
+argues the exemption: both halves of the fraction are things a person typed into a spec.
+`aria-valuemax` is the criteria count and
+not 100. `bar.dom.test.tsx`: 8 tests.
+
+### Sparkline: `.glow-sparkline`
+
+`Sparkline({ series, width, height, colour, filled? })`. An SVG path built by
+`sparkline-path.ts`, which is `Components.dc.html` line 302 ported verbatim and checked
+against the design file's own twelve-point sample at 88 by 26. `filled` adds the closed area
+under it at `fill-opacity: 0.28`. **A `null` series, or one shorter than two, renders the
+words "no tokens reported"** rather than a flat line: an absent series and a series of
+zeroes are different facts. `colour` is a token reference, never a literal.
+`sparkline.dom.test.tsx`: 8 tests, four of them about the ported path.
+
+### Icons: `icons.tsx`
+
+Twenty-four inline SVG glyphs and one character, taken from `Tervin.dc.html`'s `RAIL` and
+`ROLES` tables and the header's own glyphs. Ten surface icons, five role icons and the
+warning triangle sit in a 24-unit box at a 1.6 stroke; the eight chrome glyphs (bell,
+branch, plus, close, chevron, search, play, pause) sit in a 16-unit box at the weight the
+design gives each. Every one is `aria-hidden`,
+because an icon never stands in for a word, and every one draws in `currentColor`, because a
+role's colour is `.glow-role-<id>` rather than an attribute. `IconKebab` is the character
+`⋮` in a fixed 14px slot: the design draws the affordance twice and this is the one the
+component sheet uses, and neither bundled face has the glyph.
+
+No icon package is added. `lucide-react` is permitted and nothing here needs it.
+
+### Select: `.glow-select`
+
+`Select({ groups, value, onChange, placeholder, searchable? })`. A **44** field
+(`--h-44`) with a 22px provider tile and the icon set's chevron, turned 180 while open over
+`--motion-fast`; the open list is radius 8 (`--radius-button`), elevation 3, glass, with the
+accent at **35%** on its edge and at **50%** on the field's while it is open. Group headings
+are the chrome's mono at 10.5px uppercase with 0.06em; a row is `--glow-list-row-h` (**40**)
+at least, and the chosen one is the accent at **14%** under
+`[aria-selected="true"]`. **An unavailable row is drawn, greyed to 0.45, and not
+selectable**, with its reason in red in the slot the runtime would have had: hiding what
+Tervin could not offer sends somebody to reinstall a runtime that is already there. It is
+`aria-disabled` rather than `disabled`, and the two are not the same refusal: a `disabled`
+button is out of the tab order, so a screen reader in focus mode never lands on the row and
+the sentence at its right is never heard. So the arrows walk **every** row and Enter chooses
+only a selectable one, which keeps "reachable" and "selectable" two different things; the
+row's name is the model and its description is whatever is at its right, joined by
+`aria-describedby`. The list also answers Escape, which closes it and puts the keyboard back
+on the field, a press anywhere outside it, and Home and End, which it leaves to the caret
+while the filter box has the keyboard: both keys natively move the insertion point, and a
+list that took them would leave somebody who mistyped a model's name unable to get back to
+the start of what they typed. The arrows are the other way round, because entering the list
+from the search box is what a reader expects of every combobox. The runtime line under the
+field is the caller's, because a resolved path is a fact only the surface has. `colour` is the one colour value in the library and it is the provider's brand
+hue, written to a `background` and never composited: a chrome may not restyle somebody
+else's mark. `select.dom.test.tsx`: 19 tests.
+
+### Modal: `.glow-modal`
+
+`Modal({ open, title, subtitle?, onClose, returnFocusTo, children, footer })`. **560** wide,
+radius **16** (`--radius-modal`), elevation 3, glass, the accent at 35% on its edge, centred
+with `inset: 0; margin: auto` so that no element sits between the scrim and the card. Enter
+is `glow-modal-in` over `--motion-modal-in` (**180**), scale 0.96 to 1 with opacity; exit is
+`glow-modal-out` over `--motion-modal-out` (**140**), and the card stays in the tree for
+that long, which is what `MODAL_EXIT_MS` in `exit-timing.ts` is for. **The scrim is
+`base.css`'s `.overlay-scrim`**, so the wash and its fade are the product's one recipe;
+`.glow-modal` is the second *card* the product has, and `design/overlays.test.ts` names both
+rather than counting one. Tab is contained by `lib/focustrap.ts`'s `containTab` and the
+keyboard is returned to `returnFocusTo` when the exit finishes, not when `open` flips.
+`modal.dom.test.tsx`: 13 tests.
+
+### Toast: `.glow-toast`
+
+`Toast({ tone, text, leaving?, action?, onHold?, onRelease? })`. **44** at least
+(`--h-44`), radius 10, elevation 3, glass, with the tone at **35%** on the edge and on a 6px
+dot, and no fill: a coloured strip across the bottom of the window is what this must not
+become. Four tones, `info` cyan, `good` green, `warn` amber, `bad` red, each one local
+property. One ghost action at **28** (`--h-28`) and no close control, because a toast takes
+itself away. Enter `glow-toast-in` over `--motion-toast-in` (**240**), a rise of 8px with
+opacity; exit `glow-toast-out` over `--motion-toast-out` (**200**). `role="status"` and not
+`alert`, which interrupts. The list lives in the store: `ui/src/lib/toasts.ts` holds the
+slice, the dwell is `lib/dwell.ts`'s one rule for every sentence Tervin raises by itself,
+and hovering stops the clock. `toast.dom.test.tsx`: 8 tests; `lib/toasts.test.ts`: 11.
+
+### Table: `.glow-table` / `.glow-row` / `.glow-cell`
+
+`Table({ columns, children, label })`, `Row({ state?, onClick?, children })`,
+`Cell({ numeric?, children })`. Real `<table>` elements with `scope="col"` headings, not a
+grid of `<div>`s with roles written on it. Rows are `--glow-row-h` (**48**) with a
+`--tervin-hairline` separator and **no zebra**: alternating fills cost a second background
+that every state tint then has to sit on. `.glow-row.is-waiting` is amber at **4%**, far
+under the pill's 7.8%, because the same alpha across a whole row reads as a highlight
+somebody applied. A numeric cell is the chrome's mono at 11.5px with `tabular-nums`. A row
+with an `onClick` gains `tabindex` and answers Return and Space; one without gains neither.
+`table.dom.test.tsx`: 8 tests.
+
+### Tabs: `.glow-tabs`
+
+`Tabs({ items, value, onChange })`. Tabs are **32** (`--h-32`) with **16** of padding
+(`--sp-7`), and **one underline slides** rather than one per tab fading: 2px, radius 2, 4px
+below the strip, moved by `transform` over `--motion-underline` (**200**). The box is
+measured from the selected tab in a layout effect and re-measured by a `ResizeObserver`,
+because no CSS knows how wide a word is. The bar is the strip's **last child** and the rule
+that paints it is `.glow-tab[aria-selected="true"] ~ .glow-tabs-underline`: a sibling
+combinator only looks forwards, and the selector is what makes the gradient legal under
+`design/chrome.test.ts` rather than an exception to it. `role="tablist"` with one tab stop
+and the arrows moving inside it, wrapping at both ends, and the keyboard goes with the
+selection: under roving tabindex the tab that was current becomes `tabIndex -1` the moment it
+moves, so a strip that left focus behind would park the keyboard on an element that is no
+longer a stop. A badge is neutral, not the rail's amber. `tabs.dom.test.tsx`: 10 tests.
+
+### Rail: `.glow-rail`
+
+`Rail({ items, value, onChange, expanded, onToggle })`. **64** collapsed and **220**
+expanded with nothing between, because any width in between has to decide what to truncate.
+Items are `--glow-row-h` (**48**) with a 24px icon slot; the current one takes the accent at
+**7%** as a fill and a 2px gradient bar inset 9px top and bottom, both keyed on
+`aria-current="page"` so the fill and the announcement are one fact. Colour, fill and the
+bar are timed at `--motion-underline`. **The label leaves the tree when the rail is
+collapsed** rather than being hidden by width, because a zero-width span is still announced
+and the row would read its name twice; the button's `aria-label` carries it either way. The
+badge is amber at 40% on its edge, because it counts what is waiting on you. The foot is one
+32px control turning the icon set's single chevron a quarter each way.
+`rail.dom.test.tsx`: 9 tests.
+
+### TopBar: `.glow-topbar`
+
+`TopBar({ left, centre, right })`. The **56** band (`--h-56`) and three slots, and nothing
+else: every instrument the design draws in it needs a store, a keymap lookup or a git poll,
+and a bar that reached for those would make the one piece of chrome under every surface
+impossible to render in a test. The centre is `margin: 0 auto` on a fixed-width child rather
+than `justify-content: center` on the row, because the two clusters are different widths and
+a centred row would move the search pill whenever the branch name changed. `role="banner"`
+is written rather than inherited. `topbar.dom.test.tsx`: 4 tests.
+
+### StatChip: `.glow-stat`
+
+`StatChip({ value, label, series?, tone, live? })`. **96** tall and **240** wide at the
+least, neither of them a control height. A `--glow-badge-h` (**40**) disc tinted to the
+tone at **14%**, with the count inside it at **24/600** in tabular mono so a change from 9
+to 10 does not move the label; a 12px muted label; and a **60 by 24** sparkline at the right
+edge drawing in the tone through `currentColor`. **The badge glows only while the count is
+live, and only three tones can be live at all**: three glow tokens exist because the design
+blooms three states and all three are things happening now, so `live` is accepted beside
+`cyan`, `amber` and `violet` and is a compile error beside `green` and `neutral`. An absent
+`series` prop draws no slot; `null` draws the words. `statchip.dom.test.tsx`: 7 tests.
+
+### Graph: `.glow-graph`
+
+`Graph({ view, nodes, edges, clusters, live, onNodeClick, onResetView })` over
+`layoutGraph()` in `graph-layout.ts`. Nodes are **56** idle and **60** while running or
+waiting, tinted from the role at **15%** of `currentColor` with a 1px ring, or the state
+colour at 2px with a 10px bloom at 67%; clusters are dashed boxes dagre returns rather than
+rectangles drawn over the answer.
+
+**`view` changes the layout and not only the caption.** A cluster is a Spec, and section 8
+puts Threads under one Spec in a labelled box and gives the Roles view no boxes at all,
+because a node there is a role with a task count on it and a role belongs to no Spec. So
+`roles` drops the clusters, and a caller that switched the view without also clearing its
+Threads-view clusters gets the right picture rather than roles boxed under Specs they are
+not in.
+
+**Three departures from the two authorities, each recorded at its rule.** The design prompt
+asks for a 2px *gradient* ring while active; `stroke` takes a paint and a CSS gradient is not
+one, so a gradient ring needs an SVG `<linearGradient>` def, which has to be unique in the
+document and is therefore a page-level concern, and the design file itself strokes the active
+state in a single colour. The bloom the design file draws **is** kept, as
+`filter: drop-shadow(0 0 10px …)` rather than a `box-shadow`, because a shadow follows the
+element's box and a `box-shadow` on a circle is a glowing square; that rules the three glow
+tokens out on their own terms, since each is a complete `box-shadow` value, so the colour is
+a `color-mix` of a token. `design/chrome.test.ts` reads `drop-shadow` beside `box-shadow` for
+exactly this: the one glow in the product that has to be a filter was the one glow that scan
+could not see. And a node springs in with `glow-node-in` over `--motion-node` (**320**),
+where **the design asks for a spring with damping 0.7 and CSS has no spring**:
+`cubic-bezier(0.34, 1.56, 0.64, 1)` is a fixed curve whose control point above 1 overshoots
+once and settles, which is the closest honest thing, and it is one overshoot rather than a
+decaying series of them.
+
+**An edge is drawn only where a handoff was recorded**: nothing is inferred from a shape, a
+`setEdge` naming an unknown node is dropped rather than conjuring one, and a live edge takes
+`edge-flow` at 1.2s under `[data-live]`. The canvas is `role="group"` and not `role="img"`,
+because an image has presentational children and would have stripped the role and the name
+off every node inside it. SVG to **200** nodes; the canvas path is measured and built in
+phase 5, and `SVG_NODE_CEILING` records the figure without switching on it.
+`graph.dom.test.tsx`: 18 tests; `graph-layout.test.ts`: 12, two of them determinism.
+
+### Timeline: `.glow-timeline`
+
+`Timeline({ events, position, onScrub, playing, onPlayPause, speed, onSpeed, live, onLive,
+stamp, ticks })`. A `--glow-row-h` (**48**) track holding a 3px rule, one dot per stored
+event in five kinds, and a playhead. The elapsed portion wears `.glow-bar-fill`, which is
+the criteria meter's class and the one selector allowed to carry the gradient at rest. **The
+playhead moves by `transform` on a carriage that spans the track**, because a percentage
+transform is a percentage of the translated element's own width and the playhead is 2px
+wide. It is a `role="slider"`, which is why `Timeline.tsx` is the second named exemption in
+`no_component_outside_the_criteria_meter_renders_a_bar_element`, for the current-value
+attribute alone. **Every dot is `role="img"` with a name**, the rarer of the two answers
+`design/dots.test.ts` accepts, because an event on a 48px track has no word beside it.
+Transport is two 32px ghost buttons and a Live-or-Scrubbed status pill.
+`timeline.dom.test.tsx`: 14 tests.
+
+### Chart: `.glow-chart`
+
+`Chart({ kind, unit, range, series | bars })`. A line chart at **300 by 100** with three
+unlabelled quarter rules, drawn through `sparkline-path.ts` so a chart and the sparkline of
+the same numbers cannot disagree; or bar rows with a 6px track at radius 3, each carrying
+its **count as text** beside the length. The unit and the range are on the chart, because a
+chart whose unit is in a caption elsewhere gets screenshotted without it. **An empty series
+says "No data yet. This series starts once a runtime reports it." in a 120px box the size of
+the chart it will be replaced by**, so a surface does not reflow when the first point
+arrives; a one-point series takes the same path, because the design's own arithmetic divides
+by `n - 1`. This is not the bar `docs/INDICATION.md` refuses and carries none of its marks.
+`chart.dom.test.tsx`: 11 tests.
+
+### DiffView: `.glow-diff`
+
+`DiffView({ hunks, mode, attribution })`. Rows tinted from `--tervin-diff-add` and
+`--tervin-diff-del`, the two tokens `applyChrome` writes for this and nothing else, with the
+line in green or red. **The container sits on `--tervin-well-alt`**, the darkest value any
+chrome writes and otherwise the ground a full-screen program takes: `Components.dc.html` draws
+the diff on its own `--wellalt`, so this is the design file's pixel, and the argument that carries
+it is that a diff is somebody's source read the way a terminal grid is read.
+**Attribution is required and `null` is the caller saying nobody
+knows**: one badge per hunk, on the hunk's first drawn row, outlined in the role's colour at
+40% of `currentColor` through `.glow-role-*`, with the role's name in it, because five hues
+are five hues nobody has a key for. In two columns it goes on whichever half that row has:
+it sat on the right alone until a review found what that costs, which is that a hunk opening
+with a pure deletion has no right-hand line and lost its badge entirely. The line is set in `--font-mono`, the *terminal's* face, which is the opposite call
+`.glow-field` makes about a variable's name and right for the same reason turned around.
+Side by side is one grid of `1fr 1px 1fr` rather than two panes, so the halves cannot scroll
+apart, and the tint is per half rather than per row. `diffview.dom.test.tsx`: 12 tests.
+
+### The two exit durations: `exit-timing.ts`
+
+`MODAL_EXIT_MS` (140) and `TOAST_EXIT_MS` (200), mirrored from `--motion-modal-out` and
+`--motion-toast-out`. An enter needs no number in TypeScript and an exit does, because the
+element has to outlive its own animation. Listening for `animationend` needs no number and
+leaves a dialog on screen forever if the event never arrives; reading the computed duration
+returns `""` under jsdom. So the numbers are mirrored and `exit-timing.test.ts` compares
+them against the stylesheet, which is what `design/bell-pulse.test.ts` already does for the
+one 180ms in `base.css` that is not a token. `exit-timing.test.ts`: 3 tests.
+
+---
+
 ## Controls
 
-Five heights exist for a control inside a surface and there is no sixth: **20** (state
-chip), **22** (inline), **26** (shell), **28** (filter chip), **30** (a dialog's
-decisions). They are `--h-20`, `--h-22`, `--h-26`, `--h-28` and `--h-30`, and a literal in
-that range anywhere in `ui/src` fails the test. A rung arrives with a role attached or it
-does not arrive: a height chosen because a control looked small is how a system acquires
-five button heights, every one correct at the call site that added it. 28 has exactly one
-reader, the filter chip, and `ui/src/design/surface-vocabulary.test.ts` asserts it by name.
+Six heights exist for a control and there is no seventh: **20** (state chip), **28**
+(filter chip), **32** (inline button, tab, dock item, bar chip), **36** (form control),
+**44** (search pill, primary action), **56** (the command bar). They are `--h-20`,
+`--h-28`, `--h-32`, `--h-36`, `--h-44` and `--h-56`, and a literal in that range anywhere in
+`ui/src` fails the test. A rung arrives with a role attached or it does not arrive: a height
+chosen because a control looked small is how a system acquires seven button heights, every
+one correct at the call site that added it.
 
-Two more exist for a control inside a **chrome band**, and the distinction is the one
-`--topbar-h` already draws against the spacing scale: a rung is a value somebody may
-re-decide for how a control reads, and a chrome height is a value the band's geometry
-decides. **31** is the dock item and **32** is the command bar's chip; they are `--h-31`
-and `--h-32`, read only by zone 1 and zone 4, and each is its band's height minus the air
-the band was built to leave around it — 52 less ten above and below, 54 less the dock's own
-border and padding. They are not available to a surface, and the four above are not
-available to the bands: a 26px control in a 52px bar reads as a badge stuck to the chrome.
+One set, shared by the three chromes, because the geometry is global. It was two: four
+surface rungs beside two chrome heights, on the argument that a control inside a surface is
+chosen for how it reads while a control inside a band is the band's height less the air the
+band leaves. That was true of those bands, whose 52 and 54 no surface rung could reach; the
+bar is 56 now and the dock item is 32, which is a rung, so the split has nothing left to
+hold.
+
+`--h-56` has no reader in the stylesheet yet. The command bar carries `--topbar-h` under its
+own name, a band's height and a control's are two decisions that happen to agree, and the
+control the design draws at 56 arrives with the Glow components.
+`ui/src/design/tokens.test.ts` carries the rung as unread until it does.
+
+Every number below moved with those rungs. What each component is *for* did not, so a
+control that was 26 and is 32 is the design's own size for an inline button rather than a
+control that grew by accident, and a surface that reads wrong at its new rung is one the
+phase that re-composes the surfaces owns.
 
 ### Button
 
 | Rung | Class | Height | Radius | Size | Where |
 |---|---|---|---|---|---|
-| Inline | `.btn.btn-xs` | 22 | 5 | 11.5 | Inside a row of content, or inside a 26px band |
-| Shell | `.btn` | 26 | 5 | 12.5 | The default: toolbars, panel headers, the top bar |
-| Dialog | `.btn.btn-lg` | 30 | 6 | 12.5 | A dialog's decisions, and nothing else |
+| Inline | `.btn.btn-xs` | 28 | 8 | 11.5 | Inside a row of content, or inside a chrome band |
+| Default | `.btn` | 32 | 8 | 12.5 | Toolbars, panel headers, the top bar |
+| Form | `.btn.btn-lg` | 36 | 8 | 12.5 | A dialog's decisions, and a settings row's control |
 
 Padding is 8 / 11 / 16 respectively. Every button is `white-space: nowrap; flex: 0 0 auto`
 — a label never wraps inside a fixed height.
 
-**Two deviations from Paper Chrome, both deliberate.** Its rungs are 24 / 26 / 30 and the
-inline one here is 22, because the inline rung's home is a 26px band — the status rail and
-the keyboard hint bar — and each carries a 1px rule along one edge, which leaves a 24 with
-a single pixel between its border and that rule. And the dialog rung is the only control in
-the product at radius 6: a corner that stayed at 5 while the box grew four pixels reads as
-a *tighter* corner, not the same one.
+**One corner for all three, and the pair that used to be here is gone.** Paper Chrome pinned
+radius 5 below 30 and 6 at 30, and `.btn-lg` was the one control in the product the second
+half applied to. The design gives buttons a single corner, so both modifiers state a height
+and nothing else and take `.btn`'s 8: keeping the pair through the remap would have left
+the largest button in the product with a corner *tighter* than the default's, which is the
+inversion the pair existed to prevent.
+
+The bands follow the rung rather than the other way round now. The inline button's homes are
+the status rail and the keyboard hint bar, each carrying a 1px rule along one edge, and the
+hint bar is 32 because it is a 28px control with 2px above and below.
 
 Four fill recipes, one more than the three Paper Chrome names, and the fourth is named
 rather than smuggled in:
@@ -111,18 +559,19 @@ a sheet that has one.
 
 ### State chip — `.chip`
 
-20 tall, radius 4, 10.5px, 1px border in the state colour with the same colour as text and
+20 tall, radius 6, 10.5px, 1px border in the state colour with the same colour as text and
 a transparent fill. Variants `.chip-teal`, `.chip-green`, `.chip-amber`, `.chip-red`; the
 unmarked chip is muted, which is what a low-risk request takes rather than being given a
 colour it does not mean.
 
-Paper Chrome pins 20 / 4 / **11**. The type scale has no 11px rung and must not grow one:
+Paper Chrome pins 20 / 4 / **11**, and the corner is the design's 6 rather than that 4. The
+type scale has no 11px rung and must not grow one:
 `--text-meta` is 11.5 and `--text-chip` is 10.5, one rung covering section labels, chips,
 event tags and keyboard hints.
 
 ### Waiting chip — `.chip-waiting`
 
-26 tall, radius 5, 12px sans, 1px amber border and amber text. **A different control from
+32 tall, radius 12, 12px sans, 1px amber border and amber text. **A different control from
 the state chip**, not a modifier of it: a state chip is a label you glance past, and this is
 the only thing in the top bar that wants a decision — it is a button. Amber is built in,
 because it exists only while something is waiting and a variant in any other colour would
@@ -197,7 +646,7 @@ between rows fight that walk, and a 2px accent border marks one row in a list th
 unmarked, whereas here every row is a candidate and exactly one is always current. So the
 mark is the fill, and height is left to the content. Hover and selection are the **same**
 state and share one declaration: `onMouseEnter` moves the index, so a hovered row *is* the
-row Return runs. Its corner is the overlay's, `--radius-lg`, because inside an inset list
+row Return runs. Its corner is the overlay's, `--radius-modal`, because inside an inset list
 the selection is a free-standing rectangle and the row is the width of the card rather than
 a box you press between other boxes.
 
@@ -240,8 +689,9 @@ card — at one shared vertical padding.
 
 ### Permission card — `.permission-card`
 
-A request, answered where it is shown. Radius **6** — the inner-card rung, inside the
-inspector's radius-8 thread card — inset `--sp-2`, rows `--sp-2` apart, and a 1px border
+A request, answered where it is shown. Radius **6**: the chip corner, which is what the
+inner-card 6 remapped to and is a value kept rather than a role chosen; it sits inside the
+inspector's radius-12 thread card: inset `--sp-2`, rows `--sp-2` apart, and a 1px border
 whose **colour is the risk level**: red for critical, amber for high and medium, and
 `--line` for low.
 
@@ -287,14 +737,14 @@ happens, which is why `components/plan-history.dom.test.tsx` asserts the absence
 
 ### Command echo — `.command-echo`
 
-A command quoted inside chrome. Radius 8, 1px `--well-line`, filled `--well`, text in
+A command quoted inside chrome. Radius 12, 1px `--well-line`, filled `--well`, text in
 `--well-ink` at 11.5px mono, padding 8 / 10, wrapping at any character.
 
 **It is not the Block** — no prompt glyph, no state border, no meta line, and nothing here
 is a unit of scrollback. **It is not the well** — the well is a live surface a program is
 drawing into, and this is a quotation of one line. It takes the well's material rather than
 the chrome's so a command quoted in a card reads the same as the command in the pane, under
-either chrome. `--well-line` and not `--line`, because a chrome hairline around a dark slab
+any chrome. `--well-line` and not `--line`, because a chrome hairline around a dark slab
 under Paper is a bevel. This component is where the secret-value rule above lives.
 
 ### Changed-file link — `.file-link`
@@ -305,7 +755,7 @@ Transparent, zero padding, no border, **mono text in the accent**, hovering to
 **This is the one sanctioned use of the accent as text in the product.** The accent
 discipline in `docs/DESIGN.md` lists where it may appear — a 2px nav underline, a 2px left
 border on a selected row, a 1px button outline, a prompt glyph, a fill on a button no taller
-than 30, and the caret in the mark — and every one of those is a line or a fill. The
+than the 44 pill rung, and the caret in the mark, and every one of those is a line or a fill. The
 exception is written down here because an exception nobody can find is an exception
 everybody copies.
 
@@ -348,9 +798,10 @@ half no call site can express, and a rule written per row leaves the last row of
 carrying a line under it and nothing beneath — a rule separating a row from the *field
 below* rather than from another row.
 
-Radius 6 and not 5: 5 is `--radius-control`, a button's corner, and this is a card of rows
-inside a dialog's radius-10 card. The same rung-by-proximity correction the permission card
-took.
+Radius 6 and not the button's 8: this is a card of rows inside a dialog's card, not a box
+you press. The same rung-by-proximity correction the permission card took, and it carries
+the same note: the rule drew 6 before the Glow remap and draws 6 after it, so which role an
+inner card belongs to is a question the phase that re-composes Settings answers.
 
 **`.field-log` is the second frame, for the two lists that are read as a block** — the alias
 table and the audit log, the two in Settings that scroll. Nothing selects a row of either,
@@ -363,7 +814,7 @@ sentence and two buttons, or a whole column that expands.
 
 ### ANSI swatch — `.ansi-swatch`
 
-One slot of a terminal palette, as a chip on the well: 12 square, radius 4, 1px
+One slot of a terminal palette, as a chip on the well: 12 square, radius 6, 1px
 `--well-line`. Two previews draw the strip — six slots in the palette picker's card, sixteen
 in the editor — at one size, one corner and with the same edge. The edge is the **well's**
 and not the chrome's, because both strips are drawn on the well and a near-white rule around
@@ -373,7 +824,7 @@ palette, and the contrast report flags it as its own finding.
 
 ### Chrome swatch — `.theme-swatch`
 
-26 square at radius 4, 1px `--line`, inside the button that selects a chrome. The diagonal
+32 square at radius 6, 1px `--line`, inside the button that selects a chrome. The diagonal
 gradient is the **one legitimate hard division of colour** in a component and it is not a
 hardcode: every stop is read off the `ChromeTheme` object, so the swatch moves when the
 chrome does — and it can draw the chrome you are *not* in, which no token on the running
@@ -387,7 +838,7 @@ placeholder beside the other. `panel` in place of `bg` does not fix it — Graph
 is `#1B1D1C` against the same well, thirteen values, still invisible. So a third stop in the
 drawn chrome's own `line` — the token that separates furniture from well everywhere else —
 runs between them: `#232624` under Graphite, `#DCD6C9` under Paper, at 3% of the run, which
-across the 26 square is 1.1px, the weight `line` carries wherever else it is drawn.
+across the 32 square's diagonal is 1.4px, the weight `line` carries wherever else it is drawn.
 `accent.test.ts` reads the stops apart and holds two claims: every band ends exactly where
 the next begins, so no seam is a blend; and under each chrome every seam measures at least
 as far apart as `bg` against `line`.
@@ -434,25 +885,25 @@ ruled sides would be asserted against nothing and would pass however they were d
 
 ### Surface navigation — `.nav-item`
 
-26 tall, label in `--muted` at 400, active is `--ink` at 600 over a 2px accent bottom
+32 tall, label in `--muted` at 400, active is `--ink` at 600 over a 2px accent bottom
 border. The border is reserved on every item rather than added to the selected one, so the
 label does not shift 2px as the selection walks the row. The top bar is the only place
 surfaces are switched, and a pill per surface would read as a row of buttons rather than as
 a statement of where you are.
 
 **Stacked — `.nav-col > .nav-item`.** Settings' section rail is the same component read down
-instead of across. **30** tall, radius **8**, full width, and the selected row is the accent
+instead of across. **36** tall, radius **12**, full width, and the selected row is the accent
 as the fill with the label as `--accInk`. The bottom border is switched *off* rather than
-left at zero width so the box stays exactly 30 under `box-sizing: border-box`, and the 2px
+left at zero width so the box stays exactly 36 under `box-sizing: border-box`, and the 2px
 leading edge is still reserved on every item and still takes the accent on the selected one:
 under the fill it is invisible, and it is what the row marks itself with if the fill is ever
 taken away.
 
-The height is load-bearing twice. 30 is where an accent fill stops being a control, so a
-rail row that grew past it would have to give the fill up; and at 26 the fill is tighter
-around the letters than the corner on it can survive. `design/accent.test.ts` measures the
-box this rule declares, which is why the stacked rule carries a height instead of inheriting
-the bar's.
+The height is load-bearing twice. It is under the 44 at which an accent fill stops being a
+control, so a rail row that grew past the pill rung would have to give the fill up; and at
+the inline rung the fill is tighter around the letters than the corner on it can survive.
+`design/accent.test.ts` measures the box this rule declares, which is why the stacked rule
+carries a height instead of inheriting the bar's.
 
 **The fill is not a surface used as a selection mark.** `--raised` is Paper Chrome's
 `panel2`, `#EDE9E0` against the dialog card's `#F5F2EC`, so under the light chrome a mark
@@ -473,8 +924,9 @@ It is written in `base.css` and cannot be written at the call site:
 SettingsPanel, ThemeEditor, Triggers and ProjectInstructions. That ban forbids a *row*
 deciding its own separator; this is the row's class deciding it once for all of them.
 
-**Its control is `--h-30`, not the shell's 26** — `.setting-row .btn`, with the corner
-moving to 6 alongside, because Paper Chrome pins the pair at radius 5 below 30 and 6 at 30.
+**Its control is `--h-36`, not the default 32**: `.setting-row .btn`, and the corner no
+longer moves with the height: the design has one button corner, so the rule states a height
+and nothing else.
 The row pins the geometry rather than the button: a settings row is a sentence with one
 decision at the end of it, sized against the two lines of text beside it. Not `.btn-lg` at
 each call site — that rung is "a dialog's decisions", the four or five controls a person is
@@ -544,7 +996,7 @@ draw one.**
 
 ### Surface header — `.surface-head` / `.surface-title` / `.surface-line`
 
-A mono uppercase kicker, a **23px / 500** title, and **one** 12.5px `--muted` line on a 76ch
+A mono uppercase kicker, a **22px / 600** title, and **one** 12.5px `--muted` line on a 76ch
 measure. Identical in all eight places that draw one, with 4px between each of the three.
 
 **The one line is the component.** The rule is one sentence of explanation per surface, on
@@ -560,17 +1012,22 @@ surface, and a heading level chosen to get a font size is the defect `.title` re
 
 ### Filter chip — `.filter-chip`
 
-**28** tall, radius **8**, 12px, and the only reader of `--h-28`. Selected is the accent as a
+**28** tall, radius **12**, 12px, on the rung it shares with the inline button and the bars
+drawn on the terminal grid. Selected is the accent as a
 fill with the label in `--accent-ink`; idle is a 1px `--line` outline with `--ink-2` text.
 `aria-pressed` carries the state as well as the fill, so a row of chips whose chosen one is
 known only by colour is not reachable through this component — a toggle rather than the
 `aria-selected` the nav, the dock and three row geometries use, because those mark where you
 are among places and a chip changes what the list beside it shows.
 
-Radius 8 and not the control rung's 5 — the one place a control in this product takes the
-panel corner, and the 8 the command bar's own `.ctl` chips already take: a chip is a rounded
-slab with a word in it rather than a button with a border, and at 28 tall a 5px corner reads
-as a rectangle somebody forgot to round.
+A panel's corner and not a button's: the one place a control in this product takes a
+container's, and the same corner the command bar's own `.ctl` chips take: a chip is a rounded
+slab with a word in it rather than a button with a border, and at 28 tall a button's corner
+reads as a rectangle somebody forgot to round.
+
+It was the only reader of `--h-28` until the Glow scale, which is a change to the scale
+rather than to this control: 28 was a fifth rung admitted beside four on the condition that
+nothing else take it, and it is an ordinary member of six now.
 
 A chip that would match nothing is still drawn and still pressable. An empty result is a fact
 about the list; a filter that vanished when it had no matches would make the row change shape
@@ -578,12 +1035,12 @@ as the data does.
 
 ### Data table — `.data-table` / `.data-head` / `.data-row` / `.data-cell`
 
-A sticky header over grid rows, inside a 1px `--hairline` frame at radius **8**. Rows and
+A sticky header over grid rows, inside a 1px `--hairline` frame at radius **12**. Rows and
 header are inset **10 / 14** and share `align-items: baseline`. The header is the
 section-label treatment — mono, uppercase, .08em, `--muted` — at the **10.5px floor**, and
 the fill behind it is `--bg`, the page, because its job is to hide the rows scrolling under it
-rather than to lift off them. Radius 8 and not 10: 10 is what floats over the app and 8 is
-what is part of it.
+rather than to lift off them. A panel's corner and not a modal's: 16 is what floats over the
+app and 12 is what is part of it.
 
 **The column template is written once.** The call site puts a `grid-template-columns` value
 into `--data-columns` on the table and both halves read it. Two copies is the drift the
@@ -695,7 +1152,7 @@ parts of one framed region rather than two regions.
 
 ### Notice strip — `.notice-strip`
 
-One line above the footer, inset 9 / 14, radius **8**, with a 1px edge in the accent at 30%
+One line above the footer, inset 9 / 14, radius **12**, with a 1px edge in the accent at 30%
 and a `✕` that dismisses it. Every consequential action writes one, saying what happened and
 what it wrote.
 
@@ -730,9 +1187,12 @@ machine-checked claim is not a saving.
 
 ## Surfaces
 
-**Overlay** — `.overlay-surface`: `--overlay` fill, 1px `--line`, radius **12**, the one
-allowed shadow `0 24px 60px rgba(20,21,20,0.28)`. Over `.overlay-scrim` at
-`rgba(20,21,20,0.42)`, which fades in over 120ms while the card itself does not move. Escape
+**Overlay** (`.overlay-surface`): `--overlay` fill, 1px `--line`, radius **16**, the one
+allowed elevation `--shadow-overlay`, which is each chrome's `--tervin-elevation-3`. Over
+`.overlay-scrim` at `--tervin-scrim`, which fades in over 120ms while the card itself does
+not move. Both are the chrome's, so the flat chromes keep the shadow and the wash they have
+carried since the two-chrome split and Glow states deeper ones for a near-black glass page;
+`docs/DESIGN.md`'s token table has the three values. Escape
 always closes; the first row is preselected. The rule is the whole card and the call site adds
 only a width and a height. Two exceptions, both recorded rather than tolerated: the approval
 sheet moves its `borderColor` to the risk level, because the level is what a reader takes in
@@ -740,9 +1200,9 @@ before the command, and it overrides `overflow` to `auto` because it is the one 
 inner scroll container. A dialog's heading is `.title`; a heading with a size written on it is
 drift.
 
-**Well** — `[data-pane]`: one per pane, radius **10** — `--radius-well`, which is its own name
-and did not move when overlays went to 12 — `overflow: hidden` so the corner actually cuts the
-terminal's rows. The pane box behind it takes the same radius, so the 1px accent hairline
+**Well** (`[data-pane]`): one per pane, radius **10**. That is `--radius-well`, which is its
+own name and has not moved while overlays went 10 to 12 to 16, and `overflow: hidden` so the
+corner cuts the terminal's rows. The pane box behind it takes the same radius, so the 1px accent hairline
 marking the focused pane follows the corner instead of crossing it.
 
 **Bars inside the well** — `.well-strip`: the class owns colour and nothing else. Each bar
@@ -752,7 +1212,7 @@ well's, never the chrome's, and `design/well.test.ts` fails on a chrome token na
 
 **Marks on the well's edge** — `.well-mark`, worn with `.well-strip` by the four bars that are
 one line of text on the grid: the sticky command header, the broadcast and secure-input marks,
-and the vi-mode scrollback strip. `--h-22`, inset `--sp-3`, `--text-meta`, and the face is
+and the vi-mode scrollback strip. `--h-28`, inset `--sp-3`, `--text-meta`, and the face is
 `--tervin-font-mono` — *the pane's* terminal font, because a bar drawn over the grid follows
 the grid. The three `.well-strip` bars that are sentences with buttons in them deliberately do
 not take this. `BROADCAST_STRIP_H` in `TerminalPane` is the same 22 in TypeScript, and
@@ -796,9 +1256,11 @@ dead end, not a hint.
 while hovered or dragging. The line is what is right to *see* and the wrong thing to *hit*; the
 pseudo-element widens the target without thickening the line.
 
-**System notification**: radius 12, macOS surface and greys, up to three inline actions.
-Deliberately outside Tervin's scale — at that point it is the OS speaking, so it matches the
-system it sits on rather than this product.
+**System notification**: macOS surface, greys and corner, up to three inline actions. At that
+point it is the OS speaking, so it matches the system it sits on rather than this product.
+There is no token for its corner: `--radius-system` held 12 and nothing read it for four
+specs, and an unread name is a decision with no consequence: if one of these is ever drawn
+from this stylesheet the corner comes back with the rule that needs it.
 
 ---
 

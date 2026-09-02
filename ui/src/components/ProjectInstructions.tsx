@@ -46,13 +46,19 @@ const MCP_LABEL: Record<api.McpConfigKind, string> = {
  * fixed column measured against a face the user picks in Settings is a column no
  * measurement settles, and a floor cannot clip whatever the face turns out to be.
  *
- * What 168 buys is the alignment. Every label in `KIND_LABEL` and `MCP_LABEL` fits it
- * in a monospaced face up to 0.646em, which is above the range the picker's eight faces
+ * What 182 buys is the alignment. Every label in `KIND_LABEL` and `MCP_LABEL` fits it
+ * in a monospaced face up to 0.65em, which is above the range the picker's eight faces
  * sit in — so the second column starts on one edge down the list instead of stepping
  * right on the row that happens to say "Copilot instructions".
  * `design/columns.test.ts` measures both tables and states the ceiling.
+ *
+ * It was 168, which bought the same 0.646em against a 13px body. The body rung is 14 with
+ * the Glow type scale and this column is spent on it, so the same twenty characters need
+ * 182: `0.65 × 20 × 14`. A column left at 168 would have tolerated 0.6em and clipped
+ * nothing in the bundled face, which is exactly why it had to move: the failure it
+ * guards against is a face this repository cannot open.
  */
-const KIND_COLUMN = 168;
+const KIND_COLUMN = 182;
 
 /**
  * The runtimes worth offering, with the local model standing in for the family.

@@ -800,27 +800,94 @@ describe("a program that states its own progress", () => {
     expect(high.textContent ?? "").toContain("93%");
   });
 
-  it("no_component_anywhere_in_the_tree_renders_a_bar_element", () => {
-    // §8 says "anywhere", which is a claim about `ui/src` rather than about the one row
-    // the tests above render. The scan is for the element and not for the feature: a
-    // bar drawn for an agent turn, a background task or an updater download would be
-    // the same refusal broken, and none of those would touch a Block's row.
+  it("no_component_outside_the_criteria_meter_renders_a_bar_element", () => {
+    // §8's refusal is a claim about `ui/src` rather than about the one row the tests
+    // above render. The scan is for the element and not for the feature: a bar drawn for
+    // an agent turn, a background task or an updater download would be the same refusal
+    // broken, and none of those would touch a Block's row.
+    //
+    // **Two files are exempt, each named with what it may write and why.** The exemption is
+    // per pattern rather than per file, so neither of them is licensed to draw the thing
+    // the scan is actually about.
+    //
+    // `Bar` draws acceptance criteria met against acceptance criteria written, and both
+    // halves are things a person typed into a spec, so it is not an estimate, not somebody
+    // else's number in Tervin's voice, and not work in flight. `CLAUDE.md`'s instant reject
+    // has always been worded for this shape, *a progress bar whose denominator is not the
+    // criteria you wrote*, and §8 carries the argument in full.
+    //
+    // `Timeline` is a **scrub control**, and the attribute it needs is the one a
+    // `role="slider"` cannot be without. What §8 refuses is a picture of how far work has
+    // got, drawn by Tervin over something it is only watching. A playhead is the opposite
+    // relationship: the number is a position *the reader set*, dragging it does not undo
+    // anything, and what it changes is which moment of a recorded run the graph beside it
+    // renders. Refusing the attribute here would leave the control unreachable from a
+    // screen reader while changing nothing about the claim the document makes. It is
+    // exempt from the current-value attribute alone; the progressbar role, `<progress>` and
+    // `<meter>` would still fail there.
+    const EXEMPT: Record<string, RegExp> = {
+      "ui/src/design/glow/Bar.tsx": /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/g,
+      "ui/src/design/glow/Timeline.tsx": /aria-valuenow/g,
+    };
     const bar = /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/;
-    const offenders: string[] = [];
-    for (const file of sources(join(REPO, "ui", "src"))) {
-      readFileSync(file, "utf8")
+
+    /**
+     * What is left of a line once everything its file is allowed to write is taken out.
+     *
+     * **Not "does the allowed pattern match this line", which was the first spelling and
+     * exempted a whole line for one word in it.** `<div role="progressbar"
+     * aria-valuenow={n} />` fits on one line, and under a per-line test the
+     * `aria-valuenow` `Timeline` is allowed would have carried the progressbar role beside
+     * it straight through. Removing the allowed matches and scanning the remainder is the
+     * difference between an exemption for an attribute and an exemption for whatever a
+     * line happens to contain.
+     */
+    const remainder = (line: string, allowed: RegExp | undefined): string =>
+      allowed === undefined ? line : line.replace(allowed, "");
+
+    const findings = (relative: string, text: string, allowed: RegExp | undefined): string[] =>
+      text
         .split("\n")
-        .forEach((line, i) => {
-          if (bar.test(line)) offenders.push(`${file.slice(REPO.length + 1)}:${i + 1}`);
-        });
-    }
+        .flatMap((line, i) => (bar.test(remainder(line, allowed)) ? [`${relative}:${i + 1}`] : []));
+
+    const offenders = sources(join(REPO, "ui", "src")).flatMap((file) => {
+      const relative = file.slice(REPO.length + 1);
+      return findings(relative, readFileSync(file, "utf8"), EXEMPT[relative]);
+    });
 
     expect(
       offenders,
-      "docs/INDICATION.md §8 refuses a progress bar anywhere in the interface, and the " +
-        "argument it makes is about whose claim a number is — not about how the bar is " +
-        "built. Draw the figure with the producer named beside it instead.",
+      "docs/INDICATION.md §8 refuses a progress bar over work in flight anywhere in the " +
+        "interface, and the argument it makes is about whose claim a number is, not about " +
+        "how the bar is built. Draw the figure with the producer named beside it instead.",
     ).toEqual([]);
+
+    // The negative case, and it is the one the first spelling failed. A progressbar role on
+    // the same line as the attribute `Timeline` is allowed is still a bar, and it is caught
+    // by name rather than being carried through by the exemption beside it.
+    expect(
+      findings(
+        "control.tsx",
+        '<div role="progressbar" aria-valuenow={n} />\n<div aria-valuenow={n} />',
+        EXEMPT["ui/src/design/glow/Timeline.tsx"],
+      ),
+    ).toEqual(["control.tsx:1"]);
+
+    // And each exemption is real rather than one for a file that stopped drawing what it
+    // was written for: an exemption nothing exercises is how a refusal quietly loses its
+    // scope.
+    for (const [relative, allowed] of Object.entries(EXEMPT)) {
+      // Asked as "did removing what this file may write change anything", not as
+      // `allowed.test(...)`: these patterns carry the `g` flag so that `replace` takes every
+      // match on a line, and a `g` regex's `test` advances its own `lastIndex` between
+      // calls, which is a stateful answer to a question that should not have state in it.
+      const text = readFileSync(join(REPO, relative), "utf8");
+      expect(
+        remainder(text, allowed) !== text,
+        `${relative} is exempt from the scan above and writes nothing the exemption ` +
+          `covers. Delete the entry, or restore the control it was written for.`,
+      ).toBe(true);
+    }
   });
 });
 

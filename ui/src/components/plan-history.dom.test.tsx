@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Plan, History and the project's instruction list, mounted under both chromes.
+ * Plan, History and the project's instruction list, mounted under every chrome.
  *
  * Spec 20.10.5 is the fifth of the restyle slices, and it is where two product-wide
  * changes get judged rather than assumed. Eleven of the forty-one `.label` call sites
@@ -280,31 +280,41 @@ function tabular(el: HTMLElement, root: HTMLElement): boolean {
 }
 
 describe("no surface in this slice branches on the chrome", () => {
-  it("renders_the_same_markup_under_paper_and_graphite", async () => {
+  it("renders_the_same_markup_under_every_pair_of_chromes", async () => {
     // Paper Chrome's one component rule: every difference between the chromes is a
     // token, so the tree must not know which is on. A ternary on `chromeId` reads as
     // reasonable at the call site and is invisible to any single-chrome test.
+    //
+    // **Every chrome `themes.ts` ships and every pair of them.** This compared Paper with
+    // Graphite while there were two, and went on comparing exactly those two after Glow
+    // arrived, which left the chrome a new workspace starts on out of the one claim this
+    // describe block makes. Rendered once each and compared pairwise, so the cost is one
+    // render per chrome rather than one per pair.
     for (const [name, element] of SURFACES) {
-      const paper = await settled(element, "paper");
-      const under_paper = paper.container.innerHTML;
-      cleanup();
-      const graphite = await settled(element, "graphite");
-      const under_graphite = graphite.container.innerHTML;
-      cleanup();
+      const markup = new Map<string, string>();
+      for (const chrome of CHROMES) {
+        const view = await settled(element, chrome.id);
+        markup.set(chrome.id, view.container.innerHTML);
+        cleanup();
+      }
 
-      expect(
-        under_graphite,
-        `The ${name} surface renders different markup under Graphite than under Paper.`,
-      ).toBe(under_paper);
+      for (const [index, chrome] of CHROMES.entries()) {
+        for (const other of CHROMES.slice(index + 1)) {
+          expect(
+            markup.get(other.id),
+            `The ${name} surface renders different markup under ${other.id} than under ${chrome.id}.`,
+          ).toBe(markup.get(chrome.id));
+        }
+      }
     }
   });
 
-  it("renders_history_prompts_view_under_both_chromes_as_well", async () => {
+  it("renders_history_prompts_view_under_every_chrome_as_well", async () => {
     // The second half of History, behind its own tab: `PromptsAbout` carries two of the
     // eleven `.label` sites and the second `<em>`, and a surface reached by a click is
     // one a chrome sweep walks past.
-    for (const chromeId of ["paper", "graphite"]) {
-      const view = await settled(<HistorySurface narrow={false} />, chromeId);
+    for (const chrome of CHROMES) {
+      const view = await settled(<HistorySurface narrow={false} />, chrome.id);
       const prompts = view.getByRole("tab", { name: "Prompts" });
       prompts.click();
       await waitFor(() => expect(view.container.textContent).toContain("About prompt history"));
@@ -374,7 +384,7 @@ describe("the section label, at the eleven call sites this slice owns", () => {
     // And the one this slice owns that no surface draws when it opens. "As the agent
     // wrote it" captions the document under the steps taken out of it, so reaching it
     // costs a click — and a label behind an interaction is exactly the one a sweep walks
-    // past, which is the argument `renders_history_prompts_view_under_both_chromes_as_well`
+    // past, which is the argument `renders_history_prompts_view_under_every_chrome_as_well`
     // makes for History's second tab.
     const plan = await settled(<PlanSurface narrow={false} />, "graphite");
     act(() => {
@@ -588,7 +598,7 @@ describe("the plan as the agent wrote it", () => {
     for (const [where, el] of [["beside a step", beside[0]!], ["on its own", alone[0]!]] as const) {
       expect(el.classList.contains("mono"), `the raw plan ${where} is in no declared face`).toBe(true);
       expect(el.style.borderRadius, `the raw plan ${where} is not at the inner-card corner`)
-        .toBe("var(--radius-md)");
+        .toBe("var(--radius-chip)");
       expect(
         el.style.fontSize,
         `The raw plan ${where} is sized by the terminal's own preference. \`⌘=\` moves ` +
@@ -644,7 +654,7 @@ describe("the instruction list", () => {
     );
     expect(kinds.length, "the instruction list drew no kind column").toBe(3);
     for (const kind of kinds) {
-      expect(kind.style.minWidth, "the kind column is off the measured width").toBe("168px");
+      expect(kind.style.minWidth, "the kind column is off the measured width").toBe("182px");
       expect(kind.style.width, "the kind column is a fixed width again").toBe("");
     }
 

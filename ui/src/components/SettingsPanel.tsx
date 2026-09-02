@@ -914,7 +914,7 @@ function ChromeChoice() {
             // dropping the sentence cannot make Tervin look more capable than it is —
             // and the fact behind it is that there would be nothing to tell: a program
             // that set 2031 asked to hear about the *well* it draws in, and the well is
-            // dark under both chromes, so this control moves nothing it can see.
+            // dark under every chrome, so this control moves nothing it can see.
             <div className="meta" data-testid="chrome-followed">
               Paper while the system is light, Graphite while it is dark. The system is
               choosing, so the buttons above are disabled.
@@ -1076,7 +1076,7 @@ function AppearanceSection() {
                 aria-pressed={a.themeId === p.id}
                 style={{
                   border: `1px solid ${a.themeId === p.id ? "var(--tervin-accent)" : "var(--tervin-line)"}`,
-                  borderRadius: "var(--radius-md)",
+                  borderRadius: "var(--radius-chip)",
                   overflow: "hidden",
                   textAlign: "left",
                 }}
@@ -1225,8 +1225,8 @@ function AppearanceSection() {
             // near-black well: a font preview nobody could read, in the one control
             // whose whole job is to show what the face looks like in the terminal.
             //
-            // And the well's corner with them. `--radius-sm` is `--radius-control`,
-            // which is a button's; a slab of well material takes the rung the well
+            // And the well's corner with them. It was written at a button's corner;
+            // a slab of well material takes the rung the well
             // itself is drawn at, which is what `.command-echo` already does with the
             // same three declarations. This is not that component — it has to carry the
             // user's own face, size, line height and a pinned ligature setting, which
@@ -1461,7 +1461,7 @@ function AppearanceSection() {
             // is drawn on the well for the same reason. The corner is the inner-card
             // rung, which is what this is inside the field it sits in.
             border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-md)",
+            borderRadius: "var(--radius-chip)",
             // Restates what `.mono` already inherits, rather than relying on it:
             // the preview three fields up pins the same property *off*, and two
             // `.mono` boxes disagreeing is only readable if both say which way
@@ -1739,7 +1739,7 @@ function RendererField() {
             gap: "var(--sp-2)",
             padding: "var(--sp-2)",
             border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-md)",
+            borderRadius: "var(--radius-chip)",
           }}
         >
           <span style={{ textWrap: "pretty" }}>
@@ -4584,7 +4584,7 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
             </div>
           )}
           {/* `.command-echo`: machine text shown back verbatim, drawn in the well's
-              material so it reads the same under either chrome. It had painted
+              material so it reads the same under any chrome. It had painted
               `--tervin-bg`, the page colour, inside a dialog card, which is a step
               lighter than the page under Graphite and a step darker under Paper.
 

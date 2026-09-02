@@ -12,6 +12,7 @@ import * as api from "./api";
 import {
   DEFAULT_CHROME_ID,
   DEFAULT_PALETTE_ID,
+  GLOW_CHROME_ID,
   GRAPHITE_CHROME_ID,
   PAPER_CHROME_ID,
   RENAMED_PALETTES,
@@ -1030,8 +1031,10 @@ export interface Appearance {
    * rather than a simplification on the way past. The pair existed because a theme
    * carried the terminal's sixteen colours as well as the chrome, so following the
    * system meant repainting the prompt: a user whose room got dark watched powerlevel10k
-   * change colour. Chrome and palette are separate now, there is exactly one light
-   * chrome and one dark one, and sync moves the chrome alone.
+   * change colour. Chrome and palette are separate now, and sync moves the chrome alone.
+   * There is one light chrome and two dark ones, so following the system is not a
+   * bijection: dark resolves to the default, and the other dark chrome is reached by
+   * choosing it.
    */
   chromeId: string;
 }
@@ -1058,6 +1061,12 @@ export type SystemAppearance = "light" | "dark" | "unreadable";
  *
  * An unobserved system — not asked yet, or unreadable — resolves to the manual choice.
  * That is what makes the toggle inert rather than wrong on a host that cannot answer.
+ *
+ * **Dark resolves to Glow and not to Graphite**, which is the one thing that moved when
+ * the third chrome arrived. There are two dark chromes now and sync has to name one of
+ * them, and the one it names is the product's own answer for a dark room. Nothing here
+ * migrates a stored `chromeId`: a user who chose Graphite still opens in Graphite,
+ * because choosing a chrome by hand is what switches this function off.
  */
 export function activeChromeId(
   appearance: Appearance,
@@ -1065,7 +1074,11 @@ export function activeChromeId(
 ): string {
   if (!appearance.themeSync) return appearance.chromeId;
   if (system === "light") return PAPER_CHROME_ID;
-  if (system === "dark") return GRAPHITE_CHROME_ID;
+  // Glow rather than Graphite, because sync's job is to pick the product's answer for a
+  // dark room and the product's answer is its default chrome. Graphite stays reachable by
+  // choosing it, which switches sync off in the same act: a chrome picked by hand is not
+  // a chrome the system gets to overwrite, which is what `chromeId` surviving sync means.
+  if (system === "dark") return GLOW_CHROME_ID;
   return appearance.chromeId;
 }
 

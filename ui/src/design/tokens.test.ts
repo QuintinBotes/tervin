@@ -380,20 +380,53 @@ describe("the design tokens the interface reads", () => {
         `wrong — no declaration is dropped by this — but every unread token needs a ` +
         `reason to stay. Add the name here with its line, or delete the token.`,
     ).toEqual([
+      // **The seven motion rungs are the v3 table, landed a task ahead of the components
+      // that time themselves with it**, and they are the second entry on this list of that
+      // shape rather than a new one: the paragraph on the Glow superset below makes the
+      // same argument, that a vocabulary specified as one decision arrives as one commit
+      // because the alternative is a scale grown a rung at a time.
+      //
+      // What is different here is that the readers are already named. `--motion-modal-in`
+      // and `--motion-modal-out` are the Modal's enter and exit, `--motion-pill` a card's
+      // status pill, `--motion-underline` the tab underline and the rail's active border,
+      // the two `--motion-toast-*` a toast arriving and leaving, and `--motion-node` a
+      // graph node's spring. Every one of them is a component of `ui/src/design/glow/`,
+      // and each leaves this list when that component lands. A name still here when the
+      // Glow library is finished is a duration the design specified and nothing times.
+      //
+      // **Two of the seven went with the Glow primitives and the other five with the
+      // composites.** `--motion-pill` is `.glow-pill`'s colour change, which is the row the
+      // design's table names it for. `--motion-modal-in` left by a route the paragraph above
+      // did not predict and that is worth recording: it is the switch thumb's travel, not a
+      // modal's enter. 180ms is the duration the design gives both, and the thumb was built
+      // first, so the rung found its second reader before its first. The name is the
+      // modal's because that is the row of the table it was cut from; if the modal ever
+      // wants a different figure, this is the note that says the toggle is reading it too.
+      //
+      // `--motion-fast` is not here and never was: every transition in `base.css` reads
+      // it. The loops are not here either, because a keyframe's period is written at the
+      // rule that starts it rather than as a token, and `design/motion.test.ts` holds the
+      // 1s to 2s band over those directly.
       // `--h-24` used to sit here as "the one gap in the height scale, kept so the
       // scale is defined whole rather than grown a rung at a time". Spec 20.9 pinned
-      // the button rungs by role instead of by size — 22 inline, 26 shell, 30 dialog
-      // footer — and deleted 24 and 28 with the reasoning written beside the survivors
-      // in `base.css`. The line this list wanted was never going to arrive: 24's home
-      // in Paper Chrome is the inline rung, and the inline rung here is 22 because the
-      // two 26px bands it sits in cannot clear a 24 and a 1px rule together.
+      // the button rungs by role instead of by size and deleted 24 and 28 with the
+      // reasoning written beside the survivors in `base.css`.
       //
-      // 12px. Spec 22 names this the macOS notification's corner, deliberately
-      // foreign to Tervin's own radius scale (4 / 5 / 6 / 8 / 10) because a native
-      // surface has to match the system it sits on rather than this product. That
-      // is why it must not be folded into the scale to make this list shorter — the
-      // separation is the point of the token.
-      "--radius-system",
+      // **The scale is six rungs now and none of them is here**, which is worth a line
+      // because one of them nearly was. `--h-56` is the command bar's rung, and no control
+      // in the product is 56 tall; it stayed off this list by having `--topbar-h` read it
+      // rather than repeat the number, which is a real reader and not a formality. That is
+      // the shape this list is for: an unread name is either given its reason or given a
+      // call site, and a second literal holding the same 56 would have been neither.
+      //
+      // `--radius-system` used to sit here, and it is the entry that finally answered the
+      // question this list asks. 12px, the macOS notification's corner, deliberately
+      // foreign to Tervin's own scale because a native surface matches the system it sits
+      // on rather than this product: a good argument, carried for four specs, with no
+      // reader behind it the whole time. The Glow radius scale is five roles the chrome
+      // writes, and a sixth name nothing draws had to either find its call site or go. It
+      // went. If a native notification is ever drawn from this stylesheet the corner comes
+      // back with the rule that needs it, which is the only way it can be checked.
       //
       // Spec 20 made that call, and it went the other way for the three tokens that
       // used to sit here. `--tervin-cursor`, `--tervin-selection` and
@@ -422,10 +455,11 @@ describe("the design tokens the interface reads", () => {
       // `--tervin-accent-ink` was the fourth, "text drawn on the accent, which arrives
       // with the primary button restyle in the same spec". It arrived: spec 20.9 pinned
       // the button's fill recipes and `.btn-primary` reads it. Its value is equal to
-      // `--tervin-bg` under both chromes today, so the switch moved no pixel — which is
-      // the argument for it rather than against, since the two are equal by coincidence
-      // and a chrome that lightened its page would otherwise take every filled button's
-      // label with it.
+      // `--tervin-bg` under two of the three today, Glow and Paper, so the switch moved no
+      // pixel under either, which is the argument for it rather than against: they are
+      // equal by coincidence and a chrome that lightened its page would otherwise take
+      // every filled button's label with it. Graphite has already parted, `#FFFFFF`
+      // against a `#08080A` page, which is what a token existing for this buys.
       //
       // `--text-page` used to sit here: 27px, the top of the type scale, with the
       // line saying `--text-section` had come off this list when the document viewer
@@ -444,6 +478,52 @@ describe("the design tokens the interface reads", () => {
       // thing a token cannot do. 220 fails that bound outright. The one 180ms in the
       // product, `bell-pulse`, is a literal on purpose because it mirrors a constant in
       // `TerminalPane.tsx`, so it was never a reader either name was waiting for.
+      //
+      // **The twenty-three below are the Glow superset, and they are one entry rather
+      // than twenty-three.** `applyChrome` writes every one of them under every chrome
+      // because a component must never ask which chrome it is in, and `base.css` reads
+      // none of them because the surfaces that will are the components of
+      // `ui/src/design/glow/`, which do not exist yet. So this is the one shape of unread
+      // token this list has never held before: not a rung the system stopped having and
+      // not a colour waiting for a call site that may never come, but a whole vocabulary
+      // landed one commit ahead of its readers, deliberately and in one piece, because
+      // `ChromeTokens` is what makes the three chromes one set.
+      //
+      // The line whoever deletes an entry needs: each of these leaves this list when a
+      // Glow component reads it, and if a name is still here when that work is finished
+      // it is a token the design specified and the product does not draw.
+      //
+      // **Seven of the twenty-three had gone that way before this task and the geometry
+      // pass was why.** The five `--tervin-radius-*` have readers in `base.css`, which
+      // names them by role, `--radius-panel` is `var(--tervin-radius-panel)` and so on, so
+      // the corners a rule can ask for are the chrome's now. `--tervin-elevation-3` is
+      // `--shadow-overlay`, the rung a modal casts. `--tervin-scrim` is `.overlay-scrim`'s
+      // background, which was the one entry here with the task that would claim it named
+      // beside it.
+      //
+      // **Fourteen more went with the Glow primitives, which is what this whole entry was
+      // waiting for.** `design/glow/glow.css` is the first component sheet in the product
+      // and it reads glass, its border and its blur on the panel, the card and the kebab;
+      // the gradient on the primary button, the chosen chip, the chosen segment, the
+      // switch that is on and the criteria bar; all three glows on the states that are the
+      // statement; elevations 1 and 2 on the panel and on a card under the pointer; and all
+      // five role colours as the classes `RoleIcon` draws through.
+      //
+      // **The list is empty, and this is the commit that emptied it.** The Glow composites
+      // took the last seven: `--motion-modal-out` is the Modal's exit and `--motion-node`
+      // the graph node's spring; `--motion-underline` is read three times, by the tab
+      // strip's sliding bar and by the rail item's colour and its active border; the two
+      // `--motion-toast-*` are a toast arriving and leaving; and `--tervin-diff-add` and
+      // `--tervin-diff-del` are the DiffView row's line tints, which is what they were
+      // written for and the reason they survived four specs of being unread.
+      //
+      // An empty list is not the end of this entry's usefulness, which is why the prose
+      // above is kept rather than deleted with the names. What it records is the *shape* of
+      // decision each departure was: a rung the system stopped having was deleted, a colour
+      // waiting for a call site either found one or went, and a whole vocabulary landed one
+      // commit ahead of its readers on purpose. The next name to arrive here needs an
+      // argument of one of those three kinds, written beside it, and the history is what
+      // says what such an argument looks like.
     ]);
   });
 

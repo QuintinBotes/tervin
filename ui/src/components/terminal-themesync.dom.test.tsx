@@ -32,7 +32,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { TerminalPane, paneObservability, paneRenderedColours } from "./TerminalPane";
-import { GRAPHITE_CHROME_ID, PAPER_CHROME_ID, findChrome, findPalette } from "../design/themes";
+import { GLOW_CHROME_ID, PAPER_CHROME_ID, findChrome, findPalette } from "../design/themes";
 
 const PANE = "pane_themesync";
 
@@ -122,11 +122,12 @@ describe("a pane under a theme that follows the system", () => {
     await waitFor(() => expect(paneObservability(PANE)).toEqual({ kind: "observed" }));
 
     const viewport = view.container.querySelector(".xterm-viewport") as HTMLElement;
-    // Graphite's well, because the system is dark — not Paper's, which is what the
-    // record holds for when sync is off. A pane whose well came from `chromeId` would
-    // sit a shade apart from the workspace around it, which reads as a rendering fault.
+    // Glow's well, because the system is dark and Glow is the chrome sync resolves dark
+    // to. Not Paper's, which is what the record holds for when sync is off: a pane whose
+    // well came from `chromeId` would sit a shade apart from the workspace around it,
+    // which reads as a rendering fault.
     expect(viewport.style.backgroundColor).toBe(
-      rgb(findChrome(GRAPHITE_CHROME_ID).tokens.well),
+      rgb(findChrome(GLOW_CHROME_ID).tokens.well),
     );
     expect(viewport.style.backgroundColor).not.toBe(
       rgb(findChrome(PAPER_CHROME_ID).tokens.well),

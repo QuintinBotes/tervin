@@ -240,8 +240,8 @@ describe("finding a file on disk", () => {
   it("does_not_open_the_file_as_well_when_the_reveal_control_is_pressed", async () => {
     // The row's own click opens a file in the panel. Reveal now lives on a menu the
     // right button opens, and the claim is the same one the inline control needed: the
-    // two acts must not collapse into one press. It holds for a different reason —
-    // `contextmenu` raises no `click` at all — and the reason is worth re-asserting
+    // two acts must not collapse into one press. It holds for a different reason,
+    // `contextmenu` raising no `click` at all, and the reason is worth re-asserting
     // rather than assuming, because the menu's own button sits inside the panel and a
     // press on it is a real click somewhere.
     vi.spyOn(api, "revealPath").mockResolvedValue({ kind: "opened", path: "/repo/README.md" });
