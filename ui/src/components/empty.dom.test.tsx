@@ -691,16 +691,6 @@ const SITES: Site[] = [
 
   {
     file: "components/SettingsPanel.tsx",
-    says: "Nothing answered yet.",
-    kind: "list",
-    routes: [{ path: "the offer in the pane" }],
-    because:
-      "The list is answers to a question Tervin asks in a pane when it sees a remote " +
-      "shell. Nothing in Settings can produce one, and a control that pretended to would " +
-      "be offering to fake the observation the whole feature rests on.",
-  },
-  {
-    file: "components/SettingsPanel.tsx",
     says: "No host is allowed without asking.",
     kind: "list",
     routes: [{ control: "Always allow" }],
@@ -958,10 +948,6 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/PlanSurface.tsx": { lists: true },
   "components/ProjectInstructions.tsx": { lists: true },
   "components/PromptHistory.tsx": { lists: true },
-  "components/RemoteIntegration.tsx": {
-    lists: false,
-    because: "One `<select>` over a constant of four shells, and a sheet about one host.",
-  },
   "components/ReviewPanel.tsx": { lists: true },
   "components/SavedCommands.tsx": { lists: true },
   "components/SearchOverlay.tsx": {
@@ -1209,26 +1195,25 @@ describe("an empty state names one action and the route to it", () => {
   it("keeps_the_route_of_last_resort_rare_and_argued", () => {
     // `path` is the honest answer where Tervin refuses to write the thing that would fill
     // the list, and it is also the easiest route to reach for when writing a sentence is
-    // hard. Pinned at ten so an eleventh is a decision made here rather than a drift.
+    // hard. Pinned at nine so a tenth is a decision made here rather than a drift.
     //
-    // The ninth was added deliberately: the Tasks surface lists the same `.tervin/`
-    // workflows the Workflows panel does, so an empty Tasks list has the same refusal
-    // behind it — Tervin reads that directory and never writes it. Giving that one a
-    // control would mean inventing a writer for `.tervin/`, which is the thing the rule
-    // exists to stop.
+    // The Tasks surface's sequences list was added deliberately: it lists the same
+    // `.tervin/` workflows the Workflows panel does, so an empty Tasks list has the same
+    // refusal behind it, since Tervin reads that directory and never writes it. Giving
+    // that one a control would mean inventing a writer for `.tervin/`, which is the
+    // thing the rule exists to stop.
     //
-    // The tenth is the only one of them whose route is a *chord that is already drawn*.
-    // The triggers group states the division — Settings is the editor, this column
-    // watches — and prints the binding for `settings.open` in that line, which is on
-    // screen whether the list is empty or not. A cap in the empty state under it would
-    // be two caps for one action on one screen, and the `derived` kind exists precisely
-    // to name that as a failure one level up from the element.
+    // The triggers group is the only one of them whose route is a *chord that is already
+    // drawn*. It states the division, Settings is the editor and this column watches, and
+    // prints the binding for `settings.open` in that line, which is on screen whether the
+    // list is empty or not. A cap in the empty state under it would be two caps for one
+    // action on one screen, and the `derived` kind exists precisely to name that as a
+    // failure one level up from the element.
     const paths = SITES.filter((s) => (s.routes ?? []).some((r) => "path" in r));
     expect(paths.map((s) => `${s.file} — ${s.says ?? "(computed)"}`)).toEqual([
       "components/ConnectionsPanel.tsx — An arrangement is the tabs and panes you are in",
       "components/ProjectInstructions.tsx — No instruction files here.",
       "components/ReviewPanel.tsx — (computed)",
-      "components/SettingsPanel.tsx — Nothing answered yet.",
       "components/SettingsPanel.tsx — Nothing recorded yet.",
       "components/TasksSurface.tsx — This project has no runnable sequences.",
       "components/TasksSurface.tsx — No triggers.",

@@ -672,8 +672,7 @@ pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>)
                 // there: `sshd` builds the remote environment from the user's login
                 // files, not from the client's. Every Tervin hook opens by refusing
                 // to run unless `TERM_PROGRAM` says Tervin, so without this a hook
-                // installed on the remote — see `shell_integration::remote` — would
-                // return on its first line for ever.
+                // installed on the remote would return on its first line for ever.
                 //
                 // `SendEnv` rather than a rewritten command line because the user's
                 // login shell on the far side is theirs to choose; and an `LC_`
@@ -690,15 +689,14 @@ pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>)
                 // where the promise about environment variables is made, because a
                 // promise with an exception nobody wrote down is not a promise.
                 //
-                // It goes to every host rather than only to the ones with a recorded
-                // answer, and that is a decision rather than an oversight now that
-                // `remoteIntegrationHosts` exists. A hook installed by hand — copied
-                // from the uninstall row, or put there by a colleague — has no answer
-                // recorded against it, and narrowing would leave exactly that host's
-                // hook loaded and inert with nothing anywhere to explain why. The
-                // failure mode of sending it is one constant reaching a host that
-                // ignores it; the failure mode of withholding it is a feature that
-                // silently does not work.
+                // It goes to every host rather than only to the ones a hook is known
+                // to be on, and that is a decision rather than an oversight: nothing
+                // here knows which hosts have one. Every remote hook is installed by
+                // hand, or put there by a colleague, so narrowing would leave exactly
+                // those hosts' hooks loaded and inert with nothing anywhere to
+                // explain why. The failure mode of sending it is one constant
+                // reaching a host that ignores it; the failure mode of withholding it
+                // is a feature that silently does not work.
                 "-o".to_string(),
                 format!("SendEnv={}", tervin_core::SSH_INTEGRATION_MARKER),
                 alias.clone(),

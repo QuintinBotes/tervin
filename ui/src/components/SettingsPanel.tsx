@@ -13,10 +13,8 @@ import {
   activeChromeId,
   describeError,
   describeHost,
-  remoteIntegrationKey,
   useKeymap,
   useWorkspace,
-  type RemoteIntegrationAnswer,
 } from "../lib/store";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 // The seal, worded once. The Ledger section below presses the same `ledger_verify` the
@@ -3109,8 +3107,6 @@ function ShellSection() {
         )}
       </Field>
 
-      <RemoteHostsField />
-
       <Field
         label={t("settings.label.aliasesAndFunctions")}
         // The worked example — `deploy='kubectl apply --context prod'` is harmless until
@@ -3210,191 +3206,6 @@ function ShellSection() {
         </div>
       </Field>
     </div>
-  );
-}
-
-/**
- * What was answered about installing the hook on a host or in a container.
- *
- * The undo for both answers, and it has to exist for the same reason the clipboard host
- * list does: "Never for this host" and "Install" are both permanent otherwise, and a
- * permanent answer with no way back is the dead-end control DESIGN.md rejects. Drawn
- * whether or not it has anything in it, so it says what it would hold.
- *
- * The uninstall is shown rather than performed, and that is not a shortcut. Tervin opens
- * no connection of its own — the install went in through a pane that was already open on
- * that host, which is what keeps `SECURITY.md`'s "no passphrase beyond what your own ssh
- * asked for" true — and there may well be no such pane now. So this hands over the exact
- * text and says where to run it.
- */
-function RemoteHostsField() {
-  const s = useWorkspace();
-  const [showing, setShowing] = useState<string | null>(null);
-  const [plan, setPlan] = useState<api.RemoteIntegrationPlan | null>(null);
-  const [planProblem, setPlanProblem] = useState<string | null>(null);
-
-  function show(answer: RemoteIntegrationAnswer) {
-    const key = remoteIntegrationKey(answer.kind, answer.target);
-    if (showing === key) {
-      setShowing(null);
-      return;
-    }
-    setShowing(key);
-    setPlan(null);
-    setPlanProblem(null);
-    if (!answer.shell) return;
-    api
-      .remoteIntegrationPlan(answer.shell)
-      .then(setPlan)
-      // Local state, not only the notice rail: the rail is behind this dialog, and a
-      // catch that sets nothing here leaves the expanded row saying "Reading the
-      // uninstall text…" for as long as it is open. `UnclassifiedRow` and
-      // `TerminalProfilesSection` in this same file both keep a problem for this reason.
-      .catch((e) => setPlanProblem(describeError(e)));
-  }
-
-  return (
-    <Field
-      label={t("settings.label.remoteHosts")}
-      // The two claims out of four sentences: what the offer shows before it sends, and
-      // where this list came from. The provenance one is the honesty rule in a row —
-      // every entry looks like a report about a machine and is a record of an answer —
-      // so it survives whole. What went is that the answer is remembered per destination
-      // (which is what the list itself is) and that a second shell can only ever record
-      // a refusal, an edge case the row's own comment below carries.
-      hint={t("settings.remoteHosts.hint")}
-    >
-      <div className="field-list">
-        {s.remoteIntegrationHosts.length === 0 ? (
-          // Both halves an empty state owes: what is absent, and where the first entry
-          // comes from. The mechanism that triggers the offer — bytes back from inside a
-          // command with no prompt marks attached — is the pane's business at the moment
-          // it happens, not a thing to read here.
-          <div className="empty-row" data-testid="remote-answers-empty">
-            Nothing answered yet. Answering the offer in a pane once records the host
-            here.
-          </div>
-        ) : (
-          s.remoteIntegrationHosts.map((answer) => {
-            const key = remoteIntegrationKey(answer.kind, answer.target);
-            return (
-              <div key={key} className="col" style={{ padding: "var(--sp-2)", gap: "var(--sp-1)" }}>
-                <div className="row" style={{ gap: "var(--sp-2)" }}>
-                  <span
-                    className={`dot ${answer.answer === "installed" ? "dot-green" : "dot-muted"}`}
-                    aria-hidden="true"
-                  />
-                  <code className="mono truncate selectable" style={{ width: 180 }}>
-                    {answer.target}
-                  </code>
-                  <span className="chip">
-                    {answer.kind === "ssh"
-                      ? "host"
-                      : answer.kind === "container"
-                        ? "container"
-                        : "shell"}
-                  </span>
-                  {/* What Tervin did, never what the far side ended up in: the script was
-                      sent, and whether it worked is settled by a prompt mark arriving.
-                      A `subshell` row is only ever a decline — loading the hook into a
-                      second shell installs nothing, so it records nothing. */}
-                  <span className="meta grow">
-                    {answer.answer === "installed"
-                      ? `install script sent${answer.shell ? ` for ${answer.shell}` : ""}`
-                      : "declined, not offered again"}
-                  </span>
-                  {answer.answer === "installed" && answer.shell && (
-                    <button
-                      className="btn btn-xs"
-                      data-testid={`remote-host-uninstall-${answer.target}`}
-                      onClick={() => show(answer)}
-                    >
-                      {showing === key ? "Hide uninstall" : "Uninstall"}
-                    </button>
-                  )}
-                  <button
-                    className="btn btn-xs"
-                    data-testid={`remote-host-forget-${answer.target}`}
-                    title={t("settings.title.askAgain")}
-                    onClick={() => s.forgetRemoteIntegrationHost(answer.kind, answer.target)}
-                  >
-                    Forget
-                  </button>
-                </div>
-
-                {showing === key && (
-                  <div className="col" style={{ gap: "var(--sp-1)" }}>
-                    {/* Why Tervin opens no connection — the install went in through a
-                        pane that was already open on that host — is in this field's own
-                        doc comment. The claim is what stays: nothing here reaches out. */}
-                    <span className="meta">
-                      Run this on {answer.target}. Tervin opens no connection of its own.
-                    </span>
-                    {plan ? (
-                      <>
-                        {/* `.command-echo`: the product's named slab for a command shown
-                            back to the reader, drawn in the well's material so it looks
-                            the same under either chrome. This one had painted
-                            `--tervin-bg` — the *page* colour — inside a dialog card that
-                            is a step lighter than the page under Graphite and a step
-                            darker under Paper, so the script sank into the sheet under
-                            one chrome and floated on it under the other.
-
-                            `white-space: pre` overrides the component's `pre-wrap`, and
-                            only here: this is a shell script, and a wrapped line of one
-                            reads as two commands. The box scrolls sideways instead,
-                            which is why it also keeps its own bound. */}
-                        <pre
-                          className="command-echo selectable"
-                          data-testid="remote-uninstall-script"
-                          style={{
-                            margin: 0,
-                            maxHeight: 200,
-                            overflow: "auto",
-                            whiteSpace: "pre",
-                          }}
-                        >
-                          {plan.uninstall_script}
-                        </pre>
-                        <div className="row" style={{ gap: "var(--sp-2)" }}>
-                          {/* "Exactly that script" is the whole of it: the button hands
-                              over the block above, in one-line form, and does not
-                              compose something else. That any shell's prompt takes the
-                              encoding in one paste is why the form is what it is. */}
-                          <span className="meta grow">
-                            Copy takes the one-line form of exactly that script.
-                          </span>
-                          <button
-                            className="btn btn-xs"
-                            onClick={() =>
-                              void navigator.clipboard
-                                .writeText(plan.uninstall_text)
-                                .catch((e) => s.pushNotice(describeError(e)))
-                            }
-                          >
-                            Copy the line
-                          </button>
-                        </div>
-                      </>
-                    ) : planProblem ? (
-                      <span
-                        className="meta tone-red selectable"
-                        data-testid="remote-uninstall-failed"
-                      >
-                        The uninstall text could not be produced, so there is nothing to
-                        show and nothing to copy: {planProblem}
-                      </span>
-                    ) : (
-                      <span className="meta">Reading the uninstall text…</span>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })
-        )}
-      </div>
-    </Field>
   );
 }
 
@@ -4772,11 +4583,10 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
               body with it, or retention has already removed it.
             </div>
           )}
-          {/* `.command-echo`, the same slab the uninstall script takes: machine text
-              shown back verbatim, drawn in the well's material so it reads the same
-              under either chrome. It had painted `--tervin-bg` — the page colour —
-              inside a dialog card, which is a step lighter than the page under Graphite
-              and a step darker under Paper.
+          {/* `.command-echo`: machine text shown back verbatim, drawn in the well's
+              material so it reads the same under either chrome. It had painted
+              `--tervin-bg`, the page colour, inside a dialog card, which is a step
+              lighter than the page under Graphite and a step darker under Paper.
 
               The component already wraps rather than clips (`pre-wrap` and
               `overflow-wrap: anywhere`), which is what this needs: one long line of

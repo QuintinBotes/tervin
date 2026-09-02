@@ -244,16 +244,17 @@ Breaking one of these looks harmless and is not.
 - **Overlays take the keyboard and the terminal gives it up.** `overlayOpen()` is the
   single guard. Without it, `Return` in an approval sheet runs a command instead of
   answering a question about running one.
-- **A picker fills the pane; only a sequence consented to in full submits.** The short
-  form of this rule — "Enter fills the pane and does not run" — is still what every
-  picker's own footer says and still what `writeToPane` does. The exception is not that
-  some surfaces are trusted: it is that a picker's safeguard is *reading the line at your
-  prompt*, and where the thing cannot be read there, the consent moves earlier and covers
-  everything that will be sent. Exactly two do that, and a third needs an argument this
-  good: `RemoteIntegration.tsx`, four kilobytes of encoded install script shown in full
-  above the button, and `ui/src/lib/steprunner.ts`, a workflow or notebook sequence whose
-  every line is listed before it runs. `steprunner` appends the carriage return; nothing
-  else in `ui/src` does.
+- **A picker fills the pane; only a sequence consented to in full submits.** The short form
+  of this rule, "Enter fills the pane and does not run", is still what every picker's own
+  footer says and still what `writeToPane` does. The exception is not that some surfaces are
+  trusted: it is that a picker's safeguard is *reading the line at your prompt*, and where
+  the thing cannot be read there, the consent moves earlier and covers everything that will
+  be sent. Exactly one does that, and a second needs an argument this good:
+  `ui/src/lib/steprunner.ts`, a workflow or notebook sequence whose every line is listed
+  before it runs, rendered by the host. `steprunner` appends the carriage return; nothing
+  else in `ui/src` does. A second exception existed until 2026-09-02, the remote
+  shell-integration installer, and it went with the installer; judge a new surface by the
+  argument above rather than by precedent.
   The palette's four zellij rows are the case that tests whether that count is about the
   right thing. They act on a press — `runZellijVerb` sends `zellij --session s action …`
   to a session — and they are **not** a third exception here, because nothing is written

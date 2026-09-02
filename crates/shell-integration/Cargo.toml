@@ -22,11 +22,6 @@ tervin-core.workspace = true
 # reads what it says, so the note below stays true and no cycle appears.
 portable-pty = "0.9.0"
 
-# The remote install text is handed to a prompt as one encoded line, so that no
-# shell between here and `sh` can read anything in it as syntax of its own. See
-# `remote::carried`, which is the only thing in this crate that uses it.
-base64.workspace = true
-
 # Tests only. A hook is a claim about what a real shell emits, which cannot be
 # checked by reading the file back — it needs a PTY and the escape-sequence tap
 # that reads one. The dependency runs downward (terminal-core knows nothing about

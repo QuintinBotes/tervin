@@ -184,10 +184,10 @@ function property(selector: string, name: string): string | null {
 
 describe("the one overlay card", () => {
   it("finds_every_dialog_the_product_opens_so_the_scan_cannot_pass_by_finding_none", () => {
-    // A scan whose corpus quietly went empty passes everything. Nineteen is what the
+    // A scan whose corpus quietly went empty passes everything. Eighteen is what the
     // tree holds today; the assertion is a floor rather than a count, because adding a
     // dialog is a normal thing to do and removing most of them is not.
-    expect(CARDS.length).toBeGreaterThanOrEqual(19);
+    expect(CARDS.length).toBeGreaterThanOrEqual(18);
 
     // Spec 20.10.1's own list, by file, so a failure below has somewhere to start and
     // so a surface being renamed out of this scan is visible rather than silent.
@@ -294,11 +294,11 @@ describe("the one overlay card", () => {
 
 describe("a dialog's heading", () => {
   it("wears_the_title_role_rather_than_a_bold_with_a_size_written_on_it", () => {
-    // Five dialog headings in the product and, before this slice, two treatments:
-    // `<strong className="title">` on the approval sheet and the remote-integration
-    // sheet, and `<strong style={{ fontSize: "var(--text-subsection)" }}>` on the
-    // three confirmations — close-a-tab, paste-many-lines, open-a-path-outside-the-
-    // project. The second is 14px at the user agent's `bolder`, which against this
+    // Four dialog headings in the product and, before this slice, two treatments:
+    // `<strong className="title">` on the approval sheet, and `<strong style={{
+    // fontSize: "var(--text-subsection)" }}>` on the three confirmations, which are
+    // close-a-tab, paste-many-lines and open-a-path-outside-the-project.
+    // The second is 14px at the user agent's `bolder`, which against this
     // product's 400 body is **700**, and there is no 700 file bundled: it was drawn
     // synthetically or out of the 600 face, at a size no role declares. Spec 20.6
     // moved six titles onto `.title` for exactly this reason and left these three,

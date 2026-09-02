@@ -62,14 +62,12 @@ const UI_SRC = uiSrc();
  * Every confirmation in the product ends at one of these. They are the handle the
  * completeness check gets on "is this a confirmation" without needing to understand what
  * a component draws: a surface that answers a permission request, a clipboard request
- * raised by OSC 52, an offer to install shell integration on a remote host, consent to a
- * committed `.tervin/` directory, or the question asked before a tab with running work is
- * closed.
+ * raised by OSC 52, consent to a committed `.tervin/` directory, or the question asked
+ * before a tab with running work is closed.
  */
 const DECISION_PATHS = [
   "resolveApproval",
   "answerClipboardRequest",
-  "answerRemoteIntegration",
   "answerWorkspaceDir",
   "setPendingClose",
 ];
@@ -104,11 +102,6 @@ const CONFIRMATIONS: Confirmation[] = [
     file: "components/ContextInspector.tsx",
     scopes: null,
     asks: "the same permission request, from the inspector",
-  },
-  {
-    file: "components/RemoteIntegration.tsx",
-    scopes: null,
-    asks: "whether to write shell integration onto a remote host",
   },
   {
     file: "components/WorkspaceDirectory.tsx",

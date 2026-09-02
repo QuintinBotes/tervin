@@ -648,20 +648,6 @@ would be a capability claimed from configuration. The host a pane reports *for* 
 next mark instead, so `Block.host` comes from OSC 7 alone and an SSH destination travels as
 `env.target`.
 
-The remote install is where "never modifies a file the user owns" needs its qualifier, because
-`ZDOTDIR`, `--init-file` and `vendor_conf.d` all require the launch command to be rewritten, which
-is not available across an `ssh` hop into someone's own login shell. So the remote install takes the
-bargain the explicit local *install* already makes (one fenced region in the startup file, a copy
-taken first, Tervin's own hook in a directory Tervin owns) and adds consent: the whole script is
-shown before a byte is typed, and it is typed into the prompt the user is already sitting at rather
-than over a connection Tervin opened. `shell-integration/src/remote.rs` renders that text and
-contacts nothing.
-
-What has been driven end to end is a real nested `zsh` in `tervin-app/tests/blocks_end_to_end.rs`
-and real installs typed at real zsh, fish and nushell prompts in
-`shell-integration/tests/remote_install.rs`. **No test opens an SSH connection or starts a
-container**, which leaves a genuinely foreign host unobserved.
-
 ### Completion is the user's own shell answering, and three shells need three drivers
 
 Two alternatives were rejected: a shipped corpus of completion specs goes stale and knows nothing
@@ -1438,15 +1424,16 @@ prompt with no newline, because the command was written at one time and read at 
 person at the keyboard gets the last word. The exception is not "some surfaces are trusted": it is
 that a picker's safeguard, reading the line at your prompt before you send it, is unavailable for a
 thing that cannot be read there, and then the consent moves earlier and covers the whole of what
-will be sent. There are two, and no third. `RemoteIntegration.tsx` sends four kilobytes of encoded
-install script and renders it in full above the button. `ui/src/lib/steprunner.ts` runs a sequence
-whose second step is meaningless until the first has run, so waiting for a Return per line would be
-the same sequence with the user made into its scheduler; the review screen lists every line the run
-will submit, rendered by the host, and `steprunner` appends the carriage return. Nothing else in
-`ui/src` does, and `writeToPane`'s doc comment names that as its single exception. The palette's
-four zellij rows are not a third exception: nothing is written to a pane and no carriage return is
-appended, because a `zellij action` is an argv on a socket. They *act* on a press for the same
-reason, one host-rendered command consented to whole.
+will be sent. There is one, and a second needs an argument this good. `ui/src/lib/steprunner.ts`
+runs a sequence whose second step is meaningless until the first has run, so waiting for a Return
+per line would be the same sequence with the user made into its scheduler; the review screen lists
+every line the run will submit, rendered by the host, and `steprunner` appends the carriage return.
+Nothing else in `ui/src` does, and `writeToPane`'s doc comment names that as its single exception.
+A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
+with the installer; judge a new surface by the argument above rather than by precedent. The
+palette's four zellij rows are not a second exception: nothing is written to a pane and no carriage
+return is appended, because a `zellij action` is an argv on a socket. They *act* on a press for the
+same reason, one host-rendered command consented to whole.
 
 One carriage return per step is also a claim about the *shell*. A Warp `command:` is frequently
 several lines, and a newline at a prompt is accept-line to both zsh's ZLE and readline, so the

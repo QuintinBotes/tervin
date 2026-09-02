@@ -153,8 +153,8 @@ name is on the command line every saved connection previews, the value is the li
 nothing of yours is read to produce it. It exists because `TERM_PROGRAM` does not cross an `ssh`
 hop, so a hook you installed there has no other way to know it is inside Tervin, and a host that
 does not accept `LC_*` learns nothing, loads nothing, and the pane then says Blocks are not
-forming. It goes to every host rather than only the ones you installed through Tervin, because a
-hook you put there by hand has no record here and would otherwise sit loaded and inert. Nothing
+forming. It goes to every host rather than only the ones a hook is on, because nothing here knows
+which hosts have one and a hook you put there by hand would otherwise sit loaded and inert. Nothing
 else in a pane's environment is ever forwarded, and `docker exec`, `kubectl exec` and a hand-typed
 `ssh` are given nothing at all.
 
@@ -289,22 +289,6 @@ anything.
 **Shell integration.** Tervin injects its hook via `ZDOTDIR`, `--init-file` and `vendor_conf.d`,
 writing only inside its own directory. **It never modifies a file you own**, asserted by test. Set
 `TERVIN_SHELL_INTEGRATION=0` to disable, or turn injection off in Settings.
-
-**Installing that hook on the machine at the other end of a pane.** When a pane running
-`ssh build-server` or `docker exec -it api bash` prints bytes with no prompt marks, Tervin offers
-to install its hook over there, arranged around one rule: **the script is shown in full before
-anything is sent, and Tervin never connects to run it.** `remote_integration_plan` is a
-synchronous command that reads no file and contacts no host, which is what lets the sheet print
-the whole install before any of it is agreed to, and the button sends that same string rather than
-a second rendering (`the_line_typed_into_a_pane_decodes_to_the_script_that_was_shown`). It goes
-over the connection you already opened, in the pane you are looking at, and Tervin opens no second
-connection and asks for no password. On the far side it writes one fenced region in one startup
-file, taking a copy first, and the uninstall names only that region. Nothing of this machine
-travels with it (`no_generated_script_carries_a_path_from_this_machine`).
-
-: `LC_TERVIN=1` is sent to every host an SSH pane opens, installed or not, for the reason given
-under
-[Data handling](#data-handling).
 
 **Alias enumeration** runs `$SHELL -ic alias`, which sources your rc files. The output is treated
 as untrusted input and only ever parsed, never executed, which is why discovered profiles are

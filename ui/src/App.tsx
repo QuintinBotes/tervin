@@ -5391,10 +5391,6 @@ export function dispatchAction(
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.
       s.setPendingClose(null);
-      // The same for the remote-install question, and Escape is "not now" rather than
-      // "never": a key pressed to get a sheet off the screen is not an answer about a
-      // machine, and recording one would be putting words in someone's mouth.
-      s.answerRemoteIntegration("later", null);
       return "done";
     }
 

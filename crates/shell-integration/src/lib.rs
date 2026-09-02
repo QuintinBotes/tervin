@@ -31,7 +31,6 @@ pub mod aliases;
 pub mod completion;
 pub mod help_parse;
 pub mod injection;
-pub mod remote;
 
 pub use aliases::{AppliedAlias, Expansion, ShellAliases};
 pub use completion::{
@@ -46,15 +45,18 @@ pub use help_parse::{
 pub use injection::{
     nushell_slot_taken, prepare as prepare_injection, Injection, InjectionMode, NestedReach,
 };
-pub use remote::{plan as remote_plan, RemotePlan};
 
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Fences around Tervin's insertion, so uninstall is exact rather than a guess.
-const BEGIN_MARKER: &str = "# >>> tervin shell integration >>>";
-const END_MARKER: &str = "# <<< tervin shell integration <<<";
+///
+/// Public because a test in another crate places a hook the way this crate does
+/// and must write the same fence: two spellings of it would be one more place
+/// for a stale block to survive an uninstall.
+pub const BEGIN_MARKER: &str = "# >>> tervin shell integration >>>";
+pub const END_MARKER: &str = "# <<< tervin shell integration <<<";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ShellIntegrationError {

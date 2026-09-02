@@ -1,8 +1,8 @@
 //! A real `sshd`, stood up for one test and torn down with it.
 //!
-//! The remote-integration claims — a hook installed over an `ssh` hop, prompt
-//! marks crossing a real TTY allocated by a real daemon, `LC_TERVIN` surviving
-//! `AcceptEnv` — cannot be made against anything but `sshd` itself, and mocking
+//! The claims that need a daemon, a hook loading over an `ssh` hop, prompt marks
+//! crossing a real TTY allocated by a real daemon, `LC_TERVIN` surviving
+//! `AcceptEnv`, cannot be made against anything but `sshd` itself, and mocking
 //! it would be mocking the thing under test. This module is the far side those
 //! tests speak to: OpenSSH's own daemon, run as the test's own user, on a
 //! loopback port nothing else is using, with keys that exist for minutes.

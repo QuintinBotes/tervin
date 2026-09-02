@@ -230,8 +230,8 @@ the DOM, with no pseudo-class involved. It is an observation rather than a readi
 
 `docs/DESIGN.md`'s rule is that colour never carries a state by itself, and the state's
 word is always beside it. Most of the product keeps it — the Deck's rows, the Tasks rows,
-the approval sheet's level, the inspector's status, the supervisor row, the remote hosts
-list all draw the word and colour it.
+the approval sheet's level, the inspector's status and the supervisor row all draw the
+word and colour it.
 
 A `.dot` is a 6px disc with no text in it, and as a bare `<span>` it is not in the
 accessibility tree at all — not even as an unnamed node. A `title` on one is therefore

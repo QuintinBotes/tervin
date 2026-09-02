@@ -772,9 +772,6 @@ const MAX_CLIPBOARD_REQUESTS = 8;
 /** Settings key holding the hosts whose clipboard writes were answered "always". */
 const CLIPBOARD_HOSTS_KEY = "clipboardAllowedHosts";
 
-/** Settings key holding what was answered about installing the hook remotely. */
-const REMOTE_HOSTS_KEY = "remoteIntegrationHosts";
-
 /**
  * Settings key holding palettes the user authored or imported, as a JSON array.
  *
@@ -787,102 +784,6 @@ const REMOTE_HOSTS_KEY = "remoteIntegrationHosts";
  * stored fused theme forward and says what it dropped.
  */
 const CUSTOM_THEMES_KEY = "customThemes";
-
-/**
- * The three destinations Tervin will offer a pane something about.
- *
- * A subset of `NestedKind` on purpose. A `kubectl exec` pod and a `sudo -i` shell both
- * end up somewhere with no hook, and neither is a place to write a startup file: a pod's
- * filesystem is gone at the next restart, and root's `.zshrc` is a file the user owns
- * twice over. Those panes keep the sentence 04.4 gives them and are offered nothing.
- *
- * `subshell` is a different offer wearing the same sheet, and the difference is worth
- * knowing before reading either. Nothing is installed for it and nothing is written:
- * the hook is on this disk already, the second shell inherited this pane's
- * `TERM_PROGRAM`, and the whole repair is one line that reads a file. Which shells need
- * it at all is an observation — `Shell::hook_reaches_a_nested_shell` in
- * `shell-integration`, measured against real second shells in `tests/real_shells.rs`.
- */
-export type RemoteIntegrationKind = "ssh" | "container" | "subshell";
-
-/**
- * A pane asking whether to install the hook on the other side of what it is running.
- *
- * Raised from evidence, never from configuration: `pane://integration` says `unreported`
- * only after bytes have come back from inside the command with no prompt mark attached.
- * One at a time — two panes into the same host would otherwise ask the same question
- * twice, and the second sheet would replace the first while it was being read.
- */
-export interface RemoteIntegrationOffer {
-  /** The *store's* pane id: the sheet writes into the pane that raised it. */
-  paneId: string;
-  kind: RemoteIntegrationKind;
-  /**
-   * The host or container the command line named, as typed.
-   *
-   * For a subshell it is the shell that command line started — `zsh` — because a
-   * second shell names no destination and the shell is the only thing an answer about
-   * it could sensibly be remembered against.
-   */
-  target: string;
-  /** What `~/.ssh/config` expands `target` to, when it names it. A claim by a file. */
-  configuredTarget: string | null;
-  /** The shell the command line named, when it named one. Null means it did not. */
-  shell: string | null;
-  /** The command line that took the prompt there, as the shell reported it. */
-  command: string;
-}
-
-/**
- * What was answered about one host or container. Persisted.
- *
- * Kept per destination rather than as a global switch, for the reason
- * `clipboardAllowedHosts` is: a blanket "never ask" would answer for machines nobody has
- * seen yet. `installed` records that the script was *sent* — whether it worked is a fact
- * about the far side, which only a prompt mark can settle, so this is deliberately not
- * called `installed on`.
- */
-export interface RemoteIntegrationAnswer {
-  kind: RemoteIntegrationKind;
-  target: string;
-  answer: "installed" | "declined";
-  /** The shell the install was for, which the uninstall needs. Null for a decline. */
-  shell: string | null;
-  /** When it was answered, ISO 8601, so Settings can say how old an answer is. */
-  at: string;
-}
-
-/**
- * How a remembered answer is matched to a pane.
- *
- * Prefixed by kind, so a container called `prod` and a host called `prod` are two
- * different questions with two different answers.
- */
-export function remoteIntegrationKey(kind: RemoteIntegrationKind, target: string): string {
-  return `${kind}:${target}`;
-}
-
-/**
- * Whether a stored entry is one of these, checked field by field rather than cast.
- *
- * This list decides whether a pane is asked before a script is typed into it, so a
- * settings file edited by hand — or written by an older build — must not be able to put
- * something unrecognisable where a destination is compared. An entry that fails here is
- * dropped rather than repaired: the cost of dropping it is one question asked again, and
- * the cost of keeping it is an answer nobody gave.
- */
-function recognisedAnswer(value: unknown): value is RemoteIntegrationAnswer {
-  if (typeof value !== "object" || value === null) return false;
-  const { kind, target, answer, shell, at } = value as Partial<RemoteIntegrationAnswer>;
-  return (
-    (kind === "ssh" || kind === "container" || kind === "subshell") &&
-    typeof target === "string" &&
-    target.length > 0 &&
-    (answer === "installed" || answer === "declined") &&
-    (typeof shell === "string" || shell === null) &&
-    typeof at === "string"
-  );
-}
 
 /**
  * How to name a host in a sentence.
@@ -1705,11 +1606,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     // keyboard; a request being answered in the inspector instead has no dialog, and
     // muting the terminal for it would leave someone unable to type with nothing on
     // screen to explain why.
-    approvalSheetOpen(state) ||
-    // The remote-install sheet takes Return like every other question here. Without
-    // this the pane underneath still holds the keyboard, and answering "install" with
-    // the keyboard would run whatever is on the far side's command line instead.
-    state.remoteIntegrationOffer !== null
+    approvalSheetOpen(state)
   );
 }
 
@@ -2179,16 +2076,6 @@ interface WorkspaceState {
    * `build-server-07` is a decision someone made about `build-server-07`.
    */
   clipboardAllowedHosts: string[];
-  /**
-   * The remote-install question currently on screen, or null.
-   *
-   * In the store rather than in the pane's own state for the reason `pendingClose`
-   * is: it is a question, `overlayOpen` has to see it, and the keyboard has to be taken
-   * off the terminal while it is up.
-   */
-  remoteIntegrationOffer: RemoteIntegrationOffer | null;
-  /** What has already been answered about a host or container. Persisted. */
-  remoteIntegrationHosts: RemoteIntegrationAnswer[];
   /**
    * The user's changes to the default keybindings, by action id. Persisted.
    *
@@ -3470,43 +3357,6 @@ interface WorkspaceActions {
    */
   noteClipboardReadRefused: (host: string) => void;
 
-  /**
-   * Ask whether to install the hook where this pane's prompt has gone.
-   *
-   * Declines to ask twice: once a host or container has been answered, and while another
-   * question is already up. Both are refusals to nag rather than optimisations — a sheet
-   * that reappeared after "Never" would make the answer meaningless, and a second one
-   * replacing the first mid-read would be answered without being read.
-   */
-  offerRemoteIntegration: (offer: RemoteIntegrationOffer) => void;
-  /**
-   * Close the question, and remember it unless the answer was "not now".
-   *
-   * `shell` is recorded for an install because the uninstall is rendered for a shell,
-   * and nothing else knows which one was chosen. Sending the script is the caller's:
-   * this records what was decided, and only the pane can write to the pane.
-   *
-   * `loaded` is a subshell answer and is deliberately not remembered either. Nothing
-   * was installed, so there is nothing for Settings to offer to remove — and the next
-   * second shell someone starts is a new pane in a new state, not the same question
-   * asked twice.
-   */
-  answerRemoteIntegration: (
-    answer: "installed" | "declined" | "later" | "loaded",
-    shell: string | null,
-  ) => void;
-  /**
-   * Take the question back, because the pane it was about has started reporting.
-   *
-   * Not an answer and not remembered: nothing was decided and nothing was sent. The
-   * question simply stopped being a true one — `ssh build-server bash -c 'make'`
-   * reaches `unreported` while the build runs and returns to `reporting` when it
-   * ends, and a sheet left standing there asks about a host nobody is on.
-   */
-  withdrawRemoteIntegration: (paneId: string) => void;
-  /** Drop a remembered answer, so the next pane that goes there is asked again. */
-  forgetRemoteIntegrationHost: (kind: RemoteIntegrationKind, target: string) => void;
-
   refreshAgents: () => Promise<void>;
   /**
    * Re-read the configured profiles, and nothing else.
@@ -3882,16 +3732,15 @@ interface WorkspaceActions {
    * failing towards asking is the right direction, but the reason on that sheet describes
    * the phrase rather than the rename. `commands::tests::zellij_gate` pins both halves.
    *
-   * **A press here acts, where every picker in the product only fills a prompt** — and
-   * the argument for that is `RemoteIntegration`'s and `steprunner`'s. A picker's
-   * safeguard is that the line lands at your prompt where you read it before running it,
-   * and there is no prompt here to land on: a zellij action is an argv sent to a server
-   * on a socket, and the pane shows the session rather than a shell that could hold the
-   * text. So the consent moves to the gate, which is shown the whole line before anything
-   * is sent and can refuse it — one command, never composed from anything the pane is
-   * holding. It is not a third exception to "a picker fills the pane": nothing is written
-   * to a pane at all, and `steprunner` is still the only thing in `ui/src` that appends a
-   * carriage return.
+   * **A press here acts, where every picker in the product only fills a prompt**, and the
+   * argument for that is `steprunner`'s. A picker's safeguard is that the line lands at
+   * your prompt where you read it before running it, and there is no prompt here to land
+   * on: a zellij action is an argv sent to a server on a socket, and the pane shows the
+   * session rather than a shell that could hold the text. So the consent moves to the
+   * gate, which is shown the whole line before anything is sent and can refuse it: one
+   * command, never composed from anything the pane is holding. It is not a second
+   * exception to "a picker fills the pane": nothing is written to a pane at all, and
+   * `steprunner` is still the only thing in `ui/src` that appends a carriage return.
    *
    * Resolves when there is nothing left to do — after the action ran, or after the
    * reason it did not was said. Every path says something on a refusal and nothing on
@@ -4735,8 +4584,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   finishedBlocks: {},
   clipboardRequests: [],
   clipboardAllowedHosts: [],
-  remoteIntegrationOffer: null,
-  remoteIntegrationHosts: [],
   keybindings: {},
   customKeybindings: [],
   pendingKeyPrefix: null,
@@ -5324,15 +5171,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           s.pendingClose && !tabs.some((t) => t.id === s.pendingClose!.tabId)
             ? null
             : s.pendingClose,
-        // And for the same reason exactly, one field further on. The install sheet is
-        // drawn by the `TerminalPane` whose id the offer names and by no other, so
-        // closing that pane unmounts the only thing that could answer it while
-        // `overlayOpen` stays true: every pane in the window stops taking keystrokes,
-        // every Tervin chord is swallowed, and there is nothing on screen to say why.
-        // Nothing was sent for the question either way — `answerRemoteIntegration`
-        // finds it gone and returns.
-        remoteIntegrationOffer:
-          s.remoteIntegrationOffer?.paneId === paneId ? null : s.remoteIntegrationOffer,
         // A closed pane leaves the broadcast. It has to leave from here rather than being
         // skipped at the write: a set that still named it would keep saying "3 panes"
         // over two, which is the one claim this feature must not make.
@@ -6186,16 +6024,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         }
       }
 
-      const remote = await api.settingsGet(REMOTE_HOSTS_KEY);
-      if (remote) {
-        const parsedRemote: unknown = JSON.parse(remote);
-        // Element by element, for the reason the host list above is checked that way.
-        // See `recognisedAnswer` for what an unrecognised entry costs either way.
-        if (Array.isArray(parsedRemote)) {
-          set({ remoteIntegrationHosts: parsedRemote.filter(recognisedAnswer) });
-        }
-      }
-
       // Row by row inside `runRecordsFromStored`, for the reason the host list above is
       // checked that way. A record that cannot be read is dropped rather than repaired,
       // which puts its workflow back to saying it has never been run from Tervin — the
@@ -6679,82 +6507,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         .settingsSet(CLIPBOARD_HOSTS_KEY, JSON.stringify(clipboardAllowedHosts))
         .catch(() => {});
       return { clipboardAllowedHosts };
-    }),
-
-  // ------------------------------------------------------- remote integration
-
-  offerRemoteIntegration: (offer) =>
-    set((s) => {
-      // One question at a time. Two panes into the same host raise the same question,
-      // and a second sheet replacing the first would be answered by someone reading
-      // the one it replaced.
-      if (s.remoteIntegrationOffer) return {};
-      const key = remoteIntegrationKey(offer.kind, offer.target);
-      if (
-        s.remoteIntegrationHosts.some((a) => remoteIntegrationKey(a.kind, a.target) === key)
-      ) {
-        return {};
-      }
-      return { remoteIntegrationOffer: offer };
-    }),
-
-  answerRemoteIntegration: (answer, shell) => {
-    const offer = get().remoteIntegrationOffer;
-    // Gone already — the pane closed under it, or a reload cleared it. Nothing was
-    // sent for it either way.
-    if (!offer) return;
-    set({ remoteIntegrationOffer: null });
-    // "Not now" is deliberately not a record. The question is worth asking again the
-    // next time someone is standing in front of that host, which is exactly when it
-    // can be answered properly.
-    //
-    // Neither is "load the hook here". It wrote nothing and installed nothing — the
-    // line it sent lives only in that shell process — so a record of it would put a
-    // row in Settings offering to undo something that ends when the shell does.
-    if (answer === "later" || answer === "loaded") return;
-
-    set((s) => {
-      const key = remoteIntegrationKey(offer.kind, offer.target);
-      const remoteIntegrationHosts = [
-        ...s.remoteIntegrationHosts.filter(
-          (a) => remoteIntegrationKey(a.kind, a.target) !== key,
-        ),
-        {
-          kind: offer.kind,
-          target: offer.target,
-          answer,
-          // Only an install chose a shell; a decline chose nothing, and storing the
-          // suggested one would make Settings offer to uninstall something nobody
-          // installed.
-          shell: answer === "installed" ? shell : null,
-          at: new Date().toISOString(),
-        },
-      ];
-      // Best-effort like the other settings writes: a failed write leaves the answer in
-      // force for this run rather than blocking the UI on a database.
-      void api
-        .settingsSet(REMOTE_HOSTS_KEY, JSON.stringify(remoteIntegrationHosts))
-        .catch(() => {});
-      return { remoteIntegrationHosts };
-    });
-  },
-
-  withdrawRemoteIntegration: (paneId) =>
-    set((s) =>
-      s.remoteIntegrationOffer?.paneId === paneId ? { remoteIntegrationOffer: null } : {},
-    ),
-
-  forgetRemoteIntegrationHost: (kind, target) =>
-    set((s) => {
-      const key = remoteIntegrationKey(kind, target);
-      const remoteIntegrationHosts = s.remoteIntegrationHosts.filter(
-        (a) => remoteIntegrationKey(a.kind, a.target) !== key,
-      );
-      if (remoteIntegrationHosts.length === s.remoteIntegrationHosts.length) return {};
-      void api
-        .settingsSet(REMOTE_HOSTS_KEY, JSON.stringify(remoteIntegrationHosts))
-        .catch(() => {});
-      return { remoteIntegrationHosts };
     }),
 
   noteClipboardReadRefused: (host) =>

@@ -141,8 +141,8 @@ const KNOWN_GAPS = section("## Known gaps");
  *
  * The document's paragraphs each open with a bolded sentence, so a passage is
  * addressable without giving it a heading of its own. Asserting on the whole section
- * would let a sentence about the remote install pass because the words happen to appear
- * three paragraphs away, under the daemon.
+ * would let a sentence about the clipboard pass because the words happen to appear three
+ * paragraphs away, under the daemon.
  */
 function passage(text: string, from: string, to: string): string {
   const start = text.indexOf(from);
@@ -303,18 +303,6 @@ const CONFIRMATIONS: { where: string; claim: string; test: string; source: strin
     claim: "a backtracking pattern does not hang the matcher",
     test: "a_pattern_that_would_hang_a_backtracking_engine_finishes_on_the_hottest_path",
     source: "crates/block-engine/src/trigger.rs",
-  },
-  {
-    where: "## Local attack surface",
-    claim: "the install is shown before it is sent",
-    test: "the_line_typed_into_a_pane_decodes_to_the_script_that_was_shown",
-    source: "crates/shell-integration/src/remote.rs",
-  },
-  {
-    where: "## Local attack surface",
-    claim: "nothing of this machine goes with the install",
-    test: "no_generated_script_carries_a_path_from_this_machine",
-    source: "crates/shell-integration/src/remote.rs",
   },
   // Spec 34's surfaces. Every one of these is a sentence about a route that runs with
   // nobody at the keyboard, which is the kind this table exists for: a reader has no
@@ -515,46 +503,6 @@ describe("SECURITY.md against the code it describes", () => {
     // document may not be the one place that rounds it up to a feature.
     expect(read("ui/src/lib/triggers.ts")).toContain("(not performed)");
     expect(triggers).toContain("performed nowhere in this build");
-  });
-
-  it("the_remote_install_is_described_as_shown_in_full_before_anything_is_sent", () => {
-    const remote = passage(
-      LOCAL_SURFACE,
-      "**Installing that hook on the machine at the other end of a pane.**",
-      "**Alias enumeration**",
-    );
-
-    // The command that renders it. Named in the document because "Tervin connects to
-    // nothing" is otherwise a promise about code nobody can find, and it is a `pub fn`
-    // rather than a `pub async fn`: this command has no I/O to await.
-    expect(remote).toContain("`remote_integration_plan`");
-    const commands = read("crates/tervin-app/src/commands.rs");
-    expect(commands).toContain("pub fn remote_integration_plan(");
-    expect(
-      commands,
-      "remote_integration_plan became async, which is what an install that reaches the " +
-        "far side would look like. SECURITY.md says Tervin renders the script and never " +
-        "connects to run it.",
-    ).not.toContain("pub async fn remote_integration_plan(");
-
-    // Shown and sent are the same string, which is the whole of the consent: the sheet
-    // renders `install_script` and the button submits `install_text`, and Rust asserts
-    // one decodes to the other. Two renderings of an install are two chances to
-    // describe different ones.
-    const sheet = read("ui/src/components/RemoteIntegration.tsx");
-    expect(sheet).toContain("plan.install_script");
-    expect(sheet).toContain("plan.install_text");
-
-    // And the thing a reader would otherwise conclude from all of this: that declining
-    // means nothing crosses the connection. It does not — the marker is sent to every
-    // SSH host, which the document explains one section up and repeats here because
-    // this is where somebody decides.
-    expect(
-      remote,
-      "the remote-install passage does not say that LC_TERVIN is sent to a host Tervin " +
-        "never installed anything on. An offer described without it reads as the thing " +
-        "that decides what leaves this machine, and it is not.",
-    ).toContain("`LC_TERVIN=1`");
   });
 
   it("the_markdown_viewer_has_no_html_string_for_a_sanitiser_to_have_missed", () => {

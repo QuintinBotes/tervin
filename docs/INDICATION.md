@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of 20.1's re-run.** 27 asynchronous store actions · 38 `.catch(() => {})`
 hits, of which 3 are this document's own back-references written into comments, so 35
-live sites · 29 binding-free `catch {}` · 63 `disabled={…}` expressions, of which 1 is
-again a back-reference written into a comment, so 62 controls · 21 timers and
+live sites · 29 binding-free `catch {}` · 62 `disabled={…}` expressions, of which 1 is
+again a back-reference written into a comment, so 61 controls · 21 timers and
 9 `requestAnimationFrame` calls · 391 distinct field names across the exported
 interfaces in `api.ts`.
 
@@ -231,7 +231,6 @@ and the question each row answers is what the flag *shows* while it is set.
 | `ConnectionsPanel` | check reachability | the button reads "checking…" | present |
 | `SettingsPanel` | install or remove shell integration | "Installing…" / "Removing…" | fixed here — and the Remove button was worse than silent: it was `disabled` by a flag its own handler never set, so the guard against a second click at a half-written rc file did not exist |
 | `SettingsPanel` | reload the aliases from the shell | the label becomes "Reading your shell…" and the button is dim; a refusal is a notice | added here. It had no `.catch` at all, which is why neither grep in §1 found it: grep 2 matches `.catch(() => {})` and grep 3 matches `} catch {`, and a promise with no catch matches neither. A refused `aliases_reload` became an unhandled rejection, the counts line beside the button did not move, and the press read as dead. A missing catch is a blind spot in this document's own instrument, not only in the code |
-| `SettingsPanel` | read a destination's uninstall text | the expanded row says "Reading the uninstall text…", and on a refusal says the text could not be produced, so there is nothing to show and nothing to copy — the host's own reason quoted | fixed here. The failure went to the notice rail, which is drawn *behind* this dialog, and the value it never set is the one the row reads: the row went on saying it was reading for as long as it was open. `RemoteIntegration.tsx` already says this sentence for the same backend call |
 | `TasksSurface` | read `.tervin/` sequences, read the trigger set | the group header says "Reading .tervin/…" / "Reading your triggers…", and "Could not be read" once the read has failed | fixed here. Both headers knew only "answer or no answer", so a rejection left them stating a read in progress — in the triggers' case directly above "Your triggers could not be read: …". Two statements about one fact, the false one where a reader looks first |
 | `SettingsPanel` | add a local model endpoint | "Checking…" | present |
 | `SettingsPanel` | add an ACP agent | "Adding…" | present |
@@ -241,7 +240,6 @@ and the question each row answers is what the flag *shows* while it is set.
 | `Notebook` | run a cell | the button becomes Cancel | present |
 | `Workflows` | run a sequence | the footer states which of three conditions is unmet | present |
 | `ReviewPanel` | refresh | the button reads "…" | present |
-| `RemoteIntegration` | answer an offer | the button carries one of three titles naming which precondition is unmet | present |
 | `App.tsx` — `RailInspectorToggle` | show or hide the context inspector | a sentence beside the control, from the press, naming which of the two refusals is in force — and taken back when it stops being | fixed by spec 37.3 |
 | `ContextInspector` — the Block card | read a selected Block's full output | the box is never empty and never silent: it draws the preview the row already carried and says it is the preview while the read is out, says it is the whole stored output once the read lands, and on a refusal keeps the preview standing and says the full output could not be read, with the host's reason. A card that swapped the preview in without a word would be claiming to show an output nobody read — and the line count under it, which is what an annotation anchors to, would be a number over the wrong text | added here, with History's side panel |
 
@@ -261,8 +259,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-63 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 63 are below: 62 controls and, as in §1's `.catch` count, one comment
+62 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 62 are below: 61 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which is listed because a reader who found it and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition — the approval sheet's six buttons are one row here
@@ -278,11 +276,10 @@ sentence in the row instead: the pane menu's Copy item carries its reason as tex
 
 This is stated as a caveat rather than as a finding, because it was not verified in the
 shipped WebKit webview — that needs a real window, and the rows below marked *title
-only* are the ones it would matter for. They are `Notebook`'s four buttons and
-`RemoteIntegration`'s Install. Neither was changed here: both carry a well-written
-sentence that may or may not be reachable, which is a smaller problem than the one this
-sweep was chasing, and rewriting five controls on an unverified premise is how a sweep
-turns into a redesign. One hover settles it, and nobody has done that hover.
+only* are the ones it would matter for. They are `Notebook`'s four buttons. They were
+not changed here: they carry a well-written sentence that may or may not be reachable,
+which is a smaller problem than the one this sweep was chasing, and rewriting four
+controls on an unverified premise is how a sweep turns into a redesign. One hover settles it, and nobody has done that hover.
 
 | Control | Why it is dim | Says so by | Verdict |
 |---|---|---|---|
@@ -303,7 +300,6 @@ turns into a redesign. One hover settles it, and nobody has done that hover.
 | `Workflows` — Run | another sequence is running, or the pane cannot report a step's result | the footer sentence, which is on screen and not a tooltip | present |
 | `LedgerSurface` — Check the seal | a check already running | the label itself, which reads "Checking…" for as long as it is. The strongest of the three indications rather than the weakest: the control says what it is doing in the place a reader is already looking, so nothing has to be hovered and nothing has to be inferred from a tint. The walk is the whole ledger from the first row, which is why it can take long enough to be worth saying at all | present — added with the ledger |
 | `TasksSurface` — Run | a hole with no default, another sequence running, or a pane that cannot report a step's result | the footer sentence naming which of the three, on screen and not a tooltip, plus the amber line above it listing the holes by name. Absent rather than dim where `.tervin/` is not enabled: a control offering something consent has not been given for is worse than no control | present — added by spec 21.4 |
-| `RemoteIntegration` — Install | no text, no shell chosen, or this shell has no line | a `title` per state, and a comment at the site saying that is deliberate — *title only* | present, with the caveat above |
 | `ReviewPanel` — Refresh | a load is in flight | the label becomes "…" | present |
 | `SettingsPanel` — Paper, Graphite | "Follow the system light/dark setting" is on, so the chrome is the system's to choose | the `chrome-followed` sentence directly under the row, which renders on exactly the condition that dims them and says what decides the chrome instead | present — added by spec 20.4, read by the re-run |
 | `SettingsPanel` — `Choice`, the shared pressed-button primitive | nothing of its own: `disabled` is a pass-through its callers set | the caller's row. Counted because the grep counts expressions and this is one, listed because a reader who found it and no entry would not know whether it had been missed. Its only disabling caller today is the chrome pair above | recorded |

@@ -76,9 +76,9 @@
  * picker's safeguard is *reading the line at your prompt*, and this pane has no prompt
  * to read it at. What is on screen is zellij, and a `zellij action` is an argv on a
  * socket rather than a line anyone could type there. So the consent moves earlier and
- * covers everything that will be sent, exactly as `RemoteIntegration` and `steprunner`
- * argue for themselves — one command, rendered by the host from the argv it will run,
- * shown whole to Tervin Rules, never composed from anything the pane is holding.
+ * covers everything that will be sent, exactly as `steprunner` argues for itself: one
+ * command, rendered by the host from the argv it will run, shown whole to Tervin Rules,
+ * never composed from anything the pane is holding.
  * `store.ts`'s `runZellijVerb` is the whole of that path and it is the only caller of
  * `api.zellijAction`; a denial there means nothing is sent.
  *
@@ -1125,8 +1125,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // session, not a shell: text written to it goes to whatever zellij has in the
     // focused pane, and a `zellij action` is an argv on a socket rather than a line
     // anybody could type there. So the consent moves earlier and covers the whole of
-    // what is sent, which is the argument `RemoteIntegration` and `steprunner` make for
-    // themselves. What makes it hold here is that the thing sent is *one command*,
+    // what is sent, which is the argument `steprunner` makes for itself. What makes it
+    // hold here is that the thing sent is *one command*,
     // rendered by the host from the argv it will run, shown whole to Tervin Rules, and
     // never composed from anything the pane is holding — no scrollback, no screen,
     // nothing typed. A denial is a denial: `runZellijVerb` is the only path to
