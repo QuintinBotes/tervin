@@ -37,7 +37,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 // Aliased, the way every other caller of this dialog aliases it — and here it also has
 // to be: `open` is already this file's name for opening a connection into a pane.
-import { open as chooseLayoutFile } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
 import { fromWorkspace, unavailableProfiles, type LaunchConfiguration } from "../lib/layouts";
 import type { SavedPane } from "../lib/session";
@@ -585,11 +584,9 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
           arrives with an empty tmux list. Gating the group on the list alone is what
           made the sentence below unreachable: the machine it was written for is exactly
           the machine with no rows to hang it on. */}
-      {(c.multiplexers.length > 0 ||
-        c.tmux_control_mode?.level === "unsupported" ||
-        c.zellij?.level === "unsupported") && (
+      {(c.multiplexers.length > 0 || c.tmux_control_mode?.level === "unsupported") && (
         <Group
-          label={t("connections.label.tmuxAndZellij")}
+          label={t("connections.label.tmux")}
           hint={t("connections.multiplexers.hint")}
         >
           {/* The scope of "Attach as tabs", in the backend's own words and shown in
@@ -608,24 +605,6 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
           {c.tmux_control_mode?.level === "unsupported" && (
             <div className="meta" data-testid="tmux-cc-note" style={{ padding: "var(--sp-2) var(--sp-6)", textWrap: "pretty" }}>
               {c.tmux_control_mode.reason}
-            </div>
-          )}
-          {/* zellij's scope, in the backend's words and in full. The bound the note
-              states is upstream's — no control-mode equivalent exists for an
-              attach-as-tabs to speak — and shortening it to "attach only" would read
-              as a Tervin gap, which is the wrong party named. */}
-          {c.zellij?.level === "partial" && (
-            <div className="meta" data-testid="zellij-note" style={{ padding: "var(--sp-2) var(--sp-6)", textWrap: "pretty" }}>
-              {c.zellij.note}
-            </div>
-          )}
-          {/* Why zellij sessions are absent from the list above, on the machine where
-              they are. Same shape as the tmux sentence and for the same reason: an
-              unsupported answer always arrives with an empty zellij list, so there is
-              never a row to say this beside. */}
-          {c.zellij?.level === "unsupported" && (
-            <div className="meta" data-testid="zellij-note" style={{ padding: "var(--sp-2) var(--sp-6)", textWrap: "pretty" }}>
-              {c.zellij.reason}
             </div>
           )}
           {c.multiplexers.map((session) => {
@@ -697,9 +676,6 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         </Group>
       )}
 
-      {c.serial.length > 0 && (
-        <SerialGroup devices={c.serial} onOpen={open} onName={startNaming} busy={busy} />
-      )}
 
       {c.wsl.length > 0 && (
         <Group label={t("connections.label.wsl")} hint={t("connections.wsl.hint")}>
@@ -762,12 +738,6 @@ function LaunchConfigurations({
   const [naming, setNaming] = useState<{ name: string; commands: Record<string, string> } | null>(
     null,
   );
-  // The one message line a layout import leaves behind: the host's refusal, or what was
-  // opened. Null only where the store has already said something itself, because a file
-  // chosen from a dialog that produced no tabs and no sentence anywhere would be the
-  // silent dead end this panel's other groups are careful to avoid.
-  const [imported, setImported] = useState<{ text: string; refused: boolean } | null>(null);
-
   useEffect(() => {
     if (!s.layouts) void s.refreshLayouts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -795,50 +765,6 @@ function LaunchConfigurations({
   async function save() {
     if (!naming) return;
     if (await s.saveLayout(naming.name, naming.commands)) setNaming(null);
-  }
-
-  /**
-   * Open a zellij layout file as tabs.
-   *
-   * The dialog returns a path and reads nothing; the read is the host's, and so is every
-   * sentence about it — a refusal names the file, says what stopped the import and ends
-   * "Nothing was imported.", and it is shown as written rather than summarised into
-   * "could not import".
-   *
-   * What is claimed afterwards is counted rather than assumed: the tabs the workspace
-   * gained, which is zero when the layout described nothing that could be opened — and
-   * then the store has already said so in a notice, so this line stays out of the way.
-   */
-  function importZellijLayout() {
-    void (async () => {
-      try {
-        const picked = await chooseLayoutFile({
-          multiple: false,
-          directory: false,
-          // zellij's own extension. The dialog is a filter and not a check: what decides
-          // whether a file is a layout is the parse, on the host.
-          filters: [{ name: "zellij layout", extensions: ["kdl"] }],
-        });
-        // Null is the dialog being dismissed, which is not an error and gets no message.
-        if (typeof picked !== "string") return;
-        const layout = await api.zellijLayoutImport(picked);
-        const panesBefore = paneCount();
-        const tabsBefore = useWorkspace.getState().tabs.length;
-        s.openZellijLayout(layout);
-        const opened = useWorkspace.getState().tabs.length - tabsBefore;
-        setImported(
-          opened === 0
-            ? null
-            : {
-                text: `Opened ${opened} tab${opened === 1 ? "" : "s"} from ${layout.source}.`,
-                refused: false,
-              },
-        );
-        onOpened(panesBefore);
-      } catch (e) {
-        setImported({ text: describeError(e), refused: true });
-      }
-    })();
   }
 
   return (
@@ -890,32 +816,6 @@ function LaunchConfigurations({
               panes you are in, and it opens the same way next time.
             </>
           )}
-        </div>
-      )}
-
-      {/* The zellij half of the same idea, and it is here rather than beside the zellij
-          sessions above because what it produces is an arrangement of Tervin's own panes
-          — no session, no attach, and nothing that needs zellij to be installed at all.
-          A layout file is the artefact zellij users commit and share; what Tervin takes
-          from one is the geometry, which is the part that is portable. */}
-      <div className="row" style={{ padding: "var(--sp-3) var(--sp-6)" }}>
-        <span className="meta grow" style={{ textWrap: "pretty" }}>
-          A zellij <code>.kdl</code> layout opens as tabs and splits here, in the
-          directories it names. Tervin reads the file; it does not run zellij, and a
-          command the layout carries is typed at that pane's prompt rather than run.
-        </span>
-        <button className="btn" data-testid="zellij-layout-import" onClick={importZellijLayout}>
-          Import a zellij layout…
-        </button>
-      </div>
-
-      {imported && (
-        <div
-          className={imported.refused ? "meta tone-amber" : "meta"}
-          data-testid="zellij-layout-message"
-          style={{ padding: "var(--sp-2) var(--sp-6)", textWrap: "pretty" }}
-        >
-          {imported.text}
         </div>
       )}
 
@@ -1084,48 +984,6 @@ function describeArrangement(tabs: number, panes: number): string {
   const p = `${panes} ${panes === 1 ? "pane" : "panes"}`;
   const t = `${tabs} ${tabs === 1 ? "tab" : "tabs"}`;
   return `${p} in ${t}`;
-}
-
-/** Serial needs a baud rate, so it gets its own control rather than a plain row. */
-function SerialGroup({
-  devices,
-  onOpen,
-  onName,
-  busy,
-}: {
-  devices: api.SerialDevice[];
-  onOpen: (kind: api.SessionKind, title: string) => void;
-  onName: (kind: api.SessionKind, suggestion: string) => void;
-  busy: boolean;
-}) {
-  const [baud, setBaud] = useState(115200);
-
-  return (
-    <Group label={t("connections.label.serial")} hint={t("connections.serial.hint")}>
-      <div className="row" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
-        <span className="meta">Baud</span>
-        <select value={baud} onChange={(e) => setBaud(Number(e.target.value))} aria-label={t("connections.field.baudRate")}>
-          {[9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600].map((rate) => (
-            <option key={rate} value={rate}>
-              {rate}
-            </option>
-          ))}
-        </select>
-      </div>
-      {devices.map((device) => (
-        <Row
-          key={device.path}
-          title={device.label}
-          detail={device.path}
-          onOpen={() => onOpen({ kind: "serial", device: device.path, baud }, device.label)}
-          // The baud rate is part of the connection, so the profile is named with
-          // whatever is selected above rather than with a default it never used.
-          onName={() => onName({ kind: "serial", device: device.path, baud }, device.label)}
-          disabled={busy}
-        />
-      ))}
-    </Group>
-  );
 }
 
 function Group({

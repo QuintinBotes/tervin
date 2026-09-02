@@ -155,7 +155,7 @@ crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection, 
 crates/block-engine       commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
 crates/git-service        porcelain v2, hunk-level diffs and apply, Thread worktrees
 crates/file-index         gitignore-aware walk, fzf-style fuzzy matching
-crates/session-manager    shells, terminal profiles, SSH, tmux/zellij, serial
+crates/session-manager    shells, terminal profiles, SSH, tmux
 crates/rules-engine       risk classification, policy, approvals, audit, the Guided sentence
 crates/agent-runtime      the AgentRuntime interface and every adapter
 crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
@@ -255,15 +255,6 @@ Breaking one of these looks harmless and is not.
   else in `ui/src` does. A second exception existed until 2026-09-02, the remote
   shell-integration installer, and it went with the installer; judge a new surface by the
   argument above rather than by precedent.
-  The palette's four zellij rows are the case that tests whether that count is about the
-  right thing. They act on a press — `runZellijVerb` sends `zellij --session s action …`
-  to a session — and they are **not** a third exception here, because nothing is written
-  to a pane and no carriage return is appended: the argv goes to zellij's socket. What
-  they share is the *reason* the two above exist. A picker's safeguard is reading the line
-  at your prompt, a zellij pane has no prompt to read it at, so the consent moves earlier
-  and is given over the whole of the one command — rendered by the host from the argv it
-  will run, put to Tervin Rules, never composed from what the pane is holding. Judge a new
-  surface by that argument rather than by which list it lands on.
 - **The OSC scanner is hand-rolled and non-destructive**, markers can split across
   reads, and the alternate screen pauses Block capture. See ARCHITECTURE.md before
   touching `terminal-core`.

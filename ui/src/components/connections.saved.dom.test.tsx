@@ -41,7 +41,7 @@ function saved(over: Partial<api.ConnectionProfile> = {}): api.SavedConnection {
   return {
     profile,
     spec: launch(profile.kind, profile.cwd ?? undefined),
-    remote: profile.kind.kind === "ssh" || profile.kind.kind === "serial",
+    remote: profile.kind.kind === "ssh",
   };
 }
 
@@ -105,10 +105,8 @@ beforeEach(() => {
       ],
       ssh_warnings: [],
       multiplexers: [],
-      serial: [],
       wsl: [],
       tmux_control_mode: { level: "unknown" },
-      zellij: { level: "unknown" },
     },
   });
 });

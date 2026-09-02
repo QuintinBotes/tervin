@@ -1370,10 +1370,8 @@ describe("ConnectionsPanel reachability", () => {
         ],
         ssh_warnings: [],
         multiplexers: [],
-        serial: [],
         wsl: [],
         tmux_control_mode: { level: "unknown" },
-        zellij: { level: "unknown" },
       },
     });
   }
@@ -1733,12 +1731,9 @@ describe("ConnectionsPanel", () => {
         ssh_warnings: ["Ignored an Include that resolved outside ~/.ssh"],
         multiplexers: [
           { program: "tmux", name: "work", detail: "3 windows", attached: true },
-          { program: "zellij", name: "scratch", detail: null, attached: false },
         ],
-        serial: [{ path: "/dev/tty.usbmodem1101", label: "USB modem" }],
         wsl: [],
         tmux_control_mode: { level: "unknown" },
-        zellij: { level: "unknown" },
       },
     });
     const { container } = render(<ConnectionsPanel />);
@@ -1772,10 +1767,8 @@ describe("ConnectionsPanel", () => {
         ssh_hosts: [],
         ssh_warnings: [],
         multiplexers: [],
-        serial: [],
         wsl: [],
         tmux_control_mode: { level: "unknown" },
-        zellij: { level: "unknown" },
       },
     });
     const { container } = render(<ConnectionsPanel />);
@@ -1806,10 +1799,8 @@ describe("ConnectionsPanel", () => {
         ssh_hosts: [],
         ssh_warnings: [],
         multiplexers: [],
-        serial: [],
         wsl: [],
         tmux_control_mode: { level: "unknown" },
-        zellij: { level: "unknown" },
       },
     });
     const { container } = render(<ConnectionsPanel />);
@@ -2016,7 +2007,7 @@ describe("agent profiles in Settings", () => {
       runtime_id: "claude-code",
       binary: "claude",
       args: [],
-      env: { CLAUDE_CONFIG_DIR: "~/.claude-work" },
+      env: { CLAUDE_CONFIG_DIR: "~/.claude" },
       secrets_from_env: ["ANTHROPIC_API_KEY"],
       model: null,
       permission_mode: null,
@@ -2058,7 +2049,7 @@ describe("agent profiles in Settings", () => {
     const { container } = agentsSection([keyed()]);
 
     expect(container.textContent).toContain("ANTHROPIC_API_KEY=<from environment>");
-    expect(container.textContent).toContain("CLAUDE_CONFIG_DIR=~/.claude-work");
+    expect(container.textContent).toContain("CLAUDE_CONFIG_DIR=~/.claude");
     expect(container.textContent).toContain("Tervin does not store its value");
     // A settings variable is still shown with its value; only the secret is not.
     expect(container.textContent).not.toContain("ANTHROPIC_API_KEY=sk");
@@ -2090,7 +2081,7 @@ describe("agent profiles in Settings", () => {
     const { container } = agentsSection([
       keyed({ id: "claude-personal", name: "Claude · Personal", secrets_from_env: [] }),
     ]);
-    expect(container.textContent).toContain("CLAUDE_CONFIG_DIR=~/.claude-work");
+    expect(container.textContent).toContain("CLAUDE_CONFIG_DIR=~/.claude");
     expect(container.textContent).not.toContain("from environment");
     expect(container.textContent).not.toContain("Tervin does not store its value");
   });

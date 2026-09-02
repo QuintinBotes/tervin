@@ -79,14 +79,11 @@ const AUDITED: &[(&str, &str)] = &[
     ),
     (
         "dialog:allow-open",
-        "chooseProject in ui/src/App.tsx, the theme-file picker in \
-         ui/src/components/ThemeEditor.tsx, and chooseLayoutFile in \
-         ui/src/components/ConnectionsPanel.tsx, which picks a zellij layout to import. \
-         All three are choosers: the dialog returns a path and reads nothing, so each \
-         widens what the user can point at and not what the webview can reach on its \
-         own. What is then done with the path is a command with a bound of its own — \
-         commands::theme_import and commands::zellij_layout_import, both audited at the \
-         top of commands.rs",
+        "chooseProject in ui/src/App.tsx and the theme-file picker in \
+         ui/src/components/ThemeEditor.tsx. Both are choosers: the dialog returns a path \
+         and reads nothing, so each widens what the user can point at and not what the \
+         webview can reach on its own. What is then done with the path is a command with \
+         a bound of its own, commands::theme_import, audited at the top of commands.rs",
     ),
     (
         "dialog:allow-save",

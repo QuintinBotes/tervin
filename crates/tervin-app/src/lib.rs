@@ -1081,11 +1081,6 @@ pub fn run() -> anyhow::Result<()> {
             commands::tmux_cc_attach,
             commands::tmux_cc_open_pane,
             commands::tmux_cc_detach,
-            // zellij
-            commands::zellij_action_line,
-            commands::zellij_action,
-            commands::zellij_query_tabs,
-            commands::zellij_layout_import,
             // blocks
             commands::blocks_query,
             commands::block_get,

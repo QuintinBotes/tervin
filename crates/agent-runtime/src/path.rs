@@ -1,7 +1,7 @@
 //! The shared PATH resolution, reached from async code.
 //!
 //! The resolution itself is [`tervin_core::binaries`] — one implementation for every
-//! crate, because `session-manager` looks up `tmux` and `picocom` against the same
+//! crate, because `session-manager` looks up `tmux` against the same
 //! launchd PATH that made this crate report its agents missing. What lives here is
 //! the one thing that is specific to this crate: every caller arrives from an
 //! `async fn` behind a `#[tauri::command]`, and the login-shell probe is blocking.

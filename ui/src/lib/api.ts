@@ -1975,9 +1975,9 @@ export interface EvaluationResult {
  * `lib/steprunner.ts` and only that. It changes no actor: what it changes is that the
  * host records the decision, so the ledger Run written when that command ends can name
  * the gate it passed instead of saying no rule asked about it. False, the default, is a
- * caller whose allow is not followed by bytes at a prompt — `runZellijVerb` in `store.ts`
- * — and for those the host records nothing. The three together are the host's `Asker`,
- * whose doc carries the argument for each.
+ * caller whose allow is not followed by bytes at a prompt, and for those the host
+ * records nothing. The three together are the host's `Asker`, whose doc carries the
+ * argument for each.
  */
 export const rulesEvaluate = (
   command: string,
@@ -3599,15 +3599,10 @@ export const sshForwardsStatus = () => invoke<ForwardRun[]>("ssh_forwards_status
 export const sftpCapability = () => invoke<CapabilityLevel>("sftp_capability");
 
 export interface MultiplexerSession {
-  program: "tmux" | "zellij";
+  program: "tmux";
   name: string;
   detail: string | null;
   attached: boolean;
-}
-
-export interface SerialDevice {
-  path: string;
-  label: string;
 }
 
 export interface WslDistribution {
@@ -3655,7 +3650,6 @@ export interface Connections {
   ssh_hosts: SshHostInfo[];
   ssh_warnings: string[];
   multiplexers: MultiplexerSession[];
-  serial: SerialDevice[];
   wsl: WslDistribution[];
   /**
    * What attaching a tmux session as native tabs can and cannot do, stated by the
@@ -3663,20 +3657,13 @@ export interface Connections {
    * button it gates — never summarised into a promise.
    */
   tmux_control_mode: CapabilityLevel;
-  /**
-   * The same claim for zellij. The bound in its note is upstream's, not a stage:
-   * zellij has no control-mode equivalent for an attach-as-tabs to speak, so the
-   * note names what listing and attach are and why the mapping stops there.
-   */
-  zellij: CapabilityLevel;
 }
 
 /** What a pane can be attached to. Mirrors `session_manager::SessionKind`. */
 export type SessionKind =
   | { kind: "shell"; profile_id: string }
   | { kind: "ssh"; alias: string }
-  | { kind: "multiplexer"; program: "tmux" | "zellij"; session: string }
-  | { kind: "serial"; device: string; baud: number }
+  | { kind: "multiplexer"; program: "tmux"; session: string }
   | { kind: "wsl"; distribution: string }
   | { kind: "command"; program: string; args: string[] };
 
@@ -3774,146 +3761,6 @@ export async function tmuxCcOpenPane(
  */
 export const tmuxCcDetach = (connectionId: string) =>
   invoke<void>("tmux_cc_detach", { connectionId });
-
-/**
- * One thing zellij's CLI can carry to a running session from outside it.
- *
- * Mirrors `session_manager::zellij::Verb`, whose serde tag and casing this shape is:
- * `the_json_the_window_sends_is_the_verb_the_host_runs` decodes exactly these objects on
- * the Rust side, and `palette.zellij.dom.test.tsx` asserts the palette sends them. The
- * two halves of one wire format, each held where it lives — nothing in the tree crosses
- * this boundary, which is the arrangement `ipc.registered.test.ts` describes for command
- * names and the reason a mismatch would otherwise be found by a user pressing a row.
- *
- * A verb rather than a command line, deliberately. What the host runs is the argv it
- * builds from this value; a line sent from here would have to be parsed back apart, and
- * whatever came out the other side would be *a* command rather than the one that was
- * gated.
- *
- * The read verbs `query-tab-names` and `dump-layout` are not here: reads have their own
- * command, {@link zellijQueryTabs}, and a verb that could be either would make this
- * union a way to ask the actuator for a read.
- */
-export type ZellijVerb =
-  | { kind: "new_tab"; name: string | null }
-  | { kind: "new_pane" }
-  | { kind: "rename_tab"; name: string }
-  | { kind: "go_to_tab_name"; name: string };
-
-/**
- * The exact command line a verb becomes: what Tervin Rules is asked about, and what the
- * approval sheet shows when it is asked.
- *
- * Asked of the host rather than rendered here, because the host is where the argv is
- * built. A second rendering in TypeScript would be a second answer to "what is about to
- * run", and the one a person approves has to be the same one.
- *
- * Not "what the audit records", which this said and which was not true of these lines:
- * `evaluate_action` writes rows for a command Tervin will submit into a pane, and this is
- * an argv on a zellij socket — so a row the rules allow leaves no record. See
- * `runZellijVerb` in `store.ts`, which is the only caller and carries the whole of that
- * argument.
- */
-export const zellijActionLine = (session: string, verb: ZellijVerb) =>
-  invoke<string>("zellij_action_line", { session, verb });
-
-/**
- * Run one verb against one zellij session, returning whatever zellij printed.
- *
- * The actuator, and it is ungated on the host side exactly as `pty_write` is — the
- * decision is made before the call, by {@link rulesEvaluate} over
- * {@link zellijActionLine}'s line. Nothing else in `ui/src` may call this: a caller that
- * reached it without the gate would be an action taken on somebody's session with nobody
- * asked, and — since an allowed line leaves no audit row — with nothing anywhere to say
- * it happened.
- */
-export const zellijAction = (session: string, verb: ZellijVerb) =>
-  invoke<string>("zellij_action", { session, verb });
-
-/**
- * The names of a session's tabs, in tab order.
- *
- * A read, and ungated for the reason `list-sessions` is: it starts nothing and changes
- * nothing. What is gated is going to one of them.
- */
-export const zellijQueryTabs = (session: string) =>
-  invoke<string[]>("zellij_query_tabs", { session });
-
-/** One pane of an imported zellij layout. Mirrors `zellij_layout::ImportedPane`. */
-export interface ImportedPane {
-  /** The title the layout gave it, or null where it gave none. */
-  name: string | null;
-  /** Where it opens, with the layout's and the tab's `cwd` already inherited into it. */
-  cwd: string | null;
-  /**
-   * The command line the layout would have run, as one shell-quoted string.
-   *
-   * Typed at the pane's prompt and left there — the same rule a launch configuration's
-   * command follows, and for the stronger version of the same reason: a layout arrives
-   * with a `git clone`, so reading its command out is not consent to run it.
-   */
-  command: string | null;
-}
-
-/**
- * A pane, or a split of panes, as the host read it out of a layout file.
- *
- * Mirrors `zellij_layout::ImportedNode`, whose serde tag and casing this shape is —
- * `the_json_that_crosses_ipc_is_the_tree_ui_src_lib_panes_draws` pins it on the Rust
- * side. `direction` and the tree's own two words are `./panes.ts`'s spelling on purpose,
- * so the value becomes a `PaneNode` without a translation step in between: a translation
- * step is where a pair like row/column gets one arm swapped, and a swapped arm draws a
- * plausible layout that is not the file's.
- */
-export type ImportedNode =
-  | ({ type: "leaf" } & ImportedPane)
-  | {
-      type: "split";
-      direction: "row" | "column";
-      /** One fraction per child, summing to 1. */
-      fractions: number[];
-      children: ImportedNode[];
-    };
-
-/** One tab of an imported layout. Mirrors `zellij_layout::ImportedTab`. */
-export interface ImportedTab {
-  /**
-   * The tab's name in the layout, or null where it named none. Null rather than
-   * zellij's own "Tab #1": that numbering is not in the file, and inventing it here
-   * would put a name on screen the layout never gave.
-   */
-  name: string | null;
-  /** The tab's `cwd`, already inherited into every pane below it. */
-  cwd: string | null;
-  root: ImportedNode;
-}
-
-/** A zellij layout, read as geometry. Mirrors `zellij_layout::LayoutImport`. */
-export interface ZellijLayoutImport {
-  /** What the notes call this layout: the path, abbreviated. */
-  source: string;
-  tabs: ImportedTab[];
-  /**
-   * One sentence per thing the file asked for that the import does not carry — a plugin
-   * pane, a floating pane, a swap layout. Empty when the tree is the whole of the file.
-   * Shown as written: they are the difference between an import a user can trust and
-   * one they have to diff by eye.
-   */
-  notes: string[];
-}
-
-/**
- * Read a zellij layout file into a pane tree, or throw the sentence saying why not.
- *
- * The one zellij route that never touches zellij: a layout is a KDL file, and importing
- * one is reading geometry rather than emulating anything. So it works on a machine with
- * no zellij installed, and nothing here is conditioned on the zellij capability.
- *
- * The refusal is the host's own sentence — it names the file and ends "Nothing was
- * imported." — and it is shown as written rather than summarised.
- */
-export const zellijLayoutImport = (path: string) =>
-  invoke<ZellijLayoutImport>("zellij_layout_import", { path });
 
 export const connectionLaunchSpec = (kind: SessionKind, cwd?: string) =>
   invoke<LaunchSpec>("connection_launch_spec", { kind, cwd: cwd ?? null });

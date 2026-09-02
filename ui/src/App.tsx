@@ -568,8 +568,8 @@ export default function App() {
       // `noteApprovalAnswered`, which re-reads the pending set — what is still pending is
       // the rules engine's to know — and, first, publishes the host's word where anything
       // waiting on that request can hear it. Refreshing alone was what this used to do,
-      // and it left every waiter hanging: a step sequence or a zellij row held for
-      // approval and then approved from the banner sat there having done nothing.
+      // and it left every waiter hanging: a step sequence held for approval and then
+      // approved from the banner sat there having done nothing.
       //
       // A press that decided nothing — a dismissed banner — says so and leaves the set
       // alone, because re-reading it would be a round trip to learn that nothing moved,
@@ -3641,8 +3641,8 @@ function useKeyContext(): KeyContext {
 /**
  * The bindings in force where the keyboard currently is.
  *
- * From zellij, and the reason it can exist at all is that the keymap is data with
- * context scoping: the bar asks the same object the key handler resolves against, in
+ * The reason it can exist at all is that the keymap is data with context scoping: the
+ * bar asks the same object the key handler resolves against, in
  * the same context, so it cannot name a chord that would not fire. Actions
  * `ACTION_STATUS` marks as reaching nothing are left out —
  * `keymap.ts` has the argument, and a row here would be the same fake parity in the
@@ -4964,7 +4964,7 @@ function makePane(cwd?: string): Pane {
  *
  * Built from the source record rather than through `makePane`, because a pane is more
  * than a directory. `program`, `args`, `env` and `remote` are what make it an SSH
- * session, a tmux attach, a serial device or a Tier 3 agent pane, and a duplicate that
+ * session, a tmux attach or a Tier 3 agent pane, and a duplicate that
  * dropped them opened a local login shell labelled "Shell" — an action naming itself
  * duplicate and quietly giving you something else. `profileId` and the three appearance
  * fields travel for the same reason: a duplicate of a profile's pane that came back in
@@ -5452,8 +5452,8 @@ export function dispatchAction(
       return "done";
     }
     case "connections.open":
-      // Previously switched surface, which quietly meant the Connections panel — SSH
-      // hosts, tmux sessions, serial ports — was written and never reachable.
+      // Previously switched surface, which quietly meant the Connections panel, SSH
+      // hosts and tmux sessions, was written and never reachable.
       s.setConnections(true);
       return "done";
     // Handled either way, including on the surface where it refuses: the store says

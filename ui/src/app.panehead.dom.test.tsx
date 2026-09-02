@@ -431,15 +431,12 @@ describe("how the header says Tervin reaches this pane", () => {
     await waitFor(() => expect(reads()).toContain("local pty"));
   });
 
-  it("names_ssh_tmux_and_serial_from_what_was_launched_rather_than_from_the_kind_asked_for", async () => {
-    // Every arm is an observation about the process Tervin started. `screen` is the case
-    // that makes the distinction worth drawing: it is a multiplexer people run locally,
-    // so the program alone says nothing and the `/dev/` argument is the evidence.
+  it("names_ssh_and_tmux_from_what_was_launched_rather_than_from_the_kind_asked_for", async () => {
+    // Every arm is an observation about the process Tervin started rather than about the
+    // kind of connection somebody asked for, so the row cannot say `ssh` about a pane
+    // running something else.
     await pane({ program: "/usr/bin/ssh", args: ["build-server"] });
     await waitFor(() => expect(reads()).toContain("ssh"));
-
-    await pane({ program: "/usr/bin/screen", args: ["/dev/tty.usbserial", "115200"] });
-    await waitFor(() => expect(reads()).toContain("serial"));
 
     await pane({ program: undefined, args: undefined, tmuxCc: { connectionId: "c1" } });
     await waitFor(() => expect(reads()).toContain("tmux -CC"));
@@ -447,8 +444,8 @@ describe("how the header says Tervin reaches this pane", () => {
 
   it("says_remote_and_why_rather_than_guessing_which_route_it_took", async () => {
     // The honest gap. A pane the connection layer marked as reaching beyond this machine
-    // by a route the row cannot name: neither `ssh` nor `serial` would be an observation,
-    // and one of them would be wrong about the other.
+    // by a route the row cannot name: `ssh` would not be an observation about it, and
+    // `local pty` would be wrong about where it reaches.
     await pane({ program: "/opt/thing/bridge", args: [], remote: true });
     await waitFor(() => expect(reads()).toContain("remote"));
 

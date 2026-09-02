@@ -10,8 +10,8 @@
 //! [`ConnectionProfile`](crate::ConnectionProfile) is the third neighbour, and its own
 //! doc says why this file exists: it deliberately holds no appearance, because "a
 //! terminal profile is a separate thing that Tervin does not have yet". This is that
-//! thing. A connection answers *where* a session goes — a host, a tmux session, a
-//! serial device — and is stored as a row in the workspace database. A terminal profile
+//! thing. A connection answers *where* a session goes, a host or a tmux session, and
+//! is stored as a row in the workspace database. A terminal profile
 //! answers *what a local pane is*, and is stored as TOML beside `agents.toml`, for the
 //! same reason: a file a person can read, diff and commit.
 //!
@@ -187,8 +187,8 @@ impl TerminalProfile {
 /// What a terminal profile opens, with the login shell deliberately left unresolved.
 ///
 /// Not a [`LaunchSpec`], and the difference is the one field. A `LaunchSpec` names a
-/// program, because everything else that produces one — an SSH host, a tmux attach, a
-/// serial device — is a specific command Tervin is about to run. A terminal profile
+/// program, because everything else that produces one, an SSH host or a tmux attach,
+/// is a specific command Tervin is about to run. A terminal profile
 /// that names no program means *your login shell*, and that is a question worth
 /// answering when the pane opens rather than when the profile was saved: resolving
 /// `$SHELL` here would write today's answer into the pane record, into the saved

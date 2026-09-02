@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of 20.1's re-run.** 27 asynchronous store actions · 38 `.catch(() => {})`
 hits, of which 3 are this document's own back-references written into comments, so 35
-live sites · 29 binding-free `catch {}` · 60 `disabled={…}` expressions, of which 1 is
-again a back-reference written into a comment, so 59 controls · 21 timers and
+live sites · 29 binding-free `catch {}` · 59 `disabled={…}` expressions, of which 1 is
+again a back-reference written into a comment, so 58 controls · 21 timers and
 9 `requestAnimationFrame` calls · 391 distinct field names across the exported
 interfaces in `api.ts`.
 
@@ -259,8 +259,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-60 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 60 are below: 59 controls and, as in §1's `.catch` count, one comment
+59 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 59 are below: 58 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which is listed because a reader who found it and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition — the approval sheet's six buttons are one row here

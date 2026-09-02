@@ -3301,7 +3301,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           cwd: pane?.cwd ?? cwd ?? null,
           cols: term.cols,
           rows: term.rows,
-          // Absent for a plain shell; set for SSH, tmux, serial and agent panes.
+          // Absent for a plain shell; set for SSH, tmux and agent panes.
           program: pane?.program ?? program,
           args: pane?.args ?? paneArgs ?? [],
           env: pane?.env ?? paneEnv ?? [],
@@ -4606,10 +4606,10 @@ const PANE_HEAD_H = 29;
  *   at none; it is what the pane holds, said at the only precision Tervin has.
  * - The **transport** is how Tervin reaches the session, and every arm is something it
  *   did rather than something it inferred: a control-mode window it attached
- *   (`tmux -CC`), an `ssh` it spawned, a `picocom`/`screen` it spawned at a `/dev/`
- *   argument (`serial`), a pseudo-terminal it opened here (`local pty`). The fifth arm
- *   is the honest gap — a pane the connection layer marked as reaching beyond this
- *   machine by a route this row cannot name reads `remote`, not a guess at which.
+ *   (`tmux -CC`), an `ssh` it spawned, a pseudo-terminal it opened here (`local pty`).
+ *   The fourth arm is the honest gap: a pane the connection layer marked as reaching
+ *   beyond this machine by a route this row cannot name reads `remote`, not a guess at
+ *   which.
  * - **Whether the hook is in it** is `noBlocksReason`: the backend writes a sentence
  *   exactly when a prompt mark cannot be expected, so its absence is an observation and
  *   not an assumption. Said only once a session has actually answered, because before
@@ -4672,10 +4672,6 @@ function PaneHead({
     if (pane.tmuxCc) return "tmux -CC";
     const program = pane.program?.split("/").pop();
     if (program === "ssh") return "ssh";
-    // What `serial_launch` writes: `picocom --baud 115200 /dev/tty.usbserial` or
-    // `screen /dev/tty.usbserial 115200`. The device argument is the observation — the
-    // program alone is not, because `screen` is a multiplexer people run locally.
-    if (pane.args?.some((arg) => arg.startsWith("/dev/"))) return "serial";
     // Marked as reaching beyond this machine by a route this row cannot name. Left as
     // the gap it is rather than guessed into one of the two above it.
     if (pane.remote) return "remote";
@@ -5541,8 +5537,8 @@ function SupervisorLostStrip({
  * recovered — those words are all wrong here and one of them would be believed.
  *
  * `ssh` gets a sentence of its own because it is the case where "a new shell" is
- * exactly true and worth saying; a serial device gets one that claims only what
- * reopening it does, since what answers on the other end is the device's business.
+ * exactly true and worth saying; everything else gets one that claims only what
+ * running the command again does, since what it starts is the command's business.
  */
 function disconnectedDetail(command: string, exitCode: number | null): string {
   const ended =
@@ -5559,8 +5555,8 @@ function connectingDetail(command: string): string {
 /** What running the command a second time gets you — and what it does not. */
 function newSessionClause(command: string): string {
   // Matched on the program rather than the whole line, so `/usr/bin/ssh` is the same
-  // case as `ssh`. Anything else gets the sentence that claims only what reopening it
-  // does: what answers on the far side of a serial device is the device's business.
+  // case as `ssh`. Anything else gets the sentence that claims only what running the
+  // command again does, because what it starts is the command's business.
   return /(^|\/)ssh$/.test(command.split(" ")[0] ?? "")
     ? "a new shell on the host, below the output above. The previous shell and anything " +
         "running in it have ended, and nothing above is restored."

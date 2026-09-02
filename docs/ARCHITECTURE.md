@@ -23,7 +23,7 @@ load-bearing and what the alternatives cost.
 [The pane supervisor](#the-pane-supervisor) ·
 [Blocks](#blocks) ·
 [Shell integration is injected, not requested](#shell-integration-is-injected-not-requested) ·
-[Sessions that are not Tervin's: tmux, zellij, and a saved connection](#sessions-that-are-not-tervins-tmux-zellij-and-a-saved-connection)
+[Sessions that are not Tervin's: tmux and a saved connection](#sessions-that-are-not-tervins-tmux-and-a-saved-connection)
 
 **Agents, and what may be claimed about them**
 [Rules](#rules) ·
@@ -61,7 +61,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── block-engine        commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
   ├── git-service         porcelain v2, hunk-level diffs and apply, Thread worktrees
   ├── file-index          gitignore-aware walk, fzf-style fuzzy matching
-  ├── session-manager     shells, terminal profiles, SSH, tmux/zellij, serial
+  ├── session-manager     shells, terminal profiles, SSH, tmux
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   └── agent-runtime       the AgentRuntime interface and every adapter
         └── tervin-app    Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
@@ -149,7 +149,7 @@ ordinary case; `OnLoginPath` says Tervin's own PATH does not reach the binary; `
 observation, reached only when the login shell *did* answer; and `Unproven { reason }` is absent
 from the inherited PATH with the login shell's PATH unknown. A discovery result carries `available:
 false` for the last two alike, so the sentence separating them is a named constant that
-`tmux_control.rs` and `zellij.rs` match on rather than a string written twice, held by
+`tmux_control.rs` matches on rather than a string written twice, held by
 `a_shell_that_will_not_answer_leaves_absence_unproven`.
 
 The probe asks an interactive login shell to print its PATH, and nushell needs a second spelling: it
@@ -783,11 +783,11 @@ Over the cap is a refusal naming both figures, never a truncation, because trunc
 means saving part of a file over the whole of it. A file that is not UTF-8 is refused by name for
 the same reason: a wrong round trip through Save is data loss with a green tick on it.
 
-## Sessions that are not Tervin's: tmux, zellij, and a saved connection
+## Sessions that are not Tervin's: tmux and a saved connection
 
-Three ways into a session this process did not create, ending in a protocol Tervin speaks, a CLI
-Tervin calls, and a record Tervin stores. What they share is that the far side is somebody else's
-program, and Tervin may not claim to know more about it than the far side said.
+Two ways into a session this process did not create, ending in a protocol Tervin speaks and a record
+Tervin stores. What they share is that the far side is somebody else's program, and Tervin may not
+claim to know more about it than the far side said.
 
 ### tmux control mode is spoken, not reimplemented
 
@@ -807,76 +807,9 @@ because neither registry may know the other exists. When the stream ends, the pa
 mode ended and nothing more, the `pane://supervisor-lost` pattern, because no process was observed
 exiting.
 
-### zellij gets its CLI, because there is no protocol to speak
-
-zellij has no machine-readable protocol streaming pane output and layout events the way `tmux -C`
-does, so the window-becomes-tab mapping has nothing to be built on and
-`session-manager/src/zellij.rs` holds a capability where `tmux_control.rs` holds a protocol. The
-bound is stated in zellij's name and not in Tervin's, and that is the decision rather than the
-manners: "Tervin does not map zellij windows to tabs" names the wrong party and reads as a backlog
-item, so the note ends at "until zellij ships one" and
-`the_stated_bound_is_zellijs_missing_protocol_and_not_a_tervin_limitation` holds the subject of that
-clause where it belongs. The four `Located` arms are answered the way `tmux_control::capability_for`
-documents, because collapsing an unproven absence into an established one told a user with a
-Homebrew install to go and install one.
-
-What zellij offers from outside a session is its CLI, carried here as a `Verb`: new tab, new pane,
-rename, go-to, and the two read verbs. `args_for` builds the argv and nothing else may, because an
-audit row, a gate and a spawn that each render "the same" command will drift, and the drift stays
-invisible until the words approved and the words run are different.
-
-**A verb reaches a session through Tervin Rules or it does not reach one at all.** `runZellijVerb` is
-the single caller of the actuator: it asks the host to render the line, puts that line through
-`rules_evaluate` as a user action, waits for the sheet when one is required, and calls
-`zellij_action` only on a final allow. The palette offers the four to a pane *Tervin opened* onto a
-session, reading the name off the pane's own `LaunchSpec`, because a pane where somebody typed
-`zellij attach work` is running bytes on a PTY and reading a session name out of them would be a
-guess. That is also the one consent case where a picker's safeguard, reading the line at your
-prompt, is unavailable, so the consent moves to the gate over one host-rendered command never
-composed from pane state.
-
-Two limits are written here rather than left to be found. **The audit records none of it:**
-`evaluate_action` writes its rows only for a trigger, and a `zellij action` line classifies `Low`
-with no shipped rule naming zellij, so the usual decision is `Allow` and nothing is written; what
-*is* recorded is a decision somebody took, by `resolve_request`. And **a sheet can be raised for an
-unobvious reason:** the shipped `RequireApproval` rules are unanchored patterns read against the
-whole line (`policy.rs` step 2) and a tab name is part of the line, so renaming a tab to `git push
---force` is held under the "Force push" rule's own sentence for an action that pushes nothing.
-`commands::tests::zellij_gate` pins the sheet it produces, with the risk chip at **low** because
-`risk` is still the classifier's while the reason says "Overwrites history on the remote." Reading
-inside a quoted argument is deliberate and stays, since `sh -c 'git push --force'` has to be caught,
-and over-matching fails towards asking; the palette's rename box says so before the name is typed.
-
-So the claim the route earns is that the line judged is the line run, and that the deny,
-denied-at-the-sheet, edited-command and word-we-do-not-know paths each send nothing, all four
-exercised in `palette.zellij.dom.test.tsx`. The half that needs a person and a real session has not
-been driven.
-
-### A zellij layout is geometry, and geometry is portable
-
-`session-manager/src/zellij_layout.rs` reads a KDL layout file into a pane tree, and it is the one
-zellij route that never touches zellij: a layout is the artefact zellij users commit and share, and
-what Tervin takes from one is the arrangement, opened as Tervin's own local panes with Blocks and
-the shell hook.
-
-The tree crosses IPC in `ui/src/lib/panes.ts`'s own vocabulary, `row`/`column`, a `type` tag, one
-fraction per child, so no translation step stands between the parser and the tree the window draws;
-Everything in the file that is not geometry is either named in a note or refused by name: a plugin
-pane, a floating pane, a swap layout and an absolute `size=5` each come back as a sentence, while a
-`pane_template` refuses the whole file, because expanding one is running zellij's layout engine and
-a reader that guessed would produce a shape the user never wrote. That refusal names the route that
-does work, importing what `zellij action dump-layout` writes. Building the nesting out of
-`splitPane` calls would have flattened the file's shape, because that operation splits a *leaf*.
-
-The window's half is `openZellijLayout`, which builds each tab through `fromShape` in `panes.ts`:
-the one way to build a tree from outside that module, and the only place its two invariants are
-restored. Building the nesting out of `splitPane` calls would have flattened the file's real shape,
-because that operation splits a *leaf* and a tab whose root is a column of two rows has no leaf to
-split at the top. A command a layout carries is typed at its pane's prompt and never submitted.
-
 ### A saved connection is stored, and a row this version cannot read survives the write
 
-`Connections::discover` re-reads `~/.ssh/config`, `/etc/shells`, tmux, zellij and `/dev` on every
+`Connections::discover` re-reads `~/.ssh/config`, `/etc/shells` and tmux on every
 call, which is right for a list of what exists on the machine and useless for a list of what the
 user chose to keep. So `tervin-app/src/connection_profiles.rs` puts a named connection in the
 workspace database's key-value table rather than in a fourth config file to find, migrate and
@@ -969,7 +902,7 @@ macOS-specific assumptions will very likely work on Linux, and *very likely* is 
 means anywhere else here, so on a platform nobody has run **nothing reaches `Supported`**, however
 portable the implementation plainly is. A row moves when somebody runs it, and the table says what
 stands in meanwhile: ConPTY for the pseudo-terminal, a named pipe with a security descriptor for the
-socket, Windows Hello for Touch ID, WSL for tmux and zellij.
+socket, Windows Hello for Touch ID, WSL for tmux.
 
 ### Three traits, and what a trait is not
 
@@ -1406,10 +1339,7 @@ per line would be the same sequence with the user made into its scheduler; the r
 every line the run will submit, rendered by the host, and `steprunner` appends the carriage return.
 Nothing else in `ui/src` does, and `writeToPane`'s doc comment names that as its single exception.
 A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
-with the installer; judge a new surface by the argument above rather than by precedent. The
-palette's four zellij rows are not a second exception: nothing is written to a pane and no carriage
-return is appended, because a `zellij action` is an argv on a socket. They *act* on a press for the
-same reason, one host-rendered command consented to whole.
+with the installer; judge a new surface by the argument above rather than by precedent.
 
 One carriage return per step is also a claim about the *shell*. A Warp `command:` is frequently
 several lines, and a newline at a prompt is accept-line to both zsh's ZLE and readline, so the

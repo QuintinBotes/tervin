@@ -100,10 +100,8 @@ beforeEach(() => {
       ssh_hosts: [],
       ssh_warnings: [],
       multiplexers: [],
-      serial: [],
       wsl: [],
       tmux_control_mode: { level: "unknown" },
-      zellij: { level: "unknown" },
     },
   });
 });

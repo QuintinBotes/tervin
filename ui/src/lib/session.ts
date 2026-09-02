@@ -100,7 +100,7 @@ export interface SavedPane {
    */
   name?: string;
   cwd: string;
-  /** Set for SSH, tmux, serial and agent panes; absent for a plain shell. */
+  /** Set for SSH, tmux and agent panes; absent for a plain shell. */
   program?: string;
   args?: string[];
   /**

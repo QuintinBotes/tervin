@@ -88,10 +88,8 @@ beforeEach(() => {
       ssh_hosts: [host(), host({ alias: "bare", hostname: "bare.example.com", local_forwards: [], remote_forwards: [], dynamic_forwards: [] })],
       ssh_warnings: [],
       multiplexers: [],
-      serial: [],
       wsl: [],
       tmux_control_mode: { level: "unknown" },
-      zellij: { level: "unknown" },
     },
   });
 });

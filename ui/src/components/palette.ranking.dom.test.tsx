@@ -180,10 +180,8 @@ const CONNECTIONS: api.Connections = {
   ssh_hosts: SSH_HOSTS,
   ssh_warnings: [],
   multiplexers: [],
-  serial: [],
   wsl: [],
   tmux_control_mode: { level: "unknown" },
-  zellij: { level: "unknown" },
 };
 
 /** A repository status with the two facts the boost reads, and nothing else true. */

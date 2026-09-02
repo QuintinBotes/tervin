@@ -181,10 +181,10 @@ describe("a permission answered from the notification banner", () => {
 
     // The other half of this route, and the half that was missing. Re-reading the
     // pending set takes the question off the screen; it tells nothing to whatever was
-    // waiting for the answer. `lastApprovalAnswer` is where a waiter reads it —
-    // `waitForApproval` in `store.ts`, and `steprunner`'s `watchApprovals` port — and
-    // until this existed a workflow step or a zellij row approved from the banner sat
-    // waiting for a word that was never going to arrive in this window.
+    // waiting for the answer. `lastApprovalAnswer` is where a waiter reads it, through
+    // `steprunner`'s `watchApprovals` port, and
+    // until this existed a workflow step approved from the banner sat waiting for a word
+    // that was never going to arrive in this window.
     pending = [];
     await emit(api.APPROVAL_RESOLVED_EVENT, {
       requestId: HELD.id,

@@ -19,8 +19,8 @@ Last updated: 2026-09-02, by the implementing session, after the Claude Design o
 - [x] First-run capability disclosure paths in `disclosure.ts`. done, 2026-09-02, with the onboarding commit: `disclosure.ts` held no first-run path, only the level vocabulary the rail and Settings read; the one first-run note was inside `Onboarding.tsx` and went with it.
 - [x] Theme import from terminals and images. done, 2026-09-02, "Theme import from terminals and images goes, and the palette reader with it".
 - [x] Unicode picker and `unicode-table.ts`. done, 2026-09-02, "The Unicode picker goes".
-- [ ] Serial port paths in `session-manager`. open.
-- [ ] zellij integration and its palette rows and CLAUDE.md paragraph. open.
+- [x] Serial port paths in `session-manager`. done, 2026-09-02, "Serial ports and zellij go, and tmux keeps the multiplexer row".
+- [x] zellij integration and its palette rows and CLAUDE.md paragraph. done, 2026-09-02, same commit.
 - [ ] `ROADMAP.md` marked superseded by this specification. open.
 
 ## Phase 2: the design system and the shell (spec 4, 5, 11, 15)

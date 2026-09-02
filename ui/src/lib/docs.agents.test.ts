@@ -109,9 +109,9 @@ function variantsOf(path: string, name: string): string[] {
 describe("docs/AGENTS.md describes the runtimes the source describes", () => {
   it("the sentence for a PATH lookup that could not tell is the one the source writes", () => {
     // `ABSENCE_NOT_ESTABLISHED` exists because the claim has to be recognised somewhere
-    // else: `tmux_control.rs` and `zellij.rs` match on it to tell "could not check"
-    // from "not installed". A third copy of it in prose is worth exactly as much as it
-    // is identical.
+    // else: `tmux_control.rs` matches on it to tell "could not check" from "not
+    // installed". A second copy of it in prose is worth exactly as much as it is
+    // identical.
     const declared = /ABSENCE_NOT_ESTABLISHED: &str = "([^"]+)"/.exec(
       source("crates/tervin-core/src/binaries.rs"),
     );

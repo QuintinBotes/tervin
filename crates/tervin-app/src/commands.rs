@@ -212,14 +212,6 @@
 //!   the path would be — see [`read_theme_file`]. Its sibling [`theme_export`] takes no
 //!   path at all: the directory is Tervin's own and the file name is the theme's id,
 //!   which must be a file name before anything is written.
-//! - [`zellij_layout_import`] — the same dialog again, one format further out: a zellij
-//!   KDL layout, read by `session_manager::zellij_layout::import`, which is size-capped
-//!   and answers with a pane tree or a refusal sentence. What comes back is what the
-//!   parser understood — tab names, directories, fractions, and the command line each
-//!   pane would have run — rather than the file, and pointed at something that is not a
-//!   layout it answers with the parser's complaint and the line it stopped at. That is
-//!   the one place a fragment of an arbitrary file could surface, and it is the parser's
-//!   own message about the byte it could not read rather than the byte itself.
 //! - [`workflow_export`] and [`notebook_export`] — `destination` is where the user chose
 //!   to put a file in the save dialog, which is anywhere they keep files; an export that
 //!   could only write inside the project is not an export. Unlike [`theme_import`] this
@@ -403,7 +395,7 @@ pub async fn pty_spawn(
             config.env.extend(injection.env);
         }
     } else if let Some(program) = &request.program {
-        // A managed command — `ssh`, tmux, a serial line, an agent CLI — is not
+        // A managed command, `ssh` or tmux or an agent CLI, is not
         // Tervin's to reconfigure, so nothing was injected and no hook is claimed.
         // What that costs is not knowable from here: `ssh` reaches a shell whose rc
         // files Tervin has never seen, and the far side either loads a hook or does
@@ -2394,13 +2386,12 @@ pub enum Asker<'a> {
     /// A person pressed a control, and nothing Tervin writes to a pane follows from the
     /// answer.
     ///
-    /// The command palette's zellij rows are the whole of this today: an allow there ends
-    /// in an argv sent to a session's socket, which forms no Block and so writes no ledger
-    /// row for a decision to be attached to. Nothing is recorded, and the cost of that is
-    /// stated where it is paid — `store.ts`'s `runZellijVerb` and
-    /// `tests::zellij_gate::an_allowed_zellij_verb_leaves_nothing_behind_in_the_audit`.
-    /// What *is* recorded is a decision somebody took: [`resolve_request`] writes that row
-    /// when a held request is answered.
+    /// The seam a direct-actuator surface reuses: an allow there ends in an argv the host
+    /// sends somewhere that forms no Block, and so writes no ledger row for a decision to
+    /// be attached to. Nothing in the shipped product takes this arm today, and a surface
+    /// that starts to owes the reader that cost where it is paid. What *is* recorded is a
+    /// decision somebody took: [`resolve_request`] writes that row when a held request is
+    /// answered.
     Person,
     /// A `.tervin/` workflow or notebook step, which `lib/steprunner.ts` submits itself.
     ///
@@ -2507,8 +2498,8 @@ pub fn evaluate_action(
     // asked about this* — beside a command Tervin had held and enforceably allowed. An
     // under-claim is still a false sentence in the one table this product asks to be
     // believed about. `Asker::Person` writes nothing because nothing follows from its
-    // allow that anybody could later be misled about; `crates/session-manager/src/zellij.rs`
-    // is where that cost is stated.
+    // allow that anybody could later be misled about; the variant's own doc comment is
+    // where that cost is stated.
     //
     // The same two rows `TervinArbiter` writes for an agent, and in the same words.
     //
@@ -5198,8 +5189,8 @@ pub async fn ssh_key_status() -> Result<Vec<(String, session_manager::KeyStatus)
 
 /// Everything Tervin can attach a pane to.
 ///
-/// Blocking: it reads `~/.ssh/config`, probes `/dev`, and shells out to tmux and
-/// zellij, so it runs on the blocking pool rather than the async runtime.
+/// Blocking: it reads `~/.ssh/config` and shells out to tmux, so it runs on the
+/// blocking pool rather than the async runtime.
 #[tauri::command]
 pub async fn connections() -> Result<session_manager::Connections> {
     blocking(move || Ok(session_manager::Connections::discover())).await
@@ -5207,8 +5198,8 @@ pub async fn connections() -> Result<session_manager::Connections> {
 
 /// Resolve a session into the command that opens it, without running it.
 ///
-/// Separate from `pty_spawn` so the UI can show exactly what will run — an SSH
-/// host, a tmux attach, a serial device — before anything starts.
+/// Separate from `pty_spawn` so the UI can show exactly what will run, an SSH
+/// host or a tmux attach, before anything starts.
 #[tauri::command]
 pub async fn connection_launch_spec(
     kind: session_manager::SessionKind,
@@ -5390,107 +5381,6 @@ pub fn ssh_forwards_status() -> Vec<crate::connection_profiles::ForwardRun> {
 #[tauri::command]
 pub fn sftp_capability() -> tervin_core::CapabilityLevel {
     crate::connection_profiles::sftp_capability()
-}
-
-// ============================================================ zellij
-
-/// The command line one zellij verb becomes, for the gate to read.
-///
-/// Rendered rather than composed in the window, and that is the whole reason this
-/// crosses IPC at all: `session_manager::zellij::args_for` builds the argv
-/// [`zellij_action`] spawns, and [`session_manager::zellij::command_line`] is that same
-/// vector written out. A second rendering in TypeScript would be a second answer to
-/// "what is about to run", and the one a person approves has to be the first.
-///
-/// Synchronous and cheap: it formats a string and starts nothing.
-#[tauri::command]
-pub fn zellij_action_line(session: String, verb: session_manager::zellij::Verb) -> String {
-    session_manager::zellij::command_line(&session, &verb)
-}
-
-/// Run one zellij verb against one session.
-///
-/// **Deliberately ungated here**, exactly as [`pty_write`] is: this is the actuator, and
-/// the decision belongs where it is made. The palette puts [`zellij_action_line`]'s line
-/// through `rules_evaluate` — `ActionContext::user`, so `enforceable` is true and a
-/// denial actually denies — and only an allow reaches this command. A second gate on
-/// this side would either ask the same question twice or, worse, become the only one
-/// anybody maintains while the sentence a user actually read came from the other.
-///
-/// It does not put a row in the audit, and this sentence used to say it did.
-/// [`evaluate_action`] writes for a command Tervin will submit into a pane — a trigger's
-/// or a `.tervin/` step's, which become Blocks and then ledger rows — and this route
-/// submits nothing of the kind, so it asks as [`Asker::Person`] and a line the shipped
-/// rules allow leaves no record anywhere. A line that *is* held is recorded by
-/// [`resolve_request`] when somebody answers it. `tests::zellij_gate` holds both halves.
-///
-/// The session is the one the focused pane is attached to, which is what makes this a
-/// user's action on their own session rather than a way to reach any session on the
-/// machine: the window has no other source for the name.
-#[tauri::command]
-pub async fn zellij_action(session: String, verb: session_manager::zellij::Verb) -> Result<String> {
-    blocking(move || {
-        session_manager::zellij::run(&tervin_core::binaries::locate("zellij"), &session, &verb)
-            // zellij's own sentence, carried whole — "Session 'x' not found." beats
-            // anything this layer could say about the same failure.
-            .map_err(|e| CommandError::new("zellij", e))
-    })
-    .await
-}
-
-/// The tabs a session has, in tab order.
-///
-/// A read, and ungated for the same reason `zellij list-sessions` is: it starts nothing
-/// and changes nothing, and the palette needs the names to be able to *offer* going to
-/// one. What is gated is the going.
-#[tauri::command]
-pub async fn zellij_query_tabs(session: String) -> Result<Vec<String>> {
-    blocking(move || {
-        let names = session_manager::zellij::run(
-            &tervin_core::binaries::locate("zellij"),
-            &session,
-            &session_manager::zellij::Verb::QueryTabNames,
-        )
-        .map_err(|e| CommandError::new("zellij", e))?;
-        // One name per line, as 0.44.3 writes them. Empty lines are dropped rather than
-        // carried as tabs with no name: zellij names every tab, so a blank line is the
-        // trailing newline and not a tab a `go-to-tab-name` could ever reach.
-        Ok(names
-            .lines()
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(str::to_string)
-            .collect())
-    })
-    .await
-}
-
-/// Read a zellij layout file the user picked, as a pane tree.
-///
-/// The only zellij route on this list that never touches zellij: a layout is a KDL file
-/// that arrives with a clone, and importing one is reading geometry rather than running
-/// anything. So this command works on a machine with no zellij installed at all, which
-/// is why it is not conditioned on [`connections`]' zellij capability — that answer is
-/// about a *session*, and there is no session here.
-///
-/// The whole read is `session_manager::zellij_layout`'s: the size cap, the mapping, the
-/// notes and every refusal sentence, so the file the window imports is read exactly the
-/// way that crate's tests read it and there is no second reader to disagree. A refusal
-/// comes back as a command error carrying that crate's sentence unchanged — it names the
-/// file, says what stopped the import and ends "Nothing was imported.", which is the
-/// whole of what the panel shows.
-///
-/// On the blocking pool because it is a stat and a read of a file that may be on a slow
-/// disk, which is `theme_import`'s reason for the same.
-#[tauri::command]
-pub async fn zellij_layout_import(
-    path: String,
-) -> Result<session_manager::zellij_layout::LayoutImport> {
-    blocking(move || {
-        session_manager::zellij_layout::import(Path::new(&path))
-            .map_err(|refusal| CommandError::new("not_a_layout", refusal))
-    })
-    .await
 }
 
 #[tauri::command]
@@ -11324,10 +11214,7 @@ mod tests {
         ///
         /// The store is in memory rather than on disk because nothing here reads it
         /// twice, and an audit row is written and read within one test.
-        /// `pub(super)` because `zellij_gate` below asks the same question of the same
-        /// wiring. Two spellings of "the engine as the app seeds it" is how one module
-        /// ends up asserting against a rule set the product does not ship.
-        pub(super) fn gate() -> (
+        fn gate() -> (
             RulesEngine,
             block_engine::Store,
             crate::origin::PendingOrigins,
@@ -11343,7 +11230,7 @@ mod tests {
             )
         }
 
-        pub(super) fn aliases() -> ShellAliases {
+        fn aliases() -> ShellAliases {
             ShellAliases {
                 enumerated: true,
                 ..Default::default()
@@ -12014,120 +11901,6 @@ mod tests {
                 .find(|r| r.phase == "requested")
                 .expect("the trigger's request was not recorded");
             assert_eq!(asked.action, "sudo rm -rf /srv");
-        }
-    }
-
-    /// What the gate in front of a zellij row is actually worth on the shipped rule set.
-    ///
-    /// Two claims, and they are here rather than in a comment because a comment saying
-    /// "no audit row is written for these" is exactly the kind of sentence that was
-    /// wrong for a release and read as true the whole time. `session_manager` renders
-    /// the line and `rules-engine` judges it; neither crate can see the other, and this
-    /// is the only place both are on the table at once.
-    mod zellij_gate {
-        use super::trigger_audit::{aliases, gate};
-        use super::*;
-        use session_manager::zellij::Verb;
-
-        /// The session every line here is aimed at.
-        const SESSION: &str = "work";
-
-        fn line(verb: &Verb) -> String {
-            session_manager::zellij::command_line(SESSION, verb)
-        }
-
-        #[test]
-        fn an_allowed_zellij_verb_leaves_nothing_behind_in_the_audit() {
-            let (rules, store, origins) = gate();
-            let result = evaluate_action(
-                &rules,
-                &store,
-                &origins,
-                &aliases(),
-                &line(&Verb::NewTab { name: None }),
-                "/Users/dev/proj",
-                // A person pressed a palette row, and that is the whole reason there is
-                // no record: `evaluate_action` writes its two rows for a command Tervin
-                // will submit into a pane, and this allow ends in an argv on a zellij
-                // socket — no Block, no ledger Run, nothing for a decision to be read
-                // back beside.
-                Asker::Person,
-                // A test standing nowhere in particular: no worktree, no project and no
-                // home, so every path in these commands places as elsewhere. None of these
-                // cases is about where a path landed.
-                rules_engine::Ground::default(),
-            );
-
-            assert!(
-                matches!(result.decision, Decision::Allow { .. }),
-                "a plain `zellij action` line was not allowed: {:?}",
-                result.decision
-            );
-            assert!(
-                store
-                    .recent_audit(10)
-                    .expect("reading the audit")
-                    .is_empty(),
-                "an allowed zellij row left an audit row; the interface says it does not"
-            );
-        }
-
-        #[test]
-        fn a_tab_name_can_raise_the_sheet_under_the_rules_that_ship() {
-            let (rules, store, origins) = gate();
-            // Nobody wrote a policy rule to make this happen, and nothing in the
-            // interface can: the shipped "Force push" rule is an unanchored regex over
-            // the whole line, and a tab name is part of that line. So the approval sheet
-            // *is* reachable by hand — type this name into the palette's rename box —
-            // and the documentation that said it was not was describing a product with a
-            // different rule set.
-            let verb = Verb::RenameTab {
-                name: "git push --force".to_string(),
-            };
-            let result = evaluate_action(
-                &rules,
-                &store,
-                &origins,
-                &aliases(),
-                &line(&verb),
-                "/Users/dev/proj",
-                Asker::Person,
-                // A test standing nowhere in particular: no worktree, no project and no
-                // home, so every path in these commands places as elsewhere. None of these
-                // cases is about where a path landed.
-                rules_engine::Ground::default(),
-            );
-
-            let request = match &result.decision {
-                Decision::RequireApproval { request } => request,
-                other => {
-                    panic!("a tab name carrying a shipped rule's pattern was not held: {other:?}")
-                }
-            };
-            assert_eq!(request.action, line(&verb));
-            // The half a person actually reads, and the reason this test is not only
-            // about reachability. `PolicyEngine::evaluate` step 2 forces the prompt from
-            // the rule and takes the sentence from the rule, while `risk` stays the
-            // classifier's own — so the sheet draws a **low** risk chip over a sentence
-            // about overwriting history on a remote, for a rename that runs over a local
-            // socket and pushes nothing. Both halves are pinned, because the mismatch is
-            // the thing worth knowing and either one alone reads as ordinary.
-            assert_eq!(request.reason, "Overwrites history on the remote.");
-            assert_eq!(request.risk.level, tervin_core::RiskLevel::Low);
-            assert!(request.risk.reasons.is_empty());
-            // Not a bug in the quoting, and not one to fix in the classifier either:
-            // patterns are matched against the whole line on purpose, because
-            // `sh -c 'git push --force'` has to be caught and it is the same shape.
-            // Over-matching fails towards asking, and `runZellijVerb` sends nothing
-            // until the answer is yes.
-            // Held is not decided. `evaluate_action` deliberately records nothing for a
-            // request nobody has answered yet; the row for this line is written by
-            // `resolve_request` when somebody presses a button, which is asserted in
-            // `tests/approval_decision_path.rs`.
-            assert!(store
-                .recent_audit(10)
-                .expect("reading the audit")
-                .is_empty());
         }
     }
 
@@ -15090,111 +14863,6 @@ mod tests {
                 !PathBuf::from(&to).exists(),
                 "a refused export wrote a file anyway"
             );
-        }
-    }
-
-    /// Importing a zellij layout: the command, on real files.
-    ///
-    /// What a layout *means* — the direction mapping, the sizes, the inheritance of
-    /// `cwd`, every refusal — is `session_manager::zellij_layout`'s, and is proved there
-    /// against zellij's own documented layouts and against one a running zellij 0.44.3
-    /// dumped. What these two add is the half that lives here: the command exists, it
-    /// reads the path the open dialog handed it, and it answers with the tree or with
-    /// the crate's sentence under a code the panel can tell from a broken IPC call.
-    mod zellij_layout {
-        use super::*;
-        use session_manager::zellij_layout::{ImportedNode, SplitDirection};
-
-        fn wrote(dir: &tempfile::TempDir, name: &str, text: &str) -> PathBuf {
-            let path = dir.path().join(name);
-            std::fs::write(&path, text).expect("a temporary file");
-            path
-        }
-
-        #[tokio::test]
-        async fn a_layout_file_the_user_picked_comes_back_as_a_pane_tree() {
-            // The example from zellij's own documentation, which is also the fixture
-            // `session-manager`'s tests read: one pane above a pair of panes side by
-            // side, the right-hand one running `htop`. Written here rather than shared
-            // so that neither crate's tests can move the other's ground.
-            let dir = tempfile::TempDir::new().expect("a temporary directory");
-            let path = wrote(
-                &dir,
-                "layout.kdl",
-                "layout {\n    pane\n    pane split_direction=\"vertical\" {\n        \
-                 pane\n        pane command=\"htop\"\n    }\n}\n",
-            );
-
-            let import = zellij_layout_import(path.display().to_string())
-                .await
-                .expect("this layout imports");
-
-            assert_eq!(import.tabs.len(), 1);
-            let ImportedNode::Split {
-                direction,
-                children,
-                ..
-            } = &import.tabs[0].root
-            else {
-                panic!("expected a split, got {:?}", import.tabs[0].root);
-            };
-            assert_eq!(*direction, SplitDirection::Column);
-            assert_eq!(children.len(), 2);
-            assert!(matches!(children[0], ImportedNode::Leaf(_)));
-
-            let ImportedNode::Split {
-                direction: inner_direction,
-                children: inner,
-                ..
-            } = &children[1]
-            else {
-                panic!("expected a nested split, got {:?}", children[1]);
-            };
-            // zellij's "vertical" is a vertical *divider*, which puts panes side by side.
-            assert_eq!(*inner_direction, SplitDirection::Row);
-            assert_eq!(inner.len(), 2);
-            let ImportedNode::Leaf(pane) = &inner[1] else {
-                panic!("expected a pane, got {:?}", inner[1]);
-            };
-            // Carried to be typed at that pane's prompt, and nothing here submits it.
-            assert_eq!(pane.command.as_deref(), Some("htop"));
-        }
-
-        #[tokio::test]
-        async fn a_file_that_is_not_a_layout_comes_back_as_the_sentence_saying_so() {
-            // The path is whatever the user pointed the dialog at, so this is also where
-            // the audit at the top of this file is kept honest: the answer names the file
-            // and the parser's complaint, and carries none of the file back.
-            let dir = tempfile::TempDir::new().expect("a temporary directory");
-            let path = wrote(&dir, "notes.txt", "an api key: hunter2\n");
-
-            let refused = zellij_layout_import(path.display().to_string())
-                .await
-                .expect_err("this is not a layout");
-
-            assert_eq!(refused.code, "not_a_layout");
-            assert!(
-                refused.message.ends_with("Nothing was imported."),
-                "{}",
-                refused.message
-            );
-            assert!(
-                !refused.message.contains("hunter2"),
-                "the refusal carried the file back: {}",
-                refused.message
-            );
-        }
-
-        #[tokio::test]
-        async fn a_path_that_is_not_there_is_said_rather_than_skipped() {
-            // Between the dialog and the read, a path can stop existing. That is a thing
-            // to say — a silent no-op here is a button that did nothing.
-            let dir = tempfile::TempDir::new().expect("a temporary directory");
-            let refused = zellij_layout_import(dir.path().join("gone.kdl").display().to_string())
-                .await
-                .expect_err("there is no file there");
-            assert_eq!(refused.code, "not_a_layout");
-            assert!(refused.message.contains("gone.kdl"), "{}", refused.message);
         }
     }
 }

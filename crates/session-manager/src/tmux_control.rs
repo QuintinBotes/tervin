@@ -736,7 +736,7 @@ pub fn capability_for(tmux: &Located) -> CapabilityLevel {
              windows as tabs and its panes as splits, typing reaches the session, output \
              streams back, and detaching leaves everything running for the next attach. \
              Not yet: creating or moving tmux windows from Tervin, Block capture in \
-             control-mode panes, exact split geometry, zellij, and flow control beyond \
+             control-mode panes, exact split geometry, and flow control beyond \
              pipe backpressure.",
         ),
         // Absence established: both PATHs were read and neither had it, so the action
@@ -922,7 +922,7 @@ mod tests {
         // a bare level.
         match capability_for(&Located::OnPath(PathBuf::from("/usr/bin/tmux"))) {
             CapabilityLevel::Partial { note } => {
-                for named in ["tmux 3.7c", "Block capture", "zellij", "detach"] {
+                for named in ["tmux 3.7c", "Block capture", "detach"] {
                     assert!(note.contains(named), "the note no longer names {named}");
                 }
             }

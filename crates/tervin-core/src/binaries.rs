@@ -17,8 +17,8 @@
 //! It was written in `agent-runtime`, which fixed it for `claude`, `codex` and the
 //! ACP agents and for nothing else. `session-manager` kept its own `which` over
 //! `std::env::var_os("PATH")` alone, so on the same Finder-launched bundle a
-//! Homebrew `tmux` or `zellij` was invisible and the multiplexer list was silently
-//! empty, and `picocom` fell back to `screen` for the same reason. Shell discovery
+//! Homebrew `tmux` was invisible and the multiplexer list was silently empty.
+//! Shell discovery
 //! escaped that migration by carrying a hardcoded list of directories, which is the
 //! workaround this module exists to replace; it reads [`search_dirs`] now, because a
 //! caller that enumerates needs the same two search paths a caller that resolves gets.
@@ -101,8 +101,8 @@ pub enum Located {
 /// Named rather than typed out because it has to be recognised somewhere else. A
 /// discovery result carries "available: false" and a note, and that bool covers two
 /// different claims — "it is not installed" and "the search could not tell" — so a
-/// surface reading one has only the note to separate them. `tmux_control.rs` and
-/// `zellij.rs` match on this constant; a second copy of the sentence drifting from this
+/// surface reading one has only the note to separate them. `tmux_control.rs` matches on
+/// this constant; a second copy of the sentence drifting from this
 /// one would turn "Tervin could not check" back into "you have not installed this",
 /// which is the claim this module exists to stop making.
 pub const ABSENCE_NOT_ESTABLISHED: &str = "cannot tell whether it is installed";

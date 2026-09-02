@@ -96,7 +96,7 @@ A trigger is a regular expression over every line a pane produces, plus an actio
 
 Workflows, notebooks, saved commands, layouts and triggers can be committed to the repository. Opening a project lists what is there and runs none of it: every command line is shown unrendered before anything runs, and consent is recorded against a digest of the bytes you were shown, so a `git pull` that rewrote a workflow reads as stale rather than approved.
 
-Tervin also attaches to sessions you already have. `tmux -CC` windows become tabs and panes become splits, and zellij runs in a pane. That capability is `Partial` and says which half is missing.
+Tervin also attaches to sessions you already have. `tmux -CC` windows become tabs and panes become splits. That capability is `Partial` and says which half is missing.
 
 ## Driving Tervin from outside
 

@@ -1439,15 +1439,13 @@ export const STRINGS = {
    */
 
   "connections.field.arrangementName": "Arrangement name",
-  "connections.field.baudRate": "Baud rate",
   "connections.field.connectionName": "Connection name",
   "connections.field.workingDirectory": "Working directory",
   "connections.label.launchConfigurations": "Launch configurations",
   "connections.label.savedConnections": "Saved connections",
-  "connections.label.serial": "Serial",
   "connections.label.shells": "Shells",
   "connections.label.sshHosts": "SSH hosts",
-  "connections.label.tmuxAndZellij": "tmux and zellij",
+  "connections.label.tmux": "tmux",
   "connections.label.wsl": "WSL",
   "connections.placeholder.commandToTypeHere": "Command to type here (optional)",
   "connections.placeholder.name": "Name",
@@ -1589,7 +1587,7 @@ export const STRINGS = {
   "settings.section.shell":
     "The hook that turns what you type into Blocks, and which shells here carry it.",
   "settings.section.terminals":
-    "A saved way to open a terminal: a shell, an SSH host, tmux, zellij, a serial port.",
+    "A saved way to open a terminal: a shell, an SSH host, tmux.",
   "settings.section.ledger":
     "What the startup prune reaches, what a seal check can tell you, and why nothing here writes the ledger out.",
   "settings.section.agents":
@@ -1729,7 +1727,6 @@ export const STRINGS = {
   "triggers.editing.hint": "Nothing here is in force until the set is saved.",
   "triggers.own.hint":
     "A regular expression over the output of every open pane, matched one line at a time. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below.",
-  "connections.serial.hint": "Devices for embedded work.",
   "connections.layouts.hint":
     "Named pane arrangements you can reopen. A command saved with a pane is typed at that pane's prompt when it opens. Pressing Return is yours.",
   "connections.wsl.hint": "Windows Subsystem for Linux distributions.",
