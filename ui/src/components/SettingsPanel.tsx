@@ -998,10 +998,10 @@ function AppearanceSection() {
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <SectionHead id="appearance" />
-      {/* Spec 19.4. First in the section
-          because it is the coarsest thing here — it decides how much of everything else
-          Tervin says — and because a user who arrives looking for it arrives from the
-          status rail, which names the level and nothing else about where to change it.
+      {/* Spec 19.4, and first in the section for two reasons: it is the coarsest thing
+          here, deciding how much of everything else Tervin says, and a user who arrives
+          looking for it arrives from the status rail, which names the level and nothing
+          else about where to change it.
 
           No new section: Appearance already owns what the workspace looks like, and a
           section of one row would make the level look like a subsystem rather than a

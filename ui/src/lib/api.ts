@@ -1023,7 +1023,7 @@ export interface ShellEnvironment {
   version: string;
 }
 
-// --------------------------------------------------- terminal palettes
+// ------------------------------------------------------ terminal palettes
 
 /**
  * The sixteen ANSI colours of one terminal, or the reason there are not sixteen.

@@ -1,11 +1,10 @@
 //! The enumeration behind the strongest sentence in the product.
 //!
 //! `README.md` and `SECURITY.md` both say it: **nothing leaves your machine that you did
-//! not attach**. Spec 19.5 wants onboarding to print the mockup's absolute — *"Nothing
-//! leaves this machine until you run an agent"* — and is explicit that it may do so only
-//! once a test proves it, because a claim on a first-run screen is read once, by somebody
-//! with nothing to check it against, and a regression under it would sit unnoticed for a
-//! year.
+//! not attach**. `SettingsPanel.tsx`'s Local-first Field is the one place the interface
+//! says it, and it may say it only because this test holds it: a claim like that is read
+//! once, by somebody with nothing to check it against, and a regression under it would
+//! sit unnoticed for a year.
 //!
 //! ## The exit criterion had to be reworded before a test could match it
 //!
@@ -595,8 +594,9 @@ fn every_outbound_network_call_site_is_named_and_justified() {
         unlisted.is_empty(),
         "{unlisted:?} reaches off this machine and is not in OUTBOUND. Add it with what \
          it reaches and what it carries, and then check that SECURITY.md's enumeration \
-         and the onboarding closing line are both still true — that sentence is the \
-         strongest claim in the product and this list is the whole of the evidence for it."
+         and the Local-first Field in SettingsPanel.tsx are both still true: that \
+         sentence is the strongest claim in the product and this list is the whole of \
+         the evidence for it."
     );
 
     let stale: Vec<&(String, &str)> = declared.difference(&found).collect();

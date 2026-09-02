@@ -101,10 +101,10 @@ pub enum Located {
 /// Named rather than typed out because it has to be recognised somewhere else. A
 /// discovery result carries "available: false" and a note, and that bool covers two
 /// different claims — "it is not installed" and "the search could not tell" — so a
-/// surface reading one has only the note to separate them. The onboarding survey
-/// matches on this constant; a second copy of the sentence drifting from this one
-/// would turn "Tervin could not check" back into "you have not installed this", which
-/// is the claim this module exists to stop making.
+/// surface reading one has only the note to separate them. `tmux_control.rs` and
+/// `zellij.rs` match on this constant; a second copy of the sentence drifting from this
+/// one would turn "Tervin could not check" back into "you have not installed this",
+/// which is the claim this module exists to stop making.
 pub const ABSENCE_NOT_ESTABLISHED: &str = "cannot tell whether it is installed";
 
 impl Located {

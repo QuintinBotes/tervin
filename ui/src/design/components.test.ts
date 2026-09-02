@@ -1108,7 +1108,7 @@ describe("two things this pass found and did not build, recorded so they are not
     expect(
       rendered.map((s) => s.name),
       `\`.toggle\` has a renderer now. That is the change this note was waiting for — ` +
-        `delete the note, and check that the other five files went with it.`,
+        `delete the note, and check that the other four files went with it.`,
     ).toEqual([]);
     const checkboxes = SOURCES.flatMap((s) =>
       [...s.text.matchAll(/type="checkbox"/g)].map((m) => at(s.name, s.text, m.index!)),
