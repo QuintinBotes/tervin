@@ -34,6 +34,28 @@ contrast ratios, the glyph advances and the pixel widths in the Layout section, 
 claim it supports. A few are illustrative and checked by nobody, such as "about 7.1px per character"
 and "~30% of the window"; those are argument rather than specification.
 
+**Where the components are, and which test holds which claim below.** Three chromes ship, Glow is
+the one `DEFAULT_CHROME_ID` names, and the vocabulary a new surface is built out of is the Glow
+library under [`ui/src/design/glow/`](../ui/src/design/glow/): twelve primitives and twelve
+composites, each documented control by control in [`COMPONENTS.md`](./COMPONENTS.md). No single scan
+holds this document. The colour table, the type scale, the height rungs, the corner rungs, the
+chrome heights and the motion table are read back out of the code by
+[`design-doc.test.ts`](../ui/src/design/design-doc.test.ts), cell by cell against what `applyChrome`
+writes. The alt-screen well being the darkest colour any chrome writes, and gradient, glow and blur
+appearing only under a live-state selector, are [`chrome.test.ts`](../ui/src/design/chrome.test.ts),
+which measures the first by compositing every translucent token over its own chrome's page and reads
+the second off the stylesheets as text. Every ratio in the contrast tables, including the pairs that
+fall below AA and are listed rather than rounded away, is
+[`contrast.test.ts`](../ui/src/design/contrast.test.ts). The motion table has a second half in
+[`motion.test.ts`](../ui/src/design/motion.test.ts), which holds the eight durations, the 400ms
+ceiling on anything that runs once and the one-to-two-second band a loop must sit in, against
+`base.css` and `glow.css` rather than against this page. The six control heights and the five corners
+are [`components.test.ts`](../ui/src/design/components.test.ts) and
+[`token-values.test.ts`](../ui/src/design/token-values.test.ts), the first failing on a height or a
+corner written anywhere in `ui/src` outside the rungs and the graphics enumerated with their reasons.
+And every state a Glow component draws is held by the `*.dom.test.tsx` beside that component, which
+is where a claim about one control rather than about the system belongs.
+
 ## What Tervin is
 
 A correct, fast terminal whose development workflow becomes more legible when coding agents

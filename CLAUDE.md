@@ -326,11 +326,13 @@ Breaking one of these looks harmless and is not.
 
 ## Interface rules
 
-The design system is **Paper Chrome**: the terminal well is its own surface with its own
-ink, and chrome is furniture around it. Three chrome themes ship: **Glow**, the near-black
-glass chrome the v3 design is drawn in and the one a new workspace starts on, and the two
-flat chromes beside it, Graphite (dark) and Paper (light). A component never branches on
-which is on; only tokens do.
+The design system is **Glow**, and Paper and Graphite are the flat chromes beside it. Glow
+is the near-black glass chrome the v3 design is drawn in and the one a new workspace starts
+on; Graphite is dark and Paper is light, and all three carry the rule DESIGN.md is still
+named for, Paper Chrome: the terminal well is its own surface with its own ink, and chrome
+is furniture around it. A component never branches on which is on; only tokens do, which
+`ui/src/app.chromeswitch.dom.test.tsx` holds by proving a switch writes custom properties on
+the root and touches no class and no inline style.
 
 **Glow's glass, gradient and glow are a superset of the chrome tokens, not a set of its
 own**, and the flat chromes fill every one of them with a flat answer: glass is the panel,
@@ -356,11 +358,33 @@ over the terminal well.
 `a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` in `chrome.test.ts`
 holds it over the stylesheets as text, by selector rather than by whether the value exists.
 
+**One geometry, and the three chromes share it.** Six control heights, `--h-20` through
+`--h-56`, and five corners, 6 for a chip, 8 for a button, 10 for a card, 12 for a panel and
+16 for a modal, each written once by every chrome as a `--tervin-radius-*` and read through
+`base.css`. There is no per-chrome override of either, and there is no size name: a rung is
+its own pixel count, because `--radius-sm` next to `--radius-md` said which was bigger and
+never which surface it was for. `defines_six_rungs_shared_by_the_three_chromes_and_no_others`
+and `reads_a_rung_for_every_height_but_the_nine_that_are_not_control_heights` in
+`components.test.ts` fail on a height written anywhere in `ui/src` outside the six and the
+enumerated graphics, `reads_a_role_token_for_every_corner_but_the_graphics_that_are_not_surfaces`
+does the same for corners, and `token-values.test.ts` pins both sets to what `applyChrome`
+writes.
+
+**The component vocabulary is `ui/src/design/glow/`**, twelve primitives and twelve
+composites, each with a dom test asserting every state the design draws for it. That is what
+a new surface is built out of. The surface vocabulary in `ui/src/components/Surface.tsx` is
+what it replaces, and it is retired one reader at a time as phase 2c re-composes them, which
+is why both sets are in the tree and why `docs/COMPONENTS.md` documents both.
+
 Full system in [docs/DESIGN.md](docs/DESIGN.md), which is the authority. Much of it is
 machine-checked: `ui/src/design/design-doc.test.ts` reads the scales, the rungs, the
-chrome heights, the fixed surface dimensions, the materials and every hex in the colour
-table back out of `base.css`, `themes.ts`, `keymap.ts` and `App.tsx`, and fails when
-either side moves. **Not all of it, and the document says which parts** — read
+chrome heights, the fixed surface dimensions, the materials, the motion table with its
+400ms ceiling and every hex in the colour table back out of `base.css`, `themes.ts`,
+`keymap.ts` and `App.tsx`, and fails when either side moves. `motion.test.ts` is the
+other half of the motion claim and reads the stylesheets rather than the document:
+`nothing_that_runs_once_is_timed_longer_than_the_ceiling` and
+`a_loop_runs_only_on_something_live` are what make a loop under a live-state selector the
+only loop the product may draw. **Not all of it, and the document says which parts.** Read
 "What that does not cover" there before treating a number as settled. The contrast
 ratios, the glyph advances and the Layout section's pixel widths are checked elsewhere
 or, in a few cases, by nobody: those are written as approximations because they are

@@ -7,13 +7,17 @@ is the authority on *controls*, and its Components section points here rather th
 repeating a value that could then drift.
 
 **What this file describes is being replaced, and it says so while that is happening.** The
-vocabulary from phase 2 on is the Glow components under `ui/src/design/glow/`, and the
-surface vocabulary of [`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx),
-the header, the filter chip, the data table and the rows below it: is retired as each of its
-readers is re-composed. Nothing here is stale on that account: every number below is one the
-stylesheet holds and a test reads back today, and the components are the ones the product
-draws right now. What the notice buys is the thing a reader would otherwise have to guess,
-which is whether to build a new surface out of these. Build it out of the Glow set.
+vocabulary from phase 2 on is the Glow library under `ui/src/design/glow/`, and all of it is
+built: twenty-four components, twelve primitives and twelve composites, each with a dom test
+of every state the design draws for it, documented in the section below before the vocabulary
+they replace. The surface vocabulary of
+[`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx), the header, the filter
+chip, the data table and the rows below it, is retired as phase 2c re-composes each of its
+readers. Nothing here is stale on that account: every number below is one the stylesheet holds
+and a test reads back today, and the legacy set is what the product draws right now, because
+no Glow component is mounted anywhere until phase 2b puts the first one on a surface. What the
+notice buys is the thing a reader would otherwise have to guess, which is whether to build a
+new surface out of these. Build it out of the Glow set.
 
 **The numbers here are enforced, not published.** `ui/src/design/components.test.ts` reads
 them out of `ui/src/design/base.css` and fails when they move; it also fails on a control
