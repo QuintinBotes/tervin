@@ -27,24 +27,45 @@ Phase 1 verified 2026-09-02: `cargo test --workspace --no-fail-fast` reported 19
 
 ## Phase 2: the design system and the shell (spec 4, 5, 11, 15)
 
+Phase 2 runs as four parts, each with its own plan under `plans/`, each executed task by task with a review per task and a whole-branch review at the end, all on the branch `v3-phase-2`.
+
+### 2a: the design system (plan `2026-09-02-v3-phase-2a-design-system.md`)
+
+The tokens, the three chromes with Glow as the default, one geometry, the motion table, and the Glow component library with a test per state. Nothing here is mounted on a surface: the app shows Glow's colours on the old furniture until 2b.
+
 - [x] `ChromeTokens` superset with glass, gradient, glow, scrim, diff, role colours, elevations, radii. done, 2026-09-02, "Glow is the third chrome and the default, and the token table says what the flat chromes fill in".
 - [x] Glow component library in `ui/src/design/glow/`, every component of spec 4.2 in every state of the matrix, one dom test each. done, 2026-09-02, "The Glow composites: select, modal, toast, table, tabs, rail, top bar, stat chip, graph, timeline, chart and diff". Two commits: task 4 landed `glow.css`, the icon set, the sparkline port and twelve primitives, in "The Glow primitives: twelve components, each with every state and a test of it"; task 5 landed the twelve composites, the toast store slice in `ui/src/lib/toasts.ts`, and `dagre` as the one dependency the plan adds. Six decisions were recorded rather than left open. `design/live.ts`'s `GRADIENT_AT_REST_SELECTORS` gained `.glow-bar-fill` as a third entry, argued there, and the run timeline's elapsed portion wears that class rather than the list gaining a fourth. `docs/INDICATION.md` §8's "no progress bar, anywhere" narrowed to "over work in flight" and now names two exemptions per attribute: `Bar`, and `Timeline`'s slider value, which is a position the reader set rather than a claim about work. The helper module is `sparkline-path.ts` rather than the brief's `sparkline.ts`, because on a case-insensitive filesystem `./Sparkline` resolves it before `Sparkline.tsx`. `design/overlays.test.ts` now names two overlay cards rather than counting one, because the Glow modal is the vocabulary that replaces `.overlay-surface` and both stand until the last legacy dialog moves. The graph node's spring is a `cubic-bezier` that overshoots once, because CSS has no spring and the design's damping figure has no CSS form. And the toast reads `lib/dwell.ts`, which is the notice rail's own rule moved out of `App.tsx`, so the product has one answer to how long a sentence it raised by itself stays: derived from the words with a 5s floor, where the design's toast says a flat 4.
 - [x] Glow chrome in `themes.ts`, default; Paper and Graphite set the new tokens to none. done, 2026-09-02, "Glow is the third chrome and the default, and the token table says what the flat chromes fill in".
 - [x] `chrome.test.ts` live-state clause; `design-doc.test.ts` third column; DESIGN.md colour table. done, 2026-09-02, "Glow is the third chrome and the default, and the token table says what the flat chromes fill in".
 - [x] Six control heights, five radii and the Glow type scale, shared by the three chromes. done, 2026-09-02, "One geometry for three chromes: six heights, five radii, the Glow type scale".
 - [x] `motion.test.ts` rewritten per spec 4.3; DESIGN.md Interaction table. done, 2026-09-02, "Motion is a table with a 400ms ceiling, and a loop runs only on something live".
+
+### 2b: the shell (plan `2026-09-02-v3-phase-2b-shell.md`)
+
+Twelve surfaces in one list drawn as a tab row and a rail, the 56px top bar with the mark and the right cluster, toasts in place of the notice rail, the status bar under the well, the dock and the workspace frame gone, Board as home. The first commit where the app looks like the design.
+
 - [ ] `SURFACES` to twelve with the `tab` flag; tab row; rail with collapse; keymap chords. open.
 - [ ] Top bar: default agent and model chip, git chip, token sparkline, health dot, bell, identity. open.
 - [ ] The mark: `Mark.tsx` from `assets/tervin-mark.svg`; app icons regenerated. open.
-- [ ] Every existing surface re-composed from the Glow components, one folder each under `ui/src/surfaces/`. open.
 - [ ] `TasksSurface` retired: background tasks stay in the Deck, `.tervin/` workflows move to Board automation. open.
+
+### 2c: the surfaces (plan `2026-09-02-v3-phase-2c-surfaces.md`)
+
+Every existing surface re-composed from the Glow components, one folder each, and the code split measured.
+
+- [ ] Every existing surface re-composed from the Glow components, one folder each under `ui/src/surfaces/`. open.
+- [ ] Code-split surfaces with `React.lazy`; bundle evaluation measured before and after. open.
+
+### 2d: the terminal well (plan `2026-09-02-v3-phase-2d-terminal-well.md`)
+
+xterm.js 6.0 and the renderer ladder, then the two forms of the Block well built and measured, and the owner choosing between them on the numbers.
+
 - [ ] xterm.js to 6.0; `renderer.ts` ladder becomes webgl then dom; addons re-pinned. open.
 - [ ] Terminal well form A: per-row bottom decorations, portal-hosted header per Block, cyan path decorations, glass panel around the well. open.
 - [ ] Form A measurements into PERFORMANCE.md: blur frame cost under a streaming build; 10,000 per-row decorations and the `handles.marks` bound; translucent tint under glyphs; selection, copy, search and IME under the overlaid header; reflow churn; 60 fps of `yes` at twelve panes. open.
 - [ ] Terminal well form B: one xterm instance per finished Block, live shell in the last; measured for mount cost, vi-mode scrollback, search, reattach replay, mid-Block TUI. open.
 - [ ] Both forms shown to the owner running; the owner chooses; the choice and its numbers recorded in DESIGN.md and PERFORMANCE.md. open.
 - [ ] Rust-owned grid: only if both forms fail the look; then its own phase, planned separately. open.
-- [ ] Code-split surfaces with `React.lazy`; bundle evaluation measured before and after. open.
 
 ## Phase 3: the work model and the board (spec 7, 8, worktree tier of 9)
 
