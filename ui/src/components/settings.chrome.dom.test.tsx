@@ -304,8 +304,8 @@ describe("a field's list", () => {
     const view = open();
     fireEvent.click(view.getByTestId("settings-nav-keys"));
     const list = view.getByTestId("settings-dialog").querySelector(".field-list")!;
-    // `--radius-sm` is `--radius-control`, a button's corner, and all six framed lists
-    // wrote it. This is a card of rows inside a dialog's card. Same rung-by-proximity
+    // All six framed lists were written at a button's corner. This is a card of rows
+    // inside a dialog's card rather than a box you press. Same rung-by-proximity
     // correction spec 20.10.3 made on `.permission-card`.
     expect(getComputedStyle(list).borderRadius).toBe("var(--radius-chip)");
   });

@@ -32,7 +32,7 @@
  * The corner, at least, is no longer only a declaration.
  * `tests/e2e/appearance.e2e.ts`'s `an_overlay_draws_the_corner_its_token_specifies`
  * opens the palette, Settings and the keyboard reference in the real window and reads
- * the computed `border-radius` off each card, against `--radius-lg` as that same
+ * the computed `border-radius` off each card, against `--radius-modal` as that same
  * document resolves it. That is the half neither this file nor jsdom can reach, since
  * neither expands a `var()`; what it costs is a desktop run, which is why the scan here
  * stays as the fast check that a fourteenth dialog has not written its own four lines.
@@ -59,7 +59,7 @@ const SRC = join(DESIGN, "..");
  *
  * Blanking matters more here than in most scans: the prose in this repository quotes
  * the very declarations it is explaining — `.overlay-surface`'s own comment names
- * `--radius-panel`, and the note beside `--radius-lg` names both tokens — so a scan
+ * `--radius-panel`, and the note beside `--radius-modal` names both tokens, so a scan
  * that read comments would fail the stylesheet against its own documentation.
  */
 function blankComments(text: string, lineComments: boolean): string {

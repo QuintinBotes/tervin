@@ -1684,7 +1684,7 @@ export interface OverlayCorners {
 
 /** The corner every overlay is supposed to draw, and what each one drew. */
 export interface CornerReading {
-  /** `--radius-lg` as the document root resolves it — the string, not a guess at it. */
+  /** `--radius-modal` as the document root resolves it: the string, not a guess at it. */
   readonly token: string;
   /**
    * What `.overlay-surface`'s own rule declares for `border-radius`, out of the CSSOM.
@@ -1709,7 +1709,7 @@ export interface CornerReading {
  * What this catches that the static scans cannot: a card whose corner disagrees with the
  * token at the moment it is drawn. That covers a dialog that beat the shared rule with
  * an inline radius, and it covers a token that is no longer a length the browser can
- * use — `--radius-lg: 4` without a unit makes `border-radius: var(--radius-lg)` invalid
+ * use: `--radius-modal: 4` without a unit makes `border-radius: var(--radius-modal)` invalid
  * at computed-value time, so every card silently falls back to a square corner while the
  * custom property still reads back as "4". jsdom expands no `var()`, so neither failure
  * is visible to `design/overlays.test.ts`, which says as much in its own header.
@@ -1746,7 +1746,7 @@ export async function readOverlayCorners(
 function probeForOverlayCorners(
   refs: Array<{ what: string; selector: string; card: boolean }>,
 ) {
-  const token = getComputedStyle(document.documentElement).getPropertyValue("--radius-lg").trim();
+  const token = getComputedStyle(document.documentElement).getPropertyValue("--radius-modal").trim();
 
   // What the shared rule says, out of the stylesheet the browser parsed rather than out
   // of the file on disk. A cross-origin sheet throws on `cssRules`; there is none here,
@@ -1913,7 +1913,7 @@ function probeForRenderedText(floorPx: number) {
  * run is allowed to compare a frame against it.
  *
  * The measuring half above answers questions the design system can state — a corner is
- * `--radius-lg`, the well is a surface of its own, no chrome text is under
+ * `--radius-modal`, the well is a surface of its own, no chrome text is under
  * 10.5px. What it cannot see is the defect `ui/src/design/overlays.test.ts` was written
  * for and says in its own header it cannot reach: a shadow that stopped being drawn, a
  * card that no longer lifts off the page. Nothing states the correct answer to that. The

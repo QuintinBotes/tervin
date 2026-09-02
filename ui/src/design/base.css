@@ -215,35 +215,33 @@
   /*
    * The command bar's own rung, and the top of the scale.
    *
-   * Nothing in this stylesheet reads it yet. `--topbar-h` below carries the bar's height
-   * under its own name for the reason written there, and the control the design draws at
-   * 56 belongs to the Glow components of the later phase-2 tasks. It is defined here
-   * because the six are one closed set and landing five of them would make the sentence
-   * above false; `design/tokens.test.ts` carries it as unread so the gap is visible rather
-   * than quietly waiting, which is the treatment this sheet gives every name in that
-   * state.
+   * Its one reader is `--topbar-h` below, which is the band the design draws at exactly
+   * this height. No control in the product is 56 tall yet; the ones the design puts on
+   * this rung arrive with the Glow components.
    */
   --h-56: 56px;
 
   /* Chrome geometry. */
   /*
-   * 56, which is the design's bar and the same number as `--h-56`.
+   * The bar, which is `--h-56` and reads it rather than repeating the number.
    *
    * The bar carries no surface navigation (that is the dock in zone 4), so what is left
    * is a row of `.ctl` chips at 32 with 12px clear above and below. It was 52 with 10px
    * clear, and the four pixels are the design's own: the bar and the dock are read as a
    * pair, and the bar is the one with the identity in it.
    *
-   * A name of its own rather than a second reader of `--h-56`, for the reason
-   * `--pane-head-h` is not a second reader of `--tabstrip-h`: this is the height of a
-   * *band*, and the rung is the height of a control that could be drawn inside one. They
-   * are equal today because the design drew them that way, and a band that grew would have
-   * to be able to grow without taking a control rung with it.
+   * A name of its own and not a second literal, which is the narrower half of what
+   * `--pane-head-h` does against `--tabstrip-h`. That pair is held equal by a *test*,
+   * because a strip that grew a control the header does not have must be able to leave the
+   * header where it is. This one is held equal by the declaration, because the design does
+   * not draw a bar and a top rung that differ: 56 is the bar, and the rung is on the scale
+   * so that a control the size of the bar has a name to read. If they ever have to part,
+   * what changes is this line rather than every reader of either.
    *
    * No surface may change it: a bar that changes height between surfaces reflows the
    * terminal underneath every time you switch.
    */
-  --topbar-h: 56px;
+  --topbar-h: var(--h-56);
   /*
    * Zone 2's inset, and the gutter between the zones sitting inside it.
    *
@@ -2444,14 +2442,17 @@ select:focus {
 /*
  * The chrome swatch: both halves of a chrome at once, at the inline-button rung.
  *
- * 26 square at the chip's corner, inside the button that selects the chrome. The
- * gradient is the one legitimate hard division of colour in the product and it is not a
- * hardcode: the two stops are read off the `ChromeTheme` object, so the swatch moves
- * when the chrome does and — the reason it exists at all — it can show the chrome you
+ * `--h-32` square at `--radius-chip`, which is 32 and 6, inside the button that selects
+ * the chrome. Both are read rather than written, so the square follows the rung and the
+ * corner follows whatever the chrome states; `docs/COMPONENTS.md` prints the pair.
+ *
+ * The gradient is the one legitimate hard division of colour in the product and it is not
+ * a hardcode: the two stops are read off the `ChromeTheme` object, so the swatch moves
+ * when the chrome does and, the reason it exists at all, it can show the chrome you
  * are *not* in, which no token on the running document can say.
  *
  * The `background` therefore stays at the call site. Everything that is geometry is
- * here, so a second picker cannot arrive at 24 square with a different corner.
+ * here, so a second picker cannot arrive at a different size with a different corner.
  */
 .theme-swatch {
   width: var(--h-32);

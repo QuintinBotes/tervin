@@ -55,12 +55,26 @@ function baseCss(): string {
  * `getComputedStyle(el).height` comes back as the literal `var(--topbar-h)` in jsdom;
  * the token itself resolves, so the chain is walked by hand rather than asserted as a
  * string, which would pass while the token said any number at all.
+ *
+ * A chain and not one hop, since the bar's height is `--topbar-h` is `--h-56`: the band
+ * reads the rung rather than repeating its number, so a reader that stopped after one
+ * substitution would come back holding a token name and compare it against a pixel value.
+ * The bound is what stops a cycle in a stylesheet hanging the run, and a name that resolves
+ * to nothing is returned as written so the assertion fails on the `var()` rather than on an
+ * empty string.
  */
 function declaredHeight(el: Element): string {
-  const declared = getComputedStyle(el).height;
-  const token = /^var\((--[\w-]+)\)$/.exec(declared);
-  if (!token) return declared;
-  return getComputedStyle(document.documentElement).getPropertyValue(token[1]!).trim();
+  let value = getComputedStyle(el).height;
+  for (let depth = 0; depth < 8; depth++) {
+    const token = /^var\((--[\w-]+)\)$/.exec(value);
+    if (!token) break;
+    const next = getComputedStyle(document.documentElement)
+      .getPropertyValue(token[1]!)
+      .trim();
+    if (next === "") break;
+    value = next;
+  }
+  return value;
 }
 
 function topBar(): HTMLElement {

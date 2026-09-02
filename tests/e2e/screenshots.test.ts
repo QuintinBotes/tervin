@@ -128,7 +128,7 @@ describe("The screenshot directory", () => {
     // false by the artefacts of the very run that disproved it.
     const text = flowed(tempDir("claims"));
 
-    expect(text).toContain("--radius-lg");
+    expect(text).toContain("--radius-modal");
     expect(text).toContain("the well is a surface of its own and nothing the window paints reaches the floor");
     expect(text).toContain("no text outside the terminal renders below 10.5px");
     // And the boundary that keeps them from reading as a baseline suite: they are measured

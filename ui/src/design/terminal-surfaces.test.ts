@@ -328,7 +328,7 @@ describe("the bars on the well's edge", () => {
     // there the tab does not wear the well.
     //
     // `--pane-head-h` is its own name rather than a second reader of `--tabstrip-h`, for
-    // the reason `--radius-well` is not a second reader of `--radius-lg`: the equality is
+    // the reason `--radius-well` is not a second reader of `--radius-modal`: the equality is
     // a decision about how two shapes meet, and a strip that grew a control the header
     // does not have would have to be able to leave the header where it is. What holds
     // them together meanwhile is this, and only this.
@@ -366,7 +366,7 @@ describe("the bars on the well's edge", () => {
     expect(
       offending,
       `A bar in the well is building its height out of a padding and a line box. ` +
-        `.well-mark is --h-22 and centres its line; that is the rung, and 3 + 16 + 3 ` +
+        `.well-mark is --h-28 and centres its line; that is the rung, and 3 + 16 + 3 ` +
         `is the same number by accident.`,
     ).toEqual([]);
     expect(rule(".well-mark").get("align-items")).toBe("center");

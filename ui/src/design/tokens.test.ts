@@ -385,18 +385,12 @@ describe("the design tokens the interface reads", () => {
       // the button rungs by role instead of by size and deleted 24 and 28 with the
       // reasoning written beside the survivors in `base.css`.
       //
-      // **The scale is six rungs now and one of them is here, which is the first time a
-      // height has been in this list on purpose.** `--h-56` is the command bar's rung. The
-      // bar itself carries `--topbar-h` under its own name: a band's height and a
-      // control's are two decisions that happen to agree, the same separation
-      // `--pane-head-h` keeps from `--tabstrip-h`, and the control the design draws at 56
-      // belongs to the Glow components of phase 2's later tasks. It is defined ahead of
-      // that reader because the six are one closed set and landing five would make
-      // `components.test.ts`'s "six rungs and no seventh" false from the commit that
-      // claims it. The line whoever deletes it needs: it leaves this list when a Glow
-      // component reads it, and if it is still here when that work is finished it is a
-      // rung the design specified and the product does not draw.
-      "--h-56",
+      // **The scale is six rungs now and none of them is here**, which is worth a line
+      // because one of them nearly was. `--h-56` is the command bar's rung, and no control
+      // in the product is 56 tall; it stayed off this list by having `--topbar-h` read it
+      // rather than repeat the number, which is a real reader and not a formality. That is
+      // the shape this list is for: an unread name is either given its reason or given a
+      // call site, and a second literal holding the same 56 would have been neither.
       //
       // `--radius-system` used to sit here, and it is the entry that finally answered the
       // question this list asks. 12px, the macOS notification's corner, deliberately

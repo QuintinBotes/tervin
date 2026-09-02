@@ -723,10 +723,10 @@ describe("the chrome swatch, the nav badge and the tab label", () => {
 describe("the field's list, which is the frame a Settings row list sits in", () => {
   it("owns_the_hairline_so_the_last_row_cannot_carry_one", () => {
     const list = rule(".field-list");
-    // `--radius-sm` is `--radius-control` — a button's corner — and all six framed lists
-    // in Settings wrote it. This is a card of rows inside a dialog's `--radius-lg` card,
-    // which is the inner-card rung: the same correction 20.10.3 made on
-    // `.permission-card` and 20.10.5 made on the plan's raw slab.
+    // All six framed lists in Settings were written at a button's corner. This is a card
+    // of rows inside a dialog's card rather than a box you press, so it takes an
+    // inner-card corner: the same correction 20.10.3 made on `.permission-card` and
+    // 20.10.5 made on the plan's raw slab.
     expect(declaration(list, "border-radius")).toBe("var(--radius-chip)");
     expect(declaration(list, "border")).toBe("1px solid var(--tervin-line)");
     expect(declaration(list, "overflow")).toBe("hidden");
@@ -883,8 +883,8 @@ describe("the stacked navigation, which is the second one in the product", () =>
 
     // The height is on this rule rather than inherited, and that is load-bearing twice:
     // `design/accent.test.ts` measures an accent fill against the box the rule declares,
-    // and 30 is exactly where spec 20.8 stops calling teal a control. A rail row that
-    // grew past it would have to give the fill up.
+    // and 36 is under the 44 at which the accent stops being a control. A rail row that
+    // grew past the pill rung would have to give the fill up.
     expect(declaration(stacked, "height")).toBe("var(--h-36)");
     expect(declaration(stacked, "border-radius")).toBe("var(--radius-panel)");
 
@@ -1025,8 +1025,8 @@ describe("the section title, which is the fourth type role", () => {
     const section = rule(".section-title");
     expect(declaration(section, "font-size")).toBe("var(--text-section)");
     expect(declaration(section, "font-weight")).toBe("600");
-    // No tracking, unlike `.title`: at 18 the size is already doing the work -0.01em
-    // does at 16, and a second adjustment would be a value nobody could see chosen.
+    // No tracking, unlike `.title`: at the section rung the size is already doing the work
+    // -0.01em does at 16, and a second adjustment would be a value nobody could see chosen.
     expect(declaration(section, "letter-spacing")).toBeNull();
 
     // The call sites that carry it, and the alias they used to read, which is gone.
