@@ -869,7 +869,7 @@ a:hover {
  * this sheet. It is the only rule in here written against a library's class names, and
  * it exists because CodeMirror answers the question for itself unless somebody takes it
  * back. Its own base theme draws `outline: 1px dotted #212121` on `.cm-editor.cm-focused`
- * — a hardcoded grey that belongs to neither chrome — and it sets `outline: none` on
+ * a hardcoded grey that belongs to none of the three chromes, and it sets `outline: none` on
  * `.cm-content`, which is what stops the `:focus-visible` rule above from reaching the
  * element that actually holds the keyboard.
  *
@@ -1520,8 +1520,9 @@ select:focus {
  *
  * **The fill is not what says which surface you are on, and the sentence above used to
  * imply it was.** `--tervin-panel` on `--tervin-raised` measures 1.02:1, and no surface
- * token in either chrome reaches the 3:1 that a state indicator wants: `--tervin-overlay`,
- * the next one up, manages 1.08. So the fill is a lift you can find once you know where
+ * token in any chrome reaches the 3:1 that a state indicator wants: `--tervin-overlay`,
+ * the next one up, manages 1.08, and the widest step any of the three has against
+ * `--tervin-raised` is Paper's `panel` at 1.10. So the fill is a lift you can find once you know where
  * to look and not a mark you can spot. What actually carries the state is the label going
  * from `--tervin-muted` at 6.03:1 to `--tervin-ink` at 16.73:1, which is a large change
  * and is doing the work, plus `aria-selected` for anything not reading pixels.
@@ -1831,8 +1832,13 @@ select:focus {
 
 /*
  * `--tervin-raised` is Paper Chrome's `panel2`. What it buys over `--tervin-panel`, the
- * token this was until spec 20.8, is that it is not the brightest surface either chrome
- * paints — `panel` is, under both — and a floor is not the brightest thing in a room.
+ * token this was until spec 20.8, is that it is not the brightest surface any chrome
+ * paints, and a floor is not the brightest thing in a room. Which token *is* the
+ * brightest differs by chrome and the rule does not depend on which: `panel` under Paper,
+ * `--tervin-overlay` under Graphite, the block hover under Glow.
+ * `app.zones.dom.test.tsx`'s
+ * `never_makes_the_floor_the_brightest_surface_any_chrome_paints` measures the rail
+ * against whichever it is.
  * Under Paper the difference was visible rather than notional: `panel` is `#F8F6F1`
  * against a `#F2EFE8` page, so the zone whose whole job is to read as the floor was the
  * one band lighter than everything around it.
@@ -2373,8 +2379,8 @@ select:focus {
  *
  * The colours are the well's rather than the chrome's, and that is the whole point of
  * the component: a command is terminal text, so it is drawn on the material terminal
- * text is drawn on, under both chromes, and it reads the same in a screenshot either
- * way. `--tervin-well-line` and not `--tervin-line` for the border, for the reason 20.5
+ * text is drawn on, under every chrome, and it reads the same in a screenshot whichever
+ * one is on. `--tervin-well-line` and not `--tervin-line` for the border, for the reason 20.5
  * wrote at the well: a chrome hairline around a dark slab under Paper is a bevel.
  *
  * **The command is drawn exactly as it was received.** `$DATABASE_URL` is the variable,
@@ -3681,7 +3687,7 @@ kbd {
  *
  * The well's accent rather than the chrome's, because `outline-offset: -1` puts this on
  * the well's own border pixel: the dark side of the edge is what it is read against under
- * both chromes, and Paper's chrome accent is a dark indigo that all but disappears there.
+ * every chrome, and Paper's chrome accent is a dark indigo that all but disappears there.
  *
  * The trade, stated rather than hidden: a remote label or an exit notice takes one
  * `--h-20` rung off the top or bottom of this box, and there the ring crosses chrome
@@ -3701,8 +3707,9 @@ kbd {
  * exited. They are chrome and not `.well-strip` — they sit outside the well's rounded
  * box, framing it — but until this rule they were chrome in two different colours. The
  * top bar painted `--tervin-raised` and the bottom one `--tervin-panel`, which is the
- * brightest surface either chrome writes; under Paper that is `#EDE9E0` against
- * `#F8F6F1` on the two edges of a single pane, two greys where the box has one.
+ * brightest surface Paper writes and a step up from the rail under the other two; under
+ * Paper that is `#EDE9E0` against `#F8F6F1` on the two edges of a single pane, two greys
+ * where the box has one.
  *
  * `--tervin-raised` is the survivor for the reason `.zone-rail` gives one section up: a
  * floor is not the brightest thing in a room, and both of these are furniture standing
@@ -4280,7 +4287,9 @@ kbd {
  * `--tervin-dim` at the 10.5px floor is the quietest thing this sheet draws, and that is
  * deliberate — it is provenance, which has to be *there* on every run and read only when
  * somebody goes looking. docs/DESIGN.md records that `--dim` measures below AA at every
- * size under both chromes; it is reported there rather than corrected here, because the
+ * size under Glow, whose third grey is a step quieter than either flat chrome's; the flat
+ * two cleared it when they moved to `#80808B` and `#6E6E79`, and measure 4.71 and 4.59 on
+ * their worst surface. Glow's is reported there rather than corrected here, because the
  * value is the design authority's to re-pick.
  */
 .run-sub {
@@ -4378,7 +4387,7 @@ kbd {
  * `color-mix` rather than a token, because a token here would have to be a chrome
  * property — a value `applyChrome` writes and `docs/DESIGN.md`'s table publishes — and
  * this is one alpha of a colour that table already carries. The mix follows the accent
- * under both chromes, which a second hex would have to be kept in step with by hand.
+ * under every chrome, which a second hex would have to be kept in step with by hand.
  */
 .notice-strip {
   display: flex;

@@ -229,7 +229,7 @@ export interface ChromeTokens {
    *
    * The same hue at roughly half the alpha, and it exists because the alternative is not
    * "no inactive colour" — it is xterm.js's own default, a flat grey that has nothing to
-   * do with either chrome. A split with a selection in each pane drew one violet and one
+   * do with any chrome. A split with a selection in each pane drew one violet and one
    * grey, and the grey read as a different kind of thing rather than as the same
    * selection somewhere else.
    *
@@ -847,9 +847,13 @@ export const CHROMES: ChromeTheme[] = [
       accInk: "#FAFAFC",
       // Between `panel` and `panel2`, which under a light chrome is a step down.
       overlay: "#F7F7FA",
-      // A hovered row darkens under both chromes. Under Paper that means a step *down*
-      // in value, which is the same move Graphite makes and looks like the same
-      // gesture even though the arithmetic runs the other way.
+      // A hovered row steps away from the surface under it, and the direction is the
+      // chrome's rather than the gesture's. Under Paper that is a step *down* in value,
+      // `#F4F4F7` beneath a `#FFFFFF` panel; under Glow and Graphite it is a step *up*,
+      // `#14151D` over `#12131A` and `#101014` over `#0D0D10`. This comment said the row
+      // darkens under both chromes, which was never true of a dark one: there is no room
+      // below a near-black panel to darken into, which is the whole reason the two dark
+      // chromes lift instead.
       blockHover: "#F4F4F7",
       amBg: "#F7EEDC",
       amLine: "#E4CD9E",
@@ -956,7 +960,7 @@ function palette(
  *
  * What that does *not* fix, and what is reported rather than hidden: their sixteen hues
  * are dark-on-light hues and read low against the well. `contrast.test.ts` carries the
- * measured floor for every palette under both chromes, the picker prints the weakest
+ * measured floor for every palette under every chrome, the picker prints the weakest
  * slot beside the name, and each of the four says so in its own note.
  */
 export const PALETTES: TerminalPalette[] = [

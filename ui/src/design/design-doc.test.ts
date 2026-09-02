@@ -669,9 +669,10 @@ describe("the colour table docs/DESIGN.md publishes", () => {
   });
 
   it("says_the_well_interior_does_not_move_between_the_chromes", () => {
-    // The document's claim is that a screenshot of output is the same artefact under
-    // either chrome. That is only true while every well-interior property is equal
-    // across the two, so the claim is checked rather than repeated.
+    // The document's claim is that a screenshot of output is the same artefact under any
+    // chrome. That is only true while every well-interior property is equal across all
+    // three, so the claim is checked rather than repeated, and it is checked over
+    // `CHROMES` rather than over a pair.
     // Two of the `--tervin-well-*` family are excluded because they are *grounds* rather
     // than things drawn on a ground, and both have their own row in the table with both
     // columns printed. `--tervin-well-line` is the well's boundary with the chrome and

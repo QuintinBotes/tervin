@@ -455,10 +455,11 @@ describe("the design tokens the interface reads", () => {
       // `--tervin-accent-ink` was the fourth, "text drawn on the accent, which arrives
       // with the primary button restyle in the same spec". It arrived: spec 20.9 pinned
       // the button's fill recipes and `.btn-primary` reads it. Its value is equal to
-      // `--tervin-bg` under both chromes today, so the switch moved no pixel — which is
-      // the argument for it rather than against, since the two are equal by coincidence
-      // and a chrome that lightened its page would otherwise take every filled button's
-      // label with it.
+      // `--tervin-bg` under two of the three today, Glow and Paper, so the switch moved no
+      // pixel under either, which is the argument for it rather than against: they are
+      // equal by coincidence and a chrome that lightened its page would otherwise take
+      // every filled button's label with it. Graphite has already parted, `#FFFFFF`
+      // against a `#08080A` page, which is what a token existing for this buys.
       //
       // `--text-page` used to sit here: 27px, the top of the type scale, with the
       // line saying `--text-section` had come off this list when the document viewer

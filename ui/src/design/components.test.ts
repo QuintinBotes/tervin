@@ -523,9 +523,12 @@ describe("the button, pinned by role", () => {
   });
 
   it("draws_the_label_on_a_filled_button_out_of_the_chromes_own_ink_for_that_fill", () => {
-    // `--tervin-bg` is the same value under both chromes today, which is why this moves
-    // no pixel and is still worth asserting: the two are equal by coincidence, and a
-    // chrome that lightened its page by a step would take this label with it.
+    // `--tervin-accent-ink` equals `--tervin-bg` under two of the three today, Glow and
+    // Paper, which is why this moves no pixel under either and is still worth asserting:
+    // they are equal by coincidence, and a chrome that lightened its page by a step would
+    // take this label with it. Graphite is the one that already parted, `#FFFFFF` against
+    // a `#08080A` page, and it is the reason the label reads its own token rather than
+    // the page's.
     expect(declaration(rule(".btn-primary"), "color")).toBe("var(--tervin-accent-ink)");
     expect(declaration(rule(".btn-primary"), "background")).toBe("var(--tervin-accent)");
     // Outlined, never filled: filled red reads as a state rather than as a choice.
@@ -1132,9 +1135,10 @@ describe("the stacked navigation, which is the second one in the product", () =>
     // Paper Chrome's `panel2` and under Paper is *darker* than the dialog card it sits
     // on, so the current section sank while every other selected row in the product
     // lifts. What was wrong there was a *surface* used as a selection mark: a ground has
-    // to invert between the two chromes, so one of the two always reads backwards. The
-    // accent does not invert. It is the same value under both, and its ink is the token
-    // that exists for text drawn on it.
+    // to invert between a light chrome and a dark one, so one of them always reads
+    // backwards. The accent does not invert: it is a violet under all three rather than a
+    // value that flips with the page, so a filled row reads as the same mark whichever
+    // chrome is on, and its ink is the token that exists for text drawn on it.
     expect(declaration(selected, "background")).toBe("var(--tervin-accent)");
     expect(declaration(selected, "color")).toBe("var(--tervin-accent-ink)");
     // Never on the unselected row, which is where a fill would become a tint on a region.
@@ -1312,8 +1316,8 @@ describe("the one colour a component writes that is not a token", () => {
     // the `ChromeTheme` object, which is what lets it draw the chrome the running
     // document has no tokens for. That is asserted three describes up.
     // Over `components/` only, which is the scope spec 20.4's grep had: `design/` is
-    // where the colours legitimately live — `themes.ts` declares both chromes and the
-    // fifteen palettes, `contrast.ts` carries the two wells it measures against.
+    // where the colours legitimately live: `themes.ts` declares the three chromes and the
+    // fifteen palettes, and `contrast.ts` names in prose the grounds it measures against.
     const literals = SOURCES.filter((s) => s.name.startsWith("components/")).flatMap((s) =>
       [...s.text.matchAll(/#[0-9a-fA-F]{3,8}\b/g)].map((m) => ({
         where: at(s.name, s.text, m.index!),

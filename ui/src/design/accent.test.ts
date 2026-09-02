@@ -46,6 +46,25 @@ import { join } from "node:path";
 import { contrastRatio } from "./contrast";
 import { CHROMES, type ChromeTokens } from "./themes";
 
+/**
+ * The widest a control may be across and still take an accent fill.
+ *
+ * 44 is the rung the design gives its primary action, the one control a person is meant to
+ * aim at, which is exactly what an accent fill is for. Above it there is only 56, the
+ * command bar, and an accent-filled bar is a tinted region rather than a control: that is
+ * what spec 20.8's list forbids and what this number holds. It was 30 for as long as 30 was
+ * the top of the old button set, when "no fill above a control" and "no fill above 30" were
+ * one sentence; the Glow scale's rungs are 20 / 28 / 32 / 36 / 44 / 56.
+ *
+ * Written once, at module scope, because it had been written eleven times: nine role labels,
+ * two paragraphs and a failure message all said 30 while the assertion measured against 44,
+ * so the file published two numbers and only one of them was enforced.
+ */
+const FILL_CEILING_PX = 44;
+
+/** The role an accent fill plays, in the discipline's own words and with that one number. */
+const FILL_ROLE = `fill on a control at or below ${FILL_CEILING_PX}px`;
+
 const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
 const BASE_CSS = readFileSync(join(DESIGN, "base.css"), "utf8");
@@ -208,8 +227,8 @@ describe("the accent, enumerated", () => {
     ".cm-editor.cm-focused": "focus ring",
     // The fill, and the border under it so the filled button is the same box as the
     // outlined one rather than a pixel wider.
-    ".btn-primary": "fill on a control at or below 30px",
-    ".btn-primary:hover:not(:disabled)": "fill on a control at or below 30px",
+    ".btn-primary": FILL_ROLE,
+    ".btn-primary:hover:not(:disabled)": FILL_ROLE,
     // The 2px nav underline. `.nav-item` reserves the 2px in `transparent` so
     // selecting a surface moves no text.
     '.nav-item[aria-selected="true"]': "2px nav underline",
@@ -222,9 +241,9 @@ describe("the accent, enumerated", () => {
     // and measured as one below.
     //
     // The redesign draws it this way and both settings screenshots show it. What it is
-    // *not* is a tint over a region: 30px, which is where the discipline stops, and the
+    // *not* is a tint over a region: 36px, under the 44 where the discipline stops, and the
     // row is a control you press rather than a section of a page.
-    '.nav-col > .nav-item[aria-selected="true"]': "fill on a control at or below 30px",
+    '.nav-col > .nav-item[aria-selected="true"]': FILL_ROLE,
     // The 2px left border on a selected row, same reservation.
     '.list-row[aria-selected="true"]': "2px left border on a selected row",
     // The file tree's row, which is a list of things you pick one of and takes the same
@@ -239,35 +258,35 @@ describe("the accent, enumerated", () => {
     // class rather than `[aria-selected="true"]` like the two above because the row
     // carries `aria-current` instead — see the reason at the attribute in `BlocksPanel`.
     ".block-row.block-row-selected": "2px left border on a selected row",
-    // The dock's count badge: 16px, which is inside the discipline's 30px bound by more
+    // The dock's count badge: 16px, which is inside the discipline's 44px bound by more
     // than the dot below it is. It is the nav badge's successor and it takes the fill
     // the old one did not — a bare accent number in a bar was a colour with no shape,
     // where in a dock item the badge is the only thing that carries one.
-    ".dock-badge": "fill on a control at or below 30px",
+    ".dock-badge": FILL_ROLE,
     // The identity lockup: the mark and the wordmark, both `currentColor` off this. The
     // discipline's "teal as text" entry rather than a new role — a logotype is the one
     // place in the product where the accent is an identity rather than a state, and the
     // rule that governs it is the same one that governs a link: it is drawn, not filled.
     ".lockup": "teal as text",
     // A marker, not a chip: 6px, or 7 with `.dot-7`.
-    ".dot-teal": "fill on a control at or below 30px",
+    ".dot-teal": FILL_ROLE,
     // The 17px switch track, and the 5px divider under the pointer.
-    '.toggle[aria-checked="true"]': "fill on a control at or below 30px",
+    '.toggle[aria-checked="true"]': FILL_ROLE,
     '.handle-col:hover, .handle-row:hover, .handle-col[data-dragging="true"], .handle-row[data-dragging="true"]':
-      "fill on a control at or below 30px",
+      FILL_ROLE,
     // A 1px chip outline with the label in the same colour.
     ".chip-teal": "1px control outline",
-    // The filter chip's selected state: 28px, inside the discipline's 30px bound. It is
+    // The filter chip's selected state: 28px, inside the discipline's 44px bound. It is
     // the same recipe `.btn-primary` uses — the accent as the fill, the label as the hole
     // it leaves — because a chip that is chosen and a button that is the one action are
     // the same claim about a control in a row of them.
-    '.filter-chip[aria-pressed="true"]': "fill on a control at or below 30px",
+    '.filter-chip[aria-pressed="true"]': FILL_ROLE,
     // History's Commands | Prompts switch: 26px, the same recipe one rung down. It is a
     // separate entry rather than a wider selector because it is a different claim — a
     // chip says which narrowing is on, and this says which of two complete lists is on
     // screen — and because it must not be read as permission for a *region* to take the
     // fill. The bound is the control, and this is a control.
-    '.segmented-item[aria-selected="true"]': "fill on a control at or below 30px",
+    '.segmented-item[aria-selected="true"]': FILL_ROLE,
     // The seam beside a run that is running: 2px wide, which is the discipline's own last
     // entry rather than a fill that happens to be narrow. It does not animate — see
     // `.run-seam` in base.css for the argument, and `design/surface-vocabulary.test.ts`
@@ -314,7 +333,7 @@ describe("the accent, enumerated", () => {
       accentRules().sort(),
       `A rule names the accent and is not in the list above. The list is the ` +
         `discipline: teal is a 2px nav underline, a 2px left border on a selected row, ` +
-        `a 1px outline, a prompt glyph, a fill on a control at or below 30px, and the ` +
+        `a 1px outline, a prompt glyph, a ${FILL_ROLE}, and the ` +
         `seam. Add the rule with the role it plays, or find the role it already has.`,
     ).toEqual(Object.keys(ENUMERATED).sort());
   });
@@ -412,14 +431,11 @@ describe("the accent as a fill", () => {
   });
 
   it("keeps_every_accent_fill_inside_the_pill_rung", () => {
-    // **The bound was 30 and is 44, and it is the same claim at the scale's own numbers.**
-    // 30 was the top of the old button set, so "no fill above a control" and "no fill
-    // above 30" were one sentence. The Glow scale's rungs are 20 / 28 / 32 / 36 / 44 / 56,
-    // and 44 is the rung the design gives its primary action: the one control a person is
-    // meant to aim at, which is exactly what an accent fill is for. Above it there is only
-    // 56, the command bar, and an accent-filled bar is a tinted region rather than a
-    // control: that is what spec 20.8's list forbids and what this number holds.
-    const CEILING = 44;
+    // `FILL_CEILING_PX` and not a second copy of it: the bound is argued where that
+    // constant is declared, and the role labels above read the same number, so the file
+    // cannot publish one bound and enforce another the way it did while this said 44 and
+    // every label said 30.
+    const CEILING = FILL_CEILING_PX;
     const measured = FILL_SITES.map((site) => {
       const value = declaration(rule(site.box), site.axis);
       expect(value, `\`${site.box}\` declares no ${site.axis}`).not.toBeNull();
@@ -621,8 +637,8 @@ describe("the accent as a fill", () => {
  * **A second census rather than an addition to the one above, and the split is the point.**
  * `ENUMERATED` is bound to `base.css`: the fill sites it measures resolve their bounds
  * through `--h-*` rungs declared in that sheet, and the roles it names ("2px nav
- * underline", "fill on a control at or below 30px") are Paper Chrome's vocabulary. The
- * Glow library is a different vocabulary answering a different rule. Its colours are
+ * underline", and `FILL_ROLE`'s fill at or below 44px) are Paper Chrome's vocabulary.
+ * The Glow library is a different vocabulary answering a different rule. Its colours are
  * enumerated for the same reason and by the same mechanism: the failure this file exists
  * to stop is not one bad rule, it is the twentieth good one, and a set nothing closes is
  * open.
