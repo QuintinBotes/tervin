@@ -52,6 +52,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { LIVE_STATE_SELECTORS } from "./live";
 
 const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
@@ -382,30 +383,14 @@ const LOOP_FLOOR_MS = 1000;
 const LOOP_CEILING_MS = 2000;
 
 /**
- * The selectors that say an element is live, focused or chosen.
+ * The selectors a loop may be read from.
  *
- * **`design/chrome.test.ts` owns this list**, where the same specification sentence is
- * held over gradient, glow and blur; this is a copy rather than an import because
- * importing a vitest file registers its suites a second time inside this one. The two
- * have to move together, and the copy is named here so that whoever moves one finds the
- * other.
- *
- * Two of that file's ten are deliberately absent. `.is-primary` and `.tervin-mark` are
- * its exceptions for the *gradient*: a primary button is filled with the accent and the
- * mark is the product's own glyph, and neither says the element is doing anything. A
- * loop is the one thing that must never sit on either: an animation running forever on
- * an idle button is exactly the ambient motion `CLAUDE.md` lists as an instant reject.
+ * `design/live.ts` owns the list and argues there why it is two arrays rather than one.
+ * This file reads only the eight states and deliberately not the two elements that carry
+ * the gradient at rest, which `chrome.test.ts` reads beside them: a loop may sit on a
+ * state and may not sit on an identity.
  */
-const LIVE = [
-  ".is-running",
-  ".is-waiting",
-  ".is-selected",
-  "[data-live]",
-  ":focus-visible",
-  "[aria-current]",
-  '[aria-pressed="true"]',
-  '[aria-selected="true"]',
-];
+const LIVE = [...LIVE_STATE_SELECTORS];
 
 /** Whether a rule sits inside the block that answers `prefers-reduced-motion: reduce`. */
 function underReduce(rule: Rule): boolean {
@@ -484,10 +469,17 @@ function animations(rule: Rule): Animation[] {
   return out;
 }
 
-/** Every animation the product starts, outside the block that stops them all. */
-const ANIMATED = ALL_RULES.filter((rule) => !underReduce(rule)).flatMap((rule) =>
-  animations(rule).map((animation) => ({ rule, animation })),
-);
+/** One animation, paired with the rule that starts it. */
+type Started = { rule: Rule; animation: Animation };
+
+/** Every animation a set of rules starts, outside the block that stops them all. */
+function started(all: Rule[]): Started[] {
+  return all
+    .filter((rule) => !underReduce(rule))
+    .flatMap((rule) => animations(rule).map((animation) => ({ rule, animation })));
+}
+
+const ANIMATED = started(ALL_RULES);
 
 const LOOPS = ANIMATED.filter(({ animation }) => animation.infinite);
 
@@ -507,11 +499,64 @@ function stoppedSelectors(all: Rule[]): Set<string> {
 
 const STOPPED = stoppedSelectors(ALL_RULES);
 
+/*
+ * The three loop predicates, as functions rather than as expressions inside their tests.
+ *
+ * Each is called twice: once over the product's own stylesheets, where all three answer
+ * with an empty list today, and once over a fixture written to fail it. That is the only
+ * reason the green above is worth reading, and it only works if the two calls run the same
+ * code. Written inline in both places, the control would have been a second implementation
+ * free to agree with a broken original.
+ */
+
+/** A loop whose period is outside the band, or which declares no period at all. */
+function loopsOutsideTheBand(loops: Started[]): string[] {
+  return loops
+    .filter(
+      ({ animation }) =>
+        animation.ms === null || animation.ms < LOOP_FLOOR_MS || animation.ms > LOOP_CEILING_MS,
+    )
+    .map(
+      ({ rule, animation }) =>
+        `${rule.where} { ${animation.name}: ${
+          animation.ms === null ? "no period" : `${animation.ms}ms`
+        } }`,
+    );
+}
+
+/** A loop on a selector that does not say the element is doing anything. */
+function loopsOnSomethingIdle(loops: Started[]): string[] {
+  return loops
+    .filter(({ rule }) => !LIVE.some((state) => rule.selector.includes(state)))
+    .map(({ rule, animation }) => `${rule.where} { ${animation.name} }`);
+}
+
 /** A loop with no rule in the reduced-motion block that names a selector it sits under. */
-function unstoppedLoops(loops: typeof LOOPS, stopped: Set<string>): string[] {
+function unstoppedLoops(loops: Started[], stopped: Set<string>): string[] {
   return loops
     .filter(({ rule }) => ![...stopped].some((selector) => rule.selector.includes(selector)))
     .map(({ rule, animation }) => `${rule.where} { ${animation.name} }`);
+}
+
+/**
+ * Which segments of one animation declaration belong to a loop.
+ *
+ * Per segment rather than per rule, because `animation: fade-in 200ms, glow-pulse 1.6s
+ * infinite` is one declaration with a one-shot in it, and exempting the whole rule from
+ * the ceiling on the strength of the loop beside it would let a four-second enter through
+ * on a technicality. An `animation-iteration-count` of one value applies to every
+ * animation in the list, which is the shorthand's own repetition rule and is why the
+ * single-value case is read before the positional one.
+ */
+function loopingPerSegment(rule: Rule, property: string, parts: string[]): boolean[] {
+  const declared = declarations(rule).find((d) => d.property === "animation-iteration-count");
+  const counts = declared ? segments(resolve(declared.value)) : [];
+  const everyOne = counts.length === 1 && counts[0]!.split(/\s+/).includes("infinite");
+  return parts.map((part, index) => {
+    if (property === "animation" && /\binfinite\b/.test(part)) return true;
+    if (everyOne) return true;
+    return counts[index]?.split(/\s+/).includes("infinite") ?? false;
+  });
 }
 
 describe("what the stylesheet is allowed to animate", () => {
@@ -566,20 +611,27 @@ describe("what the stylesheet is allowed to animate", () => {
   it("nothing_that_runs_once_is_timed_longer_than_the_ceiling", () => {
     const slow: string[] = [];
     for (const rule of ALL_RULES) {
-      const looping = animations(rule).some((animation) => animation.infinite);
       for (const declaration of declarations(rule)) {
         if (!/^(transition|animation)(-duration|-delay)?$/.test(declaration.property)) continue;
+        const parts = segments(resolve(declaration.value));
         // A loop has no total length, so its period is not a duration this bound is
-        // about; `every_infinite_keyframe_runs_between_one_and_two_seconds` owns it.
-        // The delay is still checked, because a loop that waits before starting is a
-        // one-shot pause and reads as one.
-        if (looping && /^animation(-duration)?$/.test(declaration.property)) continue;
-        for (const token of resolve(declaration.value).replace(/[(),]/g, " ").split(/\s+/)) {
-          const ms = milliseconds(token);
-          if (ms !== null && ms > CEILING_MS) {
-            slow.push(`${declaration.where} { ${declaration.property}: ${token} }`);
+        // about; `every_infinite_keyframe_runs_between_one_and_two_seconds` owns it. The
+        // exemption is per animation and not per rule, because a one-shot listed beside a
+        // loop in the same shorthand is still a one-shot. `animation-delay` is never
+        // exempt, on a loop or otherwise: a wait before an animation starts is a one-shot
+        // pause and reads as one.
+        const exempt = /^animation(-duration)?$/.test(declaration.property)
+          ? loopingPerSegment(rule, declaration.property, parts)
+          : parts.map(() => false);
+        parts.forEach((part, index) => {
+          if (exempt[index]) return;
+          for (const token of part.replace(/[(),]/g, " ").split(/\s+/)) {
+            const ms = milliseconds(token);
+            if (ms !== null && ms > CEILING_MS) {
+              slow.push(`${declaration.where} { ${declaration.property}: ${token} }`);
+            }
           }
-        }
+        });
       }
     }
     expect(
@@ -621,26 +673,18 @@ describe("what the stylesheet is allowed to animate", () => {
   });
 
   it("every_infinite_keyframe_runs_between_one_and_two_seconds", () => {
-    const wrong = LOOPS.filter(
-      ({ animation }) =>
-        animation.ms === null || animation.ms < LOOP_FLOOR_MS || animation.ms > LOOP_CEILING_MS,
-    ).map(({ rule, animation }) => `${rule.where} { ${animation.name}: ${animation.ms}ms }`);
-
     expect(
-      wrong,
-      `A loop runs outside the ${LOOP_FLOOR_MS}ms to ${LOOP_CEILING_MS}ms band. Faster ` +
-        `than a second reads as a flicker beside text somebody is reading; slower than ` +
-        `two is a drift that reads as a fault rather than as a state.`,
+      loopsOutsideTheBand(LOOPS),
+      `A loop runs outside the ${LOOP_FLOOR_MS}ms to ${LOOP_CEILING_MS}ms band, or ` +
+        `declares no period at all. Faster than a second reads as a flicker beside text ` +
+        `somebody is reading; slower than two is a drift that reads as a fault rather ` +
+        `than as a state.`,
     ).toEqual([]);
   });
 
   it("a_loop_runs_only_on_something_live", () => {
-    const idle = LOOPS.filter(
-      ({ rule }) => !LIVE.some((state) => rule.selector.includes(state)),
-    ).map(({ rule, animation }) => `${rule.where} { ${animation.name} }`);
-
     expect(
-      idle,
+      loopsOnSomethingIdle(LOOPS),
       `A loop is declared on a selector that does not say the element is doing ` +
         `anything. An animation running forever on an idle element is ambient motion, ` +
         `which docs/DESIGN.md refuses and CLAUDE.md lists as an instant reject: put the ` +
@@ -670,16 +714,35 @@ describe("what the stylesheet is allowed to animate", () => {
     ).toEqual([]);
   });
 
+  it("the_reduced_motion_block_stops_exactly_the_live_states", () => {
+    // The assertion above says every name in `design/live.ts` is stopped, which a rule
+    // listing the eight and six more would also satisfy. This is the other direction, and
+    // it is what keeps the stylesheet from being a third copy of the list: the selectors
+    // `base.css` sets `animation: none` on are the exported array and nothing else. A name
+    // here that is not there is a state nothing else in the product knows about.
+    expect([...STOPPED].sort()).toEqual([...LIVE_STATE_SELECTORS].sort());
+  });
+
   it("the_same_three_scans_fail_on_a_stylesheet_written_to_break_them", () => {
     // The positive control, and it is what makes the three green results above worth
     // reading: `base.css` declares the loop keyframes and nothing reads them yet, so all
-    // three pass over an empty set until `design/glow/glow.css` lands. Four rules: one
-    // too fast, one on an idle class, one live and unstopped, and one that is correct so
-    // the control cannot pass by rejecting everything.
+    // three pass over an empty set until `design/glow/glow.css` lands.
+    //
+    // Six rules, one per branch each predicate can take, and the last is correct so the
+    // control cannot pass by rejecting everything. The band has three ways to fail and all
+    // three are here: below the floor, above the ceiling, and no period at all, which is
+    // the one a filter written as `ms < floor || ms > ceiling` would let through as a
+    // `null` that compares false both ways.
+    //
+    // The three assertions call the same functions the three tests above call. Written
+    // inline here, this would be a second implementation free to agree with a broken
+    // original, which is the failure a positive control exists to rule out.
     const broken = rules(
       "control.css",
       `
         .spinner { animation: edge-flow 800ms linear infinite; }
+        .drift.is-running { animation: edge-flow 3s linear infinite; }
+        .timeless.is-running { animation: glow-pulse linear infinite; }
         .badge { animation: glow-pulse 1.6s ease-in-out infinite; }
         .card.is-waiting { animation: glow-pulse 1.6s ease-in-out infinite; }
         .bar.is-running { animation: accent-pulse 1.2s ease-in-out infinite; }
@@ -688,29 +751,49 @@ describe("what the stylesheet is allowed to animate", () => {
         }
       `,
     );
-    const loops = broken
-      .filter((rule) => !underReduce(rule))
-      .flatMap((rule) => animations(rule).map((animation) => ({ rule, animation })))
-      .filter(({ animation }) => animation.infinite);
+    const loops = started(broken).filter(({ animation }) => animation.infinite);
 
-    expect(loops.length, "the control stylesheet parsed as no loops at all").toBe(4);
+    expect(loops.length, "the control stylesheet parsed as no loops at all").toBe(6);
 
-    expect(
-      loops
-        .filter(({ animation }) => animation.ms! < LOOP_FLOOR_MS)
-        .map(({ rule }) => rule.selector),
-    ).toEqual([".spinner"]);
+    expect(loopsOutsideTheBand(loops)).toEqual([
+      "control.css:2 .spinner { edge-flow: 800ms }",
+      "control.css:3 .drift.is-running { edge-flow: 3000ms }",
+      "control.css:4 .timeless.is-running { glow-pulse: no period }",
+    ]);
 
-    expect(
-      loops
-        .filter(({ rule }) => !LIVE.some((state) => rule.selector.includes(state)))
-        .map(({ rule }) => rule.selector),
-    ).toEqual([".spinner", ".badge"]);
+    expect(loopsOnSomethingIdle(loops)).toEqual([
+      "control.css:2 .spinner { edge-flow }",
+      "control.css:5 .badge { glow-pulse }",
+    ]);
 
     expect(unstoppedLoops(loops, stoppedSelectors(broken))).toEqual([
       "control.css:2 .spinner { edge-flow }",
-      "control.css:3 .badge { glow-pulse }",
-      "control.css:4 .card.is-waiting { glow-pulse }",
+      "control.css:5 .badge { glow-pulse }",
+      "control.css:6 .card.is-waiting { glow-pulse }",
+    ]);
+  });
+
+  it("a_one_shot_listed_beside_a_loop_is_still_held_to_the_ceiling", () => {
+    // The ceiling's exemption is per animation, and this is the shape that made it worth
+    // being: one `animation` shorthand with a loop in it and a 900ms enter beside it. A
+    // rule-wide exemption reads the `infinite` on the second and lets the first through.
+    const rule = rules(
+      "control.css",
+      `.card.is-running { animation: fade-in 900ms ease-out 1, accent-pulse 1.2s linear infinite; }`,
+    )[0]!;
+    const parts = segments(rule.body.slice(rule.body.indexOf(":") + 1));
+
+    expect(loopingPerSegment(rule, "animation", parts)).toEqual([false, true]);
+
+    // And the longhand spelling of the same thing, where one iteration count applies to
+    // every animation in the list because the shorthand repeats a single value.
+    const longhand = rules(
+      "control.css",
+      `.card.is-running { animation-name: glow-pulse, edge-flow; animation-iteration-count: infinite; }`,
+    )[0]!;
+    expect(loopingPerSegment(longhand, "animation-duration", ["1.6s", "1.2s"])).toEqual([
+      true,
+      true,
     ]);
   });
 

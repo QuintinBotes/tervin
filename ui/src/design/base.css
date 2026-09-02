@@ -2954,20 +2954,26 @@ select:focus {
 }
 
 /*
- * The knob, and why it does not slide.
+ * The knob, and why this one arrives rather than travelling.
  *
- * This transitioned `left` from 2px to 15px — the one place in the product that
- * animated a layout property, and the reason the rule is written down beside the
- * duration above rather than left as a convention. Thirteen pixels of travel is small
- * enough that the cost is not the frames; it is that a control whose *position* is
- * animated is a control that is briefly in neither state, and a switch is read by where
- * the knob is.
+ * It is positioned, at `left: 2px` and `left: 15px`, and it is not animated between them.
+ * That used to be a rule: `left` was the one layout property the product transitioned, and
+ * spec 20.11 deleted the transition because animating a position reflows what is around
+ * it. The v3 table narrowed that rule to the box model and made `transform` the sanctioned
+ * way to move something, so a sliding knob is no longer forbidden. What is forbidden is
+ * this knob sliding, because sliding by `left` is the spelling the rule still refuses.
  *
- * The track keeps its 120ms background transition, so the change is still felt: the
- * colour settles and the knob is already where the colour is going. Nothing is lost
- * under `prefers-reduced-motion` either, which is the other half — collapsing a `left`
- * transition to 0.01ms produces exactly this, so this is what the control looked like
- * for anyone with the setting on all along.
+ * **The design's toggle does move its thumb**, by `transform` over `--motion-modal-in`,
+ * across an 18px travel on a 40 by 22 track. That control is `Toggle` in
+ * `ui/src/design/glow/`, whose thumb is 16px, and the arithmetic is its own: this one is a
+ * 30 by 17 track with a 13px knob and 13px of travel, so the design's number does not
+ * belong here and neither does its transform. The two live side by side until the Glow
+ * components replace their readers.
+ *
+ * So the change is felt through the track's 120ms background transition rather than
+ * through the knob: the colour settles and the knob is already where the colour is going.
+ * Under `prefers-reduced-motion` nothing is lost, because collapsing a position transition
+ * to 0.01ms produces exactly this control.
  */
 .toggle::after {
   content: "";

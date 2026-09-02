@@ -724,9 +724,14 @@ inline style.
 **What of this table the code carries today, and what it does not.** Seven of the durations are
 `--motion-*` tokens in `base.css` and the three loop keyframes are declared there; the components
 that read them are `ui/src/design/glow/`, which is why `design/tokens.test.ts` still lists the seven
-as unread. The curves, the 0.96 and 1.05 scales, the 0.7 damping, the 300ms glow fade and the toast's
-4s dwell are specified here and held by nothing yet; each becomes checkable with the component that
-draws it.
+as unread. The edge's 8px dash and 6px gap are checked through the offset `edge-flow` steps by, which
+is two whole periods of the two of them; the dash pattern itself reaches a painted edge as a
+`stroke-dasharray` on the rule that reads the keyframe, and there is no such rule yet. **Two loop
+periods are checked only as a band.** Both 1.2s figures are asserted to fall between 1s and 2s and
+against nothing narrower, because a period is written at the rule that starts an animation rather
+than as a token and no rule starts either one yet. The curves, the 0.96 and 1.05 scales, the 0.7
+damping, the 300ms glow fade and the toast's 4s dwell are specified here and held by nothing at all;
+each becomes checkable with the component that draws it.
 
 **One duration is not on the table, and it is the switch between the two wells.** A pane going to the
 alt-screen well and back takes `background-color 160ms linear`, which is the redesign's own figure

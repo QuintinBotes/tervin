@@ -404,7 +404,19 @@ describe("the materials docs/DESIGN.md publishes", () => {
 
   it("states_a_motion_ceiling_the_stylesheet_stays_under", () => {
     const stated = claim(/\*\*No motion exceeds (\d+)ms\.\*\*/, "the motion ceiling");
-    expect(`${resolve("--motion-fast")}`).toBe("120ms");
+
+    // The hover is the one duration the document prints as a number *and* names the token
+    // for, so it is read back rather than quoted here: a literal in this file would let
+    // the document and the token drift together past a test that agreed with neither.
+    const hover = claim(/A hover is still (\d+)ms, `(--motion-[a-z-]+)`/, "the hover duration");
+    expect(`${hover[1]}ms`).toBe(resolve(hover[2]!));
+
+    // And the scrim, which is the same token again under a different sentence. The two
+    // both read `--motion-fast`, so a change to it has to move two paragraphs, and this is
+    // what says so rather than leaving the second as an unchecked repetition.
+    const scrim = claim(/An overlay's scrim fades 0 to ([\d.]+) over (\d+)ms/, "the scrim fade");
+    expect(`${scrim[2]}ms`).toBe(resolve("--motion-fast"));
+    expect(ruleProperty("\\.overlay-scrim", "animation")).toContain("var(--motion-fast)");
 
     // The ceiling is a bound rather than a rung, so it is checked the way a bound has
     // to be: against every duration in the stylesheet rather than against a token.
@@ -507,6 +519,20 @@ describe("the materials docs/DESIGN.md publishes", () => {
       );
     }
     expect(claim(/`glow-pulse`, ([\d.]+)s, the/, "the third loop's period")[1]).toBe("1.6");
+
+    // The edge's dash pattern is two numbers in a Notes cell, and the keyframe is where
+    // they are spent: `edge-flow` offsets by two whole periods of dash plus gap, which is
+    // what makes the loop seamless. Cheap to check and worth checking, because -28 is the
+    // kind of number that survives a change to either figure beside it and stops meaning
+    // what its comment says. The dash and the gap themselves reach a painted edge as
+    // `stroke-dasharray` on the rule that reads this keyframe, which is Task 5's Graph.
+    const dash = claim(/dash-offset, (\d+)px dash, (\d+)px gap/, "the edge's dash pattern");
+    const offset = /@keyframes edge-flow \{[^}]*stroke-dashoffset:\s*(-?\d+)/.exec(
+      BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " "),
+    );
+    expect(offset, "base.css no longer offsets edge-flow by a number this can read")
+      .not.toBeNull();
+    expect(Number(offset![1])).toBe(-2 * (Number(dash[1]) + Number(dash[2])));
   });
 });
 

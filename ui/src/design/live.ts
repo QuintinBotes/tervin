@@ -1,0 +1,61 @@
+/**
+ * The selectors that say an element is doing something, and the two that do not.
+ *
+ * Decision 1 of the v3 specification is one sentence with two enforcement points, and
+ * before this file they were two copies of one list. *Gradient and glow encode state and
+ * focus only* is held by `design/chrome.test.ts` over every stylesheet; *a loop runs only
+ * on something live* is held by `design/motion.test.ts` over the same text. A token cannot
+ * carry either rule, because the token is the same string wherever it is read: only the
+ * selector reading it says whether the element is live. So both scans have to know what
+ * live looks like, and `CLAUDE.md`'s own example of a defect that already happened is two
+ * lists, one of them a copy, and nothing failing when they come apart.
+ *
+ * This is a module rather than an export from one of the two test files because importing
+ * a vitest file registers its suites inside the importing file, so the chrome suite would
+ * have run a second time inside the motion suite. `ui/src/design` is not `ui/src/lib`, so
+ * `lib/exports.reachable.test.ts` does not reach here; the rule it enforces is kept by
+ * hand instead, and both exports below have readers named in their own comments.
+ *
+ * **The lists are two rather than one, and the split is the point.** The eight below are
+ * states: something is running, waiting, chosen, focused or current. The two in
+ * `GRADIENT_AT_REST_SELECTORS` are not states at all, and what they may carry is
+ * different, so a single list would have quietly licensed a loop on an idle button.
+ */
+
+/**
+ * Live, focused or chosen, in the specification's own words plus the ARIA states the
+ * product already draws a selection with.
+ *
+ * Read by `chrome.test.ts` (as half of what may paint with the gradient or cast a glow),
+ * by `motion.test.ts` (as the whole of what a loop may be read from, and as the set the
+ * reduced-motion block must stop), and by the Glow component tests from Task 4 on.
+ *
+ * `base.css` lists exactly these inside its `prefers-reduced-motion: reduce` block at
+ * `animation: none`, and `the_reduced_motion_block_stops_exactly_the_live_states` compares
+ * the two, so the stylesheet cannot drift from this array either.
+ */
+export const LIVE_STATE_SELECTORS = [
+  ".is-running",
+  ".is-waiting",
+  ".is-selected",
+  "[data-live]",
+  ":focus-visible",
+  "[aria-current]",
+  '[aria-pressed="true"]',
+  '[aria-selected="true"]',
+] as const;
+
+/**
+ * The two elements that carry the gradient at rest, which is not the same permission.
+ *
+ * A primary button is filled with the accent because that is what a primary button is,
+ * and the mark is the one place the gradient is the product's identity rather than a
+ * state: it is Tervin's own glyph and it is drawn once. `chrome.test.ts` reads these
+ * beside the eight above, because the rule it holds is about paint.
+ *
+ * **`motion.test.ts` deliberately does not.** Neither of these says anything is
+ * happening, and an animation running forever on an idle button is exactly the ambient
+ * motion `CLAUDE.md` lists as an instant reject. A loop may sit on a state; it may not
+ * sit on an identity.
+ */
+export const GRADIENT_AT_REST_SELECTORS = [".is-primary", ".tervin-mark"] as const;

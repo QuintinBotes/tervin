@@ -70,6 +70,7 @@ import {
   wellIsDark,
 } from "./themes";
 import { composite, relativeLuminance } from "./contrast";
+import { GRADIENT_AT_REST_SELECTORS, LIVE_STATE_SELECTORS } from "./live";
 
 /** Every custom property `applyChrome` wrote, as name to value. */
 function written(chromeId: string): Map<string, string> {
@@ -345,25 +346,15 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
     .map((name) => ({ name, text: readFileSync(join(DESIGN, name), "utf8") }));
 
   /**
-   * The selectors that say an element is live, focused or chosen.
+   * The selectors a gradient, a glow or a blur may appear under.
    *
-   * The specification's own list, plus the three ARIA states the product already draws a
-   * selection with and the two class names it draws a chosen or primary control with.
-   * `.tervin-mark` is here because the mark is the one place the gradient is the identity
-   * rather than a state: it is the product's own glyph and it is drawn once.
+   * `design/live.ts` owns both halves and says why they are two arrays rather than one.
+   * This rule is about paint, so it reads the union: the eight states, plus the two
+   * elements that carry the gradient at rest because it is what they are rather than
+   * something they are doing. `motion.test.ts` reads only the eight, because a loop may
+   * sit on a state and may not sit on an identity.
    */
-  const LIVE = [
-    ".is-running",
-    ".is-waiting",
-    ".is-selected",
-    "[data-live]",
-    ":focus-visible",
-    "[aria-current]",
-    '[aria-pressed="true"]',
-    '[aria-selected="true"]',
-    ".is-primary",
-    ".tervin-mark",
-  ];
+  const LIVE = [...LIVE_STATE_SELECTORS, ...GRADIENT_AT_REST_SELECTORS];
 
   /** The surfaces the design says are made of glass, and which may therefore blur. */
   const GLASS = [
