@@ -294,8 +294,9 @@ itself, so this paragraph cannot drift from it the way it did for a release:
   the well produces the same three misses three times over.
 - `--tervin-dim` at 3.55 to 3.83:1, **five** pairs, **Glow** only, drawn at the 10.5px floor by `kbd`
   and `.nav-badge`. It is a third grey chosen to recede, and it recedes further than the rule allows.
-  The flat chromes are no longer here: theirs measured 2.63 to 3.04 and were moved to `#80808B` and
-  `#6E6E79`, which took them to 4.71 and 4.59.
+  The flat chromes are no longer here: theirs sat under AA until they moved to `#80808B` and
+  `#6E6E79`, and the two now measure 4.71 under Graphite and 4.59 under Paper on their worst
+  surface, both of which `contrast.test.ts`'s `WORST` table asserts.
 - `--tervin-amber` at 2.83 to 3.11:1, **five** pairs, **Paper** only, against 9.28 under Graphite.
   The reader that matters is `.tone-amber`, every amber sentence in the product; `.chip-waiting` is
   drawn from the amber block instead and measures 6.69 there.

@@ -1416,8 +1416,11 @@ describe("the chrome's text at the size it is drawn", () => {
    * product has under any chrome. The design gives three inks and the product needs four,
    * so Glow's `dim` is a grey chosen in `themes.ts` a step below the design's `muted` and
    * it recedes further than WCAG allows text to. The flat chromes are **not** here: their
-   * `dim` was `#5E5E6A` and `#93939F` and measured 2.63 to 3.04 when this list was
-   * written, and moving both to `#80808B` and `#6E6E79` took them to 4.71 and 4.59.
+   * `dim` was `#5E5E6A` and `#93939F` and sat under AA until both moved to `#80808B` and
+   * `#6E6E79`, and the two now measure 4.71 and 4.59 on their worst surface, which the
+   * `WORST` table above asserts. What they read before that move is not printed here: the
+   * colours are gone, so nothing in this file can measure the claim, and a ratio nobody
+   * can re-derive from the tree is the shape of number this file exists to refuse.
    *
    * **`--tervin-amber`, five entries, Paper only, 2.83 to 3.11.** `#B98A3A` on a light
    * page, and the only group here under AA *large* as well. The reader who cares is
