@@ -4,6 +4,68 @@ Notable changes, newest first. Kept by hand rather than generated from commits: 
 log says what changed, and this is for what it means to someone using it. Releases before
 1.0.0 are in [CHANGELOG-0.x.md](CHANGELOG-0.x.md).
 
+## Unreleased
+
+Nothing here has been published. Tervin is becoming a personal agentic development
+environment, and the first phase of that is subtraction: eight features that pointed
+outward, at other people's file formats, other people's machines and a distribution
+channel that no longer exists, are gone. Each entry says what a person who used it does
+instead.
+
+### First-run setup is gone; a launch is an ordinary launch
+
+- **The four-row dialog that opened over your first workspace has been removed**, so a
+  launch is the terminal and nothing in front of it; the shell hook, the appearance, the
+  disclosure level and the agent list are all in Settings under ⌘, and can be set at any
+  time rather than once at the start.
+
+### Importing a theme from another terminal or from a picture is gone
+
+- **Reading a `.terminal`, iTerm2, Ghostty or Alacritty profile, and generating sixteen
+  colours from an image, have both been removed**; Tervin's own theme file is unchanged,
+  so a palette from elsewhere is now written by hand as one of those and loaded with
+  *Import from a file...*, which offers the one format the host actually parses.
+
+### Installing the shell hook on a remote host is gone
+
+- **Tervin no longer offers to write its shell integration on the far side of an SSH
+  pane**, and a hook installed there by hand still works exactly as before: `LC_TERVIN`
+  still crosses to every host, the pane still says when Blocks are not forming, and the
+  local install in Settings is untouched.
+
+### Update checking is gone
+
+- **The switch, the button and the release comparison in Settings and the app menu have
+  been removed**, because there is no release channel for them to read: this tree is built
+  from source, and the `curl` installer, the Homebrew formula and the `.dmg` all went on
+  2026-09-01. The *Release notes* link in the app menu still opens the releases page.
+
+### The Unicode picker is gone
+
+- **⇧⌘U no longer opens a character table.** Tervin's own list of Unicode blocks and its
+  search box are removed and nothing in the app claims that chord; the character viewer
+  macOS itself provides is untouched by this, and is the reason Tervin had no business
+  carrying a second one.
+
+### Serial ports are gone from Connections
+
+- **A `/dev/tty.*` device is no longer listed, launched or savable as a connection**, and
+  a serial console is now reached by running `screen` or `picocom` at a prompt like any
+  other command. A connection of this kind already saved is reported as unreadable and
+  left on disk rather than dropped.
+
+### zellij is gone from the multiplexer list
+
+- **zellij sessions, its layout import and its four palette actions have been removed**;
+  tmux is unchanged, control mode included, so attaching a multiplexer session as tabs
+  still works for the one this product speaks the protocol of.
+
+### ROADMAP.md is marked superseded
+
+- **The document that planned Tervin v2 now carries a notice naming what replaced it**,
+  because it described work that is no longer being built; it is kept uncorrected as a
+  record rather than deleted, and the live plan is `docs/superpowers/TODO.md`.
+
 ## 2.2.0
 
 Shipped on 2026-09-01. A file dragged into the window used to replace the workspace with

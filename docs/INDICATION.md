@@ -72,17 +72,25 @@ node -e '
 '
 ```
 
-**Counts, as of 20.1's re-run.** 27 asynchronous store actions · 38 `.catch(() => {})`
-hits, of which 3 are this document's own back-references written into comments, so 35
-live sites · 29 binding-free `catch {}` · 59 `disabled={…}` expressions, of which 1 is
-again a back-reference written into a comment, so 58 controls · 21 timers and
-9 `requestAnimationFrame` calls · 391 distinct field names across the exported
+**Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
+`.catch(() => {})` hits, of which 4 are this document's own back-references written into
+comments, so 38 live sites · 40 binding-free `catch {}` · 59 `disabled={…}` expressions,
+of which 1 is again a back-reference written into a comment, so 58 controls · 28 timers
+and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`.
 
 Two of those are kept current rather than left as a snapshot, because §2 and §5 each
 claim to list *all* of what they count and a table that has quietly stopped being
 complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
+
+**Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
+the tree, and it is current: 59 expressions, 58 controls, every one of them a row in §5.
+Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
+where the document said 27 over a table of 24. §2 names the nine it has no row for rather
+than carrying a number that implies it does. The other counts moved too, all of them
+upward and all of them the redesign's doing, and §3, §6 and §7 say which of their tables
+were re-read against the new numbers: none of them were.
 
 **Grep 5 was a sentence and is now a command.** The original sweep counted "371 declared
 fields" with a scan that was never written down, so its number cannot be reproduced and
@@ -95,11 +103,11 @@ A sixth mechanism has no grep and is the one that found the largest gap in §6: 
 `ui/src/lib/api.ts` and ask, of each field, which component draws it. The handoff note
 recorded all 63 Tauri commands as called *"but check new fields, not just
 commands"* — the six-in-one-day bugs were fields plumbed and never set, or set and never
-read. **63 was the count then and `generate_handler!` registers 151 now**, which changes
+read. **63 was the count then and `generate_handler!` registers 142 now**, which changes
 nothing about the mechanism and a good deal about the size of it: `ipc.registered.test.ts`
 still holds every one of them to having a caller, and still says nothing about a field.
 
-### What the re-run found
+### What 20.1's re-run found
 
 Specs 17, 18 and 19 landed between the first sweep and this one — a supervisor daemon, the
 macOS integration, and the first-run flow. §2, §5 and §6's onboarding rows were written
@@ -127,9 +135,16 @@ mechanisms again:
 
 ## 2. Asynchronous actions on the store
 
-All 27, plus one setter whose write is asynchronous while the action is not. Each has
-a window where a control is live and the answer has not come back, and each has two
-ends: what is shown while it runs, and what is shown when it fails.
+Twenty-four of the 33, plus one setter whose write is asynchronous while the action is
+not. Each has a window where a control is live and the answer has not come back, and each
+has two ends: what is shown while it runs, and what is shown when it fails.
+
+**Nine are missing, and that is a gap rather than a decision.** `renameThread`,
+`forgetThread`, `forgetAllThreads`, `loadRecentThreads`, `adoptProject`,
+`followFocusedPane`, `readBlockDiagnostics`, `noteApprovalAnswered` and `revealThread`
+were added by the redesign, after the re-run this table records, and no sweep has read
+them. They are named because a table that said "All 27" over twenty-four rows was the
+failure this document exists to prevent, one level up: it looked complete and was not.
 
 The extra one is `setDisclosure`, and it is here rather than in §3 because the
 transition it starts is this table's shape: a control is pressed, a settings row is
@@ -175,9 +190,12 @@ so.
 ## 3. Swallowed failures
 
 A `.catch(() => {})` is the purest form of the pattern: the app did something, it did
-not work, and nothing anywhere says so. 35 of them, plus 29 `catch` blocks with no
-binding. Every one was read — 30 and 28 by the first sweep, and the six that arrived
-with specs 17-19 by the re-run. The great majority are correct and carry their reason at
+not work, and nothing anywhere says so. 38 of them, plus 40 `catch` blocks with no
+binding. Thirty-five and twenty-nine of those were read: 30 and 28 by the first sweep,
+and the six that arrived with specs 17-19 by the re-run. The rest arrived with the
+redesign, and the 2026-09-02 re-sweep counted them without reading them, so the tables
+below do not cover those sites and no claim is made here about whether their silence is
+right. The great majority of what was read is correct and carries its reason at
 the call site — `store.ts`'s settings writes are the model: the value on screen already
 changed and the only thing a failed write costs is the memory of it after a restart.
 
@@ -345,6 +363,12 @@ is the one thing neither number means. The evidence is
 `a_block_with_no_diagnostics_draws_neither_chip` and
 `a_block_with_a_single_warning_does_not_say_1_warnings` beside it.
 
+**The denominator moved on 2026-09-02 and this section did not.** §1's grep 5 now counts
+420 distinct field names across the exported interfaces in `api.ts` where the last sweep
+counted 391. The readership half has no written command, only the recipe in §1's comment
+on that grep, so the 43 and the 42 below are the previous sweep's numbers and the
+twenty-five names are its list. Neither was re-run here.
+
 **How many there are, and how much of that was checked.** The name scan found 43 field
 names nothing outside `api.ts` mentions, which is exactly as many as it found before
 specs 17-19: `MacosStatus.on_macos` arrived and `SshHostFound.source_file` was closed.
@@ -406,8 +430,14 @@ for keeping mechanism 6, which is the slow one and the only one with no command 
 
 ## 7. Timers, debounces and polls
 
-22 timers and 9 `requestAnimationFrame` calls. The question for each is whether the
-delay is perceptible and, if it is, whether the interface accounts for it.
+28 timers and 10 `requestAnimationFrame` calls, as of the 2026-09-02 re-sweep. The
+question for each is whether the delay is perceptible and, if it is, whether the
+interface accounts for it.
+
+**The table below was written against 22 and 9, and has not been re-read.** Five files
+the grep now returns are absent from it: `TasksSurface`, `FileExplorer`, `DebugSurface`,
+`ConnectionsPanel` and `app.harness.tsx`, the last being the test harness, which sits
+inside `ui/src` without a `.test.` in its name and so is counted.
 
 This was the one section three specs did not move: same counts, same sites, same files.
 A daemon, a platform integration and a first-run flow added no timer at all, which is
