@@ -402,25 +402,111 @@ describe("the materials docs/DESIGN.md publishes", () => {
     expect(ruleProperty(":disabled", "opacity")).toBe(String(Number(disabled[1]) / 100));
   });
 
-  it("states_a_motion_duration_and_a_ceiling_the_stylesheet_stays_under", () => {
-    const stated = claim(
-      /Motion is \*\*(\d+)ms,.*?nothing anywhere may exceed (\d+)ms/,
-      "the motion duration and its ceiling",
-    );
-    expect(`${stated[1]}ms`).toBe(resolve("--motion-fast"));
+  it("states_a_motion_ceiling_the_stylesheet_stays_under", () => {
+    const stated = claim(/\*\*No motion exceeds (\d+)ms\.\*\*/, "the motion ceiling");
+    expect(`${resolve("--motion-fast")}`).toBe("120ms");
 
     // The ceiling is a bound rather than a rung, so it is checked the way a bound has
     // to be: against every duration in the stylesheet rather than against a token.
     // `design/motion.test.ts` owns the same rule over the call sites; what is added
     // here is that the number the *document* prints is the one being enforced.
+    //
+    // Milliseconds only, and that is exact rather than lucky: a loop is written in
+    // seconds and is not what this bound is about, so a period of `1.2s` is out of this
+    // scan by its unit. One written `1200ms` would be caught here and would be a false
+    // alarm, which is the safe direction for a scan to be wrong in.
     const css = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
     const durations = [...css.matchAll(/([\d.]+)ms\b/g)].map(([, ms]) => Number(ms));
     expect(durations.length, "base.css declares no durations; the scan is broken")
       .toBeGreaterThan(2);
     expect(
-      durations.filter((ms) => ms > Number(stated[2])),
+      durations.filter((ms) => ms > Number(stated[1])),
       `A duration in base.css is longer than the ceiling docs/DESIGN.md publishes.`,
     ).toEqual([]);
+  });
+
+  it("prints_the_motion_table_and_every_duration_in_it_is_one_the_code_carries", () => {
+    // The table is the design's section 12 and it is nine rows. Parsed from the raw
+    // document rather than from `FLOW`, because a markdown table is the one structure in
+    // this file whose line breaks are the syntax.
+    const table = claim(
+      /Motion is a table rather than a sentence[^\n]*\n\n(\| Interaction[\s\S]*?)\n\n/,
+      "the motion table",
+      DESIGN_MD,
+    );
+    const rows = table[1]!
+      .split("\n")
+      .slice(2)
+      .map((line) => line.split("|").map((cell) => cell.trim()))
+      .map((cells) => ({ interaction: cells[1]!, duration: cells[2]! }));
+
+    expect(
+      rows.map((row) => row.interaction),
+      `The rows of the motion table changed. It is the design's section 12 verbatim; a ` +
+        `row added here is an interaction nothing has been measured against.`,
+    ).toEqual([
+      "Modal enter / exit",
+      "Card pill change",
+      "Graph node appear",
+      "Active edge flow",
+      "Sparkline point",
+      "Toast",
+      "Tab underline",
+      "Rail active border",
+      "Running block accent",
+    ]);
+
+    // Every millisecond figure in the Duration column is a rung `base.css` declares.
+    // Not which token, for every row: the sparkline's 200 and the underline's 200 are
+    // one number under two roles and only one of them has a name, so the claim that can
+    // be made of all nine is that the table invents no duration. The rows whose token is
+    // unambiguous are pinned by name below.
+    const rungs = new Set(
+      [...DECLARATIONS.entries()]
+        .filter(([name]) => name.startsWith("--motion-"))
+        .map(([, value]) => value),
+    );
+    const invented: string[] = [];
+    for (const row of rows) {
+      for (const [, ms] of row.duration.matchAll(/(\d+)ms/g)) {
+        if (!rungs.has(`${ms}ms`)) invented.push(`${row.interaction}: ${ms}ms`);
+      }
+      // A loop is not a rung and has no token: its period is written at the rule that
+      // starts it. What is checked is the band, whose two numbers `design/motion.test.ts`
+      // owns and holds over every loop in the stylesheet.
+      for (const [, seconds] of row.duration.matchAll(/([\d.]+)s loop/g)) {
+        const ms = Number(seconds) * 1000;
+        if (ms < 1000 || ms > 2000) invented.push(`${row.interaction}: ${seconds}s`);
+      }
+    }
+    expect(
+      invented,
+      `A duration in the motion table is not one base.css declares. Either add the ` +
+        `rung with its reason or correct the document.`,
+    ).toEqual([]);
+
+    const rung = (interaction: string): string =>
+      rows.find((row) => row.interaction === interaction)!.duration;
+    expect(rung("Modal enter / exit")).toBe(
+      `${resolve("--motion-modal-in")} / ${resolve("--motion-modal-out")}`,
+    );
+    expect(rung("Card pill change")).toBe(resolve("--motion-pill"));
+    expect(rung("Graph node appear")).toBe(resolve("--motion-node"));
+    expect(rung("Toast")).toBe(
+      `${resolve("--motion-toast-in")} in / ${resolve("--motion-toast-out")} out`,
+    );
+    expect(rung("Tab underline")).toBe(resolve("--motion-underline"));
+    expect(rung("Rail active border")).toBe(resolve("--motion-underline"));
+
+    // The two looping rows name a keyframe each, and the third loop the stylesheet
+    // declares is named in the prose below the table rather than in it. All three are
+    // asserted here so a loop cannot be declared without the document saying it exists.
+    for (const name of ["edge-flow", "accent-pulse", "glow-pulse"]) {
+      expect(BASE_CSS, `base.css declares no @keyframes ${name}`).toContain(
+        `@keyframes ${name}`,
+      );
+    }
+    expect(claim(/`glow-pulse`, ([\d.]+)s, the/, "the third loop's period")[1]).toBe("1.6");
   });
 });
 

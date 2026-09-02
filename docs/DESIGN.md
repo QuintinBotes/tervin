@@ -25,8 +25,8 @@ waiting to be written, and the branch is the thing being forbidden.
 the design brief rather than a rendered build, that is why. The document is checked against the code
 instead: [`ui/src/design/design-doc.test.ts`](../ui/src/design/design-doc.test.ts) reads the scales,
 the rungs, the chrome heights, the fixed surface dimensions, the shadow, the scrim, the motion
-duration, the focus ring, the disabled opacity, the collapse threshold and every hex in the colour
-table back out of `base.css`, `themes.ts`, `keymap.ts` and `App.tsx`.
+table and its ceiling, the focus ring, the disabled opacity, the collapse threshold and every hex in
+the colour table back out of `base.css`, `themes.ts`, `keymap.ts` and `App.tsx`.
 
 **What that does not cover is stated rather than implied.** The measured numbers in the prose, the
 contrast ratios, the glyph advances and the pixel widths in the Layout section, belong to
@@ -679,42 +679,75 @@ written `:not(:disabled)`, and turning pointer events off would buy none of that
 §5, which records that a tooltip on a disabled element may never open and that nobody has yet
 checked in the shipped webview.
 
-Motion is **120ms, for colour, border and opacity only**, and nothing anywhere may exceed 180ms.
-This was a 150 to 220ms band, and Paper Chrome's strictness is the point: a duration long enough to
-be watched rather than felt makes the interface feel like it is deciding. No looping or ornamental
-animation. Respect `prefers-reduced-motion`.
+Motion is a table rather than a sentence, and these nine rows are the whole of it:
 
-**One duration is not 120, and it is the switch between the two wells.** A pane going to the alt-screen
-well and back takes `background-color 160ms linear`, which is the redesign's own figure for that one
-moment. It is under the 180 ceiling, so it is a rung rather than an exemption, and `motion.test.ts`
-holds both facts. It costs one thing worth stating, because it contradicts "a theme switch is
+| Interaction | Duration | Curve | Notes |
+|---|---|---|---|
+| Modal enter / exit | 180ms / 140ms | ease-out / ease-in | scale 0.96 to 1, opacity |
+| Card pill change | 240ms | ease-in-out | crossfade; the glow fades in over a further 300ms |
+| Graph node appear | 320ms | spring, damping 0.7 | overshoot to 1.05 |
+| Active edge flow | 1.2s loop | linear | dash-offset, 8px dash, 6px gap |
+| Sparkline point | 200ms | ease-out | slides in from the right |
+| Toast | 240ms in / 200ms out | ease-out / ease-in | slide up and fade, 4s unless hovered |
+| Tab underline | 200ms | ease-in-out | slides between tabs |
+| Rail active border | 200ms | ease-in-out | slides between items |
+| Running block accent | 1.2s loop | ease-in-out | opacity pulse, stops on exit |
+
+**No motion exceeds 400ms.** A hover is still 120ms, `--motion-fast`, and it is still what every
+transition in `base.css` reads: short enough to be felt rather than watched. The three rows above
+200ms are the three the design asks to be watched, a pill changing, a toast arriving and a graph
+node appearing, and 320 is the longest of them. This replaces Paper Chrome's 180ms bound, which was
+written when nothing in the product moved at all.
+
+**Movement is by transform only.** No box-model property may be animated, because animating one
+relays out the page for the length of the animation and drags text somebody is reading with it,
+which is the one thing a terminal must never do. That is why the inspector appears rather than
+sliding, and why a pane drag follows the pointer with no easing: both are columns beside the
+terminal. A transform is composited and moves nothing else on the page, so the design expresses
+every row above that travels as one.
+
+**No loop is faster than 1s or slower than 2s, and a loop runs only on something live.** Live means
+the element carries `.is-running`, `.is-waiting`, `.is-selected`, `[data-live]`, `:focus-visible` or
+an ARIA state attribute, which is the same list the gradient and the glow are held to. Two rows above
+loop, and the stylesheet declares a third that is not a row of this table: `glow-pulse`, 1.6s, the
+opacity pulse a live status dot makes. An idle element loops at nothing, which is the narrower form
+of Paper Chrome's outright ban, and it is the one a test can hold: a census of `@keyframes` could say
+a loop exists and never say whether the element carrying it was doing anything.
+
+**Under `prefers-reduced-motion` every loop becomes its static state and every enter is a fade.**
+`base.css` sets `animation: none` on every live-state selector inside the reduce block, which stops
+every loop that can legally exist, and declares one `fade-in` that an enter is replaced by; the
+enters themselves arrive with the components that make them. The blanket rule above it collapses
+every remaining transition and animation to 0.01ms with `!important`, which is what reaches an
+inline style.
+
+**What of this table the code carries today, and what it does not.** Seven of the durations are
+`--motion-*` tokens in `base.css` and the three loop keyframes are declared there; the components
+that read them are `ui/src/design/glow/`, which is why `design/tokens.test.ts` still lists the seven
+as unread. The curves, the 0.96 and 1.05 scales, the 0.7 damping, the 300ms glow fade and the toast's
+4s dwell are specified here and held by nothing yet; each becomes checkable with the component that
+draws it.
+
+**One duration is not on the table, and it is the switch between the two wells.** A pane going to the
+alt-screen well and back takes `background-color 160ms linear`, which is the redesign's own figure
+for that one moment. It costs one thing worth stating, because it contradicts "a theme switch is
 instant" below: `--tervin-well` also moves when the *chrome* changes, so the well fades while
 everything around it snaps, across five levels of near-black. What it does not time is xterm's own
 grid, which is a canvas and has no transition, so `TerminalPane` hands xterm the new well on the
 same buffer-change event that sets the attribute.
 
-**Never animate layout, and the inspector is not the exception it used to be.** It is a column beside the
-terminal, so animating its width or its position reflows output for the length of the animation,
-moving text somebody is in the middle of reading, which is the one thing a terminal must never do.
-The rule is now general rather than one surface's carve-out: a pane drag follows the pointer with no
-easing, and a toggle's knob arrives in one frame rather than sliding across its track. Colour and
-opacity may change; no layout property may, and a `transform` that moves a control counts as one
-even though it triggers no reflow.
-
 An overlay's scrim fades 0 to 0.42 over 120ms and the card it covers does not fade with it: every
 dialog is a child of the scrim, so fading opacity there would hold the card's own text at partial
-contrast while somebody is reading it, and the wash animates its colour instead. A pending approval
-pulses nothing, it is amber and it stays amber. A theme switch is instant, because a crossfade of
-eighteen custom properties is eighteen simultaneous repaints and it reads as a fault rather than as
-a transition.
+contrast while somebody is reading it, and the wash animates its colour instead. A theme switch is
+instant, because a crossfade of eighteen custom properties is eighteen simultaneous repaints and it
+reads as a fault rather than as a transition.
 
-**The seam beside a running run does not move either, and the redesign asks that it should.** The brief
-specifies a striped gradient scrolling on a `0.8s linear infinite` loop, the one place in that
-design where something animates forever. It is refused on the waiting dot's precedent, that a
-perpetual animation in the margin of what somebody is reading is where a loop costs most, so the
-state is carried the way every state here is, the word `running` on the row with the seam in the
-accent while that is true. The product's whole animation vocabulary is two keyframes, neither
-looping, and `motion.test.ts` reads them out of the stylesheet by name.
+**The seam beside a running run does not move, and the redesign asks that it should.** The brief
+specifies a striped gradient scrolling on a `0.8s linear infinite` loop. It is refused twice over
+now: 0.8s is below the one-second floor, and `.run-seam-running` is a class of its own rather than
+one of the live-state selectors a loop may sit under. The state is carried the way every state here
+is, the word `running` on the row with the seam in the accent while that is true. What the loop rule
+allows instead is the row above it, the accent bar of a Block whose command has not exited.
 
 `ui/src/design/motion.test.ts` enforces all of this over the stylesheet and the call sites;
 `components/accessibility.dom.test.tsx` owns the reduced-motion half.

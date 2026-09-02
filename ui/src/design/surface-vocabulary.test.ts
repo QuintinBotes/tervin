@@ -20,11 +20,12 @@
  *
  * **The seam's motion is asserted as an absence**, which is the one claim here that would
  * otherwise be a comment. The redesign specifies a stripe scrolling forever beside a
- * running run; this product rejects looping animation and de-animated its waiting dot for
- * the same reason. `motion.test.ts` pins the whole animation vocabulary at two keyframes
- * and would fail on a third, so a loop cannot arrive by that route — but a `.run-seam`
- * given an `animation` reading one of the two existing keyframes would pass there and is
- * refused here.
+ * running run; this product de-animated its waiting dot rather than draw one, and the
+ * seam follows it. The v3 motion table allows a loop, so the general ban `motion.test.ts`
+ * used to hold is gone: what it holds now is that a loop runs between 1s and 2s and only
+ * under a live-state selector. `.run-seam-running` is neither of those things, so a
+ * scrolling stripe still cannot arrive by that route, and a `.run-seam` given a
+ * non-looping animation would pass there and is refused here.
  */
 
 import { createElement as h } from "react";

@@ -1614,15 +1614,79 @@ describe("motion under the system setting", () => {
       .map((r) => r.rule.selectorText);
     expect(survivors).toEqual([]);
 
-    // The bell is the one animation in the product, and it is declared under the
-    // opposite preference rather than left to be shortened to nothing: an animation
-    // that fades a border out in 0.01ms would leave the mark timed by its attribute
-    // alone, which is what `base.css` says it wants.
+    // The bell is the one animation declared under the *opposite* preference rather than
+    // left to be shortened to nothing: an animation that fades a border out in 0.01ms
+    // would leave the mark timed by its attribute alone, which is what `base.css` says it
+    // wants. It is the only one that may be, and the census below is what says so.
     const pulses = all.filter((r) => r.rule.style.getPropertyValue("animation").includes("bell"));
     expect(pulses.length).toBeGreaterThan(0);
     for (const pulse of pulses) {
       expect(pulse.media).toBe("(prefers-reduced-motion: no-preference)");
     }
+  });
+
+  it("every_keyframe_is_named_with_the_rule_that_reads_it_and_the_rule_that_stops_it", () => {
+    // The v3 table allows three looping animations, on the three states where the loop is
+    // the statement, and the whole of what keeps that from becoming ambient motion is a
+    // pair of rules per loop: the selector it is read from says the element is live, and
+    // the reduced-motion block stops that selector. `design/motion.test.ts` holds both
+    // over the stylesheet as text. What is added here is the mounted cascade: the sheet is
+    // parsed by a real CSSOM, so a keyframe that no rule reaches, or a stop rule that
+    // parsed into nothing, shows up as a census line that no longer matches.
+    //
+    // Written as one enumeration rather than as a filter with a name in it, because the
+    // thing that goes wrong is a keyframe *arriving* without its pair of rules, and a
+    // filter cannot fail on an addition it does not know about.
+    const all = rules();
+    const stopped = all
+      .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
+      .filter((r) => r.rule.style.getPropertyValue("animation") === "none")
+      .flatMap((r) => r.rule.selectorText.split(",").map((s) => s.trim()));
+
+    // The names come from the text and the readers from the CSSOM, because jsdom exposes
+    // no `CSSKeyframesRule` through the walk above: a keyframe declared and read by
+    // nothing would otherwise be invisible from both sides at once.
+    const declared = [...baseCss().matchAll(/@keyframes\s+([A-Za-z0-9_-]+)/g)]
+      .map((match) => match[1]!)
+      .sort();
+
+    const census = declared.map((name) => {
+      const readers = all.filter((r) =>
+        r.rule.style.getPropertyValue("animation").split(/\s+/).includes(name),
+      );
+      if (readers.length === 0) return `${name}: read by no rule in base.css`;
+      return readers
+        .map((r) => {
+          const value = r.rule.style.getPropertyValue("animation");
+          const loops = value.split(/\s+/).includes("infinite");
+          const stop = stopped.find((selector) => r.rule.selectorText.includes(selector));
+          const under = r.media ? ` under ${r.media}` : "";
+          if (!loops) return `${name}: once on ${r.rule.selectorText}${under}`;
+          return `${name}: loops on ${r.rule.selectorText}${under}, stopped by ${stop ?? "nothing"}`;
+        })
+        .join("; ");
+    });
+
+    expect(
+      census,
+      `The animations base.css declares, or what stops them, changed. Every keyframe ` +
+        `needs a line here: a loop names the reduced-motion rule that stops it, and a ` +
+        `one-shot is collapsed by the blanket rule unless it says otherwise.`,
+    ).toEqual([
+      // No reader yet for three of them. The components that will read them are
+      // `ui/src/design/glow/`, and each line here becomes a "loops on ..., stopped by
+      // ..." the moment one does. A line that stays "read by no rule" once the Glow
+      // library is finished is a keyframe the design specified and nothing draws.
+      "accent-pulse: read by no rule in base.css",
+      "bell-pulse: once on .terminal-surface[data-bell] under (prefers-reduced-motion: no-preference)",
+      "edge-flow: read by no rule in base.css",
+      // The fade every enter becomes under reduced motion. Its readers arrive with the
+      // Modal, the Toast and the graph node, each of which declares its own enter outside
+      // the reduce block and this one inside it.
+      "fade-in: read by no rule in base.css",
+      "glow-pulse: read by no rule in base.css",
+      "overlay-scrim-in: once on .overlay-scrim",
+    ]);
   });
 
   it("no_stylesheet_shouts_a_motion_declaration_the_setting_cannot_overrule", async () => {

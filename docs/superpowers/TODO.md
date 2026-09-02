@@ -32,7 +32,7 @@ Phase 1 verified 2026-09-02: `cargo test --workspace --no-fail-fast` reported 19
 - [x] Glow chrome in `themes.ts`, default; Paper and Graphite set the new tokens to none. done, 2026-09-02, "Glow is the third chrome and the default, and the token table says what the flat chromes fill in".
 - [x] `chrome.test.ts` live-state clause; `design-doc.test.ts` third column; DESIGN.md colour table. done, 2026-09-02, "Glow is the third chrome and the default, and the token table says what the flat chromes fill in".
 - [x] Six control heights, five radii and the Glow type scale, shared by the three chromes. done, 2026-09-02, "One geometry for three chromes: six heights, five radii, the Glow type scale".
-- [ ] `motion.test.ts` rewritten per spec 4.3; DESIGN.md Interaction table. open.
+- [x] `motion.test.ts` rewritten per spec 4.3; DESIGN.md Interaction table. done, 2026-09-02, "Motion is a table with a 400ms ceiling, and a loop runs only on something live".
 - [ ] `SURFACES` to twelve with the `tab` flag; tab row; rail with collapse; keymap chords. open.
 - [ ] Top bar: default agent and model chip, git chip, token sparkline, health dot, bell, identity. open.
 - [ ] The mark: `Mark.tsx` from `assets/tervin-mark.svg`; app icons regenerated. open.

@@ -481,27 +481,49 @@
   --radius-frame: 14px;
 
   /*
-   * Motion: one duration, for colour, border and opacity only.
+   * Motion: eight durations, one per row of the table in `docs/DESIGN.md`.
    *
-   * This was a three-rung scale — 150 / 180 / 220 — and the top two rungs never timed
-   * anything, because every transition in the product reads the bottom one. Paper
-   * Chrome is stricter than DESIGN.md's old "150–220ms" band and the strictness is the
-   * point: 120ms is short enough that a hover is felt rather than watched, and the
-   * ceiling on anything in this product is 180ms.
+   * This was one rung for four specs. Paper Chrome had a single 120ms for colour, border
+   * and opacity and a 180ms bound on everything else, and its argument was that a
+   * duration long enough to be watched rather than felt makes the interface feel like it
+   * is deciding. The v3 table keeps that argument for a hover and overturns it for the
+   * four things it asks to be watched: a modal arriving, a status pill changing, a toast,
+   * a graph node appearing. The ceiling is 400ms; the longest rung below is 320.
    *
-   * So `--motion-base` and `--motion-slow` are deleted rather than kept as the unused
-   * upper end of a scale. 180 survives as a *bound*, which `design/motion.test.ts`
-   * enforces over every declaration, and a bound is not a rung: the one 180ms in the
-   * product is `bell-pulse`, and that number is a literal on purpose because it mirrors
-   * `BELL_PULSE_MS` in `TerminalPane.tsx` and `design/bell-pulse.test.ts` compares the
-   * two by reading both. Behind a token the mirror stops being visible at either site.
+   * The bound is still a bound rather than a rung. `design/motion.test.ts` holds 400 over
+   * every one-shot declaration in the product, which is a thing a token cannot do, and it
+   * holds a separate band of 1s to 2s over the loops further down this file. The one
+   * 180ms that is not `--motion-modal-in` is `bell-pulse`, a literal on purpose because
+   * it mirrors `BELL_PULSE_MS` in `TerminalPane.tsx` and `design/bell-pulse.test.ts`
+   * compares the two by reading both; behind a token the mirror stops being visible at
+   * either site.
    *
-   * What this does *not* time is layout. Nothing in the product transitions a position
-   * or a size; the inspector appears and disappears rather than sliding, a pane drag
-   * follows the pointer with no easing, and the toggle's knob moves in one frame. See
-   * `.toggle::after` below, which is where that rule was last broken.
+   * `--motion-fast` is still the hover, and it is still what every transition in this
+   * file reads. **The seven below have no reader yet.** Each is read by a component of
+   * `ui/src/design/glow/`, which is the next task, and `design/tokens.test.ts` carries
+   * them as unread by name until then. They land here in one piece rather than with the
+   * first component that wants one because the table is one decision, and a scale grown a
+   * rung at a time is how the last one stopped being legible as a scale.
+   *
+   * What none of these time is the box model. The table says movement is by transform
+   * only, and `design/motion.test.ts` holds `left`, `width`, `margin` and the rest out of
+   * every transition and every keyframe step in the product.
    */
   --motion-fast: 120ms;
+  /* A modal scales 0.96 to 1 as it arrives, and 180ms is what makes it read as arriving. */
+  --motion-modal-in: 180ms;
+  /* It leaves faster than it came. A dismissal is not something anybody waits to watch. */
+  --motion-modal-out: 140ms;
+  /* A card's status pill crossfades between two words, and both have to be read in turn. */
+  --motion-pill: 240ms;
+  /* The tab underline and the rail's active border, sliding between two items. */
+  --motion-underline: 200ms;
+  /* A toast slides up as it fades in: further to travel than a pill has to change. */
+  --motion-toast-in: 240ms;
+  /* And leaves at 200, while attention has already moved back to the work. */
+  --motion-toast-out: 200ms;
+  /* A graph node's spring, the longest motion in the product and 80ms under the ceiling. */
+  --motion-node: 320ms;
   --ease: cubic-bezier(0.2, 0, 0.2, 1);
 
   /*
@@ -904,6 +926,81 @@ a:hover {
 
 /* --------------------------------------------------------------- motion */
 
+/*
+ * The three loops the v3 table allows, and the fade that replaces an enter.
+ *
+ * Paper Chrome refused looping animation outright, and the sentence that did it is worth
+ * keeping because the new rule is narrower rather than looser: a perpetual animation in
+ * the margin of what somebody is reading is where a loop costs most. What changed is that
+ * the design has three states where the loop *is* the statement, and each of them is
+ * live: a handoff in flight on the orchestration graph, a Block whose command is still
+ * running, a status dot on a Thread that is waiting or working. Idle is still still.
+ *
+ * Three conditions carry that, and `design/motion.test.ts` holds all three. A loop runs
+ * between 1s and 2s. A loop is read only from a selector that says the element is doing
+ * something (`.is-running`, `.is-waiting`, `.is-selected`, `[data-live]`, the ARIA state
+ * attributes, `:focus-visible`), which is the same list `design/chrome.test.ts` holds the
+ * gradient and the glow to. And `prefers-reduced-motion: reduce` stops it, which is the
+ * rule at the foot of this block.
+ *
+ * **Nothing in this stylesheet reads any of the four yet.** They are declared here, once,
+ * because the components that will read them are `ui/src/design/glow/`, and a keyframe
+ * declared twice is the second declaration winning silently: the loop measured here would
+ * not be the loop on screen. `no_keyframe_is_declared_twice_across_the_stylesheets` is
+ * what stops that when `glow.css` lands.
+ *
+ * `glow-pulse` and `accent-pulse` are the same curve at two periods, which is deliberate
+ * and is the one thing here a reader is likely to want collapsed. The design draws both
+ * from a single `pulse` keyframe and applies it at 1.6s to a state dot and at 1.2s to a
+ * running Block's 3px accent bar; they are two names because the two roles are specified
+ * apart, and one being retimed or given a different depth must not silently retime the
+ * other. 0.42 is the design's own figure for the bottom of the pulse.
+ */
+@keyframes glow-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+@keyframes accent-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+/*
+ * The flow along an active handoff edge: an 8px dash and a 6px gap, so the pattern
+ * repeats every 14px and -28 is exactly two periods. A whole number of periods is what
+ * makes the loop seamless; anything else jumps at the wrap.
+ */
+@keyframes edge-flow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+/*
+ * What every enter becomes under reduced motion, and the only shape that is safe on all
+ * of them: opacity, and nothing else. A transform here would move every entering surface
+ * for somebody who asked for no movement, from one line nobody would think to look at.
+ *
+ * `from` alone, like `overlay-scrim-in` below: the end of the fade is the element's own
+ * computed opacity, so nothing here is a second copy of a value written elsewhere.
+ */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -912,6 +1009,35 @@ a:hover {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  /*
+   * Every live state, and what the reduced form of a loop on one of them is.
+   *
+   * The blanket rule above already stops a loop, by collapsing it to one iteration of
+   * 0.01ms; this says what the element then holds, which is its own static style, and it
+   * says it per state rather than as a side effect of a duration. That is the difference
+   * between a rule somebody can read the intent out of and an arithmetic accident.
+   *
+   * `!important` because it is the flag that makes the statement true rather than
+   * decorative. A loop is declared on something like `.glow-card.is-running .accent`,
+   * which outranks a bare `.is-running`, so without the flag this rule would lose to
+   * every loop it names and the blanket rule above would be doing all of the work.
+   *
+   * A loop may only sit under one of these selectors, so naming all of them stops every
+   * loop that can legally exist, including the ones `ui/src/design/glow/glow.css` has not
+   * written yet. `every_loop_has_a_reduced_motion_rule_that_stops_it` asserts both halves
+   * of that: this list is complete, and every loop found sits under something in it.
+   */
+  .is-running,
+  .is-waiting,
+  .is-selected,
+  [data-live],
+  :focus-visible,
+  [aria-current],
+  [aria-pressed="true"],
+  [aria-selected="true"] {
+    animation: none !important;
   }
 }
 
@@ -3279,7 +3405,7 @@ kbd {
  * 160ms linear is the redesign's own timing for this one switch, and it is the only
  * duration in this file that is not `--motion-fast`: 120ms is a hover settling, and this
  * is the whole terminal changing ground under text somebody is reading. It is under the
- * 180ms ceiling `motion.test.ts` holds, which is what makes it a rung rather than an
+ * 400ms ceiling `motion.test.ts` holds, which is what makes it a rung rather than an
  * exemption. `background-color` and not `background`, so the shorthand's other seven
  * longhands are not dragged into a transition that has nothing to say about them.
  *
@@ -3977,19 +4103,21 @@ kbd {
  * The seam: 2px of colour beside a run, and **it does not move.**
  *
  * The redesign specifies a running run's seam as a striped gradient scrolling on a
- * `.8s linear infinite` loop. That is a looping animation, which is on this product's
- * instant-reject list, and it is the same decision already taken one component over: a
- * pending approval pulses nothing, because a mark that moves forever is a mark the eye
- * stops being able to ignore and the interface never stops asking for attention. The
- * argument is not that the stripe is ugly — it is that a terminal is a surface people
- * read for minutes at a time with something running in it, and a perpetual animation in
- * the margin of what they are reading is the one place this costs most.
+ * `.8s linear infinite` loop, and it is refused twice over by the v3 motion table. 0.8s
+ * is below the one-second floor every loop is held to, and `.run-seam-running` is a class
+ * of its own rather than one of the live-state selectors a loop may be read from. The
+ * argument behind both is the same one this comment was written with: a terminal is a
+ * surface people read for minutes at a time with something running in it, and a perpetual
+ * animation in the margin of what they are reading is the one place a loop costs most.
  *
  * So the state is carried the way every other state in this product is carried: the word
  * `running` is on the row, and the seam is the accent while it is true and the hairline
- * when it is not. Nothing is lost that the word was not already saying, and
- * `motion.test.ts` pins the product's whole animation vocabulary at two keyframes —
- * neither of which loops — so a third arriving is a decision somebody makes there.
+ * when it is not. Nothing is lost that the word was not already saying.
+ *
+ * What the table does allow is one component over, and the distinction is the whole of
+ * the new rule: a Block's 3px accent bar pulses at 1.2s while its command has not exited,
+ * because that bar *is* the statement and the pulse stops when the state does.
+ * `motion.test.ts` holds every loop in the product to those two conditions.
  *
  * The 2px radius is half the bar's own width, which rounds its ends rather than putting a
  * corner on a box: it is `.dot`'s `50%` at a different aspect, and it is not a rung on

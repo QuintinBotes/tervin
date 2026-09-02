@@ -118,14 +118,49 @@ function composite(foreground: string, background: string, alpha: number): strin
  */
 function opacitiesInCss(): { selector: string; value: number }[] {
   const withoutComments = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+  const keyframes = keyframeSpans(withoutComments);
   const found: { selector: string; value: number }[] = [];
   for (const rule of withoutComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     const body = rule[2]!;
     const declared = /(?:^|;)\s*opacity:\s*([0-9.]+)\s*(?:;|$)/.exec(body);
     if (!declared) continue;
-    found.push({ selector: rule[1]!.trim().replace(/\s+/g, " "), value: Number(declared[1]) });
+    const inside = keyframes.find(
+      (span) => rule.index! > span.start && rule.index! < span.end,
+    );
+    const step = rule[1]!.trim().replace(/\s+/g, " ");
+    found.push({
+      selector: inside ? `@keyframes ${inside.name} ${step}` : step,
+      value: Number(declared[1]),
+    });
   }
   return found;
+}
+
+/**
+ * Where each `@keyframes` body begins and ends, so a step inside one can be named for it.
+ *
+ * A keyframe's steps are `from`, `to` and percentages, and those repeat across keyframes:
+ * unqualified, one excused entry for `from` would excuse every later keyframe's `from`
+ * without anybody deciding to. Found by counting braces, because the scan above is a flat
+ * regex that cannot see nesting and would otherwise report a step as a top-level rule.
+ */
+function keyframeSpans(css: string): { name: string; start: number; end: number }[] {
+  const out: { name: string; start: number; end: number }[] = [];
+  for (const match of css.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)\s*\{/g)) {
+    const open = match.index! + match[0].length - 1;
+    let depth = 0;
+    for (let i = open; i < css.length; i++) {
+      if (css[i] === "{") depth += 1;
+      else if (css[i] === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          out.push({ name: match[1]!, start: open, end: i });
+          break;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -225,6 +260,42 @@ const NOT_TEXT: { selector: string; why: string }[] = [
     why:
       "An SVG mark taking the row's own ink through currentColor, so it fades exactly as " +
       "far as the name beside it and carries no information that name does not.",
+  },
+  // The five below are keyframe steps rather than rules, and they are a different kind of
+  // entry: a keyframe has no ground and no ink until something reads it, so what is being
+  // excused here is the step and not a site. The site is the rule that starts the
+  // animation, and if one of those ever puts this on text it lands in this census as a
+  // selector, which is where it can be measured against a ground.
+  //
+  // What makes that safe to say now is the rule the v3 table puts around a loop:
+  // `design/motion.test.ts` holds every infinite animation to a selector that says the
+  // element is live, and `docs/DESIGN.md` names what those two loops are for, a status dot
+  // and a Block's accent bar. Neither is text. `ui/src/design/glow/` is where they gain
+  // their readers and where that claim becomes checkable rather than stated.
+  {
+    selector: "@keyframes glow-pulse 0%, 100%",
+    why: "Opacity 1, the top of the pulse, which composites nothing.",
+  },
+  {
+    selector: "@keyframes glow-pulse 50%",
+    why: "The bottom of a live status dot's pulse. A 6px dot is measured as non-text.",
+  },
+  {
+    selector: "@keyframes accent-pulse 0%, 100%",
+    why: "Opacity 1, the top of the pulse, which composites nothing.",
+  },
+  {
+    selector: "@keyframes accent-pulse 50%",
+    why:
+      "The bottom of the pulse on a running Block's 3px accent bar, which is a rule drawn " +
+      "in a state colour rather than ink.",
+  },
+  {
+    selector: "@keyframes fade-in from",
+    why:
+      "Opacity 0 is the first frame of an enter, so there is no colour to measure: " +
+      "nothing is drawn yet. Under reduced motion this is what every enter becomes, and " +
+      "the blanket rule collapses it to a single frame.",
   },
 ];
 

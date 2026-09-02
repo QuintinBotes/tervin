@@ -380,6 +380,31 @@ describe("the design tokens the interface reads", () => {
         `wrong — no declaration is dropped by this — but every unread token needs a ` +
         `reason to stay. Add the name here with its line, or delete the token.`,
     ).toEqual([
+      // **The seven motion rungs are the v3 table, landed a task ahead of the components
+      // that time themselves with it**, and they are the second entry on this list of that
+      // shape rather than a new one: the paragraph on the Glow superset below makes the
+      // same argument, that a vocabulary specified as one decision arrives as one commit
+      // because the alternative is a scale grown a rung at a time.
+      //
+      // What is different here is that the readers are already named. `--motion-modal-in`
+      // and `--motion-modal-out` are the Modal's enter and exit, `--motion-pill` a card's
+      // status pill, `--motion-underline` the tab underline and the rail's active border,
+      // the two `--motion-toast-*` a toast arriving and leaving, and `--motion-node` a
+      // graph node's spring. Every one of them is a component of `ui/src/design/glow/`,
+      // and each leaves this list when that component lands. A name still here when the
+      // Glow library is finished is a duration the design specified and nothing times.
+      //
+      // `--motion-fast` is not here and never was: every transition in `base.css` reads
+      // it. The loops are not here either, because a keyframe's period is written at the
+      // rule that starts it rather than as a token, and `design/motion.test.ts` holds the
+      // 1s to 2s band over those directly.
+      "--motion-modal-in",
+      "--motion-modal-out",
+      "--motion-node",
+      "--motion-pill",
+      "--motion-toast-in",
+      "--motion-toast-out",
+      "--motion-underline",
       // `--h-24` used to sit here as "the one gap in the height scale, kept so the
       // scale is defined whole rather than grown a rung at a time". Spec 20.9 pinned
       // the button rungs by role instead of by size and deleted 24 and 28 with the
