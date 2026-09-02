@@ -297,7 +297,7 @@ export interface StepRunRequest {
    * than leave it out.** Which rules a step is put to Tervin Rules under, what the
    * approval sheet says under "Who requested this", and what the ledger's *Who* column
    * says about every Block the run produces. Leaving it absent is the claim that a person
-   * asked for this sequence — which is true of the three surfaces, because each is a Run
+   * asked for this sequence — which is true of the two panels, because each is a Run
    * button under a listing of every line, and is why a `.tervin/` step is `human` in the
    * ledger by decision rather than by default. A caller with nobody at the keyboard that
    * does not set this puts a person's name on work they were not present for, which is the

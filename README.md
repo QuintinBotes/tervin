@@ -59,21 +59,22 @@ When Tervin can see an action but not stop it, the interface says "observed", no
 
 Anything that speaks ACP or the OpenAI dialect can be added from Settings. The two gates differ: under ACP a refusal blocks the action; under Claude Code's hook the gate fails open if Tervin becomes unreachable, and the hook prints `This tool call was NOT checked against Tervin Rules` when that happens. Tervin never answers `allow` through a hook, only `deny` or `defer`. [AGENTS.md](docs/AGENTS.md) has the rest.
 
-## Seven surfaces
+## Twelve surfaces
 
-Terminal ⌘1, Agents ⌘2, Ledger ⌘3, Review ⌘4, Plan ⌘5, Debug ⌘7 and History ⌘8. Tasks is out of the dock for now, with its chord unbound rather than renumbered.
+Terminal ⌘1, Board ⌘2, Agents ⌘3, Specs ⌘4 and Settings ⌘5 are the five the tab row draws. Overview ⌘6, Runs ⌘7, Insights ⌘8, Review ⌘9 and Ledger ⌘0 are the rest of the digits; History ⇧⌘8 and Debug ⇧⌘9 are the two you go to deliberately.
 
 - **Agents** is where something is waiting on you. Its badge counts decisions, not running agents.
 - **Ledger** is every command and every refusal in order, each row sealed against the one before it. Tamper-evident, not signed.
-- **Tasks** lists a project's runnable sequences. Where `.tervin/` has not been enabled, Run is absent rather than greyed out.
+- **Settings** is a surface rather than a dialog over one: a place with a five-page sub-nav, not an interruption.
+- **Overview, Board, Runs and Insights are not built in this tree yet.** Each is on the rail, reachable by its chord, and says on its own face that it is not written and which phase of the v3 build writes it. Nothing on them claims a capability.
 
-The rail, the command palette and the layout modes read one list, so a surface cannot be in the navigation and missing from a search.
+The rail, the tab row, the command palette and the layout modes read one list, so a surface cannot be in the navigation and missing from a search.
 
 ## Keys
 
 | | |
 | --- | --- |
-| ⌘P | Command palette |
+| ⌘K | Command palette |
 | ⇧⌘F | Search Blocks, prompts, files, commits and live panes at once |
 | ⌘J | Jump to a directory |
 | ⌘B | Toggle the context inspector |

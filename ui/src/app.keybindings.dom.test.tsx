@@ -57,6 +57,7 @@ import {
   setWindowWidth,
 } from "./app.harness";
 import * as api from "./lib/api";
+import { SURFACES } from "./App";
 import { useWorkspace, type Surface } from "./lib/store";
 import {
   ACTION_STATUS,
@@ -319,48 +320,60 @@ describe("which bindings actually do something", () => {
     expect(inert).toBeGreaterThan(0);
   }, EVERY_BINDING_TIMEOUT_MS);
 
-  it("mod_1_through_mod_8_reach_the_seven_surfaces_and_mod_6_reaches_the_terminal", async () => {
+  it("mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces", async () => {
     // The loop above proves each of these chords is consumed. It cannot prove they are
     // consumed by the *right* surface, and that is the half every renumbering moves. This
-    // is the third: Debug and Tasks went in at 5 and 6, then the Ledger arrived, and then
-    // the redesign put Agents second and the Ledger third — the two surfaces whose
-    // questions have a clock on them, ahead of the ones that do not. A binding table with
-    // them in the wrong order, or a `runAction` case pasted from the row above it, would
-    // pass every other assertion in this file.
-    // Digit by digit rather than by position, because ⌘6 is now a hole. Tasks was taken
-    // out of the dock and its binding removed with it, and Debug and History deliberately
-    // kept ⌘7 and ⌘8 rather than shuffling down a rung for a removal that is meant to be
-    // temporary — so the digits are no longer the indices of the list.
-    const order: [string, Surface][] = [
-      ["1", "terminal"],
-      ["2", "agents"],
-      ["3", "ledger"],
-      ["4", "review"],
-      ["5", "plan"],
-      ["7", "debug"],
-      ["8", "history"],
+    // is the fourth: Debug and Tasks went in at 5 and 6, then the Ledger arrived, then the
+    // redesign put Agents second, and now the v3 shell numbers ten digits and two shifted
+    // chords across twelve surfaces. A binding table with them in the wrong order, or a
+    // dispatch pasted from the row above it, would pass every other assertion in this
+    // file.
+    //
+    // **The digits are the specification's, not the rail's order.** ⌘1 to ⌘5 are the five
+    // the tab row draws, in tab order; ⌘6 to ⌘0 are the rest in rail order. The run has
+    // no hole in it any more: ⌘6 was empty for as long as Tasks was out of the dock, and
+    // Overview took it.
+    const order: [string, Surface, boolean][] = [
+      ["1", "terminal", false],
+      ["2", "board", false],
+      ["3", "agents", false],
+      ["4", "specs", false],
+      ["5", "settings", false],
+      ["6", "overview", false],
+      ["7", "runs", false],
+      ["8", "insights", false],
+      ["9", "review", false],
+      ["0", "ledger", false],
+      ["8", "history", true],
+      ["9", "debug", true],
     ];
 
     await mountApp();
-    for (const [digit, surface] of order) {
-      const { reachedTarget } = pressKey(document.body, digit, { meta: true });
+    for (const [digit, surface, shift] of order) {
+      const chord = `mod+${shift ? "shift+" : ""}${digit}`;
+      const { reachedTarget } = pressKey(document.body, digit, { meta: true, shift });
       expect(
-        { chord: `mod+${digit}`, surface: useWorkspace.getState().surface, reachedTarget },
-        `⌘${digit} did not land on ${surface}`,
-      ).toEqual({ chord: `mod+${digit}`, surface, reachedTarget: false });
+        { chord, surface: useWorkspace.getState().surface, reachedTarget },
+        `${formatChord(chord)} did not land on ${surface}`,
+      ).toEqual({ chord, surface, reachedTarget: false });
     }
+  });
 
-    // The hole itself, asserted rather than left as a gap in the loop above. An unbound
-    // chord must fall through to the terminal — that is the invariant that keeps `vim`
-    // and `emacs` usable — so the claim is not merely "the surface did not change" but
-    // "nothing handled it and the keystroke reached the target". A removal that left the
-    // key consumed would be indistinguishable from a surface that failed to draw.
-    const before = useWorkspace.getState().surface;
-    const { reachedTarget } = pressKey(document.body, "6", { meta: true });
+  it("every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does", () => {
+    // The two files this claim spans cannot see each other: `App.tsx` imports
+    // `lib/keymap.ts`, so the keymap writes the twelve ids a second time and something
+    // outside both has to hold them together. This is that something, and it is the
+    // guard CLAUDE.md's one-list rule needs where a literal was unavoidable.
+    const ids = SURFACES.map((surface) => `surface.${surface.id}`).sort();
     expect(
-      { surface: useWorkspace.getState().surface, reachedTarget },
-      "⌘6 is unbound, so it must change no surface and must reach the terminal",
-    ).toEqual({ surface: before, reachedTarget: true });
+      DEFAULT_BINDINGS.filter((b) => b.id.startsWith("surface.")).map((b) => b.id).sort(),
+      "a surface in the one list with no chord, or a chord naming a surface that is gone",
+    ).toEqual(ids);
+    expect(
+      Object.keys(ACTION_STATUS).filter((id) => id.startsWith("surface.")).sort(),
+      "a surface in the one list with no ACTION_STATUS row, or a row for a surface " +
+        "that is gone",
+    ).toEqual(ids);
   });
 
   it("no_chord_answers_a_pending_permission_request", async () => {
@@ -410,7 +423,7 @@ describe("which bindings actually do something", () => {
     // The key cap in the menu names the chord that opened it, rather than a literal.
     expect(menu!.textContent).toContain(formatChord("mod+shift+p"));
     // Settings is not what it opened, which is the whole defect.
-    expect(useWorkspace.getState().settingsOpen).toBe(false);
+    expect(useWorkspace.getState().surface).not.toBe("settings");
 
     // A menu opened from the keyboard has a keyboard way out: it is in `overlayOpen`, so
     // Escape resolves as Close overlay rather than reaching the pane.
@@ -738,10 +751,11 @@ describe("the bar that names the bindings in force", () => {
     // what makes it work and would go on being drawn after somebody moved it.
     //
     // A wide window, and that is load-bearing rather than incidental: the bar draws as
-    // many hints as it estimates will fit, and Find in terminal is the sixteenth global
-    // in the table. At the 1400px this file otherwise runs at the bar stops long before
-    // it, and every absence asserted below would hold because the row ran out of room.
-    setWindowWidth(2400);
+    // many hints as it estimates will fit, and Find in terminal is the seventeenth global
+    // in the table — it was the sixteenth until the palette's previous chord took a row
+    // of its own. At the 1400px this file otherwise runs at the bar stops long before it,
+    // and every absence asserted below would hold because the row ran out of room.
+    setWindowWidth(2600);
     withHintBar();
     useWorkspace.setState({ surface: "agents" });
     const { container } = await mountApp();

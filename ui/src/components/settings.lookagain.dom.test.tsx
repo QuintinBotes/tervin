@@ -22,7 +22,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 
 /** One discovered runtime, in the shape the host returns. */
 function runtime(id: string, available: boolean): api.Discovery {
@@ -57,7 +57,6 @@ beforeEach(() => {
   // first.
   useWorkspace.setState({
     notices: [],
-    settingsOpen: true,
     agents: overview(),
     agentsDiscovery: { discovered: [runtime("lmstudio", false)], import_candidates: [] },
   });
@@ -86,7 +85,7 @@ describe("looking for agents again", () => {
       import_candidates: [],
     } as unknown as api.AgentsDiscovery);
 
-    render(<SettingsPanel />);
+    render(<SettingsSurface />);
     fireEvent.click(await screen.findByTestId("settings-nav-agents"));
     await waitFor(() => expect(screen.getByTestId("agents-look-again")).toBeTruthy());
 
@@ -111,7 +110,7 @@ describe("looking for agents again", () => {
       import_candidates: [],
     } as unknown as api.AgentsDiscovery);
 
-    render(<SettingsPanel />);
+    render(<SettingsSurface />);
     fireEvent.click(await screen.findByTestId("settings-nav-agents"));
     fireEvent.click(await screen.findByTestId("agents-look-again"));
 

@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 59 `disabled={…}` expressions,
-of which 1 is again a back-reference written into a comment, so 58 controls · 28 timers
+comments, so 38 live sites · 40 binding-free `catch {}` · 58 `disabled={…}` expressions,
+of which 1 is again a back-reference written into a comment, so 57 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`.
 
@@ -85,7 +85,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 59 expressions and 58 controls, all of them accounted for in
+the tree, and it is current: 58 expressions and 57 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -259,7 +259,6 @@ and the question each row answers is what the flag *shows* while it is set.
 | `ConnectionsPanel` | check reachability | the button reads "checking…" | present |
 | `SettingsPanel` | install or remove shell integration | "Installing…" / "Removing…" | fixed here — and the Remove button was worse than silent: it was `disabled` by a flag its own handler never set, so the guard against a second click at a half-written rc file did not exist |
 | `SettingsPanel` | reload the aliases from the shell | the label becomes "Reading your shell…" and the button is dim; a refusal is a notice | added here. It had no `.catch` at all, which is why neither grep in §1 found it: grep 2 matches `.catch(() => {})` and grep 3 matches `} catch {`, and a promise with no catch matches neither. A refused `aliases_reload` became an unhandled rejection, the counts line beside the button did not move, and the press read as dead. A missing catch is a blind spot in this document's own instrument, not only in the code |
-| `TasksSurface` | read `.tervin/` sequences, read the trigger set | the group header says "Reading .tervin/…" / "Reading your triggers…", and "Could not be read" once the read has failed | fixed here. Both headers knew only "answer or no answer", so a rejection left them stating a read in progress — in the triggers' case directly above "Your triggers could not be read: …". Two statements about one fact, the false one where a reader looks first |
 | `SettingsPanel` | add a local model endpoint | "Checking…" | present |
 | `SettingsPanel` | add an ACP agent | "Adding…" | present |
 | `SettingsPanel` | change help-parsing | the switch is put back if the write failed, rather than left describing a permission that was never granted | present |
@@ -287,8 +286,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-59 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 59 are below: 58 controls and, as in §1's `.catch` count, one comment
+58 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 58 are below: 57 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which is listed because a reader who found it and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition — the approval sheet's six buttons are one row here
@@ -316,7 +315,7 @@ settles it, and nobody has done that hover.
 | `ApprovalSheet` — all six decision buttons | a decision is on its way to the rules engine | an adjacent "Recording your decision…" | fixed here |
 | `ContextInspector` — Deny, Approve once | the same decision, the same window | the same sentence | fixed here |
 | `TerminalPane` — context menu Copy | nothing is selected in the pane | "nothing selected", drawn in the row itself | fixed here |
-| `DebugSurface`, the diagnostic's path | the parser named a file Tervin has not seen on disk, so there is nowhere to send the reader | `no route`, a word in the row's own route column, plus a `title` saying what was not found. The control is `disabled` rather than replaced by a `<span>` for the reason written at the site: a path drawn with nothing beside it reads as a dock that does not route to files at all. Two of the 59 expressions are here: this control, and a comment at the site explaining why it is written `disabled={true}` and not as the bare attribute, which this table's own grep cannot see | added by the redesign, with the diagnostics dock |
+| `DebugSurface`, the diagnostic's path | the parser named a file Tervin has not seen on disk, so there is nowhere to send the reader | `no route`, a word in the row's own route column, plus a `title` saying what was not found. The control is `disabled` rather than replaced by a `<span>` for the reason written at the site: a path drawn with nothing beside it reads as a dock that does not route to files at all. Two of the 58 expressions are here: this control, and a comment at the site explaining why it is written `disabled={true}` and not as the bare attribute, which this table's own grep cannot see | added by the redesign, with the diagnostics dock |
 | `ThreadPanel` — mode picker | busy, or there is no running process to set a mode on | "no running process to set it on" beside the control, and a `title` naming which of the two and where the next Thread's mode is set instead | fixed here |
 | `ThreadPanel` — the profile picker's second option under one id | `agents.toml` holds two profiles saved under the same id, and every lookup that resolves one takes the first, so this option names a profile that cannot be selected or started | the option's own label gains "— a second profile under this id", plus a `title` naming the id and the file to change it in. Listed rather than dropped from the picker: the row is the only thing on screen saying the file has a duplicate in it, and a list that quietly showed one of the two would be Tervin hiding a config problem it can see. The same decision, in the same words, is drawn in the top bar's profile menu in `App.tsx`, which this table's `components/` grep does not reach | added by the Agents restructure, which is where React reported the duplicate key |
 | `ThreadPanel` — Send | busy, no text, or a turn is in flight on a runtime that would refuse a second one | the amber turn-limit line quoting the runtime, and the button reads "Hold" when it will hold rather than send | present |
@@ -328,7 +327,6 @@ settles it, and nobody has done that hover.
 | `Notebook` — New notebook, Export, Save, Run | an empty name, an unsaved file, no changes, or a pane that cannot report | a `title` per button — *title only* | present, with the caveat above |
 | `Workflows` — Run | another sequence is running, or the pane cannot report a step's result | the footer sentence, which is on screen and not a tooltip | present |
 | `LedgerSurface` — Check the seal | a check already running | the label itself, which reads "Checking…" for as long as it is. The strongest of the three indications rather than the weakest: the control says what it is doing in the place a reader is already looking, so nothing has to be hovered and nothing has to be inferred from a tint. The walk is the whole ledger from the first row, which is why it can take long enough to be worth saying at all | present — added with the ledger |
-| `TasksSurface` — Run | a hole with no default, another sequence running, or a pane that cannot report a step's result | the footer sentence naming which of the three, on screen and not a tooltip, plus the amber line above it listing the holes by name. Absent rather than dim where `.tervin/` is not enabled: a control offering something consent has not been given for is worse than no control | present — added by spec 21.4 |
 | `ReviewPanel` — Refresh | a load is in flight | the label becomes "…" | present |
 | `SettingsPanel` — Paper, Graphite | "Follow the system light/dark setting" is on, so the chrome is the system's to choose | the `chrome-followed` sentence directly under the row, which renders on exactly the condition that dims them and says what decides the chrome instead | present — added by spec 20.4, read by the re-run |
 | `SettingsPanel` — `Choice`, the shared pressed-button primitive | nothing of its own: `disabled` is a pass-through its callers set | the caller's row. Counted because the grep counts expressions and this is one, listed because a reader who found it and no entry would not know whether it had been missed. Its only disabling caller today is the chrome pair above | recorded |
@@ -444,10 +442,11 @@ for keeping mechanism 6, which is the slow one and the only one with no command 
 question for each is whether the delay is perceptible and, if it is, whether the
 interface accounts for it.
 
-**The table below was written against 22 and 9, and has not been re-read.** Five files
-the grep now returns are absent from it: `TasksSurface`, `FileExplorer`, `DebugSurface`,
+**The table below was written against 22 and 9, and has not been re-read.** Four files
+the grep now returns are absent from it: `FileExplorer`, `DebugSurface`,
 `ConnectionsPanel` and `app.harness.tsx`, the last being the test harness, which sits
-inside `ui/src` without a `.test.` in its name and so is counted.
+inside `ui/src` without a `.test.` in its name and so is counted. A fifth, `TasksSurface`,
+went with the surface in phase 2b.
 
 This was the one section three specs did not move: same counts, same sites, same files.
 A daemon, a platform integration and a first-run flow added no timer at all, which is

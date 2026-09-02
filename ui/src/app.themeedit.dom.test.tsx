@@ -60,7 +60,7 @@ beforeEach(() => {
   // Both copies of the list. The registry is module state and outlives `cleanup()`, so
   // one test's palette would otherwise be resolvable in the next one.
   registerCustomPalettes([]);
-  useWorkspace.setState({ customPalettes: [], settingsOpen: false });
+  useWorkspace.setState({ customPalettes: [], surface: "terminal" });
 
   vi.spyOn(api, "on").mockImplementation(() => Promise.resolve(() => {}));
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
@@ -123,7 +123,7 @@ describe("saving a palette while the workspace follows the system", () => {
     const accentBefore = chromeAccent();
 
     await act(async () => {
-      useWorkspace.setState({ settingsOpen: true });
+      useWorkspace.setState({ surface: "settings" });
     });
 
     // Through the real Settings route: Edit is offered because the applied palette is
@@ -171,7 +171,7 @@ describe("saving a palette while the workspace follows the system", () => {
     const paneId = onlyPaneId();
 
     await act(async () => {
-      useWorkspace.setState({ settingsOpen: true });
+      useWorkspace.setState({ surface: "settings" });
     });
     act(() => fireEvent.click(required('[data-testid="theme-new"]')));
 

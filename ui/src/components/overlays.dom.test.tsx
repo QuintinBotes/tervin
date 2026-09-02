@@ -46,7 +46,6 @@ import { KeyReference } from "./KeyReference";
 import { PasteHistory } from "./PasteHistory";
 import { SavedCommands } from "./SavedCommands";
 import { SearchOverlay } from "./SearchOverlay";
-import { SettingsPanel } from "./SettingsPanel";
 import { UniversalSearch } from "./UniversalSearch";
 
 /**
@@ -122,7 +121,6 @@ function seed(): void {
     inspectorForceClosed: false,
     inspectorPin: null,
     paletteOpen: true,
-    settingsOpen: true,
     tabs: [],
     panes: {},
     activeTabId: null,
@@ -184,18 +182,21 @@ afterEach(() => {
  * its first line and still sit outside this hand-written set for a whole programme before
  * anybody notices, so the next dialog has to be added here the same deliberate way.
  *
- * The eleventh is the application menu, and it is why there is a third member: its card is
+ * The last is the application menu, and it is why there is a third member: its card is
  * drawn only while the menu is open, and `open` is what puts it there. Every other entry
  * renders its card on mount. The step is a press on the control the product ships rather
  * than a flag set on the component, so what is measured is the card a person actually
  * sees.
+ *
+ * Settings left this list in phase 2b. It is a surface now rather than a card over one,
+ * so it has no card to hold to the shared recipe — which is a dialog becoming a place,
+ * not a dialog escaping the rule.
  */
 const OVERLAYS: Array<
   [name: string, element: React.ReactNode, open?: (view: RenderResult) => void]
 > = [
   ["command palette", <CommandPalette key="p" onNewPane={() => {}} />],
   ["approval sheet", <ApprovalSheet key="a" />],
-  ["settings", <SettingsPanel key="s" />],
   ["saved commands", <SavedCommands key="v" />],
   ["command history", <CommandHistory key="h" />],
   ["directory jump", <DirectoryJump key="d" />],

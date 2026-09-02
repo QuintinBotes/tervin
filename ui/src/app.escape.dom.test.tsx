@@ -64,7 +64,6 @@ const OVERLAYS: { field: string; open: () => void }[] = [
   { field: "paletteOpen", open: () => useWorkspace.getState().setPalette(true) },
   { field: "searchOpen", open: () => useWorkspace.getState().setSearch(true) },
   { field: "universalSearchOpen", open: () => useWorkspace.getState().setUniversalSearch(true) },
-  { field: "settingsOpen", open: () => useWorkspace.getState().setSettings(true) },
   { field: "connectionsOpen", open: () => useWorkspace.getState().setConnections(true) },
   { field: "savedCommandsOpen", open: () => useWorkspace.getState().setSavedCommands(true) },
   { field: "workspaceDirOpen", open: () => useWorkspace.getState().setWorkspaceDirOpen(true) },

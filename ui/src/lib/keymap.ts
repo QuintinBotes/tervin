@@ -167,15 +167,30 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "tab.move.next", label: "Move tab later", keys: "mod+alt+right", when: "global" },
 
   // Overlays.
-  // ⌘P and not ⌘K, which is what this was and which did not work where people stand.
-  // ⌘K is `terminal.clear` in a pane, that is the macOS terminal convention every other
-  // one of them keeps, and the terminal is Tervin's default surface. So the palette's
-  // advertised chord was one that cleared the screen from the place it was read most,
-  // while the top bar drew a ⌘K cap beside the words "Command palette". An action cannot
-  // hold two chords here: overrides are stored against the action id and `keysFor` takes
-  // the first match, so a second entry would make a rebind ambiguous and unputbackable.
-  // ⌘P is free, is what Warp uses for the same surface, and resolves in every context.
-  { id: "palette.open", label: "Command palette", keys: "mod+p", when: "global" },
+  //
+  // **⌘K, and ⌘P beside it.** This was ⌘K, moved to ⌘P, and is both. The move was made
+  // because ⌘K is `terminal.clear` in a pane — the macOS terminal convention every other
+  // one of them keeps — and the terminal was Tervin's default surface, so the palette's
+  // advertised chord cleared the screen from the place it was read most. The v3 shell
+  // changes both halves of that: Board is the default surface, and the design draws a
+  // ⌘K keycap inside the palette pill in the top bar, which is a promise about a key.
+  // A pill saying ⌘K over a binding that is ⌘P is the stale-chord defect written into
+  // the chrome, so ⌘K it is. The pane keeps its own ⌘K: `terminal.clear` below is
+  // `when: "terminal"` and a scoped binding shadows a global one, which is exactly the
+  // arrangement `Keymap.resolve` documents and `keymap.test.ts` asserts.
+  //
+  // ⌘P stays bound so nobody's hands break, and it is a second action id rather than a
+  // second chord on this one. A binding is listed, rebindable and resettable by its id:
+  // one row holding two chords would be a rebind that moved both and put back one, a
+  // duplicate row in Settings' editor and two key caps for one action on the reference
+  // sheet. `palette.open.previous` is a row of its own that says what it is.
+  { id: "palette.open", label: "Command palette", keys: "mod+k", when: "global" },
+  {
+    id: "palette.open.previous",
+    label: "Palette, previous chord",
+    keys: "mod+p",
+    when: "global",
+  },
   { id: "search.open", label: "Find in terminal", keys: "mod+f", when: "global" },
   // ⇧⌘F, which is how every editor with two kinds of search spells the wider one: ⌘F
   // above searches the buffer in front of you and this searches everything that was
@@ -231,40 +246,57 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // nothing from it. The column predates this row — it was reachable only through
   // Settings → Appearance, a mouse route to chrome in a keyboard-first product.
   { id: "explorer.toggle", label: "Toggle file explorer", keys: "mod+shift+e", when: "global" },
+  // ⌘, is the platform's own chord for a preferences window and it stays on Settings now
+  // that Settings is a surface: the second row, `surface.settings` on ⌘5, is below with
+  // the rest of them. Two ids for one destination, because a rebind moves a row.
   { id: "settings.open", label: "Settings", keys: "mod+,", when: "global" },
 
-  // Surfaces, numbered in the order the switcher shows them.
+  // Surfaces. Twelve of them, and every one has a chord.
   //
-  // A seven-surface workspace with no keyboard route is mouse-dependent, which is the
-  // opposite of what a terminal-first product should be — and below 860px the nav
-  // collapses to one button, so for a small window this is the whole of the switcher.
-  // `mod+N` rather than `mod+shift+N` because these are the most frequent moves in the
-  // app.
+  // A twelve-surface workspace with no keyboard route is mouse-dependent, which is the
+  // opposite of what a terminal-first product should be, and twelve is where that stops
+  // being an argument about convenience: the switcher this tree draws does not fit the
+  // narrowest window the config permits, which `design/columns.test.ts` measures. `mod+N`
+  // rather than `mod+shift+N` for ten of them because these are the most frequent moves
+  // in the app; the last two are shifted because there are ten digits and twelve
+  // surfaces, and History and Debug are the two anybody goes to deliberately rather than
+  // watches.
   //
-  // **The number is the position in the dock, and the run has one hole in it.** `mod+6`
-  // is bound to nothing: Tasks held it, Tasks is out of the dock while the redesign is
-  // looked at, and `SURFACES` in `App.tsx` carries the argument for leaving the digit
-  // empty rather than pulling Debug and History down a rung. A temporary removal that
-  // renumbered two chords would move them twice — once now and once on the way back —
-  // and a default that moves is a default people have to relearn even when they never
-  // asked for it.
+  // **The digits are the specification's, not the rail's order.** ⌘1 to ⌘5 are the five
+  // the tab row draws, in tab order, because those are the moves a working session makes
+  // and a hand should not have to know where Overview sits on the rail to reach Agents.
+  // ⌘6 to ⌘0 are the rest in rail order. `SURFACES` in `App.tsx` is the list; this table
+  // is the one place its ids are written a second time, because `App.tsx` imports this
+  // module and the reverse would be a cycle — so
+  // `every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does` in
+  // `app.keybindings.dom.test.tsx` holds the two together from a file that can see both.
   //
   // **A user who had already rebound one keeps their chord** through every one of those
   // moves. Overrides are stored against the action id — `surface.history`, never `mod+8`
   // — so a default sliding underneath one is exactly the case `mergeBindings` exists for,
   // and `keybindings.store.test.ts` asserts it rather than leaving it as an argument.
-  // History has been on `mod+5`, then `mod+7`, and is on `mod+8`; nobody who bound it
-  // themselves has felt any of that.
+  // History has been on `mod+5`, then `mod+7`, then `mod+8`, and is on `mod+shift+8`;
+  // nobody who bound it themselves has felt any of that.
   //
   // Every digit here was unclaimed by the other bindings in this table and by macOS,
-  // which puts nothing on the unshifted digits.
+  // which puts nothing on the unshifted digits and nothing on the two shifted ones. ⌘0
+  // was `terminal.zoomReset` and that binding moved to ⇧⌘0; the reason is written where
+  // it now sits.
   { id: "surface.terminal", label: "Terminal surface", keys: "mod+1", when: "global" },
-  { id: "surface.agents", label: "Agents surface", keys: "mod+2", when: "global" },
-  { id: "surface.ledger", label: "Ledger surface", keys: "mod+3", when: "global" },
-  { id: "surface.review", label: "Review surface", keys: "mod+4", when: "global" },
-  { id: "surface.plan", label: "Plan surface", keys: "mod+5", when: "global" },
-  { id: "surface.debug", label: "Debug surface", keys: "mod+7", when: "global" },
-  { id: "surface.history", label: "History surface", keys: "mod+8", when: "global" },
+  { id: "surface.board", label: "Board surface", keys: "mod+2", when: "global" },
+  { id: "surface.agents", label: "Agents surface", keys: "mod+3", when: "global" },
+  { id: "surface.specs", label: "Specs surface", keys: "mod+4", when: "global" },
+  // ⌘5 and ⌘, both reach Settings, and they are two rows rather than one row with two
+  // chords: a binding is listed, rebindable and resettable by its id, so a single row
+  // holding both would be a rebind that moved two chords and put back one.
+  { id: "surface.settings", label: "Settings surface", keys: "mod+5", when: "global" },
+  { id: "surface.overview", label: "Overview surface", keys: "mod+6", when: "global" },
+  { id: "surface.runs", label: "Runs surface", keys: "mod+7", when: "global" },
+  { id: "surface.insights", label: "Insights surface", keys: "mod+8", when: "global" },
+  { id: "surface.review", label: "Review surface", keys: "mod+9", when: "global" },
+  { id: "surface.ledger", label: "Ledger surface", keys: "mod+0", when: "global" },
+  { id: "surface.history", label: "History surface", keys: "mod+shift+8", when: "global" },
+  { id: "surface.debug", label: "Debug surface", keys: "mod+shift+9", when: "global" },
   { id: "connections.open", label: "Connections", keys: "mod+shift+o", when: "global" },
 
   // Agents.
@@ -307,7 +339,13 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "terminal.clear", label: "Clear terminal", keys: "mod+k", when: "terminal" },
   { id: "terminal.zoomIn", label: "Increase font size", keys: "mod+=", when: "global" },
   { id: "terminal.zoomOut", label: "Decrease font size", keys: "mod+-", when: "global" },
-  { id: "terminal.zoomReset", label: "Reset font size", keys: "mod+0", when: "global" },
+  // ⇧⌘0 and not ⌘0, which is what every terminal puts this on and what this was. The v3
+  // shell gives the ten unshifted digits to the ten surfaces the specification numbers,
+  // and the Ledger takes ⌘0 — so the pair a hand actually reaches for, ⌘= and ⌘-, is
+  // unmoved and only the reset is shifted. ⇧⌘0 is unclaimed by the rest of this table
+  // and by macOS. A user who had already rebound this keeps their chord, for the reason
+  // the surface block above gives.
+  { id: "terminal.zoomReset", label: "Reset font size", keys: "mod+shift+0", when: "global" },
   // `mod+e` for "expand", after zsh's own `expand-or-complete` — which is literally the
   // widget Tervin drives to answer this. Deliberately not a Tab override, for the third
   // time and the same reason as Saved commands and the directory picker: zsh and fish
@@ -444,6 +482,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "tab.move.prev": { where: "window" },
   "tab.move.next": { where: "window" },
   "palette.open": { where: "window" },
+  "palette.open.previous": { where: "window" },
   "search.open": { where: "window" },
   "search.everywhere": { where: "window" },
   "commands.saved": { where: "window" },
@@ -463,13 +502,22 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "input.broadcast": { where: "window" },
   "scrollback.vi": { where: "window" },
   "settings.open": { where: "window" },
+  // The twelve, in `SURFACES`' rail order. Written out rather than derived, for the
+  // reason the bindings above are: `App.tsx` imports this module, so this module cannot
+  // import `SURFACES` back. `app.keybindings.dom.test.tsx` sees both files and asserts
+  // they name the same twelve.
+  "surface.overview": { where: "window" },
   "surface.terminal": { where: "window" },
-  "surface.plan": { where: "window" },
+  "surface.board": { where: "window" },
   "surface.agents": { where: "window" },
+  "surface.specs": { where: "window" },
+  "surface.runs": { where: "window" },
+  "surface.insights": { where: "window" },
   "surface.review": { where: "window" },
-  "surface.debug": { where: "window" },
   "surface.ledger": { where: "window" },
   "surface.history": { where: "window" },
+  "surface.debug": { where: "window" },
+  "surface.settings": { where: "window" },
   "connections.open": { where: "window" },
   "thread.new": { where: "window" },
   "agent.profile": { where: "window" },

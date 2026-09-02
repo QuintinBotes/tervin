@@ -27,7 +27,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import { PaletteEditor } from "./ThemeEditor";
 import {
   PALETTES,
@@ -238,7 +238,7 @@ describe("a palette the user writes", () => {
       customPalettes: [palette],
       appearance: { ...DEFAULT_APPEARANCE, themeId: palette.id },
     });
-    const settings = render(<SettingsPanel />);
+    const settings = render(<SettingsSurface />);
 
     // In the same grid as the shipped palettes rather than in a list of its own: one the
     // user wrote is a palette.
@@ -254,7 +254,7 @@ describe("a palette the user writes", () => {
   });
 
   it("offers no editor for a shipped palette, which nothing may write through", () => {
-    const settings = render(<SettingsPanel />);
+    const settings = render(<SettingsSurface />);
     // `tervin-dark` is applied. New palette copies it; there is no Edit, because the
     // fifteen are module constants and editing one would change it under every
     // workspace that had chosen it, with nothing on disk to explain why.
@@ -268,7 +268,7 @@ describe("a palette the user writes", () => {
 
 describe("the picker", () => {
   it("draws every palette on the well it will actually be read on", () => {
-    const settings = render(<SettingsPanel />);
+    const settings = render(<SettingsSurface />);
     // The chrome the workspace is actually in rather than a named one. These three sites
     // said `graphite` while Graphite was the default; when Glow took that place two of
     // them failed and the third passed by coincidence, because the two wells produce the
@@ -286,7 +286,7 @@ describe("the picker", () => {
   });
 
   it("prints the measurement rather than a light or dark tag it no longer has", () => {
-    const settings = render(<SettingsPanel />);
+    const settings = render(<SettingsSurface />);
 
     // A palette has no appearance of its own any more, so the old `· dark` tag would be
     // a claim about nothing. What replaces it is the number the four light palettes make

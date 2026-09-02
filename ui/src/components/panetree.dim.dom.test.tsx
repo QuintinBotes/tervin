@@ -159,7 +159,7 @@ describe("dimming panes that do not have the keyboard", () => {
     const { container } = await mountApp();
     const first = useWorkspace.getState().tabs[0]!.activePaneId!;
     await split("/split");
-    await act(async () => useWorkspace.getState().setSettings(true));
+    await act(async () => useWorkspace.getState().setSurface("settings"));
 
     const slider = container.querySelector<HTMLInputElement>(
       '[data-testid="inactive-pane-dim"]',

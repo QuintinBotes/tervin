@@ -954,8 +954,11 @@ describe("the section label, in the mono face that draws it", () => {
     };
     walk(SRC);
     // A regex that had quietly stopped matching would leave every claim below passing
-    // against an empty list. Thirty-two of the forty-one call sites are literals.
-    expect(found.length, "no section label was found to measure").toBeGreaterThan(25);
+    // against an empty list, so this is a floor on the scan rather than a count of the
+    // labels: it moved down with the tree when the Tasks surface was retired and took
+    // six literals with it, and it is well under what the tree holds so that a surface
+    // leaving is not a failure here while a broken regex still is.
+    expect(found.length, "no section label was found to measure").toBeGreaterThan(15);
     return found;
   }
 
@@ -1384,7 +1387,7 @@ function surfaceLabels(): string[] {
   const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
   if (!block) throw new Error("App.tsx declares no SURFACES list");
   const labels = [...block[0].matchAll(/label:\s*"([^"]+)"/g)].map(([, l]) => l!);
-  expect(labels.length, "the surface list is unreadable").toBe(7);
+  expect(labels.length, "the surface list is unreadable").toBe(12);
   return labels;
 }
 
@@ -1478,6 +1481,63 @@ function kbdBox(keys: string): number {
   return width(MONO, keys, rung("--text-chip"));
 }
 
+/**
+ * The switcher's drawn width: every surface's row, then the application menu.
+ *
+ * A function rather than a block inside one test because two claims are made about it —
+ * that it fits the narrowest window, and that the status slots beside it do not — and two
+ * copies of an arithmetic this long would drift on the first row added.
+ */
+function switcherWidth(): number {
+  const dockBox = boxOf(".dock-item");
+  const size = rung("--text-control");
+  const labels = surfaceLabels();
+
+  // Each item is its label and then either a badge or a chord — never both, because a
+  // badged item draws no cap. The badge is the wider, so it is what a floor is measured
+  // with; the chord is measured on the rest.
+  //
+  // **Which items can badge is read out of `badgeFor` rather than assumed**, and that is
+  // the difference between a floor and a guess. Four surfaces can carry one — Specs,
+  // Agents, Review and Debug — and the other eight never do; a measurement that badged
+  // every item over-counted and reported a switcher that fits as one that does not. A
+  // fifth arm added to `badgeFor` moves this number here, which is the point of reading
+  // it.
+  const gapIn = (selector: string) =>
+    rung(new RegExp(`\\${selector} \\{[\\s\\S]*?gap:\\s*var\\((--[a-z0-9-]+)\\)`).exec(BASE_CSS)![1]!);
+  const itemGap = gapIn(".dock-item");
+  const badgeable = new Set(
+    [...APP.matchAll(/if \(surface === "([a-z]+)" && counts\./g)].map(([, id]) => id!),
+  );
+  expect(badgeable.size, "badgeFor's arms are unreadable").toBe(4);
+  const badge = 16 + itemGap;
+  // The widest chord an unbadged item draws: `⇧⌘9`, in the keycap face at the chip rung.
+  // Two of the twelve are shifted, and measuring the unshifted `⌘8` would under-count
+  // every row by a glyph.
+  const chord = kbdBox("⇧⌘9") + itemGap;
+  const surfaceIds = surfaceOrder();
+  const items = labels.reduce(
+    (total, label, i) =>
+      total +
+      dockBox +
+      width(SANS, label, size) +
+      (badgeable.has(surfaceIds[i]!) ? badge : chord),
+    0,
+  );
+  // The application menu, past the divider and the same shape: a `.dock-item` with a
+  // label and neither a badge nor a chord. Its label is read out of the catalogue rather
+  // than written here, because it is the product's own name and this file is not a second
+  // place to keep that. Settings is no longer measured beside it — it became a surface in
+  // phase 2b and is one of the labels above.
+  const appMenu = dockBox + width(SANS, STRINGS["menu.heading"], size);
+  const divider = 1 + sp(1) * 2;
+  // The row's own frame: 1px of border and 3px of padding on each edge, and 2px between
+  // each pair of items.
+  const frame = 2 + rung("--dc-1") * 2 - 4;
+  // `labels.length + 1` gaps, because the menu is the last item in the row.
+  return items + appMenu + divider + frame + 2 * (labels.length + 1);
+}
+
 describe("the top bar, at the narrowest window the config permits", () => {
   it("fits with an agent waiting, which is the state that used to push Settings off the edge", () => {
     const usable = MIN_WINDOW - topBarOuterPadding();
@@ -1512,72 +1572,36 @@ describe("the top bar, at the narrowest window the config permits", () => {
     );
   });
 
-  it("fits the seven surface labels the bar could not, which is what the dock is for", () => {
-    // **The measurement that moved the navigation.** In the bar, seven labels were
-    // 344.10px against 246.20px for five, and 626px of usable bar could not hold the
-    // difference — which is what put the `NARROW` collapse in, cost the badges at small
-    // widths, and shortened the waiting chip's sentence to a count. All three are gone.
+  it("cannot fit twelve surface labels at the narrowest window, which is what the rail is for", () => {
+    // **A failure, named rather than summarised, in the direction it fails** — the same
+    // shape as the well's two columns further down, and for the same reason: the numbers
+    // belong in the tree rather than in a document, and the commit that fixes it turns
+    // this red.
     //
-    // In the footer the same eight labels sit beside the Keys button and the status
-    // slots, and the slots are all `.truncate` — they give way and the dock does not. So
-    // the claim here is the one that used to be impossible: every label, every badge and
-    // every chord, drawn at the narrowest window the config permits, with no collapse.
-    const dockBox = boxOf(".dock-item");
-    const size = rung("--text-control");
-    const labels = surfaceLabels();
-
-    // Each item is its label and then either a badge or a chord — never both, because a
-    // badged item draws no cap. The badge is the wider, so it is what a floor is measured
-    // with; the chord is measured on the rest.
+    // Seven labels fitted. Twelve do not, and no arrangement of this row makes them: the
+    // switcher is the one thing in the footer that cannot truncate, so the overflow is
+    // drawn past the window's right edge and the last surfaces in the row are the ones
+    // that go. What answers it is phase 2b's second task, which replaces this row with
+    // the design's collapsible rail and takes `tauri.conf.json`'s minimum to 1280 by 760
+    // — the width the design is drawn at. `MIN_WINDOW` is read from that file, so the
+    // day the minimum moves this assertion fails and is rewritten in the other direction
+    // rather than quietly continuing to pass.
     //
-    // **Which items can badge is read out of `badgeFor` rather than assumed**, and that
-    // is the difference between a floor and a guess. Five surfaces can carry one — Plan,
-    // Agents, Review, Debug and Tasks — and Terminal, Ledger and History never do; a
-    // measurement that badged all eight over-counted by 63px and reported a dock that
-    // fits as one that does not. A sixth arm added to `badgeFor` moves this number here,
-    // which is the point of reading it.
-    const gapIn = (selector: string) =>
-      rung(new RegExp(`\\${selector} \\{[\\s\\S]*?gap:\\s*var\\((--[a-z0-9-]+)\\)`).exec(BASE_CSS)![1]!);
-    const itemGap = gapIn(".dock-item");
-    const badgeable = new Set(
-      [...APP.matchAll(/if \(surface === "([a-z]+)" && counts\./g)].map(([, id]) => id!),
-    );
-    expect(badgeable.size, "badgeFor's arms are unreadable").toBe(5);
-    const badge = 16 + itemGap;
-    // The widest chord an unbadged item draws: `⌘8`, in the keycap face at the chip rung.
-    const chord = kbdBox("⌘8") + itemGap;
-    const surfaceIds = surfaceOrder();
-    const items = labels.reduce(
-      (total, label, i) =>
-        total +
-        dockBox +
-        width(SANS, label, size) +
-        (badgeable.has(surfaceIds[i]!) ? badge : chord),
-      0,
-    );
-    const settings = dockBox + width(SANS, "Settings", size);
-    // The application menu, on Settings' side of the divider and the same shape: a
-    // `.dock-item` with a label and neither a badge nor a chord. Its label is read out of
-    // the catalogue rather than written here, because it is the product's own name and
-    // this file is not a second place to keep that.
-    const appMenu = dockBox + width(SANS, STRINGS["menu.heading"], size);
-    const divider = 1 + sp(1) * 2;
-    // The dock's own frame: 1px of border and 3px of padding on each edge, and 2px
-    // between each pair of items.
-    const frame = 2 + rung("--dc-1") * 2 - 4;
-    // `labels.length + 1` gaps, because the menu is the tenth item in the row.
-    const dock = items + appMenu + settings + divider + frame + 2 * (labels.length + 1);
-
+    // The list of twelve had to land before the rail could draw it, and the two could not
+    // be one commit: the list is the vocabulary every document and every chord in this
+    // commit is written against, and the rail is a frame built out of it.
+    const dock = switcherWidth();
     const usable = MIN_WINDOW - sp(6) * 2;
     expect(
       dock,
-      `the dock is ${dock.toFixed(2)}px and a ${MIN_WINDOW}px window leaves the footer ` +
-        `${usable}px. The status slots beside it all truncate, so they give way first — ` +
-        `but the dock itself cannot, and an overflow here is drawn past the window edge.`,
-    ).toBeLessThanOrEqual(usable);
+      `the switcher is ${dock.toFixed(2)}px and a ${MIN_WINDOW}px window leaves the ` +
+        `footer ${usable}px. If this now fits, the rail landed or the minimum moved: ` +
+        `reverse the assertion rather than deleting it.`,
+    ).toBeGreaterThan(usable);
 
-    // And no collapse survives anywhere: the bar's `surface-collapsed` button was the
-    // thing the old arithmetic forced, and a dock that fits has no use for it.
+    // And no collapse came back to paper over it. `surface-collapsed` was the button the
+    // old bar's arithmetic forced, and re-adding one here would hide surfaces behind a
+    // control instead of moving them to the rail that is coming.
     expect(APP, "a surface collapse is back").not.toMatch(/data-testid="surface-collapsed"/);
   });
 

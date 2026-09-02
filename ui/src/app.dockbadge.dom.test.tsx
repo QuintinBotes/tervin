@@ -165,7 +165,7 @@ describe("the Dock badge", () => {
     // are the same number, because they are the same derivation.
     expect(onTheDock()).toBe(inTheChip(container));
     expect(container.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
-      "2 agents waiting on you⌘2",
+      "2 agents waiting on you⌘3",
     );
   });
 

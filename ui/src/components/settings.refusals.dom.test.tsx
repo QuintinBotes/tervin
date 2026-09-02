@@ -32,12 +32,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 
 beforeEach(() => {
-  useWorkspace.setState({ notices: [], settingsOpen: true });
+  useWorkspace.setState({ notices: [] });
   vi.spyOn(api, "agentsUnclassified").mockResolvedValue([]);
   vi.spyOn(api, "eventRawPayload").mockResolvedValue(null);
 });
@@ -46,7 +46,7 @@ afterEach(cleanup);
 
 /** Settings, open on one section, after the reads that section starts have settled. */
 async function open(section: string) {
-  const view = render(<SettingsPanel />);
+  const view = render(<SettingsSurface />);
   fireEvent.click(view.getByTestId(`settings-nav-${section}`));
   await act(async () => {});
   return view;

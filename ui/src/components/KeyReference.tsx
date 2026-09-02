@@ -423,10 +423,10 @@ export function KeyReference() {
             className="btn btn-xs"
             data-testid="key-reference-settings"
             onClick={() => {
-              // One overlay at a time: this closes so the panel it opens is not drawn
-              // under a sheet the user then has to dismiss twice.
+              // This closes, because the surface it moves to would otherwise be drawn
+              // under a sheet the user then has to dismiss to reach it.
               s.setReference(false);
-              s.setSettings(true);
+              s.setSurface("settings");
             }}
           >
             {t("keys.settings")}

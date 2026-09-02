@@ -504,115 +504,105 @@ function Choice({
   );
 }
 
-export function SettingsPanel() {
-  const s = useWorkspace();
+/**
+ * Settings, drawn as one of the twelve surfaces.
+ *
+ * It was a dialog over whatever surface you were on until phase 2b, and the change is a
+ * decision rather than a re-skin: a dialog is an interruption you answer and dismiss, and
+ * this is a place with a five-page sub-nav and twelve sections in it. Three things left
+ * with the dialog and each was part of being one — the scrim, the fixed 940 by 660 box,
+ * and the Close button, which a place has no need of because the way out is the surface
+ * you go to next.
+ *
+ * What did not change is the body. The sub-nav, the pages and every section are as they
+ * were; phase 2c re-composes them on to the Glow library.
+ *
+ * **The keyboard needs no taking here.** The dialog focused itself on mount, because the
+ * terminal was still mounted and focused underneath it and Return would have reached the
+ * shell. A surface is not over the panes: `App.tsx` draws the well only on `terminal`, so
+ * there is nothing behind this to hold the keyboard, and `overlayOpen` no longer counts
+ * Settings for the same reason.
+ */
+export function SettingsSurface() {
   const [page, setPage] = useState<Page>("appearance");
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-
-  // Take the keyboard on open. Without this, focus stays in the terminal pane
-  // underneath and everything typed here — including Return — goes to the shell.
-  useEffect(() => {
-    dialogRef.current?.focus();
-  }, []);
 
   return (
-    <div
-      ref={dialogRef}
-      className="overlay-scrim"
-      role="dialog"
-      aria-modal="true"
+    <section
+      className="grow row"
       aria-label={t("settings.field.settings")}
-      data-testid="settings-dialog"
-      tabIndex={-1}
-      onClick={() => s.setSettings(false)}
-      style={{ display: "grid", placeItems: "center", padding: "var(--sp-6)", zIndex: 150 }}
+      data-testid="settings-surface"
+      // Full width and full height of the surface area, which is the whole of what
+      // replaced the fixed box: a surface is whatever the window gives it, and the two
+      // columns inside keep the widths they had. `--sp-7` is the 16px the redesign puts
+      // between the rail and the section, in place of `.row`'s own 8. The rule that used
+      // to stand there is gone with it: the reference draws no divider at all, and it
+      // does not need one, because the selected row of the rail is a filled shape rather
+      // than an edge. Until that fill lands the selection is still marked —
+      // `.nav-col > .nav-item[aria-selected]` reserves a 2px accent edge on the leading
+      // side — so removing the divider takes nothing away that says where you are.
+      style={{ alignItems: "stretch", gap: "var(--sp-7)", minWidth: 0, minHeight: 0 }}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="overlay-surface row"
-        // `--sp-7` is the 16px the redesign puts between the rail and the section, in
-        // place of `.row`'s own 8. The rule that used to stand there is gone with it: the
-        // reference draws no divider at all, and it does not need one, because the
-        // selected row of the rail is a filled shape rather than an edge. Until that fill
-        // lands the selection is still marked — `.nav-col > .nav-item[aria-selected]`
-        // reserves a 2px accent edge on the leading side — so removing the divider takes
-        // nothing away that says where you are.
+      <nav
+        className="col nav-col"
+        // `--sp-2` on all four sides, and `design/columns.test.ts` reads that number out
+        // of here when it works out how much of `NAV_COLUMN` a section name has to fit
+        // in. Changing it widens or narrows the box a label is measured against.
         style={{
-          width: "min(940px, 96vw)",
-          height: "min(660px, 88vh)",
-          alignItems: "stretch",
-          gap: "var(--sp-7)",
+          width: NAV_COLUMN,
+          padding: "var(--sp-2)",
+          flex: "none",
+          // Five rows do not overflow the column at any window height the product
+          // supports, and the scroll stays anyway: a column that clips loses the last row
+          // in it. Costing nothing while it is not needed is the whole argument for
+          // leaving it.
+          overflow: "auto",
+          minHeight: 0,
         }}
       >
-        <nav
-          className="col nav-col"
-          // `--sp-2` on all four sides, and `design/columns.test.ts` reads that number out
-          // of here when it works out how much of `NAV_COLUMN` a section name has to fit
-          // in. Changing it widens or narrows the box a label is measured against.
-          style={{
-            width: NAV_COLUMN,
-            padding: "var(--sp-2)",
-            flex: "none",
-            // Five rows and a Close no longer overflow the card at any window height, and
-            // the scroll stays anyway: a rail that clips loses the last thing in it, which
-            // is the control that shuts the dialog. Costing nothing while it is not needed
-            // is the whole argument for leaving it.
-            overflow: "auto",
-            minHeight: 0,
-          }}
-        >
-          {PAGES.map((id) => (
-            <button
-              key={id}
-              className="nav-item"
-              // Both, and neither is redundant — the same pair the top bar's navigation
-              // carries. `aria-selected` is what the accent fill is drawn from and what
-              // this panel's own tests read, but it is not supported on a button's role
-              // and assistive technology drops it. Only that half was written here once,
-              // so the rail announced identical buttons and the current page was a
-              // background colour and nothing else. `aria-current="page"` is the half that
-              // is announced, and "page" is the right token twice over now: these sit
-              // inside a nav landmark, and what they select really is a page.
-              aria-selected={page === id}
-              aria-current={page === id ? "page" : undefined}
-              data-testid={`settings-nav-${id}`}
-              onClick={() => setPage(id)}
-            >
-              {sectionName(id)}
-            </button>
-          ))}
-          <div className="grow" />
+        {PAGES.map((id) => (
           <button
-            className="btn"
-            data-testid="settings-close-button"
-            onClick={() => s.setSettings(false)}
+            key={id}
+            className="nav-item"
+            // Both, and neither is redundant — the same pair the surface switcher
+            // carries. `aria-selected` is what the accent fill is drawn from and what
+            // this panel's own tests read, but it is not supported on a button's role
+            // and assistive technology drops it. Only that half was written here once,
+            // so the rail announced identical buttons and the current page was a
+            // background colour and nothing else. `aria-current="page"` is the half that
+            // is announced, and "page" is the right token twice over now: these sit
+            // inside a nav landmark, and what they select really is a page.
+            aria-selected={page === id}
+            aria-current={page === id ? "page" : undefined}
+            data-testid={`settings-nav-${id}`}
+            onClick={() => setPage(id)}
           >
-            Close
+            {sectionName(id)}
           </button>
-        </nav>
+        ))}
+        <div className="grow" />
+      </nav>
 
-        {/* No leading inset: the 16px gap on the card is the whole of the space between
-            the rail and the section, which is the reference's arrangement, and a padding
-            here as well would put the section title 26px off a rail whose own items start
-            at 6. The trailing `--sp-4` is the scrollbar's lane.
+      {/* No leading inset: the 16px gap is the whole of the space between the rail and
+          the section, which is the reference's arrangement, and a padding here as well
+          would put the section title 26px off a rail whose own items start at 6. The
+          trailing `--sp-4` is the scrollbar's lane.
 
-            Keyed on the page so switching rails unmounts what was open. Every section here
-            reads on mount, and a page that kept a closed group's state would answer a
-            second visit with the first visit's data — the thing this panel is least
-            allowed to do, since half of what it reports is what a machine said. */}
-        <div
-          className="grow"
-          key={page}
-          style={{
-            overflow: "auto",
-            padding: "var(--sp-2) var(--sp-4) var(--sp-4) 0",
-            minHeight: 0,
-          }}
-        >
-          <PageContent page={page} onOpenPage={setPage} />
-        </div>
+          Keyed on the page so switching rails unmounts what was open. Every section here
+          reads on mount, and a page that kept a closed group's state would answer a
+          second visit with the first visit's data — the thing this panel is least
+          allowed to do, since half of what it reports is what a machine said. */}
+      <div
+        className="grow"
+        key={page}
+        style={{
+          overflow: "auto",
+          padding: "var(--sp-2) var(--sp-4) var(--sp-4) 0",
+          minHeight: 0,
+        }}
+      >
+        <PageContent page={page} onOpenPage={setPage} />
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -3462,9 +3452,10 @@ function TerminalProfilesSection() {
                     className="btn btn-xs"
                     data-testid={`terminal-profile-open-${p.id}`}
                     onClick={() => {
-                      // Settings closes, because the pane it just opened is behind it.
+                      // The Terminal surface, because the pane this just opened is on it
+                      // and Settings is a surface rather than a layer over one.
                       void s.launchTerminalProfile(p.id);
-                      s.setSettings(false);
+                      s.setSurface("terminal");
                     }}
                   >
                     Open
@@ -5129,7 +5120,6 @@ function LedgerSection() {
             data-testid="ledger-open-history"
             title={t("settings.retention.route")}
             onClick={() => {
-              s.setSettings(false);
               s.setSurface("history");
             }}
           >

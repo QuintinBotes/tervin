@@ -17,7 +17,7 @@ const TEST_FONT = '"Tervin E2E Mono", ui-monospace, monospace';
 /** Cmd+, on macOS — the `settings.open` binding in ui/src/lib/keymap.ts. */
 async function openSettings() {
   await browser.keys([Key.Command, ","]);
-  const dialog = await $('[data-testid="settings-dialog"]');
+  const dialog = await $('[data-testid="settings-surface"]');
   await dialog.waitForDisplayed({
     timeoutMsg: "Cmd+, did not open the Settings panel",
   });
@@ -68,12 +68,13 @@ describe("Settings — terminal font", () => {
       },
     );
 
-    // Closing unmounts the panel, so reopening rebuilds every field from the
-    // workspace state rather than from what is still on screen.
-    await $('[data-testid="settings-close-button"]').click();
-    await $('[data-testid="settings-dialog"]').waitForDisplayed({
+    // Leaving unmounts the surface, so coming back rebuilds every field from the
+    // workspace state rather than from what is still on screen. There is no Close
+    // button since phase 2b: Settings is a surface, and the way out is another one.
+    await browser.keys([Key.Command, "1"]);
+    await $('[data-testid="settings-surface"]').waitForDisplayed({
       reverse: true,
-      timeoutMsg: "the Settings panel stayed open after Close",
+      timeoutMsg: "the Settings surface stayed on screen after Cmd+1",
     });
 
     await openSettings();
@@ -83,16 +84,16 @@ describe("Settings — terminal font", () => {
   });
 
   after(async () => {
-    // Left open, this panel takes the keyboard away from every pane for the rest of
-    // the run — `overlayOpen()` blurs them, which is exactly what it is for — and the
-    // next spec fails with "no terminal pane had keyboard focus" for a reason that has
-    // nothing to do with it. The specs share one long-lived application.
-    const close = $('[data-testid="settings-close-button"]');
-    if (await close.isExisting()) {
-      await close.click();
-      await $('[data-testid="settings-dialog"]').waitForDisplayed({
+    // Left on screen, this surface holds the window for the rest of the run and the next
+    // spec fails with "no terminal pane had keyboard focus" for a reason that has nothing
+    // to do with it. The specs share one long-lived application, so the surface is put
+    // back to the well whether or not this one left it there.
+    const surface = $('[data-testid="settings-surface"]');
+    if (await surface.isExisting()) {
+      await browser.keys([Key.Command, "1"]);
+      await surface.waitForDisplayed({
         reverse: true,
-        timeoutMsg: "the Settings panel would not close",
+        timeoutMsg: "the Settings surface would not give the window back",
       });
     }
   });

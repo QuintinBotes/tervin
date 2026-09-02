@@ -36,7 +36,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as api from "../lib/api";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -63,7 +63,7 @@ function declaredSections(): string[] {
 
 /** Every page the rail draws, in document order, which for a rail is reading order. */
 function railPages(view: ReturnType<typeof render>): string[] {
-  const rail = view.getByTestId("settings-dialog").querySelector("nav")!;
+  const rail = view.getByTestId("settings-surface").querySelector("nav")!;
   return [...rail.querySelectorAll<HTMLElement>("[data-testid^='settings-nav-']")].map((el) =>
     el.getAttribute("data-testid")!.slice("settings-nav-".length),
   );
@@ -77,7 +77,7 @@ function railPages(view: ReturnType<typeof render>): string[] {
  * written twice is the equality in `files_every_section_…`, deliberately.
  */
 function groupsByPage(view: ReturnType<typeof render>): Record<string, string[]> {
-  const dialog = view.getByTestId("settings-dialog");
+  const dialog = view.getByTestId("settings-surface");
   const under: Record<string, string[]> = {};
   for (const page of railPages(view)) {
     fireEvent.click(view.getByTestId(`settings-nav-${page}`));
@@ -99,7 +99,7 @@ afterEach(() => {
 
 describe("the settings rail, five pages over twelve sections", () => {
   it("draws_a_rail_of_pages_that_is_shorter_than_the_sections_it_covers", () => {
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     const pages = railPages(view);
 
     // The arrangement itself, written out. This is the one place it is stated twice on
@@ -121,8 +121,8 @@ describe("the settings rail, five pages over twelve sections", () => {
   });
 
   it("reaches_every_declared_section_from_the_rail_in_at_most_two_presses", () => {
-    const view = render(<SettingsPanel />);
-    const dialog = view.getByTestId("settings-dialog");
+    const view = render(<SettingsSurface />);
+    const dialog = view.getByTestId("settings-surface");
     const pages = railPages(view);
     const under = groupsByPage(view);
 
@@ -161,7 +161,7 @@ describe("the settings rail, five pages over twelve sections", () => {
   });
 
   it("files_every_section_that_is_not_a_page_under_exactly_one_page", () => {
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     const pages = railPages(view);
     const under = groupsByPage(view);
 
@@ -184,7 +184,7 @@ describe("the settings rail, five pages over twelve sections", () => {
   });
 
   it("opens_one_group_at_a_time_so_a_page_is_never_two_sections_deep", () => {
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
 
     // Appearance is the page with three groups, which makes it the one where a second open
     // section would put the thing you just pressed below the first one's table.
@@ -205,7 +205,7 @@ describe("the settings rail, five pages over twelve sections", () => {
   });
 
   it("names_each_group_control_after_its_section_rather_than_after_the_state", () => {
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     fireEvent.click(view.getByTestId("settings-nav-appearance"));
 
     const row = view.getByTestId("settings-nav-terminals");
@@ -221,7 +221,7 @@ describe("the settings rail, five pages over twelve sections", () => {
     expect(row.getAttribute("aria-label")).toBe("Hide Terminal profiles");
     // The body the row claims to control is really there, which is the half `aria-controls`
     // cannot state on its own.
-    expect(view.getByTestId("settings-dialog").querySelector("#settings-group-body-terminals"))
+    expect(view.getByTestId("settings-surface").querySelector("#settings-group-body-terminals"))
       .not.toBeNull();
   });
 
@@ -229,7 +229,7 @@ describe("the settings rail, five pages over twelve sections", () => {
     // The move most likely to strand somebody: a reader who used "Terminal profiles" has to
     // find it, and what they know is the name. Not "Profiles" — the Agents section has
     // profiles of its own that mean something else entirely.
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     fireEvent.click(view.getByTestId("settings-nav-appearance"));
     expect(view.getByTestId("settings-group-terminals").textContent).toContain(
       "Terminal profiles",

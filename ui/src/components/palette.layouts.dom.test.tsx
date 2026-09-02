@@ -28,14 +28,18 @@ import { LAYOUT_MODES, useWorkspace, type Surface } from "../lib/store";
  * rather than the one whose name happens to resemble the mode's.
  */
 const NAV_LABEL: Record<Surface, string> = {
+  overview: "Overview",
   terminal: "Terminal",
-  plan: "Plan",
+  board: "Board",
   agents: "Agents",
+  specs: "Specs",
+  runs: "Runs",
+  insights: "Insights",
   review: "Review",
-  debug: "Debug",
-  tasks: "Tasks",
   ledger: "Ledger",
   history: "History",
+  debug: "Debug",
+  settings: "Settings",
 };
 
 /**

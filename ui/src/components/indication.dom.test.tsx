@@ -44,7 +44,7 @@ import { DEFAULT_APPEARANCE, useWorkspace, type Pane, type ThreadView } from "..
 import { ThreadPanel } from "./ThreadPanel";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { ContextInspector } from "./ContextInspector";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import { PromptHistory } from "./PromptHistory";
 import { BlocksPanel } from "./BlocksPanel";
 import { runAction } from "../App";
@@ -186,7 +186,6 @@ beforeEach(() => {
     inspectorForceClosed: false,
     stagedAttachments: [],
     queuedPrompts: {},
-    settingsOpen: true,
     // Blocks are a SQLite query and the running set is the live registry; both are
     // cleared here so a Block left by an earlier test cannot be read as this one's.
     blocks: [],
@@ -414,7 +413,7 @@ describe("Tervin Rules in Settings", () => {
    * that page rather than from a rail row of its own.
    */
   async function rulesSection() {
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     fireEvent.click(view.getByTestId("settings-nav-agents"));
     fireEvent.click(view.getByTestId("settings-nav-rules"));
     await act(async () => {});
@@ -518,7 +517,7 @@ describe("controls that cannot act", () => {
       } as unknown as api.ShellEnvironment,
     });
 
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     // Two presses: Shell integration is filed under Appearance since the rail became
     // five pages.
     fireEvent.click(view.getByTestId("settings-nav-appearance"));

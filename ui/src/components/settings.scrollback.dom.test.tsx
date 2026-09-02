@@ -28,7 +28,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, appearanceFromStored, useWorkspace } from "../lib/store";
-import { SCROLLBACK_MAX, SCROLLBACK_MIN, SettingsPanel } from "./SettingsPanel";
+import { SCROLLBACK_MAX, SCROLLBACK_MIN, SettingsSurface } from "./SettingsPanel";
 import { TerminalPane, paneObservability, searchScrollback } from "./TerminalPane";
 
 const PANE = "pane_scrollback";
@@ -127,7 +127,7 @@ function output(text: string) {
 
 describe("the scrollback control", () => {
   it("shows_the_stored_value_and_a_change_round_trips_through_the_record", () => {
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     const slider = view.getByTestId("scrollback-lines") as HTMLInputElement;
 
     // What the record holds is what the control shows, in both places it says it.
@@ -160,7 +160,7 @@ describe("the scrollback control", () => {
     const view = render(
       <>
         <TerminalPane paneId={PANE} active onFocus={() => {}} />
-        <SettingsPanel />
+        <SettingsSurface />
       </>,
     );
     await waitFor(() => expect(paneObservability(PANE)).toEqual({ kind: "observed" }));

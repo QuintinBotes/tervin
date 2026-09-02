@@ -1379,23 +1379,24 @@ export async function pinTheWindow(): Promise<{
 /** ⌘, and the Appearance section, which is where the chrome pin is set. */
 async function openSettingsAppearance(): Promise<void> {
   await browser.keys([Key.Command, ","]);
-  await $('[data-testid="settings-dialog"]').waitForDisplayed({
-    timeoutMsg: "⌘, did not open the Settings panel",
+  await $('[data-testid="settings-surface"]').waitForDisplayed({
+    timeoutMsg: "⌘, did not open the Settings surface",
   });
   await $('[data-testid="settings-nav-appearance"]').click();
 }
 
 /**
- * Close Settings and wait for it to be gone.
+ * Leave Settings and wait for it to be gone.
  *
  * Waited for rather than fired and forgotten, because the next thing a caller does is
- * photograph the window this panel is covering.
+ * photograph the window this surface is filling. ⌘1 rather than a Close button: Settings
+ * is a surface since phase 2b and the way out of one is another one.
  */
 async function closeSettings(): Promise<void> {
-  await $('[data-testid="settings-close-button"]').click();
-  await $('[data-testid="settings-dialog"]').waitForDisplayed({
+  await browser.keys([Key.Command, "1"]);
+  await $('[data-testid="settings-surface"]').waitForDisplayed({
     reverse: true,
-    timeoutMsg: "the Settings panel stayed open after Close",
+    timeoutMsg: "the Settings surface stayed on screen after ⌘1",
   });
 }
 
@@ -1417,7 +1418,7 @@ export interface SurfaceRef {
    * Measure the one element the match *wraps* rather than the match itself.
    *
    * Every dialog in the product is a card inside a full-window scrim, and it is the
-   * scrim that carries the testid — so `[data-testid="settings-dialog"]` is the whole
+   * scrim that carries the testid — so `[data-testid="palette-dialog"]` is the whole
    * viewport and the thing worth measuring is its only child. This is the same walk
    * `components/overlays.dom.test.tsx` makes for the same reason, and it is why a card
    * needs no testid of its own: it is found through the dialog that owns it.

@@ -1363,7 +1363,7 @@ describe("two things this pass found and did not build, recorded so they are not
     expect(checkboxes.length, "the native checkboxes this would replace").toBeGreaterThan(10);
   });
 
-  it("records_the_nine_call_sites_that_draw_a_pressed_control_inline", () => {
+  it("records_the_eight_call_sites_that_draw_a_pressed_control_inline", () => {
     // The pair `Choice` replaced inside Settings — an accent border and an accent label
     // on a `.btn` that is one of several — is written inline at nine more call sites in
     // seven other files. A `.btn[aria-pressed="true"]` rule would collapse all ten and
@@ -1393,7 +1393,10 @@ describe("two things this pass found and did not build, recorded so they are not
         `here that is a component rather than a copy — a new name beside it is a surface ` +
         `that reached for the pattern instead.`,
     ).toEqual([
-      "App.tsx",
+      // `App.tsx` left this list in phase 2b, and it is the direction the list wants to
+      // be read in: its one entry was the dock's Settings button, drawn with the accent
+      // pair because Settings was a dialog rather than a place to be. Settings is a
+      // surface now and its row in the switcher is marked the way the other eleven are.
       "components/CommandHistory.tsx",
       // History's two went the other way, which is the direction this list wants to be
       // read in: its filter buttons and its tag chips are `FilterChip` now, and that

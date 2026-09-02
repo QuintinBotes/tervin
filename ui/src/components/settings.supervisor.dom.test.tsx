@@ -18,7 +18,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 
@@ -55,7 +55,7 @@ afterEach(cleanup);
 
 /** Open Settings on the shell section, where the supervisor row lives. */
 async function shellSection() {
-  const view = render(<SettingsPanel />);
+  const view = render(<SettingsSurface />);
   fireEvent.click(view.getByTestId("settings-nav-shell"));
   // The section reads stored settings on mount; without flushing, every assertion below
   // would be made against the state before the database answered.
@@ -197,7 +197,7 @@ describe("the pane supervisor in Settings", () => {
 
 /** Open Settings on the appearance section, where the session control lives. */
 async function appearanceSection() {
-  const view = render(<SettingsPanel />);
+  const view = render(<SettingsSurface />);
   fireEvent.click(view.getByTestId("settings-nav-appearance"));
   await act(async () => {});
   return view;

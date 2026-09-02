@@ -339,7 +339,6 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
     "components/PlanSurface.tsx",
     "components/ReviewPanel.tsx",
     "components/SettingsPanel.tsx",
-    "components/TasksSurface.tsx",
   ];
 
   const out: { file: string; at: string; line: string }[] = [];
@@ -391,20 +390,16 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
 }
 
 /**
- * The one surface line that is two sentences, and why the second one stays.
+ * Surface lines allowed a second sentence, with the reason each one keeps it.
  *
- * Tasks lists commands out of `.tervin/`, which arrives with `git clone` from whoever
- * wrote the repository. A surface listing a stranger's commands that did not say none of
- * them had run would be claiming, by omission, that opening a project is inert — and it
- * is the one thing about this surface a reader needs before reading anything on it. It is
- * a safety sentence, so it is exempt from the count and not from the budget: the whole
- * line is 74 characters and well inside 152.
+ * Empty since phase 2b, and it is a table rather than a deleted idea because the one
+ * entry it held earns re-reading before a second is added. The Tasks surface listed
+ * commands out of `.tervin/`, which arrives with `git clone` from whoever wrote the
+ * repository, and its second sentence said that opening the project had run none of them
+ * — a safety sentence, exempt from the count and never from the budget. That surface is
+ * retired. Nothing else in the product has made the argument.
  */
-const TWO_SENTENCE_SURFACES: Record<string, string> = {
-  "components/TasksSurface.tsx":
-    "The second sentence says that opening the project ran none of these commands. " +
-    "They come from .tervin/, which arrives with a clone from whoever wrote the repository.",
-};
+const TWO_SENTENCE_SURFACES: Record<string, string> = {};
 
 describe("what a surface may say under its title", () => {
   it("reads a line for every surface header, so a new one cannot arrive unmeasured", () => {
@@ -432,7 +427,6 @@ describe("what a surface may say under its title", () => {
       "components/PlanSurface.tsx",
       "components/ReviewPanel.tsx",
       "components/SettingsPanel.tsx",
-      "components/TasksSurface.tsx",
     ]);
   });
 

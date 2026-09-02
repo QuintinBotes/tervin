@@ -1284,11 +1284,12 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                   data-testid="deck-open-plan"
                   title={t("deck.plan.why")}
                   onClick={() => {
-                    // The events have to be there for the Plan surface to find the
+                    // The events have to be there for the plan review to find the
                     // proposal, and a stored row has none until it is opened.
                     if (row.storedOnly) void s.openStoredThread(row.id);
                     else s.setActiveThread(row.id);
-                    s.setSurface("plan");
+                    // Specs, which is where the plan review is drawn from phase 2b on.
+                    s.setSurface("specs");
                   }}
                 >
                   {t("deck.plan")}

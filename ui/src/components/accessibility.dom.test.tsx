@@ -54,12 +54,11 @@ import { CodeEditor } from "./CodeEditor";
  * *added* to the dock and missing from a copy is the unforgiving one, and that is what
  * this removes the possibility of.
  *
- * `tasks` is appended by name because it is genuinely not in the dock and is genuinely
- * still built: `App.tsx` renders `TasksSurface` whenever something sets the surface, and
- * a walk that stopped covering it would lose coverage the moment the list became one.
- * When it comes back to the dock this line goes and nothing else changes.
+ * `tasks` used to be appended by name, because it was built and out of the dock at the
+ * same time. It is neither now — phase 2b retired the surface — so the list is the one
+ * list and nothing is added to it.
  */
-const SURFACES: Surface[] = [...DOCK_SURFACES.map((s) => s.id), "tasks"];
+const SURFACES: Surface[] = DOCK_SURFACES.map((s) => s.id);
 
 /**
  * The shipped stylesheet, found from the working directory.
@@ -586,7 +585,7 @@ describe("what a screen reader can reach in the workspace", () => {
     await mountApp();
     expect(document.querySelector(".xterm-accessibility")).toBeNull();
 
-    act(() => useWorkspace.getState().setSettings(true));
+    act(() => useWorkspace.getState().setSurface("settings"));
     const toggle = document.querySelector<HTMLInputElement>('[data-testid="screen-reader-mode"]');
     expect(toggle).not.toBeNull();
     act(() => toggle!.click());
@@ -685,8 +684,8 @@ describe("what a screen reader can reach in the workspace", () => {
     expect(named("Review, 3 changed files")).toHaveLength(1);
     expect(named("Agents, 1 decision waiting on you")).toHaveLength(1);
     // And a surface with nothing to count is named by its label alone: no Thread here
-    // has proposed a plan, so the Plan button carries no number to explain.
-    expect(named("Plan")).toHaveLength(1);
+    // has proposed a plan, so the Specs button carries no number to explain.
+    expect(named("Specs")).toHaveLength(1);
   });
 });
 
@@ -706,7 +705,6 @@ describe("what a screen reader can reach in the workspace", () => {
 const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
   ["CommandPalette", "the command palette", () => useWorkspace.setState({ paletteOpen: true })],
   ["UniversalSearch", "universal search", () => useWorkspace.setState({ universalSearchOpen: true })],
-  ["SettingsPanel", "settings", () => useWorkspace.setState({ settingsOpen: true })],
   ["ConnectionsOverlay", "connections", () => useWorkspace.setState({ connectionsOpen: true })],
   ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
   ["WorkspaceDirectory", "the workspace directory", () => useWorkspace.setState({ workspaceDirOpen: true })],

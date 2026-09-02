@@ -26,11 +26,12 @@
  */
 
 import { beforeAll, beforeEach, afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import type * as api from "../lib/api";
+import { SURFACES, TAB_SURFACES } from "../App";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
 
 /**
@@ -151,23 +152,14 @@ function repo(branch: string, changed: number): api.RepoStatus {
 }
 
 /**
- * Every surface the bar switches between.
+ * Every surface the switcher switches between, read from the one list.
  *
- * `tasks` is deliberately not here. The surface still exists and still renders when
- * something sets it, but it is out of the dock, so the claim below — that exactly one
- * dock item is marked and it is the one on screen — has nothing to find for it. A
- * surface with no dock row is not an unmarked dock; it is a surface this list is not
- * about.
+ * This was a literal of seven, which is the shape CLAUDE.md's one-list rule names: it had
+ * to leave Tasks out by hand because Tasks was built and not in the dock, and the note
+ * saying so was the copy explaining why it had fallen behind. Twelve arrive here now by
+ * reading `SURFACES` itself, so a thirteenth is covered without an edit.
  */
-const SURFACES: Surface[] = [
-  "terminal",
-  "plan",
-  "agents",
-  "review",
-  "debug",
-  "ledger",
-  "history",
-];
+const SWITCHER: Surface[] = SURFACES.map((surface) => surface.id);
 
 beforeAll(() => {
   installBrowserGaps();
@@ -188,19 +180,13 @@ describe("the top command bar", () => {
   it("measures 56px on every surface, and on none of them measures anything else", async () => {
     await mountApp();
 
-    for (const surface of SURFACES) {
+    for (const surface of SWITCHER) {
       act(() => useWorkspace.getState().setSurface(surface));
       expect({ surface, height: declaredHeight(topBar()) }).toEqual({
         surface,
         height: "56px",
       });
     }
-
-    // Settings is a dialog over the surface rather than a sixth surface, and it is the
-    // one control in the bar that changes appearance while it is open — the height is
-    // asserted with it open because that is the change that could have moved it.
-    act(() => useWorkspace.getState().setSettings(true));
-    expect(declaredHeight(topBar())).toBe("56px");
   });
 
   it("leaves no waiting chip in the bar while nothing is waiting", async () => {
@@ -220,7 +206,7 @@ describe("the top command bar", () => {
     // includes the key cap because it is a `<kbd>` inside the button; the sentence is
     // still the whole of what the control says, and `waitingPhrase` is still the one
     // derivation the chip, the live region and the tooltip all read.
-    expect(chip.textContent).toBe("1 agent waiting on you⌘2");
+    expect(chip.textContent).toBe("1 agent waiting on you⌘3");
 
     act(() => useWorkspace.setState({ threads: {} }));
     await waitFor(() => expect(queryByTestId("waiting-chip")).toBeNull());
@@ -236,7 +222,7 @@ describe("the top command bar", () => {
         },
       }),
     );
-    expect((await findByTestId("waiting-chip")).textContent).toBe("2 agents waiting on you⌘2");
+    expect((await findByTestId("waiting-chip")).textContent).toBe("2 agents waiting on you⌘3");
   });
 
   it("opens the palette from the identity button", async () => {
@@ -349,7 +335,7 @@ function panePointedAt(cwd: string): void {
     await waitFor(() => expect(useWorkspace.getState().notices.length).toBeGreaterThan(0));
   });
 
-  it("marks exactly one surface in the dock, and marks the one on screen", async () => {
+  it("marks exactly one surface in the switcher, and marks the one on screen", async () => {
     // The dock, not the bar: the redesign moved the navigation to zone 4. This file is
     // about the command bar and this claim stayed here rather than moving with it,
     // because what it asserts is that `setSurface` and the drawn selection are one
@@ -357,33 +343,50 @@ function panePointedAt(cwd: string): void {
     await mountApp();
 
     for (const surface of SURFACES) {
-      act(() => useWorkspace.getState().setSurface(surface));
+      act(() => useWorkspace.getState().setSurface(surface.id));
       const marked = Array.from(
         document.querySelectorAll<HTMLElement>('.dock-item[aria-selected="true"]'),
       );
       expect(marked).toHaveLength(1);
-      expect(marked[0]!.textContent).toContain(
-        surface === "terminal"
-          ? "Terminal"
-          : surface[0]!.toUpperCase() + surface.slice(1),
-      );
+      // The label from the one list, so a renamed surface is a renamed row rather than a
+      // capitalised id that happens to match.
+      expect(marked[0]!.textContent).toContain(surface.label);
     }
   });
 
-  it("says on the Settings button that Settings is open", async () => {
-    // It is not one of the nav labels, so the underline cannot say it. A control that
-    // opens something and then looks exactly as it did is the failure spec 20.1 audits
-    // for, one click earlier.
-    const { findByTestId } = await mountApp();
-    const settings = await findByTestId("settings-button");
-    expect(settings.getAttribute("aria-pressed")).toBe("false");
+  it("draws_the_five_of_the_twelve_the_tab_row_takes_and_draws_them_in_tab_order", () => {
+    // `TAB_SURFACES` is the second rendering of the one list rather than a list of its
+    // own, and phase 2b's whole claim is that the two cannot disagree. Asserted on the
+    // derivation because the row that draws it arrives in Task 2: what has to be true
+    // first is that there is one filter and it answers the specification's five.
+    expect(TAB_SURFACES.map((surface) => surface.id)).toEqual([
+      "terminal",
+      "board",
+      "agents",
+      "specs",
+      "settings",
+    ]);
+    // A subset of the same objects, not copies of them.
+    for (const surface of TAB_SURFACES) expect(SURFACES).toContain(surface);
+  });
 
-    settings.click();
+  it("marks_settings_in_the_switcher_like_every_other_surface", async () => {
+    // Settings was a dialog with its own button in the dock, drawn with an accent border
+    // because it was not a place to be. It is a place now, so the claim is the ordinary
+    // one: the switcher marks it the way it marks the other eleven, and there is no
+    // second control beside the list that opens it.
+    await mountApp();
+    expect(document.querySelector('[data-testid="settings-button"]')).toBeNull();
 
-    expect(useWorkspace.getState().settingsOpen).toBe(true);
+    const settings = await screen.findByTestId("dock-settings");
+    expect(settings.getAttribute("aria-selected")).toBe("false");
+
+    act(() => settings.click());
+
+    expect(useWorkspace.getState().surface).toBe("settings");
     await waitFor(() =>
       expect(
-        document.querySelector('[data-testid="settings-button"]')!.getAttribute("aria-pressed"),
+        document.querySelector('[data-testid="dock-settings"]')!.getAttribute("aria-selected"),
       ).toBe("true"),
     );
   });

@@ -39,6 +39,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import * as api from "./lib/api";
+import { SURFACES as ALL_SURFACES } from "./App";
 import { useWorkspace, type Surface, type ThreadView } from "./lib/store";
 import { CHROMES, GRAPHITE_CHROME_ID } from "./design/themes";
 
@@ -317,11 +318,13 @@ const SURFACES: { id: Surface; label: string; present: string; collapses: string
   // other surface too, because unmounting a `TerminalPane` closes its PTY.
   { id: "terminal", label: "Terminal", present: "", collapses: null },
   {
-    id: "plan",
-    label: "Plan",
+    id: "specs",
+    label: "Specs",
+    // Drawn by `PlanSurface` until phase 3 folds the plan review into Specs, which is why
+    // the string this looks for is a plan's.
     present: "Move the OSC scanner off its per-read buffer",
-    // Nothing to collapse any more. Plan was a `TwoColumn` whose supporting column held
-    // the selected agent's list of steps; the redesign made the steps the surface itself,
+    // Nothing to collapse any more. It was a `TwoColumn` whose supporting column held the
+    // selected agent's list of steps; the redesign made the steps the surface itself,
     // with the refusal kept on the record under them, so there is no second column at any
     // width and no control that could bring one back.
     collapses: null,
@@ -348,19 +351,45 @@ const SURFACES: { id: Surface; label: string; present: string; collapses: string
   // objecting to: a surface with nothing to collapse is a surface this table stops
   // checking at 720, and four of eight would mean the claim is about the exception.
   { id: "debug", label: "Debug", present: "No log lines yet.", collapses: null },
+  // The four the v3 build has not written yet, and Settings, which became a surface in
+  // phase 2b. The four draw one `Empty` naming the specification, and what they have to
+  // prove at 720 is that the sentence is still there and still fits — the same claim
+  // every row above makes, and the only one they can make. Specs is not among them: it
+  // draws the plan review and has its own row above.
   {
-    id: "tasks",
-    label: "Tasks",
-    // The surface's own explanation line, which is the one thing on it that does not
-    // depend on `.tervin/` holding anything: the three lists below can all be empty, and
-    // in this harness the host answers none of them, so every heading under it is a
-    // "could not be read" rather than content.
-    present: "Every line here is a command. Opening the project listed them and ran none.",
-    // And no column to bring back, for the same reason Plan has none: the redesign made
-    // Tasks one column of sequences with their steps and their consent line inline, so
-    // the list and the detail are the same rows rather than two columns of them.
+    id: "overview",
+    label: "Overview",
+    present: "The Overview surface is not built in this tree yet",
     collapses: null,
   },
+  {
+    id: "board",
+    label: "Board",
+    present: "The Board surface is not built in this tree yet",
+    collapses: null,
+  },
+  {
+    id: "runs",
+    label: "Runs",
+    present: "The Runs surface is not built in this tree yet",
+    collapses: null,
+  },
+  {
+    id: "insights",
+    label: "Insights",
+    present: "The Insights surface is not built in this tree yet",
+    collapses: null,
+  },
+  // Settings is deliberately absent, and the reason is the one claim this table makes
+  // that it cannot honour. Every row here is drawn three times and the three renderings
+  // are compared span by span, on the rule that a component never branches on which
+  // chrome is on. Settings' Appearance page is the chrome *picker*: the chosen chrome
+  // takes the accent pair, and the theme previews under it are drawn on the chrome's own
+  // well. That is a selection differing between three runs that each select a different
+  // thing, not a component branching — and folding it into this comparison would mean
+  // filtering out the swatches, which is the half of the page worth comparing.
+  // `app.chromeswitch.dom.test.tsx` holds the no-branch claim over the mounted workspace,
+  // and `columns.test.ts` holds the page rail's fixed 186px column.
   {
     id: "history",
     label: "History",
@@ -446,7 +475,7 @@ describe.each(SURFACES)("$label, across the three sizes and every chrome", (surf
     // Zone 1, zone 3 and zone 5 are on screen from every surface and are the shell's
     // whole navigation. A surface that fitted by taking one of them with it would be
     // the failure this width is checked for.
-    for (const testid of ["identity", "surface-area", "settings-button"]) {
+    for (const testid of ["identity", "surface-area", "dock-settings"]) {
       expect(
         document.querySelector(`[data-testid="${testid}"]`),
         `${testid} is absent at 720 on ${surface.label}`,
@@ -499,7 +528,7 @@ describe("the shell, at the narrowest window", () => {
     // disappearing entirely. `design/columns.test.ts` has the new arithmetic; what is
     // checked here is that nothing in this bar changes with the window any more.
     expect(document.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
-      "1 agent waiting on you⌘2",
+      "1 agent waiting on you⌘3",
     );
     expect(
       document.querySelector('[data-testid="search-field"]'),
@@ -514,13 +543,22 @@ describe("the shell, at the narrowest window", () => {
   it("draws every surface in the dock at 720, with no collapse and no lost badge", async () => {
     await open("review", 720, GRAPHITE_CHROME_ID);
 
-    // The claim the old bar could not make. Eight labels did not fit in zone 1 at this
+    // The claim the old bar could not make. Seven labels did not fit in zone 1 at this
     // width, which is what `surface-collapsed` existed for — and what it cost was the
     // badges, a count that is only sometimes drawn being exactly the thing the honesty
-    // rule is about. In the footer all eight are drawn at every width the config
-    // permits.
+    // rule is about. All twelve are in the tree here at every width.
+    //
+    // **In the tree, not on screen at 720.** `design/columns.test.ts` measures twelve
+    // labels past the footer a 720px window leaves, and asserts the overflow rather than
+    // hiding it: jsdom lays nothing out, so this file can only say the rows are drawn.
+    // Phase 2b's rail is what answers it, with the design's 1280 minimum beside it.
     const items = document.querySelectorAll(".dock-item[data-testid^='dock-']");
-    expect(items.length, "the dock is not drawing every surface at 720").toBe(7);
+    // The one list, not this file's table: the table below leaves Settings out for a
+    // reason of its own, and a count taken from it would say the dock is complete while
+    // a surface was missing from it.
+    expect(items.length, "the dock is not drawing every surface at 720").toBe(
+      ALL_SURFACES.length,
+    );
     expect(
       document.querySelector('[data-testid="surface-collapsed"]'),
       "a surface collapse is back",
@@ -550,7 +588,7 @@ describe("the shell, at the narrowest window", () => {
     const narrow = {
       dock: document.querySelectorAll(".dock-item[data-testid^='dock-']").length,
       search: document.querySelector('[data-testid="search-field"]') !== null,
-      settings: document.querySelector('[data-testid="settings-button"]') !== null,
+      settings: document.querySelector('[data-testid="dock-settings"]') !== null,
     };
 
     await act(async () => {
@@ -561,9 +599,9 @@ describe("the shell, at the narrowest window", () => {
     expect({
       dock: document.querySelectorAll(".dock-item[data-testid^='dock-']").length,
       search: document.querySelector('[data-testid="search-field"]') !== null,
-      settings: document.querySelector('[data-testid="settings-button"]') !== null,
+      settings: document.querySelector('[data-testid="dock-settings"]') !== null,
     }).toEqual(narrow);
-    expect(narrow).toEqual({ dock: 7, search: true, settings: true });
+    expect(narrow).toEqual({ dock: ALL_SURFACES.length, search: true, settings: true });
   });
 
   it("truncates every slot in the status rail rather than wrapping one over the terminal", async () => {
@@ -601,7 +639,6 @@ describe("the overlays, at the narrowest window", () => {
   const OVERLAYS: { flag: string; label: string }[] = [
     { flag: "paletteOpen", label: "the command palette" },
     { flag: "universalSearchOpen", label: "universal search" },
-    { flag: "settingsOpen", label: "Settings" },
     { flag: "connectionsOpen", label: "Connections" },
     { flag: "savedCommandsOpen", label: "Saved commands" },
     { flag: "workflowsOpen", label: "Workflows" },

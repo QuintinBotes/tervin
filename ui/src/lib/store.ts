@@ -97,24 +97,32 @@ import {
 } from "./runrecord";
 
 /**
- * The surfaces the top bar switches between, in the order it shows them.
+ * The surfaces the shell switches between, in the order the rail shows them.
  *
- * Seven, in the v3 build's order. History stays last for the reason `App.tsx`'s
- * `SURFACES` writes beside it — it is the one you go to deliberately rather than watch
- * — so Debug and Tasks went in before it rather than after, and `⌘5` and `⌘6` are what
- * moved. Nothing keys on the number: the actions are `surface.debug` and `surface.tasks`
- * and `keymap.ts` binds ids, which is what lets a user who has already rebound History
- * keep their chord while the default moves.
+ * Twelve, in the v3 build's rail order, and `App.tsx`'s `SURFACES` is the one list that
+ * carries their labels, their order and which five the tab row draws. Four of them are
+ * not written yet and say so on their own faces rather than being absent from the
+ * switcher: a surface missing from it is the defect CLAUDE.md records History causing.
+ *
+ * `"plan"` and `"tasks"` left this union in phase 2b. Plan's component renders under
+ * `specs` until phase 3 folds it into the Specs surface; Tasks is retired, its background
+ * work already being drawn by the Deck. Nothing keys on a surface's position: the actions
+ * are `surface.<id>` and `keymap.ts` binds ids, which is what lets a user who has already
+ * rebound one keep their chord while the default moves.
  */
 export type Surface =
+  | "overview"
   | "terminal"
-  | "plan"
+  | "board"
   | "agents"
+  | "specs"
+  | "runs"
+  | "insights"
   | "review"
-  | "debug"
-  | "tasks"
   | "ledger"
-  | "history";
+  | "history"
+  | "debug"
+  | "settings";
 
 /**
  * A layout mode: a surface, and what zone 4 does on it.
@@ -1556,7 +1564,9 @@ export function overlayOpen(state: WorkspaceState): boolean {
     // field with a list under it, so a pane still holding the keyboard would send what
     // was typed into the box to the shell instead of to the box.
     state.universalSearchOpen ||
-    state.settingsOpen ||
+    // Settings is deliberately absent, and its absence is the phase 2b decision rather
+    // than an omission: it is a surface now, so the terminal is already off screen when
+    // it is on and there is no layer for a keystroke to fall through.
     state.connectionsOpen ||
     state.savedCommandsOpen ||
     state.workspaceDirOpen ||
@@ -1750,7 +1760,6 @@ interface WorkspaceState {
    * panes that are closed and days that are over.
    */
   universalSearchOpen: boolean;
-  settingsOpen: boolean;
   /** The Connections overlay: SSH hosts and tmux sessions. */
   connectionsOpen: boolean;
   /** The saved-commands overlay. */
@@ -2680,7 +2689,6 @@ interface WorkspaceActions {
   setRenamingPane: (paneId: string | null) => void;
   setSearch: (open: boolean) => void;
   setUniversalSearch: (open: boolean) => void;
-  setSettings: (open: boolean) => void;
   setConnections: (open: boolean) => void;
   setSavedCommands: (open: boolean) => void;
   setWorkspaceDirOpen: (open: boolean) => void;
@@ -4281,18 +4289,26 @@ function reportHeld(
  * Built here rather than written out where it is pushed, because it names a chord and
  * a chord in a string literal is a claim nothing checks. This one was wrong: it said
  * `⌘2`, which opens Agents, for the whole of the surface's life. `keysFor` reads the
- * binding in force, so a rebound `surface.plan` moves the notice with it and an unbound
+ * binding in force, so a rebound `surface.specs` moves the notice with it and an unbound
  * one drops the parenthesis rather than naming a key that does nothing.
+ *
+ * The surface it names is Specs, which is where the plan is drawn from phase 2b on. The
+ * sentence names the surface a reader will find on the rail rather than the component
+ * still rendering there.
  */
 export function planReadyNotice(state: WorkspaceState): string {
-  const chord = keymapFor(state.keybindings, state.customKeybindings).keysFor("surface.plan");
+  const chord = keymapFor(state.keybindings, state.customKeybindings).keysFor("surface.specs");
   return chord === null
-    ? "A plan is ready for your decision. Open the Plan surface."
-    : `A plan is ready for your decision. Open the Plan surface (${chord}).`;
+    ? "A plan is ready for your decision. Open the Specs surface."
+    : `A plan is ready for your decision. Open the Specs surface (${chord}).`;
 }
 
 export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get) => ({
-  surface: "terminal",
+  // Board, not Terminal: the v3 build's home is the work in flight rather than the well,
+  // and a fresh workspace opens on it. A stored surface still wins — session restore
+  // writes `surface` from the saved session, so this is the answer for a profile that
+  // has none rather than a surface anybody is returned to.
+  surface: "board",
   listColumnWidth: 320,
   // Unified until the user says otherwise, and unified is also what an unreadable
   // stored value falls back to: it is the rendering that fits a narrow column, so a
@@ -4316,7 +4332,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   renamingPaneId: null,
   searchOpen: false,
   universalSearchOpen: false,
-  settingsOpen: false,
   connectionsOpen: false,
   tmuxConnections: {},
   savedCommandsOpen: false,
@@ -4506,7 +4521,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   setSearch: (searchOpen) => set({ searchOpen }),
   setUniversalSearch: (universalSearchOpen) => set({ universalSearchOpen }),
-  setSettings: (settingsOpen) => set({ settingsOpen }),
   setConnections: (connectionsOpen) => set({ connectionsOpen }),
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
   setWorkspaceDirOpen: (workspaceDirOpen) => set({ workspaceDirOpen }),

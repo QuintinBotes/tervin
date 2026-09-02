@@ -799,7 +799,7 @@ describe("running a sequence of steps in a pane", () => {
  */
 describe("who a sequence asks Tervin Rules as", () => {
   /**
-   * The four callers of `startStepRun`, and how each one's consent was given.
+   * The three callers of `startStepRun`, and how each one's consent was given.
    *
    * `trigger` is what the caller passes to Tervin Rules: false is the user, true is a
    * name the host renders into an actor of its own. The prose is the claim — it is what
@@ -819,11 +819,9 @@ describe("who a sequence asks Tervin Rules as", () => {
         "A cell's Run button, and the cell is re-read from the screen first — a file " +
         "that changed under the document refuses rather than submits.",
     },
-    {
-      file: "components/TasksSurface.tsx",
-      trigger: false,
-      consent: "The same workflow listing, with its Run button, on the Tasks surface.",
-    },
+    // A fourth was here until phase 2b: the Tasks surface's workflow listing, with the
+    // same Run button under the same lines. The surface is retired and the caller left
+    // with it, which is a row leaving this table rather than a rule changing.
     {
       file: "lib/triggers.ts",
       trigger: true,

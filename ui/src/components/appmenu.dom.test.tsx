@@ -81,7 +81,7 @@ describe("where the rest of the menu goes", () => {
     const view = await mountApp();
 
     for (const [row, reached] of [
-      ["app-menu-settings", () => useWorkspace.getState().settingsOpen],
+      ["app-menu-settings", () => useWorkspace.getState().surface === "settings"],
       ["app-menu-keyboard", () => useWorkspace.getState().referenceOpen],
       ["app-menu-log", () => useWorkspace.getState().surface === "debug"],
     ] as const) {
@@ -91,7 +91,7 @@ describe("where the rest of the menu goes", () => {
       // is a home for routes rather than new machinery, and a row wired to nothing would
       // sit there silently instead.
       expect(reached(), `${row} reached nothing`).toBe(true);
-      act(() => useWorkspace.setState({ settingsOpen: false, referenceOpen: false }));
+      act(() => useWorkspace.setState({ surface: "terminal", referenceOpen: false }));
     }
   });
 

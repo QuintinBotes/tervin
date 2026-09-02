@@ -186,7 +186,7 @@ describe("a chord bound to bytes", () => {
     // with nothing seeded — the binding exists only because it was composed here.
     const view = await openWorkspace();
     act(() => {
-      useWorkspace.getState().setSettings(true);
+      useWorkspace.getState().setSurface("settings");
     });
     // Two presses: Keyboard is filed under Appearance since the settings rail became
     // five pages.
@@ -214,7 +214,7 @@ describe("a chord bound to bytes", () => {
       expect.objectContaining({ action: "terminal.sendText", arg: "date\\r" }),
     ]);
 
-    fireEvent.click(view.getByTestId("settings-close-button"));
+    act(() => useWorkspace.getState().setSurface("terminal"));
     pressKey(paneInput(view.container), "y", { meta: true, alt: true });
 
     expect(writes()).toEqual([

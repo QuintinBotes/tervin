@@ -345,7 +345,7 @@ const OVERLAYS: readonly OverlayRoute[] = [
     what: "Settings",
     how: "⌘,",
     keys: [Key.Command, ","],
-    selector: '[data-testid="settings-dialog"]',
+    selector: '[data-testid="settings-surface"]',
   },
   {
     what: "the keyboard reference",

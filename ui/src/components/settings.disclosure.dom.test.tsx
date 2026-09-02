@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import {
   DEFAULT_DISCLOSURE,
   DISCLOSURE_KEY,
@@ -39,7 +39,7 @@ afterEach(cleanup);
 
 describe("the disclosure control", () => {
   it("choosing_a_disclosure_level_in_settings_puts_it_in_force_and_stores_it", () => {
-    const settings = render(<SettingsPanel />);
+    const settings = render(<SettingsSurface />);
 
     // All three offered, and the one in force is marked as pressed rather than only
     // coloured — a border is a fact available to whoever can see the border.
@@ -62,7 +62,7 @@ describe("the disclosure control", () => {
     // under another name. So the panel says what Expert leaves alone, on screen, rather
     // than only in a tooltip nobody can reach by keyboard or by touch.
     useWorkspace.setState({ disclosure: "expert" });
-    const settings = render(<SettingsPanel />);
+    const settings = render(<SettingsSurface />);
 
     expect(settings.getByText(/Safety confirmations stay/)).toBeTruthy();
     // And the panel says the level decides explanation only — not what an agent is
@@ -79,7 +79,7 @@ describe("the disclosure control", () => {
     // line under a Block, and it narrows again in the change that widens what reads it.
     // That is what it is for: the edit has to be deliberate, made by whoever makes the
     // old wording untrue.
-    const settings = render(<SettingsPanel />);
+    const settings = render(<SettingsSurface />);
     expect(settings.getByTestId("disclosure-reads-today").textContent).toBe(
       DISCLOSURE_READS_TODAY,
     );

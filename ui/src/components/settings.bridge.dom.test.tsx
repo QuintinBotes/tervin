@@ -29,7 +29,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import * as api from "../lib/api";
 import { keymapFor } from "../lib/keymap";
@@ -202,7 +202,7 @@ beforeEach(() => {
     notices: [],
     panes: {},
     tabs: [],
-    settingsOpen: true,
+    surface: "settings",
     connections: null,
     layouts: null,
   });
@@ -246,7 +246,7 @@ const PAGE_OF: Record<string, string> = { shell: "appearance", hosts: "bridge" }
  * filed under, then the row on that page that opens it.
  */
 async function section(id: string) {
-  const view = render(<SettingsPanel />);
+  const view = render(<SettingsSurface />);
   const page = PAGE_OF[id];
   if (page) fireEvent.click(view.getByTestId(`settings-nav-${page}`));
   fireEvent.click(view.getByTestId(`settings-nav-${id}`));
@@ -256,7 +256,7 @@ async function section(id: string) {
 
 describe("Settings' tabs", () => {
   it("offers_bridge_and_hosts_beside_the_nine_that_were_already_there", async () => {
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     const nav = view.getByTestId("settings-nav-appearance").parentElement!;
     const labels = [...nav.querySelectorAll(".nav-item")].map((b) => b.textContent);
 
@@ -274,7 +274,7 @@ describe("Settings' tabs", () => {
     fireEvent.click(view.getByTestId("settings-nav-hosts"));
     await act(async () => {});
     expect(
-      view.getByTestId("settings-dialog").querySelector("#settings-group-body-hosts"),
+      view.getByTestId("settings-surface").querySelector("#settings-group-body-hosts"),
       "Hosts is drawn nowhere",
     ).not.toBeNull();
   });
@@ -287,20 +287,20 @@ describe("a capability degradation, stated once", () => {
     // Both sections, in one mounted dialog, because the failure this catches is a second
     // row added rather than the first one moved — and that failure is invisible from
     // either section alone.
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
 
     // Two presses: Shell integration is filed under Appearance since the rail became
     // five pages.
     fireEvent.click(view.getByTestId("settings-nav-appearance"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
     await act(async () => {});
-    const shellText = view.getByTestId("settings-dialog").textContent ?? "";
+    const shellText = view.getByTestId("settings-surface").textContent ?? "";
     expect(view.queryByTestId("completion-support")).toBeNull();
     expect(occurrences(shellText, NO_DRIVER)).toBe(0);
 
     fireEvent.click(view.getByTestId("settings-nav-bridge"));
     await act(async () => {});
-    const bridgeText = view.getByTestId("settings-dialog").textContent ?? "";
+    const bridgeText = view.getByTestId("settings-surface").textContent ?? "";
     const row = view.getByTestId("completion-support");
     expect(occurrences(bridgeText, NO_DRIVER)).toBe(1);
     // The two halves the backend sends apart are drawn apart: the shell in the leading
@@ -526,7 +526,7 @@ describe("external control, off by default and switched in Bridge", () => {
 
     // The copy is the consent surface, so it has to say what turning it on exposes
     // and that a submitted command is gated — before the box is ever ticked.
-    const text = view.getByTestId("settings-dialog").textContent ?? "";
+    const text = view.getByTestId("settings-surface").textContent ?? "";
     expect(text).toContain("Off by default");
     expect(text).toContain("tervin ctl");
     expect(text).toContain("Tervin Rules");
@@ -589,7 +589,7 @@ describe("external control, off by default and switched in Bridge", () => {
     expect(properties).toHaveLength(Number(propertyCount![1]));
 
     const view = await section("bridge");
-    const text = view.getByTestId("settings-dialog").textContent ?? "";
+    const text = view.getByTestId("settings-surface").textContent ?? "";
 
     // Route one, named as before.
     expect(text).toContain("tervin ctl");
@@ -768,13 +768,15 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
     fireEvent.click(openControl(row));
 
     await waitFor(() => expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1));
-    expect(useWorkspace.getState().settingsOpen).toBe(false);
+    // The Terminal surface, because the pane it opened is on it. Settings is a surface
+    // since phase 2b, so "gets out of the way" is a move rather than a dismissal.
+    expect(useWorkspace.getState().surface).toBe("terminal");
   });
 
   it("keeps_the_switcher_open_when_a_connection_opens_from_it", async () => {
     backend();
     machine();
-    useWorkspace.setState({ settingsOpen: false, connectionsOpen: true });
+    useWorkspace.setState({ surface: "terminal", connectionsOpen: true });
 
     const view = render(<ConnectionsPanel />);
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
@@ -788,8 +790,8 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
     expect(useWorkspace.getState().connectionsOpen).toBe(true);
   });
 
-  it("leaves_settings_open_when_the_connection_did_not_open", async () => {
-    // A refusal is answered with a notice and no pane. Closing Settings over it would
+  it("stays_on_settings_when_the_connection_did_not_open", async () => {
+    // A refusal is answered with a notice and no pane. Leaving Settings over it would
     // take away the surface holding the explanation, so the count is compared rather
     // than the call trusted.
     backend();
@@ -811,6 +813,6 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
       expect(useWorkspace.getState().notices.at(-1)).toContain("no shell profile named zsh"),
     );
     expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(0);
-    expect(useWorkspace.getState().settingsOpen).toBe(true);
+    expect(useWorkspace.getState().surface).toBe("settings");
   });
 });

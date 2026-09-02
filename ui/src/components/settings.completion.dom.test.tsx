@@ -30,7 +30,7 @@
 
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 
@@ -80,7 +80,7 @@ afterEach(cleanup);
 
 /** Open Settings on the shell section, where completion's own row lives. */
 async function shellSection() {
-  const view = render(<SettingsPanel />);
+  const view = render(<SettingsSurface />);
   fireEvent.click(view.getByTestId("settings-nav-shell"));
   // The section reads the stored setting on mount; without flushing that, every
   // assertion below would be made against the value before the database answered.
@@ -102,7 +102,7 @@ describe("--help parsing in Settings", () => {
     // the database has answered as well as after. That is also the state a profile
     // whose settings cannot be read at all is left in, and it is the one where showing
     // "on" would tell a user their programs are being run when nothing runs them.
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     fireEvent.click(view.getByTestId("settings-nav-shell"));
     expect(toggle(view).checked).toBe(false);
 
@@ -181,7 +181,7 @@ describe("--help parsing in Settings", () => {
       "Path and command history still complete.";
     useWorkspace.setState({ environment: environment({ shell: "nushell", reason }) });
 
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     fireEvent.click(view.getByTestId("settings-nav-bridge"));
     await act(async () => {});
     const row = view.getByTestId("completion-support");

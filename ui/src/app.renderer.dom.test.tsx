@@ -30,7 +30,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { chooseRenderer, pinnedRenderer, rendererFellBack } from "./lib/renderer";
-import { SettingsPanel } from "./components/SettingsPanel";
+import { SettingsSurface } from "./components/SettingsPanel";
 import { useWorkspace } from "./lib/store";
 
 const ATTEMPT = "tervin.renderer.attempt";
@@ -83,9 +83,9 @@ async function panesReady(count = 1): Promise<void> {
 /** Open Settings on Appearance, where the renderer lives, the way a user reaches it. */
 function openSettings(container: HTMLElement): HTMLElement {
   act(() => {
-    useWorkspace.getState().setSettings(true);
+    useWorkspace.getState().setSurface("settings");
   });
-  const dialog = container.querySelector<HTMLElement>('[data-testid="settings-dialog"]');
+  const dialog = container.querySelector<HTMLElement>('[data-testid="settings-surface"]');
   if (!dialog) throw new Error("Settings did not open");
   fireEvent.click(dialog.querySelector('[data-testid="settings-nav-appearance"]')!);
   return dialog;
@@ -161,7 +161,7 @@ describe("what Settings says about the renderer", () => {
     // Settings on its own, with no workspace behind it. `chooseRenderer` would answer
     // here — it always answers — and printing that answer would be the exact substitution
     // this whole field exists to avoid: configuration standing in for observation.
-    const { container } = render(<SettingsPanel />);
+    const { container } = render(<SettingsSurface />);
 
     expect(container.querySelector('[data-testid="renderer-in-use"]')?.textContent).toBe(
       "No pane has attached a renderer yet, so there is nothing to report.",

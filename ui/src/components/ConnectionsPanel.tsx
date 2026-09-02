@@ -157,7 +157,6 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
   function openHostHistory(recordedName: string) {
     s.setHistoryHost(recordedName);
     s.setSurface("history");
-    if (editing) s.setSettings(false);
     s.setConnections(false);
   }
 
@@ -231,7 +230,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
    * mid-task.
    */
   function revealPane(before: number) {
-    if (editing && paneCount() > before) s.setSettings(false);
+    if (editing && paneCount() > before) s.setSurface("terminal");
   }
 
   // Resolved and opened by the store, so this panel and the palette — which lists the

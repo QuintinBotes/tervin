@@ -80,13 +80,15 @@ Everything in §1 above is the mechanism; none of it is a report.
 
 - **Four landmarks**: the command bar (`banner`), the notice rail (`log`), the surface
   (`main`) and the status rail (`contentinfo`). Every operable control inside each of
-  them answers to a name, on every surface the dock lists plus Tasks, which is built and
-  out of the dock, and a name made only of a glyph does not count —
+  them answers to a name, on every surface the switcher lists, and a name made only of a
+  glyph does not count —
   `every_control_in_the_<surface>_chrome_answers_to_a_name` is one test per surface,
   because only one surface is in the DOM's flow at a time. The set is read from
   `SURFACES` in `App.tsx` rather than written down here or in the test — which is also
   what makes those tests the whole rather than a sample — so this sentence cannot again
-  be a count taken from a copy: it said "eight" while the dock listed seven.
+  be a count taken from a copy: it said "eight" while the dock listed seven. Tasks was
+  appended by name for as long as it was built and out of the dock; phase 2b retired the
+  surface, and the list is the one list again.
 - **Every dialog is swept the same way.** The census of dialogs is derived from `App.tsx`
   rather than kept by hand, so an overlay added later fails
   `the_list_above_covers_every_dialog_the_workspace_can_open` until it is covered.
@@ -229,9 +231,9 @@ the DOM, with no pseudo-class involved. It is an observation rather than a readi
 ## 5. Colour
 
 `docs/DESIGN.md`'s rule is that colour never carries a state by itself, and the state's
-word is always beside it. Most of the product keeps it — the Deck's rows, the Tasks rows,
-the approval sheet's level, the inspector's status and the supervisor row all draw the
-word and colour it.
+word is always beside it. Most of the product keeps it — the Deck's rows, its background
+rows, the approval sheet's level, the inspector's status and the supervisor row all draw
+the word and colour it.
 
 A `.dot` is a 6px disc with no text in it, and as a bare `<span>` it is not in the
 accessibility tree at all — not even as an unnamed node. A `title` on one is therefore

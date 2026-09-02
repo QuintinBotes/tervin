@@ -190,7 +190,7 @@ export function AppMenu({ keymap }: { keymap: Keymap }) {
       chord: keymap.keysFor("settings.open"),
       run: () => {
         setOpen(false);
-        s.setSettings(true);
+        s.setSurface("settings");
       },
       title: t("menu.settings.title"),
     },

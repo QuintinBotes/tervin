@@ -43,7 +43,7 @@ import { CHROMES, applyChrome } from "../design/themes";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { ContextInspector } from "./ContextInspector";
 import { CommandPalette } from "./CommandPalette";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 
 /**
  * A command naming a secret rather than carrying one.
@@ -127,7 +127,6 @@ function seed(): void {
     inspectorForceClosed: false,
     inspectorPin: null,
     paletteOpen: true,
-    settingsOpen: true,
     gitStatus: {
       branch: "main",
       upstream: null,
@@ -185,7 +184,7 @@ function renderAll(chromeId: string) {
           draws, not about opening a pane. A callback rather than a stub of the thing
           under test — the palette itself is the shipped module. */}
       <CommandPalette onNewPane={() => {}} />
-      <SettingsPanel />
+      <SettingsSurface />
     </>,
   );
 }

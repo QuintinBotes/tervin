@@ -1078,10 +1078,10 @@ wrote its audit pair only for an actor that was not the user, because a person p
 the gate can see the answer on screen, and a step's approval sheet has somebody on the other end,
 which is why `waitForAnswer` is untimed. A trigger fails that test.
 
-**Every route in is that press, and it was checked rather than assumed.** Four call sites reach
-`startStepRun`: `Workflows.tsx`, `Notebook.tsx` and `TasksSurface.tsx`, each a button under a listed
-sequence, and `lib/triggers.ts`, the one caller with nobody at the keyboard and the one that sets
-`trigger`. A trigger cannot reach a committed sequence, since `TriggerAction`'s `Run` carries a
+**Every route in is that press, and it was checked rather than assumed.** Three call sites reach
+`startStepRun`: `Workflows.tsx` and `Notebook.tsx`, each a button under a listed sequence, and
+`lib/triggers.ts`, the one caller with nobody at the keyboard and the one that sets `trigger`. A
+fourth was the Tasks surface's own listing until phase 2b retired the surface. A trigger cannot reach a committed sequence, since `TriggerAction`'s `Run` carries a
 command line rather than a workflow's name, and AppleScript's `run workflow` resolves a name and
 *opens that workflow's consent surface*, submitting nothing.
 
@@ -1289,9 +1289,14 @@ open.
 **Panes are a tree, not a list.** The moment someone splits one half of an existing split, the second
 thing anyone does in a terminal, a list cannot express it.
 
-**There are seven surfaces and exactly one list of them.** Terminal, Plan, Agents, Review, Debug, Tasks
-and History; `SURFACES` in `App.tsx` is exported and the palette reads it rather than a literal of
-its own, which is how History came to be the one surface a search could not find.
+**There are twelve surfaces and exactly one list of them.** Overview, Terminal, Board, Agents, Specs,
+Runs, Insights, Review, Ledger, History, Debug and Settings; `SURFACES` in `App.tsx` is exported and
+the switcher, the palette and the surface dispatch read it rather than a literal of their own, which
+is how History came to be the one surface a search could not find. Five carry a `tab` flag, which is
+the second *rendering* rather than a second list, and four — Overview, Board, Runs and Insights — are
+not written in this tree and say so on their own faces. Plan's component draws Specs until phase 3
+folds the plan review into it; Tasks was retired in phase 2b, its background work now drawn by the
+Deck.
 
 **Chrome and palette are two types, and the well belongs to the chrome.** A `ChromeTheme` is the
 workspace furniture and there are exactly two, Paper and Graphite; a `TerminalPalette` is the

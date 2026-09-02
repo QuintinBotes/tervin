@@ -451,8 +451,8 @@ back out of the stylesheet.
 The 22px rung is drawn once per surface, by `.surface-title`, and it is not the 16px rung moved up:
 that one stays where it is, for a dialog's heading and the query line in a picker. A card's heading
 is read after the card has appeared and is already the largest thing inside it, while the surface
-title's job is to say which of the seven surfaces you are on, so one rung serving both would set a
-Settings dialog's heading at the size of the surface behind it. It is 600, from the 500 it shipped
+title's job is to say which of the twelve surfaces you are on, so one rung serving both would set a
+dialog's heading at the size of the surface behind it. It is 600, from the 500 it shipped
 at: at 500 the largest text on the page was no heavier than the body under it, which reads as a
 caption that happens to be big, and every other heading role is 600 with the size to separate them.
 
@@ -708,7 +708,7 @@ Keyboard first:
 
 | Key | Action |
 |---|---|
-| `⌘P` | Command palette |
+| `⌘K` | Command palette |
 | `⌘B` | Context inspector |
 | `⇧⌘E` | Toggle file explorer |
 | `⇧⌘P` | Agent profile |
@@ -718,6 +718,37 @@ Keyboard first:
 `⌘.` interrupts the turn the active Thread is taking; the Thread is still there afterwards with its
 history intact, and the row says so because a word that promises more than the key does is the same
 defect as a key that does nothing.
+
+`⌘K` is the palette everywhere and `terminal.clear` inside a pane, which is the one chord in the
+product bound in two contexts. The pane wins it, because a scoped binding shadows a global one; the
+pill in the top bar draws a `⌘K` cap and the palette is what it opens from everywhere else. `⌘P`
+opens it too, under `palette.open.previous`, so a hand that learned the previous chord still works —
+a second row rather than a second chord on the same row, because a binding is rebound by its id and
+one row holding two chords would move both and put back one.
+
+**The twelve surfaces have twelve chords.** ⌘1 to ⌘5 are the five the tab row draws, in tab order;
+⌘6 to ⌘0 are the rest in rail order; History and Debug are shifted, because there are ten digits and
+twelve surfaces and those two are the ones anybody goes to deliberately.
+
+| Key | Action |
+|---|---|
+| `⌘1` | Terminal surface |
+| `⌘2` | Board surface |
+| `⌘3` | Agents surface |
+| `⌘4` | Specs surface |
+| `⌘5` | Settings surface |
+| `⌘6` | Overview surface |
+| `⌘7` | Runs surface |
+| `⌘8` | Insights surface |
+| `⌘9` | Review surface |
+| `⌘0` | Ledger surface |
+| `⇧⌘8` | History surface |
+| `⇧⌘9` | Debug surface |
+| `⌘,` | Settings |
+
+`⌘,` is the platform's chord for a preferences window and it reaches the same place ⌘5 does, under
+its own id for the reason `⌘P` has one. **`⌘0` was Reset font size** and is the Ledger's now; the
+reset moved to `⇧⌘0`, and the pair a hand actually reaches for, `⌘=` and `⌘-`, did not move.
 
 **Two rows left this table with spec 20.15, because nothing dispatched them:** `⇧⌘A` for Approve and
 `⇧⇥` for Cycle agent mode, both `where: "none"` in `ACTION_STATUS`. A pending request is answered

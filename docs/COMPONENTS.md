@@ -978,10 +978,11 @@ the same line.
 
 ## The surface vocabulary
 
-Six components the surfaces are built out of. Eight places draw them, which is not the
-surface count and never was: the seven in `SURFACES` less Terminal, which is a pane canvas
-rather than a surface, plus Settings, which is a dialog, and Tasks, which is built and out
-of the dock. Five are drawn by
+Six components the surfaces are built out of. Seven places draw them, which is not the
+surface count and never was: the ones in `SURFACES` that draw a header at all. Terminal is
+a pane canvas rather than a surface; four are not written in this tree yet and draw an
+`Empty` naming the specification instead; Tasks drew one until phase 2b retired it. Five
+are drawn by
 [`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx); the sixth, the empty
 state, is two class names for the reason given under its own entry.
 
@@ -997,7 +998,7 @@ draw one.**
 ### Surface header — `.surface-head` / `.surface-title` / `.surface-line`
 
 A mono uppercase kicker, a **22px / 600** title, and **one** 12.5px `--muted` line on a 76ch
-measure. Identical in all eight places that draw one, with 4px between each of the three.
+measure. Identical in every place that draws one, with 4px between each of the three.
 
 **The one line is the component.** The rule is one sentence of explanation per surface, on
 the ground that a surface needing two is a surface that is not clear, and the way that rule

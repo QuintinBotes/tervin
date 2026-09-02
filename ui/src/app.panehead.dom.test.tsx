@@ -375,18 +375,21 @@ describe("naming a pane", () => {
     // could wipe it. In the field it now resolves to nothing, which leaves the browser's
     // own handling of the key in a text box.
     //
-    // This used to assert `palette.open` for the composer side, because ⌘K held both
-    // meanings. The palette moved to ⌘P for the reason this very test describes: the
-    // terminal is the default surface, so the chord the top bar advertised for the
-    // palette cleared the screen wherever people actually stood. ⌘P is asserted below
-    // instead, and it is the stronger claim of the two, because it says the field can
-    // reach a global binding rather than only that it stopped reaching a pane one.
+    // ⌘K holds both meanings again: `terminal.clear` inside a pane and `palette.open`
+    // everywhere else, which is what the v3 top bar's palette pill promises. In the
+    // rename field the pane's meaning is the one that must not fire — a chord aimed at a
+    // text box that wiped the buffer behind it is the whole finding — and the field is a
+    // `composer`, so the global one answers instead.
+    //
+    // ⌘P is asserted beside it because it is the claim that outlives a binding decision:
+    // the field can reach a global binding at all, rather than only that it stopped
+    // reaching a pane one.
     const k = new KeyboardEvent("keydown", { key: "k", metaKey: true });
     expect(keymap.resolve(k, "terminal")).toBe("terminal.clear");
-    expect(keymap.resolve(k, "composer")).toBeNull();
+    expect(keymap.resolve(k, "composer")).toBe("palette.open");
 
     const p = new KeyboardEvent("keydown", { key: "p", metaKey: true });
-    expect(keymap.resolve(p, "composer")).toBe("palette.open");
+    expect(keymap.resolve(p, "composer")).toBe("palette.open.previous");
   });
 
   it("survives_a_save_and_a_restore_where_the_programs_own_title_does_not", async () => {

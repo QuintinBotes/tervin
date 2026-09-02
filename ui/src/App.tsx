@@ -106,7 +106,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { UniversalSearch } from "./components/UniversalSearch";
 import { KeyReference } from "./components/KeyReference";
 import { AppMenu } from "./components/AppMenu";
-import { SettingsPanel } from "./components/SettingsPanel";
+import { SettingsSurface } from "./components/SettingsPanel";
 import { AgentDeck, AgentsHeader, BackgroundWork } from "./components/AgentDeck";
 import { ApprovalInbox } from "./components/ApprovalInbox";
 // The tab strip's finished marker and a Block's own row have to agree about what
@@ -115,7 +115,7 @@ import { ApprovalInbox } from "./components/ApprovalInbox";
 import { progressLabel, progressTitle, toneForStatus } from "./components/BlocksPanel";
 import { PlanSurface } from "./components/PlanSurface";
 import { DebugSurface } from "./components/DebugSurface";
-import { TasksSurface } from "./components/TasksSurface";
+import { UnbuiltSurface } from "./components/UnbuiltSurface";
 import { HistorySurface } from "./components/HistorySurface";
 import { LedgerSurface } from "./components/LedgerSurface";
 import { FileExplorer, type ExplorerSurface } from "./components/FileExplorer";
@@ -241,45 +241,65 @@ const triggerFirePorts: TriggerFirePorts = {
 };
 
 /**
- * The surfaces, in the order the switcher shows them.
+ * The surfaces, in the order the rail shows them, and which five the tab row draws.
  *
  * Exported because the palette lists them too, and it used to list them from a literal
  * of its own: that copy had four members to this one's five, so History — bound to ⌘5,
  * in `ACTION_STATUS`, and in the nav below — was the one surface a search could not
- * find. Two lists cannot disagree if there is one. That is why adding Debug and Tasks
- * here is the whole of adding them to the palette as well.
+ * find. Two lists cannot disagree if there is one. That is why adding a surface here is
+ * the whole of adding it to the palette, the keymap's table and the switcher as well.
+ *
+ * **`tab` is the second rendering, not a second list.** The v3 shell draws the whole
+ * twelve on a rail and the five most-used of them as a tab row over the surface, so the
+ * flag says which member appears twice. `TAB_SURFACES` below is that filter and is what
+ * the tab row reads; a literal of five ids anywhere would be the same defect one list
+ * higher up.
+ *
+ * **Four of these are not built in this tree yet** — Overview, Board, Runs and Insights —
+ * and each draws an `Empty` naming the specification. Specs is not among them: it draws
+ * the plan review `PlanSurface` has always drawn, until phase 3 folds it in. All four are
+ * on the rail rather than absent from it, because a surface reachable by a chord and
+ * named nowhere is precisely the defect this one-list rule exists to prevent.
  */
-export const SURFACES: { id: Surface; label: string }[] = [
-  { id: "terminal", label: "Terminal" },
-  // Second, and the redesign's own order. Agents moved up past Plan because the
-  // question this surface answers — *what is waiting on you* — is the one with a
+export const SURFACES: { id: Surface; label: string; tab: boolean }[] = [
+  // First on the rail and not in the tab row: Overview is the morning read, and the tab
+  // row is for what a working session moves between.
+  { id: "overview", label: "Overview", tab: false },
+  { id: "terminal", label: "Terminal", tab: true },
+  // The home surface. A fresh workspace opens here, which is `store.ts`'s default and
+  // the reason Board sits between the well and the agents rather than after them.
+  { id: "board", label: "Board", tab: true },
+  // The question this surface answers — *what is waiting on you* — is the one with a
   // deadline attached: an ACP agent waits indefinitely, and a Claude Code hook waits
-  // about three and a half seconds. A plan does not go stale while you read it.
-  { id: "agents", label: "Agents" },
-  // Third, which is a promotion from last. The Ledger is what somebody opens to find
-  // out what actually happened, and the redesign puts it beside the surface that shows
-  // what is happening now rather than at the far end of the row with the archives.
-  { id: "ledger", label: "Ledger" },
-  { id: "review", label: "Review" },
-  { id: "plan", label: "Plan" },
-  // Tasks was here, on ⌘6, and is out of the dock on request while the redesign is
-  // being looked at. Its chord goes with it in `keymap.ts` rather than being left
-  // bound: a surface reachable by a chord and named nowhere is precisely the defect
-  // this one-list rule exists to prevent, and CLAUDE.md records it happening to
-  // History. `TasksSurface` is still built and still renders when something sets the
-  // surface, so restoring it is one line here and one in the keymap.
-  //
-  // ⌘6 is deliberately left unused rather than renumbering Debug and History down a
-  // rung. This is a temporary removal, and renumbering would move two chords people
-  // have learned, twice — once now and once on the way back.
-  { id: "debug", label: "Debug" },
-  // Last, and still here. The redesign's dock has seven items and History is not one of
-  // them — but an omission from a mockup is not a decision to delete a surface, and this
-  // one holds prompt history and its search, which the Ledger does not: the Ledger is
-  // what ran, and this is what was asked. Removing it would re-create by hand the exact
-  // defect CLAUDE.md records — History being the one surface a search could not find.
-  { id: "history", label: "History" },
+  // about three and a half seconds.
+  { id: "agents", label: "Agents", tab: true },
+  // Specs, drawn by `PlanSurface` until phase 3. The label is the surface the rail
+  // names, because a tab reading "Plan" would name a component rather than a place.
+  { id: "specs", label: "Specs", tab: true },
+  { id: "runs", label: "Runs", tab: false },
+  { id: "insights", label: "Insights", tab: false },
+  { id: "review", label: "Review", tab: false },
+  // The Ledger is what somebody opens to find out what actually happened.
+  { id: "ledger", label: "Ledger", tab: false },
+  // History holds prompt history and its search, which the Ledger does not: the Ledger
+  // is what ran, and this is what was asked. It is the one you go to deliberately, which
+  // is why it is down here and on a shifted chord rather than in the tab row.
+  { id: "history", label: "History", tab: false },
+  { id: "debug", label: "Debug", tab: false },
+  // Last, and a surface rather than the dialog it was until phase 2b: it is a place with
+  // a sub-nav and twelve sections, and a dialog over the workspace was a place pretending
+  // to be an interruption. In the tab row because ⌘5 and ⌘, both land here.
+  { id: "settings", label: "Settings", tab: true },
 ];
+
+/**
+ * The five the tab row draws, in tab order, derived rather than written out.
+ *
+ * The tab row's order is the rail's order filtered, which is a decision: the two
+ * renderings disagreeing about where Board sits would be two lists again, differing in
+ * the one property a reader would never think to check.
+ */
+export const TAB_SURFACES = SURFACES.filter((surface) => surface.tab);
 
 /**
  * One terminal cell's width, in pixels, per pixel of mono font size.
@@ -1046,18 +1066,32 @@ export default function App() {
         >
           <TerminalSurface visible={s.surface === "terminal"} />
         </div>
-        {s.surface === "plan" && <PlanSurface narrow={narrow} />}
+        {/* Specs draws the plan review until phase 3 folds it into the Specs surface's
+            proposed tasks. The component keeps its name and its empty state's route;
+            what moved is the place, because deleting it here and writing it again there
+            would be the same surface built twice. */}
+        {s.surface === "specs" && <PlanSurface narrow={narrow} />}
         {s.surface === "agents" && <AgentsSurface />}
         {s.surface === "review" && <ReviewSurface narrow={narrow} />}
         {/* `DebugSurface` takes no `narrow`, and it is the only surface here that does
             not: it is the log stacked over the dock at every width, so there is no
             supporting column to collapse and a prop that decided nothing would read as a
-            two-column surface that had forgotten to become one. `TasksSurface` is a
-            `TwoColumn` like the four above it and collapses at the same threshold. */}
+            two-column surface that had forgotten to become one. */}
         {s.surface === "debug" && <DebugSurface />}
-        {s.surface === "tasks" && <TasksSurface narrow={narrow} />}
         {s.surface === "ledger" && <LedgerSurface narrow={narrow} />}
         {s.surface === "history" && <HistorySurface narrow={narrow} />}
+        {/* Settings, drawn as a surface rather than as a dialog over one. The body is
+            the same panel it was; what it lost is the scrim, the fixed 940 by 660 box
+            and the close button, none of which a place has. */}
+        {s.surface === "settings" && <SettingsSurface />}
+        {/* The four the v3 build has not written yet. Each says so and names the
+            specification section that describes it, because a rail item that switched to
+            a blank rectangle is a silent disabled control and one that was simply missing
+            is the defect the one-list rule exists to prevent. It draws nothing on the
+            eight surfaces above, which is why there is no condition here: the list of
+            which four is the component's, and a copy of it in this switch would be the
+            second list. */}
+        <UnbuiltSurface surface={s.surface} />
 
         {/*
           Zone 4, a sibling of the surface rather than something inside it: it is beside
@@ -1108,7 +1142,6 @@ export default function App() {
           five zones; searching is something you do over the workspace and leave, like
           the palette beside it, and it puts you back where you were. */}
       {s.universalSearchOpen && <UniversalSearch />}
-      {s.settingsOpen && <SettingsPanel />}
       {s.connectionsOpen && <ConnectionsOverlay />}
       {s.savedCommandsOpen && <SavedCommands />}
       {s.workspaceDirOpen && <WorkspaceDirectory />}
@@ -1940,7 +1973,7 @@ function finishedElsewhere(finished: Record<string, FinishedBlock>): string {
 /**
  * The count drawn beside a surface label, and what that count is.
  *
- * Five surfaces carry one, and only while it is above zero — a badge that is always
+ * Four surfaces carry one, and only while it is above zero — a badge that is always
  * present and sometimes says nothing teaches the eye to stop reading it, which is the
  * same argument the waiting chip is absent under.
  *
@@ -1948,9 +1981,10 @@ function finishedElsewhere(finished: Record<string, FinishedBlock>): string {
  * they are one derivation: a tooltip and an accessible name that disagreed about what
  * a number counts would be two answers to one question.
  *
- * Terminal and Plan-less surfaces are absent from this table rather than returning
- * zero, and the two added with Debug and Tasks follow the same rule: `logErrors` is
- * cleared the moment Debug is on screen, so the badge is what arrived while you were
+ * A surface with no count behind it is absent from this table rather than returning
+ * zero, and that includes every surface the v3 build has not written yet: a badge over
+ * an empty state would be a number about a feature that is not there. `logErrors` is
+ * cleared the moment Debug is on screen, so that badge is what arrived while you were
  * not looking rather than a running total of everything that has ever gone wrong.
  */
 function badgeFor(
@@ -1959,11 +1993,11 @@ function badgeFor(
     awaitingPlan: number;
     decisions: number;
     changed: number;
-    runningTasks: number;
     logErrors: number;
   },
 ): { count: number; title: string; reads: string } | null {
-  if (surface === "plan" && counts.awaitingPlan > 0) {
+  // Specs, because that is where the plan review is drawn from phase 2b on.
+  if (surface === "specs" && counts.awaitingPlan > 0) {
     return {
       count: counts.awaitingPlan,
       title: t("app.badge.plan"),
@@ -2007,16 +2041,10 @@ function badgeFor(
       reads: `${counts.logErrors} error${counts.logErrors === 1 ? "" : "s"} logged since you last opened Debug`,
     };
   }
-  // Running, not every task the session has done. The surface lists the finished ones
-  // too — a failed index walk is the row worth finding — but a badge counting them
-  // would never go back down, and a badge that only climbs is a decoration.
-  if (surface === "tasks" && counts.runningTasks > 0) {
-    return {
-      count: counts.runningTasks,
-      title: "Background tasks running now",
-      reads: `${counts.runningTasks} background task${counts.runningTasks === 1 ? "" : "s"} running now`,
-    };
-  }
+  // Background work had a badge here while Tasks was a surface. It went with the
+  // surface rather than moving to another one: the Deck draws the running tasks now,
+  // and a count in the switcher pointing at a band inside Agents would be a badge about
+  // something the label beside it is not.
   return null;
 }
 
@@ -2476,7 +2504,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
                 className="btn btn-xs"
                 onClick={() => {
                   setProfileOpen(false);
-                  s.setSettings(true);
+                  s.setSurface("settings");
                 }}
               >
                 Manage
@@ -3970,7 +3998,6 @@ function SurfaceDock() {
     awaitingPlan: threadsAwaitingPlan(s).length,
     decisions: pendingDecisions(s).length,
     changed: s.gitStatus?.files.filter((f) => f.stage !== "untracked").length ?? 0,
-    runningTasks: runningTasks(s).length,
     logErrors: s.unseenLogErrors,
   };
 
@@ -3984,9 +4011,10 @@ function SurfaceDock() {
         // button's accessible name so the count is heard as what it counts.
         const badge = badgeFor(surface.id, counts);
         const selected = s.surface === surface.id;
-        // `⌘1` through `⌘8` in the shipped keymap, and null once an action is unbound.
-        // Nothing is drawn for a null: a key cap is a bordered box, and an empty one is
-        // a control that says nothing while looking like it should.
+        // `⌘1` through `⌘0` and the two shifted chords in the shipped keymap, and null
+        // once an action is unbound. Nothing is drawn for a null: a key cap is a bordered
+        // box, and an empty one is a control that says nothing while looking like it
+        // should.
         const chord = keymap.keysFor(`surface.${surface.id}`);
         return (
           <button
@@ -4026,10 +4054,11 @@ function SurfaceDock() {
 
       <span className="dock-divider" aria-hidden="true" />
 
-      {/* The application menu, on this side of the divider with Settings and for the same
-          reason: neither is a place to be. What it holds is the rows that are about
-          Tervin rather than about what is in the window: which build this is, and where
-          the keyboard, the log and the documentation are.
+      {/* The application menu, past the divider because it is not a place to be. It kept
+          that side when Settings left it: Settings became a surface in phase 2b and joined
+          the list above, and what stays here is the rows that are about Tervin rather than
+          about what is in the window — which build this is, and where the keyboard, the
+          log and the documentation are.
           `AppMenu`'s own header argues the rows it deliberately does not have.
 
           **Here rather than in the command bar, and the reason is a measurement.** The
@@ -4041,23 +4070,6 @@ function SurfaceDock() {
           floor — which is the arithmetic that moved the navigation down here in the first
           place. */}
       <AppMenu keymap={keymap} />
-
-      {/* Settings, in the dock and not of it. See the component header: it is a dialog
-          over whatever surface you were on rather than a ninth place to be, so it takes
-          an accent border when open rather than joining the selected set. */}
-      <button
-        className="dock-item"
-        data-testid="settings-button"
-        aria-pressed={s.settingsOpen}
-        onClick={() => s.setSettings(true)}
-        title={withChord(keymap, "Settings", "settings.open")}
-        style={{
-          borderColor: s.settingsOpen ? "var(--tervin-accent)" : undefined,
-          color: s.settingsOpen ? "var(--tervin-accent)" : undefined,
-        }}
-      >
-        Settings
-      </button>
     </nav>
   );
 }
@@ -5136,6 +5148,18 @@ export function dispatchAction(
 ): ActionOutcome {
   const s = useWorkspace.getState();
 
+  // The twelve surface moves, answered from the one list before the switch rather than
+  // as twelve cases inside it. Written out, the pair that has to agree — the action id
+  // and the surface it moves to — was a copied line away from disagreeing, and that is
+  // the defect the one-list rule exists to stop. `keymap.ts` builds `DEFAULT_BINDINGS`'
+  // surface rows and their `ACTION_STATUS` entries from the same twelve, so a surface
+  // added to `SURFACES` is bound, statused and dispatched by that one edit.
+  const moveTo = SURFACES.find((entry) => `surface.${entry.id}` === action);
+  if (moveTo) {
+    s.setSurface(moveTo.id);
+    return "done";
+  }
+
   switch (action) {
     case "pane.new":
       s.setSurface("terminal");
@@ -5298,7 +5322,10 @@ export function dispatchAction(
       s.setSurface("agents");
       return "done";
 
+    // ⌘K, and ⌘P beside it under its own id for the reason `keymap.ts` gives: the pill
+    // in the top bar draws a ⌘K cap, and the chord people already have keeps working.
     case "palette.open":
+    case "palette.open.previous":
       s.setPalette(true);
       return "done";
     case "search.open":
@@ -5322,7 +5349,8 @@ export function dispatchAction(
       // runs on `window` in capture and consumes the key, so an Escape branch inside the
       // overlay's own query field would never be reached.
       s.setUniversalSearch(false);
-      s.setSettings(false);
+      // Settings is not answered here any more: it is a surface, and Escape does not
+      // leave a surface any more than it leaves the terminal.
       s.setReference(false);
       // The profile menu is in `overlayOpen` too, and Escape is the only way out of it
       // that does not need the mouse.
@@ -5375,31 +5403,14 @@ export function dispatchAction(
       return "done";
     }
 
+    // ⌘, lands on the Settings surface, and so does ⌘5 through `surface.settings`
+    // above. Two action ids rather than one row with two chords, because a binding is
+    // listed, rebindable and resettable by its id: one row carrying both would be a
+    // rebind that moved two chords and put back one.
     case "settings.open":
-      s.setSettings(true);
+      s.setSurface("settings");
       return "done";
 
-    case "surface.terminal":
-      s.setSurface("terminal");
-      return "done";
-    case "surface.plan":
-      s.setSurface("plan");
-      return "done";
-    case "surface.agents":
-      s.setSurface("agents");
-      return "done";
-    case "surface.review":
-      s.setSurface("review");
-      return "done";
-    case "surface.debug":
-      s.setSurface("debug");
-      return "done";
-    case "surface.ledger":
-      s.setSurface("ledger");
-      return "done";
-    case "surface.history":
-      s.setSurface("history");
-      return "done";
     case "commands.history":
       s.setCommandHistory(true);
       return "done";

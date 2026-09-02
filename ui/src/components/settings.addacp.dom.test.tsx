@@ -24,7 +24,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 
@@ -43,7 +43,7 @@ function discovery(over: Partial<api.Discovery> = {}): api.Discovery {
 }
 
 beforeEach(() => {
-  useWorkspace.setState({ notices: [], settingsOpen: true });
+  useWorkspace.setState({ notices: [] });
   vi.spyOn(api, "agentsUnclassified").mockResolvedValue([]);
   vi.spyOn(api, "eventRawPayload").mockResolvedValue(null);
 });
@@ -52,7 +52,7 @@ afterEach(cleanup);
 
 /** Settings, open on Agents, with a command typed and submitted. */
 async function addAgent(command = "gemini --experimental-acp") {
-  const view = render(<SettingsPanel />);
+  const view = render(<SettingsSurface />);
   fireEvent.click(view.getByTestId("settings-nav-agents"));
   await act(async () => {});
 

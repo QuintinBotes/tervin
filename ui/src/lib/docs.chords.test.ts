@@ -149,22 +149,12 @@ const NOTHING_DISPATCHES_IT: Record<string, Record<string, string>> = {
       "appear in it for the record to say which row went.",
     "⇧⇥": "the other removed row, `agent.mode`, in the same sentence.",
   },
-  "docs/specs/UI-UX-2026-08.md": {
-    "⌘6":
-      "the finding is that ⌘6 answers nothing and is a visible hole between ⌘5 and ⌘7. " +
-      "The passage has to print the chord to say which one is missing, and it offers two " +
-      "ways to close the gap. When one is taken this entry goes: either ⌘6 becomes a " +
-      "binding and the rule stops firing on its own, or the surfaces renumber and the " +
-      "passage is rewritten around the new run.",
-  },
-  "ROADMAP.md": {
-    "⌘6":
-      "quoted from the redesign prototype's own `dockDef()`, which is what that passage " +
-      "is correcting an earlier misreading of — it is a record of what the mockup drew, " +
-      "not an instruction to press anything. Tasks has since been taken out of Tervin's " +
-      "dock and its binding removed, so ⌘6 answers nothing; the quote has to keep the " +
-      "chord for the correction to say which item sat where.",
-  },
+  // Two ⌘6 entries stood here and both are gone, taken by the thing each said would take
+  // them. `docs/specs/UI-UX-2026-08.md` recorded that ⌘6 was a visible hole between ⌘5
+  // and ⌘7 and offered two ways to close it; `ROADMAP.md` quoted the prototype's own dock
+  // to correct a misreading of where Tasks sat. Phase 2b bound ⌘6 to Overview, so the
+  // rule stops firing on those passages on its own and both are left as the dated records
+  // they are.
 };
 
 describe("the chords the documentation prints", () => {

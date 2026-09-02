@@ -121,19 +121,22 @@ describe("loading bindings at startup", () => {
 
   it("a_rebound_surface_keeps_its_chord_when_the_default_moves_underneath_it", async () => {
     // The claim spec 21 rests its keyboard renumbering on, made real rather than argued.
-    // History has now moved twice: `mod+5` until Debug and Tasks went into the nav ahead
-    // of it, `mod+7` until the redesign put Agents and the Ledger at the front, and
-    // `mod+8` now. That it has moved twice is the point — a user who had already moved
-    // History to ⌘9 must keep ⌘9 through both, and must *not* acquire the new default as
-    // well. An override is a replacement, and a merge that added the new default beside
-    // the old override would leave the surface on two chords, one of which the user never
-    // asked for.
-    stored.keybindings = '{"surface.history":"mod+9"}';
+    // History has now moved three times: `mod+5` until Debug and Tasks went into the nav
+    // ahead of it, `mod+7` until the redesign put Agents and the Ledger at the front,
+    // `mod+8` until the v3 shell numbered twelve surfaces, and `mod+shift+8` now. That it
+    // has moved three times is the point — a user who had already moved History to ⇧⌘7
+    // must keep ⇧⌘7 through all of them, and must *not* acquire the new default as well.
+    // An override is a replacement, and a merge that added the new default beside the old
+    // override would leave the surface on two chords, one of which the user never asked
+    // for.
+    stored.keybindings = '{"surface.history":"mod+shift+7"}';
 
     await mountApp();
-    expect(useWorkspace.getState().keybindings).toEqual({ "surface.history": "mod+9" });
+    expect(useWorkspace.getState().keybindings).toEqual({
+      "surface.history": "mod+shift+7",
+    });
 
-    const rebound = pressKey(document.body, "9", { meta: true });
+    const rebound = pressKey(document.body, "7", { meta: true, shift: true });
     expect(useWorkspace.getState().surface).toBe("history");
     expect(rebound.reachedTarget).toBe(false);
 
@@ -143,7 +146,7 @@ describe("loading bindings at startup", () => {
       useWorkspace.getState().setSurface("terminal");
     });
 
-    const movedDefault = pressKey(document.body, "8", { meta: true });
+    const movedDefault = pressKey(document.body, "8", { meta: true, shift: true });
     expect(
       useWorkspace.getState().surface,
       "the new default reached History as well as the user's own chord",
