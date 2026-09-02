@@ -297,12 +297,12 @@ describe("a dialog's heading", () => {
     // Four dialog headings in the product and, before this slice, two treatments:
     // `<strong className="title">` on the approval sheet, and `<strong style={{
     // fontSize: "var(--text-subsection)" }}>` on the three confirmations, which are
-    // close-a-tab, paste-many-lines and open-a-path-outside-the-project.
-    // The second is 14px at the user agent's `bolder`, which against this
-    // product's 400 body is **700**, and there is no 700 file bundled: it was drawn
-    // synthetically or out of the 600 face, at a size no role declares. Spec 20.6
-    // moved six titles onto `.title` for exactly this reason and left these three,
-    // because their size differed; the size differing was the defect.
+    // close-a-tab, paste-many-lines and open-a-path-outside-the-project. The second is
+    // 14px at the user agent's `bolder`, which against this product's 400 body is
+    // **700**, and there is no 700 file bundled: it was drawn synthetically or out of
+    // the 600 face, at a size no role declares. Spec 20.6 moved six titles onto `.title`
+    // for exactly this reason and left these three, because their size differed; the
+    // size differing was the defect.
     //
     // Scanned over every `<strong>` rather than over headings only, because "a bold
     // element with a size written on it" is the shape of the mistake and a scan that

@@ -1544,7 +1544,6 @@ export const STRINGS = {
   "settings.label.policyRules": "Policy rules",
   "settings.label.projectInstructions": "What this project already tells agents",
   "settings.label.promptEditing": "Prompt editing",
-  "settings.label.remoteHosts": "Destinations you have answered about",
   "settings.label.reopenLastSession": "Reopen last session",
   "settings.label.retentionWindow": "Retention window",
   "settings.label.runHelp": "Run the command with --help when the shell offers nothing",
@@ -1571,7 +1570,6 @@ export const STRINGS = {
   "settings.placeholder.workspace": "workspace",
   "settings.placeholder.workspaceFont": "workspace font",
   "settings.placeholder.yourLoginShell": "your login shell",
-  "settings.title.askAgain": "Ask again the next time a pane's prompt goes there",
   "settings.title.tervinGates": "This runtime asks Tervin before acting, so Tervin Rules decide.",
 
   "triggers.field.commandToRun": "Command to run",
@@ -1703,8 +1701,6 @@ export const STRINGS = {
     "Leave the program empty to use your login shell; arguments need a program to pass them to.",
   "settings.terminalProfiles.hint":
     "One profile per named terminal: program, arguments, directory, environment, appearance. A theme set here paints that pane only and leaves the window chrome alone.",
-  "settings.remoteHosts.hint":
-    "Where Tervin's hook does not reach, the pane offers to install it and shows the exact text first. Nothing here was contacted to build this list: it is what you answered, not what those machines report.",
   "settings.helpCompletion.hint":
     "Parse --help for commands your shell has no completions for. Off by default, because it runs the program to read its flags.",
   "settings.aliases.hint":
@@ -2204,12 +2200,11 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.helpCompletion.hint",
   // Caveats: an answer on screen that must not read as more than it is. A claim by an
   // adapter rather than an observation, a list of what a session reported rather than of
-  // what is configured, what was kept rather than understood, what was answered rather
-  // than asked of a machine, and the pane that is never reported as exited.
+  // what is configured, what was kept rather than understood, and the pane that is never
+  // reported as exited.
   "settings.adapters.hint",
   "settings.mcpSessions.hint",
   "settings.unclassified.hint",
-  "settings.remoteHosts.hint",
   "settings.supervisor.hint",
   "settings.orphanBindings.hint",
   // Scope: where a setting stops. Each of these names a reach the row would otherwise be
@@ -2253,7 +2248,6 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "connections.title.detach",
   "triggers.title.offInFile",
   "settings.title.tervinGates",
-  "settings.title.askAgain",
   // The one label that carries a verdict. "· not offered" is the refusal, in the row's
   // name, and `settings.translucency.dom.test.tsx` reads it there.
   "settings.label.translucency",

@@ -279,7 +279,8 @@ shipped WebKit webview — that needs a real window, and the rows below marked *
 only* are the ones it would matter for. They are `Notebook`'s four buttons. They were
 not changed here: they carry a well-written sentence that may or may not be reachable,
 which is a smaller problem than the one this sweep was chasing, and rewriting four
-controls on an unverified premise is how a sweep turns into a redesign. One hover settles it, and nobody has done that hover.
+controls on an unverified premise is how a sweep turns into a redesign. One hover
+settles it, and nobody has done that hover.
 
 | Control | Why it is dim | Says so by | Verdict |
 |---|---|---|---|
