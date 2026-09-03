@@ -297,7 +297,9 @@ which product it was, because a chevron is on every terminal ever shipped. This 
 and section 15 of the v3 specification is where it was chosen.
 
 The drawing is `ui/src/components/Mark.tsx`, inline SVG in a **64-unit** box, from the brand asset
-at `docs/superpowers/specs/assets/tervin-mark.svg`. Two rectangles, and the numbers are the asset's:
+at `docs/superpowers/specs/assets/tervin-mark.svg`. Two rectangles, and the numbers are the asset's,
+which `mark.dom.test.tsx` reads out of that file and compares with what the component renders, so
+the asset is the authority for the drawing and for this table alike:
 
 | Bar | `x` | `y` | `width` | `height` | `rx` | `transform` |
 |---|---|---|---|---|---|---|
@@ -313,8 +315,10 @@ with the table above, so the document and the drawing cannot part.
 An SVG fill takes a paint server and not a CSS gradient string, so the blend is declared in the mark
 itself; the two stops are the colours the chrome's own gradient runs between,
 `--tervin-role-coder` at offset 0 and `--tervin-accent` at offset 1. Cyan is read through the Coder
-role because no chrome token carries that hue alone, which is the same indirection three rules in
-`glow.css` make. No colour literal is written in `Mark.tsx`, and that is what lets one drawing take
+role because no chrome token carries that hue alone, which is the same indirection every rule in
+`glow.css` that needs the running hue makes;
+`reads_cyan_through_the_coder_role_because_no_chrome_token_carries_it_alone` enumerates them, so
+the set is a list somebody maintains rather than a number in a sentence. No colour literal is written in `Mark.tsx`, and that is what lets one drawing take
 all three chromes: under Glow the blend ends on the design's violet, under Graphite and Paper on
 those chromes' own accent.
 
@@ -327,19 +331,32 @@ is a chrome branch written as a stylesheet rule. Both are in the non-colour toke
 mark is one of the three elements `design/live.ts` allows to carry the accent at rest, beside the
 primary button and the criteria bar, because the mark is an identity rather than a state.
 
-**The wordmark beside it is an image and not text.** `ui/src/assets/tervin-logo.png`, the design's
-own 430 by 160 export, drawn at `--wordmark-h` with the width following the file's aspect, and it
-replaced the word `tervin` set at 17px. It is drawn with `mix-blend-mode: lighten`, as
-`Tervin.dc.html`'s header draws it, because the file is fully opaque on its own near-black ground
-and lightening is what drops that ground out.
+**The mark is drawn in exactly one place, and it is not the top bar.** The lockup at the left of the
+bar is the wordmark image alone, which is what `Tervin.dc.html`'s header draws: the `<svg>` beside
+it in that file holds only `<defs>` and paints nothing, because the wordmark already has the T in
+it. Where the component is drawn is the identity menu's footer, at **16**, beside the version
+readout, so a person building from source finds the glyph and the number on one line. 16 is the size
+section 15 says the mark has to survive.
 
-**That treatment costs the wordmark under Paper, and the cost is stated rather than hidden.** Every
-channel of the logo is below an off-white page, so `lighten` keeps the page and the wordmark does
-not draw at all under the light chrome. The mark beside it still does, because the mark is tokens
-rather than pixels, and the button's accessible name is the image's `alt` either way. The fix is the
-asset and not the rule: a logotype exported with its ground transparent needs no blend mode under
-any chrome. Nothing in this repository renders a page, so what is written here is arithmetic on the
-blend rather than a screenshot.
+**The wordmark is an image and not text.** `ui/src/assets/tervin-logo.png`, the design's own 430 by
+160 export, drawn at `--wordmark-h` with the width following the file's aspect, and it replaced the
+word `tervin` set at 17px.
+
+**It ships with a transparent ground, keyed out of the design's export, and that is a change from
+what the design does.** The file `Tervin.dc.html` draws is opaque on a near-black ground and the
+header hides that ground with `mix-blend-mode: lighten`, which keeps whichever of the page and the
+image is brighter: on a near-black page that is the art, and on Paper's off-white page it is the
+page, so under the light chrome the whole wordmark went missing. The asset in this tree is keyed
+instead. **The rule, so it can be repeated:** alpha is the brightest of the three channels above a
+floor of 24/255, which turns the ground's compression noise into clear pixels rather than a grey
+haze; the colour is un-premultiplied against black, so anti-aliased edges keep their hue instead of
+going grey. That reproduces on any page what `lighten` showed on a dark one, and the wordmark now
+draws under every chrome with no blend mode at all.
+
+**Under Paper it draws pale**, because the art is light-on-dark: a cyan-to-violet logotype chosen to
+sit on near-black, on an off-white page. It is legible and it is not right. What would fix it is a
+Paper export from the design source, which this tree does not have, and no amount of CSS substitutes
+for one.
 
 **The app icons are rendered from the same geometry, by hand, on this machine's tooling.** There is
 no icon script: `crates/tervin-app/icons/` is regenerated from a 1024px PNG whenever the mark
@@ -573,10 +590,13 @@ type over, and the picker is the only place in the product where a face Tervin d
 named.
 
 *Weights.* The brief asks for 400, 500 and 600 of both faces. What ships is Sans at 400, 500, 600 and 700
-and Mono at 400, one face per weight something in `ui/src` renders. 500 is read by the keyboard
-reference's cap row and by ten rules in `glow.css`, where it is the control-label weight; it had two
-more and lost both, `.surface-title` when the Glow scale took it to 600 and `.wordmark` when the
-wordmark stopped being text; 700 is in no brief and is the user
+and Mono at 400, one face per weight something in `ui/src` renders. 500 is the Glow library's
+control-label weight, read by the rules of `glow.css` that draw one and by the keyboard reference's
+own heading; it had two more readers and lost both, `.surface-title` when the Glow scale took it to
+600 and `.wordmark` when the wordmark stopped being text. No count of them is printed here, on
+purpose: `ui/src/design/fonts.test.ts` derives the rendered set from the sources and the bundled
+set from `fonts.css` and compares them in both directions, which is the only form of this claim that
+cannot go stale. 700 is in no brief and is the user
 agent's `bolder` on `<strong>`, which without a real face is drawn out of the 600 file.
 `ui/src/design/fonts.test.ts` compares the bundled set against the rendered set in both directions.
 

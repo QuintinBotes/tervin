@@ -1580,18 +1580,20 @@ function narrowTopBarFloor(): number {
   const slotGap = glowGap(".glow-topbar");
   const clusterGap = glowGap(".glow-topbar-left,\n.glow-topbar-right");
 
-  // The lockup: a 20px mark, the design's own 9px gap, and the wordmark. No border and no
-  // padding, it is a mark rather than a control, which is `.lockup`'s whole argument.
+  // The lockup, which is one image and nothing else. No border and no padding, it is a mark
+  // rather than a control, which is `.lockup`'s whole argument.
   //
-  // **The wordmark is an image now and its width is arithmetic rather than a measurement
-  // of glyphs.** It was the word `tervin` at 17px, which is what this line used to advance
-  // through the sans face; the design's own export replaced it, drawn at `--wordmark-h`
-  // with `width: auto`, so what it takes across is the file's aspect times that height.
-  // Both come from the file rather than from a number written here: a logo re-exported at
-  // a different aspect changes the bar's rigid content, and a literal would go on agreeing
-  // with the old one.
+  // **It was three terms and it is one, and both losses are the same decision.** The mark
+  // was 20px and the design's own 9px gap sat between it and the word; the wordmark image
+  // already contains the T, which is why the design's header draws the image alone, so
+  // there is no glyph beside it and nothing to space. The word itself was `tervin` at 17px
+  // and this line used to advance it through the sans face; what is left is the image,
+  // drawn at `--wordmark-h` with `width: auto`, so what it takes across is the file's own
+  // aspect times that height. Both numbers come from the file rather than from a literal
+  // here: a logo re-exported at a different aspect changes the bar's rigid content, and a
+  // number written down would go on agreeing with the old one.
   const logo = pngSize(join(SRC, "assets", "tervin-logo.png"));
-  const lockup = 20 + rung("--dc-3") + (logo.width / logo.height) * rung("--wordmark-h");
+  const lockup = (logo.width / logo.height) * rung("--wordmark-h");
 
   // A Glow band control's own box. The padding is on `.glow-button.is-band` and the 1px
   // border is on `.glow-button`, which `glowBoxOf` does not reach, so it is added here.

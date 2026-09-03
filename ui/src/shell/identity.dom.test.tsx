@@ -186,4 +186,30 @@ describe("where the rest of the menu goes", () => {
     // to read it out of, so this and Settings are the two places the answer is written.
     expect((await view.findByTestId("identity-version")).textContent).toContain("2.2.0");
   });
+
+  it("draws_the_product_mark_beside_that_version_and_names_it_nowhere", async () => {
+    const view = mount();
+    await open(view);
+
+    // **This is the product's only drawing of the mark, so it is asserted where it is.**
+    // The top bar's lockup is the design's wordmark image, which already has the T in it,
+    // and the component would otherwise be a shipped file with no shipping reader. The
+    // footer is where it belongs rather than where it was left: which application and
+    // which build of it are one answer, and a person building from source has nowhere else
+    // to read either.
+    const footer = view.container.querySelector(".glow-kebab-footer")!;
+    const mark = footer.querySelector("svg.tervin-mark");
+    expect(mark, "the identity's footer no longer draws the mark").toBeTruthy();
+    expect(mark!.getAttribute("width"), "the mark is not at the size 16 that section 15 pins").toBe(
+      "16",
+    );
+
+    // Decorative, and the version's own element is where the mark's parent gets hovered:
+    // the glow's rule reads the mark's parent rather than the glyph, so the two have to be
+    // siblings for the pointer to light it.
+    expect(mark!.getAttribute("aria-hidden")).toBe("true");
+    expect(mark!.parentElement).toBe(
+      view.container.querySelector('[data-testid="identity-version"]')!.parentElement,
+    );
+  });
 });

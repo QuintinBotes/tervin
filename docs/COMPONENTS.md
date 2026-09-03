@@ -600,28 +600,35 @@ bell's badge is a longer list, and two amber counts in one bar would be two answ
 The bar's two live regions stay exactly where they were: they are what a screen reader hears, and a
 popover nobody has opened announces nothing.
 
-### Mark and wordmark: the lockup, and the one at-rest gradient in the bar
+### Mark and wordmark: the identity menu's glyph, and the lockup
 
 `Mark({ size })`, `ui/src/components/Mark.tsx`, inline SVG in a **64**-unit box: two rounded
 rectangles, the stem first and the crossing bar over it, at the numbers
-[`DESIGN.md`](./DESIGN.md)'s mark section prints and `design-doc.test.ts` reads back out of the
-file. Drawn at **20** in the lockup. It lives under `components/` rather than under `shell/`
-because it is a glyph rather than furniture: nothing about it is the window's frame, and a surface
-that ever needs the product's own mark reaches for it there.
+[`DESIGN.md`](./DESIGN.md)'s mark section prints, which `design-doc.test.ts` reads back out of the
+file and `mark.dom.test.tsx` holds against the brand asset both were drawn from. It lives under
+`components/` rather than under `shell/` because it is a glyph rather than furniture: nothing about
+it is the window's frame, and a surface that ever needs the product's own mark reaches for it there.
+
+**One call site, and it is the identity menu's footer**, at **16**, beside the version readout, so a
+person building from source finds the glyph and the number on one line. It is `aria-hidden`, because
+the sentence beside it says the product's name already. The top bar's lockup draws the wordmark
+image alone, as the design's own header does, because that image already has the T in it.
 
 The fill is a two-stop `<linearGradient>` of `--tervin-role-coder` and `--tervin-accent`, because
 an SVG fill takes a paint server rather than a CSS gradient string and `--tervin-gradient` is a
 string. No colour literal is in the file. The blurred copy of the same two bars underneath is
 declared once and drawn twice through `<use>`, and its opacity is `--tervin-mark-glow`, `0.9` under
-Glow and `0` under the flat chromes, with `--tervin-mark-glow-hover` for the pointer. This is one of
+Glow and `0` under the flat chromes, with `--tervin-mark-glow-hover` when the element the mark sits
+in is hovered, which is what the rule reads rather than the glyph's own 16px box. This is one of
 the three elements `design/live.ts` allows to carry the accent at rest.
 
-The wordmark beside it is `ui/src/assets/tervin-logo.png`, the design's own export, at
-`--wordmark-h` with `mix-blend-mode: lighten`. **It does not draw under Paper**, because lightening
-an image whose every channel is below an off-white page keeps the page; the section in
-[`DESIGN.md`](./DESIGN.md) argues it and names the fix, which is the asset rather than the rule.
-The mark is `aria-hidden` and the image's `alt` is the button's whole accessible name, so the
-lockup announces the product once rather than twice. `mark.dom.test.tsx`: 6 tests.
+The wordmark is `ui/src/assets/tervin-logo.png`, the design's own export with its near-black ground
+keyed out, at `--wordmark-h` and with no blend mode: the design's header hides that ground with
+`mix-blend-mode: lighten`, which keeps the page instead of the art under Paper and lost the whole
+wordmark there. **Under Paper it draws pale**, because the art is light-on-dark, and the section in
+[`DESIGN.md`](./DESIGN.md) carries the keying rule and says what would fix the paleness, which is a
+Paper export this tree does not have. The image's `alt` is the lockup's whole accessible name.
+`mark.dom.test.tsx`: 8 tests.
 
 ### DefaultAgentChip: what a launch will use
 
@@ -680,10 +687,10 @@ and the Glow `Kebab`'s sheet behind it. **No name is drawn where git has none**,
 global identity or a directory that is not a repository, and the initial then comes from the project.
 The menu is the former application menu: Settings, Keyboard shortcuts, Debug log, and the three rows
 that leave the window, dimmed together with the reason at the foot when the build has no opener. The
-build's version is the menu's footer, which with Settings → About is the only place a tree built
-from source says which build it is, and the arrow-key walk over the rows stops at the last
-one rather than treating that footer as a seventh. `identity.dom.test.tsx`: 8 tests, and
-`identity.noopener.dom.test.tsx`: 2.
+build's version is the menu's footer, with the mark beside it at 16, which with Settings → About is
+the only place a tree built from source says which build it is, and the arrow-key walk over the rows
+stops at the last one rather than treating that footer as a seventh. `identity.dom.test.tsx`: 9
+tests, and `identity.noopener.dom.test.tsx`: 2.
 
 ### SurfaceRail: the twelve, at 64 or 220
 

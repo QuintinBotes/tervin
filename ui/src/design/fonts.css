@@ -81,10 +81,12 @@
  * `.wordmark`, the redesign's identity lockup, where a logotype is set at the weight it
  * was drawn at; that call site is gone, because the wordmark is the design's own image
  * rather than six letters set to look like one. What reads the weight now is the Glow
- * library's control label, in ten rules of `glow.css`, plus the keyboard reference's cap
- * row. The rule this comment states has not changed, only who answers it: a weight
- * nothing reads is bytes shipped for a claim that is not true, and `fonts.test.ts` is
- * what keeps the two lists equal in both directions.
+ * library's control label, wherever `glow.css` draws one, plus the keyboard reference's
+ * own heading. **No count of those is written here**, because a count in a comment is a
+ * number nothing checks: `fonts.test.ts` derives the rendered set from the sources and
+ * the bundled set from this file and compares them both ways. The rule this comment
+ * states has not changed, only who answers it: a weight nothing reads is bytes shipped
+ * for a claim that is not true.
  */
 @font-face {
   font-family: "Geist";

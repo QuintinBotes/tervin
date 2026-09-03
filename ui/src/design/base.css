@@ -122,9 +122,11 @@
    * 500 the title was the largest text on the page and no heavier than the body under it,
    * which reads as a caption that happens to be big. 600 is what every other heading role
    * in this sheet is set at, and the size is what separates them. Weight 500 keeps its
-   * bundled face either way: the keyboard reference's cap row is set at it, and so are ten
-   * control labels in `glow.css`, so this costs no font file and drops none. `.wordmark`
-   * was the third reader and left when the wordmark became the design's own image.
+   * bundled face either way: the Glow library's control labels are set at it and so is the
+   * keyboard reference's own heading, so this costs no font file and drops none.
+   * `.wordmark` was the third reader and left when the wordmark became the design's own
+   * image. `fonts.test.ts` is what compares the bundled weights with the rendered ones,
+   * which is why no count of the readers is written down anywhere.
    */
   --text-surface: 22px;
   --text-section: 17px;
@@ -1390,7 +1392,7 @@ select:focus {
 }
 
 /*
- * The identity lockup: the mark and the wordmark, as one press.
+ * The identity lockup: the wordmark, as one press.
  *
  * Not a `.ctl`, and the difference is deliberate. Every other control in the bar is a
  * bordered box because it holds a fact that can change — which branch, which agent, what
@@ -1398,18 +1400,18 @@ select:focus {
  * a mark rather than as a control with a mark in it. It is still a button: it opens the
  * palette, which is where *Open a different project* lives.
  *
- * 9px between the two halves is the design's, and it is tighter than the bar's own 11px
- * gap on purpose — a lockup that breathed like the row would read as two controls.
- *
- * **It declares no `color`, and it used to.** The accent was here because the wordmark was
- * the word `tervin` set in it; the wordmark is the design's own image now, so the rule
- * coloured nothing that renders. What is left of the accent in this lockup is the far stop
- * of the mark's gradient, which is the entry `docs/DESIGN.md`'s accent discipline names.
+ * **It holds one child and declares neither a gap nor a `color`, and it used to have
+ * both.** The gap was 9px between the mark and the word, tighter than the bar's own 11px
+ * on purpose so that a lockup did not breathe like a row of controls; the colour was the
+ * accent, because the word `tervin` was set in it. The design's header draws the wordmark
+ * image alone, which already has the T in it, so there is no second half to space and no
+ * text to colour. Both declarations were removed rather than left as rules that paint
+ * nothing. Where the accent still appears in the product's identity is the far stop of the
+ * mark's gradient, which is the entry `docs/DESIGN.md`'s accent discipline names.
  */
 .lockup {
   display: inline-flex;
   align-items: center;
-  gap: var(--dc-3);
   height: var(--h-32);
   padding: 0;
   border: 0;
@@ -1419,25 +1421,32 @@ select:focus {
 }
 
 /*
- * The wordmark beside the mark: the design's own image, not text set to look like one.
+ * The wordmark: the design's own image, not text set to look like one.
  *
  * `--wordmark-h` is what `Tervin.dc.html`'s header draws it at, and the width follows the
  * file's own 430 by 160 rather than being stated here, so a re-exported logo at a different
- * aspect is not silently squashed. `mix-blend-mode: lighten` is the design's too and it is
- * load-bearing rather than a flourish: the file is 430 by 160 of fully opaque pixels on its
- * own `#010204` ground, and lightening is what drops that ground out instead of putting a
- * black rectangle in the top-left corner of the window.
+ * aspect is not silently squashed.
  *
- * **It is a blend against the page, so it takes the wordmark with it under Paper**, where
- * every channel of the logo is below an off-white page and `lighten` therefore keeps the
- * page. The mark beside it still draws, because the mark is tokens rather than pixels. The
- * fix is the asset and not this rule, because a logotype exported with its ground
- * transparent needs no blend mode under any chrome, and `docs/DESIGN.md`'s mark section states the
- * limitation rather than the product carrying it quietly.
+ * **There is no blend mode here and there was.** The design's export is opaque on its own
+ * near-black ground and the design's header hides that ground with
+ * `mix-blend-mode: lighten`, which works because it keeps whichever of the page and the
+ * image is brighter: on a near-black page that is the art. On Paper's off-white page it is
+ * the page, every pixel of it, so the whole wordmark went missing under one of the three
+ * chromes. What ships instead is the asset with the ground keyed out: alpha is the
+ * brightest of the three channels above a floor of 24/255, and the colour is
+ * un-premultiplied against black so anti-aliased edges keep their hue rather than going
+ * grey. That reproduces on any page exactly what `lighten` showed on a dark one, so the
+ * wordmark now draws under every chrome and this rule has one thing less in it.
  *
- * This was six letters at 17px until the asset arrived. What went with them is the one call
- * site the sans face's 500 weight had in `base.css`; `glow.css` has ten, so nothing changed
- * about which faces are bundled.
+ * **Under Paper it draws pale**, because the art is light-on-dark: cyan through violet
+ * chosen to sit on near-black, on an off-white page. It is legible and it is not what a
+ * Paper export from the design source would look like, which is the fix and is a file this
+ * tree does not have. `docs/DESIGN.md`'s mark section carries the keying rule.
+ *
+ * This was six letters at 17px until the asset arrived, and that was the sans face's 500
+ * weight's one call site in this sheet. The weight is still bundled and still rendered;
+ * `fonts.test.ts` derives both sets from the sources and compares them, which is the only
+ * place a count of readers cannot go stale.
  */
 .wordmark {
   height: var(--wordmark-h);
@@ -1445,7 +1454,6 @@ select:focus {
   display: block;
   object-fit: contain;
   object-position: left center;
-  mix-blend-mode: lighten;
 }
 
 /*
@@ -1464,7 +1472,19 @@ select:focus {
   opacity: var(--tervin-mark-glow);
 }
 
-.tervin-mark:hover .tervin-mark-glow {
+/*
+ * **Hover means the element the mark is drawn inside, whatever that element is.**
+ *
+ * The obvious selector is `.tervin-mark:hover`, and it was that: it lights the glow only
+ * while the pointer is inside the glyph's own box, which at 16 or 20 pixels is a target a
+ * person hits by accident on the way somewhere else. What a reader is actually pointing at
+ * is the control the mark sits in, so that is what the rule reads, through the mark's parent
+ * rather than through a named class: the mark is a glyph a surface borrows, and a rule
+ * naming the one row that borrows it today would leave the next one dark with nothing said.
+ * `:hover` applies to ancestors as well as to the element under the pointer, so this still
+ * fires when the pointer is on the glyph itself.
+ */
+:hover > .tervin-mark .tervin-mark-glow {
   opacity: var(--tervin-mark-glow-hover);
 }
 

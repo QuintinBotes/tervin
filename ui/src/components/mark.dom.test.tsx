@@ -20,9 +20,31 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { Mark } from "./Mark";
 import { CHROMES, applyChrome } from "../design/themes";
+
+/**
+ * The brand asset the mark is drawn from.
+ *
+ * `new URL("./", import.meta.url)` is rewritten under the jsdom transform, which is why
+ * every scan in `ui/src/design` that reads a file runs in the node environment instead.
+ * This file has to render, so it cannot; the path is resolved from vitest's root instead,
+ * which is `ui/`, with the repository root as the fallback for a run started elsewhere.
+ */
+const ASSET = "docs/superpowers/specs/assets/tervin-mark.svg";
+function asset(): string {
+  for (const from of ["..", "."]) {
+    try {
+      return readFileSync(join(process.cwd(), from, ASSET), "utf8");
+    } catch {
+      continue;
+    }
+  }
+  throw new Error(`${ASSET} was not found from ${process.cwd()}`);
+}
 
 afterEach(cleanup);
 
@@ -130,5 +152,85 @@ describe("the mark", () => {
     // The hover rule is a descendant selector off the svg, so the class the rule starts
     // from has to be on the svg rather than on the group.
     expect(container.querySelector("svg")!.classList.contains("tervin-mark")).toBe(true);
+  });
+});
+
+/**
+ * Every `<rect>` and every `<stop>` in one SVG, as attribute maps in source order.
+ *
+ * One parser for the asset and for the rendered component, so the two sides of the
+ * comparison below cannot disagree about what an attribute is. The asset is plain SVG and
+ * the component is a DOM tree, so the asset is read with a regular expression and the
+ * component through `querySelectorAll`; what is compared is two lists of the same shape.
+ */
+function rectsIn(svg: string): Array<Record<string, string>> {
+  return [...svg.matchAll(/<rect\b([^>]*)\/?>/g)].map(([, attributes]) => {
+    const out: Record<string, string> = {};
+    for (const [, name, value] of attributes!.matchAll(/([a-zA-Z-]+)="([^"]*)"/g)) {
+      out[name!] = value!;
+    }
+    return out;
+  });
+}
+
+describe("the mark against the asset it is drawn from", () => {
+  it("carries_the_twelve_numbers_and_the_two_rotations_the_brand_asset_declares", () => {
+    // **The asset is the authority for the component and for the document.**
+    // `design/design-doc.test.ts` holds `docs/DESIGN.md`'s geometry table against
+    // `Mark.tsx`, which makes the two agree with each other and says nothing about whether
+    // either agrees with the file both were copied from. Nothing bound them until this: a
+    // redrawn asset would have left the component and the table agreeing on the old shape.
+    //
+    // The asset draws the two bars twice, once inside the filtered group and once crisp,
+    // and the component draws them once and uses them twice, so the asset's list is halved
+    // before it is compared. That the two halves are identical is asserted first, because
+    // an asset whose glow copy had drifted from its crisp one would otherwise be compared
+    // against whichever half came first.
+    const declared = rectsIn(asset());
+    expect(declared.length, "the brand asset no longer draws four rectangles").toBe(4);
+    const glow = [declared[0]!, declared[1]!];
+    const crisp = [declared[2]!, declared[3]!];
+    // The asset draws the bar first inside the glow group and the stem first outside it,
+    // which is a quirk of the file rather than a decision: a blur of two shapes is the same
+    // blur whichever order they went down in. So the two halves are compared as sets of
+    // geometry, keyed on the one attribute that tells the bars apart.
+    const geometry = (rect: Record<string, string>) =>
+      [rect.x, rect.y, rect.width, rect.height, rect.rx, rect.transform].join(" ");
+    expect([...glow].map(geometry).sort()).toEqual([...crisp].map(geometry).sort());
+
+    const { container } = render(<Mark />);
+    const drawn = [...container.querySelectorAll("rect")].map((rect) => {
+      const out: Record<string, string> = {};
+      for (const name of ["x", "y", "width", "height", "rx", "transform"]) {
+        out[name] = rect.getAttribute(name) ?? "";
+      }
+      return out;
+    });
+
+    expect(
+      drawn.map(geometry).sort(),
+      `The mark and docs/superpowers/specs/assets/tervin-mark.svg have parted. The asset ` +
+        `is the authority: it is what section 15 of the specification points at, what ` +
+        `docs/DESIGN.md's geometry table was written from, and what the app icon is ` +
+        `rendered from. A component that has drifted from it is a second mark.`,
+    ).toEqual([...crisp].map(geometry).sort());
+
+    // And the stem is still first in the component, which the sorted comparison above
+    // deliberately cannot see. The order is what makes two rectangles read as one letter.
+    expect(drawn.map((rect) => rect.width)).toEqual(["11", "42"]);
+  });
+
+  it("blends_across_the_same_two_stop_offsets_the_asset_does", () => {
+    // The offsets and not the colours: the asset writes the design's two hexes, because a
+    // standalone file cannot read a custom property, and the component writes the two
+    // chrome tokens those hexes are the Glow values of. What has to match is the shape of
+    // the blend, which is where each stop sits along it.
+    const stops = [...asset().matchAll(/<stop offset="([\d.]+)"/g)].map(([, offset]) => offset);
+    expect(stops, "the brand asset no longer declares a two-stop gradient").toEqual(["0", "1"]);
+
+    const { container } = render(<Mark />);
+    expect([...container.querySelectorAll("stop")].map((s) => s.getAttribute("offset"))).toEqual(
+      stops,
+    );
   });
 });

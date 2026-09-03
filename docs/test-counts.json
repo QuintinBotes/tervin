@@ -27,7 +27,7 @@
   },
   "vitest": {
     "command": "vitest run",
-    "tests": 4425,
+    "tests": 4428,
     "files": 317,
     "machine": "Darwin 25.6.0 arm64",
     "recorded": "2026-09-03"

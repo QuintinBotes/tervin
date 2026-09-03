@@ -390,7 +390,11 @@ describe("the accent, enumerated", () => {
       /className="tervin-mark-glow"/,
     );
     expect(declaration(rule(".tervin-mark-glow"), "opacity")).toBe("var(--tervin-mark-glow)");
-    expect(declaration(rule(".tervin-mark:hover .tervin-mark-glow"), "opacity")).toBe(
+    // The hover is read off the mark's *parent* rather than off the mark: at 16 or 20
+    // pixels the glyph is a target a pointer crosses by accident, and what a reader is
+    // pointing at is the control it sits in. Written without naming that control, so a
+    // second surface drawing the mark lights it too.
+    expect(declaration(rule(":hover > .tervin-mark .tervin-mark-glow"), "opacity")).toBe(
       "var(--tervin-mark-glow-hover)",
     );
   });
