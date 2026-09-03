@@ -94,6 +94,50 @@ Everything in §1 above is the mechanism; none of it is a report.
   rotor from everywhere and read out a shell, a directory and a host belonging to a
   rectangle nobody was looking at. Four landmarks on eleven surfaces and five on one is a
   smaller claim than the old four-everywhere, and it is the true one.
+- **Both renderings of the surface list are reachable, and each says where you are in the
+  way its own pattern asks.** The rail is a `navigation` landmark of twelve buttons, one
+  tab stop each, and the one you are on carries `aria-current="page"`, which is announced
+  as "current page" rather than as "true":
+  `is_a_navigation_landmark_with_one_item_per_surface` and
+  `says_which_surface_is_current_with_the_attribute_the_fill_and_the_bar_both_read`. The
+  tab row is a `tablist` and is one stop with the arrows moving inside it, wrapping at both
+  ends and taking the keyboard with the selection:
+  `is_one_tab_stop_with_the_arrows_moving_inside_it`,
+  `moves_between_tabs_with_the_arrows_and_wraps_at_both_ends` and
+  `takes_the_keyboard_with_the_selection_when_an_arrow_moves_it`. The two are not the same
+  pattern because they are not the same thing: a rail of places is navigation, where every
+  place is worth a stop, and a strip of five is a tablist, where the pattern is one stop
+  and the arrows. `marks_the_surface_you_are_on_exactly_once_in_each_rendering` walks all
+  twelve on the mounted shell, so the two cannot disagree about where you are.
+- **The chevron says what it will do**, "Expand the rail" or "Collapse the rail", rather
+  than naming the state it is in, and the rail's badge says what it counts rather than only
+  how many. `offers_the_chevron_as_what_it_will_do_rather_than_as_what_the_rail_is`.
+- **The identity menu can be walked with the arrows.** It is the Glow `Kebab`, which claims
+  `role="menu"`, and a menu a keyboard can only Tab through is a promise the role makes and
+  the component does not keep. One row is in the tab order, ArrowDown and ArrowUp move
+  between rows and wrap at both ends, Home and End reach the ends, Escape closes and puts
+  the keyboard back on the trigger, and opening from the keyboard lands on the first
+  walkable row while opening with a pointer moves nothing:
+  `walks_down_the_rows_and_wraps_at_the_bottom`, `walks_up_the_rows_and_wraps_at_the_top`,
+  `reaches_the_ends_with_home_and_end`,
+  `lands_on_the_first_row_when_the_menu_is_opened_from_the_keyboard`,
+  `leaves_the_keyboard_where_it_was_when_the_menu_is_opened_with_a_pointer` and
+  `closes_on_escape_from_a_row_and_puts_the_keyboard_back_on_the_trigger`, with
+  `walks_its_rows_with_the_arrows_and_stops_before_the_footer_the_version_is_in` holding
+  the identity's own sheet, whose footer is not a row a walk may fall into.
+  **The walk steps over a disabled row and has no choice**, because the refusal is the
+  native `disabled` attribute and a disabled button cannot take focus:
+  `steps_over_a_disabled_row_because_a_disabled_row_cannot_take_focus_at_all`. What that
+  costs is that a reader walking with the arrows never lands on the three dimmed outward
+  rows and so never hears their `aria-describedby`. It is acceptable only because the
+  reason for those rows is not on any one of them: it is the sheet's own footer, which is
+  drawn the whole time the rows are.
+- **No control is nested inside another on any of the twelve surfaces.** A button inside a
+  button is rearranged by the parser into a sibling, so the tree a person operates stops
+  being the tree anybody wrote:
+  `nests_no_control_inside_another_control_on_any_surface` walks the whole document on each
+  surface, and counts what it walked so an empty answer cannot come from a shell that
+  failed to mount.
 - **Every dialog is swept the same way.** The census of dialogs is derived from `App.tsx`
   rather than kept by hand, so an overlay added later fails
   `the_list_above_covers_every_dialog_the_workspace_can_open` until it is covered.

@@ -699,7 +699,9 @@ sentence each one reads as, and `railExpanded`, a settings row of its own follow
 pattern `inspectorOpen` and `listColumnWidth` set, behind the chevron at the foot. It replaced a
 footer dock that drew the same list as a row of labels, which twelve of them do not fit:
 `design/columns.test.ts` measured the row past the window's right edge. A column has as much
-room as the window is tall.
+room as the window is tall. It has no test file of its own: its claims are the frame's, in
+`shell.dom.test.tsx`, which reads the twelve items, the mark on the current surface, the two
+widths off `glow.css` and the chevron writing the setting in both directions.
 
 ### ToastHost: everything Tervin says without being asked
 
@@ -715,7 +717,8 @@ waiting on an answer and nothing here may take one away.
 It replaced the notice rail, a band between the surface and the footer, and what that band
 cost is the whole argument: it was `flex: none` above the only region that grows, so every row
 it gained came out of the terminal, and the rows that caused it are the ones nobody has read
-yet. `app.notices.dom.test.tsx`: 9 tests.
+yet. `app.notices.dom.test.tsx`: 11 tests, two of them the 25vh cap and the arrival order,
+which is the growth bound the notice rail had and the host at first did not.
 
 ---
 
@@ -1085,12 +1088,22 @@ as far apart as `bg` against `line`.
 
 ### Nav badge — `.nav-badge`
 
-A bare count beside a surface label in the top bar: 10.5px mono, tabular figures, `--dim`,
-**no chip**. A chip around one digit is a control-shaped thing that cannot be pressed,
-inside a button that can. Tabular figures because 1 and 2 must not move the label beside
-them as the count changes. `--dim` rather than a state colour: three surfaces carry one of
-these and they count three different things, so a colour would be three meanings on one hue
-— what the number counts is the button's accessible name and its tooltip, derived together.
+A bare count beside a surface label: 10.5px mono, tabular figures, `--dim`, **no chip**. A
+chip around one digit is a control-shaped thing that cannot be pressed, inside a button
+that can. Tabular figures because 1 and 2 must not move the label beside them as the count
+changes. `--dim` rather than a state colour: the surfaces that carry one count different
+things, so a colour would be several meanings on one hue, and what the number counts is the
+button's accessible name and its tooltip, derived together.
+
+**The rule has no wearer, and that is a leftover of the shell rather than a decision.** It
+was the footer dock's badge; the dock went with phase 2b and the surface rail draws the
+Glow `Rail`'s own `.glow-rail-badge` instead, which is amber and is a count of what is
+waiting on you. Both read the same `badgeFor`, so nothing about the derivation moved. The
+rule and its two censuses in `contrast.test.ts` are still in the tree, and
+`draws_the_nav_badge_as_a_bare_count_with_no_border_and_no_fill` in `components.test.ts`
+now reads a call site in `App.tsx` that is not there, which makes its last assertion
+vacuous. Deleting the rule is the `.chip-waiting` treatment and is a change to the
+stylesheet rather than to this document.
 
 ### Tab label
 
@@ -1127,9 +1140,13 @@ ruled sides would be asserted against nothing and would pass however they were d
 
 32 tall, label in `--muted` at 400, active is `--ink` at 600 over a 2px accent bottom
 border. The border is reserved on every item rather than added to the selected one, so the
-label does not shift 2px as the selection walks the row. The top bar is the only place
-surfaces are switched, and a pill per surface would read as a row of buttons rather than as
-a statement of where you are.
+label does not shift 2px as the selection walks the row. A pill per item would read as a row
+of buttons rather than as a statement of where you are.
+
+**No surface is switched with this any more.** It was the top bar's own row of surfaces and
+then the footer dock's; the twelve are the surface rail and the five are the Glow `Tabs` in
+the bar, and neither is this rule. Two readers are left, one of each form: `MarkdownView`'s
+file strip across, and Settings' section rail down.
 
 **Stacked — `.nav-col > .nav-item`.** Settings' section rail is the same component read down
 instead of across. **36** tall, radius **12**, full width, and the selected row is the accent
@@ -1258,8 +1275,9 @@ drawn on the terminal grid. Selected is the accent as a
 fill with the label in `--accent-ink`; idle is a 1px `--line` outline with `--ink-2` text.
 `aria-pressed` carries the state as well as the fill, so a row of chips whose chosen one is
 known only by colour is not reachable through this component — a toggle rather than the
-`aria-selected` the nav, the dock and three row geometries use, because those mark where you
-are among places and a chip changes what the list beside it shows.
+`aria-selected` the tab row and three row geometries use, or the `aria-current` the surface
+rail uses, because those mark where you are among places and a chip changes what the list
+beside it shows.
 
 A panel's corner and not a button's: the one place a control in this product takes a
 container's, and the same corner the command bar's own `.ctl` chips take: a chip is a rounded

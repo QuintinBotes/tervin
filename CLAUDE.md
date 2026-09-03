@@ -240,23 +240,26 @@ Breaking one of these looks harmless and is not.
 - **Panes are a tree, not a list.** Splitting one half of an existing split is the
   second thing anyone does in a terminal, and a list cannot express it.
 - **There are twelve surfaces and exactly one list of them.** `SURFACES` is exported from
-  `App.tsx`, and the switcher, the command palette, the keymap's dispatch and every test
-  that enumerates surfaces read it rather than declaring their own. This is a defect that
-  already happened: the palette built its Surface rows from a literal of its own, the copy
-  fell a member behind, and History was the one surface a search could not find, while
-  being bound to a chord, drawn in the nav and named in the keymap's action table. Two
-  lists cannot disagree if there is one.
+  `App.tsx`, and the surface rail, the tab row, the command palette, the keymap's dispatch
+  and every test that enumerates surfaces read it rather than declaring their own. This is
+  a defect that already happened: the palette built its Surface rows from a literal of its
+  own, the copy fell a member behind, and History was the one surface a search could not
+  find, while being bound to a chord, drawn in the nav and named in the keymap's action
+  table. Two lists cannot disagree if there is one.
 
   **Five carry `tab: true`, which is a second rendering rather than a second list.**
-  Terminal, Board, Agents, Specs and Settings; `TAB_SURFACES` is that filter, and the
-  shell's tab row reads it when the shell task lands. Nothing in the tree reads it yet.
+  Terminal, Board, Agents, Specs and Settings; `TAB_SURFACES` is that filter, and
+  `shell/TopBar.tsx`'s tab row is what reads it. The rail draws all twelve and the row
+  draws those five, and `marks_the_surface_you_are_on_exactly_once_in_each_rendering` in
+  `shell/shell.dom.test.tsx` walks every surface through both so the two renderings cannot
+  disagree about where you are.
   **`lib/keymap.ts` writes the twelve ids a second time** and cannot avoid it, because
   `App.tsx` imports that module and the reverse would be a cycle;
   `every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does` in
   `app.keybindings.dom.test.tsx` sees both files and fails when they disagree. **Four are
   not built yet**, Overview, Board, Runs and Insights, and each says so on its own face
-  and names the specification, because a surface missing from the switcher is this defect
-  and one that switches to a blank rectangle is a silent disabled control.
+  and names the specification, because a surface missing from the rail is this defect and
+  one that switches to a blank rectangle is a silent disabled control.
 - **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
   created and cleared only after a frame paints; a surviving marker steps down
   `webgl → canvas → dom` on next launch.

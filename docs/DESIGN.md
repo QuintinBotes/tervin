@@ -760,14 +760,58 @@ component:
 
 ## Layout
 
+**The window is one grid, and it has three regions.** A 56px command bar across the top;
+under it a row of two columns, the surface rail on the left and the surface's own column
+beside it. That is the whole frame. The rail's grid column is `auto`, so the two widths
+Geometry publishes are declared once by `.glow-rail` and the track is whatever the rail
+came out as; a copy of 64 and 220 in the frame would be the one that stops agreeing. The
+second row is `1fr`, which is what makes the surface the only region that grows and is
+the defect the notice rail used to be: a full-bleed band between the surface and the
+bottom of the window takes its space from the terminal every time somebody has to be told
+something. `ui/src/shell/Shell.tsx` is the whole arrangement and
+`ui/src/shell/shell.dom.test.tsx` reads both templates back off the rendered grid.
+
+**Two things are drawn out of that grid and neither is a row of it**: the toast host,
+fixed at the bottom centre over the well, and the overlays, drawn after the shell. Both
+are out of flow, so neither takes a track and neither can push the surface up.
+
+**The status bar is under the Terminal well and nowhere else.** It is a row inside that
+surface's own column rather than a band across the window, so a fact about a pane is drawn
+under the pane it is about rather than under whatever surface happens to be up. The other
+eleven surfaces have no such band, and the `contentinfo` landmark is drawn only where the
+band is. This is a smaller claim than the rail it replaced made, and it is the true one:
+the rail said `zsh · proj` from every surface, including the ones with no pane on them.
+
+**The rail collapses and nothing else does.** 64 to 220 and back, on the chevron pinned to
+its bottom edge, with the preference persisted as `railExpanded`; there is nothing between
+the two widths, and no window width moves it. That is the product's whole collapse
+mechanism now that the top bar's navigation has moved onto the rail, and it is the reason
+the two bars can be rigid: they give way by eliding text and by nothing else.
+
+The design states three breakpoints and Tervin builds one of the behaviours behind them,
+which is worth writing down rather than implying:
+
+| Breakpoint | Width | What the design asks for | What this tree does |
+|---|---|---|---|
+| Compact | 1280 to 1439 | the right dock behind a toggle; Board columns 300 | the inspector force-closes on the computed width below, which is a measurement rather than a breakpoint; the Board is not built |
+| Standard | 1440 to 1919 | the full three-column Terminal; Board columns 340 | the arrangement the window opens at, and the width `columns.test.ts` measures the 480 pill against |
+| Wide | 1920 and up | content capped at 1800 and centred | nothing branches on it |
+
+Nothing in `ui/src` reads any of the three, and phase 2c is where the Board's columns and
+the 1920 cap arrive. The one width the tree does hold to is the minimum, which is not a
+breakpoint but a floor: `columns.test.ts` reads it out of `crates/tervin-app/tauri.conf.json`
+rather than restating it, and measures the bar, the rail and the well against it.
+
 - Agent UI never exceeds ~30% of the window by default. **This governs the terminal-first arrangement**,
   where the agent chrome is the inspector beside the well and a chip in the top bar. It caps how much of a
   terminal the agents may take and not how much of a surface: the Agents surface and its Mission Control
   mode are agent UI end to end and use the full window, the way Review and History do.
-- **Collapse, never squeeze.** Below a threshold, hide the column and give it a button to come back with.
-  Never shrink buttons until labels wrap or clip. **There is no overflow menu in Tervin**, and no `⋯`
-  appears anywhere in `ui/src`: the two mechanisms the product has are the hide-and-restore above and,
-  for the two shell bars, eliding text.
+- **Collapse, never squeeze.** Hide the column and give it a button to come back with; never shrink
+  buttons until labels wrap or clip. **There is no overflow menu in Tervin**, and no `⋯` appears
+  anywhere in `ui/src`: the two mechanisms the product has are the hide-and-restore above and,
+  for the two shell bars, eliding text. Exactly two things hide and come back, and neither is a
+  surface losing a column at a width: the context inspector, on the computed force-close below,
+  and the surface rail, on its own chevron.
 - Every flex child holding text: `min-width:0` plus
   `overflow:hidden; text-overflow:ellipsis; white-space:nowrap`. **`min-width` alone does nothing on a
   `.btn`**, which is `flex: 0 0 auto` so a label never wraps inside a fixed height: a control that is
@@ -801,10 +845,8 @@ component:
 - **A two-column surface has two columns at every width the window permits.** It collapsed to one
   below **860px** and returned via a button, on the argument that two columns at 700px are two
   unusable ones; that argument is unchanged and the threshold is gone, because the minimum window
-  is **1280 by 760** and nothing can reach 860. The design's own breakpoints are **1280**, **1440**
-  and **1920**: what moves across them is the Board's column width and, above 1920, a cap on the
-  content, and none of the three hides a column. `NARROW` in `App.tsx` went with the branch it
-  chose.
+  is **1280 by 760** and nothing can reach 860. `NARROW` in `App.tsx` went with the branch it
+  chose, and the three breakpoints in the table above hide nothing, which is what let it go.
 - **The context inspector force-closes below the width at which the well would hold fewer than 80 columns,
   and that width is computed rather than chosen.** 330 of inspector, 14 of surface padding each side and
   14 of gap, the pane's own 8 each side, two 1px well borders and xterm's 15px scrollbar gutter; plus the
