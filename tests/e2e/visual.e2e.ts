@@ -849,10 +849,12 @@ describe("The pictures committed beside this suite", () => {
       await pinWidth(width.cssWidth);
       const bar = await browser.execute(probeForTopBarControls);
       // A bar with nothing in it would report no overlap and pass, which is the one way
-      // this could be green about nothing. Ten at both widths, because nothing in this bar
-      // branches on width any more: the mark, the five tabs of `TAB_SURFACES`, the palette
-      // pill, the repository chip, the agent profile and the application menu. The waiting
-      // chip is drawn only while something is waiting and nothing is, in this run.
+      // this could be green about nothing. Eleven at both widths, because nothing in this
+      // bar branches on width any more: the mark's button, the five tabs of `TAB_SURFACES`,
+      // the palette pill, and the four buttons of the right cluster (the default agent chip,
+      // the git chip, the bell and the identity trigger). The health dot and the sparkline
+      // are readouts, not buttons. The git chip is drawn only inside a repository, so a
+      // harness whose window is not in one counts ten; this one launches from the checkout.
       //
       // **Derived from the composition rather than from a run**, and saying so is the
       // honest form: the commit that rebuilt this shell could not take a picture, so the
@@ -860,7 +862,7 @@ describe("The pictures committed beside this suite", () => {
       // anybody has seen. It fails loudly and legibly the first time the harness is run,
       // which is the right way for an unverified number to be wrong.
       expect(`${width.cssWidth}: ${bar.controls.length} controls`).toBe(
-        `${width.cssWidth}: 10 controls`,
+        `${width.cssWidth}: 11 controls`,
       );
       const overlaps = overlappingControls(bar.controls);
       console.log(
