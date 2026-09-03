@@ -130,7 +130,7 @@ afterEach(() => {
  * debounce is 140ms, well inside `waitFor`'s default patience.
  */
 async function mount() {
-  const view = render(<HistorySurface narrow={false} />);
+  const view = render(<HistorySurface />);
   await waitFor(() => expect(lastFilter()).toBeDefined());
   return view;
 }

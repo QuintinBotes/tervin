@@ -561,7 +561,7 @@ describe("The ignore-list and the surfaces it belongs to", () => {
     expect(BASELINED_SURFACES.map((s) => s.name)).toEqual(
       // Named rather than counted, so adding a fourth baseline is a deliberate act with
       // a diff on this line: every picture is one somebody has to look at when it moves.
-      ["top-bar", "status-rail", "key-reference"],
+      ["top-bar", "status-bar", "key-reference"],
     );
   });
 
@@ -577,19 +577,23 @@ describe("The ignore-list and the surfaces it belongs to", () => {
 });
 
 describe("The widths a picture is stored at", () => {
-  it("are_720_and_1440_and_straddle_the_threshold_the_shell_collapses_at", () => {
+  it("are_the_window_minimum_and_the_width_it_opens_at", () => {
     // Named rather than counted, for the same reason `BASELINED_SURFACES` is: adding a
     // width multiplies the committed pictures by the number of surfaces, and every one of
     // them is a picture somebody has to look at when it moves.
-    expect(BASELINE_WIDTHS.map((width) => width.cssWidth)).toEqual([720, 1440]);
-    // The threshold `ui/src/App.tsx` declares, and the whole reason there are two widths
-    // rather than one: below it every two-column surface drops a column and the top bar
-    // drops its second route to the palette, so these are two arrangements of the shell
-    // rather than two sizes of one. Restated here and in `visual.e2e.ts`, where the
-    // rendered window is held to it.
-    const narrow = 860;
-    expect(BASELINE_WIDTHS.filter((width) => width.cssWidth < narrow)).toHaveLength(1);
-    expect(BASELINE_WIDTHS.filter((width) => width.cssWidth >= narrow)).toHaveLength(1);
+    expect(BASELINE_WIDTHS.map((width) => width.cssWidth)).toEqual([1280, 1440]);
+    // **Both come from `tauri.conf.json` now, and that is the change.** They were 720 and
+    // 1440, one on each side of `NARROW` in `App.tsx`, which made them two *arrangements*
+    // of the shell rather than two sizes of one. The v3 window minimum is 1280 by 760,
+    // which puts 860 out of reach, so the collapse was deleted and the narrow width is the
+    // narrowest window a person can make. Read out of the config rather than restated, so
+    // the pair cannot drift from the window they are pictures of.
+    const conf = fs.readFileSync(
+      path.join(import.meta.dirname, "..", "..", "crates", "tervin-app", "tauri.conf.json"),
+      "utf8",
+    );
+    expect(BASELINE_WIDTHS[0]!.cssWidth).toBe(Number(/"minWidth"\s*:\s*(\d+)/.exec(conf)![1]));
+    expect(BASELINE_WIDTHS[1]!.cssWidth).toBe(Number(/"width"\s*:\s*(\d+)/.exec(conf)![1]));
     // Each carries its own reason, which is what stops a third arriving without one.
     for (const width of BASELINE_WIDTHS) expect(width.what.length).toBeGreaterThan(40);
     // The window is pinned to the wider of the two between scenarios, and the list ends
@@ -634,7 +638,7 @@ describe("A frame taken at a width no picture is stored at", () => {
     // It names the width it got and the widths it stores, because the two together are
     // the diagnosis: a window that did not become the size it was told to.
     expect(verdict.message).toContain("1728 CSS pixels is not one of the widths");
-    expect(verdict.message).toContain("720");
+    expect(verdict.message).toContain("1280");
     expect(verdict.message).toContain("1440");
     // A refusal is not a comparison, so nothing is written and no count is reported.
     expect(verdict.message).not.toContain("pixels differ");

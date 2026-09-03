@@ -75,12 +75,13 @@ describe("the Glow button", () => {
     expect(button.classList.contains("is-primary")).toBe(false);
   });
 
-  it("takes_the_form_rung_by_default_and_the_other_two_when_asked", () => {
-    // Roles rather than sizes: 32 is a control inside a row of content, 36 is a form
-    // control, 44 is the action that ends a dialog. The default is the form rung because
-    // that is where most of them live.
-    const rungs: Array<[undefined | "inline" | "form" | "modal", string]> = [
+  it("takes_the_form_rung_by_default_and_the_other_three_when_asked", () => {
+    // Roles rather than sizes: 28 is a control inside a chrome band, 32 is a control inside
+    // a row of content, 36 is a form control, 44 is the action that ends a dialog. The
+    // default is the form rung because that is where most of them live.
+    const rungs: Array<[undefined | "band" | "inline" | "form" | "modal", string]> = [
       [undefined, "is-form"],
+      ["band", "is-band"],
       ["inline", "is-inline"],
       ["form", "is-form"],
       ["modal", "is-modal"],
@@ -246,5 +247,78 @@ describe("the Glow button", () => {
       </Button>,
     );
     expect(worded.container.querySelector("button")!.getAttribute("aria-label")).toBeNull();
+  });
+
+  it("draws_the_band_rung_at_the_filter_chips_height_and_the_metadata_type_rung", () => {
+    // The rung the shell's 28px bands needed, and it is a rung rather than a squeeze: 28 is
+    // `--h-28`, which the filter chip already stands at. The type drops with it, to the
+    // 11.5px the metadata around such a band is set in, which is the same decision
+    // `base.css` records at `.btn-xs`, and the reason this is not simply "a short button".
+    const band = rule(".glow-button.is-band");
+    expect(band).toContain("height: var(--h-28)");
+    expect(band).toContain("font-size: var(--text-meta)");
+
+    // And it is not the chip's own rule wearing a button's name: a chip takes no pressed
+    // state, and this rung exists because two toggles in the shell live in 28px bands.
+    expect(band).not.toContain("border-radius");
+  });
+
+  it("passes_a_title_a_pressed_state_a_description_and_a_test_id_straight_through", () => {
+    // Four attributes the shell needs and none of them a style decision. The status bar's
+    // inspector toggle is the control they arrived for: it is found by a test id in four
+    // files, it carries the whole of a refusal in its tooltip, and it says whether the
+    // column it toggles is open.
+    const { container } = render(
+      <Button
+        variant="ghost"
+        size="band"
+        title="The context inspector · ⌘B"
+        pressed
+        describedBy="why-not"
+        testId="bar-inspector"
+        onClick={() => {}}
+      >
+        hide inspector
+      </Button>,
+    );
+    const button = container.querySelector("button")!;
+    expect(button.getAttribute("title")).toBe("The context inspector · ⌘B");
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(button.getAttribute("aria-describedby")).toBe("why-not");
+    expect(button.getAttribute("data-testid")).toBe("bar-inspector");
+    // Absent rather than empty on a button that asks for none of them, so a control with
+    // nothing to add does not acquire an attribute a screen reader has to read past.
+    cleanup();
+    const plain = render(
+      <Button variant="ghost" onClick={() => {}}>
+        Cancel
+      </Button>,
+    ).container.querySelector("button")!;
+    for (const attribute of ["title", "aria-pressed", "aria-describedby", "data-testid"]) {
+      expect(plain.hasAttribute(attribute), `a plain button carries ${attribute}`).toBe(false);
+    }
+  });
+
+  it("lets_a_disabled_controls_own_reason_win_over_a_description_the_caller_passed", () => {
+    // The rule this component exists to guarantee is that a disabled control is never
+    // silent, and a caller's `describedBy` replacing the reason would take it away at
+    // exactly the moment it matters.
+    const { container } = render(
+      <Button
+        variant="primary"
+        disabled
+        disabledReason="No agent profile is configured."
+        describedBy="something-else"
+        onClick={() => {}}
+      >
+        Launch agent
+      </Button>,
+    );
+    const button = container.querySelector("button")!;
+    const described = button.getAttribute("aria-describedby")!;
+    expect(described).not.toBe("something-else");
+    expect(container.querySelector(`#${described}`)!.textContent).toBe(
+      "No agent profile is configured.",
+    );
   });
 });

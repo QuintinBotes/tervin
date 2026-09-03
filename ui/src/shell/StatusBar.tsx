@@ -25,15 +25,14 @@
  * absent, and the isolation indicator between them draws the one tier Tervin can
  * currently observe.
  *
- * **What the rail drew and this does not.** The surface dock, which is navigation and is
- * task 2's tab row; and `RailThreadLink`, the route from a pane to the Thread driving it,
- * which is a control rather than a fact and belongs with the rest of the navigation being
- * rebuilt in task 2. The rail still draws both until that task removes it.
+ * **What the rail drew and this does not.** The surface dock, which is navigation and is the
+ * shell's rail and tab row. Everything else the rail carried is here, and the route from a
+ * pane to the Thread driving it is here twice over: `RailThreadLink` was a button beside the
+ * state it was about, and the state is the link now.
  *
  * The derivations are the rail's own, imported rather than rewritten. Two components
  * reading one store is one answer twice; two components each deriving a number from a
- * copy of the rule is one answer and a divergence waiting to happen, and for the length
- * of one task both of these are on screen at once.
+ * copy of the rule is one answer and a divergence waiting to happen.
  */
 
 import { useEffect, useState } from "react";
@@ -47,7 +46,7 @@ import {
   railGitHasNews,
   withChord,
 } from "../App";
-import { Chip } from "../design/glow";
+import { Button, Chip } from "../design/glow";
 import { disclosureRailLabel, disclosureRailTitle } from "../lib/disclosure";
 import { formatChord } from "../lib/keymap";
 import { placementNote } from "../lib/placement";
@@ -71,11 +70,29 @@ export function StatusBar() {
   // Read before the guard below and not after it, because a hook that runs on one render
   // and not the next is a violation of the rules of hooks rather than a saving.
   const onTerminal = s.surface === "terminal";
-  const thread = (s.activeThreadId ? s.threads[s.activeThreadId] : null) ?? null;
-  const pane = (() => {
-    const tab = s.tabs.find((t) => t.id === s.activeTabId);
-    return tab?.activePaneId ? s.panes[tab.activePaneId] : undefined;
+  const paneId = s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId ?? null;
+  const pane = paneId ? s.panes[paneId] : undefined;
+  /**
+   * Which session this band is about: the one running in the pane in front of you, and the
+   * focused one where the pane is running nothing.
+   *
+   * **The pane's own comes first, and that is the band moving under the well rather than a
+   * preference.** The rail this replaces ran along the bottom of the window and had one
+   * honest subject, the Thread the workspace was focused on. This band is under a
+   * *rectangle*, and every other field on it is a fact about that rectangle: the shell, the
+   * directory, the host, whether commands become Blocks. A mode and a model beside them
+   * belonging to some other session would be the one line in the product where the subject
+   * changes halfway along.
+   *
+   * The store's own record and not the pane's pointer alone: `forgetThread` can take the
+   * row away while the pane goes on running, and a band naming a timeline that no longer
+   * exists is worse than one naming none.
+   */
+  const paneThread = (() => {
+    const id = paneId ? s.panes[paneId]?.threadId : null;
+    return id ? (s.threads[id] ?? null) : null;
   })();
+  const thread = paneThread ?? (s.activeThreadId ? (s.threads[s.activeThreadId] ?? null) : null);
   const meta = thread?.info?.metadata;
   // Derived here for the same reason every other surface derives it: a state written
   // down in this component would be the one a user goes on reading longest after it
@@ -183,6 +200,13 @@ export function StatusBar() {
     <div
       className="row"
       data-testid="statusbar"
+      // The landmark the status rail carried, and the label with it. A rotor lists
+      // landmarks out of position, so the name is what the region says rather than where it
+      // sits. It moves with the facts: this is the region that holds them now, and it is
+      // drawn under the Terminal well only, so on every other surface the workspace has no
+      // status region at all rather than an empty one.
+      role="contentinfo"
+      aria-label={t("app.rail.label")}
       style={{
         // The design's own 28, read from the rung the scale already has rather than
         // written again here.
@@ -190,12 +214,11 @@ export function StatusBar() {
         flex: "none",
         padding: "0 var(--sp-5)",
         gap: "var(--sp-7)",
-        // The floor's two halves, the same pair `.zone-rail` carries: a rule above and a
-        // fill of its own. `--tervin-raised` rather than the design's translucent page,
-        // because a flat chrome has nothing behind this band to show through and because
-        // a floor is not the brightest surface in the room, which is the rule
-        // `app.zones.dom.test.tsx` holds the rail to and this band is the same kind of
-        // thing.
+        // The floor's two halves: a rule above and a fill of its own. `--tervin-raised`
+        // rather than the design's translucent page, because a flat chrome has nothing
+        // behind this band to show through and because a floor is not the brightest
+        // surface in the room, which is the rule `app.zones.dom.test.tsx` holds this band
+        // to and the status rail before it.
         borderTop: "1px solid var(--tervin-line)",
         background: "var(--tervin-raised)",
         // The chrome's mono, not the terminal's: this is machine vocabulary in furniture,
@@ -391,20 +414,7 @@ export function StatusBar() {
         </span>
       )}
 
-      {status && (
-        <span
-          className={`truncate tone-${status.tone}`}
-          data-testid="bar-thread-state"
-          // The note where there is one, and the phrase itself where there is not.
-          // `waiting for approval · observed` is the longest thing this line says, so it
-          // is the slot the ellipsis reaches first, and `threadStatus` writes a note for
-          // some states and not others.
-          title={status.note ?? `${status.label}${!status.enforceable ? " · observed" : ""}`}
-        >
-          {status.label}
-          {!status.enforceable && " · observed"}
-        </span>
-      )}
+      {status && <ThreadState status={status} paneId={paneThread ? paneId : null} thread={paneThread} />}
 
       {/* Tokens, money, or whichever of the two the runtime reported. Absent for a
           runtime that has priced nothing, which is not the same as free, and is why there
@@ -457,8 +467,109 @@ export function StatusBar() {
         {disclosureRailLabel(s.disclosure)}
       </span>
 
+      <ReturnLink />
       <InspectorToggle keymap={keymap} />
     </div>
+  );
+}
+
+/**
+ * What the session is doing, and the route into Tervin's record of it.
+ *
+ * The state was a word and the route was a button somewhere else, which is one fact and one
+ * control with nothing joining them. Both directions of that route existed as ideas and
+ * neither worked: `Pane.threadId` was declared from the beginning and written by nothing, so
+ * a pane running an agent knew it only in the sense that the agent's output was on its
+ * screen, and `ObservedNotice`'s **Show the pane** looked its pane up by the id the *host*
+ * generated in a tree keyed by the ids this window generated, so it matched nothing and drew
+ * nothing.
+ *
+ * **The word is the link, where there is somewhere to go.** A pane with a Thread behind it
+ * says `waiting for approval` and pressing that opens the Thread; a pane with none says the
+ * same word as text. That is one element rather than a word beside a button that repeats it,
+ * and the difference between the two forms is the thing the reader can act on.
+ *
+ * The link is drawn only where the pane has a Thread of its own, so what is pressed is
+ * never a route into a session other than the one the pane is running; where the band is
+ * describing the focused Thread instead, the word is a word.
+ *
+ * No claim about control: an agent started in a pane is one Tervin watches, and the panel
+ * that opens says so where there is room to.
+ */
+function ThreadState({
+  status,
+  paneId,
+  thread,
+}: {
+  status: NonNullable<ReturnType<typeof threadStatus>>;
+  /** The pane the Thread below is running in, or null when there is nowhere to go. */
+  paneId: string | null;
+  thread: ReturnType<typeof useWorkspace.getState>["threads"][string] | null;
+}) {
+  const s = useWorkspace();
+  const paneThread = thread;
+  // The note where there is one, and the phrase itself where there is not. `waiting for
+  // approval · observed` is the longest thing this line says, so it is the slot the ellipsis
+  // reaches first, and `threadStatus` writes a note for some states and not others.
+  const note = status.note ?? `${status.label}${!status.enforceable ? " · observed" : ""}`;
+  const words = (
+    <>
+      {status.label}
+      {!status.enforceable && " · observed"}
+    </>
+  );
+
+  if (!paneId || !paneThread) {
+    return (
+      <span className={`truncate tone-${status.tone}`} data-testid="bar-thread-state" title={note}>
+        {words}
+      </span>
+    );
+  }
+
+  return (
+    <button
+      // The band's own link: no border, no fill, no height of its own, so a control in a
+      // 28px band with `overflow: hidden` is the words and not a box drawn around them.
+      className={`bar-link truncate tone-${status.tone}`}
+      data-testid="bar-thread-state"
+      onClick={() => s.revealPaneThread(paneId)}
+      // Names what the Thread is before offering it, because "Thread" is the product's word
+      // and the reader in a terminal pane is looking at the agent rather than at Tervin's
+      // record of it.
+      title={`${note}\n${paneThread.runtimeId} is running in this pane. This opens Tervin's record of it, “${paneThread.title}”.`}
+    >
+      {words}
+    </button>
+  );
+}
+
+/**
+ * The way back to wherever a reveal came from.
+ *
+ * **It replaces the route out rather than joining it.** After crossing from a Thread you are
+ * standing on that Thread's own pane, so an `Open the Thread` beside a `Back to …` would be
+ * two controls with one destination and only one of them says where you came from. The
+ * store's `returnPlace` is written by a reveal and cleared by the user moving of their own
+ * accord, so this is drawn exactly while a way back is a true offer; `ThreadPanel` draws the
+ * other end.
+ */
+function ReturnLink() {
+  const s = useWorkspace();
+  if (!s.returnPlace) return null;
+
+  return (
+    <Button
+      variant="ghost"
+      size="band"
+      testId="bar-return"
+      onClick={() => s.returnFromReveal()}
+      // "the surface, the Thread and the pane you came from" rather than "that were in front
+      // of you before you came here": the three things restored are the claim.
+      title={t("app.rail.back")}
+    >
+      {s.returnPlace.label}
+    </Button>
   );
 }
 
@@ -487,12 +598,11 @@ export function StatusBar() {
  * site on this band: the band is drawn under the Terminal well and the Agents surface has
  * no terminal well, so a branch for it would be a sentence that can never be read.
  *
- * `.btn btn-xs` rather than the Glow ghost button, and the reason is arithmetic. The Glow
- * button's smallest rung is `inline` at 32 and this band is 28, so a Glow button here is
- * clipped top and bottom by the `overflow: hidden` that keeps the band off the terminal.
- * The library's 28px control is the filter chip, which is a chip and takes neither a
- * `title` nor a test id, and this control needs both: the tooltip is the whole of the
- * refusal above. Until the Glow set has a 28px button, this is the shell's own.
+ * The Glow ghost button at the `band` rung, which is the library's 28px control and arrived
+ * for this band. It was `.btn btn-xs` for one task, because the smallest Glow rung was
+ * `inline` at 32 and a 32px control in a 28px band with `overflow: hidden` is clipped top
+ * and bottom; the rung is on the scale, so what changed is that the library has it rather
+ * than that the band grew.
  */
 function InspectorToggle({ keymap }: { keymap: ReturnType<typeof useKeymap> }) {
   const s = useWorkspace();
@@ -520,21 +630,22 @@ function InspectorToggle({ keymap }: { keymap: ReturnType<typeof useKeymap> }) {
 
   return (
     <>
-      <button
-        className="btn btn-xs"
-        data-testid="bar-inspector"
-        aria-pressed={visible}
+      <Button
+        variant="ghost"
+        size="band"
+        testId="bar-inspector"
+        pressed={visible}
         title={refusal ?? withChord(keymap, "The context inspector", "inspector.toggle")}
         // Announced to a screen reader as the control's own description, so the reason
         // arrives with the control rather than as a row somewhere else on the page.
-        aria-describedby={askedAndRefused ? "bar-inspector-refusal" : undefined}
+        describedBy={askedAndRefused ? "bar-inspector-refusal" : undefined}
         onClick={() => {
           if (refusal) setAskedAndRefused(true);
           s.toggleInspector();
         }}
       >
         {visible ? "hide inspector" : "show inspector"}
-      </button>
+      </Button>
       {askedAndRefused && refusal && (
         <span
           id="bar-inspector-refusal"

@@ -495,10 +495,32 @@
 }
 
 /*
- * The three paddings are the design's two plus `base.css`'s own inline one. 11px is what
- * `.btn` has always carried and is what keeps a Glow inline button the same width as the
- * legacy one it replaces in a row; 16 and 22 are the design's ghost and primary.
+ * The four paddings are the design's two, `base.css`'s own inline one, and the band's.
+ * 11px is what `.btn` has always carried and is what keeps a Glow inline button the same
+ * width as the legacy one it replaces in a row; 16 and 22 are the design's ghost and
+ * primary; `--sp-3` is the inset `.btn-xs` carries at the same height.
  */
+
+/*
+ * The band rung: a control inside a chrome band that is shorter than a button.
+ *
+ * 28 is the filter chip's height and it is on the scale, so this is a rung rather than a
+ * squeeze. It exists because two bands in this product are 28 tall: the status bar under
+ * the terminal well and the keyboard hint bar, and the smallest rung above it is 32, which
+ * a band with `overflow: hidden` clips top and bottom. The alternative was the filter chip,
+ * which is a chip: it is not a control, it takes no pressed state, and a shell that reached
+ * for it would be drawing something that reads as a filter and behaves as a button.
+ *
+ * The type drops with the height, to the 11.5px the metadata around it is set in, which is
+ * the same decision `base.css` records at `.btn-xs`: at the control rung the label would be
+ * the largest text in a row of 11.5px facts.
+ */
+.glow-button.is-band {
+  height: var(--h-28);
+  padding: 0 var(--sp-3);
+  font-size: var(--text-meta);
+}
+
 .glow-button.is-inline {
   height: var(--h-32);
   padding: 0 11px;
@@ -581,6 +603,26 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/*
+ * A toggle that is on: the same lift `base.css` gives `.btn[aria-pressed="true"]`.
+ *
+ * A lift and not the accent, because the toggles in this product all carry the state in
+ * their own label, "show inspector" against "hide inspector", so the fill reinforces a
+ * word that has already changed rather than being the only statement of it. Colour as the
+ * only statement of a state is on the instant-reject list, and a control whose label says
+ * nothing and whose only mark is a fill is exactly that.
+ *
+ * Written after the variants and deliberately *under* them in specificity: a pressed ghost
+ * button that the pointer is over still draws the hover fill, which is what the base sheet's
+ * equivalent achieves by ordering. A pressed control that changed fill under the pointer
+ * would flicker at exactly the moment you were about to press it again.
+ */
+.glow-button[aria-pressed="true"] {
+  background: var(--tervin-raised);
+  color: var(--tervin-ink);
+}
+
 
 /*
  * Why a disabled control is never silent.
@@ -1798,9 +1840,25 @@
   margin-left: auto;
 }
 
+/*
+ * The centre slot: the design's 480 as a basis, and the one thing in this bar that shrinks.
+ *
+ * `margin: 0 auto` is what centres it on the *window* rather than between two clusters of
+ * different widths, and it keeps working here: auto margins absorb positive free space, and
+ * when the free space is negative they collapse to zero and the flex shrink takes over. So
+ * at 1440 the pill is 480 and centred, and at the 1280 minimum the tab row and the cluster
+ * take the difference out of it.
+ *
+ * A basis and not a width, because everything else in the bar is rigid on purpose: the tab
+ * labels must not elide, since a tab reading `Setti…` is a place nobody can find, and the
+ * chips are `flex: 0 0 auto` each for a reason written beside its own rule. `columns.test.ts`
+ * measures what is left for the pill at the narrowest window and fails if it is less than
+ * the pill needs to say its own name.
+ */
 .glow-topbar-centre {
   margin: 0 auto;
-  flex: none;
+  flex: 0 1 480px;
+  min-width: 0;
 }
 
 /* ------------------------------------------------------------ the stat chip */

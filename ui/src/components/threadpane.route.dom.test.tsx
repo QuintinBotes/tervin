@@ -98,6 +98,20 @@ function press(label: string): void {
   fireEvent.click(found);
 }
 
+/**
+ * The status bar's thread-state field, which is the route out of the pane.
+ *
+ * **It was a button beside the state and it is the state.** `RailThreadLink` drew *Open the
+ * Thread* next to a word saying what that Thread was doing, which is one fact and one
+ * control with nothing joining them; the field is the link now, and the difference between
+ * the two forms, a `<button>` against a `<span>`, is exactly whether there is somewhere
+ * to go. So this returns the element only when it can be pressed, and the tests below read
+ * an absence the same way they always did.
+ */
+function threadLink(): HTMLButtonElement | null {
+  return document.querySelector<HTMLButtonElement>('button[data-testid="bar-thread-state"]');
+}
+
 /** The store's own id for the pane this window opened. */
 function windowPane(): string {
   const s = useWorkspace.getState();
@@ -204,25 +218,29 @@ describe("crossing from the Thread to its pane", () => {
 });
 
 describe("crossing from the pane to its Thread", () => {
-  it("the_rail_opens_the_thread_the_focused_pane_is_running", async () => {
+  it("the_status_bars_thread_state_opens_the_thread_the_focused_pane_is_running", async () => {
     await withObservedAgent();
     // Nothing to do first: the workspace starts on the terminal with that pane focused,
     // which is where somebody typing at an agent's prompt already is.
     expect(useWorkspace.getState().surface).toBe("terminal");
 
-    await act(async () => press("Open the Thread"));
+    const link = threadLink();
+    if (!link) throw new Error("the status bar offers no route to the pane's Thread");
+    await act(async () => fireEvent.click(link));
 
     const s = useWorkspace.getState();
     expect(s.surface).toBe("agents");
     expect(s.activeThreadId).toBe(THREAD_ID);
     // And the way back is on the surface it landed on, not on the one it left.
     expect(document.querySelector('[data-testid="thread-return"]')).toBeTruthy();
-    expect(document.querySelector('[data-testid="rail-return"]')).toBeNull();
+    expect(document.querySelector('[data-testid="bar-return"]')).toBeNull();
   });
 
   it("the_way_back_returns_to_the_pane_that_was_focused", async () => {
     const paneId = await withObservedAgent();
-    await act(async () => press("Open the Thread"));
+    const link = threadLink();
+    if (!link) throw new Error("the status bar offers no route to the pane's Thread");
+    await act(async () => fireEvent.click(link));
 
     const back = document.querySelector<HTMLButtonElement>('[data-testid="thread-return"]');
     if (!back) throw new Error("the Thread offers no way back to the pane");
@@ -234,11 +252,12 @@ describe("crossing from the pane to its Thread", () => {
   });
 
   it("a_pane_running_no_agent_offers_nothing", async () => {
-    // The ordinary case, and the one that decides whether this is a route or a fixture
-    // in the rail: a shell is what most panes are, and a control offering to open a
-    // Thread that does not exist is the silent-disabled-control defect.
+    // The ordinary case, and the one that decides whether this is a route or furniture: a
+    // shell is what most panes are, and a control offering to open a Thread that does not
+    // exist is the silent-disabled-control defect. The field is still drawn where there is
+    // a state to say; what is absent is the press.
     await mountApp();
-    expect(button("Open the Thread")).toBeNull();
+    expect(threadLink()).toBeNull();
   });
 
   it("a_thread_this_window_has_forgotten_is_not_offered_as_a_destination", async () => {
@@ -249,7 +268,7 @@ describe("crossing from the pane to its Thread", () => {
     await act(async () => {
       useWorkspace.setState({ threads: {} });
     });
-    expect(button("Open the Thread")).toBeNull();
+    expect(threadLink()).toBeNull();
     expect(useWorkspace.getState().revealPaneThread(paneId)).toBe(false);
     expect(useWorkspace.getState().surface).toBe("terminal");
   });

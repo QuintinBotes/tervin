@@ -867,10 +867,11 @@ describe("teal as text", () => {
     );
     // Four, and they are two different jobs rather than one worn four times.
     //
-    // `App.tsx` is the original and it is a selection marker rather than a sentence: the
-    // ✓ against the agent profile in force. Same role as `.dot-teal` one class up, drawn
-    // as a glyph because it sits in a list where the other rows have nothing in that
-    // column.
+    // `shell/TopBar.tsx` is the original and it is a selection marker rather than a
+    // sentence: the ✓ against the agent profile in force. Same role as `.dot-teal` one
+    // class up, drawn as a glyph because it sits in a list where the other rows have
+    // nothing in that column. It was in `App.tsx` until the v3 shell took the bar out of
+    // there; the profile menu moved with it and the role did not change.
     //
     // The other three are the redesign's one meaning for this colour — *this needs you* —
     // and each is the same fact said in the same words, which is what keeps them from
@@ -894,10 +895,10 @@ describe("teal as text", () => {
     // which the gate word should be a component that owns both arms and both tooltips,
     // the way `FilterChip` took the chips.
     expect(uses.map((u) => u.split(":")[0]).sort()).toEqual([
-      "App.tsx",
       "components/AgentDeck.tsx",
       "components/ApprovalInbox.tsx",
       "components/ApprovalInbox.tsx",
+      "shell/TopBar.tsx",
     ]);
   });
 
@@ -1465,18 +1466,18 @@ describe("two things this pass found and did not build, recorded so they are not
     // be saying the same thing twice:
     //
     // - `ContextInspector.tsx` — "Pin" / "Unpin".
-    // - `App.tsx`, the status rail's inspector toggle — "show inspector" / "hide
-    //   inspector".
-    // - `shell/StatusBar.tsx`, the same control under the terminal well, with the same
-    //   two words. Two entries for one toggle while phase 2b runs: task 4 built the band
-    //   and task 2 takes the rail away, and until it does the product draws the pane's
-    //   facts twice on purpose.
+    // - The status bar's inspector toggle, "show inspector" / "hide inspector", which
+    //   is not on this list at all any more, and that is the one departure worth naming.
+    //   It was `.btn btn-xs` in the status rail and then in the band that replaced it; it
+    //   is the Glow ghost button at the `band` rung now, so it is outside a census of
+    //   `.btn`. The argument did not change with the class: the label is the state, and
+    //   `glow.css` draws the same pressed lift the base sheet draws.
     // - `ReviewPanel.tsx` — "Mark reviewed" / "Reviewed ✓", the redesign's, and it draws
     //   a `--tervin-green` outline as well. Green is what green means everywhere here,
     //   and it is reinforcement: the word already changed.
     //
-    // **The fourth is `App.tsx`'s second entry — the tab strip's `files` toggle — and it
-    // is the reason `base.css` now has a `[aria-pressed="true"]` rule for `.btn`.** Its
+    // **The third is `App.tsx`'s only entry now, the tab strip's `files` toggle, and it
+    // is the reason `base.css` has a `[aria-pressed="true"]` rule for `.btn`.** Its
     // label is the noun `files` in both states and the only other copy of the state was
     // the `title`, so a sighted reader was told which way the explorer is set by nothing
     // at all: not by the word, not by a fill, and not by an outline. That is one step
@@ -1500,15 +1501,13 @@ describe("two things this pass found and did not build, recorded so they are not
     );
     expect(
       wordy.sort(),
-      `A pressed \`.btn\` draws no accent outline. Five do, on purpose, because their ` +
-        `label is the state ("Pin"/"Unpin", "show inspector"/"hide inspector" in both ` +
-        `the rail and the status bar, "Compare"/"Back to the file", "Mark ` +
-        `reviewed"/"Reviewed"), and the sixth, the tab strip's \`files\`, is the ` +
+      `A pressed \`.btn\` draws no accent outline. Three do, on purpose, because their ` +
+        `label is the state ("Pin"/"Unpin", "Compare"/"Back to the file", "Mark ` +
+        `reviewed"/"Reviewed"), and the fourth, the tab strip's \`files\`, is the ` +
         `control that says what it is doing once for a screen reader and not at all for ` +
         `anybody looking at it. A new name here needs the label to carry the state or ` +
         `the state to be drawn.`,
     ).toEqual([
-      "App.tsx",
       "App.tsx",
       "components/ContextInspector.tsx",
       // The file panel's Compare toggle, and it is the deliberate kind: "Compare" against
@@ -1518,10 +1517,6 @@ describe("two things this pass found and did not build, recorded so they are not
       // the panel with two columns.
       "components/MarkdownView.tsx",
       "components/ReviewPanel.tsx",
-      // The status bar's copy of the rail's toggle, sorted last by its path. It leaves
-      // this list when task 2 deletes the rail, and what is left is one entry rather than
-      // none: the control moves, it does not go.
-      "shell/StatusBar.tsx",
     ]);
   });
 });

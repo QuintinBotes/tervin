@@ -209,7 +209,7 @@ const NARROWINGS: readonly {
   },
 ];
 
-export function HistorySurface({ narrow }: { narrow: boolean }) {
+export function HistorySurface() {
   const s = useWorkspace();
   const [view, setView] = useState<View>("commands");
   const [query, setQuery] = useState("");
@@ -549,7 +549,7 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
                 if (index > 0 && sessionOf(list[index - 1]!) === key) return null;
                 let end = index + 1;
                 while (end < list.length && sessionOf(list[end]!) === key) end += 1;
-                return <SessionHeader blocks={list.slice(index, end)} narrow={narrow} />;
+                return <SessionHeader blocks={list.slice(index, end)} />;
               }}
             />
           </div>
@@ -642,17 +642,14 @@ function sessionOf(block: api.BlockSummary): string {
  * surface has, because the query answered with a page — so the header says how many rows
  * are here rather than how many of some larger number they are.
  *
- * The time range is the one thing a narrow window drops, and it is the right thing to
- * drop: every row underneath already carries its own time, so the range is a summary of
- * what is on screen, while the project and branch appear nowhere else on the row.
+ * **The time range was the one thing a narrow window dropped**, and it was the right thing
+ * to drop: every row underneath already carries its own time, so the range is a summary of
+ * what is on screen, while the project and branch appear nowhere else on the row. The
+ * threshold that chose between the two renderings was 860px and the window config refuses
+ * anything under 1280, so the range is always drawn and the argument is kept here rather
+ * than in a branch nothing enters.
  */
-function SessionHeader({
-  blocks,
-  narrow,
-}: {
-  blocks: readonly api.BlockSummary[];
-  narrow: boolean;
-}) {
+function SessionHeader({ blocks }: { blocks: readonly api.BlockSummary[] }) {
   // Newest-first, so the first row is where the session got to and the last is where it
   // started. The range is written the way it was lived rather than the way it is sorted.
   const latest = blocks[0]!;
@@ -666,11 +663,9 @@ function SessionHeader({
   return (
     <div className="panel-header" data-testid="history-session" title={t("history.group.why")}>
       <span className="meta">{dayLabel(earliest.started_at)}</span>
-      {!narrow && (
-        <span className="meta tabular dim" data-testid="history-session-range">
-          {from === to ? from : `${from} - ${to}`}
-        </span>
-      )}
+      <span className="meta tabular dim" data-testid="history-session-range">
+        {from === to ? from : `${from} - ${to}`}
+      </span>
       {/* Mono, because a project and a branch are names somebody's filesystem and
           somebody's repository chose, and they are compared character by character. */}
       <span className="mono meta dim truncate grow" title={name}>

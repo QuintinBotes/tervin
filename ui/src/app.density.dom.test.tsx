@@ -1,10 +1,10 @@
 /**
  * @vitest-environment jsdom
  *
- * Every surface at 720, 1440 and 2560, under every chrome.
+ * Every surface at 1280, 1440 and 2560, under every chrome.
  *
  * Spec 20.14's exit criterion, and it is written as a *record* rather than as a single
- * verdict: each surface is checked at each width and the failures are named. 720 is the
+ * verdict: each surface is checked at each width and the failures are named. 1280 is the
  * `minWidth` in `tauri.conf.json` — the narrowest window the product will let anyone
  * make. 1440 is what the window opens at, which is also a 13" laptop's usable width.
  * 2560 is a 27" display.
@@ -24,15 +24,12 @@
  * a declaration that could not be honoured at the width in question. The pixels are
  * spec 22's screenshots.
  *
- * **The failure this found and did not fix is asserted in `design/columns.test.ts`**, in
- * the direction it fails: at 720 the file explorer and a vertical tab strip each take
- * the terminal well under 80 columns and neither collapses. Both are switches in
- * Settings, which is why they were not caught alongside the inspector — the inspector is
- * opened by a chord and by a layout mode, so it needed a force-close, and these two were
- * assumed to be a width somebody chose deliberately. That assumption is wrong at the
- * minimum window and it is recorded rather than quietly fixed here, because collapsing a
- * user's explorer needs the same preference-preserving machinery `inspectorForceClosed`
- * has and that is a feature rather than a measurement.
+ * **The failure this found and did not fix has been fixed by the window rather than by a
+ * collapse.** It was asserted in `design/columns.test.ts` in the direction it failed: at a
+ * 720px minimum the file explorer and a vertical tab strip each took the terminal well
+ * under 80 columns and neither collapsed. The design's 1280 by 760 is what answered it, and
+ * that assertion is reversed there rather than deleted, every combination of the two
+ * columns now holds 80, and so does the worst case with the surface rail expanded as well.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,9 +40,20 @@ import { SURFACES as ALL_SURFACES } from "./App";
 import { useWorkspace, type Surface, type ThreadView } from "./lib/store";
 import { CHROMES, GRAPHITE_CHROME_ID } from "./design/themes";
 
+/**
+ * The rail's twelve items, without the chevron at its foot.
+ *
+ * By class rather than by test id, because the rail is the Glow primitive and its items
+ * carry the surface's own label as their accessible name in both widths. The foot is a
+ * control of the rail rather than a surface on it, which is why it is not in this list.
+ */
+function railItems(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>(".glow-rail-items .glow-rail-item")];
+}
+
 /** The three sizes the slice names, and the reason each one is in the list. */
 const SIZES = [
-  { width: 720, what: "the narrowest window tauri.conf.json permits" },
+  { width: 1280, what: "the narrowest window tauri.conf.json permits" },
   { width: 1440, what: "the width the window opens at, and a 13\" laptop" },
   { width: 2560, what: "a 27\" display" },
 ] as const;
@@ -304,19 +312,19 @@ async function open(surface: Surface, width: number, chromeId: string): Promise<
 
 /* ------------------------------------------------------- per surface, per size */
 
-const SURFACES: { id: Surface; label: string; present: string; collapses: string | null }[] = [
-  // `present` is what the surface must still say at 720 — a string only that surface
-  // draws, so the claim cannot pass on the shell around it: the top bar's nav carries
-  // every surface's *name*, so asserting "Review" would prove nothing. For the three
-  // two-column surfaces it is a string from the column that *stays*, because the other
-  // one is gone by design at this width.
+const SURFACES: { id: Surface; label: string; present: string; keeps: string | null }[] = [
+  // `present` is what the surface must still say at 1280: a string only that surface
+  // draws, so the claim cannot pass on the shell around it: the rail and the tab row carry
+  // every surface's *name*, so asserting "Review" would prove nothing.
   //
-  // `collapses` is the label on the button that brings the hidden column back, which is
-  // the difference between a collapse and a deletion.
+  // `keeps` is a string from a two-column surface's *supporting* column, and it used to be
+  // the opposite claim: the label on the button that brought a hidden column back, because
+  // below 860px the column collapsed. The window minimum is 1280 now and that threshold is
+  // unreachable, so the column is always drawn and what is asserted is that it is there.
   // The terminal is found by its own canvas rather than by a string: every word the
   // Terminal surface draws — the tab titles, the pane bar — is in the tree from every
   // other surface too, because unmounting a `TerminalPane` closes its PTY.
-  { id: "terminal", label: "Terminal", present: "", collapses: null },
+  { id: "terminal", label: "Terminal", present: "", keeps: null },
   {
     id: "specs",
     label: "Specs",
@@ -327,7 +335,7 @@ const SURFACES: { id: Surface; label: string; present: string; collapses: string
     // selected agent's list of steps; the redesign made the steps the surface itself,
     // with the refusal kept on the record under them, so there is no second column at any
     // width and no control that could bring one back.
-    collapses: null,
+    keeps: null,
   },
   {
     id: "agents",
@@ -340,45 +348,45 @@ const SURFACES: { id: Surface; label: string; present: string; collapses: string
     // composer — and a Thread's timeline takes the agents' place rather than standing
     // beside them. So there is no second column at any width and no control that could
     // bring one back.
-    collapses: null,
+    keeps: null,
   },
-  { id: "review", label: "Review", present: "Side by side", collapses: "Repository" },
+  { id: "review", label: "Review", present: "Side by side", keeps: "Repository" },
   // Debug has no column to collapse — the log is stacked over the dock at every width —
   // and it is found by the sentence its own empty log draws rather than by the word "Log"
   // on the tab: the tab row is `TabStrip`, which the Terminal surface draws too. Plan
   // above and Tasks below are the second and third such surfaces since the redesign,
   // which turned both from two columns into one. Worth watching rather than worth
   // objecting to: a surface with nothing to collapse is a surface this table stops
-  // checking at 720, and four of eight would mean the claim is about the exception.
-  { id: "debug", label: "Debug", present: "No log lines yet.", collapses: null },
+  // checking at 1280, and four of eight would mean the claim is about the exception.
+  { id: "debug", label: "Debug", present: "No log lines yet.", keeps: null },
   // The four the v3 build has not written yet, and Settings, which became a surface in
   // phase 2b. The four draw one `Empty` naming the specification, and what they have to
-  // prove at 720 is that the sentence is still there and still fits, which is the same
+  // prove at 1280 is that the sentence is still there and still fits, which is the same
   // claim every row above makes and the only one they can make. Specs is not among them: it
   // draws the plan review and has its own row above.
   {
     id: "overview",
     label: "Overview",
     present: "The Overview surface is not built in this tree yet",
-    collapses: null,
+    keeps: null,
   },
   {
     id: "board",
     label: "Board",
     present: "The Board surface is not built in this tree yet",
-    collapses: null,
+    keeps: null,
   },
   {
     id: "runs",
     label: "Runs",
     present: "The Runs surface is not built in this tree yet",
-    collapses: null,
+    keeps: null,
   },
   {
     id: "insights",
     label: "Insights",
     present: "The Insights surface is not built in this tree yet",
-    collapses: null,
+    keeps: null,
   },
   // Settings is deliberately absent, and the reason is the one claim this table makes
   // that it cannot honour. Every row here is drawn three times and the three renderings
@@ -395,14 +403,14 @@ const SURFACES: { id: Surface; label: string; present: string; collapses: string
     label: "History",
     // The disclosure at the foot of the surface, which is where the supporting column's
     // contents went. It is drawn closed at every width, and its button carries the label
-    // — so the string is on screen at 720 whether or not anybody has opened it.
+    //, so the string is on screen at 1280 whether or not anybody has opened it.
     present: "About these results",
     // Nothing to collapse any more, and History is the fourth surface to reach that
     // answer since the redesign. It was a `TwoColumn` whose supporting column summarised
     // the list beside it; the summary is a band under the list now, behind a disclosure,
     // because a summary of a list is not a second reading of it. So there is no second
     // column at any width and no control that could bring one back.
-    collapses: null,
+    keeps: null,
   },
 ];
 
@@ -447,41 +455,46 @@ describe.each(SURFACES)("$label, across the three sizes and every chrome", (surf
   });
 
   it("is still on screen and still says what it is at the narrowest window", async () => {
-    await open(surface.id, 720, GRAPHITE_CHROME_ID);
+    await open(surface.id, 1280, GRAPHITE_CHROME_ID);
     expect(useWorkspace.getState().surface).toBe(surface.id);
     if (surface.present) {
-      expect(document.body.textContent, `${surface.label} lost its own content at 720`)
+      expect(document.body.textContent, `${surface.label} lost its own content at 1280`)
         .toContain(surface.present);
     } else {
       expect(
         document.querySelector(".xterm"),
-        "the terminal is not mounted at 720",
+        "the terminal is not mounted at 1280",
       ).not.toBeNull();
     }
-    // Collapse, never delete: where the supporting column has gone, the control that
-    // brings it back is on screen. This is the half that makes 720 usable rather than
-    // merely uncrowded — spec_file.md's rule is to collapse panes, and a collapse with
-    // no way back has taken a feature away instead of making room.
-    if (surface.collapses) {
-      // Scoped to zone 2, because the top bar's nav carries a button for every surface:
-      // searched over the whole document, "Plan" and "History" would both be found on
-      // the switcher and the claim would pass with the column gone for good.
+    // Both columns, at the narrowest window the config permits. This used to be the
+    // opposite assertion: the supporting column was gone below 860px and what had to be on
+    // screen was the control that brought it back, and the design's 1280 minimum is what
+    // replaced it: the width the collapse existed for cannot be reached, so the honest
+    // claim at this width is that nothing is missing.
+    if (surface.keeps) {
       expect(
-        [...surfaceArea().querySelectorAll("button")].map((b) => b.textContent),
-        `${surface.label} collapsed its supporting column with no way back`,
-      ).toContain(surface.collapses);
+        surfaceArea().textContent,
+        `${surface.label} lost its supporting column at 1280`,
+      ).toContain(surface.keeps);
     }
 
-    // Zone 1, zone 3 and zone 5 are on screen from every surface and are the shell's
-    // whole navigation. A surface that fitted by taking one of them with it would be
-    // the failure this width is checked for.
-    for (const testid of ["identity", "surface-area", "dock-settings"]) {
+    // The bar, the rail and the surface area are on screen from every surface and are the
+    // shell's whole navigation. A surface that fitted by taking one of them with it would
+    // be the failure this width is checked for.
+    for (const testid of ["identity", "surface-area", "shell-body"]) {
       expect(
         document.querySelector(`[data-testid="${testid}"]`),
-        `${testid} is absent at 720 on ${surface.label}`,
+        `${testid} is absent at 1280 on ${surface.label}`,
       ).not.toBeNull();
     }
-    expect(document.querySelector('footer[aria-label="Workspace status"]')).not.toBeNull();
+    // Settings by its own name on the rail rather than by a test id, because the rail's
+    // items are the Glow primitive's and carry the surface's label as their accessible
+    // name in both widths. That is the thing a reader has to be able to reach at the
+    // narrowest window: the route to Settings, from wherever they are.
+    expect(
+      [...railItems()].map((el) => el.getAttribute("aria-label")),
+      `the rail lost its route to Settings at 1280 on ${surface.label}`,
+    ).toContain("Settings");
   });
 
   it("caps nothing of its own at 2560, so a wide window is filled rather than banded", async () => {
@@ -515,7 +528,7 @@ describe.each(SURFACES)("$label, across the three sizes and every chrome", (surf
 
 describe("the shell, at the narrowest window", () => {
   it("keeps every control in the bar when an agent is waiting, which is when it is widest", async () => {
-    await open("terminal", 720, GRAPHITE_CHROME_ID);
+    await open("terminal", 1280, GRAPHITE_CHROME_ID);
 
     // **This test used to check that two collapses happened. It now checks that none
     // does**, and that is the redesign's whole argument for moving the navigation into
@@ -532,7 +545,7 @@ describe("the shell, at the narrowest window", () => {
     );
     expect(
       document.querySelector('[data-testid="search-field"]'),
-      "the search field is drawn at 720, which is what the nav's departure bought",
+      "the search field is drawn at 1280, which is what the nav's departure bought",
     ).not.toBeNull();
     expect(document.querySelector('[data-testid="identity"]')).not.toBeNull();
     // The repo chip is not asserted here: it is drawn on `gitStatus` rather than on
@@ -540,23 +553,20 @@ describe("the shell, at the narrowest window", () => {
     // presence is a claim.
   });
 
-  it("draws every surface in the dock at 720, with no collapse and no lost badge", async () => {
-    await open("review", 720, GRAPHITE_CHROME_ID);
+  it("draws every surface on the rail at 1280, with no collapse and no lost badge", async () => {
+    await open("review", 1280, GRAPHITE_CHROME_ID);
 
-    // The claim the old bar could not make. Seven labels did not fit in zone 1 at this
-    // width, which is what `surface-collapsed` existed for — and what it cost was the
-    // badges, a count that is only sometimes drawn being exactly the thing the honesty
-    // rule is about. All twelve are in the tree here at every width.
-    //
-    // **In the tree, not on screen at 720.** `design/columns.test.ts` measures twelve
-    // labels past the footer a 720px window leaves, and asserts the overflow rather than
-    // hiding it: jsdom lays nothing out, so this file can only say the rows are drawn.
-    // Phase 2b's rail is what answers it, with the design's 1280 minimum beside it.
-    const items = document.querySelectorAll(".dock-item[data-testid^='dock-']");
-    // The one list, not this file's table: the table below leaves Settings out for a
-    // reason of its own, and a count taken from it would say the dock is complete while
-    // a surface was missing from it.
-    expect(items.length, "the dock is not drawing every surface at 720").toBe(
+    // The claim neither the old bar nor the footer dock could make. Seven labels did not
+    // fit in the bar, which is what `surface-collapsed` existed for, and what it cost was
+    // the badges: a count that is only sometimes drawn being exactly the thing the honesty
+    // rule is about. Twelve did not fit in a footer either, and `design/columns.test.ts`
+    // measured that in the direction it failed. A rail is a column, so all twelve are drawn
+    // at every width the config permits.
+    const items = [...railItems()];
+    // The one list, not this file's table: the table below leaves Settings out for a reason
+    // of its own, and a count taken from it would say the rail is complete while a surface
+    // was missing from it.
+    expect(items.length, "the rail is not drawing every surface at 1280").toBe(
       ALL_SURFACES.length,
     );
     expect(
@@ -565,72 +575,70 @@ describe("the shell, at the narrowest window", () => {
     ).toBeNull();
 
     // And it still answers the question the nav existed for: which surface is this.
-    const marked = [...items].filter((el) => el.getAttribute("aria-selected") === "true");
+    const marked = items.filter((el) => el.getAttribute("aria-current") === "page");
     expect(marked).toHaveLength(1);
-    expect(marked[0]!.textContent).toContain("Review");
+    expect(marked[0]!.getAttribute("aria-label")).toContain("Review");
   });
 
   it("says the whole sentence to a screen reader as well as in the chip", async () => {
     // The half that must not collapse. The chip is drawn; the live region is announced,
     // and it is the only channel a screen reader has for an agent stopping to ask.
-    await open("terminal", 720, GRAPHITE_CHROME_ID);
+    await open("terminal", 1280, GRAPHITE_CHROME_ID);
     expect(
       document.querySelector('[data-testid="waiting-announcement"]')?.textContent,
     ).toBe("1 agent waiting on you");
   });
 
-  it("draws the same shell at 720 and at 1440, because nothing in it collapses", async () => {
+  it("draws the same shell at 1280 and at 1440, because nothing in it collapses", async () => {
     // The other half of the pair above, and the assertion that would have been
     // impossible before: widening the window changes nothing in the chrome. This used to
     // be "restores the eight surface labels and the bar's second route" — a test whose
     // existence was the evidence that both had gone at the narrow end.
-    await open("terminal", 720, GRAPHITE_CHROME_ID);
-    const narrow = {
-      dock: document.querySelectorAll(".dock-item[data-testid^='dock-']").length,
+    await open("terminal", 1280, GRAPHITE_CHROME_ID);
+    const drawn = () => ({
+      rail: [...railItems()].length,
+      tabs: document.querySelectorAll('header [role="tab"]').length,
       search: document.querySelector('[data-testid="search-field"]') !== null,
-      settings: document.querySelector('[data-testid="dock-settings"]') !== null,
-    };
+    });
+    const narrow = drawn();
 
     await act(async () => {
       setWindowWidth(1440);
       window.dispatchEvent(new Event("resize"));
     });
 
-    expect({
-      dock: document.querySelectorAll(".dock-item[data-testid^='dock-']").length,
-      search: document.querySelector('[data-testid="search-field"]') !== null,
-      settings: document.querySelector('[data-testid="dock-settings"]') !== null,
-    }).toEqual(narrow);
-    expect(narrow).toEqual({ dock: ALL_SURFACES.length, search: true, settings: true });
+    expect(drawn()).toEqual(narrow);
+    expect(narrow).toEqual({ rail: ALL_SURFACES.length, tabs: 5, search: true });
   });
 
-  it("truncates every slot in the status rail rather than wrapping one over the terminal", async () => {
-    // The rail is `height: var(--statusrail-h)` — 26px — and a bare `<span>` in a flex
-    // row shrinks to its longest word and then wraps. An ordinary running workspace
-    // measures past a 720px rail (`design/columns.test.ts` has the number), so before
-    // this the overflow was drawn above and below the footer, over the well.
-    await open("terminal", 720, GRAPHITE_CHROME_ID);
+  it("truncates every field in the status bar rather than wrapping one over the terminal", async () => {
+    // The band is `height: var(--h-28)` and a bare `<span>` in a flex row shrinks to its
+    // longest word and then wraps. An ordinary running workspace measures past the width
+    // the band has beside an open file explorer (`design/columns.test.ts` has the number),
+    // so without this the overflow would be drawn above and below the band, over the well.
+    await open("terminal", 1280, GRAPHITE_CHROME_ID);
 
-    const rail = document.querySelector<HTMLElement>('footer[aria-label="Workspace status"]');
-    expect(rail).not.toBeNull();
-    const slots = [...rail!.querySelectorAll<HTMLElement>("[data-testid^='rail-']")].filter(
-      // The toggle is the rail's one control and is `.btn`, which is rigid on purpose:
-      // the text gives way and the thing that can be pressed does not.
-      (el) => el.getAttribute("data-testid") !== "rail-inspector",
+    const band = document.querySelector<HTMLElement>('[data-testid="statusbar"]');
+    expect(band).not.toBeNull();
+    const slots = [...band!.querySelectorAll<HTMLElement>("[data-testid^='bar-']")].filter(
+      // The band's two controls, which are rigid on purpose: the text gives way and the
+      // things that can be pressed do not. The thread state is deliberately not on this
+      // list, it is a field that becomes a link, so it truncates either way.
+      (el) => !["bar-inspector", "bar-return"].includes(el.getAttribute("data-testid")!),
     );
-    // A slot is only in the tree where its fact exists — no cost until a runtime prices
-    // something, no host until a pane is remote — so this is a claim about the slots
-    // this fixture makes the rail draw. The exhaustive one is in
-    // `design/columns.test.ts`, which reads every slot out of the component's source
-    // whether the state that draws it is reachable from a test or not.
-    expect(slots.length, "the rail drew no slots, so this proves nothing").toBeGreaterThan(5);
+    // A field is only in the tree where its fact exists: no cost until a runtime prices
+    // something, no host until a pane is remote, so this is a claim about the fields this
+    // fixture makes the band draw. The exhaustive one is in `design/columns.test.ts`, which
+    // reads every field out of the component's source whether the state that draws it is
+    // reachable from a test or not.
+    expect(slots.length, "the band drew no fields, so this proves nothing").toBeGreaterThan(5);
 
     for (const slot of slots) {
       expect(slot.className, `${name(slot)} does not truncate`).toContain("truncate");
       expect(slot.getAttribute("title"), `${name(slot)} has no title to read in full`)
         .toBeTruthy();
     }
-    expect(rail!.style.overflow, "the rail no longer contains its own overflow").toBe("hidden");
+    expect(band!.style.overflow, "the band no longer contains its own overflow").toBe("hidden");
   });
 });
 
@@ -649,8 +657,8 @@ describe("the overlays, at the narrowest window", () => {
     { flag: "referenceOpen", label: "the keyboard reference" },
   ];
 
-  it.each(OVERLAYS)("$label asks for a width a 720px window can give it", async ({ flag }) => {
-    await open("terminal", 720, GRAPHITE_CHROME_ID);
+  it.each(OVERLAYS)("$label asks for a width a 1280px window can give it", async ({ flag }) => {
+    await open("terminal", 1280, GRAPHITE_CHROME_ID);
     await act(async () => {
       useWorkspace.setState({ [flag]: true } as never);
     });
@@ -660,13 +668,13 @@ describe("the overlays, at the narrowest window", () => {
 
     // Every card in the product is written `min(Npx, Xvw)` or `min(Npx, 100%)`, which is
     // what makes it fit a window narrower than its preferred width. A bare `620px` looks
-    // identical at 1440 and is 620px of dialog in 720px of window with the scrim's own
+    // identical at 1440 and is 620px of dialog in 1280px of window with the scrim's own
     // padding on both sides.
     const declared = card!.style.width;
     expect(declared, "the card declares no width at all").toBeTruthy();
     expect(
       declared,
-      `${declared} is a fixed width: at 720 it cannot give way, and the scrim pads it ` +
+      `${declared} is a fixed width: at 1280 it cannot give way, and the scrim pads it ` +
         `on both sides as well`,
     ).toMatch(/^min\(\s*\d+px\s*,\s*(\d+vw|100%)\s*\)$/);
   });

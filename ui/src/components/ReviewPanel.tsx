@@ -136,7 +136,7 @@ const DIFF_HEADER_HEIGHT = 42;
  */
 const DIFF_LINE_HEIGHT = 1.6;
 
-export function ReviewPanel({ narrow = false }: { narrow?: boolean }) {
+export function ReviewPanel() {
   const s = useWorkspace();
   const [mode, setMode] = useState<api.DiffMode>("working_tree");
   /**
@@ -455,25 +455,21 @@ export function ReviewPanel({ narrow = false }: { narrow?: boolean }) {
           but to name what it is showing and say the pane is elsewhere. */}
       <PaneElsewhere />
 
-      {narrow ? (
-        <div className="col grow" style={{ minHeight: 0, gap: "var(--sp-5)" }}>
+      {/* `.row-stretch` rather than `.row`, because a column of files and a column of
+          hunks both want the whole height rather than to be centred in it.
+
+          There was a second arrangement for a narrow window: the tree docked above the
+          diff in `.review-dock` instead of standing beside it in `.review-tree`: chosen by
+          a threshold of 860px that the 1280 window minimum makes unreachable. The dock is
+          still what a genuinely tight Review would want; what is gone is the branch nothing
+          could enter. */}
+      <div className="row-stretch grow" style={{ minHeight: 0, gap: "var(--sp-6)" }}>
+        <div className="review-tree" data-testid="review-files">
           {head}
-          <div className="review-dock" data-testid="review-files">
-            {list}
-          </div>
-          {body}
+          {list}
         </div>
-      ) : (
-        // `.row-stretch` rather than `.row`, because a column of files and a column of
-        // hunks both want the whole height rather than to be centred in it.
-        <div className="row-stretch grow" style={{ minHeight: 0, gap: "var(--sp-6)" }}>
-          <div className="review-tree" data-testid="review-files">
-            {head}
-            {list}
-          </div>
-          {body}
-        </div>
-      )}
+        {body}
+      </div>
     </div>
   );
 }

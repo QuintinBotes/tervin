@@ -110,7 +110,7 @@ afterEach(() => {
 
 /** Mount History and wait for the debounced first query to have drawn its rows. */
 async function mount() {
-  const view = render(<HistorySurface narrow={false} />);
+  const view = render(<HistorySurface />);
   await waitFor(() => expect(headings().length).toBeGreaterThan(0));
   return view;
 }

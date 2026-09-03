@@ -129,9 +129,9 @@ mechanisms again:
   now returns 42. Mechanism 6 found four more that the name scan calls read and that
   nothing reads: §6.
 - **The two instances spec 20.1 seeds the table with are both already closed**, and it is
-  written down here so a third sweep does not go looking. The status-rail inspector toggle
+  written down here so a third sweep does not go looking. The status bar's inspector toggle
   reads `inspectorVisible` and carries its refusal as a `title` before the click rather
-  than a label change after it (`App.tsx`, `RailInspectorToggle`); "apply the pending
+  than a label change after it (`shell/StatusBar.tsx`, `InspectorToggle`); "apply the pending
   migration" survives only as a fixture string in three test files and is not a palette row.
 
 ## 2. Asynchronous actions on the store
@@ -267,7 +267,7 @@ and the question each row answers is what the flag *shows* while it is set.
 | `Notebook` | run a cell | the button becomes Cancel | present |
 | `Workflows` | run a sequence | the footer states which of three conditions is unmet | present |
 | `ReviewPanel` | refresh | the button reads "…" | present |
-| `App.tsx` — `RailInspectorToggle` | show or hide the context inspector | a sentence beside the control, from the press, naming which of the two refusals is in force — and taken back when it stops being | fixed by spec 37.3 |
+| `shell/StatusBar.tsx`, `InspectorToggle` | show or hide the context inspector | a sentence beside the control, from the press, naming the refusal in force, and taken back when it stops being. It named one of *two* while the toggle sat in the status rail: the band is drawn under the terminal well only, so the Agents surface has no control to press and `⌘B` is the route that refuses there | fixed by spec 37.3 |
 | `ContextInspector` — the Block card | read a selected Block's full output | the box is never empty and never silent: it draws the preview the row already carried and says it is the preview while the read is out, says it is the whole stored output once the read lands, and on a refusal keeps the preview standing and says the full output could not be read, with the host's reason. A card that swapped the preview in without a word would be claiming to show an output nobody read — and the line count under it, which is what an annotation anchors to, would be a number over the wrong text | added here, with History's side panel |
 
 **The inspector toggle is the case for putting a reason at the control rather than only

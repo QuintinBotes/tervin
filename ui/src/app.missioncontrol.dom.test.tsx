@@ -148,19 +148,23 @@ function runFirstMatch(view: RenderResult, query: string): void {
 /**
  * The surface the shell says is on screen, by its name alone.
  *
- * The footer dock rather than the top bar: the redesign moved the navigation into zone 4
- * and the bar no longer carries it. `.dock-item` and not `.dock-item` for the same
- * reason — the dock is a different control with a different selected treatment, a fill
- * rather than a 2px underline.
+ * The rail rather than the tab row: the rail draws all twelve surfaces and the tab row
+ * draws five, so a surface off the tab row would leave a query against the row finding
+ * nothing at all. `aria-current` and not `aria-selected`: the rail is a navigation
+ * landmark and "current page" is what a screen reader announces for one.
  *
- * The name is the entry's own text node rather than its `textContent`, because a dock
- * entry also carries a count badge or a chord — the Agents entry says how many decisions
- * are waiting, which is the next assertion down and not part of this one.
+ * The accessible name rather than the text, because the rail draws its labels only when it
+ * is expanded and the name is there either way, and because an item with a badge carries a
+ * count in its text that is not part of the surface's name.
  */
 function markedSurface(): string {
-  const marked = document.querySelectorAll<HTMLElement>('.dock-item[aria-selected="true"]');
-  if (marked.length !== 1) throw new Error(`${marked.length} dock entries are marked, not one`);
-  return marked[0]!.firstChild?.textContent ?? "";
+  const marked = document.querySelectorAll<HTMLElement>(
+    '.glow-rail-item[aria-current="page"]',
+  );
+  if (marked.length !== 1) throw new Error(`${marked.length} rail entries are marked, not one`);
+  // The label is "Agents, 2 decisions waiting on you" where there is a badge, and the
+  // surface's own name is what is being asked for.
+  return marked[0]!.getAttribute("aria-label")?.split(",")[0] ?? "";
 }
 
 /**
@@ -178,9 +182,20 @@ function waitingSentence(): string | null {
     .join("");
 }
 
-/** The count beside a nav entry, by what the badge says it counts. */
-function navBadge(title: string): string | null {
-  return document.querySelector(`.dock-item [title="${title}"]`)?.textContent ?? null;
+/**
+ * The count beside a rail entry, by what the badge says it counts.
+ *
+ * The rail's badge is a bare number with no tooltip of its own: what says what it counts is
+ * the item's accessible name, which `badgeFor` writes as one sentence for the pointer and
+ * the screen reader alike. So this reads the name and returns the count out of it, which is
+ * a stricter check than the one it replaces: a badge whose sentence went missing used to
+ * read as a badge that was not there.
+ */
+function navBadge(reads: string): string | null {
+  const item = [...document.querySelectorAll<HTMLElement>(".glow-rail-item")].find((el) =>
+    el.getAttribute("aria-label")?.endsWith(reads),
+  );
+  return item?.querySelector(".glow-rail-badge")?.textContent ?? null;
 }
 
 /**
@@ -272,7 +287,7 @@ describe("Mission Control", () => {
     // exactly the state a badge must stay dark for — a badge lit by ordinary activity is
     // one people stop reading. The chip still carries the agent count, which is the
     // Deck's own heading arriving in zone 1 rather than a second tally of the same rows.
-    expect(navBadge("Decisions waiting on you")).toBeNull();
+    expect(navBadge("decisions waiting on you")).toBeNull();
     expect(waitingSentence()).toBe("1 agent waiting on you");
 
     // Every Thread under its own heading, and the background group below all of them.

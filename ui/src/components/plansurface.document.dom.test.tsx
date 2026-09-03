@@ -154,7 +154,7 @@ afterEach(() => {
 describe("a plan the agent wrote as a document", () => {
   it("does_not_ask_the_reader_to_drag_a_step_it_has_not_drawn", () => {
     show(documentPlan(true));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     // The contradiction, from the side that was below the plan and therefore the one a
     // scrolling reader met last.
@@ -165,7 +165,7 @@ describe("a plan the agent wrote as a document", () => {
 
   it("keeps_the_hint_where_there_are_steps_to_drag", () => {
     show(stepPlan());
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     expect(container.textContent).toContain("Drag a step to reorder");
   });
 
@@ -182,7 +182,7 @@ describe("a plan the agent wrote as a document", () => {
     // choosing one does nothing. Both halves have to hold, or a later editor restoring
     // the ARIA would pass a test named for exactly what they had broken.
     show(documentPlan(true));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     expect(container.textContent).not.toContain("Select a step to see what it says");
     expect(container.querySelectorAll("[aria-selected]").length).toBe(0);
@@ -198,7 +198,7 @@ describe("a plan the agent wrote as a document", () => {
     // has, rather than a second renderer on this surface — and edited where it lives,
     // which is also the copy the agent will re-read.
     show(documentPlan(true));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     const read = container.querySelector('[data-testid="plan-open-rendered"]');
     expect(read, "no route to read the plan rendered").not.toBeNull();
@@ -213,7 +213,7 @@ describe("a plan the agent wrote as a document", () => {
     // — the document is a textarea — so the path is provenance rather than the only
     // route to changing it.
     show(documentPlan(true));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     expect(container.textContent).toContain(PLAN_PATH);
     expect(container.textContent).toContain("On disk at");
   });
@@ -222,7 +222,7 @@ describe("a plan the agent wrote as a document", () => {
     // "I also cannot edit the plan from here." It was a `<pre>`, and `edited` only ever
     // noticed a step being moved — so on a plan with no steps, Send could never enable.
     show(documentPlan(true));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     const box = container.querySelector<HTMLTextAreaElement>('[data-testid="plan-document"]');
     expect(box, "the plan is not editable").not.toBeNull();
@@ -234,7 +234,7 @@ describe("a plan the agent wrote as a document", () => {
     // a plan and execute it later." Nothing can be sent to a Thread whose process died
     // with its window; the plan is a document and a new Thread can be given it.
     show(documentPlan(false, "completed"));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     const run = container.querySelector('[data-testid="plan-to-new-thread"]');
     expect(run, "no route to run an ended Thread's plan").not.toBeNull();
@@ -249,7 +249,7 @@ describe("a plan the agent wrote as a document", () => {
     // `idle` rather than `executing`: the fourth arm is the one that mentions revising,
     // and `executing` groups as working, which is a different sentence.
     show(documentPlan(true, "idle"));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     const said = container.querySelector('[data-testid="plan-guidance"]');
     expect(said).not.toBeNull();
@@ -267,7 +267,7 @@ describe("a plan the agent wrote as a document", () => {
     const view = stepPlan();
     view.state = "idle" as never;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const said = container.querySelector('[data-testid="plan-guidance"]');
     // The two arms stay two sentences: this one has steps to revise and says so.
     expect(said!.textContent).toContain("Revising the steps");
@@ -279,7 +279,7 @@ describe("a plan the agent wrote as a document", () => {
     // the Thread and outranks any advice about editing a file for an agent that is no
     // longer there to read it.
     show(documentPlan(false, "completed"));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     expect(container.querySelector('[data-testid="plan-guidance"]')!.textContent).toContain(
       "This Thread has ended",
     );
@@ -289,7 +289,7 @@ describe("a plan the agent wrote as a document", () => {
     // and reading "Verification" and "Open question" as things to do in order is exactly
     // the mistake the adapter refuses to make.
     show(documentPlan(true));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     expect(container.querySelector('[data-testid="plan-take-steps"]')).toBeNull();
   });
 
@@ -297,7 +297,7 @@ describe("a plan the agent wrote as a document", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     const take = container.querySelector('[data-testid="plan-take-steps"]');
     expect(take, "a numbered plan offered no steps").not.toBeNull();
@@ -328,7 +328,7 @@ describe("a plan the agent wrote as a document", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     act(() => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -356,7 +356,7 @@ describe("a plan the agent wrote as a document", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     expect(container.querySelector('[data-testid="plan-save-file"]')).toBeTruthy();
     act(() => {
@@ -387,7 +387,7 @@ describe("a plan the agent wrote as a document", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     // A sixth line the agent never wrote, added the way a reader adds one.
     const edited = `${NUMBERED_MD.trimEnd()}\n4. Write the number down\n`;
@@ -414,7 +414,7 @@ describe("a plan the agent wrote as a document", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     act(() => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -447,7 +447,7 @@ describe("a plan the agent wrote as a document", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     act(() => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -490,7 +490,7 @@ describe("a plan the agent wrote as a document", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     act(() => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -517,7 +517,7 @@ describe("a plan the agent wrote as a document", () => {
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
 
-    const first = render(<PlanSurface narrow={false} />);
+    const first = render(<PlanSurface />);
     act(() => {
       (first.container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -530,7 +530,7 @@ describe("a plan the agent wrote as a document", () => {
 
     // Away, and back — which is what switching surfaces does to this component.
     first.unmount();
-    const again = render(<PlanSurface narrow={false} />);
+    const again = render(<PlanSurface />);
 
     expect(
       again.container.querySelectorAll('[data-step]').length,
@@ -547,7 +547,7 @@ describe("a plan the agent wrote as a document", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     act(() => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -571,7 +571,7 @@ describe("a plan the agent wrote as a document", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     act(() => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -603,7 +603,7 @@ describe("a plan the agent wrote as a document", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     act(() => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -629,7 +629,7 @@ describe("a plan the agent wrote as a document", () => {
     // also be updated".
     const save = vi.spyOn(api, "planSave").mockResolvedValue(PLAN_PATH);
     show(documentPlan(true));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     const button = container.querySelector<HTMLButtonElement>('[data-testid="plan-save-file"]');
     expect(button, "no route to save the plan back").not.toBeNull();
@@ -662,7 +662,7 @@ describe("a plan the agent wrote as a document", () => {
     // passed while the workspace could not render. Clicking Plan on a Deck row is exactly
     // this order: the surface draws its empty state, then the Thread arrives.
     useWorkspace.setState({ activeThreadId: null, threads: {} });
-    const { container, rerender } = render(<PlanSurface narrow={false} />);
+    const { container, rerender } = render(<PlanSurface />);
     expect(container.textContent).toContain("No Thread selected");
 
     const view = documentPlan(true);
@@ -670,7 +670,7 @@ describe("a plan the agent wrote as a document", () => {
     expect(() => {
       act(() => {
         show(view);
-        rerender(<PlanSurface narrow={false} />);
+        rerender(<PlanSurface />);
       });
     }, "a hook after an early return tears the workspace down").not.toThrow();
 
@@ -682,11 +682,11 @@ describe("a plan the agent wrote as a document", () => {
     // reported as "Rendered fewer hooks than expected".
     const view = documentPlan(true);
     show(view);
-    const { container, rerender } = render(<PlanSurface narrow={false} />);
+    const { container, rerender } = render(<PlanSurface />);
     expect(() => {
       act(() => {
         useWorkspace.setState({ activeThreadId: null, threads: {} });
-        rerender(<PlanSurface narrow={false} />);
+        rerender(<PlanSurface />);
       });
     }).not.toThrow();
     expect(container.textContent).toContain("No Thread selected");
@@ -755,7 +755,7 @@ describe("the header names who is working and where its edits land", () => {
     // the last commit and none of the working tree beside it. What the line owes a reader
     // is what that costs them, and "it cannot see your uncommitted work" is that.
     show(withRefusals());
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const line = container.querySelector(".surface-line")!;
 
     expect(line.textContent).toBe(
@@ -771,7 +771,7 @@ describe("the header names who is working and where its edits land", () => {
     // An empty name in a provenance line is worse than an ugly one — the line would open
     // with a separator and read as a fact that had gone missing.
     show(documentPlan(true));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     expect(container.querySelector(".surface-line")!.textContent).toContain("claude · ");
   });
@@ -784,7 +784,7 @@ describe("the header names who is working and where its edits land", () => {
     // and is wrong approves a plan on that belief, so the absence is stated rather than
     // resolved to the safer-sounding of the two.
     show(documentPlan(true));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const line = container.querySelector(".surface-line")!;
 
     expect(line.textContent).toContain("where its edits land was not recorded");
@@ -798,7 +798,7 @@ describe("the header names who is working and where its edits land", () => {
     // because the constraint is only as good as what this surface hands it: a sentence
     // built by joining clauses is exactly the shape that grows a second one.
     show(withRefusals());
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const lines = container.querySelectorAll(".surface-line");
 
     expect(lines.length).toBe(1);
@@ -813,7 +813,7 @@ describe("a refusal kept on the record", () => {
     // four fields off one event, so there is no version of this surface where a refusal
     // is quietly not shown, and none where one is shown that did not happen.
     show(withRefusals(denied()));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     expect(container.textContent).toContain("rm -rf target/debug");
     expect(container.textContent).toContain("Claude Code");
@@ -826,7 +826,7 @@ describe("a refusal kept on the record", () => {
     // nothing is the ordinary case, and a section title over an empty region reads as a
     // part of the surface that failed to load.
     show(withRefusals());
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     expect(container.textContent).not.toContain("stays on the record");
     expect(container.textContent).not.toContain("travels in the briefing");
@@ -849,7 +849,7 @@ describe("a refusal kept on the record", () => {
         }),
       ),
     );
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     expect(container.textContent).toContain("Tervin Rules stopped it");
     expect(container.textContent).toContain(
@@ -874,7 +874,7 @@ describe("a refusal kept on the record", () => {
         }),
       ),
     );
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     const words = Array.from(container.querySelectorAll(".run-word"));
     expect(words.map((w) => w.textContent)).toEqual(["stopped", "stopped"]);
@@ -897,7 +897,7 @@ describe("a refusal kept on the record", () => {
         }),
       ),
     );
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     expect(container.textContent).toContain("who stopped it was not recorded");
     expect(container.textContent).not.toContain("Tervin Rules stopped it");
@@ -916,7 +916,7 @@ describe("a refusal kept on the record", () => {
     // on it" would be false about the commonest case. The gap is the host's and a sentence
     // here cannot close it.
     show(withRefusals(denied()));
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     expect(container.textContent).toContain(
       "The agent was told, and a refusal travels in the briefing if this work moves to " +
@@ -934,7 +934,7 @@ describe("a refusal kept on the record", () => {
         denied({ payload: { type: "permission.denied", action: "", authority: "tervin" } }),
       ),
     );
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
 
     expect(container.querySelectorAll(".run-row").length).toBe(0);
     expect(container.textContent).not.toContain("stays on the record");
@@ -950,7 +950,7 @@ describe("a step's state is a word", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     act(() => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -975,7 +975,7 @@ describe("a step's state is a word", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     act(() => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -994,7 +994,7 @@ describe("a step's state is a word", () => {
     const view = documentPlan(true);
     (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
     show(view);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     act(() => {
       (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -1006,16 +1006,18 @@ describe("a step's state is a word", () => {
 });
 
 describe("the surface at a width that cannot hold everything", () => {
-  it("drops_the_absolute_path_and_nothing_that_only_it_says", () => {
-    // `LedgerSurface` makes the same call on a row's `cwd`, and the argument is the same:
-    // an absolute path is the longest string in the row and the least of what the row is
-    // about. What may not go with it is anything this row is the only copy of — the
-    // controls, the state of the file, and the sentence saying why the save is dim all
-    // stay, and the path is still named in *Save to the file*'s own title.
+  it("keeps_the_absolute_path_now_that_no_window_is_narrow_enough_to_drop_it", () => {
+    // **The claim reversed, and the threshold behind it is why.** This row dropped the
+    // path when the surface was told the window was narrow, on the argument `LedgerSurface`
+    // makes about a row's `cwd`: an absolute path is the longest string in the row and the
+    // least of what the row is about. The flag came from `NARROW = 860` in `App.tsx`, the
+    // window config refuses anything under 1280, and a branch nothing can enter went with
+    // it. What the row must still do is what the second half of this test always asserted:
+    // nothing it is the only copy of may go.
     show(documentPlan(true));
-    const { container } = render(<PlanSurface narrow={true} />);
+    const { container } = render(<PlanSurface />);
 
-    expect(container.textContent).not.toContain("On disk at");
+    expect(container.textContent).toContain("On disk at");
     expect(container.textContent).toContain("The file matches this plan.");
     expect(container.querySelector('[data-testid="plan-save-file"]')).toBeTruthy();
     expect(

@@ -217,15 +217,17 @@ describe("the radius vocabulary the overlays read", () => {
     // comes back with its call site, which is the only way it can be checked against
     // anything.
     //
-    // The two survivors are the two this scale has always argued for separately.
+    // The one survivor is the one this scale has always argued for separately.
     // **`--radius-well`** is the pane, and it is an alias of `--radius-card` rather than
     // of the overlay's corner: the design has one 10 and it is a card's, while an overlay
     // is 16 now and the well must not travel with it, which is the same sentence this
     // note has carried since the two were both 10, paid twice.
-    // **`--radius-frame`** at 14 is the workspace frame, the one rectangle whose job is to
-    // be noticed as a shape; it is not `--radius-well` either, because a split puts four
-    // wells inside one frame. It is the one corner here the chrome does not write, and it
-    // goes with the frame in phase 2b.
+    //
+    // **`--radius-frame` was the second and it is gone**, with the rounded, accented
+    // rectangle it drew around the terminal. The v3 shell has no such frame: the well is
+    // the surface rather than a thing placed on a page, so the one corner on this scale
+    // that the chrome did not write is the one corner that no longer has anything to
+    // round.
     const scale = [...DECLARATIONS.keys()]
       .filter((name) => name.startsWith("--radius-"))
       .sort()
@@ -240,7 +242,6 @@ describe("the radius vocabulary the overlays read", () => {
       "--radius-button: 8px",
       "--radius-card: 10px",
       "--radius-chip: 6px",
-      "--radius-frame: 14px",
       "--radius-modal: 16px",
       "--radius-panel: 12px",
       "--radius-well: 10px",

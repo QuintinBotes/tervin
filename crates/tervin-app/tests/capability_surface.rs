@@ -61,7 +61,7 @@ const AUDITED: &[(&str, &str)] = &[
     ),
     (
         "core:window:allow-start-dragging",
-        "data-tauri-drag-region on the header in ui/src/App.tsx",
+        "data-tauri-drag-region on the top bar in ui/src/shell/TopBar.tsx",
     ),
     (
         "opener:allow-open-url",

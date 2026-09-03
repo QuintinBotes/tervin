@@ -195,7 +195,7 @@ describe("the history link on a host row", () => {
 
     // History mounts filtered to that host, and consumes the handoff so a later
     // visit arrives unfiltered.
-    render(<HistorySurface narrow={false} />);
+    render(<HistorySurface />);
     await waitFor(() => {
       const filters = vi.mocked(api.blocksQuery).mock.calls.map(([filter]) => filter);
       expect(filters.some((filter) => filter?.host === "prod.example.com")).toBe(true);
@@ -212,7 +212,7 @@ describe("the history link on a host row", () => {
     vi.mocked(api.blockHostsAll).mockResolvedValue(["prod.example.com", "local"]);
     useWorkspace.setState({ surface: "history" });
 
-    render(<HistorySurface narrow={false} />);
+    render(<HistorySurface />);
     // Mounted and settled on no host: the claim below is the filter *moving*, which a
     // surface that arrived filtered could not demonstrate.
     await waitFor(() => expect(vi.mocked(api.blocksQuery).mock.calls.length).toBeGreaterThan(0));

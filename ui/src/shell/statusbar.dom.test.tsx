@@ -9,13 +9,11 @@
  * runtime that reports no price, or a `0 waiting` beside a workspace with no agents, is
  * the kind of thing that reads as working software and is a claim Tervin cannot support.
  *
- * These are the claims `components/statusrail.dom.test.tsx` makes about the rail, moved
- * onto the bar that replaces it, plus the ones the bar adds: it is drawn under the
- * Terminal well and nowhere else, and it carries an isolation indicator the rail never
- * had. The rail and its test both stand until task 2 deletes them, so for one task the
- * two files make overlapping claims about two components. That is the cost of the order
- * the work is being done in, and it is deliberate: the bar has to be provably right
- * before the rail can be taken away.
+ * These are the claims `components/statusrail.dom.test.tsx` made about the rail, moved onto
+ * the bar that replaced it, plus the ones the bar adds: it is drawn under the Terminal well
+ * and nowhere else, it carries an isolation indicator the rail never had, and the route from
+ * a pane to the Thread driving it is the thread-state field itself rather than a button
+ * beside it. The rail's file is gone; this one holds all of it.
  *
  * The bar is mounted on its own rather than through the whole workspace. It is a function
  * of the store and nothing else, no IPC, no pane, no terminal, and mounting `App` to
@@ -859,5 +857,124 @@ describe("the bar's inspector toggle", () => {
     // record an answer, and the sentence is where the user is looking.
     expect(useWorkspace.getState().inspectorOpen).toBe(true);
     expect(useWorkspace.getState().notices.join(" ")).toContain("under 80 columns");
+  });
+});
+
+/**
+ * The route out of the pane, which was a button in the rail and is the word in the band.
+ *
+ * `RailThreadLink` drew *Open the Thread* next to a slot saying what that Thread was doing,
+ * which is one fact and one control with nothing joining them. These are its claims, moved:
+ * the route exists where the pane is running a Thread, it does not where the pane is not,
+ * and it is withdrawn when the Thread's row is taken away while the pane goes on running.
+ *
+ * The crossing itself: press it, land on the Agents surface with that Thread open, and
+ * come back to the pane you left: is `components/threadpane.route.dom.test.tsx`, which
+ * drives the whole workspace. What is here is what the band decides.
+ */
+describe("the band's route into the Thread the pane is running", () => {
+  /** A pane, a tab and a Thread the pane points at. */
+  function runningAnAgent(): void {
+    useWorkspace.setState({
+      panes: { pane_1: pane({ threadId: THREAD }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      threads: { [THREAD]: thread() },
+      activeThreadId: THREAD,
+    });
+  }
+
+  it("draws_the_state_as_a_link_where_the_pane_has_a_thread_to_open", () => {
+    runningAnAgent();
+    const field = bar().querySelector('[data-testid="bar-thread-state"]')!;
+
+    expect(field.tagName).toBe("BUTTON");
+    expect(field.className).toContain("bar-link");
+    // The word is still the state. A route that replaced the fact with "Open the Thread"
+    // would be a control where a reader was looking for an answer.
+    expect(field.textContent).toBe("executing");
+    // And the tooltip says what pressing it does, naming the Thread rather than promising
+    // control over the agent: an agent started in a pane is one Tervin watches.
+    expect(field.getAttribute("title")).toContain("apply the pending migration");
+  });
+
+  it("draws_the_state_as_a_word_where_the_pane_is_running_nothing", () => {
+    // The ordinary case, and the one that decides whether this is a route or furniture: a
+    // shell is what most panes are, and a control offering to open a Thread that does not
+    // exist is the silent-disabled-control defect.
+    useWorkspace.setState({
+      panes: { pane_1: pane() },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      threads: { [THREAD]: thread() },
+      activeThreadId: THREAD,
+    });
+    const field = bar().querySelector('[data-testid="bar-thread-state"]')!;
+
+    expect(field.tagName).toBe("SPAN");
+    expect(field.textContent).toBe("executing");
+  });
+
+  it("withdraws_the_route_when_the_window_forgets_the_thread_the_pane_points_at", () => {
+    // The pane's pointer outliving the row it points at. `forgetThread` takes the row away
+    // while the pane goes on running, and a control offering a timeline nothing can draw is
+    // worse than no control.
+    runningAnAgent();
+    act(() => useWorkspace.setState({ threads: {} }));
+
+    // No Thread at all now, so no state to say and nothing to press.
+    expect(bar().querySelector('[data-testid="bar-thread-state"]')).toBeNull();
+  });
+
+  it("offers_the_way_back_only_while_a_reveal_left_somewhere_to_return_to", () => {
+    runningAnAgent();
+    expect(bar().querySelector('[data-testid="bar-return"]')).toBeNull();
+    cleanup();
+
+    act(() =>
+      useWorkspace.setState({
+        returnPlace: {
+          label: "Back to the pane",
+          surface: "terminal",
+          tabId: "tab_1",
+          paneId: "pane_1",
+          threadId: null,
+        },
+      }),
+    );
+    const back = bar().querySelector('[data-testid="bar-return"]')!;
+    expect(back.textContent).toBe("Back to the pane");
+    // At the band's own rung, which is the whole of why the Glow button gained one: this
+    // band is 28 with `overflow: hidden`, and a 32px control in it is clipped top and
+    // bottom.
+    expect(back.className).toContain("is-band");
+  });
+
+  it("keeps_every_control_in_the_band_at_or_under_the_bands_own_height", () => {
+    // The band is `--h-28` and clips what does not fit, so a control taller than the rung
+    // is one drawn half over the terminal. Asserted as the class rather than as a measured
+    // box, because jsdom lays nothing out: what goes wrong is a control reaching for a
+    // different rung, and the class is where that shows.
+    runningAnAgent();
+    act(() =>
+      useWorkspace.setState({
+        returnPlace: {
+          label: "Back to the pane",
+          surface: "terminal",
+          tabId: "tab_1",
+          paneId: "pane_1",
+          threadId: null,
+        },
+      }),
+    );
+    const buttons = [...bar().querySelectorAll("button")];
+    expect(buttons.length).toBeGreaterThan(1);
+    for (const button of buttons) {
+      const bandRung =
+        button.classList.contains("is-band") || button.classList.contains("bar-link");
+      expect(bandRung, `${button.getAttribute("data-testid")} is not at the band's rung`).toBe(
+        true,
+      );
+    }
   });
 });

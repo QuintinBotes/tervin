@@ -38,13 +38,14 @@ import { useWorkspace, type ThreadView } from "./lib/store";
 /**
  * Wide enough that zone 4 would fit, which is what `deferralTarget` reads.
  *
- * `inspectorForceClosed` is the gate on both arms of the hand-off, and `App` recomputes
- * it from `window.innerWidth` at mount. 1048 is the measured width at which the well
- * still holds 80 columns beside the inspector — the same constant `app.layout.dom.test`
- * walks either side of — so mounting at it is mounting on the permissive side of the one
- * condition that can refuse the move for a reason the button cannot fix.
+ * `inspectorForceClosed` is the gate on both arms of the hand-off, and `App` recomputes it
+ * from `window.innerWidth` at mount. 1112 is the measured width at which the well still
+ * holds 80 columns beside the inspector: the same number `app.layout.dom.test` walks
+ * either side of, so mounting at it is mounting on the permissive side of the one
+ * condition that can refuse the move for a reason the button cannot fix. It was 1048; the
+ * 64 is the surface rail, which stands between the window edge and every surface.
  */
-const INSPECTOR_FITS = 1048;
+const INSPECTOR_FITS = 1112;
 
 /**
  * A Thread the workspace knows about, so two of the three requests have an owner.

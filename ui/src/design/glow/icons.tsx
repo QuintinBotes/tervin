@@ -97,11 +97,19 @@ function Filled({ box, d, size, className, style }: IconProps & { box: number; d
   );
 }
 
-/* ------------------------------------------------------- the ten surface icons */
+/* ---------------------------------------------------- the twelve surface icons */
 
 /*
  * `RAIL` in `Tervin.dc.html`, in the order the rail draws them. The ids there are the
  * surface ids, so a row's icon and its route are named the same thing in both files.
+ *
+ * **Two of these are not in that table, and saying so is the point of this paragraph.**
+ * The design's `DEEP` list is History and Debug as a pair of ids with no glyph beside
+ * them, and the shell's rail draws all twelve surfaces rather than ten and a footnote. So
+ * the two paths below are Tervin's own, drawn to the same 24-unit box and 1.6 stroke as
+ * the ten above them: a clock turning back for the record of what was asked, and a bug for
+ * the log. They live here rather than in the rail that needed them, because an icon set
+ * split across two files is how one of them comes to be drawn at a different weight.
  */
 
 export const RAIL_ICONS = {
@@ -115,6 +123,8 @@ export const RAIL_ICONS = {
   runs: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM10 8.5l5 3.5-5 3.5z",
   insights: "M4 20V9M9.5 20V4M15 20v-7M20.5 20v-11",
   ledger: "M5 4h11l3 3v13H5zM8 9h8M8 13h8M8 17h5",
+  history: "M3.6 12a8.4 8.4 0 1 0 2.5-6M3 4v4.2h4.2M12 7.6V12l3.2 2",
+  debug: "M9 6.4a3 3 0 0 1 6 0M8 9.4h8V15a4 4 0 0 1-8 0zM3.5 11.5h4.5M16 11.5h4.5M5 6.4l2.4 2M19 6.4l-2.4 2M5 18.4l2.6-2M19 18.4l-2.6-2",
   settings:
     "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.5 12c0-.4 0-.8-.1-1.2l2-1.5-2-3.4-2.3 1a7.5 7.5 0 0 0-2.1-1.2L14.6 3H9.4l-.4 2.7a7.5 7.5 0 0 0-2.1 1.2l-2.3-1-2 3.4 2 1.5a7.5 7.5 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7.5 7.5 0 0 0 2.1 1.2l.4 2.7h5.2l.4-2.7a7.5 7.5 0 0 0 2.1-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z",
 } as const;

@@ -95,7 +95,7 @@ is not this one.
 |---|---|---|---|---|
 | `--tervin-bg` | `#0A0B0F` | `#08080A` | `#FAFAFC` | App background |
 | `--tervin-panel` | `#12131A` | `#0D0D10` | `#FFFFFF` | Panels and surfaces. Under Glow this is the opaque colour under the glass |
-| `--tervin-raised` (`panel2`) | `#0E0F16` | `#0A0A0C` | `#F4F4F7` | Popovers, hovered controls, a selected row, the status rail |
+| `--tervin-raised` (`panel2`) | `#0E0F16` | `#0A0A0C` | `#F4F4F7` | Popovers, hovered controls, a selected row, the status bar |
 | `--tervin-line` | `#232530` | `#28282A` | `#DBDBDD` | Dividers between regions |
 | `--tervin-hairline` (`line2`) | `#1B1C25` | `#19191B` | `#ECECED` | Borders inside lists and panels |
 | `--tervin-ink` | `#F2F3F7` | `#F4F4F6` | `#12121A` | Primary text |
@@ -231,7 +231,7 @@ argument that carries it is that a diff is somebody's source read the way a term
 
 **Gradient and glow encode state and focus only.** An idle, unselected, not-running element carries
 neither, and glass is honest about where it shows: blur over a flat background is invisible, so the
-material reads on overlays, the palette, modals, the dock and anything drawn over the terminal well,
+material reads on overlays, the palette, modals, the toasts and anything drawn over the terminal well,
 and a board column that faked depth behind it would be drawing a material that is not there. Colour
 is never decoration: only state, focus, or brand.
 `a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` in `chrome.test.ts` is what
@@ -266,10 +266,13 @@ under Paper it is not there at all. Eleven of them shipped. `design/accent.test.
 token in a border position anywhere in the product, the one exception being the scrollbar thumb's
 3px `--bg` border, which is padding rather than a line.
 
-**The top bar has no fill and the status rail does.** The bar sits on `--bg` with a `--line` rule along
-its bottom edge; the rail is painted `--panel2` with a `--line` rule along its top. The rail is a
-floor and the bar is not a ceiling, which is written beside the two rules in `base.css` because the
-obvious tidy is to give them the same treatment.
+**The top bar has no fill and the status bar does.** The bar sits on `--bg` with a `--line` rule along
+its bottom edge; the 28px band under the terminal well is painted `--panel2` with a `--line` rule
+along its top. The band is a floor and the bar is not a ceiling, which is written in the zones
+section of `base.css` because the obvious tidy is to give them the same treatment. Neither rule lives
+in that sheet any more: the bar is `.glow-topbar` and the band writes its two halves at its own call
+site, so what is there is the argument, and `app.zones.dom.test.tsx` reads it back off the two
+elements that draw it.
 
 **The window is opaque and nothing behind it is blurred.** Both are Warp appearance settings and both
 arrive through one door: tauri's window effects need a transparent window, and `transparent` on
@@ -387,7 +390,7 @@ The Glow controls are the readers the row is written for: `.glow-button` and a s
 option label, both at `--text-control` in 500, which is the design's own weight for a
 control that is meant to be pressed rather than read. Not `.glow-chip`, which the design
 sets a rung down at 11.5 for a filter and at 10.5 in mono for a tag. The legacy
-`.btn`, `.ctl` and `.dock-item` are still on the same rung at 400 and stay there until they
+`.btn` and `.ctl` are still on the same rung at 400 and stay there until they
 are retired with the surfaces that draw them, which is phases 2b and 2c. Saying that here is
 better than a table that describes half the product: the row names the weight the system is
 moving to, and this sentence is what stops a reader concluding the other half is a defect.
@@ -531,19 +534,32 @@ two. [`COMPONENTS.md`](./COMPONENTS.md) has the role for each rung and every com
 This used to be two sets: four surface rungs beside two chrome heights, on the argument that a
 control inside a surface is chosen for how it reads while a control inside a band is the band's
 height less the air the band leaves. That was true of those bands, whose 52 and 54 no surface rung
-could reach. The bar is 56 now and the dock item is 32, which is a rung, so the split has nothing
+could reach. The bar is 56 now and the band under the well is 28, which is a rung, so the split has nothing
 left to hold and both families are on the one scale. What the split protected is unchanged and is
 the whole of the sentence above: a system acquires a seventh button height the way it acquired a
 fifth, one correct call site at a time.
 
-Chrome: top bar **56**, tab strip **29**, panel header **38**, status rail **42**, keyboard hint bar
-**32**. The bar carries no navigation (that is the dock), so what is left is a row of 32px chips
-with 12px above and below, plus the 44px search pill, which is the one control in the row meant to
-be aimed at. The rail is exactly the dock inside it: a 32px item, the dock frame's 4px of padding
-on each edge and its 1px border on each, which is 42; it is also the only zone painted at all,
-`panel2`, see Colour tokens. The hint bar sits on the rail when it is asked for, and 32 is its own
-content, a 28px inline control with 2px above and below to keep it off the hairline at each edge.
-Both the rail and the hint bar go with the dock in the phase that rebuilds the shell.
+Chrome: top bar **56**, tab strip **29**, panel header **38**, status bar **28**, keyboard hint bar
+**32**. The bar carries the tab row and the 44px search pill, which is the one control in it meant to
+be aimed at, and the rest is 32px chips with 12px above and below. The status bar is the band under
+the Terminal well, on the `--h-28` rung, and it is the one band painted at all, `panel2`, see Colour
+tokens. The hint bar is the last thing in the surface's own column when it is asked for, and 32 is
+its own content: a 28px inline control with 2px above and below to keep it off the hairline at each
+edge.
+
+**The surface rail is a width rather than a height**, at **64** collapsed and **220** expanded with nothing between.
+64 is a 24px icon in a 48px hit target with 20px either side, which is the narrowest a target can be
+and still be aimed at without care; 220 is what fits the longest surface name, its badge and the air
+the design draws, with no label ever wrapping. A rail that could be any width in between is a rail
+that has to decide what to truncate, and the answer to that is always wrong for one label. The
+chevron that moves it is pinned to the rail's bottom edge and the preference persists. **There is no
+rail footer beyond that chevron**: the twelve surfaces are the whole of the column, and a status
+line at its foot is the band that the shell deliberately no longer has.
+
+**The status rail that ran along the bottom of the window is gone, and the dock inside it with it.**
+It was 42, which was exactly the dock's own height, and both are replaced: the navigation by the rail
+and the tab row, the facts by the 28px status bar under the well, where they sit under the pane they
+describe rather than under a surface that may not be showing it.
 
 One height is not chrome and is pinned here anyway, because it is pinned *to* one: the pane header
 **29**, the line of metadata on the inside of the well's top edge, is `--tabstrip-h` and has to be.
@@ -567,8 +583,7 @@ the scale above and is deliberately not one of the `--sp-N` names: it is chrome 
 what the collapse thresholds are measured from.
 
 Radius: 6 (chips, inner cards) / 8 (buttons, inputs) / 10 (cards, the well) / 12 (panels, a command
-quoted inside chrome, and the section rail's selected pill) / 14 (the workspace frame) / 16
-(overlays and modals). **12 and 16 are one decision, not a band**: an overlay is a card over the
+quoted inside chrome, and the section rail's selected pill) / 16 (overlays and modals). **12 and 16 are one decision, not a band**: an overlay is a card over the
 app, a panel is part of it, and they cannot share a corner. Only a state dot is round.
 
 Five of those are the chrome's: `applyChrome` writes `--tervin-radius-panel` and its four
@@ -583,10 +598,10 @@ corner comes back with its call site.
 The well kept a name of its own, `--radius-well`, on the argument that overlays would move and the
 well must not travel with them. They have moved twice, 10 → 12 → 16, and the pane's corner has not
 moved at all; it is an alias of the card's 10 rather than a literal, because the design has one 10
-and it is a card's. `--radius-frame` is the seventh name rather than a second reader of either
-neighbour, because a split puts four `--radius-well` corners inside one of these, and it is the one
-corner here the chrome does not write. Both it and the frame go in the phase that rebuilds the
-shell.
+and it is a card's. `--radius-frame` was a seventh name, at 14, for the rounded accented rectangle
+the terminal was drawn inside; the v3 shell has no such frame, so the name went with it. The well is
+the surface rather than a thing placed on a page, and a corner with nothing left to round is a rung
+somebody will reach for by accident.
 
 **Every dialog reads one of two cards and none of them restates it.** `.overlay-surface` is the recipe
 thirteen dialogs each used to write for themselves; `.glow-modal` is the Glow library's, and the two
@@ -659,21 +674,23 @@ component:
   `.btn`**, which is `flex: 0 0 auto` so a label never wraps inside a fixed height: a control that is
   meant to give way has to say `flex: 0 1 auto` as well.
 - **Neither shell bar may wrap.** `flex-wrap: wrap` is available to a bar inside a panel and is refused
-  for the top bar and the status rail: both have a fixed height, so a second line is drawn over the
+  for the top bar and the status bar: both have a fixed height, so a second line is drawn over the
   surface between them, and a bar that changed height as its contents changed would push the terminal
-  around while somebody was reading it. They give way by eliding text and by nothing else. Every status
-  slot in the rail is `.truncate`; in the top bar the repository chip is the one control carrying
-  `flex: 0 1 auto`, and the rest are rigid on purpose. **Neither bar collapses anything.** Both did below 860px, and
-  the navigation moving to the footer dock is what paid for it. `columns.test.ts` measures the bar and
-  the dock at the narrowest window the config permits and fails if a `surface-collapsed` button returns.
+  around while somebody was reading it. They give way by eliding text and by nothing else. Every field
+  in the status bar is `.truncate`; in the top bar the palette pill is the one thing that gives way,
+  at `flex: 0 1 480px` from the design's own 480, and everything else is rigid on purpose.
+  **Neither bar collapses anything.** Both did below 860px, and moving the navigation out of the bar
+  onto the rail is what paid for it. `columns.test.ts` measures the bar at the narrowest window the config permits
+  and fails if a `surface-collapsed` button returns.
 - Panes, drawers and bottom panels are user-resizable by dragging their divider, and those sizes persist.
 - Nothing is fixed-position over terminal output.
-- **The notice rail sits between the surface area and the footer, and belongs to neither.** A notice is an
-  interruption rather than a zone: it is full-bleed, it is absent whenever there is nothing to say, and it
-  takes its space from the only region that grows, so it can never shorten the top bar or push the status
-  rail off the bottom. It sat under the top bar until the redesign, and what settles the move is that
-  every one of these sentences is written by something the user just did, in the surface or on the dock
-  beneath it.
+- **Nothing is fixed-position over terminal output, and the toast host is the one exception.** A notice
+  is an interruption rather than a zone, and it used to be drawn as one: a full-bleed rail between the
+  surface and the footer, taking its space from the only region that grows. That is what a rail costs,
+  and it is paid by the terminal every time somebody has to be told something. The stack floats at the
+  bottom centre instead, over the well, `pointer-events: none` with each toast `auto` so the gaps
+  between them do not swallow a click aimed at what is underneath. It is above the scrim, because a
+  toast reports something that has already happened, including something a dialog started.
 - **The alternate screen says that Block capture has stopped, in words, in two places.** `vim`, `less` and
   `top` paint the whole grid and write no prompt marks, so no Block forms while one of them is up. A
   capture that stops without saying so is the shape the honesty rule refuses, so the pane draws an accent bar reading *"Recording is paused, this
@@ -683,8 +700,13 @@ component:
   command the shell's hook reported starting is a different fact since a program can start another one,
   and `:q`, `q` and `Ctrl-C` leave three different ones. A prototype fills those in; a product says what it
   observed.
-- Under **860px** the supporting column hides entirely and returns via a button: no two-column compromise,
-  because two columns at 700px are two unusable ones. `NARROW` in `App.tsx` holds the same 860.
+- **A two-column surface has two columns at every width the window permits.** It collapsed to one
+  below **860px** and returned via a button, on the argument that two columns at 700px are two
+  unusable ones; that argument is unchanged and the threshold is gone, because the minimum window
+  is **1280 by 760** and nothing can reach 860. The design's own breakpoints are **1280**, **1440**
+  and **1920**: what moves across them is the Board's column width and, above 1920, a cap on the
+  content, and none of the three hides a column. `NARROW` in `App.tsx` went with the branch it
+  chose.
 - **The context inspector force-closes below the width at which the well would hold fewer than 80 columns,
   and that width is computed rather than chosen.** 330 of inspector, 14 of surface padding each side and
   14 of gap, the pane's own 8 each side, two 1px well borders and xterm's 15px scrollbar gutter; plus the
@@ -700,9 +722,9 @@ component:
   task progress until something counts steps, no latency because SSH exposes none, no cost for a runtime
   that has reported none, no isolation tier for a Thread whose runtime reports working outside the
   worktree Tervin cut it. An empty slot is the honest rendering of an empty fact; a zero is a claim. The
-  status rail along the bottom of the window obeys the same rule and is drawn from the same derivations
-  until the tab row replaces it, so for one task of phase 2b the pane's facts are on screen twice.
-- **Output that arrives while you are scrolled up is announced in the pane, not in the rail.** The count
+  route from a pane to the Thread driving it is the thread-state field itself: the word is the link
+  where there is somewhere to go, and text where there is not.
+- **Output that arrives while you are scrolled up is announced in the pane, not in a shell band.** The count
   and its jump-to-bottom button belong beside the output they are about, and the counter is coalesced into
   an animation frame so a fast-scrolling command costs one render rather than one per line.
 
@@ -966,7 +988,7 @@ Expert leaves alone in the same breath as what it takes away. There is no fourth
 **Expert removes nothing today**, and that is stated on screen rather than left to be discovered: no
 surface has less to say at Expert than at Standard. The rule above is what a surface has to satisfy
 when it starts reading the level, not a description of a build that already does. The level is named
-in the status rail and set in Settings → Appearance, from one vocabulary
+in the status bar and set in Settings → Appearance, from one vocabulary
 (`ui/src/lib/disclosure.ts`) so the two cannot come to describe a level differently. First run no
 longer sets it, because a preference with a safe default is not a setup step. Say what a level does
 *today*, never only what it means: that sentence names the one surface, and it is narrowed in the

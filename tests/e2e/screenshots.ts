@@ -31,11 +31,12 @@
  * just seen a visual failure needs to be sent to them rather than told they do not exist.
  *
  * A fourth time, and it is only a count: spec 23.7.6 took those six to twelve by adding
- * the collapsed shell at 720, so a note saying "six … at 1440" would send a reader
- * looking for half of what is there. It also names, in one clause, that one of those
- * pictures is a picture of a known defect — because the person reading this is looking at
- * frames, and "the committed picture is the reference" is exactly the thing that is not
- * true of `top-bar@720`.
+ * the collapsed shell at 720. Both counts are now wrong in the other direction. The v3
+ * shell replaced the bands those pictures were of and the window minimum went to 1280, so
+ * every one of the twelve was a picture of something the product no longer draws, and they
+ * were deleted rather than left failing. The note says there are none and where the empty
+ * directory explains itself, because "there are baselines" and "there are none" are both
+ * things a reader looking at frames has to be told correctly.
  *
  * A fifth time, and this one is the reverse of the other four. Those corrected an absence
  * that had stopped being true; this corrects a *presence* stated without its boundary. The
@@ -68,20 +69,23 @@ fails, and the only record of what the window held at a commit. Most of what a d
 change moves — spacing, a label's wording, a border — turns no run red, and no file in
 this directory will tell you about it unless you open it and look.
 
-There are baselines, and they are somewhere else. tests/e2e/baselines/ holds twelve
-committed pictures: the top bar, the status rail and one overlay card, under both chromes,
-at 720 and 1440 CSS pixels — the two widths on either side of the threshold the shell
-collapses at. tests/e2e/visual.e2e.ts photographs those three surfaces at both and requires
-each to match the picture beside it, so a run does go red for what a window looked like.
-A failure there writes its diff to artifacts/e2e/visual/ — not to this directory — and
-names the surface, the chrome and the width in the filename. pnpm e2e:baseline is what
-accepts one: it prints every diff it found, with how many pixels are marked in each, and
-refuses to touch a picture nobody named. tests/e2e/baselines/README.md is why it works
-that way, and it also says which of those pictures is a picture of a known defect.
+There is a place for baselines and there are none in it. tests/e2e/baselines/ stores the
+top bar, the status bar and one overlay card, under both chromes, at 1280 and 1440 CSS
+pixels, the window minimum and the width the window opens at. It is empty: the v3 shell
+replaced both bands and moved the minimum, so all twelve committed pictures were pictures
+of something the product no longer draws, and they were deleted rather than left failing.
+tests/e2e/visual.e2e.ts photographs those three surfaces at both widths and requires each to
+match the picture beside it, so a run does go red for what a window looked like, and until
+the pictures are recorded again it goes red saying there is nothing to compare against.
+A failure writes its diff to artifacts/e2e/visual/, not to this directory, and names the
+surface, the chrome and the width in the filename. pnpm e2e:baseline is what accepts one: it
+prints every diff it found, with how many pixels are marked in each, and refuses to touch a
+picture nobody named. tests/e2e/baselines/README.md is why it works that way, and it also
+says why the directory is empty.
 
 Three surfaces are compared. Everything else in these frames is only photographed.
 
-  Compared, against a committed picture: the top bar, the status rail, and the keyboard
+  Compared, against a committed picture: the top bar, the status bar, and the keyboard
   reference's card together with the shadow it casts.
 
   Only photographed, with nothing deciding whether any of it is right: the terminal well

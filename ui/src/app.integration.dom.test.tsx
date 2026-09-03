@@ -124,7 +124,7 @@ async function integration(
 
 /** What the status rail says about Blocks, and the sentence behind it. */
 function railReason(container: HTMLElement): string | null {
-  const el = container.querySelector("[data-testid='rail-no-blocks']");
+  const el = container.querySelector("[data-testid='bar-no-blocks']");
   return el ? el.getAttribute("title") : null;
 }
 
@@ -224,7 +224,7 @@ describe("a pane whose prompt has gone somewhere the shell hook does not reach",
     // The command, and the observation. Not "this image has no shell integration",
     // which would be a conclusion about a filesystem Tervin has never read.
     expect(railReason(container)).toBe(CONTAINER_REASON);
-    expect(container.querySelector("[data-testid='rail-no-blocks']")?.textContent).toBe(
+    expect(container.querySelector("[data-testid='bar-no-blocks']")?.textContent).toBe(
       "no Blocks",
     );
     // And in full where it cannot be missed, rather than only under a pointer.

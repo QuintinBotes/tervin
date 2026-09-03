@@ -107,15 +107,15 @@ import {
 /**
  * The two zones a frame at this size is pinned to.
  *
- * Both are full-bleed bands with nothing time-dependent in them: the top bar holds the
- * project, the branch and the surface nav, and the status rail holds counts that only
- * move when something happens. The terminal well is deliberately not here — a caret has a
+ * Neither has anything time-dependent in it: the top bar holds the mark, the tab row, the
+ * palette pill and the cluster on its right, and the status bar under the terminal well
+ * holds facts that only move when something happens. The terminal well is deliberately not here: a caret has a
  * blink phase, and a region whose correct appearance depends on when you looked at it
  * belongs in an ignore rect with a written reason rather than in the first crop this
  * harness ever takes.
  */
-const TOP_BAR = '[data-testid="zone-topbar"]';
-const STATUS_RAIL = '[data-testid="zone-rail"]';
+const TOP_BAR = 'header[role="banner"]';
+const STATUS_RAIL = '[data-testid="statusbar"]';
 
 /**
  * "Tervin baseline", base64-encoded, as a program would send it through OSC 52.

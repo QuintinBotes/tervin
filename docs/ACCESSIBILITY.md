@@ -78,17 +78,22 @@ Everything in §1 above is the mechanism; none of it is a report.
 
 ### Supported — observed in a test
 
-- **Four landmarks**: the command bar (`banner`), the notice rail (`log`), the surface
-  (`main`) and the status rail (`contentinfo`). Every operable control inside each of
-  them answers to a name, on every surface the switcher lists, and a name made only of a
-  glyph does not count.
+- **Five landmarks**: the command bar (`banner`, named "Command bar"), the surface rail
+  (`navigation`, named "Surfaces"), the toast host (`log`, named "Notices"), the surface
+  (`main`, named "Surface"), and the status bar (`contentinfo`, named "Workspace status").
+  Every operable control inside each of them answers to a name, on every surface the rail
+  lists, and a name made only of a glyph does not count.
   `every_control_in_the_<surface>_chrome_answers_to_a_name` is one test per surface,
   because only one surface is in the DOM's flow at a time. The set is read from
   `SURFACES` in `App.tsx` rather than written down here or in the test — which is also
   what makes those tests the whole rather than a sample — so this sentence cannot again
-  be a count taken from a copy: it said "eight" while the dock listed seven. Tasks was
-  appended by name for as long as it was built and out of the dock; phase 2b retired the
-  surface, and the list is the one list again.
+  be a count taken from a copy: it said "eight" while the dock listed seven.
+- **The fifth is on the Terminal and nowhere else, and that is the honest count.** The
+  status bar is drawn under the terminal well, so `contentinfo` exists on one surface of
+  the twelve. It replaced a status rail along the bottom of the *window*, which was in the
+  rotor from everywhere and read out a shell, a directory and a host belonging to a
+  rectangle nobody was looking at. Four landmarks on eleven surfaces and five on one is a
+  smaller claim than the old four-everywhere, and it is the true one.
 - **Every dialog is swept the same way.** The census of dialogs is derived from `App.tsx`
   rather than kept by hand, so an overlay added later fails
   `the_list_above_covers_every_dialog_the_workspace_can_open` until it is covered.
@@ -110,7 +115,7 @@ Everything in §1 above is the mechanism; none of it is a report.
 
 ### Unverified
 
-Whether the four landmarks are the right four, whether the surface headings are at
+Whether the five landmarks are the right five, whether the surface headings are at
 sensible levels for a rotor, and whether the badge sentences are the ones somebody
 listening would want. These are judgements about an experience and they are unmade.
 
@@ -124,17 +129,22 @@ workspace that announced every change would be one a listener has to fight.
 | Region | Politeness | Says |
 | --- | --- | --- |
 | Waiting count | polite | "3 agents waiting on you" — the same derivation as the chip beside it |
-| Notice rail | polite `log` | Each notice as it arrives, appended |
+| Toast host | polite `log` | Each sentence as it arrives, appended |
 | Finished elsewhere | polite | The newest command that ended in a pane you were not looking at |
 
 All three are present and empty before they have anything to say, which is what makes the
 arrival of a sentence an announcement rather than a new node nothing was watching:
 `a_waiting_agent_is_announced_and_not_only_drawn`,
-`the_notice_rail_is_a_live_region_that_was_already_being_watched`,
+`the_toast_host_is_a_live_region_that_was_already_being_watched`,
 `a_command_that_ended_out_of_sight_is_announced_and_not_only_marked`.
 
-The rail is `log` and not `status` because it is appended to, and `status` carries an
-implicit `aria-atomic` that would re-read every notice on screen for each new one.
+The host is `log` and not `status` because it is appended to, and `status` carries an
+implicit `aria-atomic` that would re-read every sentence on screen for each new one.
+
+**The region moved and what it says did not.** It was the notice rail, a band between the
+surface area and the footer; it is a stack of toasts floating at the foot of the window.
+For a listener the two are the same region with the same politeness and the same contents,
+which is the point of saying so here. The geometry changed and the announcement did not.
 
 **Why "finished elsewhere" earns an interruption.** A command ending is normally told by
 the shell printing where you are already reading, and the terminal's own live region would

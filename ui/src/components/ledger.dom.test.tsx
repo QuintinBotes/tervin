@@ -64,11 +64,11 @@ function row(over: Partial<api.SealedRun> = {}): api.SealedRun {
   };
 }
 
-async function show(rows: api.SealedRun[], narrow = false): Promise<HTMLElement> {
+async function show(rows: api.SealedRun[]): Promise<HTMLElement> {
   vi.spyOn(api, "ledgerRecent").mockResolvedValue(rows);
   let container!: HTMLElement;
   await act(async () => {
-    container = render(<LedgerSurface narrow={narrow} />).container;
+    container = render(<LedgerSurface />).container;
   });
   return container;
 }
@@ -701,15 +701,12 @@ describe("The Ledger surface", () => {
     );
     expect(stoppable?.getAttribute("title") ?? "").toMatch(/held this before it ran/i);
 
-    // Narrow drops `When` and the stamp moves into the tooltip beside it. A column that
-    // survived by becoming unreadable would be worse than one that moved.
-    cleanup();
-    const tight = await show([row()], true);
-    expect([...tight.querySelectorAll(".data-head span")].map((h) => h.textContent)).not.toContain(
-      "When",
-    );
-    expect(cells(rows(tight)[0]!)).toHaveLength(4);
-    expect(cells(rows(tight)[0]!)[HAPPENED]!.getAttribute("title")).toContain("2026");
+    // **A narrow window used to drop `When`, and the second track list is gone with the
+    // threshold that chose it.** `COLUMNS_NARROW` moved the stamp into the tooltip on
+    // `What happened` in the same breath, on the argument that a column which survived by
+    // becoming unreadable would be worse than one that moved. That argument is unchanged
+    // and unreachable: it was selected by `window.innerWidth < 860` and the window config
+    // refuses anything under 1280. Five columns at every width the product permits.
   });
 
   it("keeps_the_whole_of_a_command_in_reach_when_the_column_clips_it", async () => {

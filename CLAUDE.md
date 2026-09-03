@@ -368,7 +368,7 @@ DESIGN.md argues it where the table is.
 
 **Gradient and glow encode state and focus only.** An idle, unselected, not-running element
 carries neither, and glass is honest about where it shows: blur over a flat background is
-invisible, so the material reads on overlays, modals, the palette, the dock and anything
+invisible, so the material reads on overlays, modals, the palette, the toasts and anything
 over the terminal well.
 `a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` in `chrome.test.ts`
 holds it over the stylesheets as text, by selector rather than by whether the value exists.

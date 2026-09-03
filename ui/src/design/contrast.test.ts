@@ -1185,9 +1185,11 @@ describe("the chrome's text at the size it is drawn", () => {
 
   it("the_only_text_colour_base_css_writes_outside_the_token_set_is_an_inherit", () => {
     // The other half of the census, from the direction a hardcoded colour would arrive
-    // from. `button { color: inherit }` is the one non-token `color` in the stylesheet
-    // and it names no colour at all; a literal here would be a colour no chrome owns
-    // and no measurement could reach.
+    // from. Two rules write a `color` that is not a token and neither names a colour at
+    // all: `button` resets the user agent's, and `.bar-link` is the status bar's field that
+    // is also a route: the word keeps the tone of the state it is saying, so the link
+    // takes its ink from the element rather than declaring one of its own. A literal here
+    // would be a colour no chrome owns and no measurement could reach.
     const outside: string[] = [];
     for (const rule of RULES) {
       const declared = /(?:^|[;\s])color:\s*([^;]+)/.exec(rule.body)?.[1];
@@ -1195,7 +1197,7 @@ describe("the chrome's text at the size it is drawn", () => {
         outside.push(`${rule.selector} { color: ${declared.trim()} }`);
       }
     }
-    expect(outside).toEqual(["button { color: inherit }"]);
+    expect(outside.sort()).toEqual([".bar-link { color: inherit }", "button { color: inherit }"]);
   });
 
   it("every_surface_the_stylesheet_paints_is_measured_or_says_why_no_text_sits_on_it", () => {

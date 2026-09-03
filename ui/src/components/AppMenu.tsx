@@ -232,13 +232,17 @@ export function AppMenu({ keymap }: { keymap: Keymap }) {
   }));
 
   return (
-    // `display: contents` so the button is laid out by the dock itself: a wrapper box
-    // here would be a tenth flex child with its own width, and the dock's floor is
-    // measured per item. The card inside is `position: fixed` and out of flow either way.
+    // `display: contents` so the button is laid out by the cluster it is in: a wrapper box
+    // here would be a flex child with a width of its own, and the top bar's floor is
+    // measured per control. The card inside is `position: fixed` and out of flow either way.
     <div style={{ display: "contents" }} onClick={(e) => e.stopPropagation()}>
       <button
         ref={buttonRef}
-        className="dock-item"
+        // `.btn` since the v3 shell. It was `.dock-item`, the footer dock's own class, and
+        // the dock went with the rail that replaced it; what this control needed from that
+        // class was a 32px row-height button with no fill of its own, which is what `.btn`
+        // is. `design/columns.test.ts` measures it in the bar at that box.
+        className="btn"
         data-testid="app-menu-button"
         aria-expanded={open}
         // The product's own name, which is what a menu of things about the application

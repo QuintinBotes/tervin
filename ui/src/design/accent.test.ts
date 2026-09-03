@@ -258,11 +258,6 @@ describe("the accent, enumerated", () => {
     // class rather than `[aria-selected="true"]` like the two above because the row
     // carries `aria-current` instead — see the reason at the attribute in `BlocksPanel`.
     ".block-row.block-row-selected": "2px left border on a selected row",
-    // The dock's count badge: 16px, which is inside the discipline's 44px bound by more
-    // than the dot below it is. It is the nav badge's successor and it takes the fill
-    // the old one did not — a bare accent number in a bar was a colour with no shape,
-    // where in a dock item the badge is the only thing that carries one.
-    ".dock-badge": FILL_ROLE,
     // The identity lockup: the mark and the wordmark, both `currentColor` off this. The
     // discipline's "teal as text" entry rather than a new role — a logotype is the one
     // place in the product where the accent is an identity rather than a state, and the
@@ -312,14 +307,6 @@ describe("the accent, enumerated", () => {
     // is the boundary the terminal lives inside, and `docs/DESIGN.md`'s radius section
     // gives it a corner of its own on the same grounds — being noticed as a shape is its
     // job. What keeps that from being a licence for tinted regions is the fill scan
-    // below, which this rule does not appear in: its interior is `--tervin-well`, and the
-    // accent never crosses from the edge into the field.
-    //
-    // `TerminalSurface` wears it, around the panes and the keyboard hint under them.
-    // This entry closed the list against a rule no component rendered for one phase —
-    // the stylesheet landed ahead of its markup — and `app.zones.dom.test.tsx` now reads
-    // the frame back around the panes it encloses.
-    ".workspace-frame": "1px control outline",
     // Teal as text: the anchor default, the utility, and the one component.
     a: "teal as text",
     "a:hover": "teal as text",
@@ -385,12 +372,8 @@ describe("the accent as a fill", () => {
   const FILL_SITES = [
     { selector: ".btn-primary", box: ".btn-lg", axis: "height" },
     { selector: ".btn-primary:hover:not(:disabled)", box: ".btn-lg", axis: "height" },
-    // 16px, declared on the rule itself rather than borrowed from a box class: the
-    // badge has no sibling to size it, which is what `.dock-badge` being both the fill
-    // and the box means.
-    { selector: ".dock-badge", box: ".dock-badge", axis: "height" },
-    // 28px, and the box is its own rule for `.dock-badge`'s reason: the modifier is worn
-    // by the chip and nothing else, so the chip is the thing being measured.
+    // 28px, and the box is its own rule: the modifier is worn by the chip and nothing
+    // else, so the chip is the thing being measured.
     { selector: '.filter-chip[aria-pressed="true"]', box: ".filter-chip", axis: "height" },
     // 32px, the inline-button rung, and the box is `.segmented-item` for the reason above
     // it: the modifier declares the fill and the base rule declares the geometry the fill
@@ -450,18 +433,18 @@ describe("the accent as a fill", () => {
           `product may not do.`,
       ).toEqual({ selector, overCeiling: false });
     }
-    // Non-vacuity: a table of ten sites that all resolved to zero would pass the loop
+    // Non-vacuity: a table of nine sites that all resolved to zero would pass the loop
     // above, and every one of these is a real declaration in the sheet. The 28 is the
     // filter chip and the 2 is the seam beside a running run: the narrowest fill in the
     // product, which is the shape a seam is supposed to have.
     //
     // **Nothing sits on the bound any more, and that is the one thing this list has lost.**
-    // Three of the ten used to be exactly 30, which was a bound being tested by the
+    // Three of them used to be exactly 30, which was a bound being tested by the
     // product rather than only by this file. The tallest filled control is 36 now, eight
     // under the ceiling, so the number below is argued rather than exercised. It is worth
     // writing down because the next control to reach 44 is the one that finds out whether
     // the argument holds.
-    expect(measured.map((m) => m.across)).toEqual([36, 36, 16, 28, 32, 36, 2, 7, 17, 5]);
+    expect(measured.map((m) => m.across)).toEqual([36, 36, 28, 32, 36, 2, 7, 17, 5]);
   });
 
   it("writes_no_accent_fill_at_a_call_site", () => {

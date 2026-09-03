@@ -1310,7 +1310,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
   });
 
   it("the_plan_surface_offers_the_chord_that_reaches_agents", () => {
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const { text, caps } = routeOf(container);
     expect(text).toContain("No Thread selected");
     expect(caps).toEqual([chordFor("surface.agents")]);
@@ -1365,7 +1365,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     // else would produce a plan; a runtime that reports none is `unavailable` and gets no
     // offer at all, which the source scan records and this proves is not a chord.
     planThread({ level: "supported" }, "claude-code", [PLAN_MODE]);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const { text, caps } = routeOf(container);
     expect(text).toContain("has not proposed a plan");
     expect(caps).toEqual([chordFor("thread.new")]);
@@ -1381,7 +1381,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
       "Two routes, each with a condition. `ExitPlanMode` is only offered to a session " +
       "started in plan mode; otherwise a file written into the plans directory is the plan.";
     planThread({ level: "partial", note }, "claude-code", [PLAN_MODE]);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const { text, caps } = routeOf(container);
     expect(text).toContain(note);
     expect(text).not.toContain("does not report plans");
@@ -1400,7 +1400,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
       "Codex reports a plan when it makes one, but `codex exec` has no way to ask for " +
       "plan mode.";
     planThread({ level: "partial", note }, "codex", []);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const { text, caps } = routeOf(container);
     expect(text).toContain(note);
     expect(text).not.toContain("Start mode");
@@ -1423,7 +1423,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     // shell" — the same offer twice, six inches apart, which reads as two things to do.
     vi.spyOn(api, "blockTagsAll").mockResolvedValue([]);
     vi.spyOn(api, "blockHostsAll").mockResolvedValue([]);
-    const { container } = render(<HistorySurface narrow={false} />);
+    const { container } = render(<HistorySurface />);
     await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
 
     const caps = [...container.querySelectorAll(".empty kbd, .empty-row kbd")].map(

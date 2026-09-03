@@ -669,9 +669,10 @@ describe("the bar that names the bindings in force", () => {
     const { container } = await mountApp();
 
     expect(container.querySelector('[data-testid="key-hints"]')).toBeNull();
-    // The bar is a row of the bottom chrome, so "absent" has to mean this row and not
-    // the whole footer having failed to render — which would pass the line above.
-    expect(container.querySelector("footer")).toBeTruthy();
+    // "Absent" has to mean this row and not the whole shell having failed to render, which
+    // would pass the line above. The surface area is what the bar sits under now: it was
+    // the footer, and the footer went with the status rail.
+    expect(container.querySelector('[data-testid="surface-area"]')).toBeTruthy();
 
     // And it appears on the one thing that asks for it, which is what makes the
     // absence above a default rather than a feature that is not wired up.

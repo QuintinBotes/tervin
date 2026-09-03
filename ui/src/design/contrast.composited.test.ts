@@ -176,20 +176,17 @@ const TEXT_AT_OPACITY: {
   /** AA for normal text. `.dock-chord` is 10.5px, so large-text relief does not apply. */
   floor: number;
 }[] = [
-  // Both columns here were wrong on the first attempt at this file, in the two ways this
-  // kind of test goes quietly wrong, so they are worth spelling out.
+  // **This table is empty, and the entry it held is the reason the file exists.**
+  // `.dock-chord` was the chord printed beside a surface in the footer dock, drawn at the
+  // dock item's own colour and dimmed with an opacity, and it shipped at 2.56:1 because no
+  // census in the suite could see a colour that only exists after compositing. The dock
+  // went with the v3 shell: the surface rail draws no chord, because a column has room for
+  // the label and the chord is in the palette and the keyboard reference, so the site is
+  // gone and the measurement with it.
   //
-  // The ground is the rail and not the panel: `.dock` declares no background of its own,
-  // so it inherits `.zone-rail`, which is `--tervin-raised`.
-  //
-  // The ink is the item's own colour and not `--tervin-dim`. That is the whole reason
-  // `.dock-chord` dims with opacity at all: it keeps the dock item's colour and moves
-  // with the selection instead of freezing at a muted token. So the worst case is the
-  // *unselected* item, `--tervin-muted`, and the selected one is lighter work.
-  //
-  // A plausible neighbouring token yields a plausible neighbouring number, which is how a
-  // census like this lies without ever failing.
-  { selector: ".dock-chord", ink: "--tervin-muted", ground: "--tervin-raised", floor: 4.5 },
+  // Kept rather than deleted, for the reason the census below gives: the mechanism is what
+  // matters, and an empty table with a live census behind it is exactly what should happen
+  // when the last site leaves. The next rule that puts text behind an opacity lands here.
 ];
 
 /**
@@ -217,7 +214,7 @@ const TEXT_AT_OPACITY: {
  * loosened floor: every other site under every chrome must clear AA as composited, and the
  * 2.56:1 this file was written for would fail here today exactly as it did then.
  */
-const BELOW_THE_FLOOR: Record<string, number> = { ".dock-chord under glow": 4.38 };
+const BELOW_THE_FLOOR: Record<string, number> = {};
 
 /**
  * Opacity sites that are not text, with the reason each is out of the table above.

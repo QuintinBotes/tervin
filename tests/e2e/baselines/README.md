@@ -1,56 +1,55 @@
 # Committed pictures
 
-Twelve PNGs and twelve `.json` files: three surfaces, under both chromes, at two widths.
-They are the only place in this repository where a test's answer is "it looks like this",
-and that is why each of them is small, named, and has a reason written down.
+**There are none, and this is the commit that emptied the directory.**
 
-- `<chrome>/top-bar@<width>.png` — zone 1, the full-bleed band above every surface.
-- `<chrome>/status-rail@<width>.png` — zone 5, the band below it.
+There were twelve, three surfaces, under both chromes, at two widths, and every one of
+them was a picture of a shell this product no longer has. The v3 frame replaced the footer
+dock with a rail of twelve surfaces down the left edge, the status rail along the bottom of
+the window with a 28px band under the terminal well, and the top bar's contents with a
+mark, a tab row and a palette pill; and the window minimum went from 720 to the design's
+1280 by 760, which is a width no stored picture was taken at. A baseline that cannot match
+is not a weaker check than one that can. It is a red run nobody can act on, and the honest
+answer to a picture whose subject has gone is to delete it rather than to leave it failing.
+
+The pictures were not re-recorded here because the commit that changed the shell could not
+take them: the visual harness drives an assembled application through a WebDriver session,
+which is a lane this work did not run. So the state of this directory is exactly what is
+true: the frame changed, nothing has been photographed since, and the next run will say
+there is no baseline to compare against.
+
+## What to store, and the two widths to store it at
+
+- `<chrome>/top-bar@<width>.png`: the 56px band above every surface.
+- `<chrome>/status-bar@<width>.png`: the 28px band under the terminal well. It is drawn on
+  the Terminal surface only, which is the surface every picture here is taken over.
 - `<chrome>/key-reference@<width>.png` — one overlay card with a 60px margin around it, so
-  `--shadow-overlay` is inside the picture. A card that stopped lifting off the page
-  matches an unpadded crop of itself exactly, which is why the margin is there.
+  `--shadow-overlay` is inside the picture. A card that stopped lifting off the page matches
+  an unpadded crop of itself exactly, which is why the margin is there.
 
-## The two widths, and the third one that is not here
-
-720 and 1440, one on each side of `NARROW` — the 860 in `ui/src/App.tsx` below which every
-two-column surface drops its supporting column and the top bar drops its second route to
-the palette. They are two *arrangements* of the shell, not two sizes of one, and that is
-the whole argument for the second six pictures. 720 is also `minWidth` in
-`tauri.conf.json` and 1440 is the `width` the window opens at.
+**1280 and 1440.** Both come from `tauri.conf.json`: `minWidth` and the `width` the window
+opens at. They were 720 and 1440, one on each side of `NARROW`: the 860 in `ui/src/App.tsx`
+below which every two-column surface dropped its supporting column, and they were two
+*arrangements* of the shell rather than two sizes of one, which was the whole argument for
+the second six pictures. That threshold is unreachable under a 1280 minimum and the branch
+it chose was deleted with it, so the second width is now simply the narrowest window a
+person can make: what it shows is the same arrangement with less room in it, and the one
+thing in the bar that gives way, the palette pill, giving way as far as it is allowed to.
 
 **2560, the third width the design pass names, is not stored, and not because it could not
-be.** It was expected to be impossible — a window cannot be wider than the display, and
-this machine's is 1728 CSS pixels — and it is not: `set_window_rect` grants the viewport,
-the window hangs off the screen, and the frame comes back whole because it is a
-`WKWebView` snapshot rather than a capture of the display. So the six pictures were taken,
-looked at, and deleted. Both bands at 2560 are the 1440 arrangement with a wider gap in the
-middle; nothing branches above `NARROW`, nothing stretches, nothing bands, and the one
-overlay card is `min(720px, 96vw)` and therefore the same 720 pixels it is at 1440. The
-width is still asked for on every run and the answer read back and printed with the
-display, so the day a machine refuses the size it says so instead of filing a frame under
-a width nobody got.
+be.** It was expected to be impossible: a window cannot be wider than the display, and the
+machine this was surveyed on has 1728 CSS pixels, and it is not: `set_window_rect` grants
+the viewport, the window hangs off the screen, and the frame comes back whole because it is
+a `WKWebView` snapshot rather than a capture of the display. Six pictures were taken at it,
+looked at, and deleted: both bands were the 1440 arrangement with a wider gap in the middle,
+nothing branched, nothing stretched, and the one overlay card is `min(720px, 96vw)` and
+therefore the same 720 pixels it is at 1440. The width is still asked for on every run and
+the answer read back and printed with the display, so the day a machine refuses the size it
+says so instead of filing a frame under a width nobody got.
 
-## The 720 pictures were pictures of a defect, and are not any more
-
-`top-bar@720.png`, under both chromes, used to show the nav's `History` label drawn
-**underneath** the agent profile button. That was real and it was in the product.
-`ui/src/app.density.dom.test.tsx` says in its own header why nothing caught it — "jsdom
-lays nothing out. It cannot tell you that two boxes overlap" — and
-`ui/src/design/columns.test.ts` measures the bar's rigid content and concluded it fits,
-which it did until an agent profile was registered.
-
-Committing a picture of it was not approving it: the scenario in `visual.e2e.ts` asserted
-the overlap in the direction it failed, and said that the day it was fixed both 720 top
-bars would move in the same commit. d0896d8 fixed it, for its own reasons — the surfaces
-nav collapses to one button below `NARROW`, so there is no `History` label at 720 to be
-drawn under anything — and the pictures have now caught up.
-`the_top_bar_draws_no_control_over_another_at_either_stored_width` makes the plain claim in
-its place.
-
-`tests/e2e/visual.ts` holds the reasoning for all of it: which surfaces and why so few,
-what may never appear in one (`NEVER_IN_A_BASELINE`), the comparison threshold
-(`BASELINE_COLOUR_THRESHOLD`, zero, measured), and the ignore-list (`IGNORED_REGIONS`,
-empty, also measured). `tests/e2e/visual.e2e.ts` is what takes the pictures and
+`tests/e2e/visual.ts` holds the reasoning for all of it: which surfaces and why so few, what
+may never appear in one (`NEVER_IN_A_BASELINE`), the comparison threshold
+(`BASELINE_COLOUR_THRESHOLD`, zero, measured), and the ignore-list (`IGNORED_REGIONS`, empty,
+also measured). `tests/e2e/visual.e2e.ts` is what takes the pictures and
 `tests/e2e/visual.test.ts` is what tests the deciding.
 
 ## The sidecar, and why a picture alone is not enough
@@ -133,7 +132,7 @@ per-pixel comparison of two frames that are not the same size. The failure says 
 
 ```sh
 pnpm e2e:baseline                                 # prints every diff; accepts nothing
-pnpm e2e:baseline -- paper--key-reference@720     # accepts that one, by name
+pnpm e2e:baseline -- paper--key-reference@1280    # accepts that one, by name
 ```
 
 The first command lists each pending difference — the diff's path, how many of its pixels

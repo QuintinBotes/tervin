@@ -13,9 +13,17 @@
  * The type is a union rather than one interface with two optional fields, for the same
  * reason `Card`'s is: an optional reason lets the one case the rule exists for through.
  *
- * The rungs are roles. 32 is a control inside a row of content, 36 is a form control, 44 is
- * the action that ends a dialog: the same three `base.css` pins `.btn`, `.btn-lg` and the
- * dialog rung to. `form` is the default because that is where most buttons live.
+ * The rungs are roles. 28 is a control inside a chrome band, 32 is a control inside a row of
+ * content, 36 is a form control, 44 is the action that ends a dialog: the last three are
+ * what `base.css` pins `.btn`, `.btn-lg` and the dialog rung to. `form` is the default
+ * because that is where most buttons live.
+ *
+ * **Four attributes pass straight through, and each is here because the shell needed it.**
+ * A band's control is identified by a test id in four files, carries the whole of a refusal
+ * in its tooltip, and says whether the column it toggles is open. None of those is a style
+ * decision, so none of them is something this component should be re-deciding: what it owns
+ * is the geometry, the variant and the rule about a silent disabled control. They are
+ * optional and they stay optional, for the reason `label` gives about itself.
  */
 
 import { useId, type ReactNode } from "react";
@@ -23,7 +31,7 @@ import { useId, type ReactNode } from "react";
 export type ButtonVariant = "primary" | "ghost";
 
 /** Which rung. Roles rather than sizes; `docs/COMPONENTS.md` says what each is for. */
-export type ButtonSize = "inline" | "form" | "modal";
+export type ButtonSize = "band" | "inline" | "form" | "modal";
 
 export type ButtonProps = {
   variant: ButtonVariant;
@@ -41,6 +49,26 @@ export type ButtonProps = {
    * to be announced as something other than what it says.
    */
   label?: string;
+  /**
+   * The tooltip, for a control whose whole explanation does not fit beside it.
+   *
+   * Never the only place a reason lives: `disabledReason` above is the rule, and this is
+   * for a control that is *enabled* and has more to say than its label. The status bar's
+   * inspector toggle is the case it arrived for, where the tooltip is the chord.
+   */
+  title?: string;
+  /** `aria-pressed`, for a toggle. Absent on a button that is not one. */
+  pressed?: boolean;
+  /** The element a screen reader should read as this control's description. */
+  describedBy?: string;
+  /**
+   * A `data-testid`, for a control a test has to find among several.
+   *
+   * Passed through rather than derived from the label, because a label is copy and a test
+   * id is an address: deriving one from the other makes rewording a button a change to
+   * every file that looks for it.
+   */
+  testId?: string;
 } & ({ disabled?: false; disabledReason?: never } | { disabled: true; disabledReason: string });
 
 export function Button({
@@ -49,6 +77,10 @@ export function Button({
   disabled,
   disabledReason,
   label,
+  title,
+  pressed,
+  describedBy,
+  testId,
   onClick,
   children,
 }: ButtonProps) {
@@ -64,7 +96,13 @@ export function Button({
         className={`glow-button is-${variant} is-${size}`}
         disabled={disabled}
         aria-label={label}
-        aria-describedby={disabled ? reasonId : undefined}
+        aria-pressed={pressed}
+        title={title}
+        data-testid={testId}
+        // The reason wins when there is one: a disabled control's own explanation is the
+        // thing this component exists to guarantee is heard, and a caller's description
+        // would otherwise replace it at exactly the moment it matters.
+        aria-describedby={disabled ? reasonId : describedBy}
         onClick={onClick}
       >
         {children}

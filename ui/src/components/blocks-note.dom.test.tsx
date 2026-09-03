@@ -145,7 +145,7 @@ afterEach(() => {
  * they do not know about stops that poll advancing. The query debounce is 140ms.
  */
 async function openTheBlock(): Promise<HTMLInputElement> {
-  render(<HistorySurface narrow={false} />);
+  render(<HistorySurface />);
   fireEvent.click(await blockRow());
   const field = (await screen.findByLabelText("Note")) as HTMLInputElement;
   // Focused as a person would leave it, so `blur()` on Return is a real focus change
@@ -290,7 +290,7 @@ describe("a note on a Block", () => {
     // half that lives in the interface: the same box that searches command text and
     // output is the one the note is reachable through, and the word gets there.
     stored = "linker flag, not the code";
-    render(<HistorySurface narrow={false} />);
+    render(<HistorySurface />);
     await blockRow();
 
     fireEvent.change(screen.getByLabelText("Search history"), {

@@ -22,23 +22,17 @@ import * as api from "./lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   activeChromeId,
-  activeThreadCount,
   approvalSheetOpen,
   defaultPaneFields,
   describeError,
   describeHost,
   inspectorVisible,
   keyContextFor,
-  NO_INSPECTOR_ON_AGENTS,
   profileAppearance,
   runningInPanes,
-  runningTasks,
   tabDisplayTitle,
   tabFullTitle,
-  threadsAwaitingPlan,
-  pendingDecisions,
   threadsNeedingUser,
-  TOO_NARROW_FOR_INSPECTOR,
   useKeymap,
   useWorkspace,
   type Appearance,
@@ -50,12 +44,9 @@ import {
   type ThreadView,
 } from "./lib/store";
 import { applyChrome, findChrome } from "./design/themes";
-import { disclosureRailLabel, disclosureRailTitle } from "./lib/disclosure";
-import { dwellFor } from "./lib/dwell";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
 import { t } from "./lib/strings";
-import { threadStatus, tierLabel, tierRung } from "./lib/threadstate";
 import { lineFromEvent } from "./lib/logfeed";
 import { listPanes, serialise as serialisePaneTree } from "./lib/panes";
 import {
@@ -96,19 +87,19 @@ import {
   type TriggerThreadPorts,
 } from "./lib/triggers";
 import { PaneTree } from "./components/PaneTree";
-// The first module of the v3 shell. `ui/src/shell/` is the furniture the design draws
-// around a surface, as against `ui/src/components/`, which is the surfaces themselves.
+// The v3 shell. `ui/src/shell/` is the furniture the design draws around a surface, as
+// against `ui/src/components/`, which is the surfaces themselves. `Shell` is the frame the
+// window is: the bar, the rail, the surface area and the toast host, in one grid.
+import { Shell } from "./shell/Shell";
 import { StatusBar } from "./shell/StatusBar";
 import { SearchOverlay } from "./components/SearchOverlay";
-import { Mark, SearchGlyph } from "./components/Mark";
-import { ThreadPanel, profileRows, shadowedProfileNote } from "./components/ThreadPanel";
+import { ThreadPanel } from "./components/ThreadPanel";
 import { ReviewPanel } from "./components/ReviewPanel";
 import { ApprovalSheet } from "./components/ApprovalSheet";
 import { ContextInspector } from "./components/ContextInspector";
 import { CommandPalette } from "./components/CommandPalette";
 import { UniversalSearch } from "./components/UniversalSearch";
 import { KeyReference } from "./components/KeyReference";
-import { AppMenu } from "./components/AppMenu";
 import { SettingsSurface } from "./components/SettingsPanel";
 import { AgentDeck, AgentsHeader, BackgroundWork } from "./components/AgentDeck";
 import { ApprovalInbox } from "./components/ApprovalInbox";
@@ -353,6 +344,18 @@ const INSPECTOR_FIXED_CHROME = 405;
 const TAB_STRIP_W = 168;
 
 /**
+ * The surface rail's two widths, which stand between the window edge and every surface.
+ *
+ * A copy of `glow.css`'s `.glow-rail`, and the copy is what `design/columns.test.ts`
+ * exists to hold: the rail is a stylesheet rule and this is arithmetic, and there is no
+ * way for TypeScript to read a CSS declaration. It is counted for the same reason the file
+ * explorer and a vertical tab strip are counted below: all three take width from the well
+ * before the inspector is asked whether it fits, and it is the one of the three that is
+ * always there.
+ */
+const RAIL_W = { collapsed: 64, expanded: 220 } as const;
+
+/**
  * The width below which zone 4, the context inspector, force-closes.
  *
  * Derived per call rather than frozen into a constant, because three of its four terms
@@ -369,13 +372,21 @@ const TAB_STRIP_W = 168;
  *  - **The file explorer**, which sits between the window edge and the well when it is
  *    on, at `listColumnWidth` (320 by default) plus its 1px rule and the 5px handle.
  *  - **A vertical tab strip**, 168px on the left or the right, likewise.
+ *  - **The surface rail**, which is new in the v3 shell and is the only one of the four
+ *    that is always drawn: 64 with its icons, 220 with its labels. It is a preference
+ *    rather than a layout, so a reader who expands the rail takes 156px out of the well
+ *    and the inspector has to close 156px sooner.
  *
  * The two columns are the Terminal surface's, and they are counted whatever surface is
  * showing on purpose: a threshold that changed as the user walked between surfaces would
  * open and close the column under them, and over-closing is the direction this threshold
  * has always erred in.
  */
-function inspectorMinWidth(appearance: Appearance, listColumnWidth: number): number {
+function inspectorMinWidth(
+  appearance: Appearance,
+  listColumnWidth: number,
+  railExpanded: boolean,
+): number {
   const well = WELL_MIN_COLUMNS * appearance.fontSize * CELL_W_PER_FONT_PX;
   const tabs =
     appearance.tabBarPosition === "left" || appearance.tabBarPosition === "right"
@@ -386,21 +397,31 @@ function inspectorMinWidth(appearance: Appearance, listColumnWidth: number): num
   const explorer = appearance.explorerVisible
     ? Math.max(180, Math.min(listColumnWidth, 520)) + 6
     : 0;
-  return Math.ceil(INSPECTOR_FIXED_CHROME + well + tabs + explorer);
+  const rail = railExpanded ? RAIL_W.expanded : RAIL_W.collapsed;
+  return Math.ceil(INSPECTOR_FIXED_CHROME + well + tabs + explorer + rail);
 }
 
-/**
- * Below this width the supporting column hides entirely.
+/*
+ * `NARROW = 860` was here, and it is deleted rather than left as a number nothing can
+ * reach.
  *
- * Collapse, never squeeze: a two-column compromise at 700px gives two unusable
- * columns instead of one good one.
+ * It was the width below which a two-column surface hid its supporting column entirely and
+ * offered a button to bring it back: collapse, never squeeze, because a two-column
+ * compromise at 700px gives two unusable columns instead of one good one. That argument was
+ * right and the threshold is now unreachable, `tauri.conf.json` refuses a window narrower
+ * than 1280, so `window.innerWidth < 860` is false for the life of every process, and a
+ * branch nothing can enter is worse than no branch: it is a rendering nobody sees, nobody
+ * maintains, and every reader has to reason about.
+ *
+ * The design's own breakpoints are 1280, 1440 and 1920, and none of the three collapses a
+ * column: what changes across them is the Board's column width and, above 1920, a cap on
+ * the content. The one threshold that survives in this file is `inspectorMinWidth`, which
+ * is not a breakpoint at all but arithmetic against the well's eighty columns.
  */
-const NARROW = 860;
 
 export default function App() {
   const s = useWorkspace();
   const bootstrapped = useRef(false);
-  const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW);
 
   // Theme as CSS variables: one style recalculation, no reflow, no flash.
   //
@@ -426,11 +447,10 @@ export default function App() {
 
   // Recomputed on render because the terminal font size, the explorer and the tab strip
   // all move it, and all three are controls the user reaches without touching the window.
-  const inspectorMin = inspectorMinWidth(s.appearance, s.listColumnWidth);
+  const inspectorMin = inspectorMinWidth(s.appearance, s.listColumnWidth, s.railExpanded);
 
   useEffect(() => {
     const onResize = () => {
-      setNarrow(window.innerWidth < NARROW);
       // The layout's answer to the inspector question, kept apart from the user's:
       // `inspectorOpen` is not touched here, so a window dragged narrow and back wide
       // again reopens exactly what was asked for. `getState` rather than `s`, so the
@@ -1023,38 +1043,8 @@ export default function App() {
   }, [waiting.length]);
 
   return (
-    <div className="col" style={{ height: "100%", background: "var(--tervin-bg)" }}>
-      <TopBar keymap={keymap} waitingCount={waiting.length} />
-
-      {/*
-        Zone 2, the surface area: the only region that grows, and the only one that may.
-        `.grow` carries `flex: 1` with `min-width: 0` and `min-height: 0`, and the
-        `min-height` is the load-bearing half — a flex item defaults to `min-height: auto`,
-        which refuses to shrink below its content, so 400 lines of output in a pane would
-        push the status rail off the bottom of a window that cannot scroll to reach it.
-
-        The padding and the gap are one number (`--surface-pad`) because the gutter
-        between the canvas and the inspector should read like the gutter between the
-        canvas and the window. The gap draws exactly when zone 4 is open, which is the
-        only time this row has two flex items in it: one surface is on screen at a time,
-        and the others are `display: none` or unmounted, neither of which is a flex item.
-      */}
-      <main
-        className="grow"
-        data-testid="surface-area"
-        // The one landmark that holds whatever surface is on screen. Named for the
-        // switcher's own word so the rotor's landmark list and the bar's nav agree:
-        // "Surface" is the noun the nav labels are, and a `main` announced as "main"
-        // alone would be the least useful entry in the list.
-        aria-label="Surface"
-        style={{
-          display: "flex",
-          minHeight: 0,
-          minWidth: 0,
-          padding: "var(--surface-pad)",
-          gap: "var(--surface-pad)",
-        }}
-      >
+    <>
+      <Shell keymap={keymap} waitingCount={waiting.length}>
         {/* Hidden, never unmounted. Every other surface is conditional; this one cannot
             be, because unmounting a `TerminalPane` closes its PTY — so looking at
             History used to kill the command you went there to read about. A command
@@ -1073,16 +1063,16 @@ export default function App() {
             proposed tasks. The component keeps its name and its empty state's route;
             what moved is the place, because deleting it here and writing it again there
             would be the same surface built twice. */}
-        {s.surface === "specs" && <PlanSurface narrow={narrow} />}
+        {s.surface === "specs" && <PlanSurface />}
         {s.surface === "agents" && <AgentsSurface />}
-        {s.surface === "review" && <ReviewSurface narrow={narrow} />}
+        {s.surface === "review" && <ReviewSurface />}
         {/* `DebugSurface` takes no `narrow`, and it is the only surface here that does
             not: it is the log stacked over the dock at every width, so there is no
             supporting column to collapse and a prop that decided nothing would read as a
             two-column surface that had forgotten to become one. */}
         {s.surface === "debug" && <DebugSurface />}
-        {s.surface === "ledger" && <LedgerSurface narrow={narrow} />}
-        {s.surface === "history" && <HistorySurface narrow={narrow} />}
+        {s.surface === "ledger" && <LedgerSurface />}
+        {s.surface === "history" && <HistorySurface />}
         {/* Settings, drawn as a surface rather than as a dialog over one. The body is
             the same panel it was; what it lost is the scrim, the fixed 940 by 660 box
             and the close button, none of which a place has. */}
@@ -1107,37 +1097,12 @@ export default function App() {
           the way rather than moving a column nobody would see move.
         */}
         {inspectorVisible(s) && <ContextInspector />}
-      </main>
+      </Shell>
 
-      {/* Between zone 2 and the footer, and outside both of them.
-
-          A notice is an interruption, not a zone: it is full-bleed for the same reason
-          the status rail is, it is absent whenever there is nothing to say, and it takes
-          its space from the only region that grows — so it can never shorten the top bar
-          or push the rail off the bottom. Inside zone 2 it would be a *column* beside the
-          terminal, since zone 2 is a row, and making it a band there would mean nesting a
-          second column that has to re-establish `min-height: 0` at both levels for the
-          rail to survive a long run of output.
-
-          It sat directly under the top bar until the redesign moved it here, and the move
-          is worth its own sentence because the old position had an argument too. What
-          changed is where the eye already is: every one of these sentences is written by
-          something the user just did, and what they just did was in zone 2 or on the dock
-          under it. A sentence about a press, drawn at the opposite end of the window from
-          the press, is a sentence people report never seeing. Directly above the dock it
-          is in the same glance as the control that wrote it.
-
-          Always mounted, and empty when there is nothing to say. It used to be rendered
-          only when it had a row in it, which draws the same pixels — an empty rail has no
-          height and, below, no border — but is a different thing in the accessibility
-          tree: a live region that arrives together with its first sentence is a new node
-          rather than a change, and a screen reader watching for changes was not yet
-          watching this one. */}
-      <Notices />
-
-      {s.appearance.keyHints && <KeyHintBar keymap={keymap} />}
-      <StatusRail />
-
+      {/* The overlays, drawn after the frame rather than inside it. Every one of them is
+          `position: fixed` over the whole window, so none is a row of the shell's grid and
+          none may be: an overlay that took a track would push the surface up by its own
+          height at the moment it opened. */}
       {s.paletteOpen && (
         <CommandPalette onNewPane={() => useWorkspace.getState().addPane(makePane())} />
       )}
@@ -1160,7 +1125,7 @@ export default function App() {
           with two renderings on screen or none at all. */}
       {approvalSheetOpen(s) && <ApprovalSheet />}
       {s.pendingClose && <CloseDialog pending={s.pendingClose} />}
-    </div>
+    </>
   );
 }
 
@@ -1406,20 +1371,29 @@ function TerminalSurface({ visible }: { visible: boolean }) {
     </div>
   );
 
-  // The panes and the line under them, inside the rectangle that says where the terminal
-  // stops and the workspace starts.
+  // The panes and the line under them.
   //
-  // One frame per window rather than one per pane: a split is four wells inside this, and
-  // what it is drawing a boundary around is *the terminal*. `base.css` carries the whole
-  // argument — the corner, the two accent hairlines, the gutter's ground, and the three
-  // properties this element and every ancestor of it may never grow, which is the reason
-  // no fade may ever be added here.
+  // It was a bordered, rounded frame around both, one per window rather than one per pane,
+  // drawn in the accent, with the terminal inside it. The v3 shell took it away and the
+  // reason is the design's whole first idea: the well *is* the surface, and a frame around
+  // it says the terminal is a thing placed on a page. What is left is the stack, which is
+  // what made the four tab positions one arrangement: the hint belongs to the terminal
+  // rather than to the strip, so with the strip at the bottom it still sits above it and
+  // under the panes.
   //
-  // It is also what makes the four tab positions one arrangement: the hint belongs to the
-  // terminal rather than to the strip, so with the strip at the bottom it still has to
-  // sit above it and under the panes.
+  // **Three properties this element and every ancestor of it may never grow, and the reason
+  // is not taste.** No `filter`, no `transform`, no `opacity` below 1. xterm's canvas and
+  // WebGL renderers draw into their own layers, and any of the three forces the compositor
+  // to rasterise that layer through a second pass: on the WebGL renderer it drops the fast
+  // path outright, and on the canvas renderer it resamples the grid, which is a terminal
+  // rendered blurry. The inactive-pane dim in `PaneTree` is the shape a fade has to take
+  // instead: a sibling layer over the pane, composited once.
   const well = (
-    <div className="workspace-frame" data-testid="workspace-frame">
+    <div
+      className="col grow"
+      data-testid="terminal-stack"
+      style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
+    >
       {panes}
       <FrameHint keymap={keymap} />
     </div>
@@ -1536,12 +1510,10 @@ function ExplorerColumn({ where }: { where: ExplorerSurface }) {
  * rebase or merge changes what a commit means, so it belongs beside the diff rather than
  * behind it. It had been written and left unreachable, which a reachability test caught.
  */
-function ReviewSurface({ narrow }: { narrow: boolean }) {
+function ReviewSurface() {
   const s = useWorkspace();
   return (
     <TwoColumn
-      narrow={narrow}
-      listLabel="Repository"
       leftWidth={s.listColumnWidth}
       onResize={s.setListColumnWidth}
       left={
@@ -1554,10 +1526,7 @@ function ReviewSurface({ narrow }: { narrow: boolean }) {
           </div>
         </div>
       }
-      // Review's own inner column follows the surface's rule at the surface's own
-      // threshold: below it there is one column for everything, and the changed-file
-      // tree docks above the diff instead of standing beside it.
-      right={<ReviewPanel narrow={narrow} />}
+      right={<ReviewPanel />}
     />
   );
 }
@@ -1768,58 +1737,27 @@ function AgentsSurface() {
 }
 
 /**
- * Two columns with a draggable divider, collapsing to one when narrow.
+ * Two columns with a draggable divider.
  *
- * The supporting column hides entirely below the threshold and returns via a
- * button, rather than shrinking — squeezing produces two columns that are both
- * too small to use.
+ * **It collapsed to one below 860px and that branch is gone with the threshold.** The
+ * supporting column hid entirely and returned via a button, on the argument that squeezing
+ * produces two columns that are both too small to use, which was right, and which the
+ * window config now settles instead: the narrowest window the product permits is 1280, so
+ * the collapse could not be entered by anything. `listLabel` went with it, because the
+ * button it named was its only reader: a prop nothing draws is the same dead weight one
+ * level down.
  */
 export function TwoColumn({
-  narrow,
   left,
   right,
   leftWidth,
   onResize,
-  listLabel,
 }: {
-  narrow: boolean;
   left: React.ReactNode;
   right: React.ReactNode;
   leftWidth: number;
   onResize: (width: number) => void;
-  listLabel: string;
 }) {
-  const [showLeft, setShowLeft] = useState(false);
-
-  if (narrow) {
-    return (
-      <div className="col grow" style={{ minWidth: 0, minHeight: 0 }}>
-        <div
-          className="row"
-          style={{
-            padding: "var(--sp-2) var(--sp-6)",
-            flex: "none",
-            borderBottom: "1px solid var(--tervin-line)",
-          }}
-        >
-          {/* Addressable, because in a narrow window the surface nav has collapsed to a
-              button carrying the same word — so "the control that brings the list back"
-              cannot be found by its label alone. */}
-          <button
-            className="btn"
-            data-testid="twocolumn-toggle"
-            onClick={() => setShowLeft((v) => !v)}
-          >
-            {showLeft ? "Back" : listLabel}
-          </button>
-        </div>
-        <div className="grow" style={{ minHeight: 0, display: "flex", minWidth: 0 }}>
-          {showLeft ? left : right}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div
       className="grow"
@@ -1936,7 +1874,7 @@ function ColumnHandle({
  * is a second rendering of something drawn beside it, for the announcement the drawing
  * cannot make.
  */
-const OFF_SCREEN: CSSProperties = {
+export const OFF_SCREEN: CSSProperties = {
   position: "absolute",
   width: 1,
   height: 1,
@@ -1953,7 +1891,7 @@ const OFF_SCREEN: CSSProperties = {
  * from the one drawn has no way to tell which of them is the workspace's answer, and the
  * count is the product's most consequential single number.
  */
-function waitingPhrase(count: number): string {
+export function waitingPhrase(count: number): string {
   return `${count} agent${count === 1 ? "" : "s"} waiting on you`;
 }
 
@@ -1978,7 +1916,7 @@ function waitingPhrase(count: number): string {
  * The empty string while nothing has finished out of sight, which is what makes the
  * arrival of a sentence an announcement rather than a node nothing was watching.
  */
-function finishedElsewhere(finished: Record<string, FinishedBlock>): string {
+export function finishedElsewhere(finished: Record<string, FinishedBlock>): string {
   const all = Object.values(finished);
   const newest = all[all.length - 1];
   if (!newest) return "";
@@ -2006,7 +1944,7 @@ function finishedElsewhere(finished: Record<string, FinishedBlock>): string {
  * cleared the moment Debug is on screen, so that badge is what arrived while you were
  * not looking rather than a running total of everything that has ever gone wrong.
  */
-function badgeFor(
+export function badgeFor(
   surface: Surface,
   counts: {
     awaitingPlan: number;
@@ -2095,463 +2033,6 @@ export function focusedPaneIsInProject(s: ReturnType<typeof useWorkspace.getStat
   const projectRoot = s.environment?.project_root ?? null;
   return (
     !paneCwd || !projectRoot || paneCwd === projectRoot || paneCwd.startsWith(projectRoot + "/")
-  );
-}
-
-/**
- * Zone 1, and what the redesign took out of it.
- *
- * This bar used to hold the surface navigation, and losing it is the reason everything
- * else here could grow. The seven labels were 274.92px of rigid content in a bar that
- * `columns.test.ts` measured at 895.80px into the 626px a 720px window leaves it, and
- * every compromise in here was paid for by that arithmetic: the nav collapsed to one
- * button below `NARROW`, the Search button disappeared entirely, and the waiting chip
- * shortened its sentence to a count. All three are gone. The nav is the dock in zone 4,
- * the field is drawn at every width, and the bar no longer takes a `narrow` prop at all
- * because there is nothing left in it that changes with the window.
- *
- * What is here is four facts and two routes, left to right: which application, which
- * repository and branch, which agent, then — after the spacer — what is waiting on you,
- * and the way to everything else.
- */
-function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number }) {
-  const s = useWorkspace();
-  // In the store rather than in this component, because ⇧⌘P opens it and `runAction`
-  // has only the store to reach.
-  const profileOpen = s.profileMenuOpen;
-  const setProfileOpen = s.setProfileMenu;
-  const profileMenuRef = useRef<HTMLDivElement | null>(null);
-  // The branch, and only while the focused pane is somewhere it describes.
-  //
-  // `gitStatus` is the *project's* status: `git_status` confines the directory it is
-  // asked about to the project root, which is a boundary spec 13 put there and not one
-  // to widen for a label. So the status is about a repository that is still open while
-  // the pane may have walked out of it — `cd ~`, and the bar went on naming a branch and
-  // a changed count over a shell in a directory git has never heard of. The project's name
-  // having gone
-  // from beside it, there is nothing left to say *whose* branch that is, which makes a
-  // wrong one worse than none.
-  //
-  // Saying nothing is the answer rather than asking git about the pane's own directory:
-  // Tervin would have to reach outside the project to find out, and "no branch shown"
-  // is a true statement about what this bar knows.
-  const git = focusedPaneIsInProject(s) ? s.gitStatus : null;
-  const profile = s.agents?.profiles.find((p) => p.id === s.activeProfileId);
-  // The adapter's own id — `claude-code`, `acp`, `codex` — and not a prettier name,
-  // because there is no table of prettier names to read and inventing one here would be
-  // a second vocabulary for the same thing. Drawn in mono for the same reason it is not
-  // title-cased: it is an identifier, and the design's chip draws identifiers in mono.
-  const profileRuntime = profile?.runtime_id ?? null;
-  const changed = git?.files.filter((f) => f.stage !== "untracked").length ?? 0;
-  // Null when the action has been unbound, and each cap below is drawn only when there
-  // is a chord to draw: a key cap is a bordered box, and an empty one is a control that
-  // says nothing while looking like it should.
-  const profileChord = keymap.keysFor("agent.profile");
-  const paletteChord = keymap.keysFor("palette.open");
-  const agentsChord = keymap.keysFor("surface.agents");
-
-  // Any click outside closes the profile menu.
-  useEffect(() => {
-    if (!profileOpen) return;
-    const close = () => setProfileOpen(false);
-    window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
-  }, [profileOpen, setProfileOpen]);
-
-  // Opened by ⇧⌘P, the keyboard is wherever it was — in a pane, most likely. Focusing
-  // the menu is what makes Tab walk its profiles rather than the document behind it,
-  // and it is why the menu is in `overlayOpen`: without that the pane would take the
-  // keyboard straight back.
-  useEffect(() => {
-    if (profileOpen) profileMenuRef.current?.focus();
-  }, [profileOpen]);
-
-  return (
-    <header
-      // `.zone-bar` is the paint and only the paint: a rule along the bottom edge and,
-      // deliberately, no fill. The argument for the asymmetry with the status rail is
-      // written beside the two rules in base.css, where a tidy would have to delete it.
-      className="row zone-bar"
-      // Named for the zone rather than for anything in it, because what reads it is the
-      // visual harness: `tests/e2e/appearance.e2e.ts` crops this band out of a frame and
-      // compares two of them. Every control in this bar already has a testid and the bar
-      // itself had none, so the region a picture is taken of could only be selected by
-      // class — which a scenario must not do: `.zone-bar` is paint.
-      data-testid="zone-topbar"
-      data-tauri-drag-region
-      // A `<header>` here is the banner landmark, and naming it is what puts it in
-      // VoiceOver's rotor as something other than "banner". The three landmarks in the
-      // shell — this, the surface area and the status rail — are named for what they
-      // hold rather than for where they sit, because the rotor lists them out of
-      // position.
-      aria-label="Command bar"
-      style={{
-        height: "var(--topbar-h)",
-        flex: "none",
-        // Room for the traffic lights under an overlay title bar. The design's own
-        // left inset is 16, which is where the lockup would start in a window with no
-        // system buttons over it; 84 is that inset plus the three of them.
-        padding: "0 var(--dc-5) 0 84px",
-        gap: "var(--dc-4)",
-      }}
-    >
-      {/* Two targets, not one, and the split is the second correction to this control.
-          They were three controls, became one, and are two: the mark and the git state
-          raise different questions, so they cannot share a press. The mark is Tervin —
-          "what can I do" — and opens the palette, which is also still the only route to
-          *Open a different project*. The branch and the changed count are git state, and
-          the surface those are questions about is the one that shows the diff.
-
-          The branch is drawn at all only while the focused pane is inside the repository
-          it describes; `paneInProject` above says why. So this second button is absent
-          exactly when there would be nothing true for it to open Review about. */}
-      <button
-        className="lockup"
-        data-testid="identity"
-        onClick={() => s.setPalette(true)}
-        title={[
-          s.environment?.project_root ?? "No project",
-          // "No git status" rather than "not a repository": `refreshGit` answers null
-          // for a directory that is not a repository *and* for a call that failed, and
-          // the two are not distinguishable from here.
-          git
-            ? git.detached
-              ? "detached HEAD"
-              : (git.branch ?? "no branch")
-            : "No git status",
-          changed > 0 ? `${changed} changed file${changed === 1 ? "" : "s"}` : null,
-          "Opens the command palette.",
-        ]
-          .filter(Boolean)
-          .join("\n")}
-        // The border was overridden to `--tervin-raised` — a fill token, one level off
-        // the page under Paper — which quietly deleted the outline on the widest control
-        // in the bar. `.btn`'s own `--tervin-line` is the outline this and every other
-        // shell button is meant to have.
-        style={{ flex: "0 0 auto" }}
-      >
-        {/* The mark, and no project name beside it.
-            The name was asked for as "maybe make this only the logo??", answered with a
-            basename instead, and asked for a second time in the same words — so it is
-            the logo now. What made the name worse than nothing is the second half of
-            that report: the tag held a project the pane had left, so the widest control
-            in the bar was the one most likely to be stating something untrue.
-
-            Nothing is lost that was only here: the full path, the branch and the changed
-            count are all in this button's `title`, and the file explorer beside the well
-            names the directory it is showing. */}
-        <Mark size={20} />
-        {/* The wordmark, which is the redesign's and is not the project name that was
-            taken out of this bar twice. It says Tervin — a fact about the application
-            that cannot go stale — where the name that was removed said which project,
-            and went on saying it after the focused pane had left. */}
-        <span className="wordmark">tervin</span>
-      </button>
-
-      {git && (
-        <button
-          className="ctl"
-          data-testid="identity-branch"
-          onClick={() => s.setSurface("review")}
-          title={[
-            git.detached ? "detached HEAD" : (git.branch ?? "no branch"),
-            changed > 0 ? `${changed} changed file${changed === 1 ? "" : "s"}` : null,
-            "Opens Review.",
-          ]
-            .filter(Boolean)
-            .join("\n")}
-          // `flex` beside the `minWidth`, and without it the `minWidth` did nothing.
-          // `.btn` is `flex: 0 0 auto`, so this button never shrank whatever its minimum
-          // was, and the `.truncate` span inside it could never fire: the branch sat at
-          // its 130px cap whatever the window was. Spec 20.14 measured the bar's rigid
-          // content at 895.80px into the 626px a 720px window leaves it, which is drawn
-          // past the window's right edge because nothing here wraps. Everything else in
-          // this bar is rigid on purpose — `.nav-item` and `.chip-waiting` are both
-          // `flex: 0 0 auto` and both say why — so this is the one control that can give
-          // way. `0 1 auto` rather than `1 1 auto`: it gives way under pressure and does
-          // not grow into space the bar would rather leave empty.
-          style={{ minWidth: 0, flex: "0 1 auto" }}
-        >
-          {/* The repository's own name, and this is where the project name comes back
-              into the bar — inside the control that is drawn only while the focused pane
-              is actually inside the repository it describes. That guard is the whole of
-              the objection the name was removed under: it was beside the mark, drawn
-              unconditionally, and went on naming a project the pane had walked out of.
-              Under `paneInProject` it is true exactly when the branch beside it is, and
-              a branch with no repository named is the half of a fact. */}
-          <span className="mono truncate" style={{ maxWidth: 120 }}>
-            {projectName(s.environment?.project_root)}
-          </span>
-          <span className="ctl-split" aria-hidden="true" />
-          <span className="mono truncate dim" style={{ maxWidth: 130 }}>
-            {git.detached ? "detached" : (git.branch ?? "no branch")}
-          </span>
-          {/* The dirty count, inside the git control rather than beside it: how many
-              files have changed is a fact about this branch, and it was already being
-              read out of the same `gitStatus`. Amber because it is the one part of this
-              control that is a state rather than a name. */}
-          {changed > 0 && (
-            <span className="row" style={{ gap: 3 }}>
-              <span className="dot dot-amber" aria-hidden="true" />
-              <span className="mono tabular tone-amber">{changed}</span>
-            </span>
-          )}
-        </button>
-      )}
-
-
-      <div className="grow" />
-
-      {/* The same sentence as the chip, and the only reason it is written twice: a chip
-          that appears is a change nobody is told about. An agent stopping to ask a
-          question is the one event in this product that has to reach someone who is
-          not looking at the window, and until the notification work lands this region
-          is the whole of that for a screen reader.
-
-          Polite rather than assertive: the answer is a decision, not an alarm, and an
-          assertive region would cut across whatever is being read at the moment an
-          agent happens to stop. Empty while nothing is waiting — an empty live region
-          announces nothing — and present in the document either way, which is what
-          makes the arrival of the sentence an announcement rather than a new node no
-          screen reader was watching. */}
-      <span
-        data-testid="waiting-announcement"
-        role="status"
-        // `role="status"` already implies this. Written out because the pair is what a
-        // reader has to see to know the region is polite rather than assertive, and
-        // because the role is the half that is easy to delete as decoration.
-        aria-live="polite"
-        style={OFF_SCREEN}
-      >
-        {waitingCount > 0 ? waitingPhrase(waitingCount) : ""}
-      </span>
-
-      {/* A command that ended somewhere the user is not looking.
-
-          The second thing in this product that happens out of sight and matters, and the
-          one live region a screen reader user gets that no sighted user needs: the tab
-          strip's marker is how this is told to an eye, and a marker is a thing you have
-          to be looking at. The terminal's own live region cannot cover it — xterm clears
-          that region on blur, so the pane that just finished a build is precisely the
-          pane not narrating it.
-
-          Scoped to exactly what `finishedBlocks` already holds, which is deliberately not
-          every command that ends: `noteBlockFinished` records nothing when the pane is on
-          screen, because the shell has just printed the result where the user is already
-          reading. That is the "worth interrupting for" line, drawn once in the store and
-          read here rather than drawn a second time.
-
-          Polite, for the reason the region above it is: a build that ended is news and
-          not an alarm, and an assertive region would cut across whatever is being read —
-          including the output of the build itself. */}
-      <span data-testid="finished-announcement" role="status" aria-live="polite" style={OFF_SCREEN}>
-        {finishedElsewhere(s.finishedBlocks)}
-      </span>
-
-      {/* Rendered only while something is actually waiting: a chip that is present
-          and empty teaches the eye to stop reading it. No dot inside it — the whole
-          control is amber, and a second amber mark in it would be decoration.
-
-          **The whole sentence, at every width**, and that is a change this spec made
-          rather than a rule it inherited. `.chip-waiting` is `flex: 0 0 auto` with
-          `white-space: nowrap`, which is right — eliding the product's most consequential
-          number to "3 agents waiting o…" would be worse than any layout — so its 156px is
-          rigid, and below `NARROW` it used to shorten to `3 waiting` because at 720 the
-          rigid bar measured past the window. That is no longer true: the nav above
-          collapses to one button at the same threshold, which is worth 274.92px against
-          the 77.76px the whole sentence costs over the count — and a shortening whose
-          reason has gone is copy that changes with the window for no reason anyone can
-          state. `design/columns.test.ts` measures that rather than leaving it as an
-          argument. */}
-      {waitingCount > 0 && (
-        <button
-          className="chip-waiting"
-          data-testid="waiting-chip"
-          onClick={() => s.setSurface("agents")}
-          title={t("app.waiting.title")}
-        >
-          {/* The dot is the redesign's and does not pulse. A pulsing dot is what the
-              template draws here and a looping animation is one of `docs/DESIGN.md`'s
-              instant rejects — the chip's whole existence is the signal, it is drawn
-              only while something is actually waiting, and a thing that moves forever
-              in the corner of the eye is the interface asking to be noticed rather
-              than saying something. */}
-          <span className="dot dot-amber" aria-hidden="true" />
-          {waitingPhrase(waitingCount)}
-          {/* Where to go, on the control that says you need to. The chip and the dock's
-              Agents item are the same destination, and this is the one that is in front
-              of you at the moment it matters. */}
-          {agentsChord && <kbd>{agentsChord}</kbd>}
-        </button>
-      )}
-
-      {/* Agent profile: how multiple accounts and installs are switched. */}
-      <div style={{ position: "relative" }} onClick={(e) => e.stopPropagation()}>
-        <button
-          className="ctl"
-          data-testid="agent-profile-button"
-          onClick={() => setProfileOpen(!profileOpen)}
-          title={withChord(keymap, t("app.profile.label"), "agent.profile")}
-        >
-          {/* Whether this profile is one the user marked sensitive. Amber against teal
-              was the whole of it: the chip beside says the runtime and the profile's
-              name, and neither of those changes when the mark is set. */}
-          <span
-            className={`dot ${profile?.sensitive ? "dot-amber" : "dot-teal"}`}
-            role="img"
-            aria-label={profile?.sensitive ? "sensitive profile" : "ordinary profile"}
-          />
-          {/* Which runtime, then which profile, in the design's two-part chip. The
-              runtime is the adapter's own name and the profile is what the user called
-              this install of it, and until this pass the bar showed only the second —
-              so two profiles on two different runtimes were told apart by whatever the
-              user happened to have typed. Absent when the registry has no tier for the
-              runtime, which is a real state and reads as no claim rather than a wrong
-              one. */}
-          {profileRuntime && (
-            <>
-              <span className="mono dim truncate" style={{ maxWidth: 96 }}>
-                {profileRuntime}
-              </span>
-              <span className="ctl-split" aria-hidden="true" />
-            </>
-          )}
-          <span className="truncate" style={{ maxWidth: 130 }}>
-            {profile?.name ?? "No agent"}
-          </span>
-          <span className="dim">▾</span>
-        </button>
-
-        {profileOpen && (
-          <div
-            ref={profileMenuRef}
-            data-testid="agent-profile-menu"
-            className="overlay-surface col"
-            // A group rather than a `menu`: the ARIA menu pattern promises arrow-key
-            // navigation and a roving tabindex, and this list is walked with Tab. A role
-            // claiming keys that are not implemented is the interface equivalent of a
-            // capability claimed on configuration.
-            role="group"
-            aria-label={t("app.profile.label")}
-            // Focusable so the menu can hold the keyboard when a chord opened it; never
-            // in the tab order, so Tab still walks the profiles rather than stopping here.
-            tabIndex={-1}
-            style={{
-              position: "absolute",
-              top: "calc(100% + 4px)",
-              right: 0,
-              width: 300,
-              zIndex: 200,
-            }}
-          >
-            <div
-              className="row"
-              style={{
-                padding: "var(--sp-2) var(--sp-6)",
-                borderBottom: "1px solid var(--tervin-line)",
-              }}
-            >
-              <span className="label grow">{t("app.profile.label")}</span>
-              {profileChord && <kbd>{profileChord}</kbd>}
-            </div>
-            {/* `profileRows` and not the list itself, because `agents.toml` can hold two
-                profiles under one id and this menu is where React said so first:
-                "Encountered two children with the same key, `codex`". Both rows are kept
-                — the file has two and hiding one would leave nothing on screen saying so
-                — and the second is refused, because every lookup that resolves a profile
-                takes the first match. */}
-            {profileRows(s.agents?.profiles ?? []).map(({ profile: p, key, shadowed }) => {
-              // What the profile *is*, from the adapter it names rather than from the
-              // shape of its own fields. An endpoint profile has no binary and no
-              // environment, so the line below was blank for it and the row was a bare
-              // name sitting between two agents that can edit files. Absent when the
-              // profile names a runtime the registry has not got, which is a real state
-              // and reads as no claim rather than as a wrong one.
-              const tier = s.agents?.tiers?.[p.runtime_id];
-              return (
-              <button
-                key={key}
-                className="list-row"
-                disabled={shadowed}
-                title={shadowed ? shadowedProfileNote(p.id, s.agents?.profiles_path) : undefined}
-                // A shadowed row is never the selected one: the selection resolves to the
-                // first profile under this id, which is the row above.
-                aria-selected={!shadowed && p.id === s.activeProfileId}
-                onClick={() => {
-                  s.setActiveProfile(p.id);
-                  setProfileOpen(false);
-                }}
-              >
-                {/* The same mark as the bar's, in the list it is chosen from — which is
-                    where it matters most, because this is the moment it is being picked. */}
-                <span
-                  className={`dot ${p.sensitive ? "dot-amber" : "dot-teal"}`}
-                  role="img"
-                  aria-label={p.sensitive ? "sensitive profile" : "ordinary profile"}
-                />
-                <span className="col grow" style={{ gap: "var(--sp-0)" }}>
-                  <span className="truncate" style={{ fontSize: "var(--text-control)" }}>
-                    {p.name}
-                  </span>
-                  <span className="mono meta truncate">
-                    {/* The address, for a profile that launches nothing: it is the only
-                        thing an endpoint has to say which server a Thread would reach,
-                        and two endpoints are otherwise told apart by their names alone. */}
-                    {Object.entries(p.env)
-                      .map(([k, v]) => `${k}=${v}`)
-                      .join(" ") ||
-                      p.binary ||
-                      p.endpoint ||
-                      ""}
-                  </span>
-                </span>
-                {tier && (
-                  <span className="chip" title={tierLabel(tier)}>
-                    {tierRung(tier)}
-                  </span>
-                )}
-                {/* The word beside the refusal, because a row that is only dimmer is a
-                    row somebody reads as "not chosen" rather than "cannot be chosen". */}
-                {shadowed && <span className="meta">duplicate id</span>}
-                {!shadowed && p.id === s.activeProfileId && <span className="tone-teal">✓</span>}
-              </button>
-              );
-            })}
-            <div className="row" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
-              <span className="meta grow">{t("app.profile.default")}</span>
-              <button
-                className="btn btn-xs"
-                onClick={() => {
-                  setProfileOpen(false);
-                  s.setSurface("settings");
-                }}
-              >
-                Manage
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Drawn at every width now, and the collapse that used to take it is gone with
-          the nav it was measured against. `columns.test.ts` had this bar's rigid content
-          at 895.80px into the 626px a 720px window leaves — the seven nav labels were
-          274.92px of that, and they are in the dock. What is left fits, so a control
-          that disappeared at small widths does not have to.
-
-          A button drawn as a field, which is the design's and is not a lie about what it
-          is: pressing it opens the palette, where the typing happens. An `<input>` here
-          would be a second place to type that forwards its first keystroke somewhere
-          else, and the palette is the thing with the results in it. */}
-      <button className="searchfield" data-testid="search-field" onClick={() => s.setPalette(true)}>
-        <SearchGlyph />
-        <span className="grow truncate dim" style={{ textAlign: "left" }}>
-          Search commands
-        </span>
-        {paletteChord && <kbd>{paletteChord}</kbd>}
-      </button>
-
-    </header>
   );
 }
 
@@ -3700,7 +3181,7 @@ function useKeyContext(): KeyContext {
  * Layout section says "Nothing is fixed-position over terminal output", and this is a
  * thin bar the terminal is laid out above, not a thing laid over it.
  */
-function KeyHintBar({ keymap }: { keymap: Keymap }) {
+export function KeyHintBar({ keymap }: { keymap: Keymap }) {
   const context = useKeyContext();
   const [width, setWidth] = useState(() => window.innerWidth);
 
@@ -3941,743 +3422,6 @@ export function formatUsd(n: number): string {
 }
 
 /**
- * The line along the bottom, drawn once and visible from every surface.
- *
- * Its fields are the ones `spec_file.md:280-290` asks for, and every one of them is
- * derived on render: shell and cwd, the host where the pane reaches off this machine,
- * the branch, how many agents are running and how many are waiting, what background
- * work is in flight, the running session's mode and model, its state, and what it has
- * cost. Nothing here is stored, because the rail is on screen from every surface — a
- * value written down here would be the one a user goes on reading longest after it
- * stopped being true.
- *
- * **Two of the spec's slots draw nothing, and that is the feature.** *Remote latency*
- * is refused rather than missing — SSH exposes no round-trip time, so a number
- * labelled "latency" would be a measurement of something else (`api.ts`, on
- * `Reachability`). *Token and cost* draw only for a Thread that has emitted a
- * snapshot. An empty slot is the honest rendering of an empty fact.
- *
- * *Task progress* is the third, and it has a source now — spec 16.5's tasks — so it
- * draws while background work is running and not otherwise. What it still does not
- * draw is a number, for both producers Tervin has: a directory walk and a `DELETE`
- * each report their count once, at the end. So the slot names the work rather than
- * measuring it, and there is no denominator anywhere in the model for a bar to be
- * drawn from.
- *
- * **The new-lines affordance is not here, deliberately.** Output arriving while the
- * user is scrolled up is already announced by `BehindStrip`, inside the pane it
- * happened in, with the jump-to-bottom button an arm's length from where the eye
- * already is. Its counter is coalesced into an animation frame precisely so it does
- * not cost a React render per scrolled line; publishing that number into the store to
- * reach the rail would undo exactly that, for every keystroke of a `yes` loop, to move
- * a message further away from what it is about. Spec 15.5 asks for it in the rail; it
- * ships in the pane, and this is where that decision is written down.
- *
- * Exported for the test that mounts it beside the Deck row, the Plan chip and the
- * Thread header to prove one store update moves all four. It is the hardest of the
- * four to reach from outside — it belongs to the shell rather than to a surface — and
- * mounting the whole application to get at it would put a terminal in the test.
- */
-/**
- * Surface navigation, in the footer rather than the top bar.
- *
- * The move is the redesign's, and it is the one structural change in it rather than a
- * rearrangement. Three things follow from where it now sits, and each is why the old
- * `<nav>` in the header could not simply be restyled.
- *
- * **The chord is drawn beside the label.** A dock item is 31px tall against the old bar
- * item's 24, which is what makes room for it — and the chord is the half of this control
- * that teaches. `⌘1`…`⌘8` were bound the whole time and discoverable only in the keymap
- * table; a person who found the nav found the click and never the key. `keysFor` is what
- * is read, so an unbound action draws no cap rather than a wrong one, and rebinding one
- * moves the label with it.
- *
- * **No collapse, and none needed.** The header's row of labels was measured against the
- * 720px minimum and did not fit — that is what `surface-collapsed` existed for, and what
- * cost the badges at narrow widths. The footer's rigid content is this dock and the
- * rail's inspector toggle; the status slots beside it are all `.truncate` and give way
- * first. So the eight items are drawn at every width the window permits, badges included,
- * and the honesty problem the collapse carried — a count that is only sometimes shown —
- * goes with it.
- *
- * **Settings is inside the dock and behind a divider.** It is not a ninth surface, and
- * the rule that made it a bar button rather than a nav label has not changed: it is a
- * dialog over wherever you are. The divider is what says so — same row, same shape,
- * separated — where the header put it at the far end of a different group entirely.
- */
-function SurfaceDock() {
-  const s = useWorkspace();
-  // The hook rather than a prop, so `<StatusRail />` keeps the empty signature its four
-  // test call sites render it with.
-  const keymap = useKeymap();
-  // Every badge input, derived here rather than passed in. The rail is the only caller
-  // and derives its own counts for its own slots; two components reading the same store
-  // is one answer twice, where a prop threaded through would be one answer and a copy.
-  const counts = {
-    awaitingPlan: threadsAwaitingPlan(s).length,
-    decisions: pendingDecisions(s).length,
-    changed: s.gitStatus?.files.filter((f) => f.stage !== "untracked").length ?? 0,
-    logErrors: s.unseenLogErrors,
-  };
-
-  return (
-    <nav className="dock" aria-label="Surfaces">
-      {SURFACES.map((surface) => {
-        // The badge and what it counts, derived as one pair rather than as five
-        // conditional spans. Drawn as a bare count, which leaves the number saying
-        // nothing on its own to anyone who cannot see which label it sits beside —
-        // `reads` is the same fact written as the tail of a sentence, and it becomes the
-        // button's accessible name so the count is heard as what it counts.
-        const badge = badgeFor(surface.id, counts);
-        const selected = s.surface === surface.id;
-        // `⌘1` through `⌘0` and the two shifted chords in the shipped keymap, and null
-        // once an action is unbound. Nothing is drawn for a null: a key cap is a bordered
-        // box, and an empty one is a control that says nothing while looking like it
-        // should.
-        const chord = keymap.keysFor(`surface.${surface.id}`);
-        return (
-          <button
-            key={surface.id}
-            className="dock-item"
-            data-testid={`dock-${surface.id}`}
-            aria-selected={selected}
-            // Both, and neither is redundant. `aria-selected` is what the fill is drawn
-            // from and what the switcher's tests read; `aria-current` is the attribute a
-            // navigation landmark's items actually carry, and the one a screen reader
-            // announces as "current page".
-            aria-current={selected ? "page" : undefined}
-            aria-label={badge ? `${surface.label}, ${badge.reads}` : undefined}
-            title={chord ? `${surface.label} · ${chord}` : surface.label}
-            onClick={() => s.setSurface(surface.id)}
-          >
-            {surface.label}
-            {badge && (
-              <span className="dock-badge" title={badge.title}>
-                {badge.count}
-              </span>
-            )}
-            {/* Instead of the badge, not beside it: the pair does not fit the floor
-                `columns.test.ts` measures, and a count that is lit is worth more than a
-                chord that is always true. Hidden from the accessible name because the
-                chord is a pointer-and-eye affordance, and a screen reader announcing
-                "Agents, 2 decisions waiting on you, Command 2" would be reading out a
-                shortcut the platform already announces from the menu. */}
-            {chord && !badge && (
-              <span className="dock-chord" aria-hidden="true">
-                {chord}
-              </span>
-            )}
-          </button>
-        );
-      })}
-
-      <span className="dock-divider" aria-hidden="true" />
-
-      {/* The application menu, past the divider because it is not a place to be. It kept
-          that side when Settings left it: Settings became a surface in phase 2b and joined
-          the list above, and what stays here is the rows that are about Tervin rather than
-          about what is in the window: which build this is, and where the keyboard, the
-          log and the documentation are.
-          `AppMenu`'s own header argues the rows it deliberately does not have.
-
-          **Here rather than in the command bar, and the reason is a measurement.** The
-          lockup is where a platform puts an application menu and it is where this went
-          first; `columns.test.ts` measures zone 1's rigid content at 605.01px into the
-          622px a 720px window leaves it, so the bar has 17px of slack and the smallest
-          control this product draws is a 32px square. The footer had 84px. A menu in the
-          bar would have had to be paid for by shortening something that is already at its
-          floor — which is the arithmetic that moved the navigation down here in the first
-          place. */}
-      <AppMenu keymap={keymap} />
-    </nav>
-  );
-}
-
-export function StatusRail() {
-  const s = useWorkspace();
-  const thread = (s.activeThreadId ? s.threads[s.activeThreadId] : null) ?? null;
-  const pane = (() => {
-    const tab = s.tabs.find((t) => t.id === s.activeTabId);
-    return tab?.activePaneId ? s.panes[tab.activePaneId] : undefined;
-  })();
-  const meta = thread?.info?.metadata;
-  // Derived here for the same reason every other surface derives it, and it matters
-  // most here: the rail is on screen from every surface, so a state written down in
-  // this component would be the one a user goes on reading longest after it stopped
-  // being true.
-  const status = thread ? threadStatus(thread, s.pendingApprovals) : null;
-  // What the broadcast covers, named rather than left as "somewhere": the rail is on
-  // screen from every surface, including the ones that are not showing the panes.
-  const broadcastTab = (() => {
-    if (!s.broadcast) return null;
-    const tab = s.tabs.find((t) => t.id === s.broadcast!.tabId);
-    return tab ? tabDisplayTitle(tab, s.panes) : null;
-  })();
-
-  // How the workspace's agents stand, in one phrase, from the two derivations the Deck
-  // and the top bar already read. Halves that are zero are dropped rather than printed:
-  // "0 waiting" is a sentence about nothing, and the phrase disappears entirely when
-  // there is no agent to describe.
-  const running = activeThreadCount(s);
-  const waiting = threadsNeedingUser(s).length;
-  // Decisions, which is a different number from agents-waiting and is not derivable from
-  // it. A Thread holding three requests is one agent and three questions, and a request
-  // with no Thread at all — a command you typed that a rule held, a trigger's command —
-  // belonged to neither count until this one existed. Both are printed because both are
-  // true and neither implies the other; the rail said "1 waiting" over five unanswered
-  // decisions before this line was here.
-  const decisions = pendingDecisions(s).length;
-  const agents = [
-    running > 0 ? `${running} running` : null,
-    waiting > 0 ? `${waiting} waiting` : null,
-    // Only when it says something the count beside it does not. One agent with one
-    // question is one fact told twice, and a rail is one line.
-    decisions > 0 && decisions !== waiting ? t("app.rail.decisions", { n: decisions }) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  // Background work in flight, in the same shape as the phrase above: absent entirely
-  // when there is none, rather than a slot that says "0 tasks".
-  //
-  // One task is named, because a name is what makes the slot worth a glance — "Index
-  // /Users/dev/proj" answers what is happening, where "1 task" only says that something
-  // is. Several are counted instead and the tooltip lists them: the rail is one line,
-  // and two long titles in it would push the agent counts off the end.
-  //
-  // No number beside it for either producer Tervin has, and that is the honest state of
-  // the "task progress" field spec 16.5 asks for rather than an omission: neither the
-  // walk nor the prune can be asked partway through, so both count once, at the end. A
-  // task that *does* report a count while running says it here — `subagent.progress`
-  // has the same shape and a future producer may fill it — and one that reports nothing
-  // gets no bar and no spinner, because there is no measurement to draw one from.
-  const tasks = runningTasks(s);
-  const taskPhrase = (() => {
-    if (tasks.length === 0) return null;
-    if (tasks.length > 1) return `${tasks.length} background tasks`;
-    const only = tasks[0]!;
-    if (!only.progress) return only.title;
-    return `${only.title} · ${only.progress.done.toLocaleString()} ${only.progress.unit}`;
-  })();
-
-  // The mode the *running* session reports, resolved through the modes that session
-  // listed — the same expression `ModePicker` uses, so the rail cannot disagree with
-  // the control. Deliberately not `s.activeMode`, which is what the *next* Thread will
-  // start in: that is a setting rather than an observation, and a rail slot has no room
-  // to say which of the two it means. Lowercase because it is a word in a line of text,
-  // not a label; the runtime's own id shows through unchanged where the session named a
-  // mode it did not list, so the rail never quietly renames a mode.
-  const modeId = meta?.permission_mode ?? thread?.permissions?.mode ?? "";
-  const mode = meta?.modes?.find((m) => m.id === modeId);
-
-  // What the session has actually reported spending. Null for every runtime that has
-  // reported nothing, which is most of them for most of a session.
-  const cost = railCost(thread);
-
-  // A remote pane's session, in the two states that are facts about it: Tervin has a
-  // spawn in flight, or the far side is gone. Neither is a connection state — there is
-  // no reconnecting to an SSH session — and the words are `ConnectionStrip`'s, which
-  // owns the Reconnect button this slot deliberately does not duplicate.
-  const connection = pane?.connecting ? "connecting" : pane?.exited ? "disconnected" : null;
-
-  // Where the focused pane is, and what that directory is to the project every other
-  // surface in the window is naming.
-  const directory = railDirectory(
-    pane?.cwd ?? null,
-    s.environment?.project_root ?? null,
-    pane?.remote === true,
-  );
-  // Joined rather than concatenated, and the same shape as `agents` above: a half with
-  // nothing behind it is dropped, and the slot disappears when both are.
-  // `Shell::from_env` returns `None` for an unset `$SHELL` or anything outside
-  // zsh/bash/fish/pwsh/nu, so a user on ksh read "shell · tervin/ui/src" — a generic noun
-  // standing exactly where a shell's name goes, which is the rail claiming to have read
-  // something it did not. And `railDirectory` answers `""` until the first environment
-  // arrives, which left a dangling middot at first paint.
-  const shellSlot = [s.environment?.shell, directory.text].filter(Boolean).join(" · ");
-
-  return (
-    <footer
-      // `.zone-rail` is the fill and the rule along the top edge — the only zone with a
-      // fill of its own, which is what makes it read as a floor. It is the half of the
-      // asymmetry `.zone-bar` is the other half of, and both are in base.css together
-      // so neither can be made to match the other without the argument being read.
-      className="row zone-rail"
-      // The other half of the pair `zone-topbar` is one of, and there for the same
-      // reason: the visual harness crops this band and compares two frames of it.
-      data-testid="zone-rail"
-      // The third landmark, named for what it says rather than for where it sits. Not a
-      // live region: every slot in this line changes on its own schedule — a task's
-      // elapsed seconds, a token count, a branch — and a rail that announced each one
-      // would talk over everything else in the workspace. What is worth announcing from
-      // here is the waiting count, and the bar above says that once.
-      aria-label={t("app.rail.label")}
-      style={{
-        height: "var(--statusrail-h)",
-        flex: "none",
-        padding: "0 var(--dc-5)",
-        gap: "var(--sp-4)",
-        fontSize: "var(--text-meta)",
-        color: "var(--tervin-muted)",
-        // One line at every width the window config permits, which this rail was not.
-        // A bare `<span>` in a flex row shrinks to its longest *word* and then wraps,
-        // and this box has a fixed 26px height — so at 720 a workspace with one agent
-        // running measured 710px of slots into 694px of rail and the overflow was
-        // painted above and below the footer, over the terminal. Every slot is
-        // `.truncate` now, which is what makes the shrink an ellipsis rather than a
-        // second line, and every slot carries its whole value in a `title`. Every
-        // control here is `.btn`, which is `flex: 0 0 auto`: text gives way and the
-        // buttons do not. `overflow` is the guarantee rather than the mechanism — with
-        // the slots truncating there is nothing left to clip, and a slot added later
-        // without `.truncate` is contained instead of drawn over the well.
-        overflow: "hidden",
-        whiteSpace: "nowrap",
-      }}
-    >
-      <SurfaceDock />
-
-      {/* The `title` is the whole path, not the shortened one, and never nothing:
-          `shortenPath` elides the middle and `.truncate` elides the end, so this slot is
-          the one place the directory can be read in full. A pane with no directory of its
-          own falls back to the project root, which is what the slot is already drawing —
-          and where there is neither, the slot is absent rather than drawn empty, which is
-          the rail's rule for every field beside it.
-
-          Still the pane's own directory rather than the root the rest of the window
-          names, and that is now a decision rather than an inheritance. The root follows
-          the focused pane and resolves to the enclosing repository, so `cd src/` moves
-          this slot and deliberately moves nothing else: a pane *below* its project root
-          is where most of the work happens. What that costs is a line that reads as a
-          disagreement with the tag in zone 1, and `railDirectory` is where it is made to
-          read as the relationship it is instead. No colour and no chip for it — a normal
-          state drawn as a warning is a warning that stops being read. */}
-      {shellSlot !== "" && (
-        <span className="truncate" data-testid="rail-shell" title={directory.title}>
-          {shellSlot}
-        </span>
-      )}
-
-      {/* Only for a pane that reaches off this machine, and then it is the connection's
-          own name — `title` is what the pane was opened as, which for an SSH session is
-          the host. A local pane says nothing here: the shell and the directory beside
-          this are already this machine's, and a word that is "local" in every window
-          Tervin will ever draw carries nothing. Amber only for a session that has ended,
-          matching the strip in the pane; a spawn in flight is not a fault. */}
-      {pane?.remote && (
-        <span
-          className={`truncate${connection === "disconnected" ? " tone-amber" : ""}`}
-          data-testid="rail-host"
-          title={
-            connection === "disconnected"
-              ? t("app.remote.ended")
-              : connection === "connecting"
-                ? t("app.remote.pending")
-                : t("app.remote.other")
-          }
-        >
-          {pane.title}
-          {connection && ` · ${connection}`}
-        </span>
-      )}
-
-      {/* Said only where the pane has a reason to give: a shell Tervin launched and
-          could not inject into, a pane opened to run something that is not a shell, or
-          a prompt that has gone somewhere the hook does not reach. A pane with a hook
-          and no commands yet says nothing here — "no Blocks" about a shell that has
-          never been asked to produce one is a claim with nothing behind it — and the
-          entry is withdrawn the moment a Block actually forms.
-
-          Two words, with the whole sentence in the tooltip and, for the cases that
-          deserve a louder channel, on the notice rail in full. Same shape as
-          `IntegrationChip` in the Connections panel: the rail is one line, and the
-          sentence names a command that can be a hundred characters long. */}
-      {pane?.noBlocksReason && (
-        <span
-          className="truncate tone-amber"
-          data-testid="rail-no-blocks"
-          title={pane.noBlocksReason}
-        >
-          no Blocks
-        </span>
-      )}
-
-      {/* The route out of the pane, and back into it. See the component. */}
-      <RailThreadLink />
-
-      {/* One word, and only while the mode is on. The rail is the workspace's line, not a
-          pane's, so it says that broadcast exists somewhere and the tooltip says where —
-          the count and the reachability belong to the marks in the panes themselves,
-          which are the thing you are looking at when you type. Amber for the reason
-          "no Blocks" is: it is not an error, it is a state worth noticing. */}
-      {s.broadcast && (
-        <span
-          className="truncate tone-amber"
-          data-testid="rail-broadcast"
-          title={`Keystrokes in the ${s.broadcast.paneIds.length} panes of ${
-            broadcastTab ? `“${broadcastTab}”` : "that tab"
-          } go to all of them. Panes in other tabs are unaffected.`}
-        >
-          broadcast
-        </span>
-      )}
-
-      {/* The held first half of a two-chord sequence. On the rail for the reason
-          scrollback's pending `g` is on the pane strip: the keystroke was consumed and
-          visibly did nothing, so the wait has to be on screen or the next key means
-          something else for no reason anyone can see. Amber like broadcast — a state
-          worth noticing, not an error. */}
-      {s.pendingKeyPrefix && (
-        <span
-          className="truncate tone-amber"
-          data-testid="rail-key-prefix"
-          title={`${formatChord(s.pendingKeyPrefix)} starts a two-chord sequence. The next chord completes it; Escape cancels. Any other key goes to the pane.`}
-        >
-          {formatChord(s.pendingKeyPrefix)} pending
-        </span>
-      )}
-
-      {/* The branch and how it stands against its upstream. The dirty count the spec
-          asks for is in the identity button in zone 1, where it has been since 11.4,
-          and a second copy of it 700 pixels below would be the duplication this spec
-          exists to remove. What is here is what the identity does not say: whether this
-          branch is ahead or behind, and whether a rebase or a merge is mid-flight.
-
-          **That was the intent and not the behaviour**, because the slot was drawn
-          whenever there was a status at all — so on the ordinary branch, clean and level
-          with its upstream, the rail spent a permanent slot on the branch name that zone 1
-          was already showing. The same name in both bands, at once, in every surface. The
-          division is kept by drawing the slot only when it has something the identity
-          cannot carry: an upstream it is not level with, an operation caught mid-flight,
-          or a focused pane that has walked out of the project, which is exactly when zone 1
-          goes quiet and this becomes the only place the branch is named.
-
-          The branch stays in the slot's own text when it is drawn, and is not reduced to a
-          bare `↑2`: `main ↑2` is one readable fact and the arrows on their own are a
-          convention with nothing beside them to attach to. Two renderings of one fact is
-          what is being removed, and this is not one — when the rail has news, saying which
-          branch the news is about is the news. */}
-      {s.gitStatus && railGitHasNews(s.gitStatus, focusedPaneIsInProject(s)) && (
-        <span
-          className="truncate tabular"
-          data-testid="rail-git"
-          title={gitRailTitle(s.gitStatus)}
-        >
-          {s.gitStatus.branch ?? "detached"}
-          {s.gitStatus.ahead > 0 && ` ↑${s.gitStatus.ahead}`}
-          {s.gitStatus.behind > 0 && ` ↓${s.gitStatus.behind}`}
-          {s.gitStatus.operation_in_progress && ` · ${s.gitStatus.operation_in_progress}`}
-        </span>
-      )}
-
-      <div className="grow" />
-
-      {/* Every agent in the workspace in one phrase, not just the one on screen: the
-          Deck is a surface away, and an agent that stopped to ask something in a Thread
-          nobody is looking at is exactly the one worth counting. */}
-      {agents && (
-        <span
-          className="truncate tabular"
-          data-testid="rail-agents"
-          // The surface by name rather than by chord: a chord written into a sentence
-          // keeps its shape after the binding moves, and this one is not read from the
-          // keymap.
-          title={t("app.rail.agents")}
-        >
-          {agents}
-        </span>
-      )}
-
-      {/* Spec 15.5's "task progress" slot, next to the agents phrase and built the same
-          way. Truncated rather than wrapped, with the full title in the tooltip: the
-          rail is one line and an index task names an absolute path. */}
-      {taskPhrase && (
-        <span
-          // `tabular` because the number in this phrase is the one number in the rail
-          // that counts upward while somebody is reading it: an index walk redraws
-          // `812 files` a few times a second, and proportional figures make the whole
-          // slot twitch sideways on every tick. The other counters here already had it.
-          className="truncate tabular"
-          data-testid="rail-tasks"
-          title={[
-            ...tasks.map((task) => task.title),
-            t("app.rail.tasks"),
-          ].join("\n")}
-        >
-          {taskPhrase}
-        </span>
-      )}
-
-      {/* Spec 19.4's `{{levelLabel}} mode`, and the only place outside Settings that
-          says which level is in force. Drawn for all three rather than only for the two
-          that are not the default, which is the opposite of how every other slot in this
-          line behaves — and deliberately. The other slots describe something that is
-          happening; this one describes how much Tervin is saying about what happens, and
-          the person who needs it is the one who chose Expert weeks ago and is now
-          wondering where the explanations went. A slot that appears only in the states
-          they are trying to leave would be absent exactly when it is looked for.
-
-          No tone: a disclosure level is a preference the user set, not a state worth
-          noticing. Capitalised, unlike the mode beside it, because it is a name rather
-          than a word in a sentence: "Guided" is what Settings calls it, and the rail
-          must use the same word or it is a second vocabulary for one setting. */}
-      <span
-        className="truncate"
-        data-testid="rail-disclosure"
-        title={disclosureRailTitle(s.disclosure)}
-      >
-        {disclosureRailLabel(s.disclosure)}
-      </span>
-
-      {mode ? (
-        // The description where the session gave one, and the mode's own name where it
-        // did not: a runtime may list a mode with no description at all, and a truncated
-        // word with no tooltip is a state nobody can read.
-        <span className="truncate" data-testid="rail-mode" title={mode.description ?? mode.name}>
-          {mode.name.toLowerCase()}
-        </span>
-      ) : (
-        modeId && (
-          <span
-            className="truncate"
-            data-testid="rail-mode"
-            title={t("app.rail.mode")}
-          >
-            {modeId}
-          </span>
-        )
-      )}
-
-      {meta?.model && (
-        <span
-          className="truncate tabular"
-          data-testid="rail-model"
-          // The one slot whose whole value is a name nobody here chooses: a runtime
-          // reports whatever string it reports. Truncating it without a tooltip would
-          // leave `claude-sonnet-4-5` readable as `claude-sonn…` and nowhere else.
-          title={`The model this session reports using: ${meta.model}`}
-        >
-          {meta.model}
-        </span>
-      )}
-
-      {status && (
-        <span
-          className={`truncate tone-${status.tone}`}
-          data-testid="rail-thread-state"
-          // The note where there is one, and the phrase itself where there is not.
-          // `waiting for approval · observed` is the longest thing this line says, so it
-          // is the slot the ellipsis reaches first, and `threadStatus` writes a note for
-          // some states and not others — leaving the rest with no tooltip would make the
-          // most consequential word in the rail the one with nowhere to read it whole.
-          title={
-            status.note ??
-            `${status.label}${!status.enforceable ? " · observed" : ""}`
-          }
-        >
-          {status.label}
-          {!status.enforceable && " · observed"}
-        </span>
-      )}
-
-      {/* Tokens, money, or whichever of the two the runtime reported. Absent for a
-          runtime that has priced nothing — which is not the same as free, and is why
-          there is no `$0.00` anywhere in this component. */}
-      {cost && (
-        <span
-          className="truncate tabular"
-          data-testid="rail-cost"
-          // The breakdown where the runtime gave one, and the figures themselves where
-          // it gave only a total. `12.4k tok · $0.42` is the first thing the rail cuts
-          // after the Thread's state, and `formatTokens` has already rounded, so without
-          // this there was nowhere to read what was actually reported.
-          title={
-            cost.breakdown.length > 0
-              ? `Reported by this session:\n${cost.breakdown.join("\n")}`
-              : [
-                  cost.tokens !== null ? `${cost.tokens.toLocaleString()} tokens` : null,
-                  cost.usd !== null ? formatUsd(cost.usd) : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-          }
-        >
-          {[
-            cost.tokens !== null ? `${formatTokens(cost.tokens)} tok` : null,
-            cost.usd !== null ? formatUsd(cost.usd) : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-      )}
-
-      <RailInspectorToggle />
-    </footer>
-  );
-}
-
-/**
- * The terminal half of the route between a pane and the Thread driving it.
- *
- * Both directions of that route existed as ideas and neither worked. `Pane.threadId` was
- * declared from the beginning and written by nothing, so a pane running an agent knew it
- * only in the sense that the agent's output was on its screen — "which agent is this" was
- * a question you answered by reading scrollback. And the one control pointing the other
- * way, `ObservedNotice`'s **Show the pane**, looked its pane up by the id the *host*
- * generated in a tree keyed by the ids this window generated: it matched nothing and so
- * drew nothing, which is a route that silently was not there.
- *
- * This is the pane's end of it, in the rail beside the other facts about the focused pane
- * — its shell, its host, whether its commands become Blocks. A button rather than a word
- * because it is the one thing in that group you can act on.
- *
- * **The way back replaces it rather than joining it.** After crossing from a Thread you
- * are standing on that Thread's own pane, so an `Open the Thread` beside a `Back to …`
- * would be two controls with one destination, and only one of them says where you came
- * from. The rail draws the way back only on the terminal surface; `ThreadPanel` draws it
- * on the other side. A jump lands on exactly one of the two, so exactly one is ever
- * shown.
- */
-function RailThreadLink() {
-  const s = useWorkspace();
-  const paneId = s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId ?? null;
-  const thread = (() => {
-    const id = paneId ? s.panes[paneId]?.threadId : null;
-    // The store's own record, not the pane's pointer alone: `forgetThread` can take the
-    // row away while the pane goes on running, and a control offering a timeline that no
-    // longer exists is worse than no control.
-    return id ? (s.threads[id] ?? null) : null;
-  })();
-
-  if (s.surface === "terminal" && s.returnPlace) {
-    return (
-      <button
-        className="btn btn-xs"
-        data-testid="rail-return"
-        style={{ flex: "none" }}
-        onClick={() => s.returnFromReveal()}
-        // "the surface, the Thread and the pane you came from" rather than "that were
-        // in front of you before you came here": the three things restored are the claim,
-        // and the clause after them was saying "before" twice.
-        title={t("app.rail.back")}
-      >
-        {s.returnPlace.label}
-      </button>
-    );
-  }
-
-  // Terminal only, unlike the pane facts beside it. Those are text and are true from
-  // wherever they are read; this is an offer to go somewhere, and offering it from the
-  // surface it leads to — where that Thread may already be open — is a control that
-  // arrives having done nothing.
-  if (s.surface !== "terminal" || !paneId || !thread) return null;
-
-  return (
-    <button
-      className="btn btn-xs"
-      data-testid="rail-open-thread"
-      style={{ flex: "none" }}
-      onClick={() => s.revealPaneThread(paneId)}
-      // Names what the Thread is before offering it, because "Thread" is the product's
-      // word and the reader in a terminal pane is looking at the agent, not at Tervin's
-      // record of it. No claim about control: an agent started in a pane is one Tervin
-      // watches, and the panel it opens says so where there is room to.
-      title={`${thread.runtimeId} is running in this pane. This opens Tervin's record of it, “${thread.title}”.`}
-    >
-      Open the Thread
-    </button>
-  );
-}
-
-/**
- * The rail's permanent button, and zone 4's only on-screen affordance.
- *
- * Everything else in this line is text, on purpose — `RailThreadLink` above is the one
- * other control, and it is drawn only for a pane that has somewhere to go. Zone 4 is the surface spec 15 exists
- * to add and it shipped reachable by `⌘B` and by one row of the palette — a chord a
- * first-run user has not been told, and a list they have to know to open. On Terminal,
- * Plan, Review and History there was nothing to press.
- *
- * **Labelled with what pressing it does, never with the state it is in.** A control
- * reading `inspector` beside an inspector that is already open reads as a label for the
- * column rather than as a way to close it; `ReviewPanel`'s view switch settled the same
- * question the same way. `aria-pressed` carries the state for anything that cannot see
- * the column itself.
- *
- * **It says why before it is pressed, not only after.** `toggleInspector` refuses on the
- * Agents surface and below the width threshold, and pushes the sentence to the notice
- * rail; the same sentence is this button's tooltip in those two states, from the same
- * two constants. A control that changes its label and does nothing is the defect 15.4
- * names, and the reason has to be readable before someone spends a click finding out.
- * Left enabled rather than disabled in those states, because the store is what explains,
- * and a disabled control explains nothing to the person who wanted to know why.
- */
-function RailInspectorToggle() {
-  const s = useWorkspace();
-  const keymap = useKeymap();
-  const visible = inspectorVisible(s);
-  const refusal =
-    s.surface === "agents"
-      ? NO_INSPECTOR_ON_AGENTS
-      : s.inspectorForceClosed
-        ? TOO_NARROW_FOR_INSPECTOR
-        : null;
-
-  // Whether this control has been pressed while it could not act.
-  //
-  // The reason was already reachable two ways and neither is the moment it is wanted.
-  // The `title` needs a hover — a pointer resting on a control the reader has already
-  // decided to press — and `toggleInspector` pushes a notice, which is a dismissable
-  // row on the rail that a busy session may have scrolled or that the reader may
-  // already have cleared. Finding #11 is what that adds up to from outside: "show
-  // inspector bottom right does nothing".
-  //
-  // So the reason also lands beside the control, on the press, and stays while the
-  // refusal holds. Not shown before the press: a sentence under an ordinary-looking
-  // button on every surface that has no inspector is furniture, and the control is
-  // correct to be pressable — it is `⌘B`'s own affordance and the store is what
-  // explains.
-  const [askedAndRefused, setAskedAndRefused] = useState(false);
-  // The condition can end without another press — the window widens, or the reader
-  // leaves the Agents surface — and a sentence outliving its reason is the defect one
-  // level along.
-  useEffect(() => {
-    if (!refusal) setAskedAndRefused(false);
-  }, [refusal]);
-
-  return (
-    <>
-      <button
-        className="btn btn-xs"
-        data-testid="rail-inspector"
-        aria-pressed={visible}
-        title={refusal ?? withChord(keymap, "The context inspector", "inspector.toggle")}
-        // Announced to a screen reader as the control's own description, so the reason
-        // arrives with the control rather than as a row somewhere else on the page.
-        aria-describedby={askedAndRefused ? "rail-inspector-refusal" : undefined}
-        onClick={() => {
-          if (refusal) setAskedAndRefused(true);
-          s.toggleInspector();
-        }}
-      >
-        {visible ? "hide inspector" : "show inspector"}
-      </button>
-      {askedAndRefused && refusal && (
-        <span
-          id="rail-inspector-refusal"
-          className="meta selectable"
-          data-testid="rail-inspector-refusal"
-          // `role="status"` rather than `alert`: this is the answer to something the
-          // reader just did, not an interruption.
-          role="status"
-        >
-          {refusal}
-        </span>
-      )}
-    </>
-  );
-}
-
-/**
  * Longest clipboard payload shown in a request row, in characters.
  *
  * Enough to recognise a path, a token or a command — which is what makes the question
@@ -4735,7 +3479,7 @@ function clipboardHostCaveat(host: string): string | null {
  * on screen and to nothing else: it is read once, at the moment Allow is pressed, and a
  * request that is denied or disappears leaves nothing behind.
  */
-function ClipboardRequestRow({ request }: { request: ClipboardRequest }) {
+export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) {
   const answer = useWorkspace((s) => s.answerClipboardRequest);
   const [remember, setRemember] = useState(false);
   const where = describeHost(request.host);
@@ -4798,150 +3542,6 @@ function ClipboardRequestRow({ request }: { request: ClipboardRequest }) {
         onClick={() => answer(request.id, true, remember)}
       >
         Allow
-      </button>
-    </div>
-  );
-}
-
-/**
- * Most of the window the notice rail may take before it scrolls instead of growing.
- *
- * The rail is above zone 2 and `flex: none`, so every row it gains comes out of the only
- * region that shrinks — the terminal. Unbounded, a handful of unanswered questions and a
- * few notices squeezes the pane the user is working in towards nothing, and the notices
- * that caused it are the ones nobody has read yet.
- *
- * A quarter of the window: enough for about six rows at the rail's own line height, which
- * is more than Tervin raises at once outside a genuine pile-up, and a bound low enough
- * that the terminal is always the larger half of what is on screen. Past it the rail
- * scrolls.
- */
-const NOTICE_RAIL_MAX_HEIGHT = "25vh";
-
-export function Notices() {
-  const s = useWorkspace();
-  const empty = s.notices.length === 0 && s.clipboardRequests.length === 0;
-  return (
-    <div
-      data-testid="notice-rail"
-      // `log` rather than `status`: this rail is appended to, and `status` carries
-      // `aria-atomic: true`, which would re-read every notice on screen each time one
-      // more arrived. `log` announces the addition. Polite in both cases — a notice is
-      // Tervin saying what it did, and the rows that ask something are questions the
-      // program behind them is already waiting on, not alarms.
-      //
-      // The rail is the live region rather than each row, and it is mounted whether or
-      // not it has a row in it — see the call site: a region has to be watched before
-      // the sentence arrives for the sentence to be a change rather than a new node.
-      role="log"
-      aria-live="polite"
-      aria-label="Notices"
-      style={{
-        flex: "none",
-        // No hairline across the window while there is nothing above it. The rail has no
-        // height when it is empty, and a border is the one thing that would still draw.
-        borderBottom: empty ? undefined : "1px solid var(--tervin-line)",
-        maxHeight: NOTICE_RAIL_MAX_HEIGHT,
-        overflowY: "auto",
-      }}
-    >
-      {/* Above the notices, because these are the only rows that ask something. A
-          question sitting under three dismissible sentences is a question that gets
-          missed, and an unanswered clipboard request is a program still waiting. */}
-      {s.clipboardRequests.map((request) => (
-        <ClipboardRequestRow key={request.id} request={request} />
-      ))}
-      {s.notices.map((notice, i) => (
-        <NoticeRow key={notice} notice={notice} index={i} />
-      ))}
-    </div>
-  );
-}
-
-/*
- * The reading speed, the floor under it and `dwellFor` itself moved to `lib/dwell.ts` when
- * the Glow toast arrived. A toast and a notice are the same act, Tervin saying something
- * nobody asked for and taking it away again, and two copies of that rule is two numbers for
- * one question with nothing to say which surface a sentence came from. The argument for the
- * derivation, and for the floor being 5s where the design's toast says 4, is written there.
- */
-
-/**
- * One notice, which takes itself away once it has been on screen long enough to read.
- *
- * **`clearNotice` and not `dismissNotice`, and the difference is the whole care in this
- * component.** A dismissal is the user saying they have read a sentence, and the store
- * remembers it in `dismissedNotices` so the backend does not raise it again. A timeout is
- * not that. Nobody has said anything, so nothing is remembered and the same sentence may
- * be raised again the moment it is true again. Using the wrong one here would mean a
- * notice that expired unread could never be shown to that user a second time.
- *
- * Two things stop the sentence disappearing unread, and both are the same worry:
- *
- * - **The pointer.** Hovering restarts the clock, so a notice being read is not taken
- *   away mid-sentence, and one being read slowly is never taken away at all.
- * - **A window nobody is looking at.** The clock does not run while the document is
- *   hidden, and starts over when it comes back. A notice raised while you were in another
- *   application is the one most worth keeping, and a timer that ran in the background
- *   would be certain to have eaten exactly that one.
- *
- * The dwell is derived from the sentence rather than fixed, because these are sentences
- * and not toasts: the rail carries everything from "Copied." to a two-line account of why
- * a path was refused, and one number cannot be right for both.
- *
- * Dismiss stays. It is the control that says the user has read this, and it is the only
- * route that records that.
- */
-function NoticeRow({ notice, index }: { notice: string; index: number }) {
-  const [reading, setReading] = useState(false);
-
-  useEffect(() => {
-    if (reading) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const start = () => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      timer = setTimeout(() => useWorkspace.getState().clearNotice(notice), dwellFor(notice));
-    };
-    const again = () => {
-      clearTimeout(timer);
-      start();
-    };
-    start();
-    document.addEventListener("visibilitychange", again);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", again);
-    };
-    // `reading` is a dependency on purpose: leaving the pointer restarts the clock from
-    // the top rather than resuming a remainder nobody can see.
-  }, [notice, reading]);
-
-  return (
-    <div
-      data-testid="notice"
-      className="row"
-      // Focus as well as hover, so the clock also stops for a reader moving through the
-      // rail with the keyboard, who has no pointer to hold still.
-      onMouseEnter={() => setReading(true)}
-      onMouseLeave={() => setReading(false)}
-      onFocusCapture={() => setReading(true)}
-      onBlurCapture={() => setReading(false)}
-      style={{
-        padding: "var(--sp-2) var(--sp-6)",
-        background: "var(--tervin-block-hover)",
-        fontSize: "var(--text-meta)",
-      }}
-    >
-      <span className="dot dot-amber" aria-hidden="true" />
-      <span className="grow selectable" style={{ textWrap: "pretty" }}>
-        {notice}
-      </span>
-      <button
-        className="btn btn-xs btn-ghost"
-        data-testid="notice-dismiss"
-        onClick={() => useWorkspace.getState().dismissNotice(index)}
-      >
-        Dismiss
       </button>
     </div>
   );

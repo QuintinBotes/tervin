@@ -56,7 +56,7 @@ describe("an empty plan review, which the Specs surface draws", () => {
     // The whole finding. `.empty` is right for a panel drawing one instead of its rows —
     // it sits where the first row would, and the panel's frame says what the region is.
     // A full-screen surface has no frame, so the same paragraph reads as a short plan.
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const empty = container.querySelector(".empty");
     expect(empty, "the plan review drew no empty state").not.toBeNull();
     expect(
@@ -68,7 +68,7 @@ describe("an empty plan review, which the Specs surface draws", () => {
   it("keeps_the_sentence_it_already_had_right", () => {
     // The text was reported as good and is not the thing being changed. Asserted so a
     // layout fix cannot quietly become a rewrite.
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     expect(container.textContent).toContain("No Thread selected");
   });
 
@@ -77,7 +77,7 @@ describe("an empty plan review, which the Specs surface draws", () => {
     await act(async () => {
       useWorkspace.setState({ activeThreadId: "thr_plan", threads: { thr_plan: thread() } });
     });
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const empty = container.querySelector(".empty");
     expect(container.textContent).toContain("has not proposed a plan");
     expect(empty!.parentElement?.classList.contains("empty-surface")).toBe(true);

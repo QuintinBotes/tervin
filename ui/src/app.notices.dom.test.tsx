@@ -22,7 +22,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Notices } from "./App";
+import { ToastHost } from "./shell/ToastHost";
 import { useWorkspace } from "./lib/store";
 
 /** What `document.visibilityState` answers, which jsdom fixes at "visible". */
@@ -36,7 +36,7 @@ function visibility(state: "visible" | "hidden"): void {
 beforeEach(() => {
   vi.useFakeTimers();
   visibility("visible");
-  useWorkspace.setState({ notices: [], dismissedNotices: [], clipboardRequests: [] });
+  useWorkspace.setState({ notices: [], dismissedNotices: [], clipboardRequests: [], toasts: [] });
 });
 
 afterEach(() => {
@@ -44,15 +44,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Push a sentence onto the rail and draw it. */
-function railWith(...notices: string[]) {
+/** Push a sentence into the host and draw it. */
+function hostWith(...notices: string[]) {
   useWorkspace.setState({ notices });
-  return render(<Notices />);
+  return render(<ToastHost />);
 }
 
 describe("a notice on the rail", () => {
   it("takes_itself_away_once_it_has_been_there_long_enough_to_read", () => {
-    railWith("Copied.");
+    hostWith("Copied.");
     expect(screen.getAllByTestId("notice")).toHaveLength(1);
 
     act(() => void vi.advanceTimersByTime(5_000));
@@ -64,7 +64,7 @@ describe("a notice on the rail", () => {
     // The claim this file exists for. `dismissNotice` writes to `dismissedNotices` and
     // the backend refuses a string it already holds, so a timeout taking that route
     // would silence the sentence permanently for a user who never saw it.
-    railWith("The clipboard refused the write, so nothing was copied.");
+    hostWith("The clipboard refused the write, so nothing was copied.");
 
     act(() => void vi.advanceTimersByTime(10_000));
 
@@ -75,9 +75,9 @@ describe("a notice on the rail", () => {
   it("records_it_as_read_when_the_dismiss_control_is_pressed", () => {
     // The other half, and what makes the assertion above a distinction rather than a
     // description: pressing Dismiss really does remember.
-    railWith("Copied.");
+    hostWith("Copied.");
 
-    fireEvent.click(screen.getByTestId("notice-dismiss"));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
 
     expect(useWorkspace.getState().notices).toEqual([]);
     expect(useWorkspace.getState().dismissedNotices).toEqual(["Copied."]);
@@ -85,8 +85,8 @@ describe("a notice on the rail", () => {
 
   it("stays_while_the_pointer_is_over_it", () => {
     // A sentence being read is not taken away mid-sentence.
-    railWith("Copied.");
-    fireEvent.mouseEnter(screen.getByTestId("notice"));
+    hostWith("Copied.");
+    fireEvent.pointerEnter(screen.getByTestId("notice").firstElementChild!);
 
     act(() => void vi.advanceTimersByTime(60_000));
 
@@ -94,11 +94,11 @@ describe("a notice on the rail", () => {
   });
 
   it("starts_the_clock_again_from_the_top_when_the_pointer_leaves", () => {
-    railWith("Copied.");
-    const row = screen.getByTestId("notice");
-    fireEvent.mouseEnter(row);
+    hostWith("Copied.");
+    const toast = screen.getByTestId("notice").firstElementChild!;
+    fireEvent.pointerEnter(toast);
     act(() => void vi.advanceTimersByTime(60_000));
-    fireEvent.mouseLeave(row);
+    fireEvent.pointerLeave(toast);
 
     // Not gone immediately, which is what resuming a spent remainder would do.
     act(() => void vi.advanceTimersByTime(2_000));
@@ -111,8 +111,8 @@ describe("a notice on the rail", () => {
   it("stays_while_a_keyboard_reader_is_inside_it", () => {
     // Focus and not only hover: somebody moving through the rail with the keyboard has
     // no pointer to hold still, and the Dismiss button in the row is focusable.
-    railWith("Copied.");
-    fireEvent.focus(screen.getByTestId("notice-dismiss"));
+    hostWith("Copied.");
+    fireEvent.focus(screen.getByRole("button", { name: "Dismiss" }));
 
     act(() => void vi.advanceTimersByTime(60_000));
 
@@ -124,7 +124,7 @@ describe("a notice on the rail", () => {
     // is the one you most need to still be there, and a timer that ran in the background
     // would be certain to have eaten exactly that one.
     visibility("hidden");
-    railWith("Copied.");
+    hostWith("Copied.");
 
     act(() => void vi.advanceTimersByTime(60_000));
     expect(useWorkspace.getState().notices).toEqual(["Copied."]);
@@ -147,7 +147,7 @@ describe("a notice on the rail", () => {
       "The clipboard refused the write, so nothing was copied. The selection is still " +
       "there, and Command-C copies it. This is a permission the browser decides and not " +
       "a fact about what you selected, so trying again after focusing the window works.";
-    railWith(long);
+    hostWith(long);
 
     act(() => void vi.advanceTimersByTime(5_000));
     expect(useWorkspace.getState().notices, "a long notice went at the short floor").toEqual([
@@ -175,7 +175,7 @@ describe("a notice on the rail", () => {
         },
       ],
     });
-    render(<Notices />);
+    render(<ToastHost />);
 
     act(() => void vi.advanceTimersByTime(60_000));
 

@@ -123,7 +123,7 @@ afterEach(() => {
 });
 
 async function mount() {
-  const view = render(<HistorySurface narrow={false} />);
+  const view = render(<HistorySurface />);
   await waitFor(() => expect(lastFilter()).toBeDefined());
   await waitFor(() => expect(commands().length).toBe(rows.length));
   return view;

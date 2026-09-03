@@ -72,16 +72,25 @@ function search(view: RenderResult, query: string): void {
 }
 
 /**
- * The surface the footer dock says is on screen, by its name alone.
+ * The surface the shell says is on screen, by its name alone.
  *
- * The dock rather than the top bar: the redesign moved the navigation into zone 4. The
- * name is the entry's own text node rather than its `textContent`, because a dock entry
- * also carries a chord cap or a count badge, and neither is part of the surface's name.
+ * The rail rather than the tab row: the rail draws all twelve surfaces and the tab row
+ * draws five, so a surface off the tab row would leave a query against the row finding
+ * nothing at all. `aria-current` and not `aria-selected`: the rail is a navigation
+ * landmark and "current page" is what a screen reader announces for one.
+ *
+ * The accessible name rather than the text, because the rail draws its labels only when it
+ * is expanded and the name is there either way, and because an item with a badge carries a
+ * count in its text that is not part of the surface's name.
  */
 function markedSurface(): string {
-  const marked = document.querySelectorAll<HTMLElement>('.dock-item[aria-selected="true"]');
-  if (marked.length !== 1) throw new Error(`${marked.length} dock entries are marked, not one`);
-  return marked[0]!.firstChild?.textContent ?? "";
+  const marked = document.querySelectorAll<HTMLElement>(
+    '.glow-rail-item[aria-current="page"]',
+  );
+  if (marked.length !== 1) throw new Error(`${marked.length} rail entries are marked, not one`);
+  // The label is "Agents, 2 decisions waiting on you" where there is a badge, and the
+  // surface's own name is what is being asked for.
+  return marked[0]!.getAttribute("aria-label")?.split(",")[0] ?? "";
 }
 
 /** Whether zone 4 is on screen at all — not whether the store would like it to be. */

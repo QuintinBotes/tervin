@@ -313,12 +313,19 @@ describe("a cd that leaves the project", () => {
     // handed a path that completed to one file and means another.
     expect(start.mock.calls[0]![0].cwd).toBe(TESTBED_CWD);
 
-    // 4. The rail, which is the surface that says something *different* from the other
-    // three and has to stay legible as a different fact. The pane is below the root, so
-    // the line is drawn from the root's own name down and the tooltip carries the
+    // 4. The status bar, which is the surface that says something *different* from the
+    // other three and has to stay legible as a different fact. The pane is below the root,
+    // so the line is drawn from the root's own name down and the tooltip carries the
     // absolute path and the relationship in words.
-    expect(el("rail-shell").textContent).toBe("zsh · tervin-testbed/crates/parser");
-    expect(el("rail-shell").title).toBe(`${TESTBED_CWD}\nInside the project root ${TESTBED}.`);
+    //
+    // Read on the Terminal, because the band is drawn under the terminal well and nowhere
+    // else: the step above walked to Agents to start a Thread, and the fourth surface in
+    // this list is one the reader has to be looking at the pane to see.
+    await act(async () => {
+      useWorkspace.getState().setSurface("terminal");
+    });
+    expect(el("bar-shell").textContent).toBe("zsh · tervin-testbed/crates/parser");
+    expect(el("bar-shell").title).toBe(`${TESTBED_CWD}\nInside the project root ${TESTBED}.`);
   });
 
   it("leaves_the_tag_where_it_is_when_the_cd_stays_inside_the_project", async () => {
@@ -352,20 +359,20 @@ describe("a cd that leaves the project", () => {
 
     // And the rail says where the pane actually is, named under the project it is inside
     // — which is the sentence that stops this line reading as a second project.
-    expect(el("rail-shell").textContent).toBe("zsh · tervin/ui/src");
-    expect(el("rail-shell").title).toBe(`${PROJECT}/ui/src\nInside the project root ${PROJECT}.`);
+    expect(el("bar-shell").textContent).toBe("zsh · tervin/ui/src");
+    expect(el("bar-shell").title).toBe(`${PROJECT}/ui/src\nInside the project root ${PROJECT}.`);
   });
 });
 
 describe("a root that moves under a running Thread", () => {
   /** The rail as it is drawn, one string per row, which is what a reader actually gets. */
   function railNotices(): string[] {
-    const rail = document.querySelector('[data-testid="notice-rail"]');
-    if (!rail) throw new Error("the notice rail is not mounted");
+    const rail = document.querySelector('[data-testid="toast-host"]');
+    if (!rail) throw new Error("the toast host is not mounted");
     return [...rail.querySelectorAll('[data-testid="notice"]')].map(
-      // The row carries a dot and a Dismiss button either side of the sentence, so the
+      // The toast carries a dot and a Dismiss action either side of the sentence, so the
       // sentence is read off the span that holds it rather than off the row.
-      (row) => row.querySelector("span.grow")?.textContent ?? "",
+      (row) => row.querySelector(".glow-toast-text")?.textContent ?? "",
     );
   }
 

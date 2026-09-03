@@ -5766,7 +5766,7 @@ function Toggle({
   testId?: string;
 }) {
   // Derived from the label rather than taken from `useId`, which is this codebase's
-  // idiom for an `aria-describedby` target — `approval-reason`, `rail-inspector-refusal`
+  // idiom for an `aria-describedby` target, `approval-reason`, `bar-inspector-refusal`
   // — and which `useId` cannot match: React numbers those off a counter that walks the
   // whole render, so the same toggle drawn twice in one document gets two different ids
   // and `components.dom.test.tsx`'s chrome comparison reads that as a component

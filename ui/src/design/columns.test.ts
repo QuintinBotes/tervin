@@ -35,10 +35,12 @@
  * **The last four sections are rows rather than columns**, and they are here because
  * they are the same defect at ninety degrees: a box with a fixed size, a string with no
  * ellipsis, and nothing that reports the collision. Spec 20.14 measures the top bar, the
- * status rail, the keyboard hint bar's per-hint budget and the terminal well against the
- * narrowest window `tauri.conf.json` permits — 720px — because that is the width at
- * which the type change costs something, and none of those four had ever been measured
- * against any face at all.
+ * band under the terminal well, the keyboard hint bar's per-hint budget and the well
+ * itself against the narrowest window `tauri.conf.json` permits, because that is the width
+ * at which the type change costs something, and none of those four had ever been measured
+ * against any face at all. That minimum was 720 and is the design's 1280 by 760; two of the
+ * four assertions were written in the direction they failed against the old number and are
+ * reversed here rather than deleted, which is what those notes asked for.
  *
  * What this cannot say. Nothing here renders anything: jsdom performs no layout, so the
  * claim is about the advances in the font file rather than about pixels on a screen.
@@ -1339,6 +1341,20 @@ function minimumWindowWidth(): number {
 
 const MIN_WINDOW = minimumWindowWidth();
 
+/**
+ * The shortest window the product permits, from the same file for the same reason.
+ *
+ * The rail is a column, so it is the height that decides whether twelve surfaces fit
+ * without it having to scroll, which is a question the width has never had to answer
+ * about anything in this file before.
+ */
+function minimumWindowHeight(): number {
+  const conf = readFileSync(join(REPO, "crates", "tervin-app", "tauri.conf.json"), "utf8");
+  const found = /"minHeight"\s*:\s*(\d+)/.exec(conf);
+  if (!found) throw new Error("tauri.conf.json declares no window minHeight");
+  return Number(found[1]);
+}
+
 /** A spacing rung, by number, off the stylesheet. */
 function sp(n: number): number {
   return rung(`--sp-${n}`);
@@ -1372,17 +1388,11 @@ function boxOf(selector: string): number {
 const APP = readFileSync(join(SRC, "App.tsx"), "utf8");
 
 /**
- * The seven surface labels, from the list the nav is drawn from.
+ * The twelve surface labels, from the list both renderings are drawn from.
  *
  * A copy here would be the second list `SURFACES`' own docblock is about — it exists
  * because the palette had one, and History was the surface no search could find.
  */
-function surfaceOrder(): string[] {
-  const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
-  if (!block) throw new Error("App.tsx declares no SURFACES list");
-  return [...block[0].matchAll(/id:\s*"([^"]+)"/g)].map(([, id]) => id!);
-}
-
 function surfaceLabels(): string[] {
   const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
   if (!block) throw new Error("App.tsx declares no SURFACES list");
@@ -1392,226 +1402,330 @@ function surfaceLabels(): string[] {
 }
 
 /**
- * The room at the two ends of the top bar that no control can use.
+ * The Glow stylesheet, as text.
  *
- * Read off the bar's own inline `padding`, because the left half is not a spacing rung
- * and never can be: 84px is where macOS puts the traffic lights under an overlay title
- * bar, so it is a fact about the platform rather than a decision this design system
- * makes.
+ * The shell's two bands are Glow primitives now: the top bar is `.glow-topbar` and the tab
+ * row is `.glow-tab`, so the boxes this file measures them against are declared there
+ * rather than in `base.css`. Comments stripped once, for the reason `ruleOf` strips them:
+ * a padding written in prose is not a padding.
  */
-function topBarOuterPadding(): number {
-  // The left inset is a literal — 84, the traffic lights plus the design's own 16 — and
-  // the right is a rung. Read as one declaration rather than two lookups so a change to
-  // either side fails here.
-  const found = /padding: "0 var\((--[a-z0-9-]+)\) 0 (\d+)px"/.exec(APP);
-  if (!found) throw new Error("App.tsx no longer declares the top bar's own padding");
-  return rung(found[1]!) + Number(found[2]);
+const GLOW_CSS = readFileSync(join(DESIGN, "glow", "glow.css"), "utf8").replace(
+  /\/\*[\s\S]*?\*\//g,
+  "",
+);
+
+/** The shell's own top bar, as text, for the two literals it declares. */
+const SHELL_TOPBAR = readFileSync(join(SRC, "shell", "TopBar.tsx"), "utf8");
+
+/**
+ * One rule's declarations out of `glow.css`, by exact selector.
+ *
+ * The selector is matched literally, grouped ones included: `.glow-topbar-left` and
+ * `.glow-topbar-right` share a rule, and asking for either half alone would find nothing.
+ * Failing by name is the point: a silently empty body would make every box below zero and
+ * every "it fits" claim pass.
+ */
+function glowRule(selector: string): string {
+  const found = new RegExp(
+    `\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`,
+  ).exec(GLOW_CSS);
+  if (!found) throw new Error(`glow.css declares no ${selector}`);
+  return found[1]!;
+}
+
+/** A custom property declared in `glow.css`'s own `:root` block. */
+function glowRung(name: string): number {
+  const found = new RegExp(`^\\s*${name}:\\s*([\\d.]+)px;`, "m").exec(GLOW_CSS);
+  if (!found) throw new Error(`glow.css declares no ${name}`);
+  return Number(found[1]);
 }
 
 /**
- * The top bar's own width, in the state where nothing in it can give way.
+ * The horizontal box a `glow.css` rule adds around its text.
  *
- * **The bar this measures has changed shape, and the measurement is what allowed it.**
- * It used to hold the surface navigation, and this function is where the arithmetic for
- * that lived: seven labels were 344.10px against 626px of usable bar, which is what put
- * the `NARROW` collapse in, cost the badges at small widths, and shortened the waiting
- * chip's sentence to a count. The nav is the footer dock now. Nothing in this bar
- * collapses any more and nothing in it changes with the window, so the floor below is
- * simply what the bar costs — and the test on it is that a 720px window holds it.
- *
- * One control gives way and the rest are rigid. `.ctl`, `.chip-waiting`, `.searchfield`
- * and `.lockup` are all `flex: 0 0 auto`, each for a reason written beside its rule; the
- * repo chip carries `flex: 0 1 auto` so that its `minWidth: 0` can do something. So this
- * sum is what the bar costs *after* the repository's name and its branch have elided to
- * nothing, which is the narrowest the bar can be made.
+ * `boxOf` one level up does this for `base.css`; the two are separate because they read
+ * different files and because only this one has to understand `padding: 0 14px 0 var(…)`,
+ * which is the top bar's asymmetric inset.
  */
-function narrowTopBarFloor(): number {
-  const ctlBox = boxOf(".ctl");
-  const chipBox = boxOf(".chip-waiting");
-  const control = rung("--text-control");
-  const secondary = rung("--text-secondary");
-  const gap = rung("--dc-4");
+function glowBoxOf(selector: string): number {
+  const rule = glowRule(selector);
+  const two = /padding:\s*0\s+(?:var\((--[a-z0-9-]+)\)|(\d+)px)\s*;/.exec(rule);
+  if (two) return (two[1] ? rung(two[1]) : Number(two[2])) * 2;
+  const four = /padding:\s*0\s+(?:var\((--[a-z0-9-]+)\)|(\d+)px)\s+0\s+(?:var\((--[a-z0-9-]+)\)|(\d+)px)\s*;/.exec(
+    rule,
+  );
+  if (!four) throw new Error(`${selector} declares no horizontal padding this file can read`);
+  const right = four[1] ? rung(four[1]) : Number(four[2]);
+  const left = four[3] ? rung(four[3]) : Number(four[4]);
+  return right + left;
+}
 
-  // The lockup: a 20px mark, the design's own 9px gap, and the wordmark. No border and
-  // no padding — it is a mark rather than a control, which is `.lockup`'s whole argument.
-  // 17px at weight 500, which is the one call site in the product for that face.
-  const lockup = 20 + rung("--dc-3") + width(SANS, "tervin", 17);
+/** A `gap` out of a `glow.css` rule, which may be a rung or a literal. */
+function glowGap(selector: string): number {
+  const found = /gap:\s*(?:var\((--[a-z0-9-]+)\)|(\d+)px)\s*;/.exec(glowRule(selector));
+  if (!found) throw new Error(`${selector} declares no gap`);
+  return found[1] ? rung(found[1]) : Number(found[2]);
+}
 
-  // The repo chip, elided: its own padding and border, the 1px divider, and the amber
-  // dirty count — a 5px dot, a 3px gap and up to four digits of `tabular` figures. Both
-  // `.truncate` spans count as zero *only while the chip is allowed to shrink*, which is
-  // read out of the source rather than assumed: a `.ctl` is `flex: 0 0 auto`, and one
-  // that has not overridden it sits at its content width with each span at its `maxWidth`
-  // cap whatever the window is.
-  const shrinkable = /data-testid="identity-branch"[\s\S]{0,3000}?flex: "0 1 auto"/.test(APP);
-  const caps = [...APP.matchAll(/<span className="mono truncate(?: dim)?" style=\{\{ maxWidth: (\d+) \}\}/g)]
-    .map((m) => Number(m[1]))
-    .slice(0, 2);
-  const names = shrinkable ? 0 : caps.reduce((a, b) => a + b, 0);
-  const repo = ctlBox + 1 + names + 5 + 3 + width(SANS, "8888", control) + sp(3) * 3;
-
-  // The waiting chip, whole, with its dot and its key cap. Two digits, because a
-  // workspace with a hundred agents waiting has a different problem. It used to shorten
-  // to `88 waiting` below `NARROW`; the nav's departure is what bought the room.
-  const chip =
-    chipBox + 5 + width(SANS, "88 agents waiting on you", secondary) + kbdBox("⌘2") + sp(2) * 2;
-
-  // The model chip, elided: dot, runtime id, divider, truncated name, caret.
-  const model = ctlBox + 5 + 1 + width(SANS, "▾", control) + sp(3) * 4;
-
-  // The search field at its floor, which is the one give in this bar. It is `0 1 224px`
-  // with a `min-width`, so 224 is where it starts and the `min-width` is what it costs
-  // when the window is at the narrowest the config permits.
-  const search = Number(/\.searchfield \{[\s\S]*?min-width:\s*(\d+)px/.exec(BASE_CSS)![1]);
-
-  // Five items with the design's 11px between them. The live region between the spacer
-  // and the chip is `position: absolute` and out of flow, so it opens no gap.
-  return lockup + repo + chip + model + search + gap * 4;
+/**
+ * The room at the two ends of the top bar that no control can use.
+ *
+ * The band's own padding plus the three macOS traffic lights, which the left cluster
+ * reserves with a spacer of its own. The lights are a fact about the platform rather than a
+ * decision this design system makes, which is why 84 is not a rung and why the spacer is
+ * the difference between 84 and the band's own inset.
+ */
+function topBarOuterPadding(): number {
+  const found = /const TRAFFIC_LIGHTS = (\d+);/.exec(SHELL_TOPBAR);
+  if (!found) throw new Error("shell/TopBar.tsx declares no TRAFFIC_LIGHTS spacer");
+  return glowBoxOf(".glow-topbar") + Number(found[1]);
 }
 
 /**
  * A key cap's width, which is its glyphs and nothing else.
  *
- * `kbd` declares a face, a size and a colour — no padding and no border — so there is no
- * box to add. Measured in `MONO` rather than in the system mono `--font-keycap` names:
- * the two are not the same face, and Geist Mono is the widest advance this repository
- * can actually measure. An over-estimate is the safe direction for a floor.
+ * `kbd` declares a face, a size and a colour, no padding and no border, so there is no
+ * box to add. Measured in `MONO` rather than in the system mono `--font-keycap` names: the
+ * two are not the same face, and Geist Mono is the widest advance this repository can
+ * actually measure. An over-estimate is the safe direction for a floor.
  */
 function kbdBox(keys: string): number {
   return width(MONO, keys, rung("--text-chip"));
 }
 
 /**
- * The switcher's drawn width: every surface's row, then the application menu.
+ * The tab row's drawn width: five labels, their insets, and the strip's own gaps.
  *
- * A function rather than a block inside one test, because two claims are made about it,
- * that it fits the narrowest window and that the status slots beside it do not, and two
- * copies of an arithmetic this long would drift on the first row added.
+ * The five are read out of `SURFACES` through the `tab` flag rather than written here, for
+ * the reason the whole list is read rather than copied: a sixth tabbed surface has to move
+ * this number, and a literal five here would be the copy that does not.
  */
-function switcherWidth(): number {
-  const dockBox = boxOf(".dock-item");
-  const size = rung("--text-control");
-  const labels = surfaceLabels();
+function tabRowWidth(): number {
+  const box = glowBoxOf(".glow-tab");
+  const size = rung("--text-body");
+  const labels = tabbedSurfaceLabels();
+  const gap = Number(/gap:\s*(\d+)px/.exec(glowRule(".glow-tabs"))![1]);
+  return (
+    labels.reduce((total, label) => total + box + width(SANS, label, size), 0) +
+    gap * (labels.length - 1)
+  );
+}
 
-  // Each item is its label and then either a badge or a chord, never both, because a
-  // badged item draws no cap. The badge is the wider, so it is what a floor is measured
-  // with; the chord is measured on the rest.
-  //
-  // **Which items can badge is read out of `badgeFor` rather than assumed**, and that is
-  // the difference between a floor and a guess. Four surfaces can carry one, Specs,
-  // Agents, Review and Debug, and the other eight never do; a measurement that badged
-  // every item over-counted and reported a switcher that fits as one that does not. A
-  // fifth arm added to `badgeFor` moves this number here, which is the point of reading
-  // it.
-  const gapIn = (selector: string) =>
-    rung(new RegExp(`\\${selector} \\{[\\s\\S]*?gap:\\s*var\\((--[a-z0-9-]+)\\)`).exec(BASE_CSS)![1]!);
-  const itemGap = gapIn(".dock-item");
-  const badgeable = new Set(
-    [...APP.matchAll(/if \(surface === "([a-z]+)" && counts\./g)].map(([, id]) => id!),
+/** The labels of the surfaces carrying `tab: true`, from the one list. */
+function tabbedSurfaceLabels(): string[] {
+  const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
+  if (!block) throw new Error("App.tsx declares no SURFACES list");
+  const rows = [...block[0].matchAll(/label: "([^"]+)", tab: (true|false)/g)];
+  expect(rows.length, "the surface list is unreadable").toBe(12);
+  const tabbed = rows.filter(([, , flag]) => flag === "true").map(([, label]) => label!);
+  expect(tabbed.length, "the tab row is no longer five of the twelve").toBe(5);
+  return tabbed;
+}
+
+/**
+ * Everything in the top bar that cannot give way, at the narrowest window.
+ *
+ * **The bar this measures has changed shape twice and the measurement is what allowed
+ * both.** It held the surface navigation once, and this function is where the arithmetic
+ * for that lived: seven labels were 344.10px against 626px of usable bar, which is what
+ * put the `NARROW` collapse in, cost the badges at small widths, and shortened the waiting
+ * chip's sentence to a count. That navigation went to a footer dock, and the dock went to
+ * the v3 rail. What is in the bar now is the mark, a tab row of five, the palette pill and
+ * the cluster on the right.
+ *
+ * **One thing gives way and it is the pill.** `.ctl`, `.chip-waiting` and `.lockup` are all
+ * `flex: 0 0 auto`, each for a reason written beside its rule; the repository chip carries
+ * `flex: 0 1 auto` so that its `minWidth: 0` can do something, and the tab row is labels
+ * that must not elide, because a tab reading `Setti…` is a place nobody can find. So this
+ * sum is what the bar costs after the repository's name and its branch have elided to
+ * nothing, and what the assertion below asks is how much of the design's 480px pill is left
+ * over at 1280.
+ */
+function narrowTopBarFloor(): number {
+  const ctlBox = boxOf(".ctl");
+  const chipBox = boxOf(".chip-waiting");
+  const control = rung("--text-control");
+  const secondary = rung("--text-secondary");
+  // The band's own gap between its three slots, and the gap inside each cluster.
+  const slotGap = glowGap(".glow-topbar");
+  const clusterGap = glowGap(".glow-topbar-left,\n.glow-topbar-right");
+
+  // The lockup: a 20px mark, the design's own 9px gap, and the wordmark. No border and no
+  // padding, it is a mark rather than a control, which is `.lockup`'s whole argument.
+  // 17px at weight 500, which is the one call site in the product for that face.
+  const lockup = 20 + rung("--dc-3") + width(SANS, "tervin", 17);
+
+  // The repo chip, elided: its own padding and border, the 1px divider, and the amber
+  // dirty count — a 5px dot, a 3px gap and up to four digits of `tabular` figures. Both
+  // `.truncate` spans count as zero *only while the chip is allowed to shrink*, which is
+  // read out of the source rather than assumed: a `.ctl` is `flex: 0 0 auto`, and one that
+  // has not overridden it sits at its content width with each span at its `maxWidth` cap
+  // whatever the window is.
+  const shrinkable = /data-testid="identity-branch"[\s\S]{0,3000}?flex: "0 1 auto"/.test(
+    SHELL_TOPBAR,
   );
-  expect(badgeable.size, "badgeFor's arms are unreadable").toBe(4);
-  const badge = 16 + itemGap;
-  // The widest chord an unbadged item draws: `⇧⌘9`, in the keycap face at the chip rung.
-  // Two of the twelve are shifted, and measuring the unshifted `⌘8` would under-count
-  // every row by a glyph.
-  const chord = kbdBox("⇧⌘9") + itemGap;
-  const surfaceIds = surfaceOrder();
-  const items = labels.reduce(
-    (total, label, i) =>
-      total +
-      dockBox +
-      width(SANS, label, size) +
-      (badgeable.has(surfaceIds[i]!) ? badge : chord),
-    0,
-  );
-  // The application menu, past the divider and the same shape: a `.dock-item` with a
-  // label and neither a badge nor a chord. Its label is read out of the catalogue rather
-  // than written here, because it is the product's own name and this file is not a second
-  // place to keep that. Settings is no longer measured beside it: it became a surface in
-  // phase 2b and is one of the labels above.
-  const appMenu = dockBox + width(SANS, STRINGS["menu.heading"], size);
-  const divider = 1 + sp(1) * 2;
-  // The row's own frame: 1px of border and 3px of padding on each edge, and 2px between
-  // each pair of items.
-  const frame = 2 + rung("--dc-1") * 2 - 4;
-  // `labels.length + 1` gaps, because the menu is the last item in the row.
-  return items + appMenu + divider + frame + 2 * (labels.length + 1);
+  const caps = [
+    ...SHELL_TOPBAR.matchAll(/<span className="mono truncate(?: dim)?" style=\{\{ maxWidth: (\d+) \}\}/g),
+  ]
+    .map((m) => Number(m[1]))
+    .slice(0, 2);
+  const names = shrinkable ? 0 : caps.reduce((a, b) => a + b, 0);
+  const repo = ctlBox + 1 + names + 5 + 3 + width(SANS, "8888", control) + sp(3) * 3;
+
+  // The waiting chip, whole, with its dot and its key cap. Two digits, because a workspace
+  // with a hundred agents waiting has a different problem.
+  const chip =
+    chipBox + 5 + width(SANS, "88 agents waiting on you", secondary) + kbdBox("⌘2") + sp(2) * 2;
+
+  // The model chip, elided: dot, runtime id, divider, truncated name, caret.
+  const model = ctlBox + 5 + 1 + width(SANS, "▾", control) + sp(3) * 4;
+
+  // The application menu, a `.dock-item`-shaped control no longer, drawn as a `.btn` in the
+  // cluster. Its label is read out of the catalogue rather than written here, because it is
+  // the product's own name and this file is not a second place to keep that.
+  const appMenu = boxOf(".btn") + width(SANS, STRINGS["menu.heading"], control);
+
+  const left = lockup + tabRowWidth() + clusterGap;
+  const right = repo + chip + model + appMenu + clusterGap * 3;
+  // Two gaps between the three slots. The live regions in the right cluster are
+  // `position: absolute` and out of flow, so they open none of their own.
+  return left + right + slotGap * 2;
 }
 
 describe("the top bar, at the narrowest window the config permits", () => {
-  it("fits with an agent waiting, which is the state that used to push Settings off the edge", () => {
+  it("leaves the palette pill enough room to say its own name and show its chord", () => {
     const usable = MIN_WINDOW - topBarOuterPadding();
-    const floor = narrowTopBarFloor();
+    const rigid = narrowTopBarFloor();
+    const forThePill = usable - rigid;
+
+    // What the pill has to hold: the search glyph, the placeholder, the chord cap, the
+    // gaps between the three and the field's own inset. Below this it would elide its own
+    // placeholder, which is a control that stops saying what it is.
+    const pillBox = boxOf(".searchfield");
+    const gap = Number(/\.searchfield \{[\s\S]*?gap:\s*(\d+)px/.exec(BASE_CSS)![1]);
+    const contents =
+      pillBox + 14 + width(SANS, "Search commands", rung("--text-secondary")) + kbdBox("⌘P") + gap * 2;
 
     expect(
-      floor,
-      `the top bar's rigid content is ${floor.toFixed(2)}px and a ${MIN_WINDOW}px ` +
-        `window leaves it ${usable}px. Nothing in this bar wraps, so the overflow is ` +
-        `drawn past the window's right edge, and the last control in it is Settings.`,
-    ).toBeLessThanOrEqual(usable);
+      forThePill,
+      `the top bar's rigid content is ${rigid.toFixed(2)}px and a ${MIN_WINDOW}px window ` +
+        `leaves it ${usable}px, so the palette pill has ${forThePill.toFixed(2)}px and ` +
+        `needs ${contents.toFixed(2)}px to say "Search commands" with its chord beside ` +
+        `it. Nothing else in this bar can give way, so a shortfall here is drawn past the ` +
+        `window's right edge.`,
+    ).toBeGreaterThanOrEqual(contents);
+  });
+
+  it("does not reach the design's 480 pill at the standard width, and says by how much", () => {
+    // **A measurement in the direction it fails, named rather than summarised**, which is
+    // the shape this file already uses for the well's two columns below. 480 is the
+    // design's own pill and it is the basis the centre slot declares, so it is what the bar
+    // draws whenever there is room; what this records is that at the design's own primary
+    // target there is not, and by how much.
+    //
+    // The cause is the right cluster, and it is transitional. What is in it is the bar's
+    // pre-v3 controls moved rather than rebuilt: the repository chip, the waiting chip, the
+    // agent profile picker and the application menu. The design's cluster is a model chip,
+    // a git chip, a 40px sparkline, an 8px dot, a 28px bell and an identity, and phase 2b's
+    // third task builds it. That commit is where this number moves, and this assertion is
+    // written so that it has to be reversed there rather than quietly starting to pass.
+    const declared = Number(/const PALETTE_PILL = (\d+);/.exec(SHELL_TOPBAR)![1]);
+    expect(declared).toBe(480);
+
+    const standard = 1440;
+    const room = standard - topBarOuterPadding() - narrowTopBarFloor();
+    expect(
+      room,
+      `the design's primary target is ${standard}px and the bar's rigid content leaves ` +
+        `${room.toFixed(2)}px for a pill the design draws at ${declared}px. If this now ` +
+        `fits, the right cluster was rebuilt: reverse the assertion rather than deleting ` +
+        `it.`,
+    ).toBeLessThan(declared);
   });
 
   it("is one shrinkable control among rigid ones, which is what makes the floor a floor", () => {
     // The claim the measurement above rests on. `.ctl` and `.chip-waiting` are
-    // `flex: 0 0 auto` — a label that wrapped inside a 32px control would be worse than
-    // a bar that overflows — so a `minWidth: 0` on a `.ctl` does nothing on its own,
-    // which is what the identity carried for thirteen specs.
+    // `flex: 0 0 auto`: a label that wrapped inside a 32px control would be worse than a
+    // bar that overflows, so a `minWidth: 0` on a `.ctl` does nothing on its own, which is
+    // what the identity carried for thirteen specs.
     for (const selector of [".ctl", ".chip-waiting", ".lockup"]) {
       expect(ruleOf(selector), `${selector} no longer refuses to shrink`).toMatch(
         /flex:\s*0 0 auto/,
       );
     }
     expect(
-      APP,
+      SHELL_TOPBAR,
       "the repo chip no longer declares the flex that lets it give way",
     ).toMatch(/style=\{\{ minWidth: 0, flex: "0 1 auto" \}\}/);
-    // And the field, which is the other half: it may shrink and it may not grow, so the
-    // `1` in the middle is the one that has to stay zero.
-    expect(ruleOf(".searchfield"), "the search field can now grow into the bar").toMatch(
-      /flex:\s*0 1 224px/,
+    // And the pill, which is the other half: it may shrink and it may not grow, so the
+    // centre slot's basis is where it starts and `max-width: 100%` is what makes the
+    // shrink reach the button rather than overflowing it.
+    expect(glowRule(".glow-topbar-centre"), "the centre slot cannot give way").toMatch(
+      /flex:\s*0 1 480px/,
+    );
+    expect(SHELL_TOPBAR, "the pill no longer follows the slot it is in").toMatch(
+      /maxWidth: "100%"/,
     );
   });
 
-  it("cannot fit twelve surface labels at the narrowest window, which is what the rail is for", () => {
-    // **A failure, named rather than summarised, in the direction it fails.** The same
-    // shape as the well's two columns further down, and for the same reason: the numbers
-    // belong in the tree rather than in a document, and the commit that fixes it turns
-    // this red.
+  it("fits twelve surface labels down a rail rather than across a bar", () => {
+    // **The reversal this file asked for, in the direction it said.** Seven labels fitted
+    // in a footer dock. Twelve did not, and no arrangement of a row makes them: the
+    // switcher was the one thing in that band that cannot truncate, so the overflow was
+    // drawn past the window's right edge and the last surfaces in the row were the ones
+    // that went. The assertion then read "this is greater than the footer" and said to
+    // reverse it rather than delete it when the rail landed.
     //
-    // Seven labels fitted. Twelve do not, and no arrangement of this row makes them: the
-    // switcher is the one thing in the footer that cannot truncate, so the overflow is
-    // drawn past the window's right edge and the last surfaces in the row are the ones
-    // that go. What answers it is phase 2b's second task, which replaces this row with
-    // the design's collapsible rail and takes `tauri.conf.json`'s minimum to 1280 by 760
-    // which is the width the design is drawn at. `MIN_WINDOW` is read from that file, so the
-    // day the minimum moves this assertion fails and is rewritten in the other direction
-    // rather than quietly continuing to pass.
-    //
-    // The list of twelve had to land before the rail could draw it, and the two could not
-    // be one commit: the list is the vocabulary every document and every chord in this
-    // commit is written against, and the rail is a frame built out of it.
-    const dock = switcherWidth();
-    const usable = MIN_WINDOW - sp(6) * 2;
+    // A rail is a column, so what has to fit is one label across 220px less the item's own
+    // lead and the badge beside it, and what has to fit vertically is twelve 48px items in
+    // a 760px window under a 56px bar. Both are measured, because "the rail is what the
+    // twelve are for" is the claim.
+    const railWidth = Number(
+      /\n\.glow-rail\.is-expanded\s*\{[^}]*?width:\s*(\d+)px/.exec(GLOW_CSS)![1],
+    );
+    const lead = Number(
+      /\n\.glow-rail\.is-expanded \.glow-rail-item\s*\{[^}]*?padding-left:\s*(\d+)px/.exec(
+        GLOW_CSS,
+      )![1],
+    );
+    const icon = 24 + glowGap(".glow-rail-item");
+    // The badge, at its own minimum plus the margin that holds it off the rail's edge.
+    const badge = rung("--h-20") + rung("--sp-5");
+    const room = railWidth - lead - icon - badge;
+    const longest = widest(SANS, surfaceLabels(), rung("--text-control"));
+
     expect(
-      dock,
-      `the switcher is ${dock.toFixed(2)}px and a ${MIN_WINDOW}px window leaves the ` +
-        `footer ${usable}px. If this now fits, the rail landed or the minimum moved: ` +
-        `reverse the assertion rather than deleting it.`,
-    ).toBeGreaterThan(usable);
+      longest.px,
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at the control rung and ` +
+        `the expanded rail leaves a label ${room.toFixed(2)}px beside its icon and its ` +
+        `badge. `.trim(),
+    ).toBeLessThanOrEqual(room);
+
+    // And down: twelve items and the chevron's own foot inside the shortest window the
+    // config permits. The rail scrolls rather than clipping, so this is about whether it
+    // has to.
+    const minHeight = minimumWindowHeight();
+    const item = glowRung("--glow-row-h") + rung("--sp-1");
+    const foot = rung("--h-32") + rung("--sp-3") * 2 + 1;
+    const stack = surfaceLabels().length * item + foot + rung("--sp-2");
+    expect(
+      stack,
+      `twelve rail items and the chevron are ${stack.toFixed(2)}px into the ` +
+        `${minHeight - 56}px a ${minHeight}px window leaves under the bar`,
+    ).toBeLessThanOrEqual(minHeight - 56);
 
     // And no collapse came back to paper over it. `surface-collapsed` was the button the
-    // old bar's arithmetic forced, and re-adding one here would hide surfaces behind a
-    // control instead of moving them to the rail that is coming.
-    expect(APP, "a surface collapse is back").not.toMatch(/data-testid="surface-collapsed"/);
+    // old bar's arithmetic forced, and re-adding one would hide surfaces behind a control
+    // instead of drawing them.
+    expect(APP + SHELL_TOPBAR, "a surface collapse is back").not.toMatch(
+      /data-testid="surface-collapsed"/,
+    );
   });
 
-  it("says the whole waiting sentence at the narrowest window, now that the nav collapses", () => {
+  it("says the whole waiting sentence at the narrowest window", () => {
     // The chip is the one piece of copy in this bar that used to change with the window,
-    // and it changed because the bar overflowed. It does not overflow any more: the
-    // collapse above is worth 274.92px and the sentence costs 77.76px more than the
-    // count, so the reason for the shortening is gone and the shortening went with it.
-    // Measured rather than asserted from the source alone, because "there is room" is
-    // the whole claim.
+    // and it changed because the bar overflowed. Measured rather than asserted from the
+    // source alone, because "there is room" is the whole claim.
     const chipBox = boxOf(".chip-waiting");
     const secondary = rung("--text-secondary");
     const counted = chipBox + width(SANS, "88 waiting", secondary);
@@ -1623,12 +1737,12 @@ describe("the top bar, at the narrowest window the config permits", () => {
       `the sentence form is ${whole.toFixed(2)}px against the count's ` +
         `${counted.toFixed(2)}px, and ${usable}px of bar has to hold the difference`,
     ).toBeLessThanOrEqual(usable);
-    expect(APP, "the chip shortens with the window again").not.toMatch(
+    expect(SHELL_TOPBAR, "the chip shortens with the window again").not.toMatch(
       /narrow \? `\$\{waitingCount\} waiting`/,
     );
     // And the sentence is one derivation, still — the chip, the live region and the
     // tooltip cannot disagree about the product's most consequential number.
-    expect(APP, "the chip no longer draws the shared phrase").toMatch(
+    expect(SHELL_TOPBAR, "the chip no longer draws the shared phrase").toMatch(
       /\{waitingPhrase\(waitingCount\)\}/,
     );
   });
@@ -1656,12 +1770,12 @@ function openingTag(source: string, testid: string): string {
   throw new Error(`the tag holding ${testid} is never closed`);
 }
 
-describe("the status rail, at the narrowest window the config permits", () => {
+describe("the status bar under the well, at the narrowest window the config permits", () => {
   /**
-   * What the rail says about an ordinary workspace with one agent running: where the
-   * shell is, what the branch is, how the agents stand, which disclosure level is in
-   * force, the session's mode and model, what the Thread is doing, and what it has
-   * cost. Every one of these is drawn from a real field; none is a worst case.
+   * What the band says about an ordinary workspace with one agent running: where the shell
+   * is, what the branch is, how the agents stand, which disclosure level is in force, the
+   * session's mode and model, what the Thread is doing, and what it has cost. Every one of
+   * these is drawn from a real field; none is a worst case.
    */
   const BUSY = [
     "zsh · ~/Projects/tervin",
@@ -1674,52 +1788,80 @@ describe("the status rail, at the narrowest window the config permits", () => {
     "12.4k tok · $0.42",
   ];
 
-  it("cannot hold an ordinary running workspace, which is why every slot truncates", () => {
-    const gap = sp(7);
-    const padding = sp(6) * 2;
-    const toggle = boxOf(".btn") + width(SANS, "show inspector", rung("--text-meta"));
-    const slots = BUSY.reduce((total, slot) => total + width(SANS, slot, META), 0);
-    const rail = padding + slots + gap * BUSY.length + toggle;
+  const STATUS_BAR = readFileSync(join(SRC, "shell", "StatusBar.tsx"), "utf8");
 
-    // Not a failure to fix by widening something: the rail is a line of facts and the
-    // window is 720px. What matters is that it gives way as an ellipsis rather than as
-    // a second line — this box is `height: var(--statusrail-h)`, so a `<span>` that
-    // wrapped to its longest word painted over the terminal above it.
+  it("holds an ordinary running workspace at the minimum window and stops the moment a column opens beside it", () => {
+    // **The claim the rail changed, and the re-reading it asked for.** The rail's
+    // predecessor was a footer running the whole width of the window, and the assertion
+    // there was that an ordinary workspace *cannot* fit at the minimum: 927.95px of slots
+    // into 720. The minimum is 1280 now, so the same eight fields fit with room to spare,
+    // and the note on that assertion said to re-read the argument rather than delete it if
+    // it ever stopped being true.
+    //
+    // Re-read, it is this. The band is under the *centre column* rather than across the
+    // window, so what it has is the window less the rail, less the surface's own inset, and
+    // less whatever else stands between the window edge and the well: the file explorer
+    // and a vertical tab strip, both switches in Settings. With neither it fits. With the
+    // explorer open at the width it opens at it does not, and that is one checkbox away
+    // from the default.
+    //
+    // So the truncation is still load-bearing and the reason has moved: it is not that the
+    // window is small, it is that the band shares its width with the two columns beside the
+    // well. The box is `height: var(--h-28)`, so a `<span>` that wrapped to its longest
+    // word would paint over the terminal above it.
+    const gap = sp(7);
+    const padding = sp(5) * 2;
+    const rail = Number(/\n\.glow-rail\s*\{[^}]*?width:\s*(\d+)px/.exec(GLOW_CSS)![1]);
+    const toggle = glowBoxOf(".glow-button.is-band") + width(SANS, "show inspector", META);
+    const slots = BUSY.reduce((total, slot) => total + width(SANS, slot, META), 0);
+    const band = padding + slots + gap * BUSY.length + toggle;
+    const bare = MIN_WINDOW - rail - rung("--surface-pad") * 2;
+    // The explorer at the width it opens at, `listColumnWidth`'s own default, read out of
+    // the store rather than written here: plus its 1px rule and the 5px handle. The floor
+    // it can be dragged to is 180 and the band fits beside that; what decides this is the
+    // width somebody actually gets when they switch the column on.
+    const listColumn = Number(
+      /listColumnWidth: (\d+),/.exec(readFileSync(join(SRC, "lib", "store.ts"), "utf8"))![1],
+    );
+    const withExplorer = bare - (listColumn + 6);
+
     expect(
-      rail,
-      `an ordinary running workspace measures ${rail.toFixed(2)}px of rail into a ` +
-        `${MIN_WINDOW}px window. If this ever stops being true the truncation below is ` +
-        `no longer load-bearing and the argument for it should be re-read, not deleted.`,
-    ).toBeGreaterThan(MIN_WINDOW);
+      band,
+      `an ordinary running workspace measures ${band.toFixed(2)}px of band into the ` +
+        `${bare.toFixed(2)}px a ${MIN_WINDOW}px window leaves beside the rail`,
+    ).toBeLessThanOrEqual(bare);
+    expect(
+      band,
+      `and ${withExplorer.toFixed(2)}px once the file explorer is open at the ` +
+        `${listColumn}px it opens at, which is why every field below truncates`,
+    ).toBeGreaterThan(withExplorer);
   });
 
-  it("truncates every slot it draws, and every truncated slot says the whole thing somewhere", () => {
-    // Found by test id, because that is what each slot is identified by and a slot
-    // added without one is invisible to the rail's own tests too. The `title` half is
-    // the honesty half: an ellipsis is only a fair signal where the value is reachable.
-    const rail = /export function StatusRail\(\)[\s\S]*?\n}\n/.exec(APP);
-    expect(rail, "App.tsx declares no StatusRail").not.toBeNull();
-
-    const slots = [...rail![0].matchAll(/data-testid="(rail-[a-z-]+)"/g)].map(([, id]) => id!);
-    expect(slots.length, "the rail's slots are unreadable").toBeGreaterThan(8);
+  it("truncates every field it draws, and every truncated field says the whole thing somewhere", () => {
+    // Found by test id, because that is what each field is identified by and one added
+    // without one is invisible to the band's own tests too. The `title` half is the honesty
+    // half: an ellipsis is only a fair signal where the value is reachable.
+    const slots = [...STATUS_BAR.matchAll(/data-testid="(bar-[a-z-]+)"/g)].map(([, id]) => id!);
+    expect(slots.length, "the band's fields are unreadable").toBeGreaterThan(8);
 
     for (const id of slots) {
-      // The toggle is a control rather than a slot: `.btn` is rigid on purpose, so the
-      // text around it gives way and the one thing that can be pressed does not.
-      if (id === "rail-inspector") continue;
-      const tag = openingTag(rail![0], id);
-      expect(tag.startsWith("<span"), `${id} is not a span`).toBe(true);
+      // The two controls rather than fields: the toggle and the way back are `flex: 0 0
+      // auto` on purpose, so the text around them gives way and the things that can be
+      // pressed do not. The refusal is a sentence that appears after a press and wraps.
+      if (id === "bar-inspector" || id === "bar-inspector-refusal" || id === "bar-return") {
+        continue;
+      }
+      const tag = openingTag(STATUS_BAR, id);
       expect(tag, `${id} does not truncate`).toMatch(/truncate/);
       expect(tag, `${id} truncates with no title to read the whole value from`).toMatch(
         /title=/,
       );
       // And a title that is *sometimes* absent is the same defect in the state that
-      // matters: `title={x ?? undefined}` draws no tooltip exactly when the value is
-      // the unusual one. Four slots shipped that way and each has a fallback now — the
-      // mode's own name, the state's phrase, the figures, the project root.
+      // matters: `title={x ?? undefined}` draws no tooltip exactly when the value is the
+      // unusual one.
       expect(
         tag,
-        `${id}'s title falls through to undefined, so the slot is truncated with no ` +
+        `${id}'s title falls through to undefined, so the field is truncated with no ` +
           `tooltip in whichever state that is`,
       ).not.toMatch(/title=\{[^}]*undefined/);
     }
@@ -1781,17 +1923,40 @@ function cellWidthPerFontPx(): number {
 
 function wellColumns(
   windowWidth: number,
-  { inspector = false, explorer = 0, verticalTabs = false, fontSize = 13 } = {},
+  {
+    inspector = false,
+    explorer = 0,
+    verticalTabs = false,
+    fontSize = 13,
+    railExpanded = false,
+  } = {},
 ): number {
-  // Zone 2's padding, and one more of it for the gap when the inspector is the second
-  // flex item in that row.
+  // The surface area's padding, and one more of it for the gap when the inspector is the
+  // second flex item in that row.
   const surface = rung("--surface-pad") * (inspector ? 3 : 2);
   // The pane's own inset, the two 1px well borders and xterm's 15px scrollbar gutter.
   const pane = sp(3) * 2 + 2 + 15;
   const tabs = verticalTabs ? constant("App.tsx", "TAB_STRIP_W") : 0;
+  // The surface rail, which stands between the window edge and every surface and is the
+  // only one of these that is always drawn. Read out of `glow.css`, which is where the two
+  // widths are declared; `App.tsx`'s `RAIL_W` is the arithmetic's copy of the same pair and
+  // the assertion below holds the two together.
+  const rail = Number(
+    new RegExp(
+      railExpanded
+        ? "\\n\\.glow-rail\\.is-expanded\\s*\\{[^}]*?width:\\s*(\\d+)px"
+        : "\\n\\.glow-rail\\s*\\{[^}]*?width:\\s*(\\d+)px",
+    ).exec(GLOW_CSS)![1],
+  );
   const perColumn = cellWidthPerFontPx() * fontSize;
   const well =
-    windowWidth - surface - pane - tabs - explorer - (inspector ? rung("--inspector-w") : 0);
+    windowWidth -
+    surface -
+    pane -
+    tabs -
+    rail -
+    explorer -
+    (inspector ? rung("--inspector-w") : 0);
   return Math.floor(well / perColumn);
 }
 
@@ -1808,21 +1973,47 @@ describe("the terminal well at the narrowest window the config permits", () => {
     ).toBeGreaterThanOrEqual(80);
   });
 
-  it("does not, with the file explorer or a vertical tab strip taking width from it", () => {
-    // **A failure, named rather than summarised.** The inspector force-closes below the
-    // width where the well would drop under 80 columns, and `inspectorMinWidth` counts
-    // the explorer and the tab strip when it does — but nothing measures those two on
-    // their own, so at the minimum window either of them squeezes the well and neither
-    // collapses. Both are switches in Settings rather than something a chord opens,
-    // which is the whole of why this was not caught with the inspector; it is not a
-    // reason the well is any wider.
+  it("still does, with the explorer, a vertical tab strip and the rail expanded all at once", () => {
+    // **The reversal the previous assertion asked for.** It was written in the direction it
+    // failed: at a 720px minimum the file explorer or a vertical tab strip squeezed the
+    // well under 80 columns and neither collapsed, and the note said the numbers belonged
+    // in the tree rather than in a document. The design's 1280 by 760 is what fixed it, and
+    // it is worth stating what that buys rather than deleting the claim: every combination
+    // of the two columns holds, and so does the worst case, which is both of them with the
+    // rail expanded as well.
     //
-    // Asserted in the direction it fails so the numbers are in the tree rather than in
-    // a document, and so that building the collapse turns this red.
+    // The rail is the new term and it is the only one always drawn, so it is in every line
+    // below rather than an extra case at the end.
     const explorer = 180 + 6; // `ExplorerColumn`'s own clamp floor, plus its rule and handle.
-    expect(wellColumns(MIN_WINDOW, { explorer })).toBeLessThan(80);
-    expect(wellColumns(MIN_WINDOW, { verticalTabs: true })).toBeLessThan(80);
-    expect(wellColumns(MIN_WINDOW, { explorer, verticalTabs: true })).toBeLessThan(80);
+    expect(wellColumns(MIN_WINDOW, { explorer })).toBeGreaterThanOrEqual(80);
+    expect(wellColumns(MIN_WINDOW, { verticalTabs: true })).toBeGreaterThanOrEqual(80);
+    expect(wellColumns(MIN_WINDOW, { explorer, verticalTabs: true })).toBeGreaterThanOrEqual(80);
+
+    const worst = wellColumns(MIN_WINDOW, { explorer, verticalTabs: true, railExpanded: true });
+    expect(
+      worst,
+      `a ${MIN_WINDOW}px window with the explorer at its floor, the tabs vertical and the ` +
+        `rail expanded leaves the well ${worst} columns. This is the tightest arrangement ` +
+        `the product permits and it has no slack: a widening of any of the three costs a ` +
+        `column here.`,
+    ).toBeGreaterThanOrEqual(80);
+  });
+
+  it("counts the rail in the threshold App.tsx computes from, at the widths glow.css declares", () => {
+    // `RAIL_W` in `App.tsx` is the arithmetic's copy of `.glow-rail`'s two widths, because
+    // there is no way for TypeScript to read a CSS declaration. A copy is acceptable where
+    // something holds the two together, and this is that something: a rail that got wider
+    // without this would take the extra out of the well and the inspector would go on
+    // thinking it fitted.
+    const found = /const RAIL_W = \{ collapsed: (\d+), expanded: (\d+) \}/.exec(APP);
+    if (!found) throw new Error("App.tsx declares no RAIL_W pair");
+    const collapsed = Number(
+      /\n\.glow-rail\s*\{[^}]*?width:\s*(\d+)px/.exec(GLOW_CSS)![1],
+    );
+    const expanded = Number(
+      /\n\.glow-rail\.is-expanded\s*\{[^}]*?width:\s*(\d+)px/.exec(GLOW_CSS)![1],
+    );
+    expect([Number(found[1]), Number(found[2])]).toEqual([collapsed, expanded]);
   });
 
   it("agrees with the threshold App.tsx computes from, so neither can drift alone", () => {

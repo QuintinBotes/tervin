@@ -71,6 +71,21 @@ import { resolve } from "node:path";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { GitPanel } from "./GitPanel";
+
+/**
+ * `ReviewPanel.tsx` as text, from either working directory vitest may be started in.
+ *
+ * One claim below is about a rendering the component no longer has, which is a claim no
+ * mounted tree can make: an absent branch draws nothing and so does a branch that was never
+ * entered.
+ */
+function panelSource(): string {
+  for (const candidate of ["ui/src/components/ReviewPanel.tsx", "src/components/ReviewPanel.tsx"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`ReviewPanel.tsx was not found from ${process.cwd()}`);
+}
 import { ReviewPanel } from "./ReviewPanel";
 
 /** The shipped stylesheet, found from either working directory vitest may be run in. */
@@ -146,15 +161,15 @@ afterEach(() => {
  * of those. Every other case in this file reads the tree, the rows, the chips or the
  * header, all of which stage one draws.
  */
-async function review(narrow: boolean): Promise<RenderResult> {
-  const view = render(<ReviewPanel narrow={narrow} />);
+async function review(): Promise<RenderResult> {
+  const view = render(<ReviewPanel />);
   await waitFor(() => expect(view.queryByTestId("review-files")).toBeTruthy());
   return view;
 }
 
 describe("the changed-file tree's two placements", () => {
   it("stands_beside_the_diff_as_a_column_and_takes_its_width_from_the_token", async () => {
-    const view = await review(false);
+    const view = await review();
     const tree = view.getByTestId("review-files");
 
     expect(tree.className).toContain("review-tree");
@@ -172,38 +187,27 @@ describe("the changed-file tree's two placements", () => {
     expect(style.height).toBe("auto");
   });
 
-  it("docks_above_the_diff_and_spends_height_when_the_surface_has_one_column", async () => {
-    const view = await review(true);
-    const tree = view.getByTestId("review-files");
-
-    expect(tree.className).toContain("review-dock");
-    const style = getComputedStyle(tree);
-    expect(style.height).toBe("var(--review-dock-h)");
-    // Not both at once: a docked band that also reserved 236px of width would be a
-    // column lying on its side.
-    expect(style.width).toBe("auto");
-  });
-
-  it("is_the_same_list_in_both_placements_rather_than_two_renderings_of_it", async () => {
-    const wide = await review(false);
-    const wideRows = [...wide.getByTestId("review-files").querySelectorAll(".list-row")].map(
-      (row) => row.textContent,
-    );
-    cleanup();
-
-    const docked = await review(true);
-    const dockedRows = [...docked.getByTestId("review-files").querySelectorAll(".list-row")].map(
-      (row) => row.textContent,
-    );
-
-    expect(wideRows).toHaveLength(PATHS.length);
-    expect(dockedRows).toEqual(wideRows);
+  it("no_longer_docks_above_the_diff_because_no_window_can_reach_the_one_column_case", () => {
+    // **The second placement is gone and the rule that chose it is why.** `.review-dock`
+    // put the tree above the diff and spent height instead of width, and it was drawn when
+    // `ReviewPanel` was told the surface had one column, which came from `NARROW = 860` in
+    // `App.tsx`. The window config refuses anything under 1280, so nothing could ask for
+    // it, and a rendering nothing can reach is worse than no rendering: it is a layout
+    // nobody sees and every reader has to reason about.
+    //
+    // The stylesheet keeps `.review-dock`, and that is deliberate rather than an oversight
+    // to tidy: the docked band is still the right shape for a genuinely tight Review, and
+    // `design/review.test.ts` holds its geometry. What went is the branch, not the design.
+    expect(
+      panelSource(),
+      "Review draws two placements again with no threshold to choose between them",
+    ).not.toMatch(/className="review-dock"/);
   });
 });
 
 describe("a changed-file row", () => {
   it("marks_the_selected_file_the_way_every_other_list_in_the_product_marks_one", async () => {
-    const view = await review(false);
+    const view = await review();
     const rows = [...view.getByTestId("review-files").querySelectorAll(".list-row")];
 
     // The first file is selected on load, and selection is `aria-selected` on a
@@ -227,7 +231,7 @@ describe("a changed-file row", () => {
     // `ui/src/components/ReviewPanel.tsx` and the half a reader is looking for is the
     // half at the end. Both halves still truncate rather than overflow, and neither can
     // push the other out of the row.
-    const view = await review(false);
+    const view = await review();
     const row = view.getByTestId("review-files").querySelector(".list-row")!;
     const name = row.querySelector(".mono.truncate")!;
     const dir = row.querySelector("[data-testid='review-file-dir']")!;
@@ -248,7 +252,7 @@ describe("a changed-file row", () => {
 
   it("draws_a_file_at_the_project_root_as_all_name_and_no_directory", async () => {
     vi.spyOn(api, "gitDiff").mockResolvedValue([fileDiff("Cargo.toml")]);
-    const view = await review(false);
+    const view = await review();
     const row = view.getByTestId("review-files").querySelector(".list-row")!;
 
     expect(row.querySelector(".mono.truncate")!.textContent).toBe("Cargo.toml");
@@ -265,7 +269,7 @@ describe("a changed-file row", () => {
     // for "this needs you" and green for "gated or passed" — and a green and a red on
     // every row of every changed-file list is a red that has stopped meaning "failed" by
     // the time it turns up on a test result.
-    const view = await review(false);
+    const view = await review();
     const row = view.getByTestId("review-files").querySelector(".list-row")!;
     const counts = [...row.querySelectorAll("span")].find((el) =>
       /^\+\d+ −\d+$/.test(el.textContent ?? ""),
@@ -280,7 +284,7 @@ describe("a changed-file row", () => {
 
 describe("the header this surface opens with", () => {
   it("counts_the_files_and_says_which_checkout_they_are_in", async () => {
-    const view = await review(false);
+    const view = await review();
 
     // The count is the title, and it is the count of what is on screen rather than a
     // number from anywhere else — two files were staged for this test and two is what it
@@ -302,7 +306,7 @@ describe("the header this surface opens with", () => {
     vi.spyOn(api, "threadWorktrees").mockResolvedValue([
       { path: "/tmp/wt/thr_live", branch: "tervin/c0ffee11", in_use: true, uncommitted: 2 },
     ]);
-    const view = await review(false);
+    const view = await review();
 
     // Found rather than fetched, and this is the one assertion in the file that needs the
     // difference. `review()` waits for `review-files`, which `load()` draws when the
@@ -336,7 +340,7 @@ describe("the header this surface opens with", () => {
     // not it would match anything: an empty result is a fact about the repository, and a
     // filter that vanished when it had no matches would make the row change shape as the
     // work does.
-    const view = await review(false);
+    const view = await review();
     const chips = [...view.container.querySelectorAll(".filter-chip")];
 
     expect(chips.map((c) => c.textContent)).toEqual(["All", "Unstaged", "Staged"]);
@@ -363,7 +367,7 @@ describe("marking a file read through", () => {
     // a state told by colour alone is what this design system refuses: the seam is drawn
     // *and* the word is on the row. Without the word the mark reaches a reader who cannot
     // see it as nothing at all.
-    const view = await review(false);
+    const view = await review();
     const rows = () => [...view.getByTestId("review-files").querySelectorAll(".list-row")];
 
     expect(rows()[0]!.textContent).not.toContain("reviewed");
@@ -385,7 +389,7 @@ describe("marking a file read through", () => {
     // shape this had — the same event is a bar arriving out of nothing, and the four
     // faint bars that give the rail its vertical rhythm are absent from the ordinary
     // case, which is every case before anybody has read anything.
-    const view = await review(false);
+    const view = await review();
     const seam = (row: number) =>
       [...view.getByTestId("review-files").querySelectorAll(".list-row")][row]!
         .firstElementChild!.getAttribute("style") ?? "";
@@ -404,7 +408,7 @@ describe("marking a file read through", () => {
     // so the mark lives as long as the visit does. That is a limit, and a control that
     // let a reader believe otherwise would be claiming a capability Tervin does not have
     // — the one thing this product may not do. The tooltip says it at the control.
-    const view = await review(false);
+    const view = await review();
     const toggle = view.getByRole("button", { name: /Mark reviewed/ });
 
     expect(toggle.getAttribute("title")).toContain("Tervin does not record it");
@@ -453,7 +457,7 @@ describe("which of the two regions a control sits in", () => {
     // decides where those go is the test below — `DiffPanel` draws its header only while
     // a file is open, so anything moved up there is gone at exactly the moment an empty
     // Review is the thing a reader has to get out of.
-    const view = await review(false);
+    const view = await review();
     const rail = view.getByTestId("review-files");
 
     expect(rail.contains(view.getByText("Side by side"))).toBe(true);
@@ -467,7 +471,7 @@ describe("which of the two regions a control sits in", () => {
     // The case the split exists for, and the reason the rendering toggle was moved into
     // the panel's header during this pass and moved back out of it.
     vi.spyOn(api, "gitDiff").mockResolvedValue([]);
-    const view = await review(false);
+    const view = await review();
 
     await waitFor(() => expect(view.queryByTestId("review-empty")).toBeTruthy());
     expect(view.getByText("Refresh")).toBeTruthy();
@@ -495,7 +499,7 @@ describe("the unified diff under every mono face the picker offers", () => {
     try {
       for (const face of offeredMonoFaces()) {
         document.documentElement.style.setProperty("--font-mono", face);
-        const view = await review(false);
+        const view = await review();
         renderings.push({ face, html: view.getByTestId("diff-unified").innerHTML });
         cleanup();
       }

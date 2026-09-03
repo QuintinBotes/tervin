@@ -95,6 +95,11 @@ import {
   withRunRecord,
   type LastRun,
 } from "./runrecord";
+// The toast list and its clock, written as a slice so the behaviour could be tested
+// without the workspace behind it. It is spread into `create` below rather than restated
+// here: what a toast is and how long it stays belongs in one module, and this file is the
+// place it becomes part of the store the shell reads.
+import { createToastSlice, type ToastSlice } from "./toasts";
 
 /**
  * The surfaces the shell switches between, in the order the rail shows them.
@@ -1671,6 +1676,19 @@ interface WorkspaceState {
    */
   inspectorOpen: boolean;
   /**
+   * Whether the surface rail draws its labels. Persisted.
+   *
+   * Two widths and no third: 64 with the icons alone, 220 with the labels and the badges.
+   * The preference is its own settings row rather than a field on `Appearance`, which is
+   * the pattern `listColumnWidth` and `inspectorOpen` already follow: `Appearance` is the
+   * blob a terminal profile can overwrite, and how wide the workspace's navigation is drawn
+   * is not something a profile has any business changing.
+   *
+   * Collapsed on a fresh workspace, because the icon rail is what the design opens on and
+   * because the labels are the part somebody asks for rather than the part they start with.
+   */
+  railExpanded: boolean;
+  /**
    * Whether the window is too narrow to hold zone 4 beside the well. Not persisted.
    *
    * A second field rather than a mutation of the first, and that is the whole of what
@@ -2635,6 +2653,8 @@ interface WorkspaceActions {
   setDiffSideBySide: (side: boolean) => void;
   /** Show or hide zone 4, the context inspector. Persisted. */
   setInspectorOpen: (open: boolean) => void;
+  /** Draw the surface rail at 220 with its labels, or at 64 with its icons. Persisted. */
+  setRailExpanded: (expanded: boolean) => void;
   /**
    * Tell the store the window is, or is no longer, too narrow to draw zone 4.
    *
@@ -3802,6 +3822,15 @@ const DIFF_SIDE_BY_SIDE_KEY = "diffSideBySide";
 const INSPECTOR_OPEN_KEY = "inspectorOpen";
 
 /**
+ * Settings key holding whether the surface rail draws its labels.
+ *
+ * Written as `"true"`/`"false"` and read back the same way, for the reason the two rows
+ * above are: a rail that expanded because a row edited by hand happened to be non-empty is
+ * 156 pixels the user never asked for.
+ */
+const RAIL_EXPANDED_KEY = "railExpanded";
+
+/**
  * Settings key holding how each `.tervin/` sequence last went when Tervin ran it.
  *
  * JSON, keyed by {@link originKey}, and it is a record of Tervin's own runs rather than
@@ -4303,7 +4332,13 @@ export function planReadyNotice(state: WorkspaceState): string {
     : `A plan is ready for your decision. Open the Specs surface (${chord}).`;
 }
 
-export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get) => ({
+export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>((set, get) => ({
+  // The toast list, its clock and the two pointer controls, spread in rather than written
+  // out. `lib/toasts.ts` owns them, and it is deliberately not the same list as `notices`
+  // below: a notice is a *condition* and de-duplicates on its text, a toast is an *event*
+  // and two identical ones are two things that happened. `ToastHost` draws both, which is
+  // why there is one live region and not two.
+  ...createToastSlice(set, get),
   // Board, not Terminal: the v3 build's home is the work in flight rather than the well.
   //
   // **This is every launch, not only a first one.** No surface is persisted: `session.ts`'s
@@ -4324,6 +4359,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   // for. A column that arrives before there is a Thread to put in it would be 330px of
   // empty state beside the only thing on screen that does anything.
   inspectorOpen: false,
+  // Collapsed on a fresh workspace: the icon rail is what the design opens on, and the
+  // labels are what somebody asks for rather than what they start with.
+  railExpanded: false,
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
   // startup already knows whether the column fits.
@@ -4460,6 +4498,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     void api
       .settingsSet(INSPECTOR_OPEN_KEY, inspectorOpen ? "true" : "false")
       .catch(() => {});
+  },
+
+  setRailExpanded: (railExpanded) => {
+    set({ railExpanded });
+    // Swallowed for the reason the inspector's is: the rail on screen has already moved,
+    // and a failed write costs only the memory of it after a restart.
+    void api.settingsSet(RAIL_EXPANDED_KEY, railExpanded ? "true" : "false").catch(() => {});
   },
 
   toggleInspector: () => {
@@ -5789,6 +5834,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       const inspector = await api.settingsGet(INSPECTOR_OPEN_KEY);
       if (inspector === "true" || inspector === "false") {
         set({ inspectorOpen: inspector === "true" });
+      }
+
+      // Matched against the two values it writes, for the reason above it.
+      const rail = await api.settingsGet(RAIL_EXPANDED_KEY);
+      if (rail === "true" || rail === "false") {
+        set({ railExpanded: rail === "true" });
       }
 
       const hosts = await api.settingsGet(CLIPBOARD_HOSTS_KEY);

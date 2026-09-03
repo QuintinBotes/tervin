@@ -66,6 +66,22 @@ function baseCss(): string {
 }
 
 /**
+ * The Glow stylesheet, installed beside the base one.
+ *
+ * The shell's top bar is a Glow primitive, so the rule that gives it a bottom edge and no
+ * fill is declared there rather than in `base.css`. Reading only one of the two sheets
+ * would make the bar look like an element with no chrome at all, which is the answer this
+ * file is here to tell apart from an element that deliberately paints nothing.
+ */
+function glowCss(): string {
+  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`glow.css was not found from ${process.cwd()}`);
+}
+
+/**
  * A declared value with its one indirection followed.
  *
  * jsdom hands back the literal `var(--surface-pad)` for a property written as one; the
@@ -222,19 +238,33 @@ function withBindings(overrides: BindingOverrides): void {
   useWorkspace.setState({ keybindings: overrides });
 }
 
-/** The shell's three children, in the order they are stacked. */
-function zones(): { bar: HTMLElement; surface: HTMLElement; rail: HTMLElement } {
+/**
+ * The three bands the asymmetry below is about.
+ *
+ * `floor` was a `<footer>` running the whole width of the window and is the 28px band under
+ * the terminal well: it moved, and what it says about the chrome did not. The pair is still
+ * a bar with no fill at the top and a painted band with a rule on the edge facing the
+ * surface, which is the whole of the argument these tests hold.
+ */
+function zones(): { bar: HTMLElement; surface: HTMLElement; floor: HTMLElement } {
   const bar = document.querySelector("header");
   const surface = document.querySelector<HTMLElement>('[data-testid="surface-area"]');
-  const rail = document.querySelector("footer");
-  if (!bar || !surface || !rail) throw new Error("the shell is not on screen");
-  return { bar: bar as HTMLElement, surface, rail: rail as HTMLElement };
+  const floor = document.querySelector<HTMLElement>('[data-testid="statusbar"]');
+  if (!bar || !surface || !floor) throw new Error("the shell is not on screen");
+  return { bar: bar as HTMLElement, surface, floor };
 }
 
-/** The tab row, whichever of the four sides it is on. */
+/**
+ * The pane tab row, whichever of the four sides it is on.
+ *
+ * Scoped to the surface area, because there are two tab strips in the v3 shell: the command
+ * bar's surface switcher is a `tablist` too and it comes first in document order.
+ */
 function tabRow(): HTMLElement {
-  const strip = document.querySelector<HTMLElement>('[role="tablist"]');
-  if (!strip) throw new Error("the tab row is not on screen");
+  const strip = document.querySelector<HTMLElement>(
+    '[data-testid="surface-area"] [role="tablist"]',
+  );
+  if (!strip) throw new Error("the pane tab row is not on screen");
   return strip;
 }
 
@@ -256,7 +286,7 @@ beforeAll(() => {
   // Wide enough that nothing collapses; width is 15.8's question, not this one.
   setWindowWidth(1400);
   const sheet = document.createElement("style");
-  sheet.textContent = baseCss();
+  sheet.textContent = `${baseCss()}\n${glowCss()}`;
   document.head.append(sheet);
 });
 
@@ -287,13 +317,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("zone 1 and zone 5, and the asymmetry between them", () => {
+describe("the bar and the floor, and the asymmetry between them", () => {
   /**
    * Every token a fill is allowed to name, and therefore every token a *rule* is not.
    *
    * Under Graphite a fill token in a border position looks like a slightly dark line
    * and passes review. Under Paper it is one or two levels off the page and the border
-   * is simply not there — which is how the top bar's bottom rule, the status rail's
+   * is simply not there, which is how the top bar's bottom rule, the status band's
    * top rule and the outline on three of the bar's own buttons all came to be drawn in
    * `panel2`. The list is the fills; the assertion is that no edge names one.
    */
@@ -308,9 +338,9 @@ describe("zone 1 and zone 5, and the asymmetry between them", () => {
     "--tervin-well-raised",
   ];
 
-  it("paints_a_fill_on_the_status_rail_and_none_on_the_top_bar", async () => {
+  it("paints_a_fill_on_the_status_bar_and_none_on_the_top_bar", async () => {
     await mountApp();
-    const { bar, rail } = zones();
+    const { bar, floor } = zones();
 
     // The bar sits on the page. `body` paints `--tervin-bg` and nothing in between
     // paints anything, which is what makes the bar and the surface area below it one
@@ -322,21 +352,21 @@ describe("zone 1 and zone 5, and the asymmetry between them", () => {
         `the hole is the terminal, which is the one surface Paper Chrome is built around.`,
     ).toEqual([]);
 
-    // The rail has one, and it is the only zone that does.
-    expect(chrome(rail).filter((d) => d.startsWith("background"))).toEqual([
+    // The floor has one, and it is the only band that does.
+    expect(chrome(floor).filter((d) => d.startsWith("background"))).toEqual([
       "background: var(--tervin-raised)",
     ]);
   });
 
   it("rules_both_zones_on_the_edge_that_faces_the_surface_area_and_in_the_divider_token", async () => {
     await mountApp();
-    const { bar, rail } = zones();
+    const { bar, floor } = zones();
 
     // One edge each, and they face each other. A bar ruled on both edges is a box.
     expect(chrome(bar).filter((d) => d.startsWith("border"))).toEqual([
       "border-bottom: 1px solid var(--tervin-line)",
     ]);
-    expect(chrome(rail).filter((d) => d.startsWith("border"))).toEqual([
+    expect(chrome(floor).filter((d) => d.startsWith("border"))).toEqual([
       "border-top: 1px solid var(--tervin-line)",
     ]);
   });
@@ -365,45 +395,45 @@ describe("zone 1 and zone 5, and the asymmetry between them", () => {
 
   it("never_makes_the_floor_the_brightest_surface_any_chrome_paints", async () => {
     await mountApp();
-    const { rail } = zones();
-    // Whatever the rail actually names, measured — rather than the token this expects
-    // it to name, which is pinned at the end so that a rail moved to some other fill is
+    const { floor } = zones();
+    // Whatever the band actually names, measured, rather than the token this expects it
+    // to name, which is pinned at the end so that a floor moved to some other fill is
     // measured on its merits before it is compared with the answer.
-    const railToken = tokenOf(chrome(rail).find((d) => d.startsWith("background")));
-    expect(railToken, "the status rail declares no fill").not.toBeNull();
+    const railToken = tokenOf(chrome(floor).find((d) => d.startsWith("background")));
+    expect(railToken, "the status bar declares no fill").not.toBeNull();
 
     for (const [index, theme] of CHROMES.entries()) {
       const surfaces = furniture(index);
       const brightest = Object.entries(surfaces).sort(
         (a, b) => relativeLuminance(b[1]) - relativeLuminance(a[1]),
       )[0]!;
-      // A floor is not the brightest thing in a room. The rail was `--tervin-panel`
-      // until spec 20.8, which was the brightest surface under each of the two chromes that
-      // shipped then, and under
-      // Paper that is `#F8F6F1` against a `#F2EFE8` page, so the zone whose whole job
-      // is to read as the floor was the one band lighter than everything around it.
+      // A floor is not the brightest thing in a room. The band that came before this one
+      // was `--tervin-panel` until spec 20.8, which was the brightest surface under each of
+      // the two chromes that shipped then, and under Paper that is `#F8F6F1` against a
+      // `#F2EFE8` page, so the band whose whole job is to read as the floor was the one
+      // lighter than everything around it.
       expect(
         { chrome: theme.name, brightest: brightest[0] },
-        `The status rail is painted the brightest surface \`${theme.name}\` writes.`,
+        `The status bar is painted the brightest surface \`${theme.name}\` writes.`,
       ).not.toEqual({ chrome: theme.name, brightest: railToken });
 
       // And it is still separated from the page, in whichever direction that chrome
       // moves — down under Paper, up under Graphite. Equal to `--tervin-bg` would be a
-      // rail with a line above it and nothing under the line.
+      // band with a line above it and nothing under the line.
       expect({ chrome: theme.name, same: surfaces[railToken!] === surfaces["--tervin-bg"] }).toEqual(
         { chrome: theme.name, same: false },
       );
     }
 
     // And the token itself, because three chromes all happening to satisfy the two
-    // measurements above is not the same as the rail being painted `panel2`, which is
+    // measurements above is not the same as the band being painted `panel2`, which is
     // what Paper Chrome names and what a fourth chrome would have to honour.
     expect(railToken).toBe("--tervin-raised");
   });
 });
 
 describe("zone 2, the surface area", () => {
-  it("keeps_the_status_rail_on_screen_under_four_hundred_lines_of_output", async () => {
+  it("keeps_the_status_bar_on_screen_under_four_hundred_lines_of_output", async () => {
     await mountApp();
     const paneId = firstPaneId();
     await waitFor(() => expect(feeds.length).toBe(1));
@@ -413,12 +443,15 @@ describe("zone 2, the surface area", () => {
     // and a pane that never received any would pass all of them.
     expect(serialisePane(paneId)).toContain("line 1\r\n");
 
-    const { bar, surface, rail } = zones();
-    // The two fixed zones cannot be pushed, and the growing one cannot refuse to
-    // shrink. `min-height: 0` is the whole claim: with the flex default of `auto` in
-    // its place, 400 lines is taller than the window and the rail goes under the edge.
+    const { bar, surface, floor } = zones();
+    // The two fixed bands cannot be pushed, and the growing one cannot refuse to shrink.
+    // `min-height: 0` is the whole claim: with the flex default of `auto` in its place,
+    // 400 lines is taller than the window and the band under the well goes past the edge.
+    // The bar is a grid row now rather than a flex item, so it does not grow by having no
+    // `flex-grow` at all; the surface and the floor are still flex children of the column
+    // the rail put beside them.
     expect(getComputedStyle(bar).flexGrow).toBe("0");
-    expect(getComputedStyle(rail).flexGrow).toBe("0");
+    expect(getComputedStyle(floor).flexGrow).toBe("0");
     expect(getComputedStyle(surface).flexGrow).toBe("1");
     expect(declared(surface, "min-height")).toBe("0px");
     // And the page has no scroll of its own to reach anything pushed off it, which is
@@ -427,9 +460,23 @@ describe("zone 2, the surface area", () => {
       if (el) expect(getComputedStyle(el).overflow).toBe("hidden");
     }
 
-    // The rail is still the last thing in the shell rather than merely still mounted.
-    expect(rail.parentElement).toBe(surface.parentElement);
-    expect(rail.parentElement!.lastElementChild).toBe(rail);
+    // The band is still the last thing in the terminal's own column rather than merely
+    // still mounted. It is not a sibling of the surface area any more and that is the
+    // move: it belongs to the centre column of the Terminal surface, under the well it
+    // describes, rather than to the window.
+    expect(surface.contains(floor)).toBe(true);
+    expect(floor.parentElement!.lastElementChild).toBe(floor);
+
+    // And every ancestor between it and the surface area re-establishes the same
+    // `min-height`, which is what the extra nesting costs: a column that refused to shrink
+    // anywhere in the chain would push the band past the bottom edge just as surely.
+    for (let el = floor.parentElement; el && el !== surface; el = el.parentElement) {
+      expect(
+        declared(el, "min-height"),
+        `${el.className || "(no class)"} between the band and the surface area does not ` +
+          `allow itself to shrink`,
+      ).toBe("0px");
+    }
   });
 
   it("gaps_the_zones_inside_it_by_the_same_number_it_is_inset_by", async () => {
@@ -462,29 +509,31 @@ describe("zone 2, the surface area", () => {
       return found;
     });
 
-    const { bar, surface, rail } = zones();
-    // Outside all three, not inside any — a notice is an interruption rather than a zone.
-    // What matters first is that it takes its space from the region that grows: the bar
-    // keeps its height and the rail keeps its place.
+    const { bar, surface, floor } = zones();
+    // Outside all three, not inside any: a notice is an interruption rather than a band.
+    // What matters first is that it takes no space from any of them: the bar keeps its
+    // height, the band keeps its place, and the surface does not shorten.
     expect(surface.contains(notice)).toBe(false);
     expect(bar.contains(notice)).toBe(false);
-    expect(rail.contains(notice)).toBe(false);
+    expect(floor.contains(notice)).toBe(false);
     expect(declared(bar, "height")).toBe("56px");
-    expect(rail.parentElement!.lastElementChild).toBe(rail);
+    expect(floor.parentElement!.lastElementChild).toBe(floor);
 
-    // And where it now is: below the surface area and above the footer.
+    // And where it now is: out of flow entirely, at the foot of the window.
     //
-    // It sat under the top bar until the redesign moved it, and the move is asserted
-    // rather than left to drift back because the old position had an argument of its own
-    // — a notice is not a zone, so putting it at the top of the window was as defensible
-    // as putting it at the bottom. What settles it is that every one of these sentences
-    // is written by something the user just did, and what they just did was in the
-    // surface or on the dock beneath it. Directly above the dock, the sentence is in the
-    // same glance as the control that wrote it.
-    const column = [...rail.parentElement!.children];
-    const rail0 = document.querySelector('[data-testid="notice-rail"]')!;
-    expect(column.indexOf(rail0)).toBeGreaterThan(column.indexOf(surface));
-    expect(column.indexOf(rail0)).toBeLessThan(column.indexOf(rail));
+    // It was a full-bleed rail between the surface and the footer, and the move is asserted
+    // rather than left to drift back because the rail's position had an argument of its own
+    //: a notice is not a zone, so a band under the surface was as defensible as a band
+    // over it. What settles it is what a band costs: the rail was `flex: none` above a
+    // region that grows, so every row it gained came out of the terminal, and the rows that
+    // caused it are the ones nobody has read yet. A stack that floats costs nothing.
+    const host = document.querySelector<HTMLElement>('[data-testid="toast-host"]')!;
+    expect(host.contains(notice)).toBe(true);
+    expect(getComputedStyle(host).position).toBe("fixed");
+    // `pointer-events: none` on the stack, so the gaps between sentences do not swallow a
+    // press aimed at the terminal underneath. This is the one thing drawn over the well,
+    // and it may not take the pointer with it.
+    expect(getComputedStyle(host).pointerEvents).toBe("none");
   });
 });
 
@@ -537,7 +586,13 @@ describe("zone 3, the terminal canvas", () => {
       store.addTab();
       store.addPane(pane("pane_unselected"));
     });
-    await waitFor(() => expect(document.querySelectorAll('[role="tab"]').length).toBe(2));
+    // Scoped to the surface area: the command bar's surface switcher is a `tablist` too,
+    // so a document-wide count is the five tabs plus the panes'.
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[data-testid="surface-area"] [role="tab"]').length,
+      ).toBe(2),
+    );
 
     const positions: TabBarPosition[] = ["top", "bottom", "left", "right"];
     for (const position of positions) {
@@ -774,8 +829,16 @@ describe("zone 3, the terminal canvas", () => {
       store.addPane(pane("pane_weighted"));
     });
 
-    await waitFor(() => expect(document.querySelectorAll('[role="tab"]').length).toBe(2));
-    const tabs = Array.from(document.querySelectorAll<HTMLElement>('[role="tab"]'));
+    // Scoped to the surface area: the command bar's surface switcher is a `tablist` too,
+    // so a document-wide count is the five tabs plus the panes'.
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[data-testid="surface-area"] [role="tab"]').length,
+      ).toBe(2),
+    );
+    const tabs = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]'),
+    );
     const selected = tabs.filter((t) => t.getAttribute("aria-selected") === "true");
     expect(selected).toHaveLength(1);
 
@@ -972,26 +1035,30 @@ describe("the terminal's keyboard hint", () => {
   });
 });
 
-describe("the frame the terminal lives inside", () => {
-  it("encloses_the_panes_and_the_hint_and_nothing_else_in_zone_3", async () => {
+describe("the terminal's own stack, which used to be a frame", () => {
+  it("holds_the_panes_and_the_hint_and_nothing_else_from_the_surface", async () => {
     await mountApp();
 
-    const frame = document.querySelector<HTMLElement>('[data-testid="workspace-frame"]');
-    if (!frame) throw new Error("zone 3 drew no workspace frame");
-    // The two things inside it, in the order they are read. One frame per window and not
-    // one per pane: what it is a boundary around is *the terminal*, so a split puts four
-    // wells inside this one rectangle.
-    expect(frame.contains(document.querySelector('[data-pane]'))).toBe(true);
-    expect(frame.contains(document.querySelector('[data-testid="zone-hint"]'))).toBe(true);
-    // And the strip is outside it. The tabs name the frame; they are not in it.
-    expect(frame.querySelector('[role="tablist"]')).toBeNull();
+    const stack = document.querySelector<HTMLElement>('[data-testid="terminal-stack"]');
+    if (!stack) throw new Error("the Terminal surface drew no stack of panes and hint");
+    // The two things inside it, in the order they are read. One stack per window and not
+    // one per pane: a split puts four wells inside this one column.
+    expect(stack.contains(document.querySelector("[data-pane]"))).toBe(true);
+    expect(stack.contains(document.querySelector('[data-testid="zone-hint"]'))).toBe(true);
+    // And the strip is outside it. The tabs name the terminal; they are not in it.
+    expect(stack.querySelector('[role="tablist"]')).toBeNull();
 
-    // The corner is the frame's own rung and deliberately not the well's: the two are
-    // nested, and one token for both would round a four-way split's inner corners to the
-    // outer one. Read through the cascade, so this is what the shipped rule paints.
-    expect(declared(frame, "border-radius")).toBe(
+    // **No frame, and that absence is the assertion.** This was a bordered, rounded
+    // rectangle drawn in the accent with the terminal inside it, at a corner of its own.
+    // The v3 design's first idea is that the well *is* the surface, so a rectangle around
+    // it says the terminal is a thing placed on a page. Both the class and its corner went;
+    // a rule matching either would be the frame back under another name.
+    expect(document.querySelector(".workspace-frame")).toBeNull();
+    expect(chrome(stack).filter((d) => d.startsWith("border"))).toEqual([]);
+    expect(
       getComputedStyle(document.documentElement).getPropertyValue("--radius-frame").trim(),
-    );
+      "the frame's corner is declared again",
+    ).toBe("");
   });
 
   it("carries_no_filter_transform_or_partial_opacity_on_itself_or_any_ancestor", async () => {
@@ -1000,16 +1067,20 @@ describe("the frame the terminal lives inside", () => {
     // the compositor to rasterise that layer a second time: on WebGL it drops the fast
     // path outright, and on canvas it resamples the grid — a terminal rendered blurry.
     //
-    // Asserted over the *ancestors* because that is where it would be added: nobody puts
-    // a fade on the terminal, they put one on a container that happens to hold it. The
-    // inactive-pane dim is the shape a fade has to take instead, and it is a sibling
-    // layer over the pane rather than an opacity on it — so it is a descendant here and
-    // correctly not caught.
+    // Asserted over the *ancestors* because that is where it would be added: nobody puts a
+    // fade on the terminal, they put one on a container that happens to hold it. The
+    // inactive-pane dim is the shape a fade has to take instead, and it is a sibling layer
+    // over the pane rather than an opacity on it, so it is a descendant here and correctly
+    // not caught.
+    //
+    // The walk starts at the stack rather than at the frame, and the chain it climbs is
+    // longer than it was: the shell is a grid holding a grid now, and every one of those
+    // containers is somewhere a fade could be written.
     await mountApp();
-    const frame = document.querySelector<HTMLElement>('[data-testid="workspace-frame"]')!;
+    const stack = document.querySelector<HTMLElement>('[data-testid="terminal-stack"]')!;
 
     const offenders: string[] = [];
-    for (let el: HTMLElement | null = frame; el; el = el.parentElement) {
+    for (let el: HTMLElement | null = stack; el; el = el.parentElement) {
       const style = getComputedStyle(el);
       const where = `${el.tagName.toLowerCase()}.${el.className || "(no class)"}`;
       for (const property of ["filter", "transform", "backdrop-filter"]) {
@@ -1024,26 +1095,39 @@ describe("the frame the terminal lives inside", () => {
 
     expect(
       offenders,
-      "A filter, a transform or a partial opacity on the frame or one of its ancestors " +
-        "makes the compositor rasterise xterm's layer a second time. Put the effect on a " +
-        "sibling layer over the pane, the way the inactive-pane dim is drawn.",
+      "A filter, a transform or a partial opacity on the terminal's stack or one of its " +
+        "ancestors makes the compositor rasterise xterm's layer a second time. Put the " +
+        "effect on a sibling layer over the pane, the way the inactive-pane dim is drawn.",
     ).toEqual([]);
   });
 
-  it("keeps_the_three_forbidden_properties_out_of_the_rule_itself", async () => {
+  it("keeps_the_three_forbidden_properties_out_of_every_rule_the_chain_wears", async () => {
     // The stylesheet half, which the DOM walk above cannot make: a rule could gain one of
-    // these behind a media query or a state selector that this mount never enters, and
-    // the walk would report a clean tree.
-    const rule = /\.workspace-frame\s*\{([^}]*)\}/.exec(
-      baseCss().replace(/\/\*[\s\S]*?\*\//g, ""),
-    );
-    if (!rule) throw new Error("base.css has no .workspace-frame rule to read");
-    for (const property of ["filter:", "transform:", "opacity:"]) {
-      expect(rule[1]!, `.workspace-frame declares ${property}`).not.toContain(property);
+    // these behind a media query or a state selector that this mount never enters, and the
+    // walk would report a clean tree.
+    //
+    // It read one rule, `.workspace-frame`, because one element carried the whole chain's
+    // chrome. There is no such element now, so what is read is every class the chain
+    // actually wears, which is a stricter check than the one it replaces, and it is the
+    // reason the frame's departure did not quietly cost this claim.
+    await mountApp();
+    const stack = document.querySelector<HTMLElement>('[data-testid="terminal-stack"]')!;
+    const sheet = `${baseCss()}\n${glowCss()}`.replace(/\/\*[\s\S]*?\*\//g, "");
+
+    const classes = new Set<string>();
+    for (let el: HTMLElement | null = stack; el; el = el.parentElement) {
+      for (const name of el.classList) classes.add(name);
     }
-    // `box-shadow` is allowed and is the ambient violet, but only `inset`: a shadow cast
-    // outward would be a second raised surface, and `docs/DESIGN.md` spends its one
-    // elevation on an overlay.
-    expect(rule[1]!).toContain("inset");
+    expect(classes.size, "the terminal's chain wears no classes at all").toBeGreaterThan(0);
+
+    for (const name of classes) {
+      const rule = new RegExp(`\\.${name}\\s*\\{([^}]*)\\}`).exec(sheet);
+      if (!rule) continue;
+      for (const property of ["filter:", "transform:", "opacity:"]) {
+        expect(rule[1]!, `.${name} declares ${property} on the terminal's own chain`).not.toContain(
+          property,
+        );
+      }
+    }
   });
 });

@@ -225,7 +225,7 @@ export function forgetPlanRevisions(): void {
   revisions.clear();
 }
 
-export function PlanSurface({ narrow }: { narrow: boolean }) {
+export function PlanSurface() {
   const s = useWorkspace();
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
 
@@ -1168,14 +1168,15 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
         </button>
       )}
       {saveState}
-      {/* Provenance, and the one thing on this row a narrow window drops.
+      {/* Provenance, which a narrow window used to drop.
 
-          `LedgerSurface` makes the same call on a row's `cwd` and for the same reason: an
-          absolute path is the longest string in the row and the least of what the row is
-          about, and at a width where the controls beside it are already wrapping it takes
-          two lines to say where a file everybody can already open lives. It is not the
-          only copy — *Save to the file*'s own title names the path it will write. */}
-      {!narrow && proposed.path && (
+          It was `!narrow &&` until the window minimum became the design's 1280 and the
+          860px threshold behind that flag became unreachable. The argument it carried is
+          worth keeping in view rather than losing with the branch: an absolute path is the
+          longest string in the row and the least of what the row is about, so it is the
+          first thing a genuinely tight row should give up. Nothing is that tight any more,
+          and `truncate` is what holds it if something ever is. */}
+      {proposed.path && (
         <span className="meta truncate selectable" title={proposed.path}>
           {t("plan.onDisk")} <span className="mono">{proposed.path}</span>
         </span>

@@ -365,13 +365,27 @@ describe("what a screen reader can reach in the workspace", () => {
       // or unmounted — so the surface under test has to be the one on screen.
       act(() => useWorkspace.getState().setSurface(surface));
 
-      // Zone by zone rather than over the document, so a failure names the region that
-      // grew the nameless control rather than only the control.
+      // Region by region rather than over the document, so a failure names the part of
+      // the shell that grew the nameless control rather than only the control.
+      //
+      // **The status bar is on this list only for the Terminal**, and that is the shell's
+      // own change rather than a gap in the sweep. It replaced a status rail that ran along
+      // the bottom of the *window* and was therefore on screen from everywhere, saying
+      // `zsh · proj` about a pane nobody was looking at; it is drawn under the terminal
+      // well now, so on the other eleven surfaces there is no workspace-status region and a
+      // check for one would be asking for a landmark the product deliberately does not
+      // draw.
       const zones: [string, HTMLElement][] = [
         ["the command bar", namedRegion("banner", "Command bar")],
-        ["the notice rail", namedRegion("log", "Notices")],
+        ["the surface rail", namedRegion("navigation", "Surfaces")],
+        ["the toast host", namedRegion("log", "Notices")],
         [`the ${surface} surface`, namedRegion("main", "Surface")],
-        ["the status rail", namedRegion("contentinfo", "Workspace status")],
+        ...(surface === "terminal"
+          ? ([["the status bar", namedRegion("contentinfo", "Workspace status")]] as [
+              string,
+              HTMLElement,
+            ][])
+          : []),
       ];
       for (const [zone, scope] of zones) {
         expect({ surface, zone, nameless: unnamedControls(scope) }).toEqual({
@@ -552,26 +566,30 @@ describe("what a screen reader can reach in the workspace", () => {
     );
   });
 
-  it("the_notice_rail_is_a_live_region_that_was_already_being_watched", async () => {
+  it("the_toast_host_is_a_live_region_that_was_already_being_watched", async () => {
     const { queryByTestId } = await mountApp();
 
-    // Startup with no backend behind it raises notices of its own, and this claim is
-    // about the empty rail: it has to be in the document *before* the first sentence
-    // arrives, which is precisely the state a rail rendered on demand never has.
+    // Startup with no backend behind it raises notices of its own, and this claim is about
+    // the empty host: it has to be in the document *before* the first sentence arrives,
+    // which is precisely the state a region rendered on demand never has. It was the notice
+    // rail that made this claim and the host that makes it now; the rail was a band between
+    // the surface and the footer, and the toasts float over the well, and neither of those
+    // is what a screen reader hears: what it hears is one region, mounted early, appended
+    // to.
     act(() => useWorkspace.setState({ notices: [] }));
 
-    const rail = queryByTestId("notice-rail");
-    expect(rail).not.toBeNull();
-    // `log`, not `status`: the rail is appended to, and `status` carries an implicit
-    // `aria-atomic`, which would re-read every notice on screen for each new one.
-    expect(rail!.getAttribute("role")).toBe("log");
-    expect(rail!.getAttribute("aria-live")).toBe("polite");
-    expect(rail!.querySelectorAll('[data-testid="notice"]')).toHaveLength(0);
+    const host = queryByTestId("toast-host");
+    expect(host).not.toBeNull();
+    // `log`, not `status`: the host is appended to, and `status` carries an implicit
+    // `aria-atomic`, which would re-read every sentence on screen for each new one.
+    expect(host!.getAttribute("role")).toBe("log");
+    expect(host!.getAttribute("aria-live")).toBe("polite");
+    expect(host!.querySelectorAll('[data-testid="notice"]')).toHaveLength(0);
 
     act(() => useWorkspace.getState().pushNotice("No pane is focused, so there is none to close."));
 
     // Inside the region that was already there, which is what makes it an announcement.
-    const notices = queryByTestId("notice-rail")!.querySelectorAll('[data-testid="notice"]');
+    const notices = queryByTestId("toast-host")!.querySelectorAll('[data-testid="notice"]');
     expect(notices).toHaveLength(1);
     expect(notices[0]!.textContent).toContain("No pane is focused");
   });
@@ -673,11 +691,16 @@ describe("what a screen reader can reach in the workspace", () => {
     await mountApp();
     fillTheWorkspace();
 
-    // The footer's dock, not the command bar: the redesign moved the navigation into
-    // zone 4, and the badges went with it. What is asserted is unchanged — that is the
-    // point of checking it here rather than in a snapshot.
-    const dock = namedRegion("navigation", "Surfaces");
-    const named = (name: string) => within(dock).queryAllByRole("button", { name });
+    // The surface rail, not the command bar and no longer the footer dock: the v3 shell
+    // draws all twelve surfaces down the left edge and the badges went with them. What is
+    // asserted is unchanged through both moves, which is the point of checking it here
+    // rather than in a snapshot.
+    //
+    // The rail draws its labels only when it is expanded, and the accessible name is there
+    // either way: that is what makes a collapsed rail answerable at all, and it is why this
+    // reads names rather than text.
+    const rail = namedRegion("navigation", "Surfaces");
+    const named = (name: string) => within(rail).queryAllByRole("button", { name });
     // "Review, 3 changed files" rather than "Review 3", which is a number next to a
     // word and could be anything. The tooltip and the name come from one derivation,
     // so a pointer and a screen reader are told the same thing.
@@ -748,9 +771,15 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
     // to have only an unnamed double-click. Dispatched as a real bubbling event so it
     // reaches React's own listener at the root, rather than by reaching into the
     // strip's local state, which nothing outside it can do.
+    //
+    // Scoped to the surface area, because there are two tab rows in the v3 shell and the
+    // one in the command bar is first in document order: a bare `[role="tab"]` found the
+    // surface switcher and opened nothing.
     () => {
-      const tab = document.querySelector<HTMLElement>('[role="tab"]');
-      if (!tab) throw new Error("the workspace drew no tab to open a menu on");
+      const tab = document.querySelector<HTMLElement>(
+        '[data-testid="surface-area"] [role="tab"]',
+      );
+      if (!tab) throw new Error("the workspace drew no pane tab to open a menu on");
       tab.dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 40 }),
       );

@@ -236,7 +236,11 @@ describe("the fixed dimensions docs/DESIGN.md publishes", () => {
     ["top bar", "--topbar-h"],
     ["tab strip", "--tabstrip-h"],
     ["panel header", "--panelheader-h"],
-    ["status rail", "--statusrail-h"],
+    // The band under the terminal well, which reads the control rung directly rather than
+    // carrying a chrome token of its own. It is the one band in this list that is exactly a
+    // rung: 28 is the filter chip's height, and the band is the control inside it plus
+    // nothing, which is why there is no `--statusbar-h` to name here.
+    ["status bar", "--h-28"],
     // Joined the list with spec 20.15, which is what `--keyhint-h`'s own comment
     // asked the design pass to decide: it was argued in the stylesheet and absent
     // from the document, which is the arrangement this whole file exists against.
@@ -252,9 +256,40 @@ describe("the fixed dimensions docs/DESIGN.md publishes", () => {
     expect(
       measured,
       `A chrome height in docs/DESIGN.md is not the height its token holds. These ` +
-        `are the five bands every surface is drawn between, so one of them being ` +
-        `wrong in the document is wrong on every screen somebody builds from it.`,
+        `are the bands every surface is drawn between, so one of them being wrong in ` +
+        `the document is wrong on every screen somebody builds from it. The status ` +
+        `rail's 42 left this list with the rail: what replaced it is the 28px status ` +
+        `bar under the well, which reads \`--h-28\` directly and is pinned by ` +
+        `\`shell/statusbar.dom.test.tsx\` rather than by a chrome token of its own.`,
     ).toEqual(CHROME_HEIGHTS.map(([label, token]) => `${label} ${resolve(token).replace("px", "")}/${resolve(token)}`));
+  });
+
+  it("names_the_surface_rails_two_widths_at_the_values_glow_css_declares", () => {
+    // The rail is a width rather than a height, so it is not in the list above, and the two
+    // numbers live in `glow.css` rather than in `base.css`: the rail is a Glow primitive and
+    // its own rule is the single declaration of each. Read from there for the reason every
+    // other claim in this file is read from the code: a number in this document that the
+    // product does not hold is worse than no number at all.
+    const glow = readFileSync(join(DESIGN_DIR, "glow", "glow.css"), "utf8").replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    const width = (selector: string): number => {
+      const found = new RegExp(
+        `\\n${selector.replace(/[.]/g, "\\.")}\\s*\\{[^}]*?width:\\s*(\\d+)px`,
+      ).exec(glow);
+      if (!found) throw new Error(`glow.css declares no width for ${selector}`);
+      return Number(found[1]);
+    };
+
+    const stated = claim(
+      /rail is a width rather than a height\*\*, at \*\*(\d+)\*\* collapsed and \*\*(\d+)\*\* expanded/,
+      "the surface rail's two widths",
+    );
+    expect([Number(stated[1]), Number(stated[2])]).toEqual([
+      width(".glow-rail"),
+      width(".glow-rail.is-expanded"),
+    ]);
   });
 
   it("names_the_pane_header_at_the_tab_strips_own_height", () => {
@@ -307,15 +342,34 @@ describe("the fixed dimensions docs/DESIGN.md publishes", () => {
 });
 
 describe("the layout thresholds docs/DESIGN.md publishes", () => {
-  it("names_the_collapse_threshold_App_tsx_actually_holds", () => {
-    // The one layout number that is not a token: `NARROW` decides when a supporting
-    // column goes and when the top bar drops what it says twice, so it is a single
-    // number governing five surfaces and both shell bars.
-    const stated = claim(/Under \*\*(\d+)px\*\* the supporting column hides/, "the collapse threshold");
-    const app = readFileSync(join(REPO, "ui", "src", "App.tsx"), "utf8");
-    const narrow = claim(/const NARROW = (\d+);/, "NARROW in App.tsx", app);
+  it("names_the_window_minimum_the_config_actually_holds_and_no_collapse_under_it", () => {
+    // The one layout number that is not a token. It was `NARROW`, which decided when a
+    // supporting column went, and the document and `App.tsx` were held to one figure. Both
+    // are gone: the window config refuses anything under 1280 by 760, so a threshold at 860
+    // is unreachable, and the number this document has to agree with is the config's.
+    const stated = claim(
+      /the minimum window is \*\*(\d+) by (\d+)\*\*/,
+      "the window minimum",
+    );
+    const conf = readFileSync(
+      join(REPO, "crates", "tervin-app", "tauri.conf.json"),
+      "utf8",
+    );
+    const width = /"minWidth"\s*:\s*(\d+)/.exec(conf);
+    const height = /"minHeight"\s*:\s*(\d+)/.exec(conf);
+    expect([Number(stated[1]), Number(stated[2])]).toEqual([
+      Number(width![1]),
+      Number(height![1]),
+    ]);
 
-    expect(Number(stated[1])).toBe(Number(narrow[1]));
+    // And the threshold is not back in the tree under its old name, which is the half a
+    // document cannot say: a constant re-added would make the sentence above false without
+    // touching the sentence.
+    const app = readFileSync(join(REPO, "ui", "src", "App.tsx"), "utf8");
+    expect(
+      /const NARROW = \d+;/.test(app),
+      "App.tsx declares a collapse threshold again, and no window can reach it",
+    ).toBe(false);
   });
 
   it("offers_no_collapse_mechanism_the_product_does_not_have", () => {

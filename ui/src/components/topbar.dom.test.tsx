@@ -26,7 +26,7 @@
  */
 
 import { beforeAll, beforeEach, afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
@@ -48,6 +48,21 @@ function baseCss(): string {
     if (existsSync(path)) return readFileSync(path, "utf8");
   }
   throw new Error(`base.css was not found from ${process.cwd()}`);
+}
+
+/**
+ * The Glow stylesheet, installed beside the base one.
+ *
+ * The bar is `.glow-topbar` now, so its height is declared there. A test that read only
+ * `base.css` would find an element with no height at all and report `auto`, which is
+ * indistinguishable from a bar that lost its rung.
+ */
+function glowCss(): string {
+  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`glow.css was not found from ${process.cwd()}`);
 }
 
 /**
@@ -166,7 +181,7 @@ beforeAll(() => {
   // Wide enough that nothing collapses; width is 15.8's question, not this one.
   setWindowWidth(1400);
   const sheet = document.createElement("style");
-  sheet.textContent = baseCss();
+  sheet.textContent = `${baseCss()}\n${glowCss()}`;
   document.head.append(sheet);
 });
 
@@ -336,21 +351,22 @@ function panePointedAt(cwd: string): void {
   });
 
   it("marks exactly one surface in the switcher, and marks the one on screen", async () => {
-    // The dock, not the bar: the redesign moved the navigation to zone 4. This file is
-    // about the command bar and this claim stayed here rather than moving with it,
-    // because what it asserts is that `setSurface` and the drawn selection are one
-    // answer — and that is a claim about the shell rather than about either zone.
+    // The rail, not the bar: the v3 shell draws all twelve surfaces down the left edge, and
+    // this claim stayed in this file rather than moving with them because what it asserts
+    // is that `setSurface` and the drawn selection are one answer: a claim about the shell
+    // rather than about either region.
     await mountApp();
 
     for (const surface of SURFACES) {
       act(() => useWorkspace.getState().setSurface(surface.id));
       const marked = Array.from(
-        document.querySelectorAll<HTMLElement>('.dock-item[aria-selected="true"]'),
+        document.querySelectorAll<HTMLElement>('.glow-rail-item[aria-current="page"]'),
       );
       expect(marked).toHaveLength(1);
       // The label from the one list, so a renamed surface is a renamed row rather than a
-      // capitalised id that happens to match.
-      expect(marked[0]!.textContent).toContain(surface.label);
+      // capitalised id that happens to match. Read off the accessible name, because the
+      // rail draws its labels only when it is expanded and the name is there either way.
+      expect(marked[0]!.getAttribute("aria-label")).toContain(surface.label);
     }
   });
 
@@ -371,23 +387,23 @@ function panePointedAt(cwd: string): void {
   });
 
   it("marks_settings_in_the_switcher_like_every_other_surface", async () => {
-    // Settings was a dialog with its own button in the dock, drawn with an accent border
-    // because it was not a place to be. It is a place now, so the claim is the ordinary
-    // one: the switcher marks it the way it marks the other eleven, and there is no
+    // Settings was a dialog with its own button in the footer dock, drawn with an accent
+    // border because it was not a place to be. It is a place now, so the claim is the
+    // ordinary one: the rail marks it the way it marks the other eleven, and there is no
     // second control beside the list that opens it.
     await mountApp();
     expect(document.querySelector('[data-testid="settings-button"]')).toBeNull();
 
-    const settings = await screen.findByTestId("dock-settings");
-    expect(settings.getAttribute("aria-selected")).toBe("false");
+    const item = () =>
+      [...document.querySelectorAll<HTMLElement>(".glow-rail-item")].find(
+        (el) => el.getAttribute("aria-label") === "Settings",
+      )!;
+    expect(item()).toBeTruthy();
+    expect(item().hasAttribute("aria-current")).toBe(false);
 
-    act(() => settings.click());
+    act(() => item().click());
 
     expect(useWorkspace.getState().surface).toBe("settings");
-    await waitFor(() =>
-      expect(
-        document.querySelector('[data-testid="dock-settings"]')!.getAttribute("aria-selected"),
-      ).toBe("true"),
-    );
+    await waitFor(() => expect(item().getAttribute("aria-current")).toBe("page"));
   });
 });
