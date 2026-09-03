@@ -694,10 +694,14 @@ component:
   1395. A force-close is the *layout's* answer and is
   held apart from the user's, so widening the window reopens what was asked for; and while it is in force
   `⌘B` says why rather than toggling a column that cannot be drawn.
-- **Every field in the status rail is derived on render, and a field with nothing behind it draws
-  nothing.** No task progress until something counts steps, no latency because SSH exposes none, no cost
-  for a runtime that has reported none. An empty slot is the honest rendering of an empty fact; a zero is
-  a claim.
+- **Every field in the status bar is derived on render, and a field with nothing behind it draws
+  nothing.** The bar is the 28px band on the `--h-28` rung under the Terminal well, under the centre
+  column only, and it carries the facts about the pane in front of you and the session driving it. No
+  task progress until something counts steps, no latency because SSH exposes none, no cost for a runtime
+  that has reported none, no isolation tier for a Thread whose runtime reports working outside the
+  worktree Tervin cut it. An empty slot is the honest rendering of an empty fact; a zero is a claim. The
+  status rail along the bottom of the window obeys the same rule and is drawn from the same derivations
+  until the tab row replaces it, so for one task of phase 2b the pane's facts are on screen twice.
 - **Output that arrives while you are scrolled up is announced in the pane, not in the rail.** The count
   and its jump-to-bottom button belong beside the output they are about, and the counter is coalesced into
   an animation frame so a fast-scrolling command costs one render rather than one per line.

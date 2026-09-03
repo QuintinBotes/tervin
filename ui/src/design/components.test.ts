@@ -1458,8 +1458,8 @@ describe("two things this pass found and did not build, recorded so they are not
     ).toEqual([]);
 
     // And the ones that carry `aria-pressed` and draw no accent outline, named so the
-    // distinction is on the record rather than inferred from an absence. Three of the
-    // four are deliberate and the fourth is a finding this describe block exists to hold.
+    // distinction is on the record rather than inferred from an absence. All but one are
+    // deliberate and that one is a finding this describe block exists to hold.
     //
     // Deliberate, because the label is the state and a second copy of it in colour would
     // be saying the same thing twice:
@@ -1467,6 +1467,10 @@ describe("two things this pass found and did not build, recorded so they are not
     // - `ContextInspector.tsx` — "Pin" / "Unpin".
     // - `App.tsx`, the status rail's inspector toggle — "show inspector" / "hide
     //   inspector".
+    // - `shell/StatusBar.tsx`, the same control under the terminal well, with the same
+    //   two words. Two entries for one toggle while phase 2b runs: task 4 built the band
+    //   and task 2 takes the rail away, and until it does the product draws the pane's
+    //   facts twice on purpose.
     // - `ReviewPanel.tsx` — "Mark reviewed" / "Reviewed ✓", the redesign's, and it draws
     //   a `--tervin-green` outline as well. Green is what green means everywhere here,
     //   and it is reinforcement: the word already changed.
@@ -1496,9 +1500,10 @@ describe("two things this pass found and did not build, recorded so they are not
     );
     expect(
       wordy.sort(),
-      `A pressed \`.btn\` draws no accent outline. Three do, on purpose — their label is ` +
-        `the state ("Pin"/"Unpin", "show inspector"/"hide inspector", "Mark ` +
-        `reviewed"/"Reviewed") — and the fourth, the tab strip's \`files\`, is the ` +
+      `A pressed \`.btn\` draws no accent outline. Five do, on purpose, because their ` +
+        `label is the state ("Pin"/"Unpin", "show inspector"/"hide inspector" in both ` +
+        `the rail and the status bar, "Compare"/"Back to the file", "Mark ` +
+        `reviewed"/"Reviewed"), and the sixth, the tab strip's \`files\`, is the ` +
         `control that says what it is doing once for a screen reader and not at all for ` +
         `anybody looking at it. A new name here needs the label to carry the state or ` +
         `the state to be drawn.`,
@@ -1513,6 +1518,10 @@ describe("two things this pass found and did not build, recorded so they are not
       // the panel with two columns.
       "components/MarkdownView.tsx",
       "components/ReviewPanel.tsx",
+      // The status bar's copy of the rail's toggle, sorted last by its path. It leaves
+      // this list when task 2 deletes the rail, and what is left is one entry rather than
+      // none: the control moves, it does not go.
+      "shell/StatusBar.tsx",
     ]);
   });
 });

@@ -96,6 +96,9 @@ import {
   type TriggerThreadPorts,
 } from "./lib/triggers";
 import { PaneTree } from "./components/PaneTree";
+// The first module of the v3 shell. `ui/src/shell/` is the furniture the design draws
+// around a surface, as against `ui/src/components/`, which is the surfaces themselves.
+import { StatusBar } from "./shell/StatusBar";
 import { SearchOverlay } from "./components/SearchOverlay";
 import { Mark, SearchGlyph } from "./components/Mark";
 import { ThreadPanel, profileRows, shadowedProfileNote } from "./components/ThreadPanel";
@@ -1173,7 +1176,7 @@ export default function App() {
  * `DEFAULT_BINDINGS`, and the label then stands alone. Nothing rather than a stale
  * chord: the control still works, and there is no key to press.
  */
-function withChord(keymap: Keymap, label: string, action: string): string {
+export function withChord(keymap: Keymap, label: string, action: string): string {
   const keys = keymap.keysFor(action);
   return keys ? `${label} · ${keys}` : label;
 }
@@ -1443,18 +1446,34 @@ function TerminalSurface({ visible }: { visible: boolean }) {
     </div>
   );
 
-  if (!explorerVisible) return withTabs;
+  // The tabs, the well and the line of facts under them: the centre column, which is
+  // what the status bar belongs to rather than to the window.
+  //
+  // Inside this wrapper and not beside the explorer, because the explorer is a column
+  // standing between the window edge and the well and the bar describes the pane, not the
+  // tree beside it. The design draws the band under the centre column for the same
+  // reason. `minHeight: 0` again at this level: the bar is `flex: none` and the well
+  // above it must still be allowed to shrink, which a `min-height: auto` default would
+  // refuse the moment a run of output made the panes taller than the window.
+  const centre = (
+    <div className="col grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
+      {withTabs}
+      <StatusBar />
+    </div>
+  );
+
+  if (!explorerVisible) return centre;
 
   return (
     <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
       {explorerSide === "left" ? (
         <>
           <ExplorerColumn where="terminal" />
-          {withTabs}
+          {centre}
         </>
       ) : (
         <>
-          {withTabs}
+          {centre}
           <ExplorerColumn where="terminal" />
         </>
       )}
@@ -2070,7 +2089,7 @@ function badgeFor(
  * exported, and a structural parameter listing the four fields would be a third place
  * that has to be told when one of them changes.
  */
-function focusedPaneIsInProject(s: ReturnType<typeof useWorkspace.getState>): boolean {
+export function focusedPaneIsInProject(s: ReturnType<typeof useWorkspace.getState>): boolean {
   const paneId = s.tabs.find((x) => x.id === s.activeTabId)?.activePaneId ?? null;
   const paneCwd = paneId ? (s.panes[paneId]?.cwd ?? null) : null;
   const projectRoot = s.environment?.project_root ?? null;
@@ -3773,7 +3792,7 @@ function KeyHintBar({ keymap }: { keymap: Keymap }) {
 }
 
 /** Tokens and money a Thread has actually been observed reporting. */
-interface RailCost {
+export interface RailCost {
   /** Every token field the snapshot carried, added up. Null when it carried none. */
   tokens: number | null;
   /** Dollars, where the runtime priced the work. Null where it did not. */
@@ -3801,7 +3820,7 @@ interface RailCost {
  * omits what the runtime did not report, so an absent field stays absent: it is not a
  * zero, and the difference is the whole of "where available".
  */
-function railCost(thread: ThreadView | null): RailCost | null {
+export function railCost(thread: ThreadView | null): RailCost | null {
   if (!thread) return null;
   // Backwards: the newest snapshot is the current one, and a Thread that has run for
   // an hour has one per turn behind it.
@@ -3859,7 +3878,7 @@ function railCost(thread: ThreadView | null): RailCost | null {
  * it is exact — a first turn that used 812 tokens should say so rather than round to
  * `0.8k` — and the tooltip carries the exact figures at every size.
  */
-function formatTokens(n: number): string {
+export function formatTokens(n: number): string {
   if (n < 1000) return String(n);
   if (n < 1_000_000) return `${(n / 1000).toFixed(1)}k`;
   return `${(n / 1_000_000).toFixed(1)}M`;
@@ -3892,13 +3911,13 @@ function formatTokens(n: number): string {
  * the whole of the division between two zones that read one value. Written where a
  * reader looking at either zone can find it.
  */
-function railGitHasNews(git: api.RepoStatus, paneInProject: boolean): boolean {
+export function railGitHasNews(git: api.RepoStatus, paneInProject: boolean): boolean {
   return (
     git.ahead > 0 || git.behind > 0 || git.operation_in_progress != null || !paneInProject
   );
 }
 
-function gitRailTitle(git: api.RepoStatus): string {
+export function gitRailTitle(git: api.RepoStatus): string {
   return [
     git.detached ? "Detached HEAD." : `On branch ${git.branch ?? "no branch"}.`,
     git.ahead > 0 ? `${git.ahead} ahead of the upstream.` : null,
@@ -3916,7 +3935,7 @@ function gitRailTitle(git: api.RepoStatus): string {
  * zero for money that was actually spent is the one rounding error that reads as a
  * claim rather than as an approximation.
  */
-function formatUsd(n: number): string {
+export function formatUsd(n: number): string {
   if (n > 0 && n < 0.01) return "<$0.01";
   return `$${n.toFixed(2)}`;
 }
@@ -5672,7 +5691,7 @@ export function shortenPath(path: string): string {
  * this machine's project root would answer about a tree nobody is in — the reason
  * `followFocusedPane` refuses to ask the question at all for a remote pane.
  */
-function railDirectory(
+export function railDirectory(
   cwd: string | null,
   root: string | null,
   remote: boolean,

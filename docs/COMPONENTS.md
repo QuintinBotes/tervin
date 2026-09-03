@@ -483,6 +483,43 @@ one 180ms in `base.css` that is not a token. `exit-timing.test.ts`: 3 tests.
 
 ---
 
+## The shell
+
+The furniture the window draws around whatever surface is up, under `ui/src/shell/`. It is
+not the Glow library and it is not a surface: a Glow component is a primitive with no store
+behind it, a surface is what the tab row switches between, and these are the bands that stay
+on screen while it does. `shell/reachable.test.ts` holds the rule that separates the
+directory from `design/glow/`: a primitive may be reached by its own test while its readers
+are still being written, and a band nothing mounts is a band nobody will ever see.
+
+### StatusBar: the band under the terminal well
+
+`StatusBar()`, no props: every field is derived from the store on render. **28** (`--h-28`),
+`--text-meta` at **11.5** in the chrome's mono, tabular throughout, `--tervin-muted` on
+`--tervin-raised` with a 1px `--tervin-line` rule along the top, 12px of side padding and a
+**16** gap. Drawn under the Terminal surface's centre column and returning null everywhere
+else, because every field on it is a fact about the pane in front of you or the session
+driving it, and a band hidden by its parent is still in the accessibility tree.
+
+Left of the spacer: the shell and the focused pane's directory, the remote host, the
+no-Blocks reason, broadcast, a held key prefix, the branch where it has news the top bar's
+repository chip cannot carry, and the isolation tier. Right of it: the agent counts,
+background work, the session's mode and model, the Thread's state, what it has cost, the
+disclosure level, and the one control. **A field with nothing behind it draws no element**,
+which is `docs/DESIGN.md`'s Layout rule and the claim most of the test is about: no `$0.00`
+for a runtime that priced nothing, no `0 running` in a workspace with no agents, no
+`Worktree` over a Thread whose runtime reports working somewhere else. The isolation tier is
+a Glow key chip and reads `Worktree` or nothing until phase 4 builds the other two; CPU and
+RAM are phase 5's `system_load` and are not drawn, and neither are the design's runtime and
+package-manager versions, which nothing in this tree reads.
+
+The one control is the context inspector's toggle, and it is `.btn btn-xs` rather than a Glow
+ghost button because the Glow button's smallest rung is **32** and this band is **28**: a
+32px control here is clipped by the `overflow: hidden` that keeps the band off the terminal.
+`statusbar.dom.test.tsx`: 29 tests.
+
+---
+
 ## Controls
 
 Six heights exist for a control and there is no seventh: **20** (state chip), **28**

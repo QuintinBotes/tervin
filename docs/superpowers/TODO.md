@@ -55,6 +55,7 @@ Twelve surfaces in one list drawn as a tab row and a rail, the 56px top bar with
 - [ ] `SURFACES` to twelve with the `tab` flag; tab row; rail with collapse; keymap chords. in progress: the list, the flag and the chords landed 2026-09-02, "Twelve surfaces in one list, and every chord and document that names them moves with it"; the tab row and the rail are task 2's.
 - [ ] Top bar: default agent and model chip, git chip, token sparkline, health dot, bell, identity. open.
 - [ ] The mark: `Mark.tsx` from `assets/tervin-mark.svg`; app icons regenerated. open.
+- [x] Status bar under the Terminal well: `ui/src/shell/StatusBar.tsx`, the pane's facts derived on render, a field with nothing behind it drawing no element. done, 2026-09-02, "The status bar under the well carries the pane's facts, and draws nothing it did not observe". Built before task 2 by the controller's ruling, so the rail and the dock still draw the same facts until task 2 removes them. Three of the design's fields are not drawn and each says why: the runtime and package-manager versions have no source in this tree, and CPU and RAM are phase 5's `system_load`. The isolation indicator reads `Worktree` from the Thread's placement, and nothing at all where the runtime reports working outside it.
 - [x] `TasksSurface` retired: background tasks stay in the Deck, `.tervin/` workflows move to Board automation. done, 2026-09-02, "Twelve surfaces in one list, and every chord and document that names them moves with it".
 
 ### 2c: the surfaces (plan `2026-09-02-v3-phase-2c-surfaces.md`)
