@@ -4847,18 +4847,38 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // it going is the answer to the press; a failed delete puts it back and says why,
     // which is a smaller lie than a row that lingers with no account of itself.
     const kept = get().threads[threadId];
+    // The token series goes with the row, and it is worth saying why it was not going
+    // before: every reader of `costSeries` starts from `threads` and looks the series up
+    // by id, so an orphaned key draws nothing, changes nothing and shows up nowhere. It is
+    // a leak that is invisible by construction, which is the kind that survives a review,
+    // and a window left open for a day forgetting Threads as it goes keeps every one of
+    // their series.
+    const keptSeries = get().costSeries[threadId];
     set((s) => {
       const next = { ...s.threads };
       delete next[threadId];
+      const series = { ...s.costSeries };
+      delete series[threadId];
       return {
         threads: next,
+        costSeries: series,
         activeThreadId: s.activeThreadId === threadId ? null : s.activeThreadId,
       };
     });
     try {
       await api.threadForget(threadId);
     } catch (e) {
-      if (kept) set((s) => ({ threads: { ...s.threads, [threadId]: kept } }));
+      // Both halves come back, because the row coming back with no series would be a
+      // Thread whose history had silently been dropped by a delete that failed.
+      if (kept) {
+        set((s) => ({
+          threads: { ...s.threads, [threadId]: kept },
+          costSeries:
+            keptSeries === undefined
+              ? s.costSeries
+              : { ...s.costSeries, [threadId]: keptSeries },
+        }));
+      }
       get().pushNotice(describeError(e));
     }
   },
@@ -4873,7 +4893,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       get().pushNotice(describeError(e));
       return;
     }
-    set({ threads: {}, activeThreadId: null, threadsLoaded: "loaded" });
+    set({ threads: {}, costSeries: {}, activeThreadId: null, threadsLoaded: "loaded" });
   },
 
   loadRecentThreads: async () => {
@@ -7824,7 +7844,7 @@ export function runningTasks(state: WorkspaceState): api.Task[] {
 }
 
 /**
- * Threads blocked on the user, which the top bar's waiting chip surfaces.
+ * Threads blocked on the user, which the top bar's bell and its live region surface.
  *
  * Same derivation as the Deck's "Waiting on you" group, so the chip's count and the
  * heading's count are the same number rather than two numbers that agree today.

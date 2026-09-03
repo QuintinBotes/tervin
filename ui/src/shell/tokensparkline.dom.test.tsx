@@ -15,9 +15,9 @@
  * series by hand would be drawing a picture of its own fixture.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
-import type * as api from "../lib/api";
+import * as api from "../lib/api";
 import { useWorkspace, type ThreadView } from "../lib/store";
 import { TokenSparkline } from "./TokenSparkline";
 
@@ -76,7 +76,10 @@ beforeEach(() => {
   useWorkspace.setState({ threads: {}, costSeries: {} });
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("the token sparkline", () => {
   it("draws_a_line_once_a_running_thread_has_reported_tokens_more_than_once", () => {
@@ -127,6 +130,42 @@ describe("the token sparkline", () => {
 
     expect(useWorkspace.getState().costSeries.thr_1).toHaveLength(3);
     expect(line()).toBeNull();
+  });
+
+  it("forgets_a_threads_series_when_the_thread_itself_is_forgotten", async () => {
+    // **A leak that was invisible by construction, which is the kind that survives a
+    // review.** Every reader of `costSeries` starts from `threads` and looks the series up
+    // by id, so an orphaned key draws nothing, changes nothing and shows up nowhere; a
+    // window left open for a day forgetting Threads as it goes simply kept every one of
+    // their series. Asserted on the store rather than through the component for the same
+    // reason: there is nothing on screen that could ever have said so.
+    useWorkspace.setState({ threads: { thr_1: thread() } });
+    report("thr_1", [100, 260]);
+    expect(useWorkspace.getState().costSeries.thr_1).toHaveLength(2);
+
+    // The host answers with how many events it removed, which nothing here reads.
+    vi.spyOn(api, "threadForget").mockResolvedValue(2);
+    await act(async () => {
+      await useWorkspace.getState().forgetThread("thr_1");
+    });
+
+    expect(useWorkspace.getState().costSeries).toEqual({});
+  });
+
+  it("keeps_a_series_that_a_failed_delete_put_its_thread_back_for", async () => {
+    // The other half, and the reason the series is captured before the optimistic delete
+    // rather than dropped outright: a row that comes back with no history behind it would
+    // be a Thread quietly stripped of its measurements by a delete that did not happen.
+    useWorkspace.setState({ threads: { thr_1: thread() } });
+    report("thr_1", [100, 260]);
+
+    vi.spyOn(api, "threadForget").mockRejectedValue(new Error("the database is locked"));
+    await act(async () => {
+      await useWorkspace.getState().forgetThread("thr_1");
+    });
+
+    expect(useWorkspace.getState().threads.thr_1).toBeTruthy();
+    expect(useWorkspace.getState().costSeries.thr_1).toHaveLength(2);
   });
 
   it("keeps_deltas_rather_than_totals_and_bounds_them_at_sixty_points", () => {

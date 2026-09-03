@@ -444,13 +444,30 @@ describe("the design tokens the interface reads", () => {
       // might build it, and told whoever next opened the file to either draw the block
       // or take it out of `DESIGN.md` and `applyChrome` together.
       //
-      // The redesign drew it. `.chip-waiting` is the pending pill and it reads all
+      // The redesign drew it. `.chip-waiting` was the pending pill and it read all
       // three. What is worth carrying forward is the near miss: the pill went in as
-      // `--tervin-amber` on `--tervin-amber-bg` — one dot colour used as fill and ink —
+      // `--tervin-amber` on `--tervin-amber-bg`, one dot colour used as fill and ink,
       // and `contrast.test.ts` measured that pair at 2.70 under Paper on the one control
       // in this product that says an agent has stopped and wants an answer. The block
       // has three tokens because a fill needs an ink that is not the fill, and that is
       // the thing a later simplification will want to undo.
+      //
+      // **Two of the three are back on this list, and this is the entry that says why
+      // they may stay.** The v3 cluster replaced the pending pill with the bell's badge
+      // and `.chip-waiting` left the sheet, so nothing draws the block today. They are
+      // not the case the paragraph above refused to forward-reference: that was a
+      // vocabulary nobody had drawn and could not measure, and this is a vocabulary that
+      // *was* drawn, was measured against all three chromes while it was, and had its one
+      // dangerous pairing found by that measurement. The numbers survive the rule:
+      // `the_amber_block_arrived_readable_because_it_was_measured_before_it_was_drawn`
+      // still reads the two tokens directly and holds 9.65, 9.76 and 6.69, and
+      // `the_one_state_colour_that_is_unreadable_under_a_chrome_is_amber_under_paper`
+      // now refuses, as an absence, any rule putting `--tervin-amber` back on the fill.
+      // So the pair a future pending chip needs is a checked pair rather than a promise,
+      // which is the difference this list is really about. `--tervin-amber-bg` is not
+      // here because `FileCompare.tsx` fills a diff row with it.
+      "--tervin-amber-ink",
+      "--tervin-amber-line",
       //
       // `--tervin-accent-ink` was the fourth, "text drawn on the accent, which arrives
       // with the primary button restyle in the same spec". It arrived: spec 20.9 pinned

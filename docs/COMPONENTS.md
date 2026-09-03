@@ -193,7 +193,7 @@ that wrapped inside a 28px control would be worse than a row that overflows, and
 the exception is a control whose content is a *name* (a branch, a profile, a model) where
 an ellipsis is honest and the alternative is the top bar drawn past the window's right edge.
 `design/columns.test.ts` measures the bar's floor on exactly that distinction.
-`button.dom.test.tsx`: 16 tests.
+`button.dom.test.tsx`: 17 tests.
 
 ### Segmented: `.glow-segmented`
 
@@ -242,7 +242,18 @@ the button, since the shell's identity is this menu behind an avatar and a name,
 way, `flex: 0 1 auto`, because a person's name is a string nobody can bound; `triggerLabel`
 names it. `footer` is a line at the foot about the *menu* rather than about a row, which is
 where a build that ships through no installer says which build it is, and it is drawn under
-the disabled row's reason rather than above it. `kebab.dom.test.tsx`: 15 tests.
+the disabled row's reason rather than above it.
+
+**`role="menu"` is a promise about the keyboard, and the sheet keeps it.** A roving tabindex:
+exactly one row in the tab order, ArrowDown and ArrowUp between rows wrapping at both ends,
+Home and End to the first and last, Escape closing and putting the keyboard back on the
+trigger. Opening from the keyboard lands on the first row, which is Enter, Space or ArrowDown
+on the trigger; opening with a pointer moves nothing, which is the platform's behaviour. The
+walk **skips disabled rows and has no choice**: the refusal is the native `disabled`
+attribute, so the browser will not focus them. What that costs is that a reader walking with
+the arrows never hears a dimmed row's `aria-describedby`, and what pays for it is that the
+reason for those rows is the sheet's own footer, on screen the whole time the rows are.
+`kebab.dom.test.tsx`: 22 tests.
 
 ### Empty: `.empty` plus `.glow-empty-absent` / `.glow-empty-route`
 
@@ -617,8 +628,9 @@ describes, and it opens Review. `gitchip.dom.test.tsx`: 5 tests.
 accent, over the sum of the running Threads' `costSeries` normalised against its own peak. **It
 draws no element at all** when nothing is running, when nothing running reported tokens, or when one
 reading has arrived: the library's "no tokens reported" sentence is right inside a chart and wrong
-in a band, where a field with nothing behind it draws nothing. `tokensparkline.dom.test.tsx`: 6
-tests.
+in a band, where a field with nothing behind it draws nothing. Its two forgetting tests are
+here too, because the series is the sparkline's input and nothing on screen could ever have
+said it had leaked. `tokensparkline.dom.test.tsx`: 8 tests.
 
 ### HealthDot: who owns the panes
 
@@ -646,7 +658,8 @@ global identity or a directory that is not a repository, and the initial then co
 The menu is the former application menu: Settings, Keyboard shortcuts, Debug log, and the three rows
 that leave the window, dimmed together with the reason at the foot when the build has no opener. The
 build's version is the menu's footer, which with Settings → About is the only place a tree built
-from source says which build it is. `identity.dom.test.tsx`: 7 tests, and
+from source says which build it is, and the arrow-key walk over the rows stops at the last
+one rather than treating that footer as a seventh. `identity.dom.test.tsx`: 8 tests, and
 `identity.noopener.dom.test.tsx`: 2.
 
 ### SurfaceRail: the twelve, at 64 or 220
@@ -762,22 +775,26 @@ type scale has no 11px rung and must not grow one:
 `--text-meta` is 11.5 and `--text-chip` is 10.5, one rung covering section labels, chips,
 event tags and keyboard hints.
 
-### Waiting chip — `.chip-waiting`
+### The chip that asked for something, and is not here
 
-32 tall, radius 12, 12px sans, 1px amber border and amber text. **A different control from
-the state chip**, not a modifier of it: a state chip is a label you glance past, and this is
-the only thing in the top bar that wants a decision — it is a button. Amber is built in,
-because it exists only while something is waiting and a variant in any other colour would
-describe a state it is never in. It renders only while a count is above zero; there is no
-empty and no disabled form of it.
+`.chip-waiting` was the top bar's pending pill: 32 tall, radius 12, 12px sans, Paper Chrome's
+amber block for its fill, outline and ink, drawn only while a count was above zero. The v3
+cluster replaced it with the bell's badge and the rule left `base.css`, the way `.zone-bar`
+and `.zone-rail` did: a rule with nothing wearing it is worse than no rule, because the next
+person who needs a chip that *asks* for something finds a ready-made one and re-takes none of
+the decisions inside it.
 
-**The label shortens below ~860px and the count never does.** `N agents waiting on you` is
-149px of a bar that has 626px at the narrowest window the config permits, and the chip is
-`flex: 0 0 auto` with `white-space: nowrap` — eliding the product's most consequential
-number to `3 agents waiting o…` would be worse than any layout. So the drawn form becomes
-`3 waiting`, 72px, and the half that is said twice gives way: the live region beside the
-chip and the chip's own `title` both carry the sentence whole, from the same
-`waitingPhrase`.
+Two of those are worth carrying. Such a chip is its own control and never a `.chip` modifier,
+because six pixels of height and one pixel of corner is the difference between a label you
+glance past and a button you are meant to press. And its amber is the block rather than the
+dot colour: the pill went in as `--tervin-amber` on `--tervin-amber-bg` and `contrast.test.ts`
+measured that pair at 2.70 under Paper. The argument sits in `base.css` where the rule was,
+`has_no_waiting_chip_rule_left_for_a_new_control_to_wear_without_re_deciding_it` holds the
+absence, and the block's own numbers are still measured by `contrast.test.ts`.
+
+The label that shortened below ~860px is gone with it, and so is the width that forced it:
+the window minimum is the design's 1280 and the sentence lives in the top bar's live region,
+which is out of flow and has no width to run out of.
 
 ### Toggle — `.toggle`
 

@@ -421,7 +421,10 @@ describe("state reads as a word", () => {
   for (const chrome of CHROMES) {
     it(`puts_a_word_in_every_state_chip_under_${chrome.id}`, () => {
       const { container } = renderAll(chrome.id);
-      const chips = [...container.querySelectorAll(".chip, .chip-waiting")];
+      // `.chip` alone: `.chip-waiting` was the second wearer of this claim and left the
+      // tree with the v3 cluster, and a selector for a class nothing draws is a selector
+      // that quietly matches nothing.
+      const chips = [...container.querySelectorAll(".chip")];
       expect(chips.length, "no chip was rendered to check").toBeGreaterThan(0);
 
       // A chip whose whole content is a glyph is an icon standing in for a state, which

@@ -277,7 +277,7 @@ function fillTheWorkspace(): void {
       threads: {
         thr_waiting: waitingThread(),
         // A second Thread that is working rather than waiting, so both counts the bar
-        // draws are non-zero: the waiting chip and the Agents badge are different
+        // draws are non-zero: the bell's badge and the Agents badge are different
         // derivations and a workspace with one Thread in it exercises only one.
         thr_working: waitingThread({
           id: "thr_working",
@@ -287,10 +287,10 @@ function fillTheWorkspace(): void {
       },
       activeThreadId: "thr_waiting",
       // A decision waiting, because the Agents badge counts decisions rather than
-      // Threads — the number in the bar with a clock on it. Two Threads and one request
-      // is also the pair that keeps the two derivations apart: the waiting chip counts
-      // agents and the badge counts questions, and a workspace where those happened to
-      // be the same number would exercise neither.
+      // Threads, which is the number in the bar with a clock on it. Two Threads and one
+      // request is also the pair that keeps the two derivations apart: the live region
+      // counts agents and the rail's badge counts questions, and a workspace where those
+      // happened to be the same number would exercise neither.
       pendingApprovals: [pendingRequest()],
       tasks: [task()],
       gitStatus: repo(3),

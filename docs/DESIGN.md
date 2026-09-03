@@ -255,7 +255,7 @@ exception everybody copies.
 
 **Green, amber and red are states and never emphasis.** They appear as a 6px dot, a chip's 1px outline
 with its label in the same colour, a tone utility on a word, the outlined danger button, and the
-waiting chip, and nowhere else. They fill nothing larger than a dot; a pending approval's amber
+bell's badge, and nowhere else. They fill nothing larger than a dot; a pending approval's amber
 *block* is filled from `--amber-bg`, a tint token of its own, so the state colour never becomes a
 field.
 
@@ -349,8 +349,8 @@ itself, so this paragraph cannot drift from it the way it did for a release:
   `#6E6E79`, and the two now measure 4.71 under Graphite and 4.59 under Paper on their worst
   surface, both of which `contrast.test.ts`'s `WORST` table asserts.
 - `--tervin-amber` at 2.83 to 3.11:1, **five** pairs, **Paper** only, against 9.28 under Graphite.
-  The reader that matters is `.tone-amber`, every amber sentence in the product; `.chip-waiting` is
-  drawn from the amber block instead and measures 6.69 there.
+  The reader that matters is `.tone-amber`, every amber sentence in the product; `.chip-waiting` was
+  moved on to the amber block, which measures 6.69, and then left the sheet with the v3 cluster.
 - `--tervin-accent-ink` on `--tervin-accent-fill-hover` at 3.88:1, **one** pair, **Glow** only. A
   primary button's own label on its hover fill. It clears AA on the resting fill, so the miss is a
   state rather than the control, and Graphite had the same miss and fixed it by taking its label

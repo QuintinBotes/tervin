@@ -906,18 +906,40 @@ describe("a program that states its own progress", () => {
  * The grep is the document's own, from §1, run against the tree rather than paraphrased.
  */
 describe("the disabled-control inventory", () => {
-  const COMPONENTS = join(REPO, "ui", "src", "components");
+  /**
+   * The directories the census covers.
+   *
+   * **`shell/` was outside it and that is how the inventory lost a control.** The scan read
+   * `ui/src/components` alone, which was every component there was when it was written; the
+   * v3 shell put seven of them under `ui/src/shell`, and the identity's three rows that
+   * leave the window moved with them. Nothing failed: the count simply fell by one and the
+   * table went on claiming to list everything. A census whose scope is where the code used
+   * to live is a census that goes quiet exactly when the code moves.
+   *
+   * `design/glow` is deliberately still outside it. A primitive's `disabled` is a prop it
+   * was handed, and the rule this section is about is that a *control on screen* says why
+   * it is dim: `Button` and `Kebab` enforce that with `disabledReason`, which their own
+   * tests hold, and counting the two of them here would be counting the mechanism as
+   * though it were a site.
+   */
+  const SCANNED = [
+    join(REPO, "ui", "src", "components"),
+    join(REPO, "ui", "src", "shell"),
+  ];
   const INDICATION = join(REPO, "docs", "INDICATION.md");
 
   /** Every `disabled={…}` site the document's §1 grep would return, `file:line`. */
   function disabledSites(): string[] {
     const sites: string[] = [];
-    for (const name of readdirSync(COMPONENTS).sort()) {
-      if (!name.endsWith(".tsx") || name.includes(".test.")) continue;
-      const lines = readFileSync(join(COMPONENTS, name), "utf8").split("\n");
-      lines.forEach((line, i) => {
-        if (line.includes("disabled={")) sites.push(`${name}:${i + 1}`);
-      });
+    for (const dir of SCANNED) {
+      const where = dir.slice(join(REPO, "ui", "src").length + 1);
+      for (const name of readdirSync(dir).sort()) {
+        if (!name.endsWith(".tsx") || name.includes(".test.")) continue;
+        const lines = readFileSync(join(dir, name), "utf8").split("\n");
+        lines.forEach((line, i) => {
+          if (line.includes("disabled={")) sites.push(`${where}/${name}:${i + 1}`);
+        });
+      }
     }
     return sites;
   }

@@ -2666,8 +2666,8 @@ export const macosStatus = () => invoke<MacosStatus>("macos_status");
 /**
  * Put the number of agents waiting on you on the Dock icon.
  *
- * The count is sent rather than asked for, and that is what makes the badge and the
- * waiting chip one number instead of two that agree: `threadsNeedingUser` is the single
+ * The count is sent rather than asked for, and that is what makes the Dock's badge and
+ * the bar's one number instead of two that agree: `threadsNeedingUser` is the single
  * derivation, and the host decides only what the platform is handed — zero clears the
  * badge rather than drawing a zero on the icon.
  */

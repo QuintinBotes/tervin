@@ -146,6 +146,38 @@ describe("where the rest of the menu goes", () => {
     await waitFor(() => expect(view.queryByRole("menu")).toBeNull());
   });
 
+  it("walks_its_rows_with_the_arrows_and_stops_before_the_footer_the_version_is_in", async () => {
+    const view = mount();
+    // Opened from the keyboard, which is a click with no pointer behind it: `detail` is 0
+    // for Enter and Space on a button, and that is how the menu decides whether to take
+    // the keyboard into the sheet.
+    fireEvent.click(view.container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!, {
+      detail: 0,
+    });
+
+    const rows = [...view.container.querySelectorAll<HTMLButtonElement>(".glow-kebab-row")];
+    expect(rows.map((row) => row.textContent)).toHaveLength(6);
+    expect(document.activeElement).toBe(rows[0]);
+
+    // Six rows and a wrap, and the walk never leaves them: the version is a `<div>` in the
+    // sheet's footer and not a row, so it is read where it is drawn rather than being a
+    // seventh stop that does nothing when it is reached. `End` is the check that matters
+    // here, because a footer written as a row is exactly what "the last thing in the menu"
+    // would land on.
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(document.activeElement).toBe(rows[rows.length - 1]);
+    expect(document.activeElement!.textContent).toContain("Report an issue");
+    expect(view.container.querySelector(".glow-kebab-footer")!.tagName).toBe("DIV");
+    expect(
+      view.container.querySelector('[data-testid="identity-version"]')!.closest("button"),
+      "the build's version is a row a walk can land on",
+    ).toBeNull();
+
+    // And down from the last row is the first again rather than the footer.
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rows[0]);
+  });
+
   it("says_which_build_this_is_at_the_foot", async () => {
     const view = mount();
     await open(view);

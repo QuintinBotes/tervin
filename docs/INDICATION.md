@@ -46,7 +46,7 @@ grep -rn '\.catch(() => {})' ui/src --include='*.ts' --include='*.tsx' | grep -v
 grep -rn '} catch {' ui/src --include='*.ts' --include='*.tsx' | grep -v '\.test\.'
 
 # 3 — disabled controls (§5)
-grep -rn 'disabled={' ui/src/components --include='*.tsx' | grep -v '\.test\.'
+grep -rn 'disabled={' ui/src/components ui/src/shell --include='*.tsx' | grep -v '\.test\.'
 
 # 4 — timers, debounces and polls (§7)
 grep -rn 'setInterval(\|setTimeout(\|requestAnimationFrame(' ui/src \
@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 57 `disabled={…}` expressions,
-of which 1 is again a back-reference written into a comment, so 56 controls · 28 timers
+comments, so 38 live sites · 40 binding-free `catch {}` · 58 `disabled={…}` expressions,
+of which 1 is again a back-reference written into a comment, so 57 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`.
 
@@ -85,7 +85,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 57 expressions and 56 controls, all of them accounted for in
+the tree, and it is current: 58 expressions and 57 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -288,8 +288,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-57 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 57 are below: 56 controls and, as in §1's `.catch` count, one comment
+58 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 58 are below: 57 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which is listed because a reader who found it and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition — the approval sheet's six buttons are one row here
@@ -319,7 +319,7 @@ settles it, and nobody has done that hover.
 | `TerminalPane` — context menu Copy | nothing is selected in the pane | "nothing selected", drawn in the row itself | fixed here |
 | `DebugSurface`, the diagnostic's path | the parser named a file Tervin has not seen on disk, so there is nowhere to send the reader | `no route`, a word in the row's own route column, plus a `title` saying what was not found. The control is `disabled` rather than replaced by a `<span>` for the reason written at the site: a path drawn with nothing beside it reads as a dock that does not route to files at all. Two of the 58 expressions are here: this control, and a comment at the site explaining why it is written `disabled={true}` and not as the bare attribute, which this table's own grep cannot see | added by the redesign, with the diagnostics dock |
 | `ThreadPanel` — mode picker | busy, or there is no running process to set a mode on | "no running process to set it on" beside the control, and a `title` naming which of the two and where the next Thread's mode is set instead | fixed here |
-| `ThreadPanel` — the profile picker's second option under one id | `agents.toml` holds two profiles saved under the same id, and every lookup that resolves one takes the first, so this option names a profile that cannot be selected or started | the option's own label gains "— a second profile under this id", plus a `title` naming the id and the file to change it in. Listed rather than dropped from the picker: the row is the only thing on screen saying the file has a duplicate in it, and a list that quietly showed one of the two would be Tervin hiding a config problem it can see. The same decision, in the same words, is drawn in the top bar's profile menu in `App.tsx`, which this table's `components/` grep does not reach | added by the Agents restructure, which is where React reported the duplicate key |
+| `ThreadPanel`, the profile picker's second option under one id | `agents.toml` holds two profiles saved under the same id, and every lookup that resolves one takes the first, so this option names a profile that cannot be selected or started | the option's own label gains " · second profile under this id", which is `thread.profile.shadowedTag` verbatim, plus a `title` naming the id and the file to change it in. Listed rather than dropped from the picker: the row is the only thing on screen saying the file has a duplicate in it, and a list that quietly showed one of the two would be Tervin hiding a config problem it can see. The same decision, in the same words, is drawn in the top bar's profile menu, which is `shell/DefaultAgentChip.tsx` since the v3 cluster and which the census does now reach: grep 3 and `indication.dom.test.tsx` walk `ui/src/shell` beside `ui/src/components`, because a scan scoped to where the components used to live goes quiet at exactly the moment they move | added by the Agents restructure, which is where React reported the duplicate key |
 | `ThreadPanel` — Send | busy, no text, or a turn is in flight on a runtime that would refuse a second one | the amber turn-limit line quoting the runtime, and the button reads "Hold" when it will hold rather than send | present |
 | `ThreadPanel` — End Thread confirm, Hand off | busy | "Ending…", "Preparing…" | present |
 | `PlanSurface` — Approve, Send revised plan | busy, or the agent is not waiting on a decision, or nothing has been edited | "Sending…", plus a `title` per button naming the unmet condition | present |
@@ -340,7 +340,7 @@ settles it, and nobody has done that hover.
 | `SettingsPanel` — Look again (Agents) | a discovery walk is already running | the label itself, which reads "Looking…" for as long as it is. The same answer the two seal checks give, and for the same reason: the control is where the reader is already looking, so nothing has to be hovered. The walk probes nine loopback ports and resolves an agent binary per runtime, which is long enough that a second press without this would look like the first had done nothing | added with the refresh |
 | `SettingsPanel` — Check the seal (Ledger) | a walk is already running | the label itself, which reads "Checking…" for as long as it is — the same control and the same word as `LedgerSurface`'s, from the same `sealState`, because two wordings of one verification is how `not checked` becomes `unbroken` in only one of the two places that draw it. The walk is the whole ledger from the first row, which is why it can take long enough to be worth saying at all | added with Settings' Ledger section |
 | `SettingsPanel` — Export (Ledger) | there is no host route that writes the ledger out; `ledger_recent` and `ledger_verify` are the whole of the vocabulary | the row's own clause, on screen above it — nothing here writes the file out, and *proof* is the one word a tamper-evident seal may not be described with — plus the same sentence in a `title`. Dim rather than a `refused` sentence in the control column: the three `refused` rows in that panel are decisions Tervin has taken, and this is a route nobody has built, which is a different fact. Dim rather than absent for this section's own reason, and the clause is on screen rather than only in the `title` because a browser dispatches no pointer events to a disabled control | added with Settings' Ledger section — the same missing route `LedgerSurface` already draws |
-| `shell/Identity.tsx`, the Documentation, Release notes and Report an issue rows | the probe for the opener plugin answered that this build has none, so a URL cannot be handed to a browser | the refusal drawn at the foot of the menu, "This build has no opener, so a link cannot be handed to your browser.", and joined to the first dimmed row by `aria-describedby`, which is the half proximity alone cannot buy. One line for three rows, because it is one fact about the build rather than three about the links, and on screen rather than only in a tooltip for this section's own reason: a browser dispatches no pointer events to a disabled control. Dim rather than absent, because a row that is not there says nothing about why it is not there, and these three are the only rows in the menu that leave the window | added by the application menu; the rows became the identity's with the v3 cluster, which moved them out of §1's grep: that command reads `ui/src/components` and this control is now under `ui/src/shell`, so the row is here and the count above is not counting it |
+| `shell/Identity.tsx`, the Documentation, Release notes and Report an issue rows | the probe for the opener plugin answered that this build has none, so a URL cannot be handed to a browser | the refusal drawn at the foot of the menu, "This build has no opener, so a link cannot be handed to your browser.", and joined to the first dimmed row by `aria-describedby`, which is the half proximity alone cannot buy. One line for three rows, because it is one fact about the build rather than three about the links, and on screen rather than only in a tooltip for this section's own reason: a browser dispatches no pointer events to a disabled control. Dim rather than absent, because a row that is not there says nothing about why it is not there, and these three are the only rows in the menu that leave the window | added by the application menu; the rows became the identity's with the v3 cluster, which is also where the scan learned to walk `ui/src/shell`. The count above still does not include these three, and the reason is the pattern rather than the directory: the refusal is a `disabled` field on a `KebabItem` handed to the Glow menu, not a `disabled={…}` attribute on an element, so grep 3 cannot see it. The row is here because the control is real, and the number is what the grep returns |
 | `SavedCommands` — Save | name or template is empty | as above | present |
 | `ConnectionsPanel` — every row, `Row.disabled` | a connection is opening | §4 | recorded |
 | `ConnectionsPanel` — `name`, `rename`, `forget`, `history`, Attach as tabs, Detach | the same panel-wide flag: a connection is opening | §4, the same as the row each sits on. Six expressions where there used to be none, and nothing about the drawing changed: these controls were inside the row's own `<button>` and inherited its `disabled` — which is also why a screen reader announced them as part of the row's label rather than as controls. A button may not contain a button, so they are siblings now, and what they inherited they carry | recorded — the inheritance made explicit, not a new state |

@@ -1426,6 +1426,7 @@ const SHELL_TOPBAR = readFileSync(join(SRC, "shell", "TopBar.tsx"), "utf8");
 const SHELL_AGENT_CHIP = readFileSync(join(SRC, "shell", "DefaultAgentChip.tsx"), "utf8");
 const SHELL_GIT_CHIP = readFileSync(join(SRC, "shell", "GitChip.tsx"), "utf8");
 const SHELL_SPARKLINE = readFileSync(join(SRC, "shell", "TokenSparkline.tsx"), "utf8");
+const SHELL_BELL = readFileSync(join(SRC, "shell", "Bell.tsx"), "utf8");
 
 /**
  * One rule's declarations out of `glow.css`, by exact selector.
@@ -1579,22 +1580,44 @@ function narrowTopBarFloor(): number {
   expect(shrinks(SHELL_AGENT_CHIP), "the agent chip no longer gives way").toBe(true);
   expect(shrinks(SHELL_GIT_CHIP), "the git chip no longer gives way").toBe(true);
 
-  // The default agent and model chip: the box, two 1px hairlines between its three facts,
-  // and the gaps. Every name in it elides.
-  const agentChip = bandBox + 1 * 2 + bandGap * 4;
+  // The hairline between two facts inside one control, from the rule that draws it rather
+  // than as the 1 it happens to be: `.ctl-split` is a width, and a width in this file is
+  // read out of the stylesheet like every other one.
+  const hairline = Number(/\n\.ctl-split\s*\{[^}]*?width:\s*(\d+)px/.exec(BASE_CSS)![1]);
 
-  // The git chip: a 12px branch glyph and the dirty mark, neither of which can elide.
-  const gitChip = bandBox + 12 + width(MONO, "[!?]", control) + bandGap * 2;
+  /**
+   * The box a glyph takes in a band control, from the call site that asks for it.
+   *
+   * `IconBranch` and `IconBell` are square and take their side from the `size` the caller
+   * passes, so the number to read is the one in the component rather than the icon's own
+   * default. Written as a reader because these were literals here first, and a literal is
+   * the copy that goes on agreeing with the product until somebody resizes the glyph.
+   */
+  const glyphIn = (source: string, icon: string): number => {
+    const found = new RegExp(`<${icon} size=\\{(\\d+)\\}`).exec(source);
+    if (!found) throw new Error(`${icon} is not drawn at a size this file can read`);
+    return Number(found[1]);
+  };
+
+  // The default agent and model chip: the box, the sensitive marker, two hairlines between
+  // its three facts, and the gaps. Every name in it elides.
+  const marker = Number(/\n\.dot \{[^}]*?width:\s*(\d+)px/.exec(BASE_CSS)![1]);
+  const agentChip = bandBox + marker + hairline * 2 + bandGap * 4;
+
+  // The git chip: the branch glyph and the dirty mark, neither of which can elide.
+  const gitChip =
+    bandBox + glyphIn(SHELL_GIT_CHIP, "IconBranch") + width(MONO, "[!?]", control) + bandGap * 2;
 
   // The sparkline's own box, from the component that declares it.
   const spark = Number(/const WIDTH = (\d+);/.exec(SHELL_SPARKLINE)![1]);
 
-  // The health dot, which is `.dot` and nothing else.
-  const dot = Number(/\n\.dot \{[^}]*?width:\s*(\d+)px/.exec(BASE_CSS)![1]);
+  // The health dot, which is `.dot` and nothing else, at the same width the marker inside
+  // the agent chip is: one rule, read once.
+  const dot = marker;
 
-  // The bell: a band control holding a 16px glyph. Its badge is `position: absolute` and
+  // The bell: a band control holding one glyph. Its badge is `position: absolute` and
   // opens no width of its own.
-  const bell = bandBox + 16;
+  const bell = bandBox + glyphIn(SHELL_BELL, "IconBell");
 
   // The identity: the 28px disc and the gap beside it. The name and the project both
   // elide, and the trigger gives way for the same reason the two chips do: a person's

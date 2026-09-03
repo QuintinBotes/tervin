@@ -1904,51 +1904,31 @@ select:focus {
 .chip-red { border-color: var(--tervin-red); color: var(--tervin-red); }
 
 /*
- * The chip that is asking for something, rather than reporting something.
+ * The chip that asked for something, and why its rule is not here.
  *
- * Its own control and not a `.chip` modifier, because the two are read differently:
- * a state chip is a label you glance past, and this one is the only thing in the top
- * bar that wants a decision. 32px against the state chip's 20, a panel corner against a
- * chip's, and 12px sans against 10.5px: big enough to be a target, since it is also a
- * button. Amber is built in: it exists only while something is waiting, so a variant
- * in any other colour would describe a state it is never in. `components.test.ts` pins
- * both heights so the difference stays deliberate.
+ * `.chip-waiting` was the top bar's pending pill: 32px against the state chip's 20, a panel
+ * corner against a chip's, 12px sans against 10.5, amber built in because it existed only
+ * while something was waiting. The v3 cluster replaced it with the bell's badge, and the
+ * rule went the way `.zone-bar` and `.zone-rail` went one section up: a rule with nothing
+ * wearing it is worse than no rule at all, because the next person to need a pending chip
+ * finds a ready-made one and wears it without re-taking any of the decisions in it.
+ *
+ * **Two of those decisions are worth keeping, and this is where they are kept.** The first
+ * is that a chip which *asks* for something is its own control and never a `.chip`
+ * modifier: a state chip is a label you glance past, and six pixels of height and one pixel
+ * of corner is the difference between that and a button you are meant to press.
+ *
+ * The second is the amber block. This rule went in as `--tervin-amber` on
+ * `--tervin-amber-bg` and `contrast.test.ts` caught it at 2.70 under Paper: amber text on
+ * an amber wash, well under AA, on the one control in the product that has to be read the
+ * moment it appears. `--tervin-amber` is a *dot* colour, measured against the page, and a
+ * fill is not the page; `--tervin-amber-ink` is the ink drawn on this fill and clears 9.76
+ * under Graphite and 6.69 under Paper. The three block tokens are still written by every
+ * chrome and still measured, and nothing in `ui/src` draws them together today.
+ * `the_one_state_colour_that_is_unreadable_under_a_chrome_is_amber_under_paper` holds the
+ * finding as an absence now: no rule in this sheet may put `--tervin-amber` on the block's
+ * fill again.
  */
-.chip-waiting {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  /* The inline-button rung, because this is a control in a row of them rather than a
-     chip beside a nav. A pill shorter than the chips around it read as a badge stuck to
-     the bar; at their height it is one of the instruments. */
-  height: var(--h-32);
-  /* Asymmetric, and the redesign's: 13 on the left for the dot and the sentence, 7 on
-     the right because a key cap carries its own border and the padding that looks even
-     beside text looks loose beside a box. */
-  padding: 0 var(--dc-2) 0 13px;
-  /*
-   * Paper Chrome's amber block, drawn for the first time: the fill, the outline and the
-   * ink, which are three tokens and not one amber used three ways.
-   *
-   * It went in as `--tervin-amber` on `--tervin-amber-bg` and `contrast.test.ts` caught
-   * it at 2.70 under Paper — amber text on an amber wash, well under AA, on the one
-   * control in this product that has to be read the moment it appears. `--tervin-amber`
-   * is a *dot* colour: it is measured against the page, and a fill is not the page.
-   * `--tervin-amber-ink` is the ink drawn on this fill and clears 9.76 under Graphite
-   * and 6.69 under Paper.
-   *
-   * The dot inside keeps `--tervin-amber` through `.dot-amber`, and that is not an
-   * inconsistency: a 6px marker is measured as a marker, and it is the one part of this
-   * control that is a signal rather than a sentence.
-   */
-  border: 1px solid var(--tervin-amber-line);
-  border-radius: var(--radius-panel);
-  background: var(--tervin-amber-bg);
-  color: var(--tervin-amber-ink);
-  font-size: var(--text-secondary);
-  white-space: nowrap;
-  flex: 0 0 auto;
-}
 
 /* Machine vocabulary, so it looks like it. */
 .tag {

@@ -21,10 +21,12 @@
  * first and nothing at all for the second. Both regions stay where they are: this is not a
  * replacement for them, because a popover nobody has opened announces nothing.
  *
- * The panel takes no keyboard trap and is not in `overlayOpen`, which is `AppMenu`'s
- * decision one control along and the same reason: this is a pointer gesture that ends in a
+ * The panel takes no keyboard trap and is not in `overlayOpen`. That was the application
+ * menu's decision, and the application menu is now the identity's, two controls along in
+ * the same cluster; the reason is unchanged and is written here rather than pointed at,
+ * because the file that used to hold it is gone. This is a pointer gesture that ends in a
  * press or a dismissal, nothing in it is a text field, and unhandled keys go on reaching
- * the terminal throughout.
+ * the terminal throughout, which is what keeps `vim` usable while the panel is up.
  */
 
 import { useEffect, useState } from "react";
@@ -110,9 +112,11 @@ export function Bell() {
         <div
           className="overlay-surface col"
           data-testid="bell-panel"
-          // A group rather than a `menu`, which is `AppMenu`'s decision and the same
-          // reason: the ARIA menu pattern promises arrow-key navigation and a roving
-          // tabindex, and this list is walked with Tab.
+          // A group rather than a `menu`, and the reason is the one the Glow `Kebab` had
+          // to answer for the identity beside this: the ARIA menu pattern promises
+          // arrow-key navigation and a roving tabindex, so a `menu` role is a claim about
+          // the keyboard. `Kebab` keeps that promise now; this list is still walked with
+          // Tab and says so with its role rather than claiming keys nothing implements.
           role="group"
           aria-label="Notifications"
           style={{

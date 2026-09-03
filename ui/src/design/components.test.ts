@@ -635,54 +635,47 @@ describe("the button, pinned by role", () => {
 
 /* ----------------------------------------------------------------- the chips */
 
-describe("the two chips, which are two controls", () => {
-  it("keeps_the_state_chip_and_the_waiting_chip_a_rung_apart_in_every_dimension", () => {
-    // The gap widened rather than closed. The waiting chip was 26 to the state chip's
-    // 20; it lives in the command bar and nowhere else, the redesign made that band a
-    // 52px zone of 32px controls, and a 26px pill among them read as a badge stuck to
-    // the chrome rather than as one of the instruments. So it takes the bar's chrome
-    // height and the claim this test makes is unchanged: whatever the two are, they may
-    // not be within a rung of each other in height, corner or size, because six pixels
-    // and one pixel of corner is the difference between a label you glance past and a
-    // button you are meant to press.
+describe("the state chip, and the chip that asked for something", () => {
+  it("keeps_the_state_chip_at_the_rung_the_waiting_chip_had_to_stay_clear_of", () => {
+    // **One of the two is gone, and what it was pinned against is not.** `.chip-waiting`
+    // was the top bar's pending pill and the v3 cluster replaced it with the bell's badge,
+    // so the rule left the sheet the way `.zone-bar` and `.zone-rail` did. The claim it
+    // was half of was that a chip you glance past and a button you are meant to press may
+    // not be within a rung of each other in height, corner or size, and the half that can
+    // still be asserted is the state chip's own rung: 20 tall, a chip's corner, the chip
+    // type rung. A pending chip written from memory at those three values is the collapse
+    // this pair existed to refuse, and it fails the assertion below rather than this one.
     const state = rule(".chip");
-    const waiting = rule(".chip-waiting");
     expect(declaration(state, "height")).toBe("var(--h-20)");
     expect(declaration(state, "border-radius")).toBe("var(--radius-chip)");
     expect(declaration(state, "font-size")).toBe("var(--text-chip)");
-    expect(declaration(waiting, "height")).toBe("var(--h-32)");
-    expect(declaration(waiting, "border-radius")).toBe("var(--radius-panel)");
-    expect(declaration(waiting, "font-size")).toBe("var(--text-secondary)");
   });
 
-  it("never_lets_the_waiting_chip_be_worn_as_a_modifier_of_the_state_chip", () => {
+  it("has_no_waiting_chip_rule_left_for_a_new_control_to_wear_without_re_deciding_it", () => {
+    // The absence, asserted rather than left to the sheet's prose. A rule with nothing
+    // wearing it is worse than no rule: the next person who needs a chip that *asks* for
+    // something finds a ready-made one and takes none of the decisions inside it, and two
+    // of those decisions cost something to get right: that such a chip is its own control
+    // and never a `.chip` modifier, and that its amber is Paper Chrome's block rather than
+    // the dot colour, which `contrast.test.ts` caught at 2.70 under Paper.
+    expect(
+      rules().filter((r) => /(^|[\s,]).chip-waiting\b/.test(r.selector)).map((r) => r.selector),
+      "a `.chip-waiting` rule is back; base.css keeps the argument and not the rule",
+    ).toEqual([]);
+    expect(CSS).not.toMatch(/\.chip-waiting-/);
+  });
+
+  it("never_lets_a_chip_that_asks_be_worn_as_a_modifier_of_the_state_chip", () => {
     // Six pixels of height and one pixel of corner is the difference between a label you
     // glance past and a button you are meant to press. A class string carrying both would
-    // be a control that is neither.
-    // The class attribute alone. `data-testid="waiting-chip"` is a handle for a test to
-    // find the control by, not a second class on it.
+    // be a control that is neither. Kept pointed at the old name because that is the
+    // spelling a revert would reach for, and it costs one regex to keep the trap set.
     const both = SOURCES.flatMap((s) =>
-      [...s.text.matchAll(/className="([^"]*chip-waiting[^"]*)"/g)]
-        .filter((m) => /(^|\s)chip(\s|$)/.test(m[1]!))
-        .map((m) => at(s.name, s.text, m.index)),
+      [...s.text.matchAll(/className="([^"]*chip-waiting[^"]*)"/g)].map((m) =>
+        at(s.name, s.text, m.index),
+      ),
     );
     expect(both).toEqual([]);
-  });
-
-  it("builds_the_waiting_chip_in_amber_with_no_variant_in_any_other_colour", () => {
-    // It exists only while something is waiting, so a green or red form of it would
-    // describe a state it is never in.
-    //
-    // Three amber tokens now rather than one, and that is the same claim rather than a
-    // looser one: the pill draws Paper Chrome's amber *block* — fill, outline and ink —
-    // where it used to draw one dot colour three ways. `contrast.test.ts` has why: the
-    // one amber on the block's own fill measures 2.70 under Paper.
-    expect(declaration(rule(".chip-waiting"), "border")).toBe(
-      "1px solid var(--tervin-amber-line)",
-    );
-    expect(declaration(rule(".chip-waiting"), "background")).toBe("var(--tervin-amber-bg)");
-    expect(declaration(rule(".chip-waiting"), "color")).toBe("var(--tervin-amber-ink)");
-    expect(CSS).not.toMatch(/\.chip-waiting-/);
   });
 });
 

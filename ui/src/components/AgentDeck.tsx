@@ -448,8 +448,8 @@ export function BackgroundWork() {
  * The reference build's title is `2 of 4 agents need you`, which is seeded data — four
  * agents and two of them waiting, written into the prototype. Nothing here is a literal:
  * both numbers come off the Threads this workspace has, through the same `deckGroup`
- * partition the top bar's waiting chip counts with, so the title and the chip cannot
- * disagree about the one number in this product with a deadline attached.
+ * partition the top bar's bell counts a waiting agent with, so the title and the badge
+ * cannot disagree about the one number in this product with a deadline attached.
  */
 export function agentsHeading(
   threads: ThreadView[],
@@ -580,8 +580,8 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
     const handle = setInterval(() => setNow(Date.now()), TASK_TICK_MS);
     return () => clearInterval(handle);
   }, [anyLive]);
-  // Empty groups are dropped rather than drawn empty, for the reason the waiting chip
-  // is absent rather than zeroed: a heading that is always present and sometimes says
+  // Empty groups are dropped rather than drawn empty, for the reason the bell's badge is
+  // absent rather than zeroed: a heading that is always present and sometimes says
   // nothing teaches the eye to stop reading it.
   /**
    * What the reader has typed into the filter, and what it matches.

@@ -458,8 +458,8 @@ describe("Mission Control", () => {
 
     const inspector = document.querySelector<HTMLElement>('[data-testid="context-inspector"]');
     expect(inspector, "zone 4 is not drawn at the default window width").not.toBeNull();
-    // One agent column, not two. The waiting chip is the rest of the terminal surface's
-    // agent chrome and it lives in the top bar, where it takes no width from the well.
+    // One agent column, not two. The bell is the rest of the terminal surface's agent
+    // chrome and it lives in the top bar, where it takes no width from the well.
     expect(document.querySelectorAll('[data-testid="context-inspector"]')).toHaveLength(1);
     expect(waitingSentence()).toBe("1 agent waiting on you");
 

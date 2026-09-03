@@ -299,6 +299,28 @@ describe("the Glow button", () => {
     }
   });
 
+  it("gives_way_only_where_a_caller_asks_and_refuses_to_by_default", () => {
+    // `flex: 0 0 auto` is the library's rule and `is-shrinkable` is the one exception to
+    // it, so both arms are the claim: a label that wrapped inside a 28px control would be
+    // worse than a row that overflows, and what earns the exception is a control whose
+    // content is a name. `design/columns.test.ts` measures the top bar's floor on exactly
+    // this class being present, so a prop that stopped emitting it would leave that
+    // measurement asserting a bar that gives way when nothing does.
+    const shrinks = render(
+      <Button variant="ghost" size="band" shrink onClick={() => {}}>
+        main
+      </Button>,
+    ).container.querySelector("button")!;
+    expect(shrinks.className).toContain("is-shrinkable");
+
+    const rigid = render(
+      <Button variant="ghost" size="band" onClick={() => {}}>
+        main
+      </Button>,
+    ).container.querySelector("button")!;
+    expect(rigid.className).not.toContain("is-shrinkable");
+  });
+
   it("lets_a_disabled_controls_own_reason_win_over_a_description_the_caller_passed", () => {
     // The rule this component exists to guarantee is that a disabled control is never
     // silent, and a caller's `describedBy` replacing the reason would take it away at

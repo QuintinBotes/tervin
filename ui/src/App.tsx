@@ -1604,7 +1604,7 @@ function ConnectionsOverlay() {
  *
  * The reference build's title is `2 of 4 agents need you` and both numbers are seeded
  * into the prototype. `agentsHeading` derives them from the Threads this workspace has,
- * through the same partition the top bar's waiting chip counts with.
+ * through the same partition the top bar's bell counts an agent waiting with.
  *
  * ## Where the Thread timeline went
  *
@@ -1932,7 +1932,7 @@ export function finishedElsewhere(finished: Record<string, FinishedBlock>): stri
  *
  * Four surfaces carry one, and only while it is above zero. A badge that is always
  * present and sometimes says nothing teaches the eye to stop reading it, which is the
- * same argument the waiting chip is absent under.
+ * same argument the bell's badge is absent under rather than reading zero.
  *
  * `title` is what a pointer asks for and `reads` is what the button is named with, so
  * they are one derivation: a tooltip and an accessible name that disagreed about what
