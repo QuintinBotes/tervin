@@ -160,11 +160,21 @@ crates/rules-engine       risk classification, policy, approvals, audit, the Gui
 crates/agent-runtime      the AgentRuntime interface and every adapter
 crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
 ui/                       React 19 + xterm.js workspace
+ui/src/shell              the frame: the top bar, the surface rail, the status bar, the toast host
+ui/src/design/glow        the component library every surface is composed from
 ```
 
 `tervin-core` depends on none of the others by design. Everything shared — the event
 names, `Tier`, `CapabilityLevel`, `RiskAssessment` — lives there, so a change to the
 vocabulary is a compile error everywhere it matters rather than a runtime mismatch.
+
+`ui/src/shell` is the furniture the window draws around a surface and `ui/src/components`
+is the surfaces themselves, which is why the frame has a row of its own: a change to the
+bar and a change to a surface land in different directories. `ui/src/design/glow` is the
+vocabulary both are built out of. `docs.cratemap.test.ts` holds the crate rows against
+`docs/ARCHITECTURE.md` and reads none of the `ui` ones, which its own header says is
+deliberate: they are not crates, and the two documents describe the UI at different
+resolutions.
 
 `.tervin/` is the project's own committed directory of workflows, notebooks, saved
 commands and launch configurations. `block-engine` parses it and can do nothing else

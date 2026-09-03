@@ -397,6 +397,45 @@ describe("what a screen reader can reach in the workspace", () => {
     });
   }
 
+  // A button inside a button is invalid HTML, and it is the parser rather than the
+  // standard that makes it cost something: the browser refuses the nesting and moves the
+  // inner control out to be a sibling of the outer one, so the tree a person operates is
+  // not the tree anybody wrote, and a screen reader announces two controls where the
+  // markup promised one inside the other. React prints a warning at mount when it sees
+  // it, and the preview at `86bfacb` printed exactly that while the footer dock and the
+  // status rail were still drawn. Both are gone. This is the check that says whether they
+  // were the cause, and it stays afterwards as the record of the answer.
+  //
+  // Over the whole document rather than the surface area: the top bar's clusters and the
+  // toast host are drawn outside it, and a nested control there is the same defect
+  // somewhere the per-surface sweep above does not look. Only `button` within `button`,
+  // which is the pair the parser rearranges; a `div` with `role="button"` around a real
+  // one is a different (and rarer) defect and would need a different claim.
+  it("nests_no_control_inside_another_control_on_any_surface", async () => {
+    await mountApp();
+    fillTheWorkspace();
+
+    const nested: string[] = [];
+    let walked = 0;
+    for (const surface of SURFACES) {
+      act(() => useWorkspace.getState().setSurface(surface));
+      walked += document.querySelectorAll("button").length;
+      for (const inner of Array.from(document.querySelectorAll("button button"))) {
+        const outer = inner.parentElement?.closest("button");
+        nested.push(
+          `${surface}: ${describeElement(inner)} inside ${outer ? describeElement(outer) : "?"}`,
+        );
+      }
+    }
+    expect(nested).toEqual([]);
+    // An empty answer is only worth something if there was something to answer about. A
+    // shell that failed to mount, or a selector that stopped matching, would satisfy the
+    // assertion above in silence; the floor is well under the count the twelve surfaces
+    // actually draw, so it fails on a broken walk rather than on a surface losing a
+    // control.
+    expect(walked).toBeGreaterThan(100);
+  });
+
   it("the_rotor_finds_the_deck_and_the_thread_by_name", async () => {
     await mountApp();
     fillTheWorkspace();
