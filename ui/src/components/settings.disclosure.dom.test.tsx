@@ -4,8 +4,8 @@
  * The disclosure control in Settings: pressing it moves the level and stores it.
  *
  * `lib/disclosure.test.ts` proves what a stored row means and that a chosen level
- * survives a restart; `statusrail.dom.test.tsx` proves the rail names whatever the store
- * holds. Neither of them presses anything, so neither would notice a row of three
+ * survives a restart; `shell/statusbar.dom.test.tsx` proves the status bar names whatever
+ * the store holds. Neither of them presses anything, so neither would notice a row of three
  * buttons wired to nothing — which is the defect `DESIGN.md` names outright, and the one
  * this file exists to keep out of the panel.
  *

@@ -1495,31 +1495,41 @@ export function inspectorBlockId(state: WorkspaceState): string | null {
  * it at z-index 100 every time it was not. A queue nobody can reach is not a queue, and
  * a request with no Thread had no hand-off anywhere in the product.
  *
- * `inspectorForceClosed` guards both arms, and for the queue it is a **proxy** rather
- * than the real question. What it records is that the window is too narrow for the well
- * plus zone 4; what matters to the queue is `App`'s `NARROW`, below which a two-column
- * surface collapses and the Agents list column goes behind a button. At every ordinary
- * terminal font size `inspectorMinWidth` is the larger by hundreds of pixels, which is
- * the safe direction — it refuses the move on windows that would still have drawn the
- * queue. The two cross at the smallest font, where it falls about ten pixels below
- * `NARROW`, and in that band the move would leave the queue one press away rather than
- * on screen. Named here rather than papered over: the alternative is putting the window
- * width into the store for a ten-pixel band at a nine-pixel font.
+ * **`inspectorForceClosed` guarded both arms and now guards one, because the basis the
+ * queue's half rested on is gone.** It was a *proxy*: what the flag records is that the
+ * window is too narrow for the well plus the inspector, and what mattered to the queue was
+ * `App`'s `NARROW`, below which a two-column surface collapsed and the Agents list column
+ * went behind a button. The proxy erred safe, refusing the move on some windows that would
+ * still have drawn the queue, and it was written down here rather than papered over.
+ *
+ * `NARROW` is deleted. The window minimum is 1280 by 760, so the width it named cannot be
+ * reached, and the Agents surface has been one full-width column since the redesign in any
+ * case: there is no width at which the queue is not drawn. A width gate on that arm is
+ * therefore a refusal with nothing behind it, which is the shape this file refuses
+ * everywhere else, so it is gone rather than kept as a conservative guess.
+ *
+ * The basis the queue's arm has instead is the one it always really had: **the queue is
+ * mounted on Agents and nowhere else**, so the surface is the whole condition. The
+ * inspector's arm keeps the flag, where it is not a proxy for anything: below that width no
+ * second column is drawn whatever the preference says.
  */
 export function deferralTarget(
   state: WorkspaceState,
   request: api.ApprovalRequest,
 ): "inspector" | "queue" | null {
-  // The condition pressing the button cannot fix. The move may open a *closed*
-  // inspector, which is why this does not simply ask `inspectorVisible` — but below the
-  // width threshold no second surface is drawn whatever the preference says, so the
-  // move would close the sheet, place the request nowhere, and `approvalSheetOpen`
-  // would put the sheet straight back. A button that flickers a dialog is worse than
-  // one that was never offered.
-  if (state.inspectorForceClosed) return null;
   // Before the Thread conditions rather than after them: the queue takes a request that
-  // belongs to no Thread, which is exactly the request the inspector cannot show.
+  // belongs to no Thread, which is exactly the request the inspector cannot show. And
+  // before the width condition, which is the inspector's alone: the Agents surface is one
+  // full-width column at every width the window config permits, so the queue is drawn
+  // whenever this surface is.
   if (state.surface === "agents") return "queue";
+  // The condition pressing the button cannot fix, for the inspector's arm. The move may
+  // open a *closed* inspector, which is why this does not simply ask `inspectorVisible`;
+  // below the width threshold no second column is drawn whatever the preference says, so
+  // the move would close the sheet, place the request nowhere, and `approvalSheetOpen`
+  // would put the sheet straight back. A button that flickers a dialog is worse than one
+  // that was never offered.
+  if (state.inspectorForceClosed) return null;
   if (request.thread_id === null || !state.threads[request.thread_id]) return null;
   return state.pendingApprovals.find((r) => r.thread_id === request.thread_id)?.id === request.id
     ? "inspector"
@@ -1547,8 +1557,11 @@ export function approvalSheetOpen(state: WorkspaceState): boolean {
   if (!request) return false;
   if (state.deferredApprovalId !== request.id) return true;
   // The queue lists every pending request, so it is holding this one by construction.
-  // `deferralTarget` is asked rather than the surface, because a window narrowed after
-  // the move collapses that column behind a button and the sheet has to come back.
+  // `deferralTarget` is asked rather than the surface read directly, because that function
+  // is where the conditions live and a second copy of them here is the divergence this
+  // store keeps refusing. It used to also cover a window narrowed after the move, which
+  // collapsed the column behind a button; nothing collapses now, so what is left is the
+  // surface, asked through the one function that answers it.
   if (deferralTarget(state, request) === "queue") return false;
   return inspectorRequest(state)?.id !== request.id;
 }

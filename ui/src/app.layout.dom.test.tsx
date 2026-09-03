@@ -130,8 +130,8 @@ beforeEach(() => {
   // example until the redesign made it one full-width column of zones — the header, the
   // decisions held, the agents, the composer — with a Thread's timeline drawn in the
   // agents' place rather than beside them. Plan and Tasks went the same way. Review's
-  // supporting column draws a sentence with nothing behind it, which is what this
-  // harness has, so the threshold either side of `NARROW` is still observable here.
+  // supporting column draws a sentence with nothing behind it, which is what this harness
+  // has, so a column that stopped being drawn is still observable here.
   useWorkspace.setState({ surface: "review" });
 });
 

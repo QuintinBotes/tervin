@@ -370,7 +370,7 @@ function probeForTheSurfaceOnScreen(): string | null {
  * photographed while the surface behind it was still swapping is a picture of a moment
  * rather than of a state.
  *
- * There was a second arrangement of the nav, a single collapsed button below `NARROW` ,
+ * There was a second arrangement of the nav, a single collapsed button below `NARROW`,
  * and this helper had to read both, because watching only `aria-current` cost three
  * scenarios in one run: ⌘2 and ⌘4 had both worked, the surface had changed, and the only
  * thing that could not see it was this helper. The collapse is gone with its threshold, so

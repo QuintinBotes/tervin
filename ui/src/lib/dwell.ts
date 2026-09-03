@@ -18,7 +18,8 @@
  * Two things stop a sentence disappearing unread, and both belong to the caller rather than
  * to this module, because both are about a pointer and a window this file cannot see:
  * hovering restarts the clock, and the clock does not run while the document is hidden.
- * `App.tsx`'s `NoticeRow` and `lib/toasts.ts` each do that with the number this returns.
+ * `shell/ToastHost.tsx`'s `NoticeToast` and `lib/toasts.ts` each do that with the number
+ * this returns.
  */
 
 /**

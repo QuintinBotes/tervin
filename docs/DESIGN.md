@@ -683,7 +683,6 @@ component:
   onto the rail is what paid for it. `columns.test.ts` measures the bar at the narrowest window the config permits
   and fails if a `surface-collapsed` button returns.
 - Panes, drawers and bottom panels are user-resizable by dragging their divider, and those sizes persist.
-- Nothing is fixed-position over terminal output.
 - **Nothing is fixed-position over terminal output, and the toast host is the one exception.** A notice
   is an interruption rather than a zone, and it used to be drawn as one: a full-bleed rail between the
   surface and the footer, taking its space from the only region that grows. That is what a rail costs,

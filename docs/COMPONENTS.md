@@ -551,10 +551,10 @@ is `auto` because `.glow-rail` declares 64 and 220 and a second copy here would 
 that stops agreeing. What is inside the surface area is `children`, so the frame can be
 mounted with a sentence in it and none of the twelve surfaces.
 
-It replaced a flex column of four full-bleed bands: the top bar, the surface, the notice
-rail, the keyboard hint bar and a status rail at the foot, and the change of shape is the
-rail: a column is the wrong thing to stack when something stands beside the surface for the
-whole height of the window. The toast host and the app's overlays are `position: fixed` and
+It replaced a flex column of five full-bleed bands: the top bar, the surface, the notice
+rail, the keyboard hint bar and a status rail at the foot. The change of shape is the surface
+rail, because a column is the wrong thing to stack when something stands beside the surface
+for the whole height of the window. The toast host and the app's overlays are `position: fixed` and
 take no track, which is what keeps `1fr` meaning *everything the bar does not*.
 `shell.dom.test.tsx`: 8 tests.
 
@@ -1355,15 +1355,15 @@ below it. `--h-20` as a `min-height` so a wrapped sentence still fits, inset `--
 `--tervin-raised` for the reason the status bar gives: a floor is not the brightest thing in
 a room. The edge stays at the call site, because that is the half the two differ in.
 
-**Review's changed-file list** — `.review-tree` / `.review-dock`: one list in two placements,
-236 wide beside the diff and 172 tall above it, each with the attribution at its foot and a
-`--line` rule on the edge it meets the diff on. **Only the first is drawn.** The docked band
-was chosen when the surface had collapsed to one column, which happened below 860px, and the
-1280 window minimum put that width out of reach; the rule stays because the shape is still the
-right one for a genuinely tight Review and because a rule with a measured geometry is cheaper
-to keep than to re-derive. A 180px band above the diff spends the axis a diff is read down to
-show seven rows of the axis it could have spared. 172 is what a band takes if diagnostics,
-tests and command output are ever built into one.
+**Review's changed-file list**, `.review-tree`: **236** wide beside the diff, the attribution
+at its foot, and a `--line` rule on the edge it meets the diff on. It had a second placement,
+`.review-dock`, the same list **172** tall above the diff, chosen when the surface had
+collapsed to one column below 860px; the 1280 window minimum puts that width out of reach, so
+the rule is deleted rather than kept as one nothing wears, which is the call `.zone-bar` got.
+**The token outlives it**: `--review-dock-h` is what `.diagnostics-dock` reads, so 172 is still
+a decision one component makes rather than a number nobody uses. What it buys is four
+`.list-row`s and part of a fifth, and the part of the fifth is what tells a reader the band
+scrolls rather than ends.
 
 **Empty state** — `.empty`: 26px inset, 12px muted, `max-width: 62ch`. It says what would
 appear here and how to make it appear. An empty state naming a key that would do nothing is a

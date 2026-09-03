@@ -22,6 +22,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { ToastHost } from "./shell/ToastHost";
 import { useWorkspace } from "./lib/store";
 
@@ -181,5 +183,66 @@ describe("a notice on the rail", () => {
 
     expect(useWorkspace.getState().notices).toEqual([]);
     expect(useWorkspace.getState().clipboardRequests).toHaveLength(1);
+  });
+});
+
+/**
+ * The bound on how far the stack may grow, which the notice rail had and the move nearly lost.
+ *
+ * The rail was a band above the surface at `max-height: 25vh` with `overflow-y: auto`, so a
+ * pile-up scrolled rather than squeezing the terminal towards nothing. The host is anchored
+ * on the *bottom* edge of the window, which changes what an unbounded stack does: it grows
+ * upward, and a row past the top of the window is unreachable by any means at all, not merely
+ * inconvenient.
+ *
+ * It is reachable rather than theoretical. A toast dwells and leaves; a clipboard request is
+ * a program waiting on an answer and never leaves by itself, so a program writing repeatedly
+ * fills the stack and nothing takes a row away.
+ *
+ * Read off the stylesheet rather than measured, because jsdom lays nothing out: what goes
+ * wrong here is a rule losing a declaration, and the rule is where that shows.
+ */
+describe("the toast host's own bound", () => {
+  /** The shipped stylesheet, found from either root the suite is run from. */
+  function baseCss(): string {
+    for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
+      const path = resolve(process.cwd(), candidate);
+      if (existsSync(path)) return readFileSync(path, "utf8");
+    }
+    throw new Error(`base.css was not found from ${process.cwd()}`);
+  }
+
+  it("scrolls_past_a_quarter_of_the_window_rather_than_growing_off_the_top_of_it", () => {
+    const rule = /\n\.toast-host\s*\{([^}]*)\}/.exec(
+      baseCss().replace(/\/\*[\s\S]*?\*\//g, ""),
+    );
+    expect(rule, "base.css declares no .toast-host").not.toBeNull();
+    const body = rule![1]!;
+
+    // The rail's own number, moved rather than re-chosen: about six rows at this line
+    // height, which is more than Tervin raises at once outside a pile-up and leaves the
+    // terminal the larger part of the screen.
+    expect(body, "the toast host grows without a bound").toContain("max-height: 25vh");
+    expect(body, "the toast host clips its overflow instead of scrolling it").toContain(
+      "overflow-y: auto",
+    );
+    // And the axis nothing moves along is named, so the stack does not acquire a horizontal
+    // scrollbar the moment the vertical one exists.
+    expect(body).toContain("overflow-x: hidden");
+    // Anchored on the bottom edge, which is what makes the two above load-bearing rather
+    // than tidy: unbounded, this column grows towards the top of the window.
+    expect(body).toContain("bottom: var(--sp-8)");
+  });
+
+  it("draws_the_newest_sentence_nearest_the_edge_the_stack_is_anchored_on", () => {
+    // Arrival order down a column anchored at the bottom, so the newest is nearest the eye
+    // and the oldest is the one that scrolls out of view. A stack that put the newest at the
+    // top would push everything a reader had already started reading downwards, and past the
+    // bound it would be the *new* sentence that went out of sight.
+    hostWith("First.", "Second.");
+    const drawn = [...screen.getAllByTestId("notice")].map(
+      (row) => row.querySelector(".glow-toast-text")?.textContent ?? "",
+    );
+    expect(drawn).toEqual(["First.", "Second."]);
   });
 });

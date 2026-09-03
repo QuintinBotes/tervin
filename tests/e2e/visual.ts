@@ -358,13 +358,18 @@ export async function settle(): Promise<void> {
 }
 
 /**
- * How many notices a pin will dismiss before it decides the rail is refilling.
+ * How many notices a pin will dismiss before it decides the stack is refilling.
  *
- * The rail scrolls rather than growing past a quarter of the window, which is about six
- * rows at its own line height (`NOTICE_RAIL_MAX_HEIGHT` in `App.tsx`), and `pushNotice`
- * drops a repeat. Twelve is double the number the rail will show at once, so reaching it
- * means something is raising notices faster than this can dismiss them — which is a
- * finding rather than a reason to keep pressing a button.
+ * The toast host scrolls rather than growing past a quarter of the window, which is about
+ * six rows at its own line height (`.toast-host`'s `max-height` in `base.css`), and
+ * `pushNotice` drops a repeat. Twelve is double the number the host will show at once, so
+ * reaching it means something is raising sentences faster than this can dismiss them, which
+ * is a finding rather than a reason to keep pressing a button.
+ *
+ * The bound is the notice rail's own, moved: the rail was a band above the surface at the
+ * same `25vh`, and the host is anchored on the bottom edge instead, which is what makes the
+ * bound load-bearing rather than tidy. Unbounded it grows upward and the oldest rows leave
+ * the top of the window where nothing can reach them.
  */
 const MAX_NOTICES_TO_DISMISS = 12;
 

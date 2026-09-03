@@ -70,8 +70,10 @@ beforeAll(() => {
 
 beforeEach(() => {
   resetWorkspace();
-  // Comfortably above `NARROW`. The point of this file is that the surface is the same
-  // shape at every width, and starting narrow would make the first reading the exception.
+  // Above the window minimum with room to spare. The point of this file is that the surface
+  // is the same shape at every width, and starting at the floor would make the first reading
+  // the exception. It read "comfortably above `NARROW`" while that threshold existed; the
+  // width the config permits is the only floor there is now.
   setWindowWidth(1400);
 });
 

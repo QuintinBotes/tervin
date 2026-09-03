@@ -216,7 +216,7 @@ describe("A frame a baseline could be taken from", () => {
     });
     console.log(`[e2e] graphite against paper across ${TOP_BAR}: ${describeDifference(difference)}`);
 
-    // Nine tenths, because `--tervin-bg` is behind the whole band: `.zone-bar` is a rule
+    // Nine tenths, because `--tervin-bg` is behind the whole band: `.glow-topbar` is a rule
     // along its bottom edge and no fill of its own, so a chrome change repaints every
     // pixel of this crop that is not already ink. A comparison that could only see a
     // tenth of that would still pass a much smaller change than the radius token spec

@@ -10,10 +10,9 @@
  * directly. The owner believed they were pointed at a scratch repository.
  *
  * So the assertions are deliberately made together, in one window, after one `cd`.
- * Each surface has its own test elsewhere — the store's follow logic in
- * `store.projectroot`, the adoption path in `app.link`, the rail's slots in
- * `statusrail` — and every one of those passed while the bug was shipping, because the
- * defect was never inside a surface. It was between them, and a test that checks one
+ * Each surface has its own test elsewhere: the store's follow logic in `store.projectroot`,
+ * the adoption path in `app.link`, the band's fields in `shell/statusbar`. Every one of them
+ * passed while the bug was shipping, because the defect was never inside a surface. It was between them, and a test that checks one
  * surface and stops is a test that stays green through exactly this bug.
  *
  * `follow_project_root` is the host's own walk and is asserted against real repositories

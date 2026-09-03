@@ -182,6 +182,77 @@ describe("the control heights, which is one closed set and not an open one", () 
     ).toEqual([]);
   });
 
+  it("names_every_chrome_height_in_base_css_that_is_arithmetic_rather_than_a_rung", () => {
+    // **The hole the scan above cannot see, closed the way `glow.css`'s already is.** That
+    // scan reads the `height` *property*, and a chrome band declares its own custom property
+    // instead: `--keyhint-h: 32px` contains no `height:` at all, so five numbers between 20
+    // and 56 crossed the whole census in silence. The Glow sheet's half of this test has
+    // read `--glow-*-h` by name since the composites landed, for exactly this reason; this
+    // is the same reader pointed at the sheet those five live in.
+    //
+    // A band is not a control and none of these is asking to be a rung. What each one has to
+    // do is say why it is a number, which is the same bar the nine exempted heights in
+    // `glow.css` clear:
+    //
+    // - **`--pane-head-h`, 29px**, and **`--tabstrip-h`, 29px.** The two ends of one shape:
+    //   the active tab is painted in the well's own fill and the header is the first line
+    //   drawn inside the well, so a pixel between them puts a step in the side of it at
+    //   exactly the place a person looks to see which pane has the keyboard. Two names for
+    //   one number because a strip that grows a control the header does not have must be
+    //   able to leave the header where it is; `design/terminal-surfaces.test.ts` holds them
+    //   equal meanwhile.
+    // - **`--panelheader-h`, 38px.** A panel's own header band, between the form rung and
+    //   the search pill and neither of them: it holds a label and, sometimes, one `.btn-xs`.
+    // - **`--keyhint-h`, 32px.** The one that *coincides* with a rung and is a literal
+    //   anyway. It is the 28px control inside it plus two pixels of air at each edge, so a
+    //   band that read `--h-32` would be claiming to be the inline button's height rather
+    //   than to be derived from `--h-28`. `--topbar-h` reads `--h-56` for the opposite
+    //   reason: the design draws the bar at the top rung.
+    // - **`--review-dock-h`, 172px.** Above the scale, like the stat chip and the chart in
+    //   the Glow sheet, and for the same kind of reason: four `.list-row`s and part of a
+    //   fifth, where the part of the fifth is what tells a reader the band scrolls.
+    //
+    // `--review-tree-w`, `--inspector-w` and `--handle-w` are widths and are not in the
+    // range this is about; `--topbar-h` is absent because it reads a rung and so is not a
+    // literal to explain.
+    const NOT_A_RUNG: Record<string, number> = {
+      "--pane-head-h": 29,
+      "--tabstrip-h": 29,
+      "--panelheader-h": 38,
+      "--keyhint-h": 32,
+      "--review-dock-h": 172,
+    };
+
+    const declared: Array<{ name: string; px: number }> = [];
+    for (const found of CSS.matchAll(/^\s*(--[a-z0-9-]+-h)\s*:\s*(\d+)px;/gm)) {
+      declared.push({ name: found[1]!, px: Number(found[2]) });
+    }
+    // Non-vacuity: a pattern that stopped matching would agree with an empty table.
+    expect(declared.length, "base.css declares no chrome height as a literal").toBeGreaterThan(
+      3,
+    );
+
+    expect(
+      declared
+        .filter(({ name, px }) => NOT_A_RUNG[name] !== px)
+        .map(({ name, px }) => `${name}: ${px}px`),
+      `A chrome height in base.css is a number and nothing says why. Either point it at a ` +
+        `rung, the way --topbar-h reads --h-56, or add it to NOT_A_RUNG with the argument ` +
+        `for why the band is not a control: the four already there are two ends of one ` +
+        `shape, a panel header between two rungs, a band derived from the control inside ` +
+        `it, and one above the scale entirely.`,
+    ).toEqual([]);
+
+    // And an exemption that stopped being drawn is deleted rather than left as permission
+    // nothing uses, which is the rule the Glow half of this test already keeps.
+    expect(
+      Object.entries(NOT_A_RUNG).filter(
+        ([name, px]) => !declared.some((d) => d.name === name && d.px === px),
+      ),
+      `An exempted chrome height is no longer declared. Delete the entry.`,
+    ).toEqual([]);
+  });
+
   it("holds_the_fatal_overlays_two_buttons_at_the_default_rung_it_cannot_read", () => {
     // `main.tsx`'s failure overlay is deliberately plain DOM with inline styles, because
     // it exists for the case where the stylesheet, the theme or React is the thing that
@@ -1224,13 +1295,21 @@ describe("the event feed's row, and the dock under it", () => {
     expect(declaration(rule(".diagnostics-dock"), "border-top")).toBeNull();
     expect(declaration(rule(".diagnostics-dock.is-framed"), "border-top"))
       .toBe("1px solid var(--tervin-hairline)");
-    // `--hairline` and not `--line`: this divides two parts of one framed region. Review's
-    // dock separates two regions and takes the louder rule, which is the pair that says
-    // the two docks are one geometry with two boundaries rather than two components.
-    expect(declaration(rule(".review-dock"), "border-bottom"))
-      .toBe("1px solid var(--tervin-line)");
-    expect(declaration(rule(".diagnostics-dock"), "height"))
-      .toBe(declaration(rule(".review-dock"), "height"));
+    // `--hairline` and not `--line`: this divides two parts of one framed region, where
+    // Review's dock separated two regions and took the louder rule. That pair said the two
+    // docks were one geometry with two boundaries rather than two components, and half of it
+    // is gone: `.review-dock` was deleted with the width that chose it, because the v3
+    // window minimum puts `NARROW` out of reach and a rule nothing wears is worse than no
+    // rule. So what is asserted is the half that is still drawn, plus the absence of the
+    // half that is not, because a rule coming back without a wearer is exactly what this
+    // census is for.
+    expect(
+      /\n\.review-dock\s*\{/.test(CSS),
+      "`.review-dock` is back and no width the window permits can reach it",
+    ).toBe(false);
+    // The token survives its rule, and this is what makes that honest rather than dead: the
+    // diagnostics dock is its one wearer and reads it at the value the argument gives.
+    expect(declaration(rule(".diagnostics-dock"), "height")).toBe("var(--review-dock-h)");
   });
 });
 

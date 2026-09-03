@@ -9,11 +9,12 @@
  * make. 1440 is what the window opens at, which is also a 13" laptop's usable width.
  * 2560 is a 27" display.
  *
- * The reason this is a slice at all is that spec 20.6 was the first pass under a face
- * this repository bundles. Every threshold in the app — `NARROW`, `inspectorMinWidth`,
- * `KEY_HINT_WIDTH` — was chosen when `--font-ui` named a face that was never installed,
- * so every one of them was set against `system-ui` and has never been checked against
- * what actually draws. The arithmetic half of that check is in `design/columns.test.ts`,
+ * The reason this is a slice at all is that spec 20.6 was the first pass under a face this
+ * repository bundles. Every threshold the app had then, `NARROW`, `inspectorMinWidth` and
+ * `KEY_HINT_WIDTH`, was chosen when `--font-ui` named a face that was never installed, so
+ * every one of them was set against `system-ui` and had never been checked against what
+ * actually draws. Two of the three survive: `NARROW` went with the collapse it chose when
+ * the window minimum became 1280 by 760 and put its width out of reach. The arithmetic half of that check is in `design/columns.test.ts`,
  * which can measure a string; this half is about what is in the tree at each width.
  *
  * **What this lane can and cannot say.** jsdom lays nothing out. It cannot tell you that

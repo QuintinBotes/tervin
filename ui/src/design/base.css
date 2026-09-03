@@ -301,13 +301,15 @@
    * loses leading directories rather than the name. The inspector's rows clip at the
    * end and the note there says so.
    *
-   * **The dock is the same list when the surface has one column.** Below `NARROW` in
-   * `App.tsx` the Review surface has already collapsed its supporting column, on the
-   * rule that a two-column compromise at 700px gives two unusable columns instead of
-   * one good one. A 236px tree inside a 720px window — the narrowest the window config
-   * permits — is a third of it, which is that same compromise one level down. So at
-   * that threshold the list docks above the diff and spends height instead, which is
-   * the axis a scrolling list can give back.
+   * **The dock was the same list when the surface had one column, and nothing has one.**
+   * Below `NARROW` in `App.tsx` the Review surface collapsed its supporting column, on the
+   * rule that a two-column compromise at 700px gives two unusable columns instead of one
+   * good one; a 236px tree inside the 720px window the config permitted was a third of it,
+   * which is that same compromise one level down, so at that threshold the list docked above
+   * the diff and spent height instead. The window minimum is 1280 by 760 now, which put 860
+   * out of reach, and the branch that chose between the two placements went with it. What is
+   * left is this number and the argument for which axis it is spent on, kept because the
+   * shape is still the right one for a genuinely tight Review.
    *
    * 172 is four `.list-row`s and part of a fifth (12 and 12 of padding, a 16.7px line
    * box at `--text-meta`, and a hairline: 41.7 each), and the part of the fifth is what
@@ -365,6 +367,17 @@
    * pixels apart and had to be the same colour or the pair read as a mistake. The v3 shell
    * has no such band: the hint is the last thing in the surface's own column, its rule is
    * the only one there, and the number above is still what the control inside it needs.
+   *
+   * **32 is also `--h-32`, and this is a literal anyway.** The coincidence is worth a
+   * sentence because the obvious tidy is to point this at the rung, and the rung is the
+   * inline button's: a band that read it would be claiming to *be* that height rather than
+   * to be the 28px control inside it plus two pixels of air at each edge. `--topbar-h`
+   * reads `--h-56` for the opposite reason, that the design draws the bar at the top rung,
+   * and `--pane-head-h` keeps its own name against `--tabstrip-h` for this one. If the Hide
+   * control ever moves rung, this number follows it and the rung does not.
+   *
+   * `design/components.test.ts` enumerates it, with the four other chrome heights that are
+   * arithmetic rather than rungs, so a sixth arriving without an argument fails there.
    */
   --keyhint-h: 32px;
   --handle-w: 5px;
@@ -1644,6 +1657,26 @@ select:focus {
  * Above `--tervin-scrim`'s 100, and that is a claim rather than a bigger number: a toast
  * reports something that has already happened, including something a dialog started, so it
  * has to be readable over the dialog that raised it.
+ *
+ * **The height is bounded and the bound is the notice rail's own, moved.** The rail was
+ * `max-height: 25vh` with `overflow-y: auto`, and losing that in the move would have been a
+ * real regression rather than a tidy: this stack is anchored on the window's bottom edge, so
+ * an unbounded one grows *upward*, and the rows that go past the top of the window are
+ * unreachable by any means at all. It is not a theoretical pile-up either. A toast dwells
+ * and leaves; a clipboard request is a program waiting on an answer and never leaves by
+ * itself, so a program writing repeatedly is the case that reaches the ceiling.
+ *
+ * A quarter of the window is about six rows at this line height, which is more than Tervin
+ * raises at once outside a genuine pile-up, and it leaves the terminal the larger part of
+ * what is on screen. Past it the stack scrolls, in arrival order, so the newest sentence is
+ * the one nearest the bottom edge and nearest the eye, and the oldest is the one that goes
+ * out of view.
+ *
+ * **The wheel reaches it over a row and not over a gap**, which is what `pointer-events` on
+ * the stack costs and is the right trade: a gap has to stay transparent to the terminal
+ * underneath, and a press aimed at a shell must not be eaten by empty space. An ancestor at
+ * `pointer-events: none` is still in the scroll chain, so a wheel over a toast scrolls the
+ * stack it is in.
  */
 .toast-host {
   position: fixed;
@@ -1659,6 +1692,14 @@ select:focus {
      of sentences rather than as a band across the window. `90vw` is the floor under it for
      a window at the minimum width. */
   max-width: min(560px, 90vw);
+  max-height: 25vh;
+  overflow-y: auto;
+  /* Named rather than left to compute. CSS turns a `visible` axis into `auto` when the
+     other one scrolls, so this would otherwise gain a horizontal scrollbar under a column
+     of sentences: a control for an axis nothing moves along. What `hidden` costs is the
+     outer edge of a full-width row's shadow once the stack is scrollable, which is a
+     smaller loss than a row nobody can reach. */
+  overflow-x: hidden;
   pointer-events: none;
 }
 
@@ -2356,17 +2397,25 @@ select:focus {
 }
 
 /*
- * Review's changed-file tree, and the same list docked above the diff.
+ * Review's changed-file tree, beside the diff.
  *
- * The width, the height and the argument for spending them on those axes are at
- * `--review-tree-w` in the token block; these two rules are the placements. What they
- * share is that the list scrolls inside them and the attribution sits at their foot, so
- * the file on screen and the claim about who changed it are one region rather than two
- * bands the diff is wedged between.
+ * The width and the argument for spending it on that axis are at `--review-tree-w` in the
+ * token block; this rule is the placement. The list scrolls inside it and the attribution
+ * sits at its foot, so the file on screen and the claim about who changed it are one region
+ * rather than two bands the diff is wedged between.
  *
- * The edge is the difference and it is not decoration: a column is separated from the
- * diff on its right, a dock on its bottom, and `--tervin-line` is the token for a rule
- * between two regions rather than between two rows of one.
+ * The edge is not decoration: the column is separated from the diff on its right, and
+ * `--tervin-line` is the token for a rule between two regions rather than between two rows
+ * of one.
+ *
+ * **`.review-dock` was the second placement and it is deleted rather than kept.** It was
+ * the same list docked *above* the diff at `--review-dock-h`, spending height where this
+ * spends width, and it was chosen when the Review surface had collapsed to one column,
+ * which happened below `NARROW`. The v3 window minimum is 1280 by 760, which puts 860 out
+ * of reach, so nothing could ask for it: a rule with nothing wearing it is worse than no
+ * rule, which is the same call `.zone-bar` and `.zone-rail` got one section up. The
+ * argument for which axis a docked list spends survives here and at the token, and the
+ * token itself stays because `.diagnostics-dock` below reads it and is drawn.
  */
 .review-tree {
   display: flex;
@@ -2377,28 +2426,23 @@ select:focus {
   border-right: 1px solid var(--tervin-line);
 }
 
-.review-dock {
-  display: flex;
-  flex-direction: column;
-  height: var(--review-dock-h);
-  flex: 0 0 var(--review-dock-h);
-  min-width: 0;
-  border-bottom: 1px solid var(--tervin-line);
-}
-
 /*
  * The Debug surface's diagnostics dock, under the well.
  *
- * The same height as Review's dock and out of the same token, which is spec 21.3's
+ * The same height Review's dock had and out of the same token, which is spec 21.3's
  * decision rather than a coincidence: the two layout modes must not each invent a dock
- * geometry. The argument for what 172 buys — four `.list-row`s and part of a fifth — is
- * at `--review-dock-h`, and it holds here because the rows are the same rows.
+ * geometry. The argument for what 172 buys, four `.list-row`s and part of a fifth, is at
+ * `--review-dock-h`, and it holds here because the rows are the same rows.
  *
- * **No rule of its own by default**, unlike Review's, and for the reason the tab strip
- * above the well gives: where the dock sits under a well, the well already draws its own
- * hairline all the way round, and a rule a pixel below it is a second edge for one
- * boundary. Review's dock sits between two unbordered regions and has to draw the
- * boundary itself, so it draws one and this does not.
+ * **It is the only wearer of that token now.** Review's dock was the other and the v3
+ * window minimum took the width that chose it out of reach, so the rule went and the token
+ * stayed: this is what it is for.
+ *
+ * **No rule of its own by default**, and for the reason the tab strip above the well
+ * gives: where the dock sits under a well, the well already draws its own hairline all the
+ * way round, and a rule a pixel below it is a second edge for one boundary. Review's dock
+ * sat between two unbordered regions and had to draw the boundary itself, which is why it
+ * carried a `border-bottom` and this carries none.
  */
 .diagnostics-dock {
   display: flex;

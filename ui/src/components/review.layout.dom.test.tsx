@@ -3,12 +3,14 @@
  *
  * Where Review puts its changed-file list, and what a row of it draws.
  *
- * Spec 20.10.4 moved that list from a 180px band above the diff into a
- * `--review-tree-w` column beside it, with a `--review-dock-h` placement for the case
- * where the surface has one column for everything. Both numbers are Paper Chrome's
- * fixed dimensions and both are argued at the tokens; what is asserted here is that a
- * placement is a class rather than a set of inline declarations, so the two numbers
- * cannot drift apart from the argument for them.
+ * Spec 20.10.4 moved that list from a 180px band above the diff into a `--review-tree-w`
+ * column beside it, keeping a `--review-dock-h` placement for the case where the surface had
+ * one column for everything. That case was below `NARROW`, which the 1280 window minimum puts
+ * out of reach, so the second placement and its rule are gone and the column is the whole of
+ * it. Both numbers are Paper Chrome's fixed dimensions and both are still argued at the
+ * tokens, because `--review-dock-h` has a wearer of its own in the diagnostics dock; what is
+ * asserted here is that a placement is a class rather than a set of inline declarations, so a
+ * number cannot drift apart from the argument for it.
  *
  * The shipped `base.css` is in the document and the styles are read back through the
  * cascade, for the reason `overlays.dom.test.tsx` gives at the same setup: a component
@@ -195,9 +197,10 @@ describe("the changed-file tree's two placements", () => {
     // it, and a rendering nothing can reach is worse than no rendering: it is a layout
     // nobody sees and every reader has to reason about.
     //
-    // The stylesheet keeps `.review-dock`, and that is deliberate rather than an oversight
-    // to tidy: the docked band is still the right shape for a genuinely tight Review, and
-    // `design/review.test.ts` holds its geometry. What went is the branch, not the design.
+    // The stylesheet does not keep `.review-dock` either: a rule with nothing wearing it is
+    // worse than no rule, which is the call `.zone-bar` got in the same commit. What
+    // survives is `--review-dock-h`, because `.diagnostics-dock` reads it and is drawn, and
+    // the argument for which axis a docked list spends, which is at `.review-tree`.
     expect(
       panelSource(),
       "Review draws two placements again with no threshold to choose between them",

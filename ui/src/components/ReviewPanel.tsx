@@ -35,9 +35,12 @@
  * right, a panel holding one file: a header carrying the path, who changed it and the
  * *Mark reviewed* toggle, and under it the diff.
  *
- * Below `NARROW` the surface has one column for everything, and there the header and the
- * chips sit above the list, which docks at `--review-dock-h` over the diff. Both numbers
- * and the argument for which axis each is spent on are at the tokens.
+ * There was a second arrangement below `NARROW`: one column for everything, with the header
+ * and the chips above the list and the list docked at `--review-dock-h` over the diff. The
+ * window minimum is 1280 by 760 now and that threshold was 860, so nothing could reach it and
+ * the branch went, and `.review-dock` with it. `--review-dock-h` stays because
+ * `.diagnostics-dock` reads it; the argument for which axis each number is spent on is at the
+ * tokens.
  *
  * **The reference's rail is the header and the file rows and nothing else, and this
  * one cannot be**: a scope has to be chosen somewhere, a diff has to be drawn one way
@@ -459,10 +462,10 @@ export function ReviewPanel() {
           hunks both want the whole height rather than to be centred in it.
 
           There was a second arrangement for a narrow window: the tree docked above the
-          diff in `.review-dock` instead of standing beside it in `.review-tree`: chosen by
-          a threshold of 860px that the 1280 window minimum makes unreachable. The dock is
-          still what a genuinely tight Review would want; what is gone is the branch nothing
-          could enter. */}
+          diff in `.review-dock` instead of standing beside it in `.review-tree`, chosen by
+          a threshold of 860px that the 1280 window minimum makes unreachable. The branch and
+          the rule both went, because neither could be entered; `--review-dock-h` stayed,
+          because the diagnostics dock reads it. */}
       <div className="row-stretch grow" style={{ minHeight: 0, gap: "var(--sp-6)" }}>
         <div className="review-tree" data-testid="review-files">
           {head}

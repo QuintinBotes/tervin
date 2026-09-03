@@ -44,7 +44,7 @@ import { ApprovalSheet } from "./ApprovalSheet";
  *
  * Not from `import.meta.url`, which the neighbouring static scans use: this file is
  * jsdom, so that URL is an `http://localhost` one and its `pathname` is `/src/…`. The
- * same lookup `statusrail.dom.test.tsx` uses to find the stylesheet.
+ * same lookup `shell/statusbar.dom.test.tsx` uses to find the stylesheet.
  */
 function uiSrc(): string {
   for (const candidate of ["ui/src", "src"]) {
