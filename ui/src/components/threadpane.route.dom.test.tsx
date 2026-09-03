@@ -17,7 +17,7 @@
  * how the defect presented; the second one fails by there being nowhere for a pane to
  * point.
  *
- * Driven through the whole app rather than by rendering `ThreadPanel` and `StatusRail`
+ * Driven through the whole app rather than by rendering `ThreadPanel` and `StatusBar`
  * separately, for the reason `threadpanel.handoff.dom.test.tsx` gives: the thing under
  * test is a crossing between two surfaces, and only `App` mounts and unmounts them. A
  * test that rendered both at once would assert about a window nobody has.
