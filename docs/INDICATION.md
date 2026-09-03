@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 58 `disabled={…}` expressions,
-of which 1 is again a back-reference written into a comment, so 57 controls · 28 timers
+comments, so 38 live sites · 40 binding-free `catch {}` · 57 `disabled={…}` expressions,
+of which 1 is again a back-reference written into a comment, so 56 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`.
 
@@ -85,7 +85,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 58 expressions and 57 controls, all of them accounted for in
+the tree, and it is current: 57 expressions and 56 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -269,6 +269,8 @@ and the question each row answers is what the flag *shows* while it is set.
 | `ReviewPanel` | refresh | the button reads "…" | present |
 | `shell/StatusBar.tsx`, `InspectorToggle` | show or hide the context inspector | a sentence beside the control, from the press, naming the refusal in force, and taken back when it stops being. It named one of *two* while the toggle sat in the status rail: the band is drawn under the terminal well only, so the Agents surface has no control to press and `⌘B` is the route that refuses there | fixed by spec 37.3 |
 | `ContextInspector` — the Block card | read a selected Block's full output | the box is never empty and never silent: it draws the preview the row already carried and says it is the preview while the read is out, says it is the whole stored output once the read lands, and on a refusal keeps the preview standing and says the full output could not be read, with the host's reason. A card that swapped the preview in without a word would be claiming to show an output nobody read — and the line count under it, which is what an annotation anchors to, would be a number over the wrong text | added here, with History's side panel |
+| `shell/HealthDot.tsx` | the connection to the pane supervisor changes | three states and three sentences, in the dot's own name and its `title`: "Daemon connected" green, "Daemon lost: <the supervisor's own reason>" red, and "This window owns its panes" muted. **There is no fourth**, and the absence is the row: the design draws an amber *reconnecting* between green and red, and nothing in this product observes one. `DaemonSupervisor::reconnected` re-probes when a pane opens, so between the loss and the next pane there is no attempt in flight to report. Nothing at all is drawn before the environment has answered, because a muted dot then would be a claim about a read that has not come back | added by the v3 cluster. The red arm says the connection went and never that anything exited, which is `pane://supervisor-lost`'s invariant one zone up |
+| `shell/Bell.tsx` | an agent stops to ask, an agent stops to wait, an error is logged, a command finishes out of sight | a badge whose count is the length of the list behind it, and a row per thing with the deadline it is under: an ACP request waits for as long as you take, a Claude Code hook is held about 3.5 seconds and then the tool call proceeds, and a hook that has already given up says so *and* says the answer is still recorded. The badge glows only while something is waiting on a person; a command that has already finished is a record, not a live count. Absent rather than zero when there is nothing | added by the v3 cluster. This is where the bar's two live regions get a visible form: they announce a waiting count and a command that ended out of sight to a screen reader and had no drawn equivalent for the second |
 
 **The inspector toggle is the case for putting a reason at the control rather than only
 in a notice.** It is enabled on purpose: `⌘B`'s own affordance, and the store is what
@@ -286,8 +288,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-58 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 58 are below: 57 controls and, as in §1's `.catch` count, one comment
+57 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 57 are below: 56 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which is listed because a reader who found it and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition — the approval sheet's six buttons are one row here
@@ -338,7 +340,7 @@ settles it, and nobody has done that hover.
 | `SettingsPanel` — Look again (Agents) | a discovery walk is already running | the label itself, which reads "Looking…" for as long as it is. The same answer the two seal checks give, and for the same reason: the control is where the reader is already looking, so nothing has to be hovered. The walk probes nine loopback ports and resolves an agent binary per runtime, which is long enough that a second press without this would look like the first had done nothing | added with the refresh |
 | `SettingsPanel` — Check the seal (Ledger) | a walk is already running | the label itself, which reads "Checking…" for as long as it is — the same control and the same word as `LedgerSurface`'s, from the same `sealState`, because two wordings of one verification is how `not checked` becomes `unbroken` in only one of the two places that draw it. The walk is the whole ledger from the first row, which is why it can take long enough to be worth saying at all | added with Settings' Ledger section |
 | `SettingsPanel` — Export (Ledger) | there is no host route that writes the ledger out; `ledger_recent` and `ledger_verify` are the whole of the vocabulary | the row's own clause, on screen above it — nothing here writes the file out, and *proof* is the one word a tamper-evident seal may not be described with — plus the same sentence in a `title`. Dim rather than a `refused` sentence in the control column: the three `refused` rows in that panel are decisions Tervin has taken, and this is a route nobody has built, which is a different fact. Dim rather than absent for this section's own reason, and the clause is on screen rather than only in the `title` because a browser dispatches no pointer events to a disabled control | added with Settings' Ledger section — the same missing route `LedgerSurface` already draws |
-| `AppMenu` — Documentation, Release notes, Report an issue | the probe for the opener plugin answered that this build has none, so a URL cannot be handed to a browser | the refusal drawn above the three of them — "This build has no opener, so a link cannot be handed to your browser." — with the same sentence in each row's `title`. One line for three rows, because it is one fact about the build rather than three about the links, and on screen rather than only in a tooltip for this section's own reason: a browser dispatches no pointer events to a disabled control. Dim rather than absent, because a row that is not there says nothing about why it is not there, and these three are the only rows in the menu that leave the window | added by the application menu |
+| `shell/Identity.tsx`, the Documentation, Release notes and Report an issue rows | the probe for the opener plugin answered that this build has none, so a URL cannot be handed to a browser | the refusal drawn at the foot of the menu, "This build has no opener, so a link cannot be handed to your browser.", and joined to the first dimmed row by `aria-describedby`, which is the half proximity alone cannot buy. One line for three rows, because it is one fact about the build rather than three about the links, and on screen rather than only in a tooltip for this section's own reason: a browser dispatches no pointer events to a disabled control. Dim rather than absent, because a row that is not there says nothing about why it is not there, and these three are the only rows in the menu that leave the window | added by the application menu; the rows became the identity's with the v3 cluster, which moved them out of §1's grep: that command reads `ui/src/components` and this control is now under `ui/src/shell`, so the row is here and the count above is not counting it |
 | `SavedCommands` — Save | name or template is empty | as above | present |
 | `ConnectionsPanel` — every row, `Row.disabled` | a connection is opening | §4 | recorded |
 | `ConnectionsPanel` — `name`, `rename`, `forget`, `history`, Attach as tabs, Detach | the same panel-wide flag: a connection is opening | §4, the same as the row each sits on. Six expressions where there used to be none, and nothing about the drawing changed: these controls were inside the row's own `<button>` and inherited its `disabled` — which is also why a screen reader announced them as part of the row's label rather than as controls. A button may not contain a button, so they are siblings now, and what they inherited they carry | recorded — the inheritance made explicit, not a new state |

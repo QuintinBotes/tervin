@@ -879,14 +879,6 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   // way — the reasoning is at the top of its `return` — and the sentence it draws at zero
   // is enumerated above like every other one.
   "components/ApprovalInbox.tsx": { lists: true },
-  "components/AppMenu.tsx": {
-    lists: false,
-    because:
-      "Six rows written out at the call site, three of them links. Nothing in the card " +
-      "is gathered from anywhere, so there is no count that can come back zero: the one " +
-      "state a row has beyond being pressable is the build having no opener, and that " +
-      "is a refusal with its own sentence rather than an absence.",
-  },
   "components/ApprovalSheet.tsx": {
     lists: false,
     because:

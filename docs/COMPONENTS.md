@@ -170,7 +170,7 @@ a tag rendered as a button is a focus stop that does nothing. Chosen is the grad
 ### Button: `.glow-button`
 
 `Button({ variant, size?, disabled?, disabledReason?, label?, title?, pressed?, describedBy?,
-testId?, onClick, children })`. Four rungs by role: band **28** at `--sp-3` and the metadata
+shrink?, testId?, onClick, children })`. Four rungs by role: band **28** at `--sp-3` and the metadata
 type rung, inline **32** at 11px padding, form **36** at 16, modal **44** at 22, all radius
 **8**. **Band exists because two chrome bands in this product are 28 tall**: the status bar
 under the terminal well and the keyboard hint bar, and 32 is clipped by the `overflow:
@@ -187,7 +187,12 @@ opacity rather than dimming, because a gradient at 40% is still a gradient. Ghos
 the control with `aria-describedby` and its id is per instance. `label` is the accessible name
 for a button whose child is a glyph, which the run timeline's transport is the library's
 first of; it is optional and must stay so, because an `aria-label` beside visible words
-replaces what the reader sees with what the author wrote.
+replaces what the reader sees with what the author wrote. **`shrink` is the one exception to
+`flex: 0 0 auto`**, off by default and adding `is-shrinkable` with `min-width: 0`: a label
+that wrapped inside a 28px control would be worse than a row that overflows, and what earns
+the exception is a control whose content is a *name* (a branch, a profile, a model) where
+an ellipsis is honest and the alternative is the top bar drawn past the window's right edge.
+`design/columns.test.ts` measures the bar's floor on exactly that distinction.
 `button.dom.test.tsx`: 16 tests.
 
 ### Segmented: `.glow-segmented`
@@ -222,13 +227,22 @@ stays in the interface face, because mono is what says *a program will look this
 
 ### Kebab: `.glow-kebab`
 
-`Kebab({ items, disabledReason? })`. A **24px** hit target opening a **240px** sheet at
-radius **10** with elevation 3, glass, and `fade-in` over 120ms. Rows are **32**
-(`--h-32`) at 12.5px with a hairline between them, a chord at the right in mono 10.5, and a
-destructive row in red. **The first disabled row's reason is in the menu's footer**, not
-beside the row, because a row is 32px of a 240px sheet with nowhere beside it, and
-`aria-describedby` joins the two. Escape closes it from the menu as well as from the
-trigger, and puts the keyboard back on the trigger. `kebab.dom.test.tsx`: 11 tests.
+`Kebab({ items, disabledReason?, trigger?, triggerLabel?, footer? })`. A **24px** hit
+target opening a **240px** sheet at radius **10** with elevation 3, glass, and `fade-in`
+over 120ms. Rows are **32** (`--h-32`) at 12.5px with a hairline between them, a chord at
+the right in mono 10.5, and a destructive row in red. **The first disabled row's reason is
+in the menu's footer**, not beside the row, because a row is 32px of a 240px sheet with
+nowhere beside it, and `aria-describedby` joins the two. Escape closes it from the menu as
+well as from the trigger, and puts the keyboard back on the trigger.
+
+**The sheet is out of flow, against a `.glow-kebab-wrap` that paints nothing.** In flow it
+was a 240px block that pushed a table row apart and would have made the command bar taller
+than the one height no surface may change. `trigger` puts something other than the glyph in
+the button, since the shell's identity is this menu behind an avatar and a name, and it gives
+way, `flex: 0 1 auto`, because a person's name is a string nobody can bound; `triggerLabel`
+names it. `footer` is a line at the foot about the *menu* rather than about a row, which is
+where a build that ships through no installer says which build it is, and it is drawn under
+the disabled row's reason rather than above it. `kebab.dom.test.tsx`: 15 tests.
 
 ### Empty: `.empty` plus `.glow-empty-absent` / `.glow-empty-route`
 
@@ -565,9 +579,75 @@ spacer for the macOS traffic lights past the band's own 16px inset, carrying
 `data-tauri-drag-region`: the webview covers the title bar, so this is what makes the window
 draggable at all, then the mark with the product's name, then the tab row over
 `TAB_SURFACES`. Centre: the palette pill at the design's **480** as a flex basis, `--h-44`.
-Right: the controls the bar had before the v3 frame, moved rather than rebuilt, which are the
-repository chip, the waiting chip, the agent profile picker and the application menu. Replaced by
-the design's cluster in the task after this one.
+Right: the design's own cluster, six components under this directory, in the design's order: the
+default agent and model chip, the git chip, the token sparkline, the health dot, the bell and the
+identity. Each draws nothing when it has nothing to say, so the cluster is shorter in a fresh
+window than in a working one, and each is its own file because each answers a different question.
+
+The waiting chip left with the controls this replaced. It counted agents in a waiting state; the
+bell's badge is a longer list, and two amber counts in one bar would be two answers to one question.
+The bar's two live regions stay exactly where they were: they are what a screen reader hears, and a
+popover nobody has opened announces nothing.
+
+### DefaultAgentChip: what a launch will use
+
+`DefaultAgentChip({ keymap })`. The Glow ghost `Button` at the **band** rung, holding a sensitive
+marker, the runtime's own id in mono, the profile's name and, only where the profile names one,
+the model, each `.truncate` capped and the control itself `shrink`, so the names elide before the
+bar overflows. "No agent profile" where none is selected, which is not "no agent": there may be
+several on the machine, and what is absent is a profile saying which one to use.
+
+**No model is drawn for a profile that names none.** The choice is then the runtime's own default,
+and Tervin does not know what that is until a session reports one: the status bar draws *that*,
+from `thread_info`. The menu under it is the agent profile picker moved rather than rebuilt: the
+same rows, the same duplicate-id refusal, the same ⇧⌘P. `agentchip.dom.test.tsx`: 6 tests.
+
+### GitChip: the branch, and whether the tree is dirty
+
+`GitChip()`, no props. The band button again, with the 12px branch glyph, the branch in mono and
+`[!?]` in amber when the working tree is dirty, the porcelain's own two marks, as text, because
+colour is never the only statement of a state. Two facts and no more: ahead, behind and a
+half-finished rebase are the status bar's branch slot, and the count of changed files is Review's
+rail badge. Drawn only while the focused pane is inside the repository the project's status
+describes, and it opens Review. `gitchip.dom.test.tsx`: 5 tests.
+
+### TokenSparkline: the shape of what is being spent, where a runtime said
+
+`TokenSparkline()`, no props. The Glow `Sparkline` at the design's **40 by 20**, stroked in the
+accent, over the sum of the running Threads' `costSeries` normalised against its own peak. **It
+draws no element at all** when nothing is running, when nothing running reported tokens, or when one
+reading has arrived: the library's "no tokens reported" sentence is right inside a chart and wrong
+in a band, where a field with nothing behind it draws nothing. `tokensparkline.dom.test.tsx`: 6
+tests.
+
+### HealthDot: who owns the panes
+
+`HealthDot()`, no props. A 6px `.dot` with three tones and three sentences, in its `aria-label` and
+its `title` alike: green "Daemon connected", red "Daemon lost: <reason>", muted "This window owns
+its panes". There is no fourth state: the design's amber *reconnecting* is not drawn, because
+nothing observes one, and nothing is drawn before the environment has answered.
+`healthdot.dom.test.tsx`: 4 tests.
+
+### Bell: what is waiting, what failed, what finished out of sight
+
+`Bell()`, no props. The band button with a 16px glyph, the Glow chip badge hung off its corner at
+`top: -3, right: -4`, and a **340px** `.overlay-surface` under it. The list is `bellItems`, derived
+on every render and stored nowhere: a decision waiting with the deadline it is under, an agent
+waiting that has asked nothing, one row for the errors logged since Debug was looked at, and a row
+per command that finished in a pane you are not looking at. The badge is the length of that list and
+glows only while something is waiting on a person. `bell.dom.test.tsx`: 10 tests.
+
+### Identity: who git would commit as, and the menu about Tervin
+
+`Identity({ keymap })`. A 28px disc with an initial, the name `git config --get user.name` answers
+in the open project, the project's leaf name under it in mono with the whole path in its `title`,
+and the Glow `Kebab`'s sheet behind it. **No name is drawn where git has none**, for a clone with no
+global identity or a directory that is not a repository, and the initial then comes from the project.
+The menu is the former application menu: Settings, Keyboard shortcuts, Debug log, and the three rows
+that leave the window, dimmed together with the reason at the foot when the build has no opener. The
+build's version is the menu's footer, which with Settings → About is the only place a tree built
+from source says which build it is. `identity.dom.test.tsx`: 7 tests, and
+`identity.noopener.dom.test.tsx`: 2.
 
 ### SurfaceRail: the twelve, at 64 or 220
 

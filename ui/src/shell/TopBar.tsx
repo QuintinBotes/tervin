@@ -24,35 +24,32 @@
  * still says its own name and shows its chord at the narrowest window rather than eliding
  * to a glyph.
  *
- * **The right cluster is what the bar had before this task and is not the design's.** The
- * agent profile picker, the waiting chip, the repository chip and the application menu are
- * the controls that were in the bar already, moved rather than rebuilt; task 3 replaces them
- * with the default agent and model chip, the git chip, the token sparkline, the health dot,
- * the bell and the identity. Saying that here is cheaper than discovering it: this cluster
- * is a staging post and not a design decision.
+ * **The right cluster is the design's six, in the design's order**: what a launch will use,
+ * the branch, the tokens where a runtime reported any, the daemon's state, what is waiting,
+ * and who git would commit as. Each is a component of its own under this directory, because
+ * each answers a different question and only one of them is a menu.
+ *
+ * **The waiting chip left with them.** It counted agents in a waiting state and sat beside
+ * the controls this cluster replaces; the bell's badge is the count now, and it is a longer
+ * list than the chip's: decisions with a deadline on them, agents waiting that have asked
+ * nothing, errors since Debug was looked at, and commands that finished out of sight. Two
+ * amber counts in one bar would be two answers to one question.
  */
 
-import { useEffect, useRef } from "react";
 import { Tabs, TopBar as GlowTopBar, type TabItem } from "../design/glow";
 // The derivations and the two live-region sentences are `App.tsx`'s, imported rather than
 // copied: two components reading one store is one answer twice, and two components each
 // deriving a sentence from a copy of the rule is one answer and a divergence waiting to
 // happen.
-import {
-  finishedElsewhere,
-  focusedPaneIsInProject,
-  OFF_SCREEN,
-  projectName,
-  waitingPhrase,
-  withChord,
-  TAB_SURFACES,
-} from "../App";
-import { AppMenu } from "../components/AppMenu";
+import { finishedElsewhere, OFF_SCREEN, waitingPhrase, TAB_SURFACES } from "../App";
 import { Mark, SearchGlyph } from "../components/Mark";
-import { profileRows, shadowedProfileNote } from "../components/ThreadPanel";
+import { Bell } from "./Bell";
+import { DefaultAgentChip } from "./DefaultAgentChip";
+import { GitChip } from "./GitChip";
+import { HealthDot } from "./HealthDot";
+import { Identity } from "./Identity";
+import { TokenSparkline } from "./TokenSparkline";
 import type { Keymap } from "../lib/keymap";
-import { t } from "../lib/strings";
-import { tierLabel, tierRung } from "../lib/threadstate";
 import { useWorkspace, type Surface } from "../lib/store";
 
 /**
@@ -77,43 +74,10 @@ const PALETTE_PILL = 480;
 
 export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number }) {
   const s = useWorkspace();
-  // In the store rather than in this component, because ⇧⌘P opens it and `runAction` has
-  // only the store to reach.
-  const profileOpen = s.profileMenuOpen;
-  const setProfileOpen = s.setProfileMenu;
-  const profileMenuRef = useRef<HTMLDivElement | null>(null);
-  // The branch, and only while the focused pane is somewhere it describes. `gitStatus` is
-  // the *project's* status, so it is about a repository that is still open while the pane
-  // may have walked out of it: `cd ~`, and the bar went on naming a branch over a shell in
-  // a directory git has never heard of.
-  const git = focusedPaneIsInProject(s) ? s.gitStatus : null;
-  const profile = s.agents?.profiles.find((p) => p.id === s.activeProfileId);
-  // The adapter's own id, `claude-code`, `acp`, `codex`, and not a prettier name: there is
-  // no table of prettier names to read and inventing one here would be a second vocabulary
-  // for the same thing.
-  const profileRuntime = profile?.runtime_id ?? null;
-  const changed = git?.files.filter((f) => f.stage !== "untracked").length ?? 0;
-  // Null when the action has been unbound, and each cap below is drawn only when there is a
-  // chord to draw: a key cap is a bordered box, and an empty one is a control that says
-  // nothing while looking like it should.
-  const profileChord = keymap.keysFor("agent.profile");
+  // Null when the action has been unbound, and the cap is drawn only when there is a chord
+  // to draw: a key cap is a bordered box, and an empty one is a control that says nothing
+  // while looking like it should.
   const paletteChord = keymap.keysFor("palette.open");
-  const agentsChord = keymap.keysFor("surface.agents");
-
-  // Any click outside closes the profile menu.
-  useEffect(() => {
-    if (!profileOpen) return;
-    const close = () => setProfileOpen(false);
-    window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
-  }, [profileOpen, setProfileOpen]);
-
-  // Opened by ⇧⌘P, the keyboard is wherever it was, in a pane most likely. Focusing the
-  // menu is what makes Tab walk its profiles rather than the document behind it, and it is
-  // why the menu is in `overlayOpen`: without that the pane would take the keyboard back.
-  useEffect(() => {
-    if (profileOpen) profileMenuRef.current?.focus();
-  }, [profileOpen]);
 
   // The five, from the one list. A badge here would be a count of what is *inside* a
   // surface, which is a different claim from the rail's amber "waiting on you", and there
@@ -145,23 +109,13 @@ export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount:
               was removed twice went on naming a project the focused pane had left. */}
           <button
             className="lockup"
-            data-testid="identity"
+            data-testid="lockup"
             onClick={() => s.setPalette(true)}
-            title={[
-              s.environment?.project_root ?? "No project",
-              // "No git status" rather than "not a repository": `refreshGit` answers null
-              // for a directory that is not a repository *and* for a call that failed, and
-              // the two are not distinguishable from here.
-              git
-                ? git.detached
-                  ? "detached HEAD"
-                  : (git.branch ?? "no branch")
-                : "No git status",
-              changed > 0 ? `${changed} changed file${changed === 1 ? "" : "s"}` : null,
-              "Opens the command palette.",
-            ]
-              .filter(Boolean)
-              .join("\n")}
+            // The project and the branch used to be in this tooltip as well, and they left
+            // with the cluster that had no room for them: the identity draws the project
+            // and the git chip draws the branch, both as text on screen rather than as a
+            // tooltip on the mark. What is left is what the control does.
+            title="Opens the command palette."
             style={{ flex: "0 0 auto" }}
           >
             <Mark size={20} />
@@ -228,206 +182,16 @@ export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount:
             {finishedElsewhere(s.finishedBlocks)}
           </span>
 
-          {git && (
-            <button
-              className="ctl"
-              data-testid="identity-branch"
-              onClick={() => s.setSurface("review")}
-              title={[
-                git.detached ? "detached HEAD" : (git.branch ?? "no branch"),
-                changed > 0 ? `${changed} changed file${changed === 1 ? "" : "s"}` : null,
-                "Opens Review.",
-              ]
-                .filter(Boolean)
-                .join("\n")}
-              // `flex` beside the `minWidth`, and without it the `minWidth` does nothing:
-              // `.ctl` is `flex: 0 0 auto`, so this button never shrank whatever its
-              // minimum was and the `.truncate` spans inside it could never fire. `0 1
-              // auto` rather than `1 1 auto`: it gives way under pressure and does not grow
-              // into space the bar would rather leave empty.
-              style={{ minWidth: 0, flex: "0 1 auto" }}
-            >
-              <span className="mono truncate" style={{ maxWidth: 120 }}>
-                {projectName(s.environment?.project_root)}
-              </span>
-              <span className="ctl-split" aria-hidden="true" />
-              <span className="mono truncate dim" style={{ maxWidth: 130 }}>
-                {git.detached ? "detached" : (git.branch ?? "no branch")}
-              </span>
-              {/* The dirty count, inside the git control rather than beside it: how many
-                  files have changed is a fact about this branch. Amber because it is the
-                  one part of this control that is a state rather than a name. */}
-              {changed > 0 && (
-                <span className="row" style={{ gap: 3 }}>
-                  <span className="dot dot-amber" aria-hidden="true" />
-                  <span className="mono tabular tone-amber">{changed}</span>
-                </span>
-              )}
-            </button>
-          )}
-
-          {/* Rendered only while something is actually waiting: a chip that is present and
-              empty teaches the eye to stop reading it. No dot inside it beyond the amber
-              one that is the whole control's tone, and the dot does not pulse: a thing that
-              moves forever in the corner of the eye is the interface asking to be noticed
-              rather than saying something. */}
-          {waitingCount > 0 && (
-            <button
-              className="chip-waiting"
-              data-testid="waiting-chip"
-              onClick={() => s.setSurface("agents")}
-              title={t("app.waiting.title")}
-            >
-              <span className="dot dot-amber" aria-hidden="true" />
-              {waitingPhrase(waitingCount)}
-              {agentsChord && <kbd>{agentsChord}</kbd>}
-            </button>
-          )}
-
-          {/* Agent profile: how multiple accounts and installs are switched. */}
-          <div style={{ position: "relative" }} onClick={(e) => e.stopPropagation()}>
-            <button
-              className="ctl"
-              data-testid="agent-profile-button"
-              onClick={() => setProfileOpen(!profileOpen)}
-              title={withChord(keymap, t("app.profile.label"), "agent.profile")}
-            >
-              {/* Whether this profile is one the user marked sensitive. Amber against teal
-                  is the whole of it: the chip beside says the runtime and the profile's
-                  name, and neither changes when the mark is set. */}
-              <span
-                className={`dot ${profile?.sensitive ? "dot-amber" : "dot-teal"}`}
-                role="img"
-                aria-label={profile?.sensitive ? "sensitive profile" : "ordinary profile"}
-              />
-              {profileRuntime && (
-                <>
-                  <span className="mono dim truncate" style={{ maxWidth: 96 }}>
-                    {profileRuntime}
-                  </span>
-                  <span className="ctl-split" aria-hidden="true" />
-                </>
-              )}
-              <span className="truncate" style={{ maxWidth: 130 }}>
-                {profile?.name ?? "No agent"}
-              </span>
-              <span className="dim">▾</span>
-            </button>
-
-            {profileOpen && (
-              <div
-                ref={profileMenuRef}
-                data-testid="agent-profile-menu"
-                className="overlay-surface col"
-                // A group rather than a `menu`: the ARIA menu pattern promises arrow-key
-                // navigation and a roving tabindex, and this list is walked with Tab. A
-                // role claiming keys that are not implemented is the interface equivalent
-                // of a capability claimed on configuration.
-                role="group"
-                aria-label={t("app.profile.label")}
-                tabIndex={-1}
-                style={{
-                  position: "absolute",
-                  top: "calc(100% + 4px)",
-                  right: 0,
-                  width: 300,
-                  zIndex: 200,
-                }}
-              >
-                <div
-                  className="row"
-                  style={{
-                    padding: "var(--sp-2) var(--sp-6)",
-                    borderBottom: "1px solid var(--tervin-line)",
-                  }}
-                >
-                  <span className="label grow">{t("app.profile.label")}</span>
-                  {profileChord && <kbd>{profileChord}</kbd>}
-                </div>
-                {/* `profileRows` and not the list itself, because `agents.toml` can hold
-                    two profiles under one id and this menu is where React said so first.
-                    Both rows are kept, because the file has two and hiding one would leave
-                    nothing on screen saying so, and the second is refused, because every
-                    lookup that resolves a profile takes the first match. */}
-                {profileRows(s.agents?.profiles ?? []).map(({ profile: p, key, shadowed }) => {
-                  // What the profile *is*, from the adapter it names rather than from the
-                  // shape of its own fields. Absent when the profile names a runtime the
-                  // registry has not got, which is a real state and reads as no claim
-                  // rather than as a wrong one.
-                  const tier = s.agents?.tiers?.[p.runtime_id];
-                  return (
-                    <button
-                      key={key}
-                      className="list-row"
-                      disabled={shadowed}
-                      title={shadowed ? shadowedProfileNote(p.id, s.agents?.profiles_path) : undefined}
-                      // A shadowed row is never the selected one: the selection resolves to
-                      // the first profile under this id, which is the row above.
-                      aria-selected={!shadowed && p.id === s.activeProfileId}
-                      onClick={() => {
-                        s.setActiveProfile(p.id);
-                        setProfileOpen(false);
-                      }}
-                    >
-                      <span
-                        className={`dot ${p.sensitive ? "dot-amber" : "dot-teal"}`}
-                        role="img"
-                        aria-label={p.sensitive ? "sensitive profile" : "ordinary profile"}
-                      />
-                      <span className="col grow" style={{ gap: "var(--sp-0)" }}>
-                        <span className="truncate" style={{ fontSize: "var(--text-control)" }}>
-                          {p.name}
-                        </span>
-                        <span className="mono meta truncate">
-                          {/* The address, for a profile that launches nothing: it is the
-                              only thing an endpoint has to say which server a Thread would
-                              reach, and two endpoints are otherwise told apart by their
-                              names alone. */}
-                          {Object.entries(p.env)
-                            .map(([k, v]) => `${k}=${v}`)
-                            .join(" ") ||
-                            p.binary ||
-                            p.endpoint ||
-                            ""}
-                        </span>
-                      </span>
-                      {tier && (
-                        <span className="chip" title={tierLabel(tier)}>
-                          {tierRung(tier)}
-                        </span>
-                      )}
-                      {/* The word beside the refusal, because a row that is only dimmer is
-                          a row somebody reads as "not chosen" rather than "cannot be
-                          chosen". */}
-                      {shadowed && <span className="meta">duplicate id</span>}
-                      {!shadowed && p.id === s.activeProfileId && (
-                        <span className="tone-teal">✓</span>
-                      )}
-                    </button>
-                  );
-                })}
-                <div className="row" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
-                  <span className="meta grow">{t("app.profile.default")}</span>
-                  <button
-                    className="btn btn-xs"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      s.setSurface("settings");
-                    }}
-                  >
-                    Manage
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* The application menu, which is about Tervin rather than about what is in the
-              window: which build this is, and where the keyboard, the log and the
-              documentation are. It was in the footer dock, past a divider, and the dock is
-              gone; task 3 folds these rows into the identity menu the design draws, and
-              until then they are the last thing in the cluster. */}
-          <AppMenu keymap={keymap} />
+          {/* The design's own order, left to right: what a launch will use, the branch,
+              the tokens where any were reported, the daemon's state, what is waiting, and
+              who git would commit as. Each draws nothing when it has nothing to say, which
+              is why the cluster is shorter in a fresh window than in a working one. */}
+          <DefaultAgentChip keymap={keymap} />
+          <GitChip />
+          <TokenSparkline />
+          <HealthDot />
+          <Bell />
+          <Identity keymap={keymap} />
         </>
       }
     />

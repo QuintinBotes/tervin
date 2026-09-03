@@ -89,7 +89,7 @@ function backend(): void {
 
 /** The picker, opened the way a user opens it. */
 async function openPicker(container: HTMLElement): Promise<HTMLElement> {
-  const button = container.querySelector('[data-testid="agent-profile-button"]');
+  const button = container.querySelector('[data-testid="default-agent-chip"]');
   expect(button, "the composer has no profile button").not.toBeNull();
   await act(async () => {
     fireEvent.click(button!);

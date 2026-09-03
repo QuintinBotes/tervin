@@ -72,7 +72,7 @@ import {
 } from "./layouts";
 // The direction is one-way and stays that way: `threadstate` imports `api` and nothing
 // else, so the store may read it and it may never read the store.
-import { deckGroup } from "./threadstate";
+import { deckGroup, threadStatus } from "./threadstate";
 // The only sentences this file says that a reader is meant to read. Every other notice
 // here is a literal at its call site, which is where the tree still keeps its copy —
 // these two are in the catalogue because they are the reports the honesty rule requires
@@ -2189,6 +2189,24 @@ interface WorkspaceState {
    * not a Thread the workspace has: nothing else reads this map.
    */
   heldThreadEvents: Record<string, HeldThreadEvents>;
+  /**
+   * How many tokens each `cost.updated` added, per Thread, oldest first.
+   *
+   * Deltas rather than totals, because the shape a sparkline draws is the *rate*: a
+   * running total only ever climbs, so a line through it is the same line for an agent
+   * that has stopped and one that is halfway through a large file.
+   *
+   * A Thread appears here only once a runtime has reported tokens. That is the whole of
+   * the honesty claim the top bar's sparkline rests on: a Claude Code hook reports none, a
+   * runtime may report money without tokens, and neither of those is a series of zeroes.
+   * An absent key is *nothing was reported*, and the interface draws no line for it.
+   *
+   * Written by {@link WorkspaceState.appendThreadEvent} and read by the top bar. Not
+   * derived from `threads[id].events` at render time, although it could be: the events are
+   * appended to on every message, so a reader deriving the series would walk a Thread's
+   * whole timeline on each frame of output.
+   */
+  costSeries: Record<string, number[]>;
   activeThreadId: string | null;
   /**
    * Prompts Tervin is holding, per Thread, because the runtime would refuse them.
@@ -4267,6 +4285,85 @@ function putHeld(
   };
 }
 
+/**
+ * How many points of a Thread's token series are kept.
+ *
+ * The design draws this line 40px wide and the Glow stat chip draws its own at 60, so 60
+ * points is one point per pixel at the widest a sparkline is ever painted in this product.
+ * Past that the shape stops changing, since two samples land on one column, and what grows
+ * instead is an array that lives as long as the window: an agent left running overnight
+ * emits a `cost.updated` per turn, and nothing else would ever drop them.
+ *
+ * The oldest go, because a sparkline is the recent shape by definition.
+ */
+const COST_SERIES_POINTS = 60;
+
+/**
+ * Every token field a `cost.updated` snapshot carried, added up, or null where it carried
+ * none.
+ *
+ * The four field names and the argument for summing them are `App.tsx`'s `railCost`, which
+ * is where they are explained: the four are disjoint by contract, and the contract lives on
+ * `CostSnapshot` in `tervin-core` rather than on either reader. This is a second reader and
+ * not a second decision: it is here rather than imported because `App.tsx` imports this
+ * module, so the arrow only goes one way.
+ *
+ * Null rather than zero when the snapshot has no token field at all. A runtime that priced
+ * the work without counting tokens has reported money, not a zero token count, and a series
+ * of zeroes drawn from that would be a measurement nobody took.
+ */
+function tokensInSnapshot(payload: Record<string, unknown>): number | null {
+  const value = (payload as { snapshot?: unknown }).snapshot;
+  if (!value || typeof value !== "object") return null;
+  const snapshot = value as Record<string, unknown>;
+  let total: number | null = null;
+  for (const key of ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"]) {
+    const field = snapshot[key];
+    if (typeof field !== "number" || !Number.isFinite(field)) continue;
+    total = (total ?? 0) + field;
+  }
+  return total;
+}
+
+/**
+ * The token total of the newest `cost.updated` already on a Thread, or null where it has
+ * none.
+ *
+ * Backwards and stopping at the first one, because a snapshot is cumulative: what the next
+ * one adds is the difference against the one before it, and the one before it is the last
+ * event of this kind rather than the last event.
+ */
+function previousTokens(events: api.TervinEvent[]): number | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event?.payload.type !== "cost.updated") continue;
+    return tokensInSnapshot(event.payload);
+  }
+  return null;
+}
+
+/**
+ * The Thread's series with this snapshot's contribution on the end.
+ *
+ * Returns the map unchanged when the snapshot reported no tokens, which is what keeps an
+ * absent key meaning *nothing was reported*. Clamped at zero: a runtime that reports the
+ * turn's usage rather than the session's makes the difference negative, and a negative
+ * point in a series drawn as a rate is a picture of tokens being given back.
+ */
+function withCostPoint(
+  series: Record<string, number[]>,
+  threadId: string,
+  events: api.TervinEvent[],
+  payload: Record<string, unknown>,
+): Record<string, number[]> {
+  const total = tokensInSnapshot(payload);
+  if (total === null) return series;
+  const before = previousTokens(events);
+  const delta = Math.max(0, total - (before ?? 0));
+  const kept = [...(series[threadId] ?? []), delta].slice(-COST_SERIES_POINTS);
+  return { ...series, [threadId]: kept };
+}
+
 /** Hold an event for a Thread the window has not been told about yet. */
 function holdThreadEvent(
   s: WorkspaceState,
@@ -4448,6 +4545,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   threads: {},
   heldThreadEvents: {},
+  costSeries: {},
   activeThreadId: null,
   queuedPrompts: {},
   composerDrafts: {},
@@ -6863,8 +6961,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           ? [...s.notices, planReadyNotice(s)]
           : s.notices;
 
+      // The token series, appended before the event joins the timeline: what this
+      // snapshot adds is measured against the newest one already there, and adding the
+      // event first would measure it against itself.
+      const costSeries =
+        event.payload.type === "cost.updated"
+          ? withCostPoint(s.costSeries, event.thread_id, existing.events, event.payload)
+          : s.costSeries;
+
       return {
         notices,
+        costSeries,
         threads: {
           ...s.threads,
           [event.thread_id]: { ...existing, events: [...existing.events, event] },
@@ -7796,6 +7903,125 @@ export function answerStillReaches(request: api.ApprovalRequest, now: number): b
   // telling somebody their answer arrived too late when it did not is the one that stops
   // them answering at all.
   return !Number.isFinite(until) || now <= until;
+}
+
+/**
+ * One line in the bell's list: what happened, and where to go about it.
+ *
+ * `tone` is the state's colour and never the only statement of it, since every row says the
+ * same thing in words, and `surface` is where the row goes, which is always somewhere the
+ * evidence actually is rather than a surface that merely mentions it.
+ */
+export interface BellItem {
+  id: string;
+  /** What happened, in one line. */
+  text: string;
+  /** The second line: which deadline this is under, or where it happened. */
+  detail: string;
+  tone: "amber" | "red" | "green";
+  surface: Surface;
+}
+
+/**
+ * Which deadline a waiting decision is under, in the words of the thing that is waiting.
+ *
+ * The two are a fact about the runtime and not a preference: an ACP agent and the
+ * `can_use_tool` bridge block on the answer for as long as it takes, and Claude Code's
+ * `PreToolUse` hook does not: `HOOK_TIMEOUT_SECS` gives the client five seconds and
+ * `HOLD_BUDGET` holds the call for three and a half of them, after which the tool call
+ * proceeds. `holds_until` is present on exactly the second kind, which is why it is what
+ * this reads: the request carries no runtime name, and the deadline is the distinction.
+ *
+ * **Never a countdown and never an average.** "About 3.5 seconds" is what the hook does
+ * every time; a number counting down would be Tervin narrating a race it has already lost
+ * in most cases, and an average across the two kinds would describe neither.
+ */
+function deadlineSentence(request: api.ApprovalRequest, now: number): string {
+  if (!request.holds_until) {
+    return "The agent waits for as long as you take.";
+  }
+  return answerStillReaches(request, now)
+    ? "A Claude Code hook: held about 3.5 seconds, then the tool call proceeds."
+    : t("inbox.tooLate");
+}
+
+/**
+ * What the bell has to show, newest concern first.
+ *
+ * **Derived on every read and stored nowhere.** A notification list kept in the store is a
+ * second copy of facts the store already holds, and the copy is what goes stale: a decision
+ * answered in the approval sheet would leave a row in a list nothing told about it.
+ *
+ * The four sources are the ones the shell already announces out loud, gathered into a place
+ * a sighted reader can find them: the top bar has one live region for agents waiting on
+ * you and one for commands that finished out of sight, and neither has ever had a visible
+ * form.
+ *
+ * - **Every decision waiting**, with the deadline it is under. These are questions rather
+ *   than agents, which is the distinction {@link pendingDecisions} draws.
+ * - **Every agent waiting on you that has asked no question.** A Thread holding a request
+ *   is already a row above, so counting it again would report one wait twice; a Thread
+ *   `awaiting_input` or `review_required` has no request at all and would otherwise be
+ *   reported nowhere.
+ * - **Errors logged since Debug was last looked at.** One row and not one per error: the
+ *   count is the fact, and `unseenLogErrors` is cleared by opening the surface, which is
+ *   what makes "since you last looked" true of it. A Thread that failed is what puts most
+ *   of them there.
+ * - **Commands that finished in panes you are not looking at**, which is the second live
+ *   region, one row each.
+ *
+ * `now` is passed rather than read for {@link answerStillReaches}'s reason: the claim is
+ * testable without waiting.
+ */
+export function bellItems(state: WorkspaceState, now: number): BellItem[] {
+  const items: BellItem[] = [];
+
+  for (const request of state.pendingApprovals) {
+    items.push({
+      id: `approval:${request.id}`,
+      text: request.action,
+      detail: deadlineSentence(request, now),
+      tone: "amber",
+      surface: "agents",
+    });
+  }
+
+  const asked = new Set(state.pendingApprovals.map((request) => request.thread_id));
+  for (const thread of threadsNeedingUser(state)) {
+    if (asked.has(thread.id)) continue;
+    items.push({
+      id: `thread:${thread.id}`,
+      text: thread.title,
+      detail: threadStatus(thread, state.pendingApprovals).label,
+      tone: "amber",
+      surface: "agents",
+    });
+  }
+
+  if (state.unseenLogErrors > 0) {
+    const n = state.unseenLogErrors;
+    items.push({
+      id: "log",
+      text: `${n} error${n === 1 ? "" : "s"} logged since you last opened Debug`,
+      detail: "A Thread that failed, or a pane whose supervisor went away.",
+      tone: "red",
+      surface: "debug",
+    });
+  }
+
+  for (const [paneId, finished] of Object.entries(state.finishedBlocks)) {
+    items.push({
+      id: `block:${paneId}`,
+      text: `${finished.command} finished (${finished.status})`,
+      detail: "In a pane you are not looking at.",
+      // Green is the tone of something that is over. `status` is the command's own word
+      // for how it ended and is in the text, so the colour is not carrying the outcome.
+      tone: "green",
+      surface: "terminal",
+    });
+  }
+
+  return items;
 }
 
 /**

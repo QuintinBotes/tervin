@@ -1097,6 +1097,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::annotation_remove,
             // git
             commands::git_status,
+            commands::git_identity,
             commands::git_diff,
             commands::git_branches,
             commands::git_log,

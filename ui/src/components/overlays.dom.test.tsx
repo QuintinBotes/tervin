@@ -36,8 +36,8 @@ import { resolve } from "node:path";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { CHROMES, applyChrome } from "../design/themes";
-import { formatChord, keymapFor } from "../lib/keymap";
-import { AppMenu } from "./AppMenu";
+import { formatChord } from "../lib/keymap";
+import { Bell } from "../shell/Bell";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { CommandHistory } from "./CommandHistory";
 import { CommandPalette } from "./CommandPalette";
@@ -205,12 +205,15 @@ const OVERLAYS: Array<
   ["keyboard reference", <KeyReference key="k" />],
   ["find in pane", <SearchOverlay key="f" paneId={null} />],
   [
-    "application menu",
-    <AppMenu key="m" keymap={keymapFor({}, [])} />,
+    // The application menu was here until the v3 cluster; its rows are the identity's
+    // menu now, and that sheet is the Glow `Kebab`'s own surface rather than this
+    // recipe's. What replaces it in this list is the other popover the top bar opens.
+    "notifications",
+    <Bell key="m" />,
     // `fireEvent` rather than a bare `.click()`: React 19 flushes a state update
     // inside `act`, and a raw DOM click leaves the card unrendered when the line
     // below reads for it.
-    (view) => fireEvent.click(view.getByTestId("app-menu-button")),
+    (view) => fireEvent.click(view.getByTestId("bell")),
   ],
 ];
 

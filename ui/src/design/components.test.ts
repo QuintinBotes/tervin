@@ -969,7 +969,7 @@ describe("teal as text", () => {
       "components/AgentDeck.tsx",
       "components/ApprovalInbox.tsx",
       "components/ApprovalInbox.tsx",
-      "shell/TopBar.tsx",
+      "shell/DefaultAgentChip.tsx",
     ]);
   });
 

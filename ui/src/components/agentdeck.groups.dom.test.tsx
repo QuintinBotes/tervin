@@ -70,21 +70,16 @@ function deck(): string[] {
 
 /** What the top bar's waiting chip says, or null while it is absent. */
 /**
- * The waiting chip's sentence, without the chord cap beside it.
+ * What the bar says about agents waiting on you.
  *
- * The redesign put a `<kbd>` inside this control — where the chip takes you, on the
- * control that says you need to go — so `textContent` is the sentence plus "⌘2". The cap
- * is read off `keysFor`, so pinning it here would make this file fail when somebody
- * rebinds a key, which is a fact about the keymap and not about the count. The `<kbd>`
- * is excluded by node type instead.
+ * The top bar's live region since the v3 cluster replaced the waiting chip with the
+ * bell's badge. The badge is a count of a longer list; the sentence is still one
+ * derivation, `waitingPhrase`, and it is the claim this file is about.
  */
 function chip(): string | null {
-  const el = document.querySelector('[data-testid="waiting-chip"]');
-  if (!el) return null;
-  return [...el.childNodes]
-    .filter((n) => !(n instanceof HTMLElement && n.tagName === "KBD"))
-    .map((n) => n.textContent ?? "")
-    .join("");
+  const el = document.querySelector('[data-testid="waiting-announcement"]');
+  const said = el?.textContent ?? "";
+  return said === "" ? null : said;
 }
 
 beforeAll(() => {

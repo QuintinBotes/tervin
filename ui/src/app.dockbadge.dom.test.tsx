@@ -109,16 +109,21 @@ function onTheDock(): number {
 }
 
 /**
- * The number the chip in the bar is showing, read off the rendered text.
+ * The number the bar is showing, read off the rendered text.
  *
  * Parsed rather than taken from the store, because the store is the input both readings
  * share: reading it twice would prove only that one number equals itself.
+ *
+ * The bell's badge since the v3 cluster. It was the waiting chip, which counted agents in
+ * a waiting state and nothing else; the badge counts a longer list, and every extra
+ * source of a row is off in this fixture (no approvals, no unread log errors, no command
+ * finished out of sight), so the two numbers are the same number here on purpose.
  */
 function inTheChip(container: HTMLElement): number {
-  const chip = container.querySelector('[data-testid="waiting-chip"]');
+  const chip = container.querySelector('[data-testid="bell-badge"]');
   if (!chip) return 0;
   const shown = /^(\d+)/.exec(chip.textContent ?? "");
-  if (!shown) throw new Error(`the waiting chip reads "${chip.textContent}" and names no count`);
+  if (!shown) throw new Error(`the bell badge reads "${chip.textContent}" and names no count`);
   return Number(shown[1]);
 }
 
@@ -164,8 +169,10 @@ describe("the Dock badge", () => {
     // The claim the feature is actually making, from one render: the icon and the chip
     // are the same number, because they are the same derivation.
     expect(onTheDock()).toBe(inTheChip(container));
-    expect(container.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
-      "2 agents waiting on you⌘3",
+    // And the sentence, which is the live region rather than the badge: the badge is a
+    // count and the announcement is what a screen reader hears.
+    expect(container.querySelector('[data-testid="waiting-announcement"]')?.textContent).toBe(
+      "2 agents waiting on you",
     );
   });
 
@@ -189,7 +196,7 @@ describe("the Dock badge", () => {
     // Zero, and the host is what turns that into an absent badge rather than a badge
     // reading "0" — `macos::dock::badge_for` and the test beside it hold that half.
     expect(onTheDock()).toBe(0);
-    expect(container.querySelector('[data-testid="waiting-chip"]')).toBeNull();
+    expect(container.querySelector('[data-testid="bell-badge"]')).toBeNull();
   });
 
   it("is_not_set_again_when_a_waiting_thread_carries_on_emitting_events", async () => {

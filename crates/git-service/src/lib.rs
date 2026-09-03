@@ -29,9 +29,11 @@
 )]
 
 pub mod diff;
+pub mod identity;
 pub mod model;
 
 pub use diff::parse_unified_diff;
+pub use identity::Identity;
 pub use model::{
     Branch, ChangeKind, Commit, DiffLine, DiffLineKind, DiffMode, FileDiff, FileStatus, Hunk,
     RepoStatus, StageState, Worktree,

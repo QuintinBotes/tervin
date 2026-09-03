@@ -159,3 +159,60 @@ describe("the Glow kebab", () => {
     expect(container.querySelector(".glow-kebab")).toBeNull();
   });
 });
+
+describe("the same sheet behind something other than the glyph", () => {
+  it("draws_the_callers_trigger_and_names_it_rather_than_calling_it_more_actions", () => {
+    // The shell's identity is this menu opened from an avatar and a name. The alternative
+    // was a second menu: two implementations of rows, chords, Escape and focus return, one
+    // of which would get the next fix.
+    const { container, getByText } = render(
+      <Kebab items={ITEMS} trigger={<span>Quintin Botes</span>} triggerLabel="Tervin" />,
+    );
+
+    const trigger = container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!;
+    expect(getByText("Quintin Botes")).toBeTruthy();
+    expect(trigger.getAttribute("aria-label")).toBe("Tervin");
+    // The 24px square is undone rather than overridden piecemeal: a trigger holding an
+    // avatar, a name and a chevron is a control with a shape of its own.
+    expect(trigger.className).toContain("is-custom");
+  });
+
+  it("keeps_the_glyph_and_its_own_name_when_no_trigger_is_given", () => {
+    const { container } = render(<Kebab items={ITEMS} />);
+    const trigger = container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!;
+    expect(trigger.getAttribute("aria-label")).toBe("More actions");
+    expect(trigger.className).not.toContain("is-custom");
+    // The kebab glyph is a character in a fixed slot rather than a path: `⋮` is in
+    // neither bundled subset, so the platform supplies it.
+    expect(trigger.querySelector(".glow-glyph-kebab")).toBeTruthy();
+  });
+
+  it("draws_a_footer_that_is_about_the_menu_under_the_reason_that_is_about_a_row", () => {
+    // Two kinds of sentence, and the order is the argument: a reason is joined to the row
+    // it explains by `aria-describedby`, so it stays next to the rows; a fact about the
+    // application has no row and goes last.
+    const { container } = render(
+      <Kebab
+        items={ITEMS}
+        disabledReason="Resolve open questions in this spec first"
+        footer={<span>Version 2.2.0</span>}
+      />,
+    );
+    fireEvent.click(container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!);
+
+    const sheet = container.querySelector(".glow-kebab")!;
+    const reason = sheet.querySelector(".glow-kebab-reason")!;
+    const footer = sheet.querySelector(".glow-kebab-footer")!;
+    expect(footer.textContent).toBe("Version 2.2.0");
+    expect(
+      reason.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING,
+      "the application's own line was drawn above a row's reason",
+    ).toBeTruthy();
+  });
+
+  it("draws_no_footer_when_the_caller_passes_none", () => {
+    const { container } = render(<Kebab items={ITEMS} />);
+    fireEvent.click(container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!);
+    expect(container.querySelector(".glow-kebab-footer")).toBeNull();
+  });
+});

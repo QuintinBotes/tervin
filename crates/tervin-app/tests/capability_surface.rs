@@ -67,7 +67,7 @@ const AUDITED: &[(&str, &str)] = &[
         "opener:allow-open-url",
         "activateLink in ui/src/components/TerminalPane.tsx, followTarget in \
          ui/src/components/MarkdownView.tsx, and the three rows that leave the window in \
-         ui/src/components/AppMenu.tsx. The second caller opens a link in a rendered \
+         ui/src/shell/Identity.tsx. The second caller opens a link in a rendered \
          markdown document — including a .tervin/notebooks/ file, which arrives with a \
          clone and is readable without consent — so its urls come from a committed file \
          rather than from what a program printed. The scope is still right for it: \

@@ -605,6 +605,39 @@ rather than as a second opinion.
 `two_threads_editing_one_file_each_see_only_their_own_change` run against real repositories and real
 `git`.
 
+### Who a commit here would be signed with, and why git is asked rather than read
+
+`git-service/src/identity.rs` runs `git config --get user.name` and `--get user.email` in the
+repository, and the command `git_identity` hands the pair to the window. It exists because agents
+commit: a Thread's work lands under whatever `git commit` would sign it with, and the top bar draws
+that name. Reading `~/.gitconfig` directly would have been Tervin's own opinion of what git would do
+(an `includeIf` on a directory, a `--local` override for a work repository and a global default all
+resolve in the checkout and nowhere else), and the whole reason this crate shells out is that it has
+no opinion.
+
+**Absent is an answer, and it is the common one.** Both fields are `Option`, and a fresh clone on a
+machine with no global identity has neither; so does a directory that is not a repository, and the
+two are deliberately not distinguished, for the reason `git_status` answers `null` in both cases.
+A caller that had to tell them apart would be asking a question nothing on this path can act on.
+`a_repository_with_no_identity_reports_neither_rather_than_an_empty_name` runs against a real
+temporary repository with `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` pointed at `/dev/null`,
+because otherwise it would be asserting something about the machine running the suite. That
+suppression belongs to the test and never to the product: a global identity is where almost every
+identity lives.
+
+### A token series is deltas, and a Thread with no series reported nothing
+
+The window keeps `costSeries: Record<ThreadId, number[]>` beside the Threads, appended in
+`appendThreadEvent` whenever a `cost.updated` carries a token field: the point is the *difference*
+against the newest snapshot already on that Thread, clamped at zero, bounded to the last sixty. Two
+decisions are load-bearing. Deltas rather than totals, because a running total only ever climbs and a
+line through it is the same line for an agent that has stopped and one halfway through a large file.
+And a Thread appears in the map only once a runtime has reported tokens, so an absent key means
+*nothing was reported* rather than zero. A Claude Code hook reports no usage, and a runtime can
+price the work in dollars without counting tokens. The top bar's sparkline rests entirely on that
+distinction: it draws the sum of the running Threads' series and draws nothing at all when there is
+none, because a flat line at zero is a measurement and "nobody reported one" is not.
+
 ## Shell integration is injected, not requested
 
 Blocks need the shell to report prompt boundaries, and asking a user to edit their rc file first

@@ -482,7 +482,7 @@ describe.each(SURFACES)("$label, across the three sizes and every chrome", (surf
     // The bar, the rail and the surface area are on screen from every surface and are the
     // shell's whole navigation. A surface that fitted by taking one of them with it would
     // be the failure this width is checked for.
-    for (const testid of ["identity", "surface-area", "shell-body"]) {
+    for (const testid of ["lockup", "surface-area", "shell-body"]) {
       expect(
         document.querySelector(`[data-testid="${testid}"]`),
         `${testid} is absent at 1280 on ${surface.label}`,
@@ -541,14 +541,12 @@ describe("the shell, at the narrowest window", () => {
     // `1 waiting`, the nav collapsing to a single button, and the Search button
     // disappearing entirely. `design/columns.test.ts` has the new arithmetic; what is
     // checked here is that nothing in this bar changes with the window any more.
-    expect(document.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
-      "1 agent waiting on you⌘3",
-    );
+    expect(document.querySelector('[data-testid="bell-badge"]')?.textContent).toBe("1");
     expect(
       document.querySelector('[data-testid="search-field"]'),
       "the search field is drawn at 1280, which is what the nav's departure bought",
     ).not.toBeNull();
-    expect(document.querySelector('[data-testid="identity"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="lockup"]')).not.toBeNull();
     // The repo chip is not asserted here: it is drawn on `gitStatus` rather than on
     // width, and this fixture opens no repository. `topbar.dom.test.tsx` is where its
     // presence is a claim.

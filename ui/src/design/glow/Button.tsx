@@ -62,6 +62,17 @@ export type ButtonProps = {
   /** The element a screen reader should read as this control's description. */
   describedBy?: string;
   /**
+   * Whether this control may give way when the row it is in runs out of room.
+   *
+   * Off by default and it has to stay off: a label that wrapped or elided inside a 28px
+   * control would be worse than a row that overflows, which is why every button in this
+   * library refuses to shrink. What earns the exception is a control whose *content* is a
+   * name (a branch, a profile, a model) where an ellipsis is the honest rendering and the
+   * alternative is the bar drawn past the window's right edge. `design/columns.test.ts`
+   * measures the top bar's floor on exactly this distinction.
+   */
+  shrink?: boolean;
+  /**
    * A `data-testid`, for a control a test has to find among several.
    *
    * Passed through rather than derived from the label, because a label is copy and a test
@@ -80,6 +91,7 @@ export function Button({
   title,
   pressed,
   describedBy,
+  shrink,
   testId,
   onClick,
   children,
@@ -93,7 +105,7 @@ export function Button({
     <>
       <button
         type="button"
-        className={`glow-button is-${variant} is-${size}`}
+        className={`glow-button is-${variant} is-${size}${shrink ? " is-shrinkable" : ""}`}
         disabled={disabled}
         aria-label={label}
         aria-pressed={pressed}

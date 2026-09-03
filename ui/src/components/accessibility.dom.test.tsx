@@ -441,24 +441,17 @@ describe("what a screen reader can reach in the workspace", () => {
     expect(region!.getAttribute("aria-live")).toBe("polite");
     expect(region!.getAttribute("role")).toBe("status");
     expect(region!.textContent).toBe("");
-    // And it is not a second copy of the chip on screen: the chip is still absent
-    // while nothing is waiting.
-    expect(queryByTestId("waiting-chip")).toBeNull();
+    // And there is nothing on screen saying otherwise: the bell's badge is absent while
+    // nothing is waiting, which is what makes a badge worth reading when it appears.
+    expect(queryByTestId("bell-badge")).toBeNull();
 
     act(() => useWorkspace.setState({ threads: { thr_waiting: waitingThread() } }));
 
-    // The same sentence in both, because they are one derivation. A region saying a
-    // different number from the chip beside it would leave no way to tell which one
-    // the workspace means.
+    // The same count in both, because they are one derivation over one store. The region
+    // says the sentence and the badge says the number: a badge announcing "1 agent
+    // waiting on you" beside a region saying it would be the same claim read twice.
     expect(queryByTestId("waiting-announcement")!.textContent).toBe("1 agent waiting on you");
-    // The chip, without the chord cap the redesign put inside it: the sentence is the
-    // claim, and the cap is read off `keysFor` so pinning it here would fail on a rebind.
-    expect(
-      [...queryByTestId("waiting-chip")!.childNodes]
-        .filter((node) => !(node instanceof HTMLElement && node.tagName === "KBD"))
-        .map((node) => node.textContent ?? "")
-        .join(""),
-    ).toBe("1 agent waiting on you");
+    expect(queryByTestId("bell-badge")!.textContent).toBe("1");
 
     act(() => useWorkspace.setState({ threads: {} }));
     expect(queryByTestId("waiting-announcement")!.textContent).toBe("");
@@ -1550,6 +1543,33 @@ describe("a state that was drawn only as a colour", () => {
 
   it("the_profile_marker_says_sensitive_rather_than_turning_amber", async () => {
     await mountApp();
+    // A profile has to be selected for there to be a marker at all, which is the v3
+    // cluster's change and is the honest half of it: the chip used to draw a teal dot
+    // reading "ordinary profile" in a workspace with no profile configured, which is a
+    // claim about a thing that does not exist.
+    act(() =>
+      useWorkspace.setState({
+        agents: {
+          profiles: [
+            {
+              id: "p1",
+              name: "Work account",
+              runtime_id: "claude-code",
+              binary: "claude",
+              args: [],
+              env: {},
+              model: null,
+              permission_mode: null,
+              badge: null,
+              sensitive: false,
+            },
+          ],
+          profiles_path: "/Users/dev/.tervin/agents.toml",
+          tiers: {},
+        } as unknown as api.AgentsOverview,
+        activeProfileId: "p1",
+      }),
+    );
 
     // Teal against amber was the whole of this state, and the chip beside it says the
     // runtime and the profile's name — neither of which moves when the mark is set.

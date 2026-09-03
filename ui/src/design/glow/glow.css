@@ -521,6 +521,20 @@
   font-size: var(--text-meta);
 }
 
+/*
+ * The one control that gives way, and only where a caller asks for it.
+ *
+ * `flex: 0 0 auto` above is the rule and this is the exception, for a button whose content
+ * is a *name* (a branch, a profile, a model) where an ellipsis is the honest rendering
+ * and the alternative is a row drawn past the window's edge. `min-width: 0` is what makes
+ * the shrink reach the `.truncate` inside: without it a flex item refuses to go below its
+ * content and the cap on the span never fires.
+ */
+.glow-button.is-shrinkable {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .glow-button.is-inline {
   height: var(--h-32);
   padding: 0 11px;
@@ -880,6 +894,43 @@
   color: var(--tervin-muted);
 }
 
+/*
+ * The wrapper: a containing block for the sheet and nothing else.
+ *
+ * No paint, no padding and no height of its own. It exists because the sheet is
+ * `position: absolute` and something has to be the box it is absolute against; without it
+ * the menu would be placed against the page and would follow neither the trigger nor a
+ * scroll. `inline-flex` rather than `block` so that a kebab in a row of controls takes the
+ * width of its trigger.
+ */
+.glow-kebab-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+/*
+ * A trigger with something other than the glyph in it.
+ *
+ * The 24px square is a hit target for a bare mark; a trigger holding an avatar, a name and
+ * a chevron is a control with a shape of its own, so the square is undone rather than
+ * overridden piecemeal. The band rung, because every other control in this bar is on it.
+ */
+.glow-kebab-trigger.is-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  width: auto;
+  height: var(--h-28);
+  /*
+   * It gives way, for the band button's reason one rule up: what a custom trigger holds is
+   * a person's name, which elides honestly, and the disc beside it is `flex: none` so the
+   * part that carries no text never shrinks.
+   */
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--tervin-ink);
+}
+
 .glow-kebab-trigger:hover,
 .glow-modal-close:hover {
   color: var(--tervin-ink);
@@ -895,6 +946,20 @@
  * less motion wants.
  */
 .glow-kebab {
+  /*
+   * Out of flow, against the wrapper above.
+   *
+   * In flow it was a 240px block between the trigger and whatever came after it, which
+   * pushes a table row apart and would make the 56px command bar taller than the one
+   * height no surface may change. 4px below the trigger is the offset every popover in
+   * this product uses; `right: 0` hangs it off the trigger's right edge, because the
+   * menus in this design are at the right of the things they belong to and a left-hung
+   * sheet would be drawn past the window's edge there.
+   */
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 200;
   width: 240px;
   border: 1px solid var(--tervin-line);
   border-radius: var(--radius-card);
@@ -949,6 +1014,18 @@
  * `.glow-reason` gives it the ink and the size; this gives it the rule above it and the air.
  */
 .glow-kebab-reason {
+  padding: var(--sp-3) 11px;
+  border-top: 1px solid var(--tervin-hairline);
+}
+
+/*
+ * The menu's own footer: a fact about the application rather than about a row.
+ *
+ * The same box as the reason above and deliberately not the same rule, because the two say
+ * different kinds of thing and one of them is joined to a row by `aria-describedby`. Where
+ * both are drawn the reason comes first, next to the rows it explains.
+ */
+.glow-kebab-footer {
   padding: var(--sp-3) 11px;
   border-top: 1px solid var(--tervin-hairline);
 }

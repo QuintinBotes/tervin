@@ -168,18 +168,17 @@ function markedSurface(): string {
 }
 
 /**
- * The waiting chip's sentence, without the chord cap the redesign put beside it.
+ * What the bar says about agents waiting on you.
  *
- * The cap is read off `keysFor`, so pinning it here would make this file fail when
- * somebody rebinds a key — a fact about the keymap and not about the count.
+ * The top bar's live region since the v3 cluster. It was the waiting chip, which the
+ * cluster replaced with the bell's badge, a count and no sentence, and the sentence
+ * survives here, where it always was: one derivation, `waitingPhrase`, announced to a
+ * screen reader whether or not anybody is looking at the bar.
  */
 function waitingSentence(): string | null {
-  const el = document.querySelector('[data-testid="waiting-chip"]');
-  if (!el) return null;
-  return [...el.childNodes]
-    .filter((node) => !(node instanceof HTMLElement && node.tagName === "KBD"))
-    .map((node) => node.textContent ?? "")
-    .join("");
+  const el = document.querySelector('[data-testid="waiting-announcement"]');
+  const said = el?.textContent ?? "";
+  return said === "" ? null : said;
 }
 
 /**

@@ -131,7 +131,7 @@ export const STRINGS = {
    * Six rows and the build's version. `menu.external.none` is the one sentence here that
    * carries the honesty rule: three of the six rows do nothing but hand a URL to a
    * browser, and a build without the opener plugin draws them dim with that sentence
-   * above them rather than dropping them. `AppMenu.tsx`'s header is the argument. */
+   * above them rather than dropping them. `shell/Identity.tsx`'s header is the argument. */
 
   "menu.label": "Application menu",
   "menu.title": "Tervin: this build, and where its settings, keyboard, log and documentation are.",

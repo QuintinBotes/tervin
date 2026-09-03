@@ -54,7 +54,6 @@ import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
-import { STRINGS } from "../lib/strings";
 
 const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
@@ -1418,6 +1417,17 @@ const GLOW_CSS = readFileSync(join(DESIGN, "glow", "glow.css"), "utf8").replace(
 const SHELL_TOPBAR = readFileSync(join(SRC, "shell", "TopBar.tsx"), "utf8");
 
 /**
+ * The three controls in the right cluster that declare a width of their own.
+ *
+ * Read rather than restated, for the reason the whole file reads: a cap widened in the
+ * component and copied here is a floor that agrees with the product until somebody moves
+ * one of the two.
+ */
+const SHELL_AGENT_CHIP = readFileSync(join(SRC, "shell", "DefaultAgentChip.tsx"), "utf8");
+const SHELL_GIT_CHIP = readFileSync(join(SRC, "shell", "GitChip.tsx"), "utf8");
+const SHELL_SPARKLINE = readFileSync(join(SRC, "shell", "TokenSparkline.tsx"), "utf8");
+
+/**
  * One rule's declarations out of `glow.css`, by exact selector.
  *
  * The selector is matched literally, grouped ones included: `.glow-topbar-left` and
@@ -1525,27 +1535,27 @@ function tabbedSurfaceLabels(): string[] {
 /**
  * Everything in the top bar that cannot give way, at the narrowest window.
  *
- * **The bar this measures has changed shape twice and the measurement is what allowed
- * both.** It held the surface navigation once, and this function is where the arithmetic
+ * **The bar this measures has changed shape three times and the measurement is what allowed
+ * each.** It held the surface navigation once, and this function is where the arithmetic
  * for that lived: seven labels were 344.10px against 626px of usable bar, which is what
  * put the `NARROW` collapse in, cost the badges at small widths, and shortened the waiting
- * chip's sentence to a count. That navigation went to a footer dock, and the dock went to
- * the v3 rail. What is in the bar now is the mark, a tab row of five, the palette pill and
- * the cluster on the right.
+ * chip's sentence to a count. That navigation went to a footer dock, the dock went to the
+ * v3 rail, and the cluster of pre-v3 controls that followed it into the bar has now been
+ * replaced by the design's own six.
  *
- * **One thing gives way and it is the pill.** `.ctl`, `.chip-waiting` and `.lockup` are all
- * `flex: 0 0 auto`, each for a reason written beside its rule; the repository chip carries
- * `flex: 0 1 auto` so that its `minWidth: 0` can do something, and the tab row is labels
- * that must not elide, because a tab reading `Setti…` is a place nobody can find. So this
- * sum is what the bar costs after the repository's name and its branch have elided to
- * nothing, and what the assertion below asks is how much of the design's 480px pill is left
- * over at 1280.
+ * **One thing gives way and it is the pill.** `.lockup` is `flex: 0 0 auto` and so is
+ * every Glow band control, each for a reason written beside its rule, and the tab row is
+ * labels that must not elide, because a tab reading `Setti…` is a place nobody can find.
+ * So this sum is what the bar costs after the branch and the profile name have elided to
+ * their caps, and what the assertions below ask is how much of the design's 480px pill is
+ * left over.
+ *
+ * Every control in the cluster draws nothing when it has nothing to say: no git status, no
+ * profile, no tokens reported, no environment yet. So this is the *widest* the bar gets
+ * rather than what it usually is. A floor has to be measured against the worst case.
  */
 function narrowTopBarFloor(): number {
-  const ctlBox = boxOf(".ctl");
-  const chipBox = boxOf(".chip-waiting");
   const control = rung("--text-control");
-  const secondary = rung("--text-secondary");
   // The band's own gap between its three slots, and the gap inside each cluster.
   const slotGap = glowGap(".glow-topbar");
   const clusterGap = glowGap(".glow-topbar-left,\n.glow-topbar-right");
@@ -1555,38 +1565,46 @@ function narrowTopBarFloor(): number {
   // 17px at weight 500, which is the one call site in the product for that face.
   const lockup = 20 + rung("--dc-3") + width(SANS, "tervin", 17);
 
-  // The repo chip, elided: its own padding and border, the 1px divider, and the amber
-  // dirty count — a 5px dot, a 3px gap and up to four digits of `tabular` figures. Both
-  // `.truncate` spans count as zero *only while the chip is allowed to shrink*, which is
-  // read out of the source rather than assumed: a `.ctl` is `flex: 0 0 auto`, and one that
-  // has not overridden it sits at its content width with each span at its `maxWidth` cap
-  // whatever the window is.
-  const shrinkable = /data-testid="identity-branch"[\s\S]{0,3000}?flex: "0 1 auto"/.test(
-    SHELL_TOPBAR,
-  );
-  const caps = [
-    ...SHELL_TOPBAR.matchAll(/<span className="mono truncate(?: dim)?" style=\{\{ maxWidth: (\d+) \}\}/g),
-  ]
-    .map((m) => Number(m[1]))
-    .slice(0, 2);
-  const names = shrinkable ? 0 : caps.reduce((a, b) => a + b, 0);
-  const repo = ctlBox + 1 + names + 5 + 3 + width(SANS, "8888", control) + sp(3) * 3;
+  // A Glow band control's own box. The padding is on `.glow-button.is-band` and the 1px
+  // border is on `.glow-button`, which `glowBoxOf` does not reach, so it is added here.
+  const bandBox = glowBoxOf(".glow-button.is-band") + 2;
+  const bandGap = glowGap(".glow-button");
 
-  // The waiting chip, whole, with its dot and its key cap. Two digits, because a workspace
-  // with a hundred agents waiting has a different problem.
-  const chip =
-    chipBox + 5 + width(SANS, "88 agents waiting on you", secondary) + kbdBox("⌘2") + sp(2) * 2;
+  // **The two chips that hold names give way, and that is what makes this a floor.** Each
+  // declares `shrink`, so its `.truncate` spans count as zero here and what is left is the
+  // part that cannot elide: the box, the hairlines between facts, a glyph, and the dirty
+  // mark. `is_a_shrinkable_control_among_rigid_ones` asserts the `shrink` is really there,
+  // because without it every cap below would be a width rather than a ceiling.
+  const shrinks = (source: string) => /\n\s*shrink\n/.test(source);
+  expect(shrinks(SHELL_AGENT_CHIP), "the agent chip no longer gives way").toBe(true);
+  expect(shrinks(SHELL_GIT_CHIP), "the git chip no longer gives way").toBe(true);
 
-  // The model chip, elided: dot, runtime id, divider, truncated name, caret.
-  const model = ctlBox + 5 + 1 + width(SANS, "▾", control) + sp(3) * 4;
+  // The default agent and model chip: the box, two 1px hairlines between its three facts,
+  // and the gaps. Every name in it elides.
+  const agentChip = bandBox + 1 * 2 + bandGap * 4;
 
-  // The application menu, a `.dock-item`-shaped control no longer, drawn as a `.btn` in the
-  // cluster. Its label is read out of the catalogue rather than written here, because it is
-  // the product's own name and this file is not a second place to keep that.
-  const appMenu = boxOf(".btn") + width(SANS, STRINGS["menu.heading"], control);
+  // The git chip: a 12px branch glyph and the dirty mark, neither of which can elide.
+  const gitChip = bandBox + 12 + width(MONO, "[!?]", control) + bandGap * 2;
+
+  // The sparkline's own box, from the component that declares it.
+  const spark = Number(/const WIDTH = (\d+);/.exec(SHELL_SPARKLINE)![1]);
+
+  // The health dot, which is `.dot` and nothing else.
+  const dot = Number(/\n\.dot \{[^}]*?width:\s*(\d+)px/.exec(BASE_CSS)![1]);
+
+  // The bell: a band control holding a 16px glyph. Its badge is `position: absolute` and
+  // opens no width of its own.
+  const bell = bandBox + 16;
+
+  // The identity: the 28px disc and the gap beside it. The name and the project both
+  // elide, and the trigger gives way for the same reason the two chips do: a person's
+  // name is the one string in this bar nobody can bound.
+  const identityGap = glowGap(".glow-kebab-trigger.is-custom");
+  const identity = rung("--h-28") + identityGap;
 
   const left = lockup + tabRowWidth() + clusterGap;
-  const right = repo + chip + model + appMenu + clusterGap * 3;
+  const right =
+    agentChip + gitChip + spark + dot + bell + identity + clusterGap * 5;
   // Two gaps between the three slots. The live regions in the right cluster are
   // `position: absolute` and out of flow, so they open none of their own.
   return left + right + slotGap * 2;
@@ -1616,19 +1634,18 @@ describe("the top bar, at the narrowest window the config permits", () => {
     ).toBeGreaterThanOrEqual(contents);
   });
 
-  it("does not reach the design's 480 pill at the standard width, and says by how much", () => {
-    // **A measurement in the direction it fails, named rather than summarised**, which is
-    // the shape this file already uses for the well's two columns below. 480 is the
-    // design's own pill and it is the basis the centre slot declares, so it is what the bar
-    // draws whenever there is room; what this records is that at the design's own primary
-    // target there is not, and by how much.
+  it("draws the design's whole 480 pill at the standard width", () => {
+    // **The reversal the previous version of this assertion asked for, in the direction it
+    // named.** It read "does not reach the design's 480 pill" and said: *if this now fits,
+    // the right cluster was rebuilt: reverse the assertion rather than deleting it.* The
+    // cluster it blamed was the bar's pre-v3 controls moved rather than rebuilt: a
+    // repository chip carrying the project's name and a changed count, a waiting chip
+    // spelling out a whole sentence with a key cap beside it, an agent profile picker at
+    // the 32px rung and the application menu as a labelled button. The design's six are
+    // narrower than those four, and the pill fits at the design's own primary target.
     //
-    // The cause is the right cluster, and it is transitional. What is in it is the bar's
-    // pre-v3 controls moved rather than rebuilt: the repository chip, the waiting chip, the
-    // agent profile picker and the application menu. The design's cluster is a model chip,
-    // a git chip, a 40px sparkline, an 8px dot, a 28px bell and an identity, and phase 2b's
-    // third task builds it. That commit is where this number moves, and this assertion is
-    // written so that it has to be reversed there rather than quietly starting to pass.
+    // Written as a measurement rather than a bound, so a control added to the cluster
+    // tomorrow fails here with the arithmetic rather than silently taking the pill apart.
     const declared = Number(/const PALETTE_PILL = (\d+);/.exec(SHELL_TOPBAR)![1]);
     expect(declared).toBe(480);
 
@@ -1637,26 +1654,25 @@ describe("the top bar, at the narrowest window the config permits", () => {
     expect(
       room,
       `the design's primary target is ${standard}px and the bar's rigid content leaves ` +
-        `${room.toFixed(2)}px for a pill the design draws at ${declared}px. If this now ` +
-        `fits, the right cluster was rebuilt: reverse the assertion rather than deleting ` +
-        `it.`,
-    ).toBeLessThan(declared);
+        `${room.toFixed(2)}px for a pill the design draws at ${declared}px. A shortfall ` +
+        `here means the cluster grew: the pill is the one thing in this bar that gives ` +
+        `way, so what it gives up is the design's own width at the width the design was ` +
+        `drawn at.`,
+    ).toBeGreaterThanOrEqual(declared);
   });
 
   it("is one shrinkable control among rigid ones, which is what makes the floor a floor", () => {
-    // The claim the measurement above rests on. `.ctl` and `.chip-waiting` are
-    // `flex: 0 0 auto`: a label that wrapped inside a 32px control would be worse than a
-    // bar that overflows, so a `minWidth: 0` on a `.ctl` does nothing on its own, which is
-    // what the identity carried for thirteen specs.
-    for (const selector of [".ctl", ".chip-waiting", ".lockup"]) {
-      expect(ruleOf(selector), `${selector} no longer refuses to shrink`).toMatch(
-        /flex:\s*0 0 auto/,
-      );
-    }
+    // The claim the measurement above rests on. `.lockup` is `flex: 0 0 auto` and so is
+    // every Glow band control: a label that wrapped inside a 28px control would be worse
+    // than a bar that overflows, so a `minWidth: 0` on one of them does nothing on its
+    // own, which is what the identity carried for thirteen specs.
+    expect(ruleOf(".lockup"), ".lockup no longer refuses to shrink").toMatch(
+      /flex:\s*0 0 auto/,
+    );
     expect(
-      SHELL_TOPBAR,
-      "the repo chip no longer declares the flex that lets it give way",
-    ).toMatch(/style=\{\{ minWidth: 0, flex: "0 1 auto" \}\}/);
+      glowRule(".glow-button"),
+      "a band control no longer refuses to shrink",
+    ).toMatch(/flex:\s*0 0 auto/);
     // And the pill, which is the other half: it may shrink and it may not grow, so the
     // centre slot's basis is where it starts and `max-width: 100%` is what makes the
     // shrink reach the button rather than overflowing it.
@@ -1722,28 +1738,29 @@ describe("the top bar, at the narrowest window the config permits", () => {
     );
   });
 
-  it("says the whole waiting sentence at the narrowest window", () => {
-    // The chip is the one piece of copy in this bar that used to change with the window,
-    // and it changed because the bar overflowed. Measured rather than asserted from the
-    // source alone, because "there is room" is the whole claim.
-    const chipBox = boxOf(".chip-waiting");
-    const secondary = rung("--text-secondary");
-    const counted = chipBox + width(SANS, "88 waiting", secondary);
-    const whole = chipBox + width(SANS, "88 agents waiting on you", secondary);
+  it("says the whole waiting sentence at every width, because it is no longer in the bar", () => {
+    // **The claim survived the control it was written about.** The waiting chip was the one
+    // piece of copy in this bar that changed with the window, shortening to a count when
+    // the bar overflowed, and the v3 cluster replaced it with the bell's badge, which is a
+    // number at every width. What used to change with the window is the *sentence*, and the
+    // sentence is now the live region, which is `position: absolute` and out of flow: it has
+    // no width to run out of, so nothing can shorten it again.
+    //
+    // The measurement is kept because the arithmetic behind it is what stops the bar
+    // overflowing at all: the rigid content still has to fit the narrowest window the config
+    // permits, before the pill takes anything.
     const usable = MIN_WINDOW - topBarOuterPadding();
-
     expect(
       narrowTopBarFloor(),
-      `the sentence form is ${whole.toFixed(2)}px against the count's ` +
-        `${counted.toFixed(2)}px, and ${usable}px of bar has to hold the difference`,
+      `the bar's rigid content has to fit ${usable}px before the pill takes any of it`,
     ).toBeLessThanOrEqual(usable);
-    expect(SHELL_TOPBAR, "the chip shortens with the window again").not.toMatch(
-      /narrow \? `\$\{waitingCount\} waiting`/,
+    expect(SHELL_TOPBAR, "a count stands in for the sentence again").not.toMatch(
+      /`\$\{waitingCount\} waiting`/,
     );
-    // And the sentence is one derivation, still — the chip, the live region and the
-    // tooltip cannot disagree about the product's most consequential number.
-    expect(SHELL_TOPBAR, "the chip no longer draws the shared phrase").toMatch(
-      /\{waitingPhrase\(waitingCount\)\}/,
+    // And the sentence is one derivation, still: the live region and the tooltip cannot
+    // disagree about the product's most consequential number.
+    expect(SHELL_TOPBAR, "the bar no longer draws the shared phrase").toMatch(
+      /\{waitingCount > 0 \? waitingPhrase\(waitingCount\) : ""\}/,
     );
   });
 });

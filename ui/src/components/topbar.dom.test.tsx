@@ -204,30 +204,31 @@ describe("the top command bar", () => {
     }
   });
 
-  it("leaves no waiting chip in the bar while nothing is waiting", async () => {
+  it("leaves no badge on the bell while nothing is waiting", async () => {
     const { queryByTestId, findByTestId } = await mountApp();
 
-    // Absent, not present and empty, and not a greyed control: a chip that is always
-    // there teaches the eye to stop reading it, which is the whole of its job.
-    expect(queryByTestId("waiting-chip")).toBeNull();
+    // Absent, not a zero and not a greyed control: a badge that is always there teaches
+    // the eye to stop reading it, which is the whole of its job. This was the waiting
+    // chip's claim and it moved to the bell with the v3 cluster.
+    expect(queryByTestId("bell-badge")).toBeNull();
 
     act(() =>
       useWorkspace.setState({ threads: { thr_waiting: waitingThread() } }),
     );
 
-    const chip = await findByTestId("waiting-chip");
-    // A count and a noun, derived from the Thread's state rather than stored beside it —
-    // and the chord for where it takes you, which is the redesign's. `textContent`
-    // includes the key cap because it is a `<kbd>` inside the button; the sentence is
-    // still the whole of what the control says, and `waitingPhrase` is still the one
-    // derivation the chip, the live region and the tooltip all read.
-    expect(chip.textContent).toBe("1 agent waiting on you⌘3");
+    // A count, derived from the Thread's state rather than stored beside it. The sentence
+    // is the live region's, since `waitingPhrase` is still the one derivation, and the badge
+    // is the number, which is what fits beside a 28px control.
+    expect((await findByTestId("bell-badge")).textContent).toBe("1");
+    expect((await findByTestId("waiting-announcement")).textContent).toBe(
+      "1 agent waiting on you",
+    );
 
     act(() => useWorkspace.setState({ threads: {} }));
-    await waitFor(() => expect(queryByTestId("waiting-chip")).toBeNull());
+    await waitFor(() => expect(queryByTestId("bell-badge")).toBeNull());
   });
 
-  it("says how many agents are waiting when more than one is", async () => {
+  it("counts every agent waiting when more than one is", async () => {
     const { findByTestId } = await mountApp();
     act(() =>
       useWorkspace.setState({
@@ -237,7 +238,7 @@ describe("the top command bar", () => {
         },
       }),
     );
-    expect((await findByTestId("waiting-chip")).textContent).toBe("2 agents waiting on you⌘3");
+    expect((await findByTestId("bell-badge")).textContent).toBe("2");
   });
 
   it("opens the palette from the identity button", async () => {
@@ -248,7 +249,7 @@ describe("the top command bar", () => {
       }),
     );
 
-    (await findByTestId("identity")).click();
+    (await findByTestId("lockup")).click();
 
     expect(useWorkspace.getState().paletteOpen).toBe(true);
   });
@@ -270,7 +271,7 @@ function panePointedAt(cwd: string): void {
   });
 }
 
-  it("names the project inside the git chip, where it cannot outlive what makes it true", async () => {
+  it("names the project in the identity and the branch in the git chip", async () => {
     const { findByTestId } = await mountApp();
     act(() => {
       useWorkspace.setState({
@@ -280,30 +281,27 @@ function panePointedAt(cwd: string): void {
       panePointedAt("/Users/dev/Projects/tervin");
     });
 
-    // **The project's name is back in the bar, and where it is now is the whole of why
-    // that is not a revert.** It was beside the mark, drawn unconditionally, and was
-    // asked to be only the logo twice — the second time because the tag held a project
-    // the pane had left. So it went, and the identity became the mark alone.
+    // **The lockup is the mark and the application's name, and nothing else.** The
+    // project's name lived beside it once, drawn unconditionally, and was asked to be
+    // only the logo twice, the second time because the tag held a project the pane had
+    // left. So it went, and the mark cannot go stale because it names the product.
     //
-    // The redesign's lockup is the mark and the *application's* name, which cannot go
-    // stale; the project's name is inside the repo chip, under `paneInProject`. That
-    // guard is what the old placement lacked: the chip is drawn only while the focused
-    // pane is inside the repository it describes, so the name is true exactly when the
-    // branch beside it is — and the test below is the one that proves it, by walking the
-    // pane out and finding the whole control gone.
-    const identity = await findByTestId("identity");
-    expect(identity.textContent).toContain("tervin");
-    expect(identity.textContent, "the lockup names a project rather than the product").toBe(
+    // Where the project's name is now is the identity, at the other end of the bar, under
+    // the project root itself rather than under anything a pane can walk out of.
+    const lockup = await findByTestId("lockup");
+    expect(lockup.textContent, "the lockup names a project rather than the product").toBe(
       "tervin",
     );
-    expect(identity.title).toContain("/Users/dev/Projects/tervin");
+    expect((await findByTestId("identity-project")).textContent).toBe("tervin");
 
-    // Git state is its own target, because the mark opens the palette and this opens
-    // Review — different questions, so they cannot share a press.
-    const branch = await findByTestId("identity-branch");
-    expect(branch.textContent).toContain("tervin");
+    // The branch is its own control, because the mark opens the palette and this opens
+    // Review: different questions, so they cannot share a press. It says the branch and
+    // whether the tree is dirty, and no longer a count of changed files: that number is
+    // the rail's badge and the status bar's, and three renderings of one number in one
+    // window is two too many.
+    const branch = await findByTestId("git-chip");
     expect(branch.textContent).toContain("v1");
-    expect(branch.textContent).toContain("3");
+    expect(branch.textContent).toContain("[!?]");
   });
 
   it("draws no branch at all when the focused pane has left the repository", async () => {
@@ -312,9 +310,6 @@ function panePointedAt(cwd: string): void {
     // branch over a shell in a directory git has never heard of. Saying nothing is the
     // answer rather than reaching outside the project to find out.
     //
-    // This guard is now carrying the project's name as well as the branch, which is what
-    // let the name come back into the bar at all: the chip goes, and both facts go with
-    // it. A name outside this control would be the exact defect that removed it.
     const { findByTestId, queryByTestId } = await mountApp();
     act(() => {
       useWorkspace.setState({
@@ -323,12 +318,12 @@ function panePointedAt(cwd: string): void {
       });
       panePointedAt("/Users/dev/Projects/tervin");
     });
-    expect(await findByTestId("identity-branch")).toBeTruthy();
+    expect(await findByTestId("git-chip")).toBeTruthy();
 
     act(() => panePointedAt("/Users/dev"));
 
     expect(
-      queryByTestId("identity-branch"),
+      queryByTestId("git-chip"),
       "the bar named a branch over a pane outside the repository it describes",
     ).toBeNull();
   });
@@ -339,7 +334,7 @@ function panePointedAt(cwd: string): void {
     // without failing a type check, a reachability test or a lint.
     const { findByTestId, findByText } = await mountApp();
 
-    (await findByTestId("identity")).click();
+    (await findByTestId("lockup")).click();
 
     const entry = await findByText("Open a different project");
     entry.click();

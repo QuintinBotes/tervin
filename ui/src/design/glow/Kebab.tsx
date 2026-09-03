@@ -28,9 +28,29 @@
  * Closing puts the keyboard back on the trigger. Without that, Escape leaves focus on an
  * element that has just been removed from the document, and the browser drops it on
  * `<body>`, which is the far end of the tab order from where the reader was.
+ *
+ * **The wrapper has a class now, and the sheet is out of flow.** This file used to argue
+ * that the wrapper should declare none, because a `.glow-kebab-wrap` rule would be a box
+ * the design does not draw. What that missed is that the sheet was in flow: a 240px block
+ * opening inside a table row pushed the row apart, and inside the top bar it would make the
+ * band taller than the one height no surface may change. So the wrapper is a containing
+ * block and nothing else, `position: relative` and an inline box with no paint of its own,
+ * and `.glow-kebab` is positioned against it. The original argument survives in what the
+ * rule does not do.
+ *
+ * **A trigger and a footer, both optional, because one menu is behind something else.**
+ * The shell's identity is the same sheet of rows opened from an avatar and a name rather
+ * than from a glyph, and the alternative to these two props was a second menu: two
+ * implementations of rows, chords, Escape and focus return, one of which would get the next
+ * fix. `trigger` replaces what is inside the button and `triggerLabel` names it; `footer`
+ * is a line at the foot that belongs to the menu rather than to a row, which is where the
+ * build version goes in a product that ships through no installer. The disabled row's
+ * reason keeps its place above it: a reason about a row and a fact about the application
+ * are not the same kind of sentence, and the reason is the one that has to be beside what
+ * it explains.
  */
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { IconKebab } from "./icons";
 
 export interface KebabItem {
@@ -53,11 +73,29 @@ export interface KebabProps {
    * `design/glow/kebab.dom.test.tsx` refuses.
    */
   disabledReason?: string;
+  /**
+   * What the trigger draws instead of the kebab glyph.
+   *
+   * The 24px square is the default and stays the default; a caller passing this is saying
+   * the menu hangs off something with a shape of its own, and the trigger then sizes to
+   * what is inside it.
+   */
+  trigger?: ReactNode;
+  /**
+   * The trigger's accessible name, for a custom trigger that is not "More actions".
+   *
+   * Required in practice alongside `trigger`, and optional in the type for the same reason
+   * `Button.label` is: a trigger made of words already has a name, and passing one beside
+   * them replaces what the reader sees with what the author wrote.
+   */
+  triggerLabel?: string;
+  /** A line at the foot of the sheet that is about the menu rather than about a row. */
+  footer?: ReactNode;
 }
 
-export function Kebab({ items, disabledReason }: KebabProps) {
+export function Kebab({ items, disabledReason, trigger, triggerLabel, footer }: KebabProps) {
   const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const firstDisabled = items.findIndex((item) => item.disabled);
   // Per instance, like every other reason in this library: two kebabs open at once is not
   // a state the product reaches today, and a fixed id would put a duplicate in the
@@ -68,15 +106,15 @@ export function Kebab({ items, disabledReason }: KebabProps) {
   /** Closed, with the keyboard put back where it was rather than dropped on `<body>`. */
   const close = () => {
     setOpen(false);
-    trigger.current?.focus();
+    triggerRef.current?.focus();
   };
 
   return (
-    // The wrapper exists for the key handler and for nothing else, which is why it declares
-    // no class: a `.glow-kebab-wrap` rule would be a box in the layout that the design does
-    // not draw, and `display: contents` would take the element out of the accessibility
-    // tree that the handler needs it in.
+    // The wrapper is the key handler's element and the sheet's containing block, and
+    // nothing else: no paint, no padding, and not `display: contents`, which would take it
+    // out of the accessibility tree that the handler needs it in.
     <div
+      className="glow-kebab-wrap"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !open) return;
         // The menu is a local surface: an Escape meant for it must not also close the
@@ -86,15 +124,15 @@ export function Kebab({ items, disabledReason }: KebabProps) {
       }}
     >
       <button
-        ref={trigger}
+        ref={triggerRef}
         type="button"
-        className="glow-kebab-trigger"
-        aria-label="More actions"
+        className={trigger ? "glow-kebab-trigger is-custom" : "glow-kebab-trigger"}
+        aria-label={triggerLabel ?? "More actions"}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
       >
-        <IconKebab />
+        {trigger ?? <IconKebab />}
       </button>
       {open ? (
         <div className="glow-kebab" role="menu">
@@ -120,6 +158,7 @@ export function Kebab({ items, disabledReason }: KebabProps) {
               {disabledReason}
             </div>
           ) : null}
+          {footer ? <div className="glow-kebab-footer glow-reason">{footer}</div> : null}
         </div>
       ) : null}
     </div>

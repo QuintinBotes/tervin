@@ -257,7 +257,7 @@ function probeForTheNarrowShell(collapseLabel: string) {
   }
   const bar = document.querySelector('header[role="banner"]');
   const area = document.querySelector('[data-testid="surface-area"]');
-  const chip = document.querySelector('[data-testid="waiting-chip"]');
+  const chip = document.querySelector('[data-testid="bell-badge"]');
   return {
     cssWidth: window.innerWidth,
     searchInTheBar:
@@ -270,6 +270,7 @@ function probeForTheNarrowShell(collapseLabel: string) {
         : Array.from(area.querySelectorAll(".label")).filter((b) => words(b) === collapseLabel)
             .length,
     // Null on every run this harness produces; see the scenario for why it is read at all.
+    // The bell's badge since the v3 cluster, which is where the waiting chip's count went.
     waitingChip: chip === null ? null : words(chip),
   };
 }
@@ -808,7 +809,7 @@ describe("The pictures committed beside this suite", () => {
           // In the sentence rather than in a separate assertion, so the day a waiting agent
           // does reach this scenario the failure says what appeared instead of the absence
           // quietly becoming untrue.
-          `; the waiting chip is ${shell.waitingChip === null ? "absent" : `"${shell.waitingChip}"`}`,
+          `; the bell badge is ${shell.waitingChip === null ? "absent" : `"${shell.waitingChip}"`}`,
       );
     }
 
@@ -820,9 +821,9 @@ describe("The pictures committed beside this suite", () => {
     // does a supporting column that stopped being drawn for some other reason.
     expect(seen).toEqual([
       `${BASELINE_WIDTHS[0]!.cssWidth}: the bar has a Search button and the surface has 1 ` +
-        `"${CROSSING_COLLAPSE_LABEL}" heading; the waiting chip is absent`,
+        `"${CROSSING_COLLAPSE_LABEL}" heading; the bell badge is absent`,
       `${BASELINE_CSS_WIDTH}: the bar has a Search button and the surface has 1 ` +
-        `"${CROSSING_COLLAPSE_LABEL}" heading; the waiting chip is absent`,
+        `"${CROSSING_COLLAPSE_LABEL}" heading; the bell badge is absent`,
     ]);
   });
 

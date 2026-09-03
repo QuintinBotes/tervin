@@ -338,7 +338,7 @@ const OVERLAYS: readonly OverlayRoute[] = [
   {
     what: "the command palette",
     how: "the identity button in the top bar",
-    click: '[data-testid="identity"]',
+    click: '[data-testid="lockup"]',
     selector: '[data-testid="palette-dialog"]',
   },
   {

@@ -256,8 +256,8 @@ describe("a cd that leaves the project", () => {
     // it is not asserted here, because this fixture opens no repository and the chip is
     // absent for that reason rather than for this one. `topbar.dom.test.tsx` is where
     // its name is a claim.
-    expect(el("identity").title.split("\n")[0]).toBe(TESTBED);
-    expect(el("identity").textContent, "the lockup names a project rather than Tervin").toBe(
+    expect(el("identity-project").title).toBe(TESTBED);
+    expect(el("lockup").textContent, "the lockup names a project rather than Tervin").toBe(
       "tervin",
     );
 
@@ -343,7 +343,7 @@ describe("a cd that leaves the project", () => {
     expect(followed).toContain(`${PROJECT}/ui/src`);
     // Exact, for the reason the first case gives one way round: this one has to fail if
     // the tag followed the pane into a directory that is inside the project already open.
-    expect(el("identity").title.split("\n")[0]).toBe(PROJECT);
+    expect(el("identity-project").title).toBe(PROJECT);
     // The explorer is the surface that *does* follow the pane, so it names the
     // subdirectory even though the project root did not move. That is the whole
     // difference between the two: one answers "where am I", the other "what is open".
