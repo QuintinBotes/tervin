@@ -250,16 +250,19 @@ describe("a cd that leaves the project", () => {
     // one — the tag was reduced to the mark after being reported twice, once as "maybe
     // make this only the logo??" and again for holding a project the pane had left, and
     // the redesign's lockup put a wordmark beside the mark. A wordmark naming Tervin is
-    // the one label in this bar that cannot go stale.
+    // the one label in this bar that cannot go stale. It is the design's own image rather
+    // than text now, so the name is read off its `alt`, which is also the button's whole
+    // accessible name: the mark beside it is `aria-hidden`.
     //
     // Where the project's name *is* drawn is the repo chip, under `paneInProject` — and
     // it is not asserted here, because this fixture opens no repository and the chip is
     // absent for that reason rather than for this one. `topbar.dom.test.tsx` is where
     // its name is a claim.
     expect(el("identity-project").title).toBe(TESTBED);
-    expect(el("lockup").textContent, "the lockup names a project rather than Tervin").toBe(
-      "tervin",
-    );
+    expect(
+      el("lockup").querySelector("img")?.getAttribute("alt"),
+      "the lockup names a project rather than Tervin",
+    ).toBe("Tervin");
 
     // 2. The background work, which is the list this move used to forget. The index is
     // rebuilt on the Rust side and that walk is a task, so a move produces a new row —

@@ -345,6 +345,25 @@ function constant(file: string, name: string): number {
   return Number(found[1]);
 }
 
+/**
+ * A PNG's own pixel dimensions, out of its header.
+ *
+ * The one image this file has to measure is the wordmark, and what decides how much of the
+ * top bar it takes is the file's aspect rather than anything written in the stylesheet:
+ * `.wordmark` pins a height and leaves the width to `auto` precisely so that a re-export at
+ * a different aspect is not squashed. So the aspect is read from the file.
+ *
+ * IHDR is required to be a PNG's first chunk, and its width and height are the two
+ * big-endian 32-bit integers at byte 16. The signature is checked because a file that is
+ * not a PNG would otherwise be read as two enormous numbers and produce a bar the
+ * assertions below could never satisfy, with no clue why.
+ */
+function pngSize(path: string): { width: number; height: number } {
+  const bytes = readFileSync(path);
+  if (bytes.subarray(1, 4).toString("latin1") !== "PNG") throw new Error(`${path} is not a PNG`);
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
 /** The `--text-meta` rung, read off the stylesheet rather than written twice. */
 function rung(name: string): number {
   const found = new RegExp(`^\\s*${name}:\\s*([\\d.]+)px;`, "m").exec(
@@ -1563,8 +1582,16 @@ function narrowTopBarFloor(): number {
 
   // The lockup: a 20px mark, the design's own 9px gap, and the wordmark. No border and no
   // padding, it is a mark rather than a control, which is `.lockup`'s whole argument.
-  // 17px at weight 500, which is the one call site in the product for that face.
-  const lockup = 20 + rung("--dc-3") + width(SANS, "tervin", 17);
+  //
+  // **The wordmark is an image now and its width is arithmetic rather than a measurement
+  // of glyphs.** It was the word `tervin` at 17px, which is what this line used to advance
+  // through the sans face; the design's own export replaced it, drawn at `--wordmark-h`
+  // with `width: auto`, so what it takes across is the file's aspect times that height.
+  // Both come from the file rather than from a number written here: a logo re-exported at
+  // a different aspect changes the bar's rigid content, and a literal would go on agreeing
+  // with the old one.
+  const logo = pngSize(join(SRC, "assets", "tervin-logo.png"));
+  const lockup = 20 + rung("--dc-3") + (logo.width / logo.height) * rung("--wordmark-h");
 
   // A Glow band control's own box. The padding is on `.glow-button.is-band` and the 1px
   // border is on `.glow-button`, which `glowBoxOf` does not reach, so it is added here.

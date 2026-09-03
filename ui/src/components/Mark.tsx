@@ -1,50 +1,102 @@
 /**
- * The Tervin mark: a prompt chevron and the block caret after it.
+ * The Tervin mark: the two-bar italic T, from the brand asset.
  *
- * Inline SVG rather than an image file so it inherits the current colour and
- * stays crisp at any size. The geometry is the authoritative asset from the brand
- * system: a prompt chevron and the block caret after it.
+ * Inline SVG rather than an image file so it takes the chrome's own tokens and stays crisp
+ * at any size. The geometry is `docs/superpowers/specs/assets/tervin-mark.svg` exactly, in
+ * that file's own 64-unit box, and `docs/DESIGN.md`'s *The mark* section prints the six
+ * numbers each bar carries; `design/design-doc.test.ts` reads them back out of this file,
+ * so the document and the drawing cannot part.
  *
- * **This replaced the two tapered halves around a seam, and the reason is worth
- * keeping.** That mark was drawn for the retired Paper Chrome palette and its
- * accent was teal — a colour this product no longer has — so the shipped mark and
- * the running application disagreed about the brand. Redrawing it in indigo was an
- * option and was rejected: the seam said nothing a reader could name, while the
- * chevron is the character every run row in the workspace already opens with. The
- * mark now says the same word as the interface.
+ * **This is the third mark, and both replacements are worth keeping.** The first was two
+ * tapered halves around a seam, drawn for the retired Paper Chrome palette with a teal
+ * accent, a colour this product no longer has, so the shipped mark and the running
+ * application disagreed about the brand. The second was a prompt chevron with a block caret
+ * after it, which fixed exactly that: `❯` is the character every run row in the workspace
+ * already opens with, so the mark said the same word as the interface. What a chevron
+ * cannot say is *which* product it is, because it is the glyph on every terminal ever
+ * shipped. Section 15 of the v3 specification chose an identity instead.
  *
- * The chevron is stroked rather than filled because it has to survive being drawn
- * at 15px in the top bar, which is the size that decides a mark. A filled outline
- * at that size closes up; a 13-unit stroke in a 128-unit box stays open.
- * `stroke-linejoin: miter` for the same reason — a round join at 15px reads as a
- * blob where the two arms meet.
+ * **The stem is drawn before the bar**, which is the asset's own order and is what makes
+ * two rounded rectangles read as one letter: the bar is the crossing stroke and has to be
+ * on top where they meet.
+ *
+ * **The fill is a `<linearGradient>` of two chrome tokens and not `--tervin-gradient`.** An
+ * SVG `fill` cannot take a CSS gradient string, so the blend has to be declared here, and
+ * the two stops are the colours the design's own gradient runs between:
+ * `--tervin-role-coder`, which is the design's cyan under every chrome and is read through
+ * the Coder role because no chrome token carries that hue alone, and `--tervin-accent`,
+ * which is Glow's violet and each flat chrome's own accent. No colour literal is written in
+ * this file, which is what lets the mark take the chrome without ever asking which it is.
+ *
+ * **The glow is a blurred copy of the same two bars, always in the SVG, and what decides
+ * whether it shows is a token.** A component never branches on the chrome, so the group is
+ * drawn under all three and `.tervin-mark-glow` in `base.css` reads `--tervin-mark-glow`
+ * for its opacity: 0.9 under Glow, 0 under the flat chromes, because a flat chrome never
+ * glows. The hover state lives beside it in the same rule for the same reason, and reads a
+ * second token rather than a literal `1`, which would light a glow under a chrome that has
+ * none. The rest state is a stylesheet rule rather than an attribute because a state and
+ * its hover belong in one place, and CSS is where a hover can be written at all.
+ *
+ * The bars are declared once and drawn twice through `<use>`: the blurred copy and the
+ * crisp one are the same geometry by construction rather than by a reviewer noticing that
+ * four rectangles hold two sets of numbers. The ids are fixed rather than per-instance,
+ * because two marks on a page would share one gradient and one filter, which is what
+ * identical per-instance definitions would have given them anyway.
  */
-export function Mark({ size = 20, plate = false }: { size?: number; plate?: boolean }) {
+export function Mark({ size = 20 }: { size?: number }) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 128 128"
-      role="img"
-      aria-label="Tervin"
+      viewBox="0 0 64 64"
+      // Decorative, where this used to name itself "Tervin". The one place it is drawn is
+      // beside the wordmark, and the wordmark's `alt` is the product's name: two graphics
+      // of the same word inside one button announce it twice. A call site that ever draws
+      // the mark on its own has to give it a name, because this does not.
+      aria-hidden="true"
+      className="tervin-mark"
       style={{ flex: "none", display: "block" }}
     >
-      {/* The plate is only for the application icon; in-app the mark sits on the
-          surface directly, with clear space rather than a container. */}
-      {plate && <rect width="128" height="128" rx="24" fill="var(--tervin-bg)" />}
-      <path
-        d="M38 38 L66 64 L38 90"
-        fill="none"
-        stroke="var(--tervin-ink)"
-        strokeWidth="13"
-        strokeLinecap="square"
-        strokeLinejoin="miter"
-      />
-      {/* The caret, and the only accent in the mark. A block rather than the old
-          hairline seam because a caret is what sits after a prompt and because a
-          6-unit bar beside a 13-unit stroke reads as a rendering artefact rather
-          than as a second element. `accent.test.ts` bounds it. */}
-      <rect x="76" y="76" width="20" height="14" fill="var(--tervin-accent)" />
+      <defs>
+        <linearGradient id="tervin-mark-fill" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="var(--tervin-role-coder)" />
+          <stop offset="1" stopColor="var(--tervin-accent)" />
+        </linearGradient>
+        {/* The asset's own filter: a 3-unit blur of the bars, held at half alpha by the
+            matrix so the bloom is light under the crisp copy rather than a second mark. */}
+        <filter id="tervin-mark-bloom" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="3" result="b" />
+          <feColorMatrix
+            in="b"
+            type="matrix"
+            values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.5 0"
+          />
+        </filter>
+        <g id="tervin-mark-bars">
+          <rect
+            x="27"
+            y="19"
+            width="11"
+            height="36"
+            rx="5.5"
+            fill="url(#tervin-mark-fill)"
+            transform="rotate(19 32.5 37)"
+          />
+          <rect
+            x="12"
+            y="12"
+            width="42"
+            height="11"
+            rx="5.5"
+            fill="url(#tervin-mark-fill)"
+            transform="rotate(-7 33 17.5)"
+          />
+        </g>
+      </defs>
+      <g className="tervin-mark-glow" filter="url(#tervin-mark-bloom)">
+        <use href="#tervin-mark-bars" />
+      </g>
+      <use href="#tervin-mark-bars" />
     </svg>
   );
 }

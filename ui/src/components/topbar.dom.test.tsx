@@ -288,10 +288,15 @@ function panePointedAt(cwd: string): void {
     //
     // Where the project's name is now is the identity, at the other end of the bar, under
     // the project root itself rather than under anything a pane can walk out of.
+    // The product's name is the wordmark's `alt` now, where it used to be the word set
+    // beside the mark, so both halves are asserted: the name is there, and there is no
+    // text in the button that could name anything else.
     const lockup = await findByTestId("lockup");
-    expect(lockup.textContent, "the lockup names a project rather than the product").toBe(
-      "tervin",
-    );
+    expect(
+      lockup.querySelector("img")?.getAttribute("alt"),
+      "the lockup names a project rather than the product",
+    ).toBe("Tervin");
+    expect(lockup.textContent, "the lockup has text in it again").toBe("");
     expect((await findByTestId("identity-project")).textContent).toBe("tervin");
 
     // The branch is its own control, because the mark opens the palette and this opens

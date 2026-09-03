@@ -588,7 +588,7 @@ take no track, which is what keeps `1fr` meaning *everything the bar does not*.
 `TopBar({ keymap, waitingCount })`, filling the Glow band's three slots. Left: a **68**px
 spacer for the macOS traffic lights past the band's own 16px inset, carrying
 `data-tauri-drag-region`: the webview covers the title bar, so this is what makes the window
-draggable at all, then the mark with the product's name, then the tab row over
+draggable at all, then the lockup, then the tab row over
 `TAB_SURFACES`. Centre: the palette pill at the design's **480** as a flex basis, `--h-44`.
 Right: the design's own cluster, six components under this directory, in the design's order: the
 default agent and model chip, the git chip, the token sparkline, the health dot, the bell and the
@@ -599,6 +599,29 @@ The waiting chip left with the controls this replaced. It counted agents in a wa
 bell's badge is a longer list, and two amber counts in one bar would be two answers to one question.
 The bar's two live regions stay exactly where they were: they are what a screen reader hears, and a
 popover nobody has opened announces nothing.
+
+### Mark and wordmark: the lockup, and the one at-rest gradient in the bar
+
+`Mark({ size })`, `ui/src/components/Mark.tsx`, inline SVG in a **64**-unit box: two rounded
+rectangles, the stem first and the crossing bar over it, at the numbers
+[`DESIGN.md`](./DESIGN.md)'s mark section prints and `design-doc.test.ts` reads back out of the
+file. Drawn at **20** in the lockup. It lives under `components/` rather than under `shell/`
+because it is a glyph rather than furniture: nothing about it is the window's frame, and a surface
+that ever needs the product's own mark reaches for it there.
+
+The fill is a two-stop `<linearGradient>` of `--tervin-role-coder` and `--tervin-accent`, because
+an SVG fill takes a paint server rather than a CSS gradient string and `--tervin-gradient` is a
+string. No colour literal is in the file. The blurred copy of the same two bars underneath is
+declared once and drawn twice through `<use>`, and its opacity is `--tervin-mark-glow`, `0.9` under
+Glow and `0` under the flat chromes, with `--tervin-mark-glow-hover` for the pointer. This is one of
+the three elements `design/live.ts` allows to carry the accent at rest.
+
+The wordmark beside it is `ui/src/assets/tervin-logo.png`, the design's own export, at
+`--wordmark-h` with `mix-blend-mode: lighten`. **It does not draw under Paper**, because lightening
+an image whose every channel is below an off-white page keeps the page; the section in
+[`DESIGN.md`](./DESIGN.md) argues it and names the fix, which is the asset rather than the rule.
+The mark is `aria-hidden` and the image's `alt` is the button's whole accessible name, so the
+lockup announces the product once rather than twice. `mark.dom.test.tsx`: 6 tests.
 
 ### DefaultAgentChip: what a launch will use
 
@@ -965,7 +988,7 @@ Transparent, zero padding, no border, **mono text in the accent**, hovering to
 **This is the one sanctioned use of the accent as text in the product.** The accent
 discipline in `docs/DESIGN.md` lists where it may appear — a 2px nav underline, a 2px left
 border on a selected row, a 1px button outline, a prompt glyph, a fill on a button no taller
-than the 44 pill rung, and the caret in the mark, and every one of those is a line or a fill. The
+than the 44 pill rung, and the far stop of the mark's gradient, and every one of those is a line or a fill. The
 exception is written down here because an exception nobody can find is an exception
 everybody copies.
 

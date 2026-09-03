@@ -211,6 +211,12 @@ describe("the control heights, which is one closed set and not an open one", () 
     // - **`--review-dock-h`, 172px.** Above the scale, like the stat chip and the chart in
     //   the Glow sheet, and for the same kind of reason: four `.list-row`s and part of a
     //   fifth, where the part of the fifth is what tells a reader the band scrolls.
+    // - **`--wordmark-h`, 34px.** The one entry here that is not a band at all: it is the
+    //   height an *image* is drawn at, the design's own figure for the logotype in the top
+    //   bar. It falls between the form rung and the search pill and is neither, and a
+    //   seventh rung carrying it would put a logotype's dimension in the set every button
+    //   in the product chooses from. It is a token rather than a literal at `.wordmark` for
+    //   the reason `--topbar-h` is one: the number is argued in `:root` and read once.
     //
     // `--review-tree-w`, `--inspector-w` and `--handle-w` are widths and are not in the
     // range this is about; `--topbar-h` is absent because it reads a rung and so is not a
@@ -221,6 +227,7 @@ describe("the control heights, which is one closed set and not an open one", () 
       "--panelheader-h": 38,
       "--keyhint-h": 32,
       "--review-dock-h": 172,
+      "--wordmark-h": 34,
     };
 
     const declared: Array<{ name: string; px: number }> = [];
@@ -902,27 +909,26 @@ describe("teal as text", () => {
       .map((r) => r.selector);
     expect(
       asText.sort(),
-      `A rule paints text in the accent. The product sanctions two components for that — ` +
+      `A rule paints text in the accent. The product sanctions one component for that: ` +
         `the changed-file link, which is the only row that leaves the surface it is drawn ` +
-        `on, and the identity lockup, which is a logotype and not information — plus the ` +
-        `anchor default and the tone utility. An exception nobody can find is an exception ` +
-        `everybody copies; see docs/COMPONENTS.md.`,
-      // `.lockup` is the second, and it is the one entry here that is not a link. Every
-      // other accent-as-text site is something you can go to: an anchor, the tone
-      // utility on a selection mark, the changed-file row. The lockup is the product's
-      // own name — the single place on screen where the accent is an identity rather
-      // than a state or a destination — and it is a `<button>`, so it colours its own
-      // text rather than borrowing `a`'s. What keeps this from being the exception that
-      // opens the list is that there is exactly one application name.
+        `on, plus the prompt glyph, the anchor default and the tone utility. An exception ` +
+        `nobody can find is an exception everybody copies; see docs/COMPONENTS.md.`,
+      // **`.lockup` was the second and has left.** It was the product's own name set in
+      // the accent, the single place on screen where the colour was an identity rather
+      // than a state or a destination, and what it coloured was the word `tervin` beside
+      // the mark. The wordmark is the design's own image now, so the declaration painted
+      // nothing that renders and went with the text. The identity reading did not go with
+      // it: the accent is the far stop of the mark's own gradient, which
+      // `design/accent.test.ts` holds.
       //
-      // `.run-glyph` is the third and it is the only one of the four that the discipline
+      // `.run-glyph` is the second and it is the only one of the four that the discipline
       // names outright: **a prompt glyph** is one of the six entries on spec 20.8's own
       // list, and it was drawn inline at its call sites until the run row made it a
       // component. It is a character rather than a word — `❯`, standing in for the prompt
       // a shell drew — so it is text to this scan and a mark to a reader, which is why it
       // needs the entry here and does not need an argument of its own beyond the one the
       // discipline already carries.
-    ).toEqual([".file-link", ".lockup", ".run-glyph", ".tone-teal", "a"]);
+    ).toEqual([".file-link", ".run-glyph", ".tone-teal", "a"]);
   });
 
   it("accounts_for_every_place_the_tone_utility_is_worn", () => {

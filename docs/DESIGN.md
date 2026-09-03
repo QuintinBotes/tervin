@@ -79,12 +79,12 @@ written out in [`ui/src/design/themes.ts`](../ui/src/design/themes.ts) rather th
 anchors by `color-mix`, which is what makes each of them measurable: a mixed value cannot be held
 above a contrast floor or below the well's luminance by a test.
 
-**Nine of the tokens are not colours**, and they sit in the second table below rather than this one:
-a filter function, three glows and three elevations written as box-shadows, and five corners written
-as lengths. They are chrome tokens anyway, because the set `applyChrome` writes is the set
-`chrome.test.ts` measures and `design-doc.test.ts` reads back, and a value defined outside it is one
-nothing is asked to hold. `chrome.test.ts` names each of them as `NOT_A_COLOUR` and skips it; a
-token in neither the colour scan nor that list fails.
+**Fifteen of the tokens are not colours**, and they sit in the second table below rather than this
+one: a filter function, a gradient, three glows and three elevations written as box-shadows, the
+mark's two glow opacities, and five corners written as lengths. They are chrome tokens anyway,
+because the set `applyChrome` writes is the set `chrome.test.ts` measures and `design-doc.test.ts`
+reads back, and a value defined outside it is one nothing is asked to hold. `chrome.test.ts` names
+each of them as `NOT_A_COLOUR` and skips it; a token in neither the colour scan nor that list fails.
 
 The property names are what a call site writes. Where Paper Chrome's own name differs it is in
 brackets: the brief's `raised`, `hairline` and `accent` are 167 call sites' `--tervin-raised`,
@@ -102,7 +102,7 @@ is not this one.
 | `--tervin-ink-2` | `#B8BAC6` | `#C6C6CE` | `#3B3B48` | Secondary body text |
 | `--tervin-muted` | `#7C7E8C` | `#8D8D99` | `#63636E` | Labels, metadata |
 | `--tervin-dim` | `#6B6D7A` | `#80808B` | `#6E6E79` | Timestamps, keyboard hints, placeholder text |
-| `--tervin-accent` (`acc`) | `#8B5CF6` | `#625CFF` | `#4442D0` | Focus, selection, primary action, the caret in the mark |
+| `--tervin-accent` (`acc`) | `#8B5CF6` | `#625CFF` | `#4442D0` | Focus, selection, primary action, the far stop of the mark's gradient |
 | `--tervin-accent-hi` | `#A78BFA` | `#8B84FF` | `#3534B4` | Hover on accent *text*: a link, a file path |
 | `--tervin-accent-fill-hover` | `#7C4FE8` | `#5750E8` | `#3534B4` | Hover on an accent *fill*: the primary button |
 | `--tervin-accent-ink` | `#0A0B0F` | `#FFFFFF` | `#FAFAFC` | Text drawn *on* the accent |
@@ -128,7 +128,7 @@ is not this one.
 | `--tervin-role-reviewer` | `#8B5CF6` | `#8B5CF6` | `#8B5CF6` | The Reviewer role |
 | `--tervin-role-custom` | `#B8BAC6` | `#B8BAC6` | `#B8BAC6` | A role the product did not name |
 
-And the nine that are not colours. They are in the same set, written by the same function, and
+And the fifteen that are not colours. They are in the same set, written by the same function, and
 `chrome.test.ts` skips each by name rather than by pattern.
 
 | Property | Glow | Graphite | Paper | Use |
@@ -138,6 +138,8 @@ And the nine that are not colours. They are in the same set, written by the same
 | `--tervin-glow-cyan` | `0 0 24px rgba(34,211,238,0.35)` | `none` | `none` | What a running element casts |
 | `--tervin-glow-violet` | `0 0 24px rgba(139,92,246,0.35)` | `none` | `none` | What a selected or focused element casts |
 | `--tervin-glow-amber` | `0 0 18px rgba(245,184,96,0.30)` | `none` | `none` | What a waiting or pending chip casts |
+| `--tervin-mark-glow` | `0.9` | `0` | `0` | How much of the mark's blurred copy of itself shows at rest |
+| `--tervin-mark-glow-hover` | `1` | `0` | `0` | The same while the pointer is on the mark |
 | `--tervin-elevation-1` | `0 1px 2px rgba(0,0,0,0.4)` | `none` | `none` | A card at rest |
 | `--tervin-elevation-2` | `0 4px 12px rgba(0,0,0,0.5)` | `none` | `none` | A card under the pointer |
 | `--tervin-elevation-3` | `0 24px 64px rgba(0,0,0,0.6)` | `0 24px 60px rgba(4,4,6,0.28)` | `0 24px 60px rgba(4,4,6,0.28)` | A modal, and the one elevation the flat chromes have |
@@ -242,7 +244,7 @@ enumerated glass surfaces because glass is a material rather than a state.
 
 **The accent is a line or a fill, never text, with one exception, and it is named.** It appears as a 2px
 nav underline, a 2px left border on a selected row, a 1px button outline, a prompt glyph, a fill on
-a control no larger across than 44px, and the caret in the mark. 44 is the rung the design gives
+a control no larger across than 44px, and the far stop of the mark's own gradient. 44 is the rung the design gives
 its primary action, the one control a person is meant to aim at, and above it there is only the
 command bar's 56: an accent-filled bar is a tinted region rather than a control. The bound was 30 for
 as long as 30 was the top of the button set, and `accent.test.ts` measures it, resolving each fill
@@ -284,6 +286,82 @@ the terminal surface inside an opaque window looks like opacity in a screenshot 
 Tervin's own background rather than the desktop. Settings states this where the slider would be.
 Inactive-pane dimming is built, because it is a statement about Tervin's own panes and asks the
 window server for nothing.
+
+## The mark
+
+The mark is an italic **T** of two rounded bars, filled with the accent blend and drawn with a
+blurred copy of itself underneath. It is the third mark this product has had. The first was two
+tapered halves around a seam, drawn in a teal the product no longer has; the second was a prompt
+chevron with a block caret after it, which said the same word as the interface and could not say
+which product it was, because a chevron is on every terminal ever shipped. This one is an identity,
+and section 15 of the v3 specification is where it was chosen.
+
+The drawing is `ui/src/components/Mark.tsx`, inline SVG in a **64-unit** box, from the brand asset
+at `docs/superpowers/specs/assets/tervin-mark.svg`. Two rectangles, and the numbers are the asset's:
+
+| Bar | `x` | `y` | `width` | `height` | `rx` | `transform` |
+|---|---|---|---|---|---|---|
+| The stem, drawn first | `27` | `19` | `11` | `36` | `5.5` | `rotate(19 32.5 37)` |
+| The crossing bar, over it | `12` | `12` | `42` | `11` | `5.5` | `rotate(-7 33 17.5)` |
+
+**The stem is drawn before the bar**, which is the asset's own order and is what makes two rounded
+rectangles read as one letter: the bar is the crossing stroke and has to be on top where they meet.
+`design-doc.test.ts` reads all twelve numbers and the box back out of `Mark.tsx` and compares them
+with the table above, so the document and the drawing cannot part.
+
+**The fill is a two-stop `<linearGradient>` of two chrome tokens rather than `--tervin-gradient`.**
+An SVG fill takes a paint server and not a CSS gradient string, so the blend is declared in the mark
+itself; the two stops are the colours the chrome's own gradient runs between,
+`--tervin-role-coder` at offset 0 and `--tervin-accent` at offset 1. Cyan is read through the Coder
+role because no chrome token carries that hue alone, which is the same indirection three rules in
+`glow.css` make. No colour literal is written in `Mark.tsx`, and that is what lets one drawing take
+all three chromes: under Glow the blend ends on the design's violet, under Graphite and Paper on
+those chromes' own accent.
+
+**The glow is always in the SVG and the chrome decides whether it shows.** A component may not ask
+which chrome is on, so the blurred copy is drawn under all three and `.tervin-mark-glow` reads
+`--tervin-mark-glow` for its opacity: `0.9` under Glow, `0` under the flat chromes, because a flat
+chrome never glows. The pointer raises it to `--tervin-mark-glow-hover`, which is `1` under Glow and
+`0` under the other two: a literal `1` there would light a glow under a chrome that has none, which
+is a chrome branch written as a stylesheet rule. Both are in the non-colour token table above. The
+mark is one of the three elements `design/live.ts` allows to carry the accent at rest, beside the
+primary button and the criteria bar, because the mark is an identity rather than a state.
+
+**The wordmark beside it is an image and not text.** `ui/src/assets/tervin-logo.png`, the design's
+own 430 by 160 export, drawn at `--wordmark-h` with the width following the file's aspect, and it
+replaced the word `tervin` set at 17px. It is drawn with `mix-blend-mode: lighten`, as
+`Tervin.dc.html`'s header draws it, because the file is fully opaque on its own near-black ground
+and lightening is what drops that ground out.
+
+**That treatment costs the wordmark under Paper, and the cost is stated rather than hidden.** Every
+channel of the logo is below an off-white page, so `lighten` keeps the page and the wordmark does
+not draw at all under the light chrome. The mark beside it still does, because the mark is tokens
+rather than pixels, and the button's accessible name is the image's `alt` either way. The fix is the
+asset and not the rule: a logotype exported with its ground transparent needs no blend mode under
+any chrome. Nothing in this repository renders a page, so what is written here is arithmetic on the
+blend rather than a screenshot.
+
+**The app icons are rendered from the same geometry, by hand, on this machine's tooling.** There is
+no icon script: `crates/tervin-app/icons/` is regenerated from a 1024px PNG whenever the mark
+changes, and the two commands are recorded here so the next person can repeat them rather than
+guess. The wrapper SVG is the two bars over a `#0A0B0F` rect, which is `--tervin-bg` under Glow,
+because a macOS icon is composited on whatever is behind it and the mark needs its own ground:
+
+```sh
+# 1. Render. `qlmanage` is macOS' Quick Look and is the only rasteriser assumed present:
+#    this machine has neither rsvg-convert nor ImageMagick. It writes <name>.svg.png into
+#    the output directory, and it renders the SVG filter, so the glow is in the icon.
+qlmanage -t -s 1024 -o /tmp/tervin-icon /tmp/tervin-icon/tervin-icon.svg
+sips -g pixelWidth -g pixelHeight /tmp/tervin-icon/tervin-icon.svg.png   # must be 1024 x 1024
+
+# 2. Regenerate. Writes every size tauri.conf.json names, plus the Windows and mobile sets.
+pnpm tauri icon /tmp/tervin-icon/tervin-icon.svg.png
+```
+
+**macOS only**, and that is a fact about the tooling rather than about the product: `qlmanage` and
+`sips` ship with the system and exist nowhere else, so this is one more thing that has been done on
+the only platform Tervin is exercised on. The wrapper SVG and the 1024px PNG are build inputs and
+are not committed; what is committed is `crates/tervin-app/icons/`.
 
 ## Terminal palettes, including the ones Tervin did not write
 
@@ -495,9 +573,10 @@ type over, and the picker is the only place in the product where a face Tervin d
 named.
 
 *Weights.* The brief asks for 400, 500 and 600 of both faces. What ships is Sans at 400, 500, 600 and 700
-and Mono at 400, one face per weight something in `ui/src` renders. 500 has two readers, `.wordmark`
-and the keyboard reference's cap row, both set at the weight they were drawn at, with
-`.surface-title` the third until the Glow scale took it to 600; 700 is in no brief and is the user
+and Mono at 400, one face per weight something in `ui/src` renders. 500 is read by the keyboard
+reference's cap row and by ten rules in `glow.css`, where it is the control-label weight; it had two
+more and lost both, `.surface-title` when the Glow scale took it to 600 and `.wordmark` when the
+wordmark stopped being text; 700 is in no brief and is the user
 agent's `bolder` on `<strong>`, which without a real face is drawn out of the 600 file.
 `ui/src/design/fonts.test.ts` compares the bundled set against the rendered set in both directions.
 

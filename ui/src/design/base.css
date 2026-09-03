@@ -122,8 +122,9 @@
    * 500 the title was the largest text on the page and no heavier than the body under it,
    * which reads as a caption that happens to be big. 600 is what every other heading role
    * in this sheet is set at, and the size is what separates them. Weight 500 keeps its
-   * bundled face either way: `.wordmark` is set at it, and so is the keyboard reference's
-   * cap row, so this costs no font file and drops none.
+   * bundled face either way: the keyboard reference's cap row is set at it, and so are ten
+   * control labels in `glow.css`, so this costs no font file and drops none. `.wordmark`
+   * was the third reader and left when the wordmark became the design's own image.
    */
   --text-surface: 22px;
   --text-section: 17px;
@@ -242,6 +243,21 @@
    * terminal underneath every time you switch.
    */
   --topbar-h: var(--h-56);
+  /*
+   * The wordmark's height, which is the design's own 34 and is deliberately not a rung.
+   *
+   * The control scale is six heights with roles (a chip, a filter chip, an inline button,
+   * a form control, the primary action, the bar) and this is none of them: it is the
+   * height an image is drawn at, taken from `Tervin.dc.html`'s header, and a seventh rung
+   * carrying it would put a logotype's dimension in the set every button chooses from. It
+   * is a token rather than a literal at `.wordmark` for the reason `--topbar-h` is one: a
+   * chrome measurement is read, not repeated, and this is where the number is argued.
+   *
+   * It is two pixels taller than the lockup around it, which is the design's arrangement
+   * and not an oversight: `.lockup` is `--h-32` because it is a button in a 56px band, and
+   * the wordmark overhangs it by a pixel at each edge inside a band with 12 to spare.
+   */
+  --wordmark-h: 34px;
   /*
    * Zone 2's inset, and the gutter between the zones sitting inside it.
    *
@@ -1384,6 +1400,11 @@ select:focus {
  *
  * 9px between the two halves is the design's, and it is tighter than the bar's own 11px
  * gap on purpose — a lockup that breathed like the row would read as two controls.
+ *
+ * **It declares no `color`, and it used to.** The accent was here because the wordmark was
+ * the word `tervin` set in it; the wordmark is the design's own image now, so the rule
+ * coloured nothing that renders. What is left of the accent in this lockup is the far stop
+ * of the mark's gradient, which is the entry `docs/DESIGN.md`'s accent discipline names.
  */
 .lockup {
   display: inline-flex;
@@ -1393,25 +1414,58 @@ select:focus {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--tervin-accent);
   cursor: pointer;
   flex: 0 0 auto;
 }
 
 /*
- * The wordmark beside the mark.
+ * The wordmark beside the mark: the design's own image, not text set to look like one.
  *
- * 17px is above every other rung in the bar and is the one place in the product where
- * that is right: this is the only text on screen that is a name rather than information,
- * and it is read once. The negative tracking is what keeps six letters at 17px from
- * spreading wider than the mark they sit beside — the type scale's other rungs are set
- * for reading and this one is set for a logotype.
+ * `--wordmark-h` is what `Tervin.dc.html`'s header draws it at, and the width follows the
+ * file's own 430 by 160 rather than being stated here, so a re-exported logo at a different
+ * aspect is not silently squashed. `mix-blend-mode: lighten` is the design's too and it is
+ * load-bearing rather than a flourish: the file is 430 by 160 of fully opaque pixels on its
+ * own `#010204` ground, and lightening is what drops that ground out instead of putting a
+ * black rectangle in the top-left corner of the window.
+ *
+ * **It is a blend against the page, so it takes the wordmark with it under Paper**, where
+ * every channel of the logo is below an off-white page and `lighten` therefore keeps the
+ * page. The mark beside it still draws, because the mark is tokens rather than pixels. The
+ * fix is the asset and not this rule, because a logotype exported with its ground
+ * transparent needs no blend mode under any chrome, and `docs/DESIGN.md`'s mark section states the
+ * limitation rather than the product carrying it quietly.
+ *
+ * This was six letters at 17px until the asset arrived. What went with them is the one call
+ * site the sans face's 500 weight had in `base.css`; `glow.css` has ten, so nothing changed
+ * about which faces are bundled.
  */
 .wordmark {
-  font-size: 17px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  line-height: 1;
+  height: var(--wordmark-h);
+  width: auto;
+  display: block;
+  object-fit: contain;
+  object-position: left center;
+  mix-blend-mode: lighten;
+}
+
+/*
+ * The mark's glow: a blurred copy of the same two bars, under the crisp ones.
+ *
+ * The opacity is the chrome's rather than the component's, because a component may not ask
+ * which chrome is on and only the chrome knows whether it glows at all. Glow writes 0.9 and
+ * 1; the flat chromes write 0 for both, so this rule and the one under it are drawn under
+ * every chrome and show under one. A literal `1` on the hover would have been a chrome
+ * branch written as a stylesheet rule.
+ *
+ * No transition: the mark is an identity rather than a state, and a glow that eased in
+ * would be the ambient motion this system rejects on anything not live.
+ */
+.tervin-mark-glow {
+  opacity: var(--tervin-mark-glow);
+}
+
+.tervin-mark:hover .tervin-mark-glow {
+  opacity: var(--tervin-mark-glow-hover);
 }
 
 /*

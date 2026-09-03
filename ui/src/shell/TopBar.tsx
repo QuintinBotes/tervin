@@ -42,6 +42,7 @@ import { Tabs, TopBar as GlowTopBar, type TabItem } from "../design/glow";
 // deriving a sentence from a copy of the rule is one answer and a divergence waiting to
 // happen.
 import { finishedElsewhere, OFF_SCREEN, waitingPhrase, TAB_SURFACES } from "../App";
+import wordmark from "../assets/tervin-logo.png";
 import { Mark, SearchGlyph } from "../components/Mark";
 import { Bell } from "./Bell";
 import { DefaultAgentChip } from "./DefaultAgentChip";
@@ -103,10 +104,11 @@ export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount:
           data-tauri-drag-region
           style={{ gap: "var(--sp-4)", paddingLeft: TRAFFIC_LIGHTS }}
         >
-          {/* The mark and the product's name as text. The wordmark asset is task 5's, and
-              until then this is the same lockup the bar has drawn since the redesign: a
-              fact about the application, which cannot go stale, where the project name that
-              was removed twice went on naming a project the focused pane had left. */}
+          {/* The mark and the design's own wordmark, which is where the project name that
+              was removed twice used to sit: a fact about the application cannot go stale
+              the way a name the focused pane had walked out of did. The wordmark replaced
+              the word `tervin` set at 17px, so what is drawn here is now the asset rather
+              than a reconstruction of it. */}
           <button
             className="lockup"
             data-testid="lockup"
@@ -119,7 +121,11 @@ export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount:
             style={{ flex: "0 0 auto" }}
           >
             <Mark size={20} />
-            <span className="wordmark">tervin</span>
+            {/* `alt` is the product's name rather than a description of a picture, because
+                this image *is* the word: a reader who cannot see it needs the word and
+                nothing else. It is also the only accessible name in this button: the mark
+                beside it is `aria-hidden`, so the button announces "Tervin" once. */}
+            <img className="wordmark" src={wordmark} alt="Tervin" />
           </button>
 
           {/* The second rendering of the one list. Five of the twelve, in the order

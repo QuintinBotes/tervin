@@ -915,7 +915,7 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/HistorySurface.tsx": { lists: true },
   "components/LedgerSurface.tsx": { lists: true },
   "components/KeyReference.tsx": { lists: true },
-  "components/Mark.tsx": { lists: false, because: "The wordmark: one inline SVG and no data." },
+  "components/Mark.tsx": { lists: false, because: "The mark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { lists: true },
   "components/Notebook.tsx": { lists: true },
   "components/PaneTree.tsx": {

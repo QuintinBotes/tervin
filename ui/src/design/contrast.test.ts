@@ -1606,8 +1606,8 @@ describe("the chrome's text at the size it is drawn", () => {
     // which reads the two tokens directly rather than through a rule.
     expect(TEXT_COLOURS.size).toBe(13);
     for (const chrome of CHROMES) {
-      // 54, not 31: the Glow superset added twenty-three properties to every chrome, of
-      // which nine are not colours at all. The pair count did *not* move with it, and
+      // 56, not 31: the Glow superset added twenty-three properties to every chrome, and
+      // the mark's two glow opacities followed it. The pair count did *not* move with it, and
       // that is the interesting half rather than an oversight. `familyPairs` measures
       // what `base.css` actually draws text on, and no rule in the stylesheet reads a
       // glass, a gradient, a glow, a role colour, an elevation or a radius yet: those
@@ -1621,11 +1621,16 @@ describe("the chrome's text at the size it is drawn", () => {
       // family: it *replaced* `accent-hi` as the accent family's second surface when a
       // filled button's hover stopped lifting. One surface out, one in.
       //
-      // 56, and it was 57: the amber block's one pair left the census with
-      // `.chip-waiting`, which was the only rule in this sheet drawing text on that fill.
-      // The chrome still writes all three block tokens and the pair is still measured, in
-      // the test named at `TEXT_COLOURS.size` above.
-      expect(PROPERTIES.get(chrome.id)!.size).toBe(54);
+      // The property count was 54 until `--tervin-mark-glow` and `--tervin-mark-glow-hover`
+      // arrived with the two-bar mark. Neither is a colour and neither is drawn on, so the
+      // pair count below is unmoved by them, which is the same reading as the paragraph
+      // above: a chrome property is not a surface until a rule paints text on it.
+      //
+      // The pair count is 56, and it was 57: the amber block's one pair left the census
+      // with `.chip-waiting`, which was the only rule in this sheet drawing text on that
+      // fill. The chrome still writes all three block tokens and the pair is still
+      // measured, in the test named at `TEXT_COLOURS.size` above.
+      expect(PROPERTIES.get(chrome.id)!.size).toBe(56);
       expect(familyPairs(chrome)).toHaveLength(56);
     }
   });
