@@ -188,6 +188,7 @@ crates/agent-runtime      the AgentRuntime interface and every adapter
 crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
 ui/                       React 19 + xterm.js workspace
 ui/src/shell              the frame: the top bar, the surface rail, the status bar, the toast host
+ui/src/surfaces           one folder per surface: its components, its hook and its tests
 ui/src/design/glow        the component library every surface is composed from
 ```
 
@@ -195,10 +196,14 @@ ui/src/design/glow        the component library every surface is composed from
 names, `Tier`, `CapabilityLevel`, `RiskAssessment` — lives there, so a change to the
 vocabulary is a compile error everywhere it matters rather than a runtime mismatch.
 
-`ui/src/shell` is the furniture the window draws around a surface and `ui/src/components`
-is the surfaces themselves, which is why the frame has a row of its own: a change to the
-bar and a change to a surface land in different directories. `ui/src/design/glow` is the
-vocabulary both are built out of. `docs.cratemap.test.ts` holds the crate rows against
+`ui/src/shell` is the furniture the window draws around a surface and `ui/src/surfaces` is
+the surfaces themselves, which is why the frame has a row of its own: a change to the bar
+and a change to a surface land in different directories. Seven surfaces have a folder there
+since phase 2c, each holding its components, the hook every string on it is decided in, and
+its tests; the rest are still single files in `ui/src/components`, which is also where the
+overlays, the panels and the pane tree live, so a component that is not a surface belongs
+there whatever phase it was written in. `ui/src/design/glow` is the
+vocabulary all three are built out of. `docs.cratemap.test.ts` holds the crate rows against
 `docs/ARCHITECTURE.md` and reads none of the `ui` ones, which its own header says is
 deliberate: they are not crates, and the two documents describe the UI at different
 resolutions.
@@ -280,7 +285,9 @@ Breaking one of these looks harmless and is not.
   taken on 19.2.8 under jsdom; it fails when React changes rather than when Tervin does,
   which is precisely the event that would put this argument back in question.
   `app.codesplit.test.ts` holds the arrangement in `App.tsx` and the reason written beside
-  each exception; Agents is the other exception, until its `ui/src/surfaces/` folder exists.
+  each exception; the other exception is `UnbuiltSurface`, which is what the four unwritten
+  surfaces are drawn with and so has to be in the chunk that draws the first frame. Agents
+  was a third until phase 2c gave it a `ui/src/surfaces/` folder, and it is lazy now.
 - **There are twelve surfaces and exactly one list of them.** `SURFACES` is exported from
   `App.tsx`, and the surface rail, the tab row, the command palette, the keymap's dispatch
   and every test that enumerates surfaces read it rather than declaring their own. This is

@@ -627,8 +627,8 @@ empty sentence keeps no route, since the list owns the one `pane.new` chord. The
 narrowing. All words, counts, groups and actions come from `useHistory`; `currentProject`
 also supplies Universal Search's project filter.
 
-Measured by Vitest in this worktree: `history.dom.test.tsx` **5**,
-`usehistory.test.ts` **13**, `blocks-note.dom.test.tsx` **9**,
+Measured by Vitest in this worktree: `history.dom.test.tsx` **6**,
+`usehistory.test.ts` **16**, `blocks-note.dom.test.tsx` **9**,
 `history.detail.dom.test.tsx` **20**, `history.host.dom.test.tsx` **8**,
 `connections.forwards.dom.test.tsx` **6**, `history.groups.dom.test.tsx` **9**,
 `plan-history.dom.test.tsx` **16**, `history.chips.dom.test.tsx` **11**.
@@ -719,6 +719,14 @@ derivation the sections draw but do not decide: the capability note, the macOS s
 profile form's four functions, the three keymap questions, the renderer's names and its two
 sentences, and the discovered-runtime key. `usesettings.test.ts` holds them against real
 values. The sections keep their own reads, which is argued in that file.
+
+**Settings is the one surface that does not put everything in its hook, and 2c's Task 5
+review accepted the deviation rather than overlooking it.** `SettingsSurface.tsx` keeps a
+`useState` for which group stands open and a `useRef` on the nav, both of which are about
+the arrangement on screen rather than about a reading; six of the nine section files import
+`api`, read on mount and derive from what came back. The alternative is a hook holding a
+dozen unrelated loading states, where every section re-reads on every other section's
+answer, and that is a second store rather than a surface's rules.
 
 `usesettings` 20, `settings.nav` 10, `settings.chrome` 10, `settings.themes` 19,
 `settings.themesync` 6, `settings.keybindings` 19, `settings.hotkey` 10, `settings.bridge`

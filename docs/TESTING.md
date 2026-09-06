@@ -26,13 +26,25 @@ this one and build it, or point `--warden` (or `$WARDEN_CLI`) at a
 everything it would do and runs none of it, which is worth reading before spending the
 twenty minutes.
 
-**What nobody has watched work, as of 2026-09-06.** The Warden checkout this was written
-against has no `convert` and no `ingest` command yet, and `.warden/` is not in this tree
-yet either. Steps 1 to 3 are this repository's own suites and are the ones they have always
-been. Steps 4 to 7 are written to the contract those commands are being built to, and the
-only thing observed of them is the pipeline failing cleanly against a CLI that answers
-`unknown command`. So nothing on this page describes a dashboard anybody has looked at, and
-the table below is what the pipeline asks for rather than what has come back.
+**What has been watched work, as of 2026-09-07.** All seven steps ran end to end on
+`104778d`, against a Warden checkout that now has `convert` and `ingest`, with
+`.warden/requirements.yaml` and `.warden/cuj/surfaces.yaml` in this tree: `vitest` 4,718
+passed, `cargo` 1,976 passed, the e2e lane 13 spec reports with real failures in them,
+`convert` 15 CTRF files, `ingest` linking all 22 requirements with no `unlinked:` line, the
+agent walking 8 of 8 journey steps and leaving 9 screenshots and one finding, and the
+snapshot writing the dashboard, which was then opened and read.
+
+Reading it is what the run was for, and two of the things it showed are worth carrying. The
+agent's one finding was a false positive, the Board's honest absence read as a page that
+does not load content, and the journey had run in a window about 720 CSS pixels wide,
+under the 1280 minimum this product supports, because that WebDriver server reports its
+window rect in physical pixels; Warden's engine probes the unit now. And the first
+dashboard was wrong in a way only looking at it could have shown: `ingest` made one
+execution per CTRF file, so "the latest run" was a single e2e spec and the page read 100
+percent passing over 0 percent coverage. Warden groups one invocation's reports into one
+execution now, and the re-ingested run reads 99.8 percent passing over 100 percent
+coverage, with the gate held and the failing test's reason on the card. What none of that
+covers is the section at the end of this page, which has not moved.
 
 ### What it feeds Warden
 

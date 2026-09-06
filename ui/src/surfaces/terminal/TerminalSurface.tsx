@@ -51,6 +51,7 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
   const tabsVertical = tabBarPosition === "left" || tabBarPosition === "right";
   const activeTab = s.tabs.find((tab) => tab.id === s.activeTabId);
 
+  // App.tsx's pane-tree block, carried here unchanged: phase 2d rebuilds the well and owns it.
   const everShown = useRef(new Set<string>());
   if (visible && s.activeTabId) everShown.current.add(s.activeTabId);
   // A closed tab's id is never coming back: pane and tab ids are generated per run.
