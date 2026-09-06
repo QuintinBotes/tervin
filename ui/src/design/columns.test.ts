@@ -1464,25 +1464,55 @@ const SHELL_SPARKLINE = readFileSync(join(SRC, "shell", "TokenSparkline.tsx"), "
 const SHELL_BELL = readFileSync(join(SRC, "shell", "Bell.tsx"), "utf8");
 
 /**
- * Everything `glow.css` declares for one selector, as text.
+ * What `glow.css` declares for one selector unconditionally, as text.
  *
- * Every rule and not the first, and the whole of a grouped prelude is read rather than its
- * first name: `.glow-topbar-left` and `.glow-topbar-right` share a rule for what they have in
- * common and the cluster has a second rule of its own. A reader that stopped at the first
+ * **Every matching rule and not the first, and a grouped prelude is read by all of its
+ * names.** `.glow-topbar-left` and `.glow-topbar-right` share a rule for what they have in
+ * common and the cluster has a second rule of its own; a reader that stopped at the first
  * match answered a question about the wrong rule while looking exactly like it had worked,
- * which is how `min-width: 0` on the cluster came back as "the cluster cannot be squeezed"
- * against the shared rule's `flex: none`.
+ * which is how a `min-width: 0` assertion on the cluster passed against the shared rule.
+ *
+ * **And only rules that apply to everybody.** A rule nested in an at-rule is a rule under a
+ * condition, and concatenating one into this answer would let a positive assertion be
+ * satisfied by a declaration that only exists for a reader who asked for less motion: the
+ * `prefers-reduced-motion` block at the foot of the file is exactly that shape, five
+ * selectors and one declaration. So the walk counts braces and takes a body only where the
+ * opening brace is the first one open, which is the depth at-rules put their contents below.
  *
  * Failing by name is the point: a silently empty body would make every box below zero and
  * every "it fits" claim pass.
  */
 function glowRule(selector: string): string {
   const bodies: string[] = [];
-  for (const [, prelude, body] of GLOW_CSS.matchAll(/(?:^|\n)([^{}@\n][^{}]*)\{([^}]*)\}/g)) {
-    const names = prelude!.split(",").map((name) => name.trim());
-    if (names.includes(selector)) bodies.push(body!);
+  let depth = 0;
+  let preludeAt = 0;
+  let bodyAt = 0;
+  let wanted = false;
+
+  for (let at = 0; at < GLOW_CSS.length; at++) {
+    const character = GLOW_CSS[at];
+    if (character === "{") {
+      depth++;
+      if (depth === 1) {
+        const prelude = GLOW_CSS.slice(preludeAt, at);
+        // An at-rule's own prelude is never a selector, and its body is at depth 1, so its
+        // nested rules open their braces at depth 2 and are skipped by the check above.
+        wanted =
+          !prelude.trimStart().startsWith("@") &&
+          prelude.split(",").map((name) => name.trim()).includes(selector);
+        bodyAt = at + 1;
+      }
+    } else if (character === "}") {
+      depth--;
+      if (depth === 0) {
+        if (wanted) bodies.push(GLOW_CSS.slice(bodyAt, at));
+        wanted = false;
+        preludeAt = at + 1;
+      }
+    }
   }
-  if (bodies.length === 0) throw new Error(`glow.css declares no ${selector}`);
+
+  if (bodies.length === 0) throw new Error(`glow.css declares no unconditional ${selector}`);
   return bodies.join("");
 }
 

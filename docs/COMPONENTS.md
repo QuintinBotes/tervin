@@ -498,8 +498,11 @@ wide. It is a `role="slider"`, which is why `Timeline.tsx` is the second named e
 `no_component_outside_the_criteria_meter_renders_a_bar_element`, for the current-value
 attribute alone. **Every dot is `role="img"` with a name**, the rarer of the two answers
 `design/dots.test.ts` accepts, because an event on a 48px track has no word beside it.
-Transport is two 32px ghost buttons and a Live-or-Scrubbed status pill.
-`timeline.dom.test.tsx`: 14 tests.
+Transport is two 32px ghost buttons and a Live-or-Scrubbed status pill. **The track clips**
+(`overflow: clip`, which is not a scroll container), because that carriage is as wide as the
+track and is translated by up to a track width; every mark on it is inset by the same
+percentage of its own width that positions it, so nothing is drawn outside the box the clip
+cuts at. `timeline.dom.test.tsx`: 15 tests.
 
 ### Chart: `.glow-chart`
 

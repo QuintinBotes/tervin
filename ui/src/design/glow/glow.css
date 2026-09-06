@@ -1930,12 +1930,20 @@
   border-bottom: 1px solid var(--tervin-line);
 }
 
+/*
+ * What the two clusters share: a row of controls, centred, at the band's own inner gap.
+ *
+ * They carried `flex: none` while the band was a flex row, and it went with the row: both
+ * are grid items now, and a flex property on a grid item does nothing at all. What refuses
+ * to give way is the *track* each sits in, `max-content` for the left and `max-content` as a
+ * ceiling for the right, which is `.glow-topbar`'s rule and the one place that decision
+ * should be readable.
+ */
 .glow-topbar-left,
 .glow-topbar-right {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
-  flex: none;
 }
 
 /*

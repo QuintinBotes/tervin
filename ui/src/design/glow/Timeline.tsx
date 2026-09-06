@@ -31,8 +31,12 @@
  * `.glow-timeline` clips, because the playhead's carriage is as wide as the track and moves
  * by up to a track width, so anything drawn outside the track is now cut rather than merely
  * untidy. The cost is that a mark near an end is up to half its own width off the moment it
- * marks, which for the 2px rule is a pixel and for a 7px dot is three and a half, and a mark
- * half outside the box it belongs to was the alternative.
+ * marks, and the widest mark on this track decides that number. A dot is `.dot`'s 6px and
+ * **9px once the playhead has passed it** (`.glow-timeline-dot.is-passed`), both border
+ * boxes under the sheet's global `box-sizing`, and at Live every dot is passed and the last
+ * of them is at 1. So the worst case is **4.5px** on the last dot of a finished run, 3px on
+ * an unpassed one and a single pixel on the 2px rule. What it buys is that no mark is drawn
+ * half outside the box it belongs to, which is what the clip would otherwise cut.
  *
  * **A dot is the statement rather than the colour on one.** There is no word beside an
  * event on a 48px track, so each dot carries `role="img"` and a name that says its kind and
