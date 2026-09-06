@@ -211,6 +211,14 @@ reading what is in it.
 
 The ones that were **not** correct:
 
+**A `Site` here names the file the fix was made in, at the time it was made.** Several of
+them are gone: phase 2c re-composed seven surfaces and 2c's retirement task deleted the
+components they replaced, so `SettingsPanel.tsx` below is `ui/src/surfaces/settings/` now
+and `ThreadPanel.tsx`'s rows are the ones still drawn on Agents. The rows are left naming
+what they named, because a record of what a past sweep found is not improved by rewriting
+where it found it; §5 above is the inventory of what is dim *today* and is the one that has
+to keep up.
+
 | Site | What was lost | Verdict |
 |---|---|---|
 | `App.tsx` — `agent.stop` | A refused interrupt. ⌘. is a chord: pressed, released and believed. The turn went on running and nothing corrected it — an interrupt that never reached the runtime produces no event either. | fixed here — a notice saying the turn was not interrupted *and* is therefore still running |
