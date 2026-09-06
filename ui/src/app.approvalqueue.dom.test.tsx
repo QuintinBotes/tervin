@@ -3,9 +3,11 @@
  *
  * The queue on Agents is a surface somebody can reach.
  *
- * `ApprovalInbox` is mounted in exactly one place — the Threads column of the Agents
- * surface, above the Deck — and for as long as `deferralTarget` excluded Agents outright
- * it was a component nobody could get to. It draws nothing when it is empty, and every
+ * The queue is drawn in exactly one place, the inbox band at the top of the Agents
+ * surface, and for as long as `deferralTarget` excluded Agents outright it was a band
+ * nobody could get to. It was `ApprovalInbox.tsx` above the Deck when this was written,
+ * and phase 2c re-composed both onto `surfaces/agents/`; 2c's retirement task deleted the
+ * component, and neither the route nor the defect below moved with it. It draws nothing when it is empty, and every
  * time it was not empty the approval sheet's own `.overlay-scrim` was over it at
  * z-index 100: full-window, dimmed and taking the keyboard. The component's docstring
  * ("Every decision waiting on you, in one place") described a surface with no route to

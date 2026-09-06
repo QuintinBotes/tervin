@@ -562,139 +562,19 @@ describe("the Thread timeline's fixed columns", () => {
   });
 });
 
-describe("the Deck's columns", () => {
-  it("keeps the runtime's reserved width above every agent name Tervin ships", () => {
-    const column = constant("components/AgentDeck.tsx", "RUNTIME_COLUMN");
-    const longest = widest(SANS, AGENT_NAMES, META);
-
-    // The redesign stopped drawing this as a column — the runtime shares a line under the
-    // title now — and the number is still worth holding to the face for two reasons. It
-    // is a term in `TASK_TITLE_WIDTH`, so shrinking it here narrows the task title
-    // somewhere else in the file; and it is the width the runtime goes back to if it ever
-    // takes a column again, which should not be a width nobody measured.
-    expect(
-      longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ${META}px and ` +
-        `RUNTIME_COLUMN is ${column}px. Nothing clips against it today, so this is not a ` +
-        `truncation you would see — it is the reservation going under the measurement it ` +
-        `was set from. Widen RUNTIME_COLUMN, and TASK_TITLE_WIDTH follows it.`,
-    ).toBeLessThanOrEqual(column);
-  });
-
-  it("writes a task's title width as the sum it is derived from rather than as a literal", () => {
-    // The one real defect this file was extended for. `TASK_TITLE_WIDTH` was the literal
-    // 276 with a comment giving its derivation: the title column, plus the gap, plus the
-    // runtime column, "the gap (`--sp-2`, 8)". Spec 20.7 moved the spacing scale and
-    // `--sp-2` became 6, so from that commit the task rows' state column sat two pixels
-    // right of the Thread rows' — the same failure as the timeline's copied indent, and
-    // invisible for the same reason: a number in a comment is not a number a compiler or
-    // a diff can check. The sum is the assertion now, and the gap is read from the sheet.
-    //
-    // **This was "lines a task's state up with a Thread's", and the redesign took that
-    // half of the claim away rather than breaking it.** A Thread row's identity is one
-    // fluid column now and its three answers — state, stoppable, cost — are right-aligned
-    // at the row's trailing edge, so a task's state edge and a Thread's are no longer the
-    // same edge and no assertion here can pretend otherwise. What survives is the half
-    // that caught the defect: a width derived from other widths is written as the
-    // arithmetic, so it follows them. Renamed rather than deleted, because a test whose
-    // name states a layout the product no longer has is the same species of stale number
-    // as the comment that started this.
-    const source = readFileSync(join(SRC, "components/AgentDeck.tsx"), "utf8");
-
-    expect(
-      source,
-      `The Deck's task title is not the sum of the columns it has to line up with.`,
-    ).toContain("const TASK_TITLE_WIDTH = TITLE_COLUMN + ROW_GAP + RUNTIME_COLUMN;");
-
-    // `ROW_GAP` is the second copy of `--sp-2` in TypeScript — `ThreadPanel` has the
-    // other — and it exists for the same reason: the row's gap is CSS and this width is
-    // arithmetic. Both copies are checked against the stylesheet rather than trusted.
-    const gap = constant("components/AgentDeck.tsx", "ROW_GAP");
-    expect(gap, "the Deck's copy of --sp-2 has drifted from the stylesheet").toBe(rung("--sp-2"));
-    expect(source, "the Deck's rows no longer lay out with the gap the task title sums")
-      .toContain('gap: "var(--sp-2)"');
-
-    // `TITLE_COLUMN` is still a width something draws: the rename field, which opens over
-    // a row and has to be held against a flex row that would otherwise shrink it to the
-    // name being typed.
-    expect(source, "the Deck no longer draws TITLE_COLUMN anywhere")
-      .toContain('width: TITLE_COLUMN, flex: "none"');
-
-    // `RUNTIME_COLUMN` draws nothing, and that absence is asserted rather than left to be
-    // noticed. The redesign moved the runtime onto a second line under the title, so the
-    // only job this number has left is being a term in the sum above. A row that applied
-    // it as a width again would be a fixed column that came back without the measurement
-    // above it moving with it — which is how the runtime got a width nobody had checked
-    // against the shipped face in the first place.
-    expect(
-      /(?:min)?[Ww]idth: RUNTIME_COLUMN/.test(source),
-      `RUNTIME_COLUMN is being drawn as a width again. It is a term in TASK_TITLE_WIDTH ` +
-        `and nothing else since the runtime moved under the title; a row that wants it ` +
-        `back as a column needs the measurement above re-argued for where it now sits.`,
-    ).toBe(false);
-  });
-
-  it("truncates the two places a name the user chose is drawn rather than sizing for them", () => {
-    // Neither string is Tervin's to bound: a profile is named by whoever created it and
-    // a runtime id can be an ACP agent somebody registered under any id at all. So no
-    // measurement makes these safe, and the answer is an ellipsis and the whole string
-    // in a `title`. The runtime had neither until spec 20.10.3 — a fixed width with no
-    // `overflow` rule does not clip, it paints the tail of the name across the state
-    // column, which is the column the Deck is read down.
-    //
-    // The redesign changed where both are drawn and changed neither of those facts. The
-    // runtime shares one line with the placement and the working directory instead of
-    // holding a column of its own, and the title is the fluid column above it instead of
-    // a fixed one beside it — so what is asserted is `truncate` plus a `title` on each,
-    // and not the widths, which are no longer what stops either from overrunning.
-    const source = readFileSync(join(SRC, "components/AgentDeck.tsx"), "utf8");
-
-    // The runtime line. Its `title` is built from the runtime, the placement claim and
-    // the working directory, so it is matched as a list containing the runtime rather
-    // than as one expression — the whole line clips and the whole line is in the tooltip.
-    const runtime =
-      /className="meta dim truncate"\s*\n\s*data-testid="deck-thread-runtime"\s*\n\s*title=\{\[\s*\n\s*profile\?\.name \?\? row\.runtimeId,/.test(
-        source,
-      );
-    expect(
-      runtime,
-      `The Deck's runtime line no longer truncates, or no longer carries the whole name ` +
-        `in its title. A user-chosen name on a line with neither paints across the ` +
-        `columns beside it.`,
-    ).toBe(true);
-
-    // The title. `col grow` and not a width: a Thread's title is a sentence, and the two
-    // fixed columns it used to be squeezed into are what left every one of them reading
-    // "Preserve the scroll regi…" with a fifth of the row empty.
-    // The `title` is matched as "an expression naming the row's own title" rather than
-    // as one written form of it: the string moved into the catalogue, so the attribute is
-    // a `t(…)` call now and the sentence it draws is `deck.title.why`. What is being
-    // asserted is unchanged — the column clips, and the whole title is in the tooltip.
-    const title =
-      /<span className="col grow"[\s\S]{0,1200}?className="truncate"\s*\n\s*title=\{[^\n]*row\.title/.test(
-        source,
-      );
-    expect(
-      title,
-      `The Deck's title no longer truncates, or no longer carries the whole title in its ` +
-        `title attribute. It is the fluid column now, which bounds it against its ` +
-        `neighbours and not against its contents.`,
-    ).toBe(true);
-  });
-
-  it("keeps the state column a floor, so a marker widens the row instead of overrunning it", () => {
-    // The one column here that is deliberately not fixed. `waiting for permission ·
-    // observed` is longer than any width worth reserving for every row, and the marker
-    // is the half of the state a reader cannot infer from anything else — so this column
-    // grows and takes the width from the summary beside it. A floor cannot clip, which
-    // is why it is asserted as a shape rather than measured against a string.
-    const source = readFileSync(join(SRC, "components/AgentDeck.tsx"), "utf8");
-    expect(source.match(/minWidth: STATE_COLUMN, flex: "none"/g), "a Deck state column is not a floor")
-      .toHaveLength(2);
-    expect(/width: STATE_COLUMN/.test(source.replace(/minWidth: STATE_COLUMN/g, "")))
-      .toBe(false);
-  });
-});
+/*
+ * The Deck's four fixed columns are not measured here, because they are gone.
+ *
+ * `RUNTIME_COLUMN`, `TITLE_COLUMN`, `TASK_TITLE_WIDTH` and `STATE_COLUMN` were
+ * `AgentDeck.tsx`'s, and 2c's retirement task deleted the file: the agents table is a Glow
+ * `Table` now, a real `<table>` whose columns the browser sizes from their content, so
+ * there is no reserved width left to hold against the shipped face. Three of the four
+ * claims went with the layout they described. The fourth did not, because it was never
+ * about a width: a name Tervin does not choose has to clip and keep the whole of itself in
+ * a tooltip, and that is asserted mounted, in
+ * `surfaces/agents/agents.table.dom.test.tsx`'s
+ * `keeps_the_whole_of_a_name_nobody_measured_in_reach_of_the_cell_that_clips_it`.
+ */
 
 describe("History's host column", () => {
   /**
@@ -1145,21 +1025,42 @@ describe("the instruction list's kind column", () => {
  * user chose truncate, and what is asserted there is the truncation.
  */
 
-/** The panel's source, read once per assertion so a failure quotes what ships. */
-function settings(): string {
-  return readFileSync(join(SRC, "components/SettingsPanel.tsx"), "utf8");
+/**
+ * The Settings surface's shipping modules, read once per assertion so a failure quotes
+ * what ships.
+ *
+ * A list rather than one file, because Settings is a folder since phase 2c: the widths are
+ * declared once in `controls.tsx` and read by the section modules beside it, so a scan
+ * that opened one of them would measure a fraction of the call sites and report the rest
+ * as gone. `components/SettingsPanel.tsx` was the single file this read, and 2c's
+ * retirement task deleted it.
+ */
+function settingsModules(): { name: string; text: string }[] {
+  const dir = join(SRC, "surfaces/settings");
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".tsx") && !name.includes(".test."))
+    .sort()
+    .map((name) => ({
+      name: `surfaces/settings/${name}`,
+      text: readFileSync(join(dir, name), "utf8"),
+    }));
 }
 
-/** `file:line` for an index into a file's text, so a failure names where to look. */
-function where(text: string, index: number): string {
-  return `components/SettingsPanel.tsx:${text.slice(0, index).split("\n").length}`;
+/** Every settings module concatenated, for a scan that does not care which one answered. */
+function settings(): string {
+  return settingsModules().map((module) => module.text).join("\n");
+}
+
+/** `file:line` for an index into one module's text, so a failure names where to look. */
+function where(name: string, text: string, index: number): string {
+  return `${name}:${text.slice(0, index).split("\n").length}`;
 }
 
 describe("Settings' section rail", () => {
   it("holds the longest section name in the box the rail leaves a label", () => {
     // The surface Settings is since phase 2c, rather than the component it replaced.
-    // `SettingsPanel.tsx` is on disk and read by nothing until 2c's retirement task takes
-    // it, so measuring its rail would be measuring a nav nobody can reach.
+    // `SettingsPanel.tsx` drew a rail nobody could reach for the length of that phase, and
+    // 2c's retirement task deleted it.
     const rail = constant("surfaces/settings/controls.tsx", "NAV_COLUMN");
     const model = readFileSync(join(SRC, "surfaces/settings/useSettings.ts"), "utf8");
     const table = /export const SETTINGS_SECTIONS: SettingsSection\[\] = \[([\s\S]*?)\n\];/.exec(
@@ -1203,7 +1104,7 @@ describe("Settings' section rail", () => {
 
 describe("Settings' name column", () => {
   it("holds every runtime Tervin ships, and truncates because four of five lists do not", () => {
-    const column = constant("components/SettingsPanel.tsx", "NAME_COLUMN");
+    const column = constant("surfaces/settings/controls.tsx", "NAME_COLUMN");
     const longest = widest(SANS, AGENT_NAMES, rung("--text-body"));
     expect(
       longest.px,
@@ -1218,16 +1119,24 @@ describe("Settings' name column", () => {
     // other than Tervin. No width is safe for any of them, so each of those call sites
     // clips. Spec 20.10.3 gave the Deck's runtime column the same answer for the same
     // reason.
-    const source = settings();
-    const uses = [...source.matchAll(/width: NAME_COLUMN/g)].map((m) => where(source, m.index!));
+    const uses: { at: string; around: string }[] = [];
+    for (const { name, text } of settingsModules()) {
+      for (const m of text.matchAll(/width: NAME_COLUMN/g)) {
+        const line = Number(where(name, text, m.index!).split(":")[1]);
+        uses.push({
+          at: where(name, text, m.index!),
+          around: text.split("\n").slice(line - 6, line + 1).join("\n"),
+        });
+      }
+    }
     expect(uses.length, "the name column lost its call sites").toBe(11);
     for (const use of uses) {
-      const line = Number(use.split(":")[1]);
-      const around = source.split("\n").slice(line - 6, line + 1).join("\n");
-      // Two of the eleven are the width of an input rather than of a text column: a
-      // field scrolls its own content and cannot paint outside itself.
-      if (/<input/.test(around)) continue;
-      expect(around, `${use} reserves the name column and does not truncate`).toMatch(
+      // Two of the eleven are the width of a field rather than of a text column: an input
+      // scrolls its own content and cannot paint outside itself. Both are Glow `Field`s
+      // since phase 2c, where they were bare `<input>` elements before, so the exemption
+      // names the component as well as the element.
+      if (/<input|<Field/.test(use.around)) continue;
+      expect(use.around, `${use.at} reserves the name column and does not truncate`).toMatch(
         /truncate/,
       );
     }
@@ -1243,7 +1152,7 @@ describe("Settings' leading columns", () => {
     );
     expect(labels.length, "the settings row labels were not readable").toBe(4);
     const label = widest(SANS, labels, META);
-    const labelColumn = constant("components/SettingsPanel.tsx", "ROW_LABEL_COLUMN");
+    const labelColumn = constant("surfaces/settings/controls.tsx", "ROW_LABEL_COLUMN");
     expect(
       label.px,
       `"${label.text}" is ${label.px.toFixed(2)}px at the metadata rung and the leading ` +
@@ -1265,7 +1174,7 @@ describe("Settings' leading columns", () => {
       "Daemon",
     ];
     const shell = widest(SANS, shells, rung("--text-body"));
-    const shellColumn = constant("components/SettingsPanel.tsx", "SHELL_COLUMN");
+    const shellColumn = constant("surfaces/settings/controls.tsx", "SHELL_COLUMN");
     expect(
       shell.px,
       `"${shell.text}" is ${shell.px.toFixed(2)}px and the shell column is ${shellColumn}px.`,
@@ -1277,7 +1186,7 @@ describe("Settings' leading columns", () => {
     const names = [...rust.matchAll(/\bask\(\n\s+"([^"]+)"/g)].map(([, n]) => n!);
     expect(names.length, "rules-engine's default_rules() was not readable").toBeGreaterThan(4);
     const ruleName = widest(SANS, names, rung("--text-body"));
-    const ruleColumn = constant("components/SettingsPanel.tsx", "RULE_COLUMN");
+    const ruleColumn = constant("surfaces/settings/controls.tsx", "RULE_COLUMN");
     expect(
       ruleName.px,
       `"${ruleName.text}" is ${ruleName.px.toFixed(2)}px and the rule column is ${ruleColumn}px.`,
@@ -1289,7 +1198,7 @@ describe("Settings' leading columns", () => {
     const labels = [...km.matchAll(/label: "([^"]+)"/g)].map(([, l]) => l!);
     expect(labels.length, "the default bindings were not readable").toBeGreaterThan(40);
     const longest = widest(SANS, labels, rung("--text-body"));
-    const column = constant("components/SettingsPanel.tsx", "ACTION_COLUMN");
+    const column = constant("surfaces/settings/controls.tsx", "ACTION_COLUMN");
     expect(
       longest.px,
       `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ` +
@@ -1302,7 +1211,7 @@ describe("Settings' leading columns", () => {
 
 describe("the audit log's columns", () => {
   it("holds a 12-hour timestamp, which is what a US machine draws", () => {
-    const column = constant("components/SettingsPanel.tsx", "AUDIT_TIME_COLUMN");
+    const column = constant("surfaces/settings/controls.tsx", "AUDIT_TIME_COLUMN");
     // `toLocaleString()` follows the reader's locale, so the string is not one this file
     // chooses. Two forms are measurable from here and the wider is the 12-hour one: at
     // 132 — the width this column shipped at — its seconds and its meridiem painted
@@ -1321,7 +1230,7 @@ describe("the audit log's columns", () => {
   });
 
   it("holds the longest runtime id this product ships, in the actor column", () => {
-    const column = constant("components/SettingsPanel.tsx", "AUDIT_ACTOR_COLUMN");
+    const column = constant("surfaces/settings/controls.tsx", "AUDIT_ACTOR_COLUMN");
     // The actor is a runtime id, `tervin` or `user`. `claude-code-acp` is 87.55px, which
     // is why this column was wrong at 80: a shipped adapter's own id did not fit. It is
     // also whatever id a user gave an agent they registered, so this is a floor under
@@ -1344,11 +1253,11 @@ describe("the audit log's columns", () => {
     // they are two columns of one row and either one overrunning hides the other.
     const phase = widest(SANS, ["requested", "decided", "pre_exec", "post_exec"], META);
     expect(phase.px).toBeLessThanOrEqual(
-      constant("components/SettingsPanel.tsx", "AUDIT_PHASE_COLUMN"),
+      constant("surfaces/settings/controls.tsx", "AUDIT_PHASE_COLUMN"),
     );
     const decision = widest(SANS, ["allowed", "denied", "asked", "deferred"], META);
     expect(decision.px).toBeLessThanOrEqual(
-      constant("components/SettingsPanel.tsx", "AUDIT_DECISION_COLUMN"),
+      constant("surfaces/settings/controls.tsx", "AUDIT_DECISION_COLUMN"),
     );
   });
 });

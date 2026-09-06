@@ -281,11 +281,6 @@ describe("the accent, enumerated", () => {
       FILL_ROLE,
     // A 1px chip outline with the label in the same colour.
     ".chip-teal": "1px control outline",
-    // The filter chip's selected state: 28px, inside the discipline's 44px bound. It is
-    // the same recipe `.btn-primary` uses — the accent as the fill, the label as the hole
-    // it leaves — because a chip that is chosen and a button that is the one action are
-    // the same claim about a control in a row of them.
-    '.filter-chip[aria-pressed="true"]': FILL_ROLE,
     // History's Commands | Prompts switch: 26px, the same recipe one rung down. It is a
     // separate entry rather than a wider selector because it is a different claim — a
     // chip says which narrowing is on, and this says which of two complete lists is on
@@ -300,11 +295,6 @@ describe("the accent, enumerated", () => {
     // The prompt glyph, which is the discipline's fourth entry and its oldest: `❯` has
     // been drawn in the accent since before there was a system to write it down in.
     ".run-glyph": "prompt glyph",
-    // The notice strip's edge, at 30% of the accent. It is the "1px outline" entry: the
-    // strip is the one piece of chrome that appears because *you* did something, and the
-    // accent is what this product means by "this is about you". At full strength the same
-    // edge would read as a control.
-    ".notice-strip": "1px control outline",
     // The frame around the terminal: the accent at full strength on a 1px border, and
     // the same accent at 22% on a 1px `inset` box-shadow in the gutter under it. Two
     // edges, so two readings of the "1px outline" entry rather than a new role — and the
@@ -413,9 +403,6 @@ describe("the accent as a fill", () => {
   const FILL_SITES = [
     { selector: ".btn-primary", box: ".btn-lg", axis: "height" },
     { selector: ".btn-primary:hover:not(:disabled)", box: ".btn-lg", axis: "height" },
-    // 28px, and the box is its own rule: the modifier is worn by the chip and nothing
-    // else, so the chip is the thing being measured.
-    { selector: '.filter-chip[aria-pressed="true"]', box: ".filter-chip", axis: "height" },
     // 32px, the inline-button rung, and the box is `.segmented-item` for the reason above
     // it: the modifier declares the fill and the base rule declares the geometry the fill
     // has to fit inside.
@@ -474,10 +461,12 @@ describe("the accent as a fill", () => {
           `product may not do.`,
       ).toEqual({ selector, overCeiling: false });
     }
-    // Non-vacuity: a table of nine sites that all resolved to zero would pass the loop
-    // above, and every one of these is a real declaration in the sheet. The 28 is the
-    // filter chip and the 2 is the seam beside a running run: the narrowest fill in the
-    // product, which is the shape a seam is supposed to have.
+    // Non-vacuity: a table of eight sites that all resolved to zero would pass the loop
+    // above, and every one of these is a real declaration in the sheet. The 2 is the seam
+    // beside a running run: the narrowest fill in the product, which is the shape a seam is
+    // supposed to have. The 28 that used to sit third was the filter chip's, and it left
+    // with the rest of the v2 surface vocabulary in 2c's retirement task; the Glow filter
+    // chip carries the same recipe in `glow.css`, which this table does not read.
     //
     // **Nothing sits on the bound any more, and that is the one thing this list has lost.**
     // Three of them used to be exactly 30, which was a bound being tested by the
@@ -485,7 +474,7 @@ describe("the accent as a fill", () => {
     // under the ceiling, so the number below is argued rather than exercised. It is worth
     // writing down because the next control to reach 44 is the one that finds out whether
     // the argument holds.
-    expect(measured.map((m) => m.across)).toEqual([36, 36, 28, 32, 36, 2, 7, 17, 5]);
+    expect(measured.map((m) => m.across)).toEqual([36, 36, 32, 36, 2, 7, 17, 5]);
   });
 
   it("writes_no_accent_fill_at_a_call_site", () => {
@@ -529,14 +518,11 @@ describe("the accent as a fill", () => {
     // component ever asks which chrome it is in to find out whether it may blend.
     //
     // Both are named here rather than the scan being narrowed to one directory, because
-    // the value of this assertion is that a *third* gradient has to be argued for.
-    // Three while phase 2c has both copies of the swatch on disk: Settings is a surface
-    // composed from the Glow library now and draws the picker in
-    // `surfaces/settings/appearance.tsx`, and `components/SettingsPanel.tsx` is the
-    // component it replaced, read by nothing and deleted by 2c's retirement task. The
-    // assertions below are made against the new one.
+    // the value of this assertion is that a *third* gradient has to be argued for. It was
+    // three for the length of phase 2c, which had both copies of the swatch on disk;
+    // `components/SettingsPanel.tsx` drew the third and 2c's retirement task deleted it,
+    // so what is left is the chrome token and the picker Settings draws now.
     expect(found.map((f) => f.where.split(":")[0]).sort()).toEqual([
-      "components/SettingsPanel.tsx",
       "design/themes.ts",
       "surfaces/settings/appearance.tsx",
     ]);
@@ -617,7 +603,7 @@ describe("the accent as a fill", () => {
       "graphite line/well": 1.3063,
     };
 
-    const source = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
+    const source = SOURCES.find((s) => s.name === "surfaces/settings/appearance.tsx")!;
     const gradient = /linear-gradient\(([^`]*?)\)/.exec(source.text)![1]!;
     const tokens = swatchBands(gradient).map((b) => b.token);
     const excused = new Set<string>();

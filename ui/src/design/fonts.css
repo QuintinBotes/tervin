@@ -66,7 +66,7 @@
  * Three upright weights, one per weight the interface actually renders.
  *
  * 400 is the body default. 600 is written in eight places: `.btn-primary` and
- * `.nav-item[aria-selected]` in base.css, two field labels in SettingsPanel, the
+ * `.nav-item[aria-selected]` in base.css, two field labels in Settings, the
  * matched-character weight in PathComplete, two in main.tsx's fatal overlay — which
  * pins its own `ui-monospace` stack, so those two never land on this face — and the
  * selected tab in App.tsx's tab strip, which pins `--font-mono` and so never lands on

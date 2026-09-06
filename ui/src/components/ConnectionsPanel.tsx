@@ -2,7 +2,7 @@
  * Connections: everything a pane can be attached to.
  *
  * **The overlay is the switcher and the tab is the editor.** One list, two ways in, and
- * the division is written here and in `SettingsPanel.tsx` in the same words because two
+ * the division is written here and in `surfaces/settings/` in the same words because two
  * panels over one list is how one of them ends up stale. You pick a host from the
  * ⇧⌘O overlay in the middle of work; you add, rename and forget one in Settings → Hosts,
  * which renders this component with `editing`. Nothing is copied between them: the saved

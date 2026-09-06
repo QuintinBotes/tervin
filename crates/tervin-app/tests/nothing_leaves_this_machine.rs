@@ -1,10 +1,10 @@
 //! The enumeration behind the strongest sentence in the product.
 //!
 //! `README.md` and `SECURITY.md` both say it: **nothing leaves your machine that you did
-//! not attach**. `SettingsPanel.tsx`'s Local-first Field is the one place the interface
-//! says it, and it may say it only because this test holds it: a claim like that is read
-//! once, by somebody with nothing to check it against, and a regression under it would
-//! sit unnoticed for a year.
+//! not attach**. `surfaces/settings/about.tsx`'s Local-first Field is the one place the
+//! interface says it, and it may say it only because this test holds it: a claim like
+//! that is read once, by somebody with nothing to check it against, and a regression
+//! under it would sit unnoticed for a year.
 //!
 //! ## The exit criterion had to be reworded before a test could match it
 //!
@@ -570,8 +570,8 @@ fn every_outbound_network_call_site_is_named_and_justified() {
         unlisted.is_empty(),
         "{unlisted:?} reaches off this machine and is not in OUTBOUND. Add it with what \
          it reaches and what it carries, and then check that SECURITY.md's enumeration \
-         and the Local-first Field in SettingsPanel.tsx are both still true: that \
-         sentence is the strongest claim in the product and this list is the whole of \
+         and the Local-first Field in surfaces/settings/about.tsx are both still true: \
+         that sentence is the strongest claim in the product and this list is the whole of \
          the evidence for it."
     );
 

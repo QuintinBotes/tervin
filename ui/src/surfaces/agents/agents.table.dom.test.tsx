@@ -205,6 +205,41 @@ describe("narrowing the table, and the way back out of an empty one", () => {
     expect(chip!.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("keeps_the_whole_of_a_name_nobody_measured_in_reach_of_the_cell_that_clips_it", () => {
+    // Neither string in this cell is Tervin's to bound. A profile is named by whoever made
+    // it and a runtime id can be an ACP agent registered under any id at all, so no width
+    // is safe for either and the answer is an ellipsis with the whole of it in a tooltip.
+    //
+    // `AgentDeck.tsx` held this as a measurement of its own fixed columns, and 2c's
+    // retirement task deleted the file with the columns: an agents row is a Glow `Table`
+    // cell now and the browser sizes it. What did not change is the reason the tooltip is
+    // there, so the claim is asserted here against what the cell actually carries. The
+    // working directory rides along with the title because the row gives both one line,
+    // and the line is what clips.
+    useWorkspace.setState({
+      threads: {
+        thr_long: thread({
+          title: "preserve the scroll region across a reattach without replaying the tail",
+          info: { metadata: { cwd: "/Users/dev/Projects/tervin" } } as ThreadView["info"],
+        }),
+      },
+    });
+    const view = render(<AgentsSurface />);
+
+    const agent = view.container.querySelector('[data-testid="agents-agent"]')!;
+    expect(agent.className, "the agent cell no longer clips").toContain("truncate");
+
+    const title = view.container.querySelector('[data-testid="agents-title"]')!;
+    expect(title.className, "the title line no longer clips").toContain("truncate");
+    const why = title.getAttribute("title") ?? "";
+    expect(why, "the ellipsis eats the title and nothing keeps the rest").toContain(
+      "preserve the scroll region across a reattach without replaying the tail",
+    );
+    expect(why, "the line clips and its directory is not in the tooltip").toContain(
+      "/Users/dev/Projects/tervin",
+    );
+  });
+
   it("names_a_way_out_of_an_empty_table_and_the_control_performs_it", () => {
     // The claim the Deck's own empty state made and the one a filter bar can lose: a query
     // that matches nothing is said out loud rather than left as a blank table, which reads

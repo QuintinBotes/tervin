@@ -5,10 +5,11 @@
  * `useThreads()`, which is where the Deck's rules moved.
  *
  * **The testids are `threads-` and not `deck-`, and the rename is load-bearing.** The
- * Terminal surface is never unmounted, so until phase 2c retires `AgentDeck` both lists
- * are in the document at once whenever Agents is in front. A shared testid would make
+ * Terminal surface is never unmounted, so this list and the Agents surface's table are
+ * both in the document at once whenever Agents is in front. A shared testid would make
  * every query for one of them ambiguous, and a test that silently picked the hidden list
- * would be a test about nothing. `ExplorerColumn` in `App.tsx` made the same decision for
+ * would be a test about nothing. It was written against `AgentDeck`, which 2c's retirement
+ * task deleted, and the rename outlived it because the two lists still coexist. `ExplorerColumn` in `App.tsx` made the same decision for
  * the same reason.
  */
 

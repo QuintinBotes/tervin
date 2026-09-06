@@ -237,11 +237,14 @@ describe("the path label", () => {
     // inspector's changed-file footer is deliberately not one of them: its rows are
     // `.file-link`, they clip at the end, and the note at `--review-tree-w` says why the
     // narrower column is the one that had to stop doing that.
+    //
+    // Three rather than five. `components/DebugSurface.tsx` and `components/ReviewPanel.tsx`
+    // wore it too, and 2c's retirement task deleted both; the surfaces that replaced them
+    // are the two `surfaces/` entries here, so the list lost two rows and no list of paths
+    // lost its label.
     const worn = SOURCES.filter(({ text }) => /<PathLabel\b/.test(text)).map((s) => s.name);
     expect(worn.sort()).toEqual([
-      "components/DebugSurface.tsx",
       "components/GitPanel.tsx",
-      "components/ReviewPanel.tsx",
       "surfaces/debug/DebugSurface.tsx",
       "surfaces/review/ReviewSurface.tsx",
     ]);

@@ -2,15 +2,16 @@
  * The Ledger's settings: the retention window it is exempt from, the seal check, and the
  * export that does not exist.
  *
- * Drawn under Advanced. `sealState` is imported from the Ledger surface rather than
- * written again here, because two functions turning one verification into a phrase is two
- * places for "not checked" to become "unbroken" in only one of them.
+ * Drawn under Advanced. `sealState` is imported from `lib/seal` rather than written again
+ * here, because two functions turning one verification into a phrase is two places for
+ * "not checked" to become "unbroken" in only one of them. The Ledger surface reads the
+ * same module, which is what makes the two phrasings one.
  */
 
 import { useEffect, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
-import { sealState } from "../../components/LedgerSurface";
+import { sealState } from "../../lib/seal";
 import { t } from "../../lib/strings";
 import { Button } from "../../design/glow/Button";
 import { SettingRow } from "./controls";

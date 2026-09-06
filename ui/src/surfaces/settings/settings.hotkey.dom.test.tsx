@@ -3,7 +3,7 @@
  *
  * The global hotkey field, driven the way a person drives it.
  *
- * Made against the whole mounted workspace rather than against `SettingsPanel` alone,
+ * Made against the whole mounted workspace rather than against `SettingsSurface` alone,
  * for the reason `settings.keybindings.dom.test.tsx` gives: recording a chord means
  * pressing keys the application is still listening for, and `App`'s capture-phase
  * handler answers the global bindings from any context. A recorder tested without it

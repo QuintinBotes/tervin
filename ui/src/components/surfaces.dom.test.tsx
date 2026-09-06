@@ -27,7 +27,6 @@ import {
 import { CompletionMenu, insertionFor, wordBeingCompleted } from "./CompletionMenu";
 import { BlocksPanel } from "./BlocksPanel";
 import { ThreadPanel, abbreviatePath } from "./ThreadPanel";
-import { AgentDeck } from "./AgentDeck";
 import { GitPanel } from "./GitPanel";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { SavedCommands } from "./SavedCommands";
@@ -407,55 +406,13 @@ describe("what a Thread says about where it is working", () => {
   });
 });
 
-describe("the Deck's line for where a Thread works", () => {
-  it("names each Thread's own branch beside its directory", () => {
-    useWorkspace.setState({
-      threads: {
-        thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
-          cwd: WORKTREE.cwd,
-        }),
-      },
-    });
-    const shown = render(<AgentDeck />).container.textContent ?? "";
-    // On the row's second line, not in a column of its own: a fourth fixed column
-    // would take its width from the summary, which is the row's only live content.
-    expect(shown).toContain("tervin/9f2c1a4b");
-    expect(shown).toContain("worktrees");
-    expect(shown).not.toContain("shared tree");
-  });
-
-  it("marks the Thread that is editing the project's tree", () => {
-    // The Deck is where Threads are compared, and this is the comparison that
-    // matters: which of these is in the files I have open.
-    useWorkspace.setState({
-      threads: {
-        thr_shared: placedThread({
-          id: "thr_shared",
-          placement: {
-            kind: "shared",
-            path: "/Users/dev/Projects/tervin",
-            reason: SHARED_BY_CHOICE,
-          },
-          cwd: "/Users/dev/Projects/tervin",
-        }),
-      },
-    });
-    expect(render(<AgentDeck />).container.textContent).toContain("shared tree");
-  });
-
-  it("says nothing on the line for a Thread it did not place", () => {
-    useWorkspace.setState({
-      threads: {
-        thr_placed: placedThread({ placement: null, cwd: "/Users/dev/Projects/tervin" }),
-      },
-    });
-    const shown = render(<AgentDeck />).container.textContent ?? "";
-    expect(shown).toContain("~/Projects/tervin");
-    expect(shown).not.toContain("shared tree");
-    expect(shown).not.toContain("tervin/");
-  });
-});
+// The Deck's three claims about where a Thread works live in
+// `surfaces/agents/useagents.test.ts` now, in
+// `names_the_isolation_tervin_placed_and_refuses_to_guess_one_it_did_not`: the hook
+// answers "Worktree" for a Thread Tervin placed in one, "Shared" for one editing the
+// project's own tree, and "not recorded" with a dimmed class for one it did not place,
+// which is the third claim stated as the absence it is. `AgentDeck.tsx` was deleted with
+// the rest of the v2 surface vocabulary in phase 2c's retirement task.
 
 describe("asking for the project's tree instead of a worktree", () => {
   /** A start response, with the placement the backend would have chosen. */

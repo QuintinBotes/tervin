@@ -4,7 +4,7 @@
  * The keybinding editor, driven the way a person drives it.
  *
  * Every claim here is made against the whole mounted workspace rather than against
- * `SettingsPanel` on its own, and that is the point of the file. The editor's hard
+ * `SettingsSurface` on its own, and that is the point of the file. The editor's hard
  * part is not the list: it is that recording a chord means pressing keys the
  * application is still listening for. `App` registers one capture-phase handler on
  * `window`, Settings is an overlay, and `Keymap.resolve` falls back to the global

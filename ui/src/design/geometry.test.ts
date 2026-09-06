@@ -463,16 +463,21 @@ describe("the spacing scale after the values moved", () => {
     // scope stops growing here: `ThemeEditor` was the last one this sweep was waiting on,
     // so a `gap: 0` anywhere else is on a `.row`, where it cancels a real 8px and is a
     // decision rather than a no-op.
-    const owned = SOURCES.filter(({ name }) =>
-      [
-        "components/ThreadPanel.tsx",
-        "components/AgentDeck.tsx",
-        "components/ContextInspector.tsx",
-        "components/ProjectInstructions.tsx",
-        "components/ThemeEditor.tsx",
-      ].includes(name),
+    //
+    // Four rather than five. `AgentDeck.tsx` held one of the Deck's two, and 2c's
+    // retirement task deleted the file; the Agents surface that replaced it is scanned by
+    // the folder line below rather than by name, so the claim covers where the Deck's
+    // markup went as well as where it was.
+    const owned = SOURCES.filter(
+      ({ name }) =>
+        [
+          "components/ThreadPanel.tsx",
+          "components/ContextInspector.tsx",
+          "components/ProjectInstructions.tsx",
+          "components/ThemeEditor.tsx",
+        ].includes(name) || name.startsWith("surfaces/agents/"),
     );
-    expect(owned.length, "the restyled surfaces were not found to scan").toBe(5);
+    expect(owned.length, "the restyled surfaces were not found to scan").toBe(6);
 
     const literals: string[] = [];
     for (const { name, text } of owned) {

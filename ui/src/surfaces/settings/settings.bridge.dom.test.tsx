@@ -23,7 +23,7 @@
  * boundary is the one thing that cannot be real here — `connection_profiles` is stood in
  * for by a map that behaves as the backend does, keyed on id, and what the real store
  * does with a save is asserted against a real file in `session-manager`. Everything above
- * the boundary is the shipped component: the real `SettingsPanel`, the real
+ * the boundary is the shipped component: the real `SettingsSurface`, the real
  * `ConnectionsPanel`, the real workspace store, and the real `refreshAgentsUnclassified`.
  */
 

@@ -425,9 +425,10 @@
 /*
  * Chosen: the accent as a fill and the label as the hole it leaves.
  *
- * The same recipe the primary button uses, for the same reason `base.css` gives at
- * `.filter-chip[aria-pressed="true"]`, a chip that is chosen and a button that is the one
- * action are the same claim about a control in a row of them. `.is-selected` is one of
+ * The same recipe the primary button uses, and for the same reason `base.css` gave at
+ * `.filter-chip[aria-pressed="true"]` before 2c's retirement task deleted that rule with
+ * the v2 surface vocabulary: a chip that is chosen and a button that is the one action are
+ * the same claim about a control in a row of them. `.is-selected` is one of
  * `design/live.ts`'s eight, so the gradient is allowed here by the rule rather than by an
  * exception.
  */

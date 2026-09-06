@@ -1484,7 +1484,7 @@ export function inspectorBlockId(state: WorkspaceState): string | null {
  * - **`"inspector"`**, zone 4's thread card, on every surface that draws zone 4. It
  *   shows one Thread, so the request has to belong to a Thread the workspace knows
  *   about and be the one that Thread's card would show.
- * - **`"queue"`**, `ApprovalInbox`, drawn above the Deck on Agents and nowhere else. It
+ * - **`"queue"`**, the Agents surface's inbox band, drawn there and nowhere else. It
  *   lists *every* pending request in the order they were asked, including the ones that
  *   belong to no Thread at all — a command a rule held, a trigger's command — which is
  *   the case the inspector cannot take.
@@ -1675,8 +1675,8 @@ interface WorkspaceState {
   /**
    * Whether Review draws diffs side by side rather than unified. Persisted.
    *
-   * Held here rather than in `ReviewPanel` because the panel unmounts every time the
-   * user leaves the surface, and a choice that survives leaving the surface but not
+   * Held here rather than in the Review surface because that surface unmounts every time
+   * the user leaves it, and a choice that survives leaving the surface but not
    * restarting the app is a worse promise than one that never persisted at all.
    */
   diffSideBySide: boolean;
@@ -1728,8 +1728,8 @@ interface WorkspaceState {
   /**
    * The changed file Review is showing, or null for "whatever is first".
    *
-   * Here rather than in `ReviewPanel` because the inspector's changed-file footer is a
-   * cross-navigation: it selects a file *and* switches surface, and a panel that keeps
+   * Here rather than in the Review surface because the inspector's changed-file footer is
+   * a cross-navigation: it selects a file *and* switches surface, and a surface that keeps
    * its selection in local state would mount showing the first file in the list instead
    * of the one that was clicked. Deliberately not persisted — which file you were
    * reading is about this visit, unlike how you were reading it.

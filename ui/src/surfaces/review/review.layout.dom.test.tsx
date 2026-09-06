@@ -435,12 +435,16 @@ describe("marking a file read through", () => {
  * to get at a regex over a component.
  */
 function offeredMonoFaces(): string[] {
+  // `surfaces/settings/appearance.tsx` since phase 2c, where it was
+  // `components/SettingsPanel.tsx` until 2c's retirement task deleted that file; and the
+  // picker's own input is a Glow `Field` now, so the id arrives as `testId` rather than as
+  // a `data-testid` attribute the call site writes.
   const settings = readFileSync(
     resolve(process.cwd(), existsSync(resolve(process.cwd(), "ui/src")) ? "ui/src" : "src",
-      "components/SettingsPanel.tsx"),
+      "surfaces/settings/appearance.tsx"),
     "utf8",
   );
-  const list = /data-testid="terminal-font-input"[\s\S]*?\{\[([\s\S]*?)\]\.map\(\(font\)/.exec(
+  const list = /testId="terminal-font-input"[\s\S]*?\{\[([\s\S]*?)\]\.map\(\(font\)/.exec(
     settings,
   );
   if (!list) throw new Error("the terminal-font picker's face list was not readable");

@@ -674,9 +674,13 @@ mod macos_capabilities {
         // catalogue pass took every sentence out of the panel and left `t("…")` keys
         // behind, so a scan of the component alone stopped finding a claim that is still
         // on screen and reported drift that had not happened. Where the sentence is
-        // stored is not what this test is about — that Appearance and the macOS row make
-        // one claim is — so both places Appearance's words can live are read.
-        let panel = repo_file("ui/src/components/SettingsPanel.tsx");
+        // stored is not what this test is about, that Appearance and the macOS row make
+        // one claim is, so both places Appearance's words can live are read.
+        //
+        // The panel is `ui/src/surfaces/settings/appearance.tsx` since phase 2c, where it
+        // was `ui/src/components/SettingsPanel.tsx` until 2c's retirement task deleted
+        // that file.
+        let panel = repo_file("ui/src/surfaces/settings/appearance.tsx");
         let catalogue = repo_file("ui/src/lib/strings.ts");
         let appearance_claims_names = panel.contains("carries roles and names")
             || catalogue.contains("carries roles and names");

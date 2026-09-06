@@ -76,8 +76,12 @@ const BASE_CSS = source("design/base.css");
  * slice that narrows it.
  */
 function offeredMonoFaces(): string[] {
-  const settings = source("components/SettingsPanel.tsx");
-  const list = /data-testid="terminal-font-input"[\s\S]*?\{\[([\s\S]*?)\]\.map\(\(font\)/.exec(
+  // `surfaces/settings/appearance.tsx` since phase 2c, where it was
+  // `components/SettingsPanel.tsx` until 2c's retirement task deleted that file; and the
+  // picker's own input is a Glow `Field` now, so the id arrives as `testId` rather than as
+  // a `data-testid` attribute the call site writes.
+  const settings = source("surfaces/settings/appearance.tsx");
+  const list = /testId="terminal-font-input"[\s\S]*?\{\[([\s\S]*?)\]\.map\(\(font\)/.exec(
     settings,
   );
   if (!list) throw new Error("the terminal-font picker's face list was not readable");

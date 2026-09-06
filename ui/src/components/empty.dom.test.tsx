@@ -80,7 +80,7 @@ import * as api from "../lib/api";
 import { ACTION_STATUS, keymapFor } from "../lib/keymap";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { installBrowserGaps, mountApp, resetWorkspace } from "../app.harness";
-import { AgentDeck } from "./AgentDeck";
+import { AgentsSurface } from "../surfaces/agents/AgentsSurface";
 import { LedgerSurface } from "../surfaces/ledger/LedgerSurface";
 import { BlocksPanel } from "./BlocksPanel";
 import { CommandHistory } from "./CommandHistory";
@@ -357,47 +357,6 @@ const SITES: Site[] = [
   },
 
   {
-    file: "components/AgentDeck.tsx",
-    says: "No agent Threads yet.",
-    kind: "list",
-    // Three arms, and each offers the same chord because the same thing fills the list
-    // whichever is true. They are three sentences rather than one because "none", "not
-    // read yet" and "could not be read" are three different claims — and the middle one
-    // used to be told as the first, so a relaunched window said "No agent Threads yet"
-    // beside a database holding ten of them.
-    routes: [{ chord: "thread.new" }, { chord: "thread.new" }, { chord: "thread.new" }],
-  },
-
-  {
-    file: "components/AgentDeck.tsx",
-    says: "No Thread matches",
-    kind: "list",
-    // The route out of a filter is the filter itself, which is the box directly above
-    // this sentence and already has the cursor in it. A chord would be the wrong offer —
-    // nothing is missing, the query is just narrow, and the list is full behind it.
-    routes: [{ control: "Clear" }],
-  },
-
-  {
-    file: "components/ApprovalInbox.tsx",
-    says: "Nothing is waiting on you.",
-    kind: "list",
-    // The one route out of an empty queue, and it deliberately does not point at
-    // anything that would fill it: nothing a person presses puts a request here. An
-    // agent asking to run something does, which is not an action this sentence could
-    // offer. What it offers instead is where the answers already given are kept, because
-    // the question somebody brings to an empty queue is "did I miss one" — and the
-    // Ledger is the surface that answers it.
-    //
-    // The band the queue sits in is drawn either way now. It used to be absent when
-    // nothing was waiting, which is what `SURFACES` recorded, and the redesign draws the
-    // container on Agents whether or not it holds a row: a zone that appears and
-    // disappears under a reader who is looking for it is worse than one that says it is
-    // empty.
-    routes: [{ chord: "surface.ledger" }],
-  },
-
-  {
     file: "components/BlocksPanel.tsx",
     says: "No Blocks match this filter",
     kind: "no-match",
@@ -505,48 +464,6 @@ const SITES: Site[] = [
   },
 
   {
-    file: "components/DebugSurface.tsx",
-    says: "No log lines yet.",
-    kind: "list",
-    // A Thread is the source that fills this on purpose. The other two write here as a
-    // consequence of something else — a pane exits, an adapter reports a diagnostic —
-    // and offering a chord for "close a pane" as the way to fill a log would be pointing
-    // at the wrong action to make the sentence come out.
-    routes: [{ chord: "thread.new" }],
-  },
-  {
-    file: "components/DebugSurface.tsx",
-    says: "No line matches this filter.",
-    kind: "no-match",
-  },
-  {
-    file: "components/DebugSurface.tsx",
-    says: "No command in this list reported an error or a warning.",
-    kind: "list",
-    // The dock fills from commands finishing, not from anything on this surface, so the
-    // route is the surface a command is run on. Nothing here creates a diagnostic —
-    // offering a control that did would be offering to fake one.
-    routes: [{ chord: "surface.terminal" }],
-  },
-  {
-    file: "components/DebugSurface.tsx",
-    says: "Tervin could not read the recent commands",
-    // The dock's own listing query failed, so it knows nothing about any command rather
-    // than knowing that none reported anything. The sentence above it would be a claim
-    // about every one of them, made on a read that never came back.
-    kind: "unavailable",
-  },
-  {
-    file: "components/DebugSurface.tsx",
-    says: "reported an error or a warning and Tervin could not read",
-    // Not a list that is empty: the summaries say these Blocks parsed into something and
-    // the bodies did not come back. `readBlockDiagnostics` swallows the failure on
-    // purpose — it runs on opening a surface rather than on a press — and this sentence
-    // is where that silence stops being invisible.
-    kind: "unavailable",
-  },
-
-  {
     file: "components/DirectoryJump.tsx",
     says: "Directories appear here as you cd into them.",
     kind: "list",
@@ -582,26 +499,9 @@ const SITES: Site[] = [
   },
 
   {
-    file: "components/HistorySurface.tsx",
-    says: "Nothing to summarise yet.",
-    kind: "derived",
-  },
-
-  {
     file: "surfaces/history/HistorySurface.tsx",
     says: "Nothing to summarise yet.",
     kind: "derived",
-  },
-
-  {
-    file: "components/LedgerSurface.tsx",
-    says: "Nothing has run yet.",
-    kind: "list",
-    // A shell, because that is genuinely what fills this list: a row appears when a
-    // command finishes or a gate refuses one, and there is nothing on the Ledger surface
-    // to press that would put one there. A control living here would be a way in that
-    // does not exist.
-    routes: [{ chord: "pane.new" }],
   },
 
   {
@@ -728,60 +628,16 @@ const SITES: Site[] = [
   },
 
   {
-    file: "components/ReviewPanel.tsx",
-    says: null,
-    kind: "list",
-    routes: [{ path: "the worktree chooser above" }],
-    because:
-      "`emptyStateFor` in the same file, which is three sentences chosen by what is on " +
-      "disk. There is no control to name and deliberately no chord: the thing that fills " +
-      "Review is editing files, and Tervin never commits on your behalf — which is what " +
-      "all three of them end by saying.",
-  },
-  {
-    file: "components/ReviewPanel.tsx",
-    says: "Select a file to see its diff.",
-    kind: "prompt",
-  },
-  {
-    file: "components/ReviewPanel.tsx",
-    says: "is a binary file.",
-    kind: "unavailable",
-  },
-
-  {
     file: "components/SavedCommands.tsx",
     says: "Nothing saved yet.",
     kind: "list",
     routes: [{ control: "Save a command" }],
   },
 
-  {
-    file: "components/SettingsPanel.tsx",
-    says: "No host is allowed without asking.",
-    kind: "list",
-    routes: [{ control: "Always allow" }],
-  },
-  {
-    file: "components/SettingsPanel.tsx",
-    says: "Tervin could not read the audit log",
-    kind: "unavailable",
-  },
-  {
-    file: "components/SettingsPanel.tsx",
-    says: "Nothing recorded yet.",
-    kind: "list",
-    routes: [{ path: "the rules engine's own writes" }],
-    because:
-      "An append-only log written by the rules engine when an agent asks to run " +
-      "something. It is not a list anything in this dialog adds to, and it must not " +
-      "read as one: the sentence says what writes an entry.",
-  },
-
-  // The same three, one directory over. Settings is a surface composed from the Glow
-  // library since phase 2c, and Policy is where its clipboard consent and the audit log
-  // are drawn; `components/SettingsPanel.tsx` stays on disk unread until 2c retires it,
-  // which is why both files are recorded here and why neither entry covers the other.
+  // Settings' three, in the Policy section of the surface composed from the Glow library
+  // in phase 2c. `components/SettingsPanel.tsx` drew the same three and was deleted with
+  // the rest of the v2 vocabulary in 2c's retirement task; these are the entries that
+  // survived it.
   {
     file: "surfaces/settings/rules.tsx",
     says: "No host is allowed without asking.",
@@ -996,12 +852,10 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
       "surfaces/terminal/TerminalSurface.tsx, where the sentence belongs to the thing " +
       "that is absent rather than to the window around it.",
   },
-  "components/AgentDeck.tsx": { lists: true },
   // Was `lists: false` on the argument that the queue is absent entirely when nothing is
   // waiting, so there is no empty state to record. The redesign draws the band either
   // way — the reasoning is at the top of its `return` — and the sentence it draws at zero
   // is enumerated above like every other one.
-  "components/ApprovalInbox.tsx": { lists: true },
   "components/ApprovalSheet.tsx": {
     lists: false,
     because:
@@ -1023,7 +877,6 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/FileCompare.tsx": { lists: true },
   "components/ConnectionsPanel.tsx": { lists: true },
   "components/ContextInspector.tsx": { lists: true },
-  "components/DebugSurface.tsx": { lists: true },
   "components/DirectoryJump.tsx": { lists: true },
   "components/FileExplorer.tsx": { lists: true },
   "components/FileView.tsx": {
@@ -1035,12 +888,10 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
       "one sentence covers them for a rendered document and a printed file alike.",
   },
   "components/GitPanel.tsx": { lists: true },
-  "components/HistorySurface.tsx": { lists: true },
   "surfaces/history/HistorySurface.tsx": { lists: true },
   "surfaces/history/PromptsAbout.tsx": {
     lists: false, because: "The preserved prompts disclosure contains prose and no list.",
   },
-  "components/LedgerSurface.tsx": { lists: true },
   "surfaces/ledger/LedgerSurface.tsx": { lists: true },
   "surfaces/settings/SettingsSurface.tsx": {
     lists: false,
@@ -1094,7 +945,6 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/PlanSurface.tsx": { lists: true },
   "components/ProjectInstructions.tsx": { lists: true },
   "components/PromptHistory.tsx": { lists: true },
-  "components/ReviewPanel.tsx": { lists: true },
   "surfaces/review/ReviewSurface.tsx": { lists: true },
   "components/SavedCommands.tsx": { lists: true },
   "components/SearchOverlay.tsx": {
@@ -1104,14 +954,13 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
       "xterm, and the overlay carries a query field and a two-word readout of whether " +
       "the query matched. A sentence in a 62-pixel status column is not an empty state.",
   },
-  "components/SettingsPanel.tsx": { lists: true },
   "components/Surface.tsx": {
     lists: false,
     because:
-      "The redesign's shared vocabulary — the surface header, the filter chip, the data " +
-      "table, the run row and the notice strip — and every list it draws is the call " +
-      "site's, passed in as children. A `DataTable` with no rows under it draws its " +
-      "header and stops, because what is missing and what to do about it are facts " +
+      "What is left of the v2 shared vocabulary: the surface header and the run row, " +
+      "which Specs still reads. Every list either drew is the call site's, passed in as " +
+      "children, and the table that took a call site's rows drew its header and stopped " +
+      "when there were none, because what is missing and what to do about it are facts " +
       "about the surface rather than about a table. " +
       "**The empty state is deliberately not here.** It is two class names in " +
       "`base.css`, `.empty-lead` and `.empty-way`, and the sentences stay literal at " +
@@ -1429,10 +1278,15 @@ describe("an empty state names one action and the route to it", () => {
     // the list, and it is also the easiest route to reach for when writing a sentence is
     // hard. Pinned by name so a new one is a decision made here rather than a drift.
     //
-    // Seven since phase 2b, and the two that left were the Tasks surface's: its
-    // sequences list, which was the same `.tervin/` refusal the Workflows panel still
+    // Six since 2c's retirement task, and the two that left were the retired components'
+    // duplicates rather than refusals somebody argued away: `SettingsPanel.tsx` drew the
+    // audit log's "the rules engine's own writes" that `surfaces/settings/rules.tsx` draws
+    // below, and `ReviewPanel.tsx` computed the three sentences `useChanges` computes now,
+    // whose route `registers_every_Glow_Empty_call_in_the_review_surface` reads off the
+    // hook. Before them it was seven, and the pair that went there were the Tasks surface's:
+    // its sequences list, which was the same `.tervin/` refusal the Workflows panel still
     // carries, and its triggers group, whose route was a chord already drawn two lines
-    // above it. Both went with the surface rather than being argued away.
+    // above it. Both of those went with the surface rather than being argued away.
     //
     // The four surfaces the build has not written yet are deliberately not in this
     // count. They route by `path` too, at the Glow `Empty` rather than at a site of
@@ -1443,11 +1297,9 @@ describe("an empty state names one action and the route to it", () => {
     expect(paths.map((s) => `${s.file}: ${s.says ?? "(computed)"}`)).toEqual([
       "components/ConnectionsPanel.tsx: An arrangement is the tabs and panes you are in",
       "components/ProjectInstructions.tsx: No instruction files here.",
-      "components/ReviewPanel.tsx: (computed)",
-      "components/SettingsPanel.tsx: Nothing recorded yet.",
-      // The audit log again, on the surface that draws it now. It is the same refusal
-      // rather than an eighth: the rules engine writes the log and Settings reads it, and
-      // the entry above it goes when 2c retires the file that one names.
+      // The audit log, on the surface that draws it. The rules engine writes the log and
+      // Settings reads it, so there is nothing here a reader could press that would put a
+      // row in it, and the sentence names the writer instead.
       "surfaces/settings/rules.tsx: Nothing recorded yet.",
       "components/Workflows.tsx: This project has no workflows.",
       "components/WorkspaceDirectory.tsx: This project has no .tervin/ directory.",
@@ -1553,14 +1405,23 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     }
   });
 
-  it("the_deck_offers_the_chord_that_starts_a_thread", () => {
+  it("the_agents_table_offers_the_chord_that_starts_a_thread", () => {
     // The history read has to have answered. "None", "not read yet" and "could not be
     // read" are three sentences now and only the first is the one this is about.
+    //
+    // Read by testid rather than through `routeOf`, and the difference is the surface
+    // rather than a preference: Agents draws the inbox's own empty state above the table,
+    // so two `.empty` elements are on screen at once and the first of them is the queue's.
+    // Both are recorded, each with one route; what would be wrong is one element holding
+    // two. This was `AgentDeck.tsx`'s claim until 2c's retirement task deleted it.
     useWorkspace.setState({ threadsLoaded: "loaded" });
-    const { container } = render(<AgentDeck />);
-    const { text, caps } = routeOf(container);
-    expect(text).toContain("No agent Threads yet");
-    expect(caps).toEqual([chordFor("thread.new")]);
+    const { container } = render(<AgentsSurface />);
+    const empty = container.querySelector('[data-testid="agents-empty"] .empty')!;
+    expect(empty).not.toBeNull();
+    expect(empty.textContent).toContain("No agent Threads yet");
+    expect([...empty.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual([
+      chordFor("thread.new"),
+    ]);
   });
 
   it("the_thread_timeline_offers_the_chord_that_sends_a_prompt", () => {

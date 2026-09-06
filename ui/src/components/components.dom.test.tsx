@@ -24,7 +24,7 @@
  *
  * **The real components, with the real store.** Nothing here is a fixture standing in
  * for a surface: `ApprovalSheet`, `ContextInspector`, `CommandPalette` and
- * `SettingsPanel` are the shipped modules, seeded through `useWorkspace` exactly as the
+ * `SettingsSurface` are the shipped modules, seeded through `useWorkspace` exactly as the
  * app seeds them, and the chrome is applied with `applyChrome` — the same call `App`
  * makes in its own effect.
  *

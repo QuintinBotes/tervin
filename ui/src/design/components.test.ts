@@ -49,6 +49,18 @@ const SOURCES = walk(SRC).map((path) => ({
   text: readFileSync(path, "utf8"),
 }));
 
+/**
+ * Every shipping module of the Settings surface, and the one file they concatenate to.
+ *
+ * Settings is a folder since phase 2c rather than the one `components/SettingsPanel.tsx`
+ * these scans used to open, and 2c's retirement task deleted that file. A scan that opened
+ * one of the section modules would measure a fraction of the call sites and report the rest
+ * as gone, so the census reads all of them and the assertions that only count call sites
+ * read the concatenation.
+ */
+const SETTINGS_MODULES = SOURCES.filter((s) => s.name.startsWith("surfaces/settings/"));
+const SETTINGS_TEXT = SETTINGS_MODULES.map((s) => s.text).join("\n");
+
 /** `file:line` for an index into a file's text, so a failure names where to look. */
 function at(name: string, text: string, index: number): string {
   return `${name}:${text.slice(0, index).split("\n").length}`;
@@ -562,6 +574,28 @@ describe("the button, pinned by role", () => {
     expect(declaration(rule(".btn-xs"), "border-radius")).toBeNull();
   });
 
+  it("keeps_the_tightest_rung_an_enumeration_rather_than_a_height_anything_may_take", () => {
+    // **This asserted three readers and now asserts two, and the change is a retirement
+    // rather than a change to the scale.** 28 was a fifth rung admitted beside four on the
+    // argument that a height arrives with a role attached or not at all, and the way that
+    // argument stops being true is a call site taking 28 because it was there. The Glow
+    // scale has six rungs and no rung on sufferance, so an inline button and the bars drawn
+    // on the terminal grid take it as ordinary members.
+    //
+    // The claim lived in `surface-vocabulary.test.ts`, beside `.filter-chip`, which was the
+    // rung's first reader and left with the rest of the v2 surface vocabulary in phase 2c's
+    // retirement task. Here instead, because this is the file the six rungs are declared and
+    // counted in, and a claim about the scale parked next to one of its readers goes
+    // wherever that reader goes. `.well-mark` is in the list because
+    // `terminal-surfaces.test.ts` holds it equal to a constant in TypeScript; a third reader
+    // is a decision somebody makes in this file.
+    const readers = [...CSS.matchAll(/([^{}]*)\{([^{}]*)\}/g)]
+      .filter(([, , body]) => /var\(--h-28\)/.test(body!))
+      .map(([, selector]) => selector!.trim())
+      .sort();
+    expect(readers).toEqual([".btn-xs", ".well-mark"]);
+  });
+
   it("draws_a_toggle_that_is_on_without_reaching_for_the_accent", () => {
     // The vocabulary had three fill recipes and no pressed state, and the census at the
     // bottom of this file is where that showed up: four `.btn`s carry `aria-pressed` and
@@ -893,9 +927,9 @@ describe("the command echo", () => {
       "components/ApprovalSheet.tsx",
       "components/ContextInspector.tsx",
       "components/ContextInspector.tsx",
-      "components/SettingsPanel.tsx",
       // The bridge's command echo, on the surface that draws it since phase 2c.
-      // `components/SettingsPanel.tsx` above stays until 2c retires the file.
+      // `components/SettingsPanel.tsx` drew the same slab and left with the rest of the
+      // v2 surface vocabulary in 2c's retirement task.
       "surfaces/settings/agents.tsx",
     ]);
   });
@@ -950,10 +984,12 @@ describe("teal as text", () => {
     // each is the same fact said in the same words, which is what keeps them from being
     // exceptions:
     //
-    // - `AgentDeck.tsx`, the Deck's stoppable column: `can be stopped` in green against
-    //   `cannot be stopped` in the accent, one per Thread row.
-    // - `ApprovalInbox.tsx`, twice: the band's `needs your answer` kicker, and the same
-    //   green/accent pair on every row in the queue.
+    // - `surfaces/agents/AgentsSurface.tsx`, three times: the table's stoppable column,
+    //   `can be stopped` in green against `cannot be stopped` in the accent, one per row;
+    //   the inbox band's `needs your answer` kicker; and the same green/accent pair on
+    //   every row in the queue.
+    // - `surfaces/terminal/ThreadsColumn.tsx`, the same gate word in the Terminal
+    //   surface's Thread list.
     //
     // The pairing is the argument. Green means *enforceably gated* everywhere in this
     // design, and its opposite is not a failure and not a risk level — it is a decision
@@ -966,18 +1002,15 @@ describe("teal as text", () => {
     // A new name here is the question worth asking, not this list growing. These are all
     // `.label` or `.meta` spans built at their call sites, and the point has been reached
     // at which the gate word should be a component that owns both arms and both tooltips,
-    // the way `FilterChip` took the chips.
+    // the way the Glow `Chip` took the chips.
     //
-    // **Three of the seven are one claim drawn twice, and the list is not growing.** The
-    // Terminal surface's Threads column and the Agents surface's table and inbox are the
-    // Deck's and the queue's own gate words in their new places; `AgentDeck.tsx` and
-    // `ApprovalInbox.tsx` keep their copies until phase 2c retires the two files, and the
-    // day they go this list loses three rows rather than gaining any. The component the
-    // paragraph above asks for is what settles all of them, and it is phase 3's.
+    // **It was eight and is five, and the three that left were duplicates rather than
+    // sites.** `AgentDeck.tsx` and `ApprovalInbox.tsx` drew the Deck's and the queue's
+    // gate words until phase 2c re-composed both onto the Agents surface, and 2c's
+    // retirement task deleted the two files; the claims are unmoved, and the list lost
+    // three rows without any surface losing one. The component the paragraph above asks
+    // for is what settles the rest, and it is phase 3's.
     expect(uses.map((u) => u.split(":")[0]).sort()).toEqual([
-      "components/AgentDeck.tsx",
-      "components/ApprovalInbox.tsx",
-      "components/ApprovalInbox.tsx",
       "shell/DefaultAgentChip.tsx",
       "surfaces/agents/AgentsSurface.tsx",
       "surfaces/agents/AgentsSurface.tsx",
@@ -1009,9 +1042,8 @@ describe("the chrome swatch, the nav badge and the tab label", () => {
     // tokens and this control's job is to draw the other one. So the rule owns the
     // geometry and the call site owns the stops, read off the `ChromeTheme` object.
     expect(declaration(swatch, "background")).toBeNull();
-    const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
-    expect(settings.text).toMatch(/className="theme-swatch"/);
-    expect(settings.text).toMatch(/linear-gradient\(135deg, \$\{c\.tokens\.bg\}/);
+    expect(SETTINGS_TEXT).toMatch(/className="theme-swatch"/);
+    expect(SETTINGS_TEXT).toMatch(/linear-gradient\(135deg, \$\{c\.tokens\.bg\}/);
   });
 
   it("keeps_no_nav_badge_rule_in_the_sheet_now_that_nothing_wears_one", () => {
@@ -1087,12 +1119,17 @@ describe("the field's list, which is the frame a Settings row list sits in", () 
     const ruled = rule(".field-list > *:not(:last-child)");
     expect(declaration(ruled, "border-bottom")).toBe("1px solid var(--tervin-line)");
 
-    // And no call site writes it back. The scan is over `borderBottom` in the four files
-    // the Settings dialog is built from, because those are the ones that had it.
-    const dialog = SOURCES.filter((s) =>
-      /components\/(SettingsPanel|ThemeEditor|Triggers|ProjectInstructions)\.tsx/.test(s.name),
-    );
-    expect(dialog.length, "the Settings sources were not found").toBe(4);
+    // And no call site writes it back. The scan is over `borderBottom` in the files
+    // Settings is built from, because those are the ones that had it: the three panels that
+    // open beside it, and the Settings surface's own folder, which is where
+    // `components/SettingsPanel.tsx`'s rows went before 2c's retirement task deleted it.
+    const dialog = [
+      ...SOURCES.filter((s) =>
+        /components\/(ThemeEditor|Triggers|ProjectInstructions)\.tsx/.test(s.name),
+      ),
+      ...SETTINGS_MODULES,
+    ];
+    expect(dialog.length, "the Settings sources were not found").toBeGreaterThan(9);
     const written = dialog.flatMap((s) =>
       [...s.text.matchAll(/borderBottom:/g)].map((m) => at(s.name, s.text, m.index!)),
     );
@@ -1148,8 +1185,7 @@ describe("the field's list, which is the frame a Settings row list sits in", () 
     // It owns the inset instead, which is what both call sites wrote identically.
     expect(declaration(rule(".field-log > .row"), "padding")).toBe("var(--sp-0) var(--sp-2)");
 
-    const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
-    const users = [...settings.text.matchAll(/className="field-log"/g)];
+    const users = [...SETTINGS_TEXT.matchAll(/className="field-log"/g)];
     expect(users.length, "the two dense lists are no longer the only ones").toBe(2);
   });
 });
@@ -1191,12 +1227,11 @@ describe("where a line written about a settings row starts", () => {
     // native radio deliberately do not: a radio's box is the user agent's and no
     // declaration here can read it, which is the one indent in the panel written as a
     // number.
-    const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
     expect(
-      [...settings.text.matchAll(/paddingLeft: "var\(--field-detail-indent\)"/g)].length,
+      [...SETTINGS_TEXT.matchAll(/paddingLeft: "var\(--field-detail-indent\)"/g)].length,
     ).toBe(3);
     expect(
-      [...settings.text.matchAll(/paddingLeft: (\d+)/g)].map((m) => m[1]),
+      [...SETTINGS_TEXT.matchAll(/paddingLeft: (\d+)/g)].map((m) => m[1]),
       "a settings detail line is indented by a bare number again",
     ).toEqual([]);
   });
@@ -1239,7 +1274,7 @@ describe("the stacked navigation, which is the second one in the product", () =>
     expect(declaration(stacked, "height")).toBe("var(--h-36)");
     expect(declaration(stacked, "border-radius")).toBe("var(--radius-panel)");
 
-    const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
+    const settings = SOURCES.find((s) => s.name === "surfaces/settings/SettingsSurface.tsx")!;
     const railTag = openingTag(settings.text, settings.text.indexOf('className="nav-item"'));
     expect(railTag).not.toMatch(/style=/);
     expect(railTag).toMatch(/aria-selected=/);
@@ -1345,8 +1380,8 @@ describe("the ANSI swatch, which two previews draw", () => {
     const users = SOURCES.filter((s) => /className="ansi-swatch/.test(s.text)).map((s) => s.name);
     expect(users.sort()).toEqual([
       // The palette grid, on the surface that draws it since phase 2c, and the editor it
-      // opens. `components/SettingsPanel.tsx` stays until 2c retires the file.
-      "components/SettingsPanel.tsx",
+      // opens. `components/SettingsPanel.tsx` drew the third and left with the rest of the
+      // v2 surface vocabulary in 2c's retirement task.
       "components/ThemeEditor.tsx",
       "surfaces/settings/appearance.tsx",
     ]);
@@ -1355,11 +1390,10 @@ describe("the ANSI swatch, which two previews draw", () => {
 
 describe("the two mono previews in Settings, which are one face on two materials", () => {
   it("draws_the_terminal_specimen_on_the_well_and_the_interface_one_on_the_chrome", () => {
-    const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
     const block = (testId: string) => {
-      const at = settings.text.indexOf(`data-testid="${testId}"`);
+      const at = SETTINGS_TEXT.indexOf(`data-testid="${testId}"`);
       expect(at, `${testId} is no longer drawn`).toBeGreaterThan(0);
-      return openingTag(settings.text, at);
+      return openingTag(SETTINGS_TEXT, at);
     };
 
     // The terminal font specimen is a piece of the well sitting inside a chrome panel,
@@ -1395,13 +1429,11 @@ describe("the section title, which is the fourth type role", () => {
     const users = SOURCES.filter((s) => /className="section-title"/.test(s.text)).map(
       (s) => s.name,
     );
-    // Both are About's, which is the one block in Settings that is a level under the
-    // section heading rather than the heading itself: "Tervin" under "Advanced". The
-    // first entry goes when 2c retires the file it names.
-    expect(users.sort()).toEqual([
-      "components/SettingsPanel.tsx",
-      "surfaces/settings/about.tsx",
-    ]);
+    // One, and it is About's: the block in Settings that is a level under the section
+    // heading rather than the heading itself, "Tervin" under "Advanced". It was two while
+    // `components/SettingsPanel.tsx` drew the same block, and 2c's retirement task deleted
+    // that file with the rest of the v2 surface vocabulary.
+    expect(users.sort()).toEqual(["surfaces/settings/about.tsx"]);
     for (const source of SOURCES) {
       expect(source.text, `${source.name} reads the deleted heading alias`).not.toMatch(
         /--text-heading/,
@@ -1447,8 +1479,12 @@ describe("two things this pass found and did not build, recorded so they are not
     // 20.8 enumerated its accent fill, 20.9 measured it against the height rungs, 20.11
     // took the transition off its knob, and 20.12a covered its focus — and nothing in
     // `ui/src` renders it. Every switch in the product is a native `<input
-    // type="checkbox">`: thirteen in Settings, five in Triggers, and one each in the
-    // status rail, a Thread's composer and a notebook.
+    // type="checkbox">`: five in Triggers, and one each in the status rail, a Thread's
+    // composer and a notebook. It was eighteen while `components/SettingsPanel.tsx` drew
+    // Settings' thirteen; the Settings folder draws those rows with the Glow `Toggle`
+    // instead, and 2c's retirement task deleted the file. The floor is what matters here
+    // rather than the count: the component is still unbuilt while real controls wait for
+    // it, so it is set under what is on disk today.
     //
     // Not built here. Turning a checkbox into a `role="switch"` button changes the
     // accessible control as well as the drawing, in five files, and Settings is only the
@@ -1465,7 +1501,7 @@ describe("two things this pass found and did not build, recorded so they are not
     const checkboxes = SOURCES.flatMap((s) =>
       [...s.text.matchAll(/type="checkbox"/g)].map((m) => at(s.name, s.text, m.index!)),
     );
-    expect(checkboxes.length, "the native checkboxes this would replace").toBeGreaterThan(10);
+    expect(checkboxes.length, "the native checkboxes this would replace").toBeGreaterThan(6);
   });
 
   it("records_the_eight_call_sites_that_draw_a_pressed_control_inline", () => {
@@ -1504,7 +1540,7 @@ describe("two things this pass found and did not build, recorded so they are not
       // surface now and its row in the switcher is marked the way the other eleven are.
       "components/CommandHistory.tsx",
       // History's two went the other way, which is the direction this list wants to be
-      // read in: its filter buttons and its tag chips are `FilterChip` now, and that
+      // read in: its filter buttons and its tag chips are the Glow `Chip` now, and that
       // component carries `aria-pressed` with the fill in the stylesheet rather than a
       // border colour written at the call site. A name leaving here is a surface that
       // stopped copying the pattern; a name arriving is one that started.
@@ -1518,8 +1554,12 @@ describe("two things this pass found and did not build, recorded so they are not
       "components/MarkdownView.tsx",
       "components/PromptHistory.tsx",
       "components/SearchOverlay.tsx",
-      // `Choice`, the component the other ten are copies of.
-      "components/SettingsPanel.tsx",
+      // `Choice` was here, the component the others were copies of, in
+      // `components/SettingsPanel.tsx`. It left in the direction this list wants to be read
+      // in rather than by the case going away: Settings' rows are the Glow `Segmented` and
+      // the Glow `Button` with `pressed` now, both of which carry `aria-pressed` with the
+      // fill in `glow.css` rather than a border colour written at the call site, and 2c's
+      // retirement task deleted the file.
       // The composer's Agent | Terminal route pair (spec 32.4): two labels that never
       // change, so the pressed one is said by the accent pair and not by a word.
       "components/ThreadPanel.tsx",
@@ -1544,21 +1584,22 @@ describe("two things this pass found and did not build, recorded so they are not
     // the well, so a pressed one had to take `--tervin-well-accent` — `--tervin-accent`
     // under Paper measures 3.19:1 against the well, which `base.css` says at
     // `.well-strip :focus-visible` and `design/well.test.ts` enforces by refusing a
-    // chrome colour in a well rule. The redesign gave every surface the same chip row,
-    // `Surface.tsx`'s `FilterChip`, and moved it out of the well into chrome — so the
-    // control is a class with an `[aria-pressed="true"]` rule behind it and no inline
-    // colour at either accent.
+    // chrome colour in a well rule. The redesign gave every surface the same chip row and
+    // moved it out of the well into chrome, so the control is a class with an
+    // `[aria-pressed="true"]` rule behind it and no inline colour at either accent. It was
+    // `Surface.tsx`'s `FilterChip` when this was written and it is the Glow `Chip` with
+    // `kind="filter"` now; 2c's retirement task deleted the first.
     //
     // Kept as an assertion at zero rather than deleted, because the trap is still there:
     // a surface that puts a pressable word back inside the well and reaches for
     // `--tervin-accent` gets a colour nobody can read against that material, and this is
-    // the only check that would name the file. A name appearing here means either use
-    // `FilterChip` in chrome, or draw it in `--tervin-well-accent` and say why it could
-    // not be the chip.
+    // the only check that would name the file. A name appearing here means either use the
+    // Glow `Chip` in chrome, or draw it in `--tervin-well-accent` and say why it could not
+    // be the chip.
     expect(
       inWell.sort(),
       `A pressed control is drawn inline in the well's accent again. The one surface ` +
-        `that had filter words inside the well is \`FilterChip\` in chrome now; a name ` +
+        `that had filter words inside the well is a Glow \`Chip\` in chrome now; a name ` +
         `here is a call site that went back to painting the state itself.`,
     ).toEqual([]);
 
@@ -1576,9 +1617,11 @@ describe("two things this pass found and did not build, recorded so they are not
     //   is the Glow ghost button at the `band` rung now, so it is outside a census of
     //   `.btn`. The argument did not change with the class: the label is the state, and
     //   `glow.css` draws the same pressed lift the base sheet draws.
-    // - `ReviewPanel.tsx` — "Mark reviewed" / "Reviewed ✓", the redesign's, and it draws
+    // - The Review surface's "Mark reviewed" / "Reviewed ✓", the redesign's, which draws
     //   a `--tervin-green` outline as well. Green is what green means everywhere here,
-    //   and it is reinforcement: the word already changed.
+    //   and it is reinforcement: the word already changed. It was
+    //   `components/ReviewPanel.tsx` and is a Glow `Button` with `pressed` now, so it is
+    //   outside a census of `.btn` for the reason the entry above it gives.
     //
     // **The third is `App.tsx`'s only entry now, the tab strip's `files` toggle, and it
     // is the reason `base.css` has a `[aria-pressed="true"]` rule for `.btn`.** Its
@@ -1620,7 +1663,14 @@ describe("two things this pass found and did not build, recorded so they are not
       // state is unmissable without any mark at all — pressing it replaces the body of
       // the panel with two columns.
       "components/MarkdownView.tsx",
-      "components/ReviewPanel.tsx",
+      // `components/ReviewPanel.tsx` was the fourth, with "Mark reviewed"/"Reviewed",
+      // and it left this scan without leaving the pattern: Review is a surface composed
+      // from the Glow library since phase 2c and its control is a `Button` with `pressed`,
+      // so `aria-pressed` is written inside the component and no longer at a call site
+      // this scan can see. The label still carries the state, which is what the entry was
+      // about, and `review.layout.dom.test.tsx`'s
+      // `says_reviewed_in_a_word_and_not_only_in_the_colour_of_a_seam` is where that is
+      // asserted. 2c's retirement task deleted the file.
     ]);
   });
 });

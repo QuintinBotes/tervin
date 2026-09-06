@@ -48,27 +48,16 @@ function sourceFiles(dir: string): string[] {
  * An exemption here is a promise rather than a shrug: the entry says which task removes
  * the file, and `keeps_no_exemption_for_a_component_that_is_gone` below fails when the
  * file goes, so the list cannot outlive what it covers.
+ *
+ * **It is empty, and that is the promise having been kept.** Phase 2c re-composed seven
+ * surfaces out of `ui/src/design/glow/`, and each old component sat here unread while its
+ * replacement landed: `SettingsPanel.tsx`, `ApprovalInbox.tsx` and `ReviewPanel.tsx` were
+ * the last three. 2c's retirement task deleted all of them along with `AgentDeck.tsx`,
+ * `LedgerSurface.tsx`, `DebugSurface.tsx` and `HistorySurface.tsx`, so there is nothing
+ * left to exempt. The table stays because the next replacement will want it, and an entry
+ * added to it says which task takes the file back off disk.
  */
-const UNREAD: Record<string, string> = {
-  "SettingsPanel.tsx":
-    "Replaced by `ui/src/surfaces/settings/`, which phase 2c composed from the Glow " +
-    "library. It stays on disk unread until 2c's retirement task deletes it with the " +
-    "rest of the vocabulary the surfaces stopped reading, and it is not dead code in " +
-    "the sense this file is about: every claim it carried moved with the tests that " +
-    "made it, which are in the new folder and mount the new surface.",
-  "ApprovalInbox.tsx":
-    "Replaced by `ui/src/surfaces/agents/`, whose inbox draws the same held decisions as " +
-    "amber-edged Cards over `useAgents()`. It stays on disk unread until 2c's retirement " +
-    "task deletes it with the rest of the vocabulary the surfaces stopped reading; every " +
-    "claim it carried moved with `inbox.dom.test.tsx`, which mounts the new surface.",
-  "DebugSurface.tsx":
-    "Replaced by `ui/src/surfaces/debug/DebugSurface.tsx`, and unread since that folder " +
-    "landed. It was not exempted then because the check below matches a module *name* " +
-    "rather than a path, so `App.tsx` importing the new surface answered for the old " +
-    "one as well. The code split made the new import dynamic, the coincidence went with " +
-    "the `from`, and what was left is what had been true for days. Deleted by 2c's " +
-    "retirement task, with the rest of the vocabulary the surfaces stopped reading.",
-};
+const UNREAD: Record<string, string> = {};
 
 describe("every component is reachable", () => {
   const files = sourceFiles(SRC);
@@ -76,22 +65,6 @@ describe("every component is reachable", () => {
   const contents = new Map(files.map((f) => [f, readFileSync(f, "utf8")]));
 
   for (const component of componentFiles()) {
-    if (component === "ReviewPanel.tsx") {
-      it("ReviewPanel is retained for retirement and no source imports it", () => {
-        const importers = [...contents.values()].filter((text) =>
-          /from\s+["'][^"']*\bReviewPanel(?:\.tsx)?["']/.test(text),
-        );
-        expect(importers).toEqual([]);
-        // The surface that replaced it, named as `App.tsx` now writes it: an `import()`
-        // rather than a `from`, because the Review surface is fetched when somebody opens
-        // it. The claim is unchanged, that something still draws Review; only the spelling
-        // moved, and `app.codesplit.test.ts` is what holds the split itself.
-        expect(readFileSync(join(SRC, "App.tsx"), "utf8")).toContain(
-          'import("./surfaces/review/ReviewSurface")',
-        );
-      });
-      continue;
-    }
     const moduleName = component.replace(/\.tsx$/, "");
 
     it(`${moduleName} is imported somewhere`, () => {

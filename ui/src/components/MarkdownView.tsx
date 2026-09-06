@@ -37,7 +37,7 @@
  * because it puts the destructive answer one keystroke from a dialog somebody is
  * dismissing to get back to what they were doing. Keeping costs a `Map` entry and
  * removes the class of mistake. The one route that does throw an edit away is armed and
- * then confirmed, which is the shape `ReviewPanel`'s revert and `ThemeEditor`'s delete
+ * then confirmed, which is the shape Review's revert and `ThemeEditor`'s delete
  * already use, and it says in the arming sentence that Tervin cannot bring the edit
  * back.
  *
@@ -794,7 +794,7 @@ export function MarkdownView() {
             `.nav-item` rather than a shape of its own: this is one-of-many navigation
             with a 2px accent edge on the current one, which is what that class is and
             what `accent.test.ts` has already enumerated the edge as. The pair
-            `aria-selected` and `aria-current` is `SettingsPanel`'s rail verbatim, and its
+            `aria-selected` and `aria-current` is the Settings rail's verbatim, and its
             comment is the reason — `aria-selected` is what the edge is drawn from and
             what a test reads, and it is dropped by assistive technology on a button, so
             `aria-current` is the half that is announced. */}
@@ -1041,7 +1041,7 @@ export function MarkdownView() {
                 {/* The rollback path, said because there is not one. An unwritten edit is
                     in no file and in no git object, so nothing in Tervin and nothing
                     outside it brings it back — and a confirmation that does not say that
-                    is asking about a reversible action. `ReviewPanel`'s revert arms the
+                    is asking about a reversible action. Review's revert arms the
                     same way and for the same reason. */}
                 <span className="meta tone-amber grow truncate">
                   {t("viewer.discard.ask")}

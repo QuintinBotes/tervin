@@ -21,7 +21,7 @@
  *
  * Everything is real except the Tauri boundary, as in `terminal-currentline.dom.test.tsx`:
  * a real `Terminal` receiving bytes through the `onOutput` callback `ptySpawn` is
- * handed, the real store, the real `SettingsPanel` next to the real pane.
+ * handed, the real store, the real `SettingsSurface` next to the real pane.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

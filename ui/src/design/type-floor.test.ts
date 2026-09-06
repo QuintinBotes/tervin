@@ -78,10 +78,6 @@ const TERMINAL_TEXT = new Set([
   // that pane's own profile is applied over the top. An absent size is not a size: it
   // is what `paneAppearance` reads as "follow the workspace".
   "App.tsx: fontSize: undefined,",
-  // The Settings slider that writes the value, and the live sample drawn beside it,
-  // which has to render at the size being chosen or it is not a sample.
-  "components/SettingsPanel.tsx: onChange={(e) => s.setAppearance({ fontSize: Number(e.target.value) })}",
-  "components/SettingsPanel.tsx: fontSize: a.fontSize,",
   // xterm's own option, at construction and on every appearance change. This one is
   // not CSS at all: it is the cell metric the renderer measures the grid from. Both
   // now read a resolved pair rather than the record, because a terminal profile can
@@ -105,18 +101,13 @@ const TERMINAL_TEXT = new Set([
   "lib/store.ts: ): { paletteId: string; chromeId: string; fontFamily: string; fontSize: number } {",
   "lib/store.ts: fontSize: pane?.fontSize ?? appearance.fontSize,",
   "lib/store.ts: ...(profile.font_size ? { fontSize: profile.font_size } : {}),",
-  // The profile editor in Settings. Every one of these is the *string* a form holds
-  // while a size is being typed, including the empty string that means "leave it to
-  // the workspace" — none of them is a size this file could measure.
-  "components/SettingsPanel.tsx: fontSize: string;",
-  'components/SettingsPanel.tsx: fontSize: "",',
-  'components/SettingsPanel.tsx: fontSize: profile.font_size ? String(profile.font_size) : "",',
-  "components/SettingsPanel.tsx: onChange={(e) => setDraft({ ...draft, fontSize: e.target.value })}",
-  // The same six, one directory over, now that Settings is a surface composed from the
-  // Glow library: the slider that writes the terminal's size and the sample drawn at it,
-  // and the four in the profile editor that are the *string* a form holds while a size is
-  // being typed. `SettingsPanel.tsx`'s entries above stay until 2c retires the file, and
-  // both are required to match, so a stale pair fails rather than covering what moves in.
+  // Settings' six, in the surface composed from the Glow library since phase 2c: the
+  // slider that writes the terminal's size and the sample drawn beside it, which has to
+  // render at the size being chosen or it is not a sample; and the four in the profile
+  // editor that are the *string* a form holds while a size is being typed, including the
+  // empty string that means "leave it to the workspace". None of the four is a size this
+  // file could measure. `components/SettingsPanel.tsx` carried the same six and 2c's
+  // retirement task deleted it.
   "surfaces/settings/appearance.tsx: fontSize: a.fontSize,",
   "surfaces/settings/appearance.tsx: onChange={(e) => s.setAppearance({ fontSize: Number(e.target.value) })}",
   // The profile form's three, which moved out of the section that draws them and into
