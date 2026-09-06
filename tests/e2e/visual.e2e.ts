@@ -80,6 +80,7 @@ import {
   pinTheWindow,
   setCssWidth,
   settle,
+  surfaceRoute,
   tryCssWidth,
   verifyAgainstBaseline,
   type BaselineSubject,
@@ -132,17 +133,19 @@ const OVERLAY = {
  * well is still in the document with a zero-sized box, and the guard sees it correctly
  * as not being in this picture.
  *
- * **The label and the chord both moved, and the surface did not.** It is drawn by the same
- * `PlanSurface` until phase 3; what changed is that the switcher stopped naming a
+ * **The label and the chord both moved once, and the surface did not.** It is drawn by the
+ * same `PlanSurface` until phase 3; what changed is that the switcher stopped naming a
  * component, because a row reading "Plan" names a component rather than a place. This file
- * looked for a rail item labelled "Plan", nothing carries that name, and `goToSurface`
- * waited its twenty seconds out. ⌘2 is Board now and Specs is ⌘4; both are read from
- * `SURFACES` and `keymap.ts` in `ui/src`, which are the one list and the one action table.
+ * held "Plan" and ⌘2, no rail item carries that name, ⌘2 is Board, and `goToSurface` waited
+ * its twenty seconds out. Neither is written here any more: `surfaceRoute` reads the name
+ * and the keys off the action the product dispatches, so the next move cannot go stale
+ * quietly. Its own comment says why the name comes from the keymap rather than from
+ * `SURFACES`, and which product test holds the two together.
  */
-const OVERLAY_SURFACE = { label: "Specs", chord: ["Meta", "4"] } as const;
+const OVERLAY_SURFACE = surfaceRoute("surface.specs");
 
 /** The terminal surface, which every other picture in this file is taken over. */
-const TERMINAL_SURFACE = { label: "Terminal", chord: ["Meta", "1"] } as const;
+const TERMINAL_SURFACE = surfaceRoute("surface.terminal");
 
 /*
  * `NARROW_DECLARED_IN_APP = 860` was here, pinned on purpose so that dragging the threshold
@@ -164,11 +167,11 @@ const TERMINAL_SURFACE = { label: "Terminal", chord: ["Meta", "1"] } as const;
  * run that has not yet reached `permission-gate.e2e.ts` is in. Review draws its two columns
  * off the fixture repository, which `wdio.conf.ts` builds before the first window.
  *
- * The label is unchanged and the chord is not: Review is ⌘9 since the switcher grew to
- * twelve surfaces, and ⌘4 is Specs. A chord that lands somewhere else fails here as a rail
- * that "never reached Review", which names the destination and not the key that missed it.
+ * Its label never moved and its chord did, from ⌘4 to ⌘9 when the switcher grew to twelve
+ * surfaces, and this file went on pressing ⌘4 until the run said the rail "never reached
+ * Review". Both come off the action now, for the reason `surfaceRoute` gives.
  */
-const CROSSING_SURFACE = { label: "Review", chord: ["Meta", "9"] } as const;
+const CROSSING_SURFACE = surfaceRoute("surface.review");
 
 /** The heading on Review's supporting column, which is what has to still be there. */
 const CROSSING_COLLAPSE_LABEL = "Repository";

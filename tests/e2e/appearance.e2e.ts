@@ -432,10 +432,16 @@ async function openOverlay(overlay: OverlayRoute): Promise<void> {
  * expectation. The way out of a surface is another surface, so ⌘1 follows the Escape, and
  * it is what `visual.ts`'s `closeSettings` and `settings-font.e2e.ts` already do.
  *
- * Both keys are sent before anything is waited for. Escape on a window with no overlay up
- * does nothing, and ⌘1 on a window that has one is answered anyway, since `surface.terminal`
- * is a window-scoped binding; sending them in order costs one keystroke and keeps the
- * helper one route rather than a branch on what happens to be open.
+ * Both keys are sent before anything is waited for, in that order. Escape on a window with
+ * no overlay up does nothing, so the pair is one route rather than a branch on what happens
+ * to be open, and it costs one keystroke.
+ *
+ * ⌘1 survives a pane holding the keyboard, which is the property this file cares about and
+ * is why ⌘K is a click three paragraphs up. `surface.terminal` is bound `when: "global"` in
+ * `DEFAULT_BINDINGS` and there is no terminal-scoped binding on that chord for
+ * `Keymap.resolve` to prefer, so nothing shadows it the way `terminal.clear` shadows the
+ * palette's. (`where: "window"` in `ACTION_STATUS` is a different axis and says who handles
+ * the key, not where a binding applies; a binding's scope is `when`.)
  */
 async function closeOverlays(): Promise<void> {
   await browser.keys([Key.Escape]);

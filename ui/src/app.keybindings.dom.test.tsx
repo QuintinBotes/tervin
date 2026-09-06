@@ -383,6 +383,25 @@ describe("which bindings actually do something", () => {
     ).toEqual(ids);
   });
 
+  it("every_surface_binding_is_labelled_for_the_surface_the_one_list_names", () => {
+    // The ids agree above; this is the words. A binding's label is the sentence a person
+    // reads in the keyboard reference and in the palette, so "Plan surface" over a rail
+    // item saying Specs is two names for one place in front of the same reader.
+    //
+    // It has a second reader that cannot say this for itself. `tests/e2e/visual.ts`'s
+    // `surfaceRoute` takes the name the rail draws off this label, because `App.tsx`
+    // cannot be imported into a WebDriver spec without pulling the whole application into
+    // a Node process, and it takes the chord off the same row. That derivation is sound
+    // exactly while this passes.
+    expect(
+      DEFAULT_BINDINGS.filter((b) => b.id.startsWith("surface."))
+        .map((b) => `${b.id} is "${b.label}"`)
+        .sort(),
+    ).toEqual(
+      SURFACES.map((surface) => `surface.${surface.id} is "${surface.label} surface"`).sort(),
+    );
+  });
+
   it("no_chord_answers_a_pending_permission_request", async () => {
     // The claim the loop above cannot make. ⇧⌘A is labelled "Approve pending request",
     // and it was marked as dispatched by the window handler while `runAction` only
