@@ -121,6 +121,8 @@ describe("the Agents surface, in one column", () => {
     // `needs your answer` and no title above it at all.
     await open();
 
+    // Agents is fetched when it is opened, so the first frame is the empty fallback.
+    await waitFor(surface);
     const [header, queue, table] = orderOf(
       ".surface-title",
       '[data-testid="approval-inbox"]',

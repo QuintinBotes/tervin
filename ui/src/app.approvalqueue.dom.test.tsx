@@ -30,7 +30,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import * as api from "./lib/api";
 import { useWorkspace, type ThreadView } from "./lib/store";
@@ -155,7 +155,8 @@ describe("The queue of decisions on the Agents surface", () => {
     // being reachable — the scrim covers the window and holds the keyboard — so this is
     // asserted as the starting position rather than as the fix.
     expect(sheet(container)).not.toBeNull();
-    expect(inbox(container)).not.toBeNull();
+    // Agents is fetched when it is opened, so the queue follows the empty fallback.
+    await waitFor(() => expect(inbox(container)).not.toBeNull());
 
     const move = container.querySelector<HTMLButtonElement>(
       '[data-testid="approval-to-queue"]',
@@ -185,7 +186,7 @@ describe("The queue of decisions on the Agents surface", () => {
     // Three, not one: the sheet answers `pendingApprovals[0]` and the other two are the
     // reason the queue exists. The count heading is asserted with them because it is
     // read before the rows are.
-    expect(rows(container)).toHaveLength(3);
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
     expect(
       container.querySelector('[data-testid="approval-inbox-count"]')?.textContent,
     ).toBe("3 decisions waiting on you");

@@ -184,10 +184,14 @@ async function openAgentsWithAThread(paneId: string | null = null): Promise<void
 
 /** Press "Hand off" and let the backend answer. */
 async function handOff(): Promise<void> {
-  const button = [...document.querySelectorAll("button")].find(
-    (b) => b.textContent === "Hand off",
-  );
-  if (!button) throw new Error("the Agents surface offers no Hand off button");
+  // Agents is fetched when it is opened, so its controls follow the empty fallback.
+  const button = await waitFor(() => {
+    const found = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Hand off",
+    );
+    if (!found) throw new Error("the Agents surface offers no Hand off button");
+    return found;
+  });
   await act(async () => {
     fireEvent.click(button);
   });

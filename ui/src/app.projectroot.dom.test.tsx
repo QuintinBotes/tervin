@@ -22,7 +22,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "./lib/store";
@@ -303,7 +303,8 @@ describe("a cd that leaves the project", () => {
     await act(async () => {
       useWorkspace.getState().setSurface("agents");
     });
-    const composer = el("thread-composer") as HTMLTextAreaElement;
+    // Agents is fetched when it is opened, so its composer follows the empty fallback.
+    const composer = await waitFor(() => el("thread-composer") as HTMLTextAreaElement);
     fireEvent.change(composer, { target: { value: "rename the parser" } });
     await act(async () => {
       fireEvent.click(el("thread-send"));

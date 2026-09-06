@@ -22,7 +22,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../../app.harness";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
@@ -110,8 +110,11 @@ describe("background work at the foot of the Agents surface", () => {
       });
     });
 
-    expect(document.querySelector('[data-testid="deck-group-background"]')?.textContent).toBe(
-      "Background · 1",
+    // Agents is fetched when it is opened, so its background rows follow the empty fallback.
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="deck-group-background"]')?.textContent).toBe(
+        "Background · 1",
+      ),
     );
     const row = rowTitled("Index /Users/dev/proj");
     expect(cell(row, "deck-task-state")).toBe("succeeded");

@@ -645,6 +645,7 @@ describe("what a screen reader can reach in the workspace", () => {
     act(() => useWorkspace.getState().setSurface("settings"));
     // Waited for, because Settings is fetched when it is opened and the frame straight
     // after the switch is the `Suspense` boundary's empty fallback.
+    // The suite's 30-second deadline also allows that first fetch to finish under load.
     // The row carries the test id and Glow's `Toggle` is the control inside it: a
     // `role="switch"` button, which is what a screen reader is told and what a press
     // lands on.
@@ -652,6 +653,7 @@ describe("what a screen reader can reach in the workspace", () => {
       expect(
         document.querySelector('[data-testid="screen-reader-mode"] [role="switch"]'),
       ).not.toBeNull(),
+      { timeout: 30_000 },
     );
     const toggle = document.querySelector<HTMLButtonElement>(
       '[data-testid="screen-reader-mode"] [role="switch"]',

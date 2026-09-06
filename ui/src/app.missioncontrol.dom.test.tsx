@@ -300,13 +300,16 @@ describe("Mission Control", () => {
     // the background section below all of them. Three rows, none of them finished: this is
     // what "three concurrent Threads" looks like on the surface that reports them, and the
     // waiting one is first because that is the only one asking a question.
-    expect(deck()).toEqual([
-      "waiting for permission",
-      "executing",
-      "editing",
-      "Background · 1",
-      "running",
-    ]);
+    // Agents is fetched when it is opened, so its rows follow the empty fallback.
+    await waitFor(() =>
+      expect(deck()).toEqual([
+        "waiting for permission",
+        "executing",
+        "editing",
+        "Background · 1",
+        "running",
+      ]),
+    );
 
     // And each row names the runtime it is running on, so the three are legible as three
     // agents rather than as three rows. The table falls back to the runtime id when no
@@ -382,7 +385,7 @@ describe("Mission Control", () => {
     // Zone 2 holds the terminal holder and the surface, and nothing else: on Agents the
     // inspector would be the same Thread twice, so it is not drawn however the
     // preference stands — and the preference survives, which is 15.7's own claim.
-    expect(surfaceAreaChildren()).toHaveLength(2);
+    await waitFor(() => expect(surfaceAreaChildren()).toHaveLength(2));
     expect(document.querySelector('[data-testid="context-inspector"]')).toBeNull();
     expect(useWorkspace.getState().inspectorOpen).toBe(true);
 

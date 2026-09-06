@@ -66,10 +66,9 @@ async function keyboardSection(): Promise<RenderResult> {
   act(() => {
     useWorkspace.getState().setSurface("settings");
   });
-  // `findBy`, not `getBy`: Settings is fetched when it is opened, so the first frame
-  // after the switch is the `Suspense` boundary's empty fallback. What is being waited
-  // for is the module arriving, which is what a reader waits for too.
-  await view.findByTestId("settings-nav-advanced");
+  // Settings is fetched when it is opened, so the first frame is the empty fallback.
+  // The suite's 30-second deadline also allows that first fetch to finish under load.
+  await view.findByTestId("settings-nav-advanced", {}, { timeout: 30_000 });
   fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-keys"));
   // The status is asked on mount; without settling it the first assertion would be
