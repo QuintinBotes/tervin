@@ -54,6 +54,17 @@ import type { Role } from "../../design/glow/icons";
 const TICK_MS = 1000;
 
 /**
+ * The profile list before `agents.toml` has been read.
+ *
+ * One frozen array rather than a `?? []` written at the call site: a fallback written
+ * inline is a new array on every render `s.agents` is null, and `row` and `decision`
+ * below close over `profiles` in their dependency arrays, so a fresh empty array every
+ * render would rebuild both callbacks every render, whether or not the profile list
+ * had actually changed.
+ */
+const NO_PROFILES: api.AgentProfile[] = [];
+
+/**
  * The reaches the host can name, least alarming first.
  *
  * The host orders `Reach` this way and serialises it as a word, so the order cannot be read
@@ -378,7 +389,7 @@ export function agentsHeading(
 export function useAgents() {
   const s = useWorkspace();
   const threads = useMemo(() => Object.values(s.threads), [s.threads]);
-  const profiles = s.agents?.profiles ?? [];
+  const profiles = s.agents?.profiles ?? NO_PROFILES;
   const tasks = s.tasks;
   const newThreadChord = useKeymap().keysFor("thread.new");
 

@@ -214,9 +214,14 @@ export function useComposer() {
    * moved under the well.
    */
   const prompt = s.composerDrafts[threadId ?? NEW_THREAD_DRAFT] ?? "";
+  // Read out of `s` here rather than called as `s.setComposerDraft(...)` inside the
+  // callback below: a call through the member expression reads as using the whole
+  // store object for its receiver, which would rebuild this callback on every store
+  // write instead of only on the action and the Thread's identity.
+  const { setComposerDraft } = s;
   const setPrompt = useCallback(
-    (text: string) => s.setComposerDraft(threadId, text),
-    [s.setComposerDraft, threadId],
+    (text: string) => setComposerDraft(threadId, text),
+    [setComposerDraft, threadId],
   );
 
   const [busy, setBusy] = useState(false);

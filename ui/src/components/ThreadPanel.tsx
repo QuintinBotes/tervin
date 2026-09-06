@@ -94,11 +94,16 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    * anywhere. Keyed per Thread so two agents do not share one box.
    */
   const prompt = s.composerDrafts[threadId ?? NEW_THREAD_DRAFT] ?? "";
+  // Read out of `s` here rather than called as `s.setComposerDraft(...)` inside the
+  // callback below: a call through the member expression reads as using the whole
+  // store object for its receiver, which would make the callback depend on every
+  // store write instead of only on the action and the Thread's identity.
+  const { setComposerDraft } = s;
   const setPrompt = useCallback(
-    (text: string) => s.setComposerDraft(threadId, text),
+    (text: string) => setComposerDraft(threadId, text),
     // The store's actions are created once, so this is the Thread's identity and
     // nothing else — it does not churn on every store write.
-    [s.setComposerDraft, threadId],
+    [setComposerDraft, threadId],
   );
   const [busy, setBusy] = useState(false);
   const [showReasoning, setShowReasoning] = useState(false);

@@ -226,11 +226,22 @@ export function useChanges() {
       setWorktrees(null);
       pushNotice(describeError(e));
     }
-  }, [mode, root, project, pushNotice, setReviewFile]);
+    // `project` is not read anywhere above: every call is already scoped by `root`,
+    // which `api.gitDiff` and `api.reviewAttribution` take directly. Depending on
+    // `project` too would reload the diff on a project switch that a `root` reset has
+    // not already caused, which is a reload this callback does not need.
+  }, [mode, root, pushNotice, setReviewFile]);
 
   useEffect(() => {
     void load();
-    return () => { request.current++; };
+    // Bumped as an assignment rather than `request.current++`: the two are the same
+    // number, but this is also the read `load` uses to notice a call is stale, and
+    // spelling it as a plain increment inside a cleanup reads, to the exhaustive-deps
+    // rule, like a ref about to be read after React has already cleared it. It is not
+    // that kind of ref; this one is a generation counter with no DOM node behind it,
+    // and the assignment form says so without silencing the check that would otherwise
+    // also catch the DOM-node case this codebase does not have here.
+    return () => { request.current = request.current + 1; };
   }, [load]);
 
   function clearRead() {

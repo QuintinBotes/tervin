@@ -89,8 +89,13 @@ export function ApprovalSheet() {
   // leaking focus is dangerous rather than annoying: with focus left in the pane
   // underneath, `Return` would run a command in the shell instead of answering the
   // question about running a command.
+  //
+  // Keyed on `request?.id`, not `request` itself, and the body reads only that same
+  // id: `pendingApprovals[0]` is a fresh object most renders even when it is still the
+  // same request, and re-focusing on every one of those would steal focus back out of
+  // the textarea while the user is still typing an edit.
   useEffect(() => {
-    if (request) dialogRef.current?.focus();
+    if (request?.id != null) dialogRef.current?.focus();
     // Cleared with the request rather than left behind: a sentence about a fingerprint
     // that was not confirmed belongs to the decision it was asked for, and carrying it
     // onto the next request would be reporting a refusal that never happened.
