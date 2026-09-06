@@ -125,14 +125,21 @@ const OVERLAY = {
  * prompt and this run's temporary profile path. `NEVER_IN_A_BASELINE` refused it, which
  * is the guard doing its job rather than an obstacle to work around.
  *
- * Plan, because it is the emptiest surface in the product with no Thread selected: one
+ * Specs, because it is the emptiest surface in the product with no Thread selected: one
  * paragraph of static prose on the page, no timestamps, nothing from the fixture and
  * nothing that arrives asynchronously. The terminal surface is `display: none` rather
  * than unmounted while it is up — unmounting a `TerminalPane` closes its PTY — so the
  * well is still in the document with a zero-sized box, and the guard sees it correctly
  * as not being in this picture.
+ *
+ * **The label and the chord both moved, and the surface did not.** It is drawn by the same
+ * `PlanSurface` until phase 3; what changed is that the switcher stopped naming a
+ * component, because a row reading "Plan" names a component rather than a place. This file
+ * looked for a rail item labelled "Plan", nothing carries that name, and `goToSurface`
+ * waited its twenty seconds out. ⌘2 is Board now and Specs is ⌘4; both are read from
+ * `SURFACES` and `keymap.ts` in `ui/src`, which are the one list and the one action table.
  */
-const OVERLAY_SURFACE = { label: "Plan", chord: ["Meta", "2"] } as const;
+const OVERLAY_SURFACE = { label: "Specs", chord: ["Meta", "4"] } as const;
 
 /** The terminal surface, which every other picture in this file is taken over. */
 const TERMINAL_SURFACE = { label: "Terminal", chord: ["Meta", "1"] } as const;
@@ -151,13 +158,17 @@ const TERMINAL_SURFACE = { label: "Terminal", chord: ["Meta", "1"] } as const;
 /**
  * The surface the two-column arrangement is watched on.
  *
- * Review rather than Plan or Agents, and that was decided by what this run contains rather
- * than by preference: `TwoColumn` is what a collapse would have taken, and Plan and Agents
+ * Review rather than Specs or Agents, and that was decided by what this run contains rather
+ * than by preference: `TwoColumn` is what a collapse would have taken, and Specs and Agents
  * both return a single empty-state column when there is no Thread, which is the state a
  * run that has not yet reached `permission-gate.e2e.ts` is in. Review draws its two columns
  * off the fixture repository, which `wdio.conf.ts` builds before the first window.
+ *
+ * The label is unchanged and the chord is not: Review is ⌘9 since the switcher grew to
+ * twelve surfaces, and ⌘4 is Specs. A chord that lands somewhere else fails here as a rail
+ * that "never reached Review", which names the destination and not the key that missed it.
  */
-const CROSSING_SURFACE = { label: "Review", chord: ["Meta", "4"] } as const;
+const CROSSING_SURFACE = { label: "Review", chord: ["Meta", "9"] } as const;
 
 /** The heading on Review's supporting column, which is what has to still be there. */
 const CROSSING_COLLAPSE_LABEL = "Repository";
