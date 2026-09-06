@@ -360,7 +360,9 @@ describe("the log the Debug surface draws", () => {
 
     const chip = word("pty");
     expect(chip, "the source chip no longer reads as the source").not.toBeNull();
-    expect(chip!.parentElement!.title).toContain("Only panes starting and stopping");
+    // The description is the Chip's own title, on the button a reader can focus, rather
+    // than on a wrapper no focus ever reaches.
+    expect(chip!.closest("button")!.title).toContain("Only panes starting and stopping");
 
     await press("pty");
     expect(names(), "the rows a `pty` chip selects are not marked `pty`").toEqual(["pty"]);

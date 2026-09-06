@@ -18,10 +18,8 @@ export function DebugSurface() {
           <div className="row" data-testid="debug-filters"
             style={{ flex: "none", gap: "var(--sp-2)", flexWrap: "wrap" }}>
             {debug.filters.map((filter) => (
-              <span key={filter.key} title={filter.title}>
-                <Chip kind="filter" label={filter.label} badge={filter.badge}
-                  selected={filter.selected} onPress={filter.onPress} />
-              </span>
+              <Chip key={filter.key} kind="filter" label={filter.label} badge={filter.badge}
+                title={filter.title} selected={filter.selected} onPress={filter.onPress} />
             ))}
           </div>
         )}
