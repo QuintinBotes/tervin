@@ -1,9 +1,28 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { BlockSummary } from "../../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
 import { HistorySurface } from "./HistorySurface";
+
+/** A source file, from either working directory vitest may be started in. */
+function source(relative: string): string {
+  for (const root of ["ui/src", "src"]) {
+    const path = resolve(process.cwd(), root, relative);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`${relative} was not found from ${process.cwd()}`);
+}
+
+beforeAll(() => {
+  // This surface's own rules are not otherwise loaded into jsdom: vitest does not apply
+  // a `.css` import, and `getComputedStyle` below reads only what the parser sees.
+  const sheet = document.createElement("style");
+  sheet.textContent = source("surfaces/history/history.css");
+  document.head.append(sheet);
+});
 
 let rows: BlockSummary[];
 function block(id: string, pane: string): BlockSummary {
@@ -107,5 +126,17 @@ describe("History composed from Glow", () => {
     expect(container.querySelector(".glow-empty-absent")).toBeNull();
     act(() => useWorkspace.setState({ runningBlocks: {} }));
     expect(screen.getByText("No Blocks match this filter.")).toBeTruthy();
+  });
+
+  it("hides the host Select's tile, which no host in this list has a colour for", async () => {
+    // Every row `useHistory.ts` hands the Select the same blank `initial` and the same
+    // `--tervin-line` `colour` (see `hostGroups`), so the tile would draw an identical
+    // swatch behind every option. `history.css` conceals it by class name; querying that
+    // exact name, rather than asserting an absence, is what makes a rename inside Glow
+    // fail here instead of quietly bringing the swatch back.
+    const { container } = await mount();
+    const tile = container.querySelector<HTMLElement>(".history-controls .glow-select-tile");
+    expect(tile, "the Select's tile changed name or moved, and history.css's rule may no longer match").toBeTruthy();
+    expect(getComputedStyle(tile!).display).toBe("none");
   });
 });

@@ -10,16 +10,6 @@
   flex-wrap: wrap;
   flex: none;
 }
-.history-heading h1 {
-  margin: var(--sp-2) 0;
-  font-size: var(--text-surface);
-  font-weight: 600;
-}
-.history-heading p {
-  margin: 0;
-  color: var(--tervin-ink-2);
-  font-size: var(--text-body);
-}
 .history-controls {
   gap: var(--dc-3);
   align-items: flex-end;
@@ -90,15 +80,13 @@
   text-wrap: pretty;
 }
 
-.history-session-heading .section-label {
-  font-family: var(--font-meta);
-  font-size: var(--text-chip);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--tervin-muted);
-}
-
-/* Hosts have no provider mark; the Select still owns its field and keyboard behavior. */
+/*
+ * Hosts have no provider mark: `colour` and `initial` are the same placeholder value
+ * for every row this Select is handed (see `useHistory.ts`'s `hostGroups`), so the tile
+ * would draw an identical blank swatch on every option and add nothing a reader could
+ * use to tell one host from another. The field still owns its keyboard behaviour and its
+ * label; only the swatch this list has no colours for is hidden.
+ */
 .history-controls .glow-select-tile {
   display: none;
 }

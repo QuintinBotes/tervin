@@ -4,16 +4,16 @@
  * Filtering History by the machine a command ran on.
  *
  * The claim is about the boundary and not about the component's state, so this does not
- * spy on `lib/api`. It installs `window.__TAURI_INTERNALS__` : the object the Tauri
- * client calls through, absent in jsdom : and records the command name and payload that
- * would cross to Rust. Spying on `api.blocksQuery` would pass just as happily if the
+ * spy on `lib/api`. It installs `window.__TAURI_INTERNALS__`, the object the Tauri
+ * client calls through and is absent in jsdom, and records the command name and payload
+ * that would cross to Rust. Spying on `api.blocksQuery` would pass just as happily if the
  * wrapper sent the wrong command or dropped the field on the way.
  *
  * `block_hosts_all` is answered here rather than stubbed away, because what the control
  * does when the answer has one entry is half of what is being asserted: a machine that
  * has never had a remote Block gets no control at all.
  *
- * The second half of the surface's claim : *every command, every host* : is the column on
+ * The second half of the surface's claim, *every command, every host*, is the column on
  * the row, and it is asserted through the same boundary: `blocks_query` answers with rows
  * carrying the hosts Rust would have written, including the empty string a Block gets when
  * OSC 7 never named a machine. That case is the one worth a test of its own. `""` is not
@@ -39,7 +39,7 @@ let rows: BlockSummary[] = [];
  * One row as `blocks_query` returns it.
  *
  * Written through the query rather than into `useWorkspace.blocks`, because
- * `refreshBlocks` overwrites that list with whatever comes back : a fixture set directly
+ * `refreshBlocks` overwrites that list with whatever comes back, so a fixture set directly
  * on the store is gone by the time the debounced first query resolves.
  */
 function block(over: Partial<BlockSummary> = {}): BlockSummary {
@@ -183,7 +183,7 @@ describe("the History host filter", () => {
   });
 
   it("is absent on a machine that has never recorded a remote Block", async () => {
-    // One host is no choice at all : every Block is on it, so the control could only
+    // One host is no choice at all: every Block is on it, so the control could only
     // ever select everything. Absent rather than present-and-useless.
     hosts = ["local"];
     await mount();

@@ -175,7 +175,7 @@ describe("what a chip's number is a number of", () => {
 
   it("counts a chip with the chips already on applied, because that is what pressing it does", async () => {
     // Three rows that are slow and one of them also failed. With `Slow` on, `Failed`
-    // must say 1 : the number of rows the second press leaves : and not 2, which is how
+    // must say 1, the number of rows the second press leaves, and not 2, which is how
     // many failures the page holds in total.
     rows = [
       block({ id: "slow-failed", command: "cargo build", duration_ms: 4200, status: "failed" }),
@@ -263,7 +263,7 @@ describe("the count line", () => {
   it("says the page is a page when the query came back full", async () => {
     // 300 is the limit the surface asks for. At exactly that many rows the query stopped
     // counting rather than ran out, so every number beside it is a number about this
-    // page : and saying so is what keeps "Failed 3" from reading as "three failures,
+    // page, and saying so is what keeps "Failed 3" from reading as "three failures,
     // ever".
     rows = Array.from({ length: 300 }, (_, i) => block({ id: `blk_${i}`, command: `cmd ${i}` }));
     await mount();

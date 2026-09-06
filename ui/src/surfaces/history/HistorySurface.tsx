@@ -19,8 +19,8 @@ export function HistorySurface() {
       <div className="history-heading row">
         <div className="grow">
           <div className="label">history</div>
-          <h1>{history.title}</h1>
-          <p>{history.line}</p>
+          <h1 className="surface-title">{history.title}</h1>
+          <p className="surface-line">{history.line}</p>
         </div>
         <Segmented options={history.viewOptions} value={history.view} onChange={history.setView} />
       </div>
@@ -64,7 +64,7 @@ export function HistorySurface() {
               renderRows={(rows) => history.groups.map((group) => (
                 <Panel key={group.id} className="history-session">
                   <div className="history-session-heading row" data-testid="history-session" title={group.hint}>
-                    <span className="section-label">{group.day}</span>
+                    <span className="label">{group.day}</span>
                     <span className="meta tabular dim" data-testid="history-session-range">{group.range}</span>
                     <span className="mono meta dim truncate grow" title={group.name}>{group.name}</span>
                     <span className="meta tabular dim">{group.count}</span>

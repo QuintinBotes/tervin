@@ -6,7 +6,7 @@
  * The complaint this answers is small to describe and is the whole feature: an opened
  * row's body was drawn under the row, so opening the thing you were looking at pushed
  * everything else you were looking at down the page. The detail is in zone 4 now. So the
- * claim under test is not "a panel appears" : it is **the list did not move**, which is
+ * claim under test is not "a panel appears"; it is **the list did not move**, which is
  * why every case here counts the rows and looks for an open body rather than only
  * checking that the card is there.
  *
@@ -18,14 +18,14 @@
  *    rendering is the same silence, one level up.
  *  - **Zone 4 has another tenant.** A permission request the user moved into the panel
  *    outranks a selected row, because `approvalSheetOpen` keeps the modal off the screen
- *    exactly while the panel is holding that request : a Block card over the thread card
+ *    exactly while the panel is holding that request; a Block card over the thread card
  *    would leave a pending gate with no rendering anywhere in the product.
  *  - **Selection is cheaper than expansion and people move through rows fast.** A
  *    keyboard walk must not be one `block_output` per row. The bound is a settle window,
  *    and it is asserted by walking and counting rather than by reading the constant.
  *
  * `HistorySurface` and `ContextInspector` are siblings under `App`'s `<main>`, with no
- * ancestor between them but the store, so they are rendered together here : that pairing
+ * ancestor between them but the store, so they are rendered together here; that pairing
  * *is* the wiring under test, and a case rendering only one of them would assert half of
  * a feature that lives in the join.
  *
@@ -216,7 +216,7 @@ describe("a selected row's detail is beside the list, not under it", () => {
 
     await waitFor(() => expect(panelSubject()).toBe("pnpm exec vitest run"));
     // The claim the whole change exists for. Same rows, same order, same count, and
-    // nothing opened underneath : so the row that was under the pointer still is.
+    // nothing opened underneath, so the row that was under the pointer still is.
     expect(commands()).toEqual(before);
     expect(openInline()).toBe(false);
   });
@@ -531,7 +531,7 @@ describe("every other caller keeps the body under the row", () => {
     // The panel is rendered bare by seven other test files and, in the product, by
     // History whenever zone 4 cannot take a detail. `onSelect`'s absence is the mode
     // switch, so a caller that has nowhere to put a detail cannot accidentally ask for
-    // one : this is the assertion that the default did not move.
+    // one; this is the assertion that the default did not move.
     const { BlocksPanel } = await import("../../components/BlocksPanel");
     rows = three("bare");
     useWorkspace.setState({ blocks: rows });

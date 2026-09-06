@@ -33,7 +33,7 @@ const SLOW_MS = 1000;
  *
  * Six, unchanged from before the redesign: the row also holds a search field, four
  * counted chips, two toggles and the host select, and a vocabulary that grows without
- * bound would push all of them onto a third line. Nothing is unreachable past it : a tag
+ * bound would push all of them onto a third line. Nothing is unreachable past it: a tag
  * is words in the search box, which searches notes.
  */
 const TAG_CHIPS = 6;
@@ -56,7 +56,7 @@ const DETAIL_ELSEWHERE = {
  * Two kinds of history, which are genuinely different things.
  *
  * Commands are what you ran; prompts are what you asked. They live on one surface because
- * both answer "what was I doing" : and in separate views because a search that returns
+ * both answer "what was I doing", and in separate views because a search that returns
  * both is a search that returns neither well.
  */
 type View = "commands" | "prompts";
@@ -72,8 +72,8 @@ type Narrowing = "failed" | "slow" | "noted";
  * chip's count is taken with its own `holds` plus every *other* active one. Written twice,
  * a chip would eventually say 6 above a list of 5.
  *
- * `failed` is the predicate `BlocksPanel` draws its own failure narrowing with : a
- * non-zero exit *or* a parsed error : rather than `status === "failed"` alone. That
+ * `failed` is the predicate `BlocksPanel` draws its own failure narrowing with: a
+ * non-zero exit *or* a parsed error, rather than `status === "failed"` alone. That
  * matters because a build can exit 0 having printed errors, and the chip's label promises
  * both.
  */
@@ -118,7 +118,7 @@ export function useHistory() {
   const [tag, setTag] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
   // A host handed across by the Connections panel's history link, or null. Read as the
-  // filter's starting value : the link is a cross-navigation, and a filter kept in local
+  // filter's starting value, since the link is a cross-navigation, and a filter kept in local
   // state would otherwise mount empty and show everyone's commands under a click that
   // promised one machine's.
   const [host, setHost] = useState<string | null>(() => useWorkspace.getState().historyHost);
@@ -129,7 +129,7 @@ export function useHistory() {
   //
   // On every arrival rather than only the first, and that is the whole of it. The
   // ⇧⌘O overlay layers over any surface, History included, so the panel's history link
-  // is regularly pressed while this component is already mounted : and a mount-only read
+  // is regularly pressed while this component is already mounted, and a mount-only read
   // made both halves of that click no-ops: the overlay closed, the filter did not move,
   // and the host stayed in the store until some later mount, days and a different task
   // away, opened History pre-filtered to a machine nobody had asked about.
@@ -144,7 +144,7 @@ export function useHistory() {
   const runningCount = Object.keys(s.runningBlocks).length;
 
   // The tag vocabulary comes from what has actually been tagged. Offering a fixed set
-  // would invite tags nobody uses : and today it comes back empty, because nothing in
+  // would invite tags nobody uses, and today it comes back empty, because nothing in
   // the interface writes a tag yet: the column, the query and `block_set_tags` are all
   // real, and the control that would call it has not been built. So this row renders
   // nothing on a fresh install, which is the honest rendering of an empty vocabulary and
@@ -153,7 +153,7 @@ export function useHistory() {
   // A failed read is swallowed, and this is the one place in the sweep where that is
   // the honest choice rather than the lazy one: this effect re-runs on every change in
   // the Block count, so a sentence here would be re-raised by the next command to
-  // finish, and the row it would explain is a *narrowing* filter : losing it leaves
+  // finish, and the row it would explain is a *narrowing* filter: losing it leaves
   // every Block visible rather than hiding any. What is unreadable is the vocabulary,
   // not the history; the list below is read by `refreshBlocks`, which does say so.
   useEffect(() => {
@@ -179,12 +179,12 @@ export function useHistory() {
   // This surface is the *only* writer of the block query.
   //
   // Previously both this and BlocksPanel called `refreshBlocks`, which writes
-  // `blockFilter` : so each re-triggered the other. The panel is now purely a renderer
+  // `blockFilter`, so each re-triggered the other. The panel is now purely a renderer
   // and every filter lives here, debounced so typing does not run a query per
   // keystroke. The filter is deliberately built fresh rather than spread from the
   // store: reading `blockFilter` here would reintroduce the feedback edge.
   //
-  // The three counted chips are absent from it on purpose : see the note at the top of
+  // The three counted chips are absent from it on purpose; see the note at the top of
   // this file. They narrow the answer rather than the question, which is what lets each
   // of them say how many rows it would leave.
   useEffect(() => {
@@ -210,7 +210,7 @@ export function useHistory() {
   /**
    * How many rows pressing this chip would leave.
    *
-   * Its own predicate, plus every *other* active one : so with `Failed` on, the number on
+   * Its own predicate, plus every *other* active one, so with `Failed` on, the number on
    * `Slow` is how many failures were slow, which is what pressing it does. Counting each
    * chip in isolation would put a number on the row that no press could produce.
    */
@@ -235,7 +235,7 @@ export function useHistory() {
     query.trim() || narrowed.size > 0 || bookmarkedOnly || thisProject || tag || host,
   );
 
-  // Where a row's detail is drawn, and : when it is not zone 4 : which of the three
+  // Where a row's detail is drawn and, when it is not zone 4, which of the three
   // conditions took it. Read here rather than reasoned about here: the panel asks the
   // same function, so the sentence this surface prints and the card the panel draws
   // cannot end up describing two different arrangements.
@@ -375,7 +375,7 @@ function sessionGroups(blocks: readonly api.BlockSummary[]) {
  *
  * "No matches" before "Nothing captured yet", because `s.blocks` is the answer to the
  * query this surface last sent rather than the archive. A filter that matched nothing made
- * a machine holding a year of history report that it had never captured a command : an
+ * a machine holding a year of history report that it had never captured a command, an
  * absence nothing looked for.
  *
  * The running count is named separately rather than added in. A Block is written when it
@@ -426,7 +426,7 @@ function countLine(counts: {
  *
  * A session is *contiguous*, not a bucket: the list is newest-first, so returning to a
  * pane after an hour in another one starts a second group with the same key. That is
- * deliberate : the heading says when, and two separate sittings are two separate answers
+ * deliberate: the heading says when, and two separate sittings are two separate answers
  * to "what was I doing".
  */
 function sessionOf(block: api.BlockSummary): string {
@@ -442,14 +442,14 @@ function sessionOf(block: api.BlockSummary): string {
  * The project name the workspace is currently pointed at.
  *
  * The last component of the open root, which is exactly how `pty_spawn` derives the
- * `project` it writes on every Block, and : since `thread_project` : how `thread_start`
+ * `project` it writes on every Block and, since `thread_project`, how `thread_start`
  * derives the one written on every agent event and every Block an agent produced. That
  * second half was not always true: a Thread is normally placed in a worktree of its own,
  * and the project used to be read off the directory it ran in, which is named after the
  * Thread. Everything it recorded was filed under a uuid this filter can never match.
  *
  * Exported so universal search's own "This project" filter asks the same question this
- * one does : two spellings of "the project I am in" would be two filters wearing one
+ * one does; two spellings of "the project I am in" would be two filters wearing one
  * name.
  */
 export function currentProject(): string | null {

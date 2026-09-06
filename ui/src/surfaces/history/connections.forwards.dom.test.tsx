@@ -6,19 +6,19 @@
  * Three claims, each scoped to what this surface can honestly say:
  *
  * - A host's declared forwards are listed in the config's own words, with one
- *   control for the stanza : because `ssh -N <alias>` opens every declared forward
+ *   control for the stanza, because `ssh -N <alias>` opens every declared forward
  *   on one connection, and per-line switches would claim a selectivity the
  *   invocation does not have. The state beside the control comes from the status
  *   answer alone, never from the click: the backend's `try_wait` is the only thing
  *   that may call a process running, and its exit is shown in ssh's own words.
  *
  * - The SFTP sentence is the backend's `CapabilityLevel::Partial` note shown
- *   verbatim : the honesty rule forbids summarising it into a promise, and the
+ *   verbatim: the honesty rule forbids summarising it into a promise, and the
  *   Rust unit test pins what the sentence says while this one pins that the panel
  *   does not reword it.
  *
  * - The history link lands on History pre-filtered to the host, and is drawn only
- *   for hosts History's own vocabulary names : a link that opened a host-filtered
+ *   for hosts History's own vocabulary names, since a link that opened a host-filtered
  *   list with nothing under it would read as History being broken.
  *
  * The api module is spied rather than `__TAURI_INTERNALS__` installed: the
@@ -105,7 +105,7 @@ describe("a host's declared forwards", () => {
     const block = await screen.findByTestId("forwards-prod");
 
     // The config's own keywords and specs, so the line on screen is the line in
-    // the file : no paraphrase to resolve when a port is not answering.
+    // the file, with no paraphrase to resolve when a port is not answering.
     expect(block.textContent).toContain("LocalForward 8080 localhost:80");
     expect(block.textContent).toContain("RemoteForward 9090 localhost:3000");
     expect(block.textContent).toContain("DynamicForward 1080");
@@ -117,7 +117,7 @@ describe("a host's declared forwards", () => {
     // The command that will run, stated before it runs.
     expect(start!.title).toBe("Runs: ssh -N -o ExitOnForwardFailure=yes prod");
 
-    // A stanza declaring no forwards gets no block : nothing here is invented.
+    // A stanza declaring no forwards gets no block; nothing here is invented.
     expect(container.querySelector('[data-testid="forwards-bare"]')).toBeNull();
   });
 
@@ -148,7 +148,7 @@ describe("a host's declared forwards", () => {
       expect(block.textContent).toContain("Permission denied (publickey)."),
     );
 
-    // Starting swaps the row to what the backend observed : a pid, not a promise.
+    // Starting swaps the row to what the backend observed: a pid, not a promise.
     fireEvent.click(
       [...block.querySelectorAll("button")].find((b) => b.textContent === "Start forwards")!,
     );
@@ -178,7 +178,7 @@ describe("the SFTP declaration", () => {
 
 describe("the history link on a host row", () => {
   it("lands_on_history_prefiltered_on_the_name_blocks_were_recorded_under", async () => {
-    // Recorded under the HostName, not the alias : a Block's host is whatever the
+    // Recorded under the HostName, not the alias, since a Block's host is whatever the
     // far side's OSC 7 reported, and the link must carry the name History can act
     // on rather than the stanza's nickname for it.
     vi.mocked(api.blockHostsAll).mockResolvedValue(["prod.example.com", "local"]);
@@ -206,8 +206,8 @@ describe("the history link on a host row", () => {
   it("moves_the_filter_of_a_history_surface_that_is_already_on_screen", async () => {
     // The overlay layers over any surface, History included, so this is the ordinary
     // way the link is pressed rather than an edge: History mounted, ⇧⌘O over it, click.
-    // A handoff read only at mount made both halves no-ops : the overlay closed, the
-    // filter did not move : and left the host in the store for whichever later mount
+    // A handoff read only at mount made both halves no-ops: the overlay closed, the
+    // filter did not move, and the host stayed in the store for whichever later mount
     // picked it up, which is a filter nobody chose on a visit nobody connected it to.
     vi.mocked(api.blockHostsAll).mockResolvedValue(["prod.example.com", "local"]);
     useWorkspace.setState({ surface: "history" });

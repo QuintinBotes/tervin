@@ -5,7 +5,7 @@
  *
  * The claim under test is the one the surface makes on screen: every row sits under a
  * heading, and everything on that heading was read off the rows underneath it. That is
- * the whole risk of grouping : a header is a *summary*, and a summary is where a
+ * the whole risk of grouping: a header is a *summary*, and a summary is where a
  * plausible number gets invented. So each test here asserts the heading against the
  * fixture that produced it rather than against a shape: the day, the times, the project
  * and branch, and a count that is the number of rows in the group and not a fraction of
@@ -29,7 +29,7 @@ let rows: BlockSummary[] = [];
  * A timestamp today at a given hour and minute, as the backend would have written it.
  *
  * Built off the clock the test is running on rather than a fixed date, because "Today"
- * and "Yesterday" are decided against the machine's own calendar : a hard-coded January
+ * and "Yesterday" are decided against the machine's own calendar; a hard-coded January
  * date would read as an ordinary date on every day but one.
  */
 function at(hour: number, minute: number, daysAgo = 0): string {

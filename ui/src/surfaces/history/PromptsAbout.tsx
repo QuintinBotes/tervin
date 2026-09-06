@@ -34,9 +34,9 @@ export function PromptsAbout() {
           {/* "The two histories are kept differently" was the string here, and spec
               20.6 is what made it wrong: `.label` became 10.5px uppercase mono, and a
               thirty-eight character sentence in tracked caps is 271px of text that has
-              to be spelled out rather than recognised. The difference it announced is
-              in the two lines under it : never deleted against expires : so the label
-              names the subject and the sentences carry the fact. */}
+              to be spelled out rather than recognised. The difference it announced now
+              lives in the two lines under it: one never deleted, the other expires. The
+              label names the subject, and the sentences carry the fact. */}
           <div className="label" style={{ marginBottom: "var(--sp-2)" }}>
             Retention
           </div>

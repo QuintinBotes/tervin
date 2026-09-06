@@ -339,7 +339,7 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
   // History now hands the surface its words from the hook. Check both ends so the
   // retired component cannot keep a changed live sentence passing against its old copy.
   const historyFile = "surfaces/history/HistorySurface.tsx";
-  expect(source(historyFile)).toContain("<p>{history.line}</p>");
+  expect(source(historyFile)).toContain('<p className="surface-line">{history.line}</p>');
   const historyHook = source("surfaces/history/useHistory.ts");
   const historyLine = /\bline: (t\("[^"]+"\))/.exec(historyHook);
   expect(historyLine, "History's hook no longer exposes its surface line").toBeTruthy();
