@@ -5,7 +5,7 @@ exceptions.** A session that ends without updating it has not finished. States: 
 `in progress`, `done <commit>`, `blocked <why>`. Numbers refer to sections of
 `specs/2026-09-01-tervin-v3-glow-design.md`.
 
-Last updated: 2026-09-03, by the implementing session, after phase 2b's five tasks and their fix rounds: the shell is the design's. A 56px command bar with the wordmark, the tab row over the five and the design's own right cluster; a rail of twelve down the left at 64 or 220; the surface area between them; the status bar under the Terminal well; and toasts where the notice rail was. The footer dock, the status rail, the notice rail, the workspace frame and the application menu are deleted, the window minimum is the design's 1280 by 760, and Board is the surface the app opens on. `CLAUDE.md`, `README.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/COMPONENTS.md` and `docs/ACCESSIBILITY.md` say what shipped. Four of the twelve surfaces are still not written and each says so on its own face; 2c re-composes the eight that are out of the Glow components.
+Last updated: 2026-09-06, by the session that gave Warden a picture of this tree; the Warden section below is that work, and everything above it is unchanged from 2026-09-03, after phase 2b's five tasks and their fix rounds: the shell is the design's. A 56px command bar with the wordmark, the tab row over the five and the design's own right cluster; a rail of twelve down the left at 64 or 220; the surface area between them; the status bar under the Terminal well; and toasts where the notice rail was. The footer dock, the status rail, the notice rail, the workspace frame and the application menu are deleted, the window minimum is the design's 1280 by 760, and Board is the surface the app opens on. `CLAUDE.md`, `README.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/COMPONENTS.md` and `docs/ACCESSIBILITY.md` say what shipped. Four of the twelve surfaces are still not written and each says so on its own face; 2c re-composes the eight that are out of the Glow components.
 
 Ten decisions are recorded rather than open. Glow's `panel2` is `#0E0F16`, a recess between the page and the panel, and not the `#171922` the task brief named, because that value made the status rail the brightest surface Glow writes and `never_makes_the_floor_the_brightest_surface_any_chrome_paints` forbids it; the reasoning is in `themes.ts` beside the token. `--statusrail-h` is 42 rather than the brief's 40, because the arithmetic the brief carried assumed a 3px dock padding and `.dock` declares `--sp-1`, which is 4. `--text-title` stays at 16, a rung the Glow scale does not name, because its three readers have no rung the design chose to move to and phase 2c owns them. `--h-56` is the top bar's own height, `--topbar-h: var(--h-56)`, after the first form of that commit defined the rung with no reader at all. `design/live.ts`'s `GRADIENT_AT_REST_SELECTORS` gained `.glow-bar-fill`, so a criteria meter carries the gradient at rest: it is what the element is, a proportion, in the way a primary button's fill is what that button is, and the list buys paint and never movement because `motion.test.ts` deliberately does not read it. `docs/INDICATION.md` §8 narrowed from "no progress bar, anywhere" to "none over work in flight" and names two exemptions per attribute, the criteria meter and the run timeline's slider value. The Glow pill's fill is 7.8% and not the 14% the task brief read off `#22D3EE14`: the trailing byte of an eight-digit hex is alpha, `0x14` is 20 of 255, and the design file wins on pixels. The graph node's active ring stays flat while its bloom is drawn, because `stroke` takes a paint and a CSS gradient is not one, and a `box-shadow` on a circle is a glowing square, so the bloom is a `drop-shadow` at the design's own 10px and alpha rather than one of the three glow tokens. The toast reads `lib/dwell.ts`, the notice rail's own rule moved out of `App.tsx`, so the product has one answer to how long a sentence it raised by itself stays: derived from the words with a 5s floor, where the design's toast says a flat 4. And the em-dash sweep was scoped rather than run whole: the census under `ui/src`, `crates` and `tests` is 10,540 lines in 545 files, almost all of it comment prose in crates this phase never opened, so what task 6 removed is the set the reviews named and no line this phase added carries one.
 
@@ -151,6 +151,22 @@ xterm.js 6.0 and the renderer ladder, then the two forms of the Block well built
 - [ ] Notification matrix and the bell's list. open.
 - [ ] Identity: OIDC and SAML sign-in, SCIM on the daemon, RBAC roles onto Rules policy; Partial until observed. open.
 - [ ] `capability_surface.rs` walks every new declaration. open.
+
+## Warden
+
+Warden is the owner's QA platform, in a separate repository, and until this it had no true
+picture of this tree: it can run its own Playwright suites and Tervin has none. The work is
+one pipeline command plus the three files it reads, and the honest list of what it still
+cannot say is in `docs/TESTING.md`.
+
+- [ ] `scripts/warden.mjs`: seven steps, each skippable with `--suite`, feeding the three
+      suites, the requirements and one journey into a local Warden store and the
+      dashboard's snapshot. `ui/src/lib/warden-pipeline.test.ts` drives it as a process.
+      in progress. The Warden CLI it shells out to does not have `convert` or `ingest`
+      yet, so steps 4 to 7 are written to the agreed contract and have not been run
+      against a build that answers them.
+- [ ] `tests/e2e/warden-reporter.ts`, `.warden/requirements.yaml` and `.warden/cuj/surfaces.yaml`. open.
+- [ ] `warden.config.ts` gains the browser engine, the two viewports, the store path and the journey directory. open.
 
 ## Cross-cutting, every phase
 

@@ -1,0 +1,103 @@
+# Testing
+
+The suites themselves are in `CLAUDE.md`'s Commands block, which is where they are kept
+current. This document covers the one thing that sits on top of them and is not obvious
+from a command line: what Warden is told about this tree, and what it is not.
+
+## Warden's picture of this tree
+
+Warden is the owner's QA platform, in a separate repository. It stores test executions,
+links them to requirements, and draws a dashboard from what it stored. Until this pipeline
+existed it knew nothing about a repository shaped like Tervin, because everything it knows
+how to run is a Playwright suite against a base URL and Tervin is a macOS desktop
+application with no base URL and no routes. `warden.config.ts` at the root has described
+Tervin's change surface since 2026-08-22 and does nothing else; that is still true, and
+this is the other half.
+
+One command:
+
+```sh
+node scripts/warden.mjs
+```
+
+It needs the Warden CLI, which is not on npm. Clone the owner's warden repository beside
+this one and build it, or point `--warden` (or `$WARDEN_CLI`) at a
+`packages/cli/dist/bin/warden.js` an existing checkout already built. `--dry-run` prints
+everything it would do and runs none of it, which is worth reading before spending the
+twenty minutes.
+
+**What nobody has watched work, as of 2026-09-06.** The Warden checkout this was written
+against has no `convert` and no `ingest` command yet, and `.warden/` is not in this tree
+yet either. Steps 1 to 3 are this repository's own suites and are the ones they have always
+been. Steps 4 to 7 are written to the contract those commands are being built to, and the
+only thing observed of them is the pipeline failing cleanly against a CLI that answers
+`unknown command`. So nothing on this page describes a dashboard anybody has looked at, and
+the table below is what the pipeline asks for rather than what has come back.
+
+### What it feeds Warden
+
+Seven steps, each of them skippable with `--suite`, in this order.
+
+| Step | What it runs | What it leaves |
+| --- | --- | --- |
+| `vitest` | `pnpm exec vitest run` with the JSON reporter and `--maxWorkers=4` | `artifacts/warden/vitest.json` |
+| `cargo` | `cargo test --workspace --no-fail-fast` | `artifacts/warden/cargo.log` |
+| `e2e` | `pnpm e2e`, the WebdriverIO lane against the real window | `artifacts/e2e/warden/*.json` and the per scenario PNGs |
+| `convert` | `warden convert` over each of the three | `artifacts/warden/ctrf/*.json` |
+| `ingest` | `warden ingest` with `.warden/requirements.yaml` | the store at `artifacts/warden/warden.sqlite` |
+| `agent` | one journey from `.warden/cuj/surfaces.yaml` through the real window | `artifacts/warden/agent/exploratory.json` and its screenshots |
+| `snapshot` | the dashboard's snapshot over the store and the agent reports | the dashboard's own generated data |
+
+Three inputs are Tervin's own rather than a tool's output. `.warden/requirements.yaml`
+says which test holds which claim: one requirement per surface, and one per load-bearing
+invariant in `CLAUDE.md` that names a test. `.warden/cuj/surfaces.yaml` is one journey,
+every surface opened in the tab row's order, with a deterministic action per step rather
+than a sentence for a model to interpret. And `warden.config.ts` gains the browser engine,
+the two viewports and the store path beside the change surface it already describes.
+
+A red suite does not stop the pipeline. A failing test is the thing this exists to carry
+into the store, and stopping at it would throw the evidence away at the moment it became
+interesting. The run's own exit code is still non-zero at the end, with the failed steps
+named.
+
+An `unlinked:` line does stop it. `warden ingest` prints one for every test key a
+requirement names that no ingested execution produced, and a key that resolves to nothing
+is a requirement claiming coverage nobody observed. The pipeline fails on it and says that
+`.warden/requirements.yaml` is the file to fix.
+
+### What is real, and what is absent
+
+The honest half of this page. What Warden shows about Tervin after a run is only what the
+run observed, and these are the gaps that will not close by themselves.
+
+**No visual tier.** Warden has a visual regression tier and it is not wired here. The
+comparison of pictures belongs to this repository's own end-to-end lane, which refuses to
+compare at all where the display conditions do not match the ones a stored picture was
+taken under. Two mechanisms photographing the same window and disagreeing about which is
+authoritative is worse than one, so the lane keeps the pictures and Warden gets the pass or
+fail. And there is nothing for it to keep yet: `tests/e2e/baselines/` holds no picture,
+because the v3 frame replaced every band the twelve stored ones showed and no run since has
+photographed the new one. Its README says so and says what to store.
+
+**No CUJ health baseline until two runs exist.** A journey's health in Warden is a
+comparison between runs. The first run of `CUJ-surfaces` has nothing to compare against,
+so the panel is honestly empty rather than green.
+
+**Durations are unknown for every cargo test.** libtest prints no per test duration, only
+a `finished in Xs` for each binary, so the converter records `0` and sets
+`extra.durationUnknown` rather than dividing a binary's time between its tests. A number
+invented that way would sort a flake board by an arithmetic mean of nothing. The Rust
+half of any duration chart is therefore flat at zero and means "not measured", not "fast".
+
+**No file path for a cargo test either**, for the same reason: libtest does not print one.
+A Rust test is identified by its crate and its test path, which is what a requirement key
+has to name.
+
+**The agent step needs a real model and is refused without one.** Warden has a
+`--stub-provider` that calls nothing and writes a report anyway. That report reaches the
+dashboard's findings panel looking exactly like a run where an agent looked and found
+nothing, so the pipeline refuses instead and says which environment variable to set.
+
+**The store is local and per machine.** `artifacts/` is gitignored, so nothing here is
+shared, compared across machines, or published. Two developers running this have two
+unrelated pictures.

@@ -74,6 +74,13 @@ cargo test --workspace --no-fail-fast
 pnpm exec vitest run --maxWorkers=4
 pnpm typecheck           # both projects: tsconfig.json, then tests/e2e/tsconfig.json
 cargo fmt && cargo clippy
+
+# All three suites, converted, ingested into the local Warden store with the requirements
+# that say which test holds which claim, one journey driven through the real window, and
+# the dashboard's snapshot. `--dry-run` prints the plan and runs none of it. Needs a built
+# Warden CLI, which is not on npm; docs/TESTING.md says what it feeds Warden and what is
+# absent from the picture it draws.
+node scripts/warden.mjs
 ```
 
 `pnpm`, not `npm`: `pnpm-lock.yaml` and `packageManager` are what this repository pins,
@@ -502,5 +509,6 @@ not claimed.
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
 - [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) — why there is no plugin API, what the tree already offers instead, and the bar a revisit has to clear
 - [docs/UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) — why one box never guesses between a command and a prompt, and the form that ships
+- [docs/TESTING.md](docs/TESTING.md): what `node scripts/warden.mjs` feeds Warden about this tree, and the four things it deliberately does not claim
 - [CONTRIBUTING.md](CONTRIBUTING.md) — the honesty rule and the testing standard
 - [SECURITY.md](SECURITY.md)

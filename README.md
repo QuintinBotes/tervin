@@ -134,6 +134,7 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 - [PERFORMANCE.md](docs/PERFORMANCE.md): where a launch goes.
 - [EXTENSIBILITY.md](docs/EXTENSIBILITY.md): why there is no plugin API.
 - [UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md): why one composer addresses two destinations.
+- [TESTING.md](docs/TESTING.md): what the Warden pipeline feeds Warden, and what is absent.
 - [SECURITY.md](SECURITY.md): the threat model, and how to report something.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to work on this.
 
