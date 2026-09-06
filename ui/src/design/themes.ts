@@ -255,7 +255,8 @@ export interface ChromeTokens {
    * it to blur; gradient is the accent because a flat chrome has one accent and no
    * blend; the glows are `none` because a flat chrome never glows.
    *
-   * Nine of them are not colours at all, which is new here and is why
+   * Seventeen of them are not colours at all (the count `chrome.test.ts`'s `NOT_A_COLOUR`
+   * holds), which is new here and is why
    * `chrome.test.ts` now names them rather than requiring every written value to be a
    * hex: a length, a filter and a box-shadow cannot be held above the well's floor and
    * are listed there as `NOT_A_COLOUR` instead of being quietly skipped.
