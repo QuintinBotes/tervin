@@ -10,6 +10,21 @@ and Tervin Rules (risk classification and permission gating) on top.
 It explains why the boundaries are where they are, which will stop a well-intentioned
 refactor from removing a constraint that exists on purpose.
 
+# Repository-specific agent policy
+
+This repository is built from source by its owner and holds no customer data. The boundaries
+that matter are the honesty rule below, the consent rule for anything sent to a pane, and
+SECURITY.md's rule that nothing leaves this machine without the user attaching it.
+
+- Claude must retain all architecture, security, and migration decisions.
+- Before modifying the rules engine's policy, approvals or audit, the ledger's seal, the
+  SQLite schema in `block-engine`, the IPC command surface in `tervin-app`, or the
+  shell-integration hooks, write a plan and request an adversarial Codex review.
+- Run `pnpm exec vitest run --maxWorkers=4`, `cargo test --workspace --no-fail-fast`,
+  `pnpm lint` and `pnpm typecheck` before calling work done.
+- Codex may modify only isolated implementation and test files unless Claude
+  explicitly expands its scope.
+
 ## Local-model delegation
 
 Use the houtini-lm MCP server to delegate self-contained, low-risk tasks to
