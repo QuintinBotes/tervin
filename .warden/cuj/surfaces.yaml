@@ -1,0 +1,130 @@
+# The one journey through this window that a person makes on every session.
+#
+# Read by `warden agent --cuj .warden/cuj/surfaces.yaml`, which walks the steps in order
+# against the real application over WebDriver and photographs each one. Every step here
+# carries a deterministic `action`, so nothing in this file is handed to a model to
+# interpret: a journey whose steps are prose is a journey whose evidence is a guess about
+# what the agent decided to click.
+#
+# ## Why these names and not the labels
+#
+# Warden resolves an action by walking the document for an element whose role matches and
+# whose accessible name matches exactly, and its name is the element's `aria-label`, else
+# its `title`, else its whole text content. That is why the tabs are `role: tab` and not
+# `role: button`: the rail draws a button carrying the same twelve labels, and `Terminal`
+# alone would be ambiguous between the two renderings of the one list.
+#
+# It is also why the palette pill is named with the chord attached. `ui/src/shell/TopBar.tsx`
+# draws the pill as a button holding the words `Search commands` and a key cap, and the key
+# cap is inside the button, so the name is the two run together. The names below were
+# measured off a rendered shell on 2026-09-06 rather than read off the source, because the
+# concatenation is exactly the kind of thing a reading gets wrong. The cost is that
+# rebinding the palette moves this literal, and the fix if that becomes annoying is an
+# `aria-label` on the pill rather than a looser match here.
+
+id: CUJ-surfaces
+name: Every surface opens
+description: >-
+  The five surfaces in the tab row open from the tab row, the command palette opens from
+  the pill in the top bar, and the rail expands. This is the shell doing its one job: it
+  makes no claim about what any surface then draws.
+# Warden routes a broken journey to a team. This repository is built from source by its
+# owner and has no teams, so the slug names the product rather than inventing an owner.
+owningTeam: tervin
+tier: tier1
+# The change surface this journey intersects, in the form `warden analyze` derives from
+# `warden.config.ts`: a changed file contributes its first two path segments as a module
+# and the tag is that module behind the default `@` prefix. Every control this journey
+# touches is drawn by `ui/src/shell`.
+tags:
+  - "@ui/src"
+requirementIds:
+  - REQ-SURFACE-terminal
+  - REQ-SURFACE-board
+  - REQ-SURFACE-agents
+  - REQ-SURFACE-specs
+  - REQ-SURFACE-settings
+  - REQ-INV-one-surface-list
+  - REQ-INV-two-renderings
+
+steps:
+  # The five in the order `TAB_SURFACES` holds them, which is the order `SURFACES` holds
+  # them, which is the order they are drawn in. A journey that clicked them alphabetically
+  # would pass while the row was in the wrong order.
+  - order: 1
+    name: Open Terminal from the tab row
+    action:
+      kind: click
+      role: tab
+      name: Terminal
+    requirementIds:
+      - REQ-SURFACE-terminal
+
+  - order: 2
+    name: Open Board from the tab row
+    action:
+      kind: click
+      role: tab
+      name: Board
+    requirementIds:
+      - REQ-SURFACE-board
+
+  - order: 3
+    name: Open Agents from the tab row
+    action:
+      kind: click
+      role: tab
+      name: Agents
+    requirementIds:
+      - REQ-SURFACE-agents
+
+  - order: 4
+    name: Open Specs from the tab row
+    action:
+      kind: click
+      role: tab
+      name: Specs
+    requirementIds:
+      - REQ-SURFACE-specs
+
+  - order: 5
+    name: Open Settings from the tab row
+    action:
+      kind: click
+      role: tab
+      name: Settings
+    requirementIds:
+      - REQ-SURFACE-settings
+
+  # The palette is the other rendering of the one list, and the reason the list is one:
+  # a palette built from a literal of its own fell a surface behind, and History was the
+  # one surface a search could not find.
+  - order: 6
+    name: Open the command palette from the top bar
+    action:
+      kind: click
+      role: button
+      name: "Search commands⌘K"
+    requirementIds:
+      - REQ-INV-one-surface-list
+
+  # A step of its own rather than a flag on the one above, because what is being recorded
+  # is the palette open over the workspace, and a frame taken as part of the click would be
+  # of whichever of the two the timing landed on.
+  - order: 7
+    name: Photograph the palette over the workspace
+    action:
+      kind: screenshot
+    requirementIds:
+      - REQ-INV-one-surface-list
+
+  # The rail is the first of the two renderings, and expanded is where its labels are
+  # legible in a frame at all: collapsed it is sixty four pixels of glyphs.
+  - order: 8
+    name: Expand the surface rail
+    action:
+      kind: click
+      role: button
+      name: "Expand the rail"
+    requirementIds:
+      - REQ-INV-two-renderings

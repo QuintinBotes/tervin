@@ -1,0 +1,278 @@
+# What this tree claims, and the test that holds each claim.
+#
+# Read by `warden ingest --requirements .warden/requirements.yaml`, which turns every
+# entry under `tests` into the same content id the ingested results carry, and then says
+# whether each requirement is covered by what actually ran. A key that no run produces is
+# printed as an `unlinked:` line, and the pipeline treats one of those as a failure of
+# this file rather than of the run: a requirement linked to a test that does not exist is
+# a coverage number with nothing behind it, which is the one thing worse than no number.
+#
+# ## The shape of a key
+#
+# `<filePath>::<name>`, exactly as the CTRF report the converter writes spells both.
+#
+# For vitest that is the test file relative to the checkout, in posix separators, and the
+# `fullName` vitest's JSON reporter prints, which for a top-level `it` is the describe
+# titles and the `it` title joined with single spaces. The path is relative to the
+# checkout and not to `ui/`, because `warden convert` makes it relative to `--repo-root`
+# and the pipeline runs from the checkout; the wdio keys below are repo-relative for the
+# same reason, and a file mixing the two conventions would be unreadable.
+#
+# For cargo there is no file path at all, because libtest never prints one. The suite is
+# the test binary with its trailing `-<hash>` removed, which is the crate name with
+# underscores (`block_engine`, `tervin_core`) or the integration test's own file stem
+# (`capability_surface`), and the name is the module path libtest prints.
+#
+# Every key here was read out of a real run rather than typed from memory: the vitest
+# ones from `vitest run --reporter=json` over the six files named below, on 2026-09-06,
+# and the cargo ones from a `cargo test --workspace --no-fail-fast` log.
+#
+# ## The two types
+#
+# Warden's vocabulary is a web team's: story, bug, feature, epic. The twelve surfaces are
+# `feature`, which is what they are. The load-bearing invariants are `story`, because they
+# are promises the product makes rather than parts of it, and neither `bug` nor `epic`
+# says anything true about a standing constraint.
+
+# ---------------------------------------------------------------------------------------
+# The twelve surfaces, which are `SURFACES` in `ui/src/App.tsx` and are one list.
+#
+# There is no per-surface test and there should not be: the claim CLAUDE.md makes is about
+# the list, and a test per surface would be twelve copies of one rule, free to disagree.
+# So each requirement links to the tests that walk every member, and the twelve entries
+# exist so that Warden's coverage answer is per surface rather than one row for all of
+# them. The four with nothing behind them link to the census that proves the absence is
+# drawn; the eight that are built link to the one that proves it is not drawn over them.
+# ---------------------------------------------------------------------------------------
+
+- id: REQ-SURFACE-overview
+  title: >-
+    The Overview surface is in the one list, has a chord and a status, and is drawn by the
+    rail and, where it is a tab, the tab row
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification"
+
+- id: REQ-SURFACE-terminal
+  title: >-
+    The Terminal surface is in the one list, has a chord and a status, and is drawn by the
+    rail and, where it is a tab, the tab row
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
+
+- id: REQ-SURFACE-board
+  title: >-
+    The Board surface is in the one list, has a chord and a status, and is drawn by the
+    rail and, where it is a tab, the tab row
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification"
+
+- id: REQ-SURFACE-agents
+  title: >-
+    The Agents surface is in the one list, has a chord and a status, and is drawn by the
+    rail and, where it is a tab, the tab row
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
+
+- id: REQ-SURFACE-specs
+  title: >-
+    The Specs surface is in the one list, has a chord and a status, and is drawn by the
+    rail and, where it is a tab, the tab row
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
+
+- id: REQ-SURFACE-runs
+  title: >-
+    The Runs surface is in the one list, has a chord and a status, and is drawn by the
+    rail and, where it is a tab, the tab row
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification"
+
+- id: REQ-SURFACE-insights
+  title: >-
+    The Insights surface is in the one list, has a chord and a status, and is drawn by the
+    rail and, where it is a tab, the tab row
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification"
+
+- id: REQ-SURFACE-review
+  title: >-
+    The Review surface is in the one list, has a chord and a status, and is drawn by the
+    rail and, where it is a tab, the tab row
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
+
+- id: REQ-SURFACE-ledger
+  title: >-
+    The Ledger surface is in the one list, has a chord and a status, and is drawn by the
+    rail and, where it is a tab, the tab row
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
+
+- id: REQ-SURFACE-history
+  title: >-
+    The History surface is in the one list, has a chord and a status, and is drawn by the
+    rail and, where it is a tab, the tab row
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
+
+- id: REQ-SURFACE-debug
+  title: >-
+    The Debug surface is in the one list, has a chord and a status, and is drawn by the
+    rail and, where it is a tab, the tab row
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
+
+- id: REQ-SURFACE-settings
+  title: >-
+    The Settings surface is in the one list, has a chord and a status, and is drawn by the
+    rail and, where it is a tab, the tab row
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
+
+# ---------------------------------------------------------------------------------------
+# The load-bearing invariants CLAUDE.md names a test for.
+#
+# Each of these looks harmless to break, which is why the test rather than the sentence is
+# what holds it. The ones with no named test are not here: a requirement whose `tests` list
+# is a guess is exactly the coverage number this file exists not to produce.
+# ---------------------------------------------------------------------------------------
+
+- id: REQ-INV-capability-reasons
+  title: >-
+    Every capability a runtime declares absent says why, so Unsupported carries a reason
+    and Partial carries a note
+  type: story
+  tests:
+    - "capability_surface::every_capability_a_runtime_declares_absent_says_why"
+
+- id: REQ-INV-tervin-dir-no-write
+  title: >-
+    Nothing on the .tervin/ path writes a file or runs a process, because that directory
+    arrives with a clone from whoever wrote it
+  type: story
+  tests:
+    - "block_engine::workspace_dir::tests::no_route_here_writes_or_runs_anything"
+
+- id: REQ-INV-path-resolution
+  title: >-
+    PATH resolution is one implementation, so the name handed to a spawn is the absolute
+    path the discovery row reported
+  type: story
+  tests:
+    - "tervin_core::binaries::tests::the_name_handed_to_a_spawn_is_absolute_when_it_resolves"
+
+- id: REQ-INV-task-progress
+  title: >-
+    A task's progress is a count with no denominator, so no determinate bar can be drawn
+    from what crosses the wire
+  type: story
+  tests:
+    - "tervin_core::task::tests::progress_is_a_count_that_no_bar_can_be_drawn_from"
+
+- id: REQ-INV-gradient-and-glow
+  title: >-
+    A gradient, a glow or a blur appears only under a live state selector, so nothing idle
+    carries one
+  type: story
+  tests:
+    - "ui/src/design/chrome.test.ts::where a gradient, a glow and a blur are allowed to appear a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector"
+
+- id: REQ-INV-motion
+  title: >-
+    Nothing that runs once is timed past the 400ms ceiling, and a loop runs only on
+    something live
+  type: story
+  tests:
+    - "ui/src/design/motion.test.ts::what the stylesheet is allowed to animate nothing_that_runs_once_is_timed_longer_than_the_ceiling"
+    - "ui/src/design/motion.test.ts::what the stylesheet is allowed to animate a_loop_runs_only_on_something_live"
+
+- id: REQ-INV-geometry
+  title: >-
+    One geometry across the three chromes, six control heights and five corners, each read
+    through a role token rather than written again
+  type: story
+  tests:
+    - "ui/src/design/components.test.ts::the control heights, which is one closed set and not an open one defines_six_rungs_shared_by_the_three_chromes_and_no_others"
+    - "ui/src/design/components.test.ts::the Glow component sheet, which is one closed set of colours and heights reads_a_rung_for_every_height_but_the_nine_that_are_not_control_heights"
+    - "ui/src/design/components.test.ts::the Glow component sheet, which is one closed set of colours and heights reads_a_role_token_for_every_corner_but_the_graphics_that_are_not_surfaces"
+
+- id: REQ-INV-one-surface-list
+  title: >-
+    There are twelve surfaces and exactly one list of them, and every id in it has a chord
+    and a status while no other id does
+  type: story
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+
+- id: REQ-INV-two-renderings
+  title: >-
+    The rail and the tab row are two renderings of one list, and they cannot disagree about
+    which surface you are on
+  type: story
+  tests:
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"

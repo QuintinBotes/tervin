@@ -221,8 +221,22 @@ describe("The screenshot directory", () => {
   it("is_written_by_the_harness_and_not_only_by_this_test", () => {
     const conf = fs.readFileSync(path.join(here, "wdio.conf.ts"), "utf8");
 
-    expect(conf).toContain('import { writeCaptureNotice, writeMissingFrameNote } from "./screenshots"');
+    expect(conf).toContain(
+      'import { scenarioFrameName, writeCaptureNotice, writeMissingFrameNote } from "./screenshots"',
+    );
     expect(conf).toContain("writeCaptureNotice(screenshotDir)");
+  });
+
+  it("names_every_frame_through_this_module_rather_than_through_a_second_slug", () => {
+    // The slug was a local function in `wdio.conf.ts` until the Warden reporter had to
+    // cite the file that config writes. A rule derived in two places agrees until one of
+    // them is edited, and the failure is silent both ways round: a reporter naming a file
+    // nobody wrote, and a frame nobody cites.
+    const conf = fs.readFileSync(path.join(here, "wdio.conf.ts"), "utf8");
+
+    expect(conf).toContain("scenarioFrameName(test.parent, test.title, outcome)");
+    expect(conf).toContain('scenarioFrameName(test.parent, test.title, "hook-failed")');
+    expect(conf).not.toContain("function slug(");
   });
 });
 

@@ -51,6 +51,34 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
+ * Filesystem-safe name for a test title, so a screenshot can be found by eye.
+ *
+ * This lived in `wdio.conf.ts`, beside the one call that used it, until a second reader
+ * arrived: `warden-reporter.ts` has to name the frame `afterTest` already saved for a
+ * scenario, and it cannot photograph anything itself. A slug derived in two places is two
+ * rules that agree right up until one of them is edited, and the failure would be silent
+ * in both directions, a reporter naming a file nobody wrote and a frame nobody cites.
+ *
+ * `slice(0, 80)` because a scenario title here runs to a sentence and a path component
+ * has a limit; 80 is long enough that no two titles in this suite collide on it.
+ */
+export function frameSlug(title: string): string {
+  return title.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 80);
+}
+
+/**
+ * What a scenario's frame is called, without the `.png`.
+ *
+ * The outcome is in the name rather than in a directory, so a red run's evidence is one
+ * `ls` away. `hook-failed` is a third value beside `passed` and `failed`, and it belongs
+ * to a hook rather than to a scenario, which is why this takes the word rather than a
+ * boolean.
+ */
+export function scenarioFrameName(suite: string, title: string, outcome: string): string {
+  return `${frameSlug(suite)}--${frameSlug(title)}--${outcome}`;
+}
+
+/**
  * `README.txt` rather than a dotfile: this exists to be seen. It also sorts above every
  * `<suite>--<test>--*.png` in a C-locale listing, and no glob over `*.png` picks it up.
  */

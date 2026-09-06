@@ -34,8 +34,9 @@ import {
   scenariosRun,
   whyThisRunProvesNothing,
 } from "./scenarios";
-import { writeCaptureNotice, writeMissingFrameNote } from "./screenshots";
+import { scenarioFrameName, writeCaptureNotice, writeMissingFrameNote } from "./screenshots";
 import { VISUAL_ARTEFACT_ROOT } from "./visual";
+import WardenReporter, { WARDEN_REPORT_DIR } from "./warden-reporter";
 
 const configDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -203,6 +204,12 @@ if (!process.env.WDIO_WORKER_ID) {
   // with nothing in it to say which day. Somebody reading it after a green run would be
   // looking at a regression that has already been fixed.
   fs.rmSync(VISUAL_ARTEFACT_ROOT, { recursive: true, force: true });
+  // And the same reasoning a third time, for the reports Warden ingests. This one is not
+  // read by a person at all: `scripts/warden.mjs` converts every file in that directory and
+  // puts the results in a store as this run's. A report left by a spec that was deleted, or
+  // by a run made with a filter, would arrive as evidence of scenarios that did not happen
+  // today, and nothing downstream could tell it from the rest.
+  fs.rmSync(WARDEN_REPORT_DIR, { recursive: true, force: true });
   removeStaleLogs();
   fs.writeFileSync(appStdoutLog, "");
   fs.writeFileSync(appStderrLog, "");
@@ -226,11 +233,6 @@ fs.mkdirSync(logDir, { recursive: true });
 // this run's frames and is not itself deleted with last run's. A worker rewriting it
 // would be a second copy of the same sentence racing the first for nothing.
 if (!process.env.WDIO_WORKER_ID) writeCaptureNotice(screenshotDir);
-
-/** Filesystem-safe name for a test title, so a screenshot can be found by eye. */
-function slug(title: string): string {
-  return title.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 80);
-}
 
 /**
  * Save the window as it stands, under `name`.
@@ -300,7 +302,13 @@ export const config: WebdriverIO.Config = {
   ],
 
   framework: "mocha",
-  reporters: ["spec"],
+  // `spec` is what a person reads on the way past, and the second one is what Warden
+  // ingests: one JSON file per spec under `artifacts/e2e/warden/`, naming the frame this
+  // config's own `afterTest` photographed. Nothing else in this run writes a scenario's
+  // duration or its error text down. Options are empty because every path it needs is a
+  // constant the harness already owns; the object is there so the entry reads as a
+  // configured reporter rather than a bare class somebody might take for a typo.
+  reporters: ["spec", [WardenReporter, {}]],
   // WebDriver protocol logs; the flag `--logLevel debug` makes these worth reading.
   outputDir: logDir,
   logLevel: "info",
@@ -391,7 +399,7 @@ export const config: WebdriverIO.Config = {
     // is the exact thing `onComplete` needs to know.
     const outcome = result.passed ? "passed" : "failed";
     recordScenario(scenarioLog, outcome, `${test.parent} > ${test.title}`);
-    await capture(`${slug(test.parent)}--${slug(test.title)}--${outcome}`);
+    await capture(scenarioFrameName(test.parent, test.title, outcome));
   },
 
   /**
@@ -402,7 +410,7 @@ export const config: WebdriverIO.Config = {
    */
   async afterHook(test, _context, result) {
     if (result.passed) return;
-    await capture(`${slug(test.parent)}--${slug(test.title)}--hook-failed`);
+    await capture(scenarioFrameName(test.parent, test.title, "hook-failed"));
   },
 
   /**
