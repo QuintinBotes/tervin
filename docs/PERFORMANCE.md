@@ -194,19 +194,26 @@ macOS 26.6.2, Apple Silicon. Node v22.18.0, Vite 8.2.2, reported by the binary i
 
 Bytes, raw with gzip in brackets, and one row that is not a number. **The row that matters
 is the third one**, and the first two are there because the first one alone would be a much
-better number than the truth: the entry chunk lost 962,410 bytes and 785,196 of them moved
+better number than the truth: the entry chunk lost 1,017,248 bytes and 788,810 of them moved
 into shared chunks that the entry statically imports and `index.html` preloads. Those are
 evaluated before the first frame exactly as they were when they sat inside the entry.
 
 | | method | before | after |
 |---|---|---|---|
-| the entry chunk | `pnpm build`, read from the manifest | 2,255,393 (659,433) | 1,292,983 (405,728) |
-| shared chunks the entry statically imports | the same | none | 785,196 (211,992) |
-| **first-load JavaScript** | the same | **2,255,393 (659,433)** | **2,078,179 (617,720)** |
-| first-load CSS | the same | 59,696 (10,582) | 58,437 (10,549) |
+| the entry chunk | `pnpm build`, read from the manifest | 2,255,393 (659,433) | 1,238,145 (392,250) |
+| shared chunks the entry statically imports | the same | none | 788,810 (213,290) |
+| **first-load JavaScript** | the same | **2,255,393 (659,433)** | **2,026,955 (605,540)** |
+| first-load CSS | the same | 59,696 (10,582) | 55,584 (9,771) |
 | bundle evaluation, `timeOrigin` to the startup effect | **not taken: needs the built window** | 158 ms | not taken |
 
-So 177,214 raw bytes, 7.9% of the module graph, are no longer evaluated at launch. **What
+**The after column was taken twice, and the second reading is the one above.** The branch was
+cut from `768f59c`, before the Agents surface had a folder, and rebased over the Agents landing
+at `c2233ee`, which added that folder to the tree and put it behind an `import()` in the same
+step. The before column is still `768f59c`'s, so the two columns differ by the Agents surface
+as well as by the split; a before for this tree would be a build of `c2233ee` without the
+split, and that reading was not taken.
+
+So 228,438 raw bytes, 10.1% of the module graph, are no longer evaluated at launch. **What
 that is worth in milliseconds is the last row, and it is not a number.** The 158 ms in the
 before column is the one from "What else has been measured" above, taken by another method
 on another day, and it is repeated here only so the row has something to be compared
@@ -218,18 +225,19 @@ and it is taken in phase 2d's measured run.
 
 | chunk | module | raw | gzip |
 |---|---|---|---|
-| `SettingsSurface` | `src/surfaces/settings/SettingsSurface.tsx` | 118,853 | 29,734 |
-| `PlanSurface` | `src/components/PlanSurface.tsx` | 15,858 | 5,492 |
+| `SettingsSurface` | `src/surfaces/settings/SettingsSurface.tsx` | 118,880 | 29,765 |
+| `AgentsSurface` | `src/surfaces/agents/AgentsSurface.tsx` | 50,814 | 14,200 |
+| `PlanSurface` | `src/components/PlanSurface.tsx` | 15,893 | 5,514 |
 | `DebugSurface` | `src/surfaces/debug/DebugSurface.tsx` | 14,464 | 4,824 |
-| `ReviewSurface` | `src/surfaces/review/ReviewSurface.tsx` | 13,519 | 4,759 |
-| `HistorySurface` | `src/surfaces/history/HistorySurface.tsx` | 11,924 | 4,117 |
-| `LedgerSurface` | `src/surfaces/ledger/LedgerSurface.tsx` | 11,271 | 3,894 |
-| all six | | 185,889 | 52,820 |
+| `ReviewSurface` | `src/surfaces/review/ReviewSurface.tsx` | 13,514 | 4,760 |
+| `HistorySurface` | `src/surfaces/history/HistorySurface.tsx` | 11,929 | 4,117 |
+| `LedgerSurface` | `src/surfaces/ledger/LedgerSurface.tsx` | 11,271 | 3,893 |
+| all seven | | 236,765 | 67,073 |
 
 `HistorySurface` also takes a stylesheet of its own, 1,261 raw and 496 gzip, which is not in
 the CSS row above and arrives with it.
 
-The six sum to 185,889 while only 177,214 left the first load. The 8,675-byte difference is
+The seven sum to 236,765 while 228,438 left the first load. The 8,327-byte difference is
 the split itself: seven chunks need module wrappers and cross-chunk re-exports that one
 chunk did not. The gzip column is per file and does not sum meaningfully across a split at
 all, because each file is compressed against its own dictionary; it is here to size the
