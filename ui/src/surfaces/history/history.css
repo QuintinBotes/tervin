@@ -26,14 +26,6 @@
   font-size: var(--text-secondary);
   color: var(--tervin-ink-2);
 }
-.history-controls .glow-chip-badge {
-  font-family: var(--font-meta);
-  font-variant-numeric: tabular-nums;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  padding: 0;
-}
 .history-list {
   display: grid;
   grid-template-rows: minmax(0, 1fr);

@@ -44,15 +44,37 @@
  * a fresh profile, and two key caps on one screen for one action is "one action" broken
  * at the level of the screen rather than the element.
  *
+ * ## One census, and what it took to get there
+ *
+ * There were four conventions here until phase 2c's retirement task, and they had already
+ * come apart. `SITES` held the hand-written blocks and the spread `Empty` calls;
+ * `COMPOSED_SITES` held the literal `Empty` calls under `surfaces/` and gave none of them
+ * a kind; `SELF_CENSUSED` excused the files a per-surface census covered instead; and
+ * Review, History and Debug each enumerated their own. Nine `Empty` calls were in none of
+ * the four, including the bell's, the four unbuilt surfaces' and Settings' two, and the
+ * second matcher had stopped finding a Glow site at all, which handed every route
+ * assertion an empty string to pass against.
+ *
+ * One table now, one scan and one `matches`. An entry is keyed by its `binding` where the
+ * words come from a hook and by a `says` fragment otherwise, carries a `kind` and a route,
+ * and names the `testId` a mounted check reaches it by. Two lists cannot disagree if there
+ * is one, which is `CLAUDE.md`'s rule about the surfaces pointed at their empty states.
+ *
  * ## What the two halves each prove
  *
- * **The scan is the enumeration.** It finds every `.empty` and `.empty-row` element in
- * every non-test source under `ui/src`, matches each against `SITES`, and fails on an
- * unrecorded site or a stale entry. That is the "every list-rendering surface" half of
- * the exit criterion: `SURFACES` then accounts for all thirty-five components and
- * `App.tsx`, each either owning sites here or carrying the reason it renders no list
- * that can be empty. Both lists are checked against the files on disk, so a component
- * added later cannot slip past either.
+ * **The scan is the enumeration.** It finds every `.empty` and `.empty-row` element and
+ * every Glow `Empty` in every non-test source under `ui/src`, matches each against
+ * `SITES`, and fails on an unrecorded site or a stale entry. That is the "every
+ * list-rendering surface" half of the exit criterion: `SURFACES` then accounts for every
+ * component and `App.tsx`, each either owning sites here or carrying the reason it draws
+ * no empty state. Both lists are checked against the files on disk, so a component added
+ * later cannot slip past either.
+ *
+ * **A site whose route the hook builds is the mounted half's.** `route={ledger.emptyRoute}`
+ * carries no literal a scan can read, and following the binding into the hook would be
+ * this file measuring source instead of the screen. So the static route and prose checks
+ * skip those and require instead that each is addressable, by a binding or a testid, and
+ * the mounted checks below are what read them.
  *
  * **The DOM half proves the routes are real.** A `<Shortcut>` in the source is a claim;
  * mounting the surface with nothing in it and reading `keysFor` back out of the rendered
@@ -78,6 +100,11 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
 import { ACTION_STATUS, keymapFor } from "../lib/keymap";
+// The control a route names is a catalogue key at some call sites and a literal at
+// others, and this file compares it against what a person reads. A key measured as
+// itself is a twenty-character string that matches no button anywhere, which reports
+// every one of those sites as naming a control that is not drawn.
+import { STRINGS } from "../lib/strings";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { installBrowserGaps, mountApp, resetWorkspace } from "../app.harness";
 import { AgentsSurface } from "../surfaces/agents/AgentsSurface";
@@ -115,6 +142,18 @@ function uiSrc(): string {
 
 /** Every shipped `.tsx` under `ui/src`, relative, sorted. Tests are not shipped. */
 function shippedSources(): string[] {
+  return shippedFiles(/\.tsx$/);
+}
+
+/**
+ * Every shipped source matching an extension, relative, sorted. Tests are not shipped.
+ *
+ * `.tsx` is what the site scan wants, because a site is markup. The route labels want
+ * `.ts` as well: a re-composed surface builds its `EmptyRoute` in its hook, so the string
+ * a reader presses is written in a file the markup scan never opens, and a scan that
+ * looked only at components reported those labels as controls nothing draws.
+ */
+function shippedFiles(match: RegExp): string[] {
   const root = uiSrc();
   const out: string[] = [];
   const walk = (dir: string, prefix: string) => {
@@ -123,7 +162,7 @@ function shippedSources(): string[] {
     )) {
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) walk(resolve(dir, entry.name), rel);
-      else if (entry.name.endsWith(".tsx") && !entry.name.includes(".test.")) out.push(rel);
+      else if (match.test(entry.name) && !entry.name.includes(".test.")) out.push(rel);
     }
   };
   walk(root, "");
@@ -135,22 +174,44 @@ function read(rel: string): string {
 }
 
 /**
- * One `.empty` or `.empty-row` element, from its opening tag to its matching close.
+ * One site: a `.empty` block the call site wrote, or one Glow `Empty` it drew.
  *
- * Depth-counted rather than matched with a regular expression, because two of these
- * blocks contain a nested `<div>` and every one of them contains a `{…}` expression that
- * a lazy match would end on. `<div` and `</div>` are the only tokens counted: no empty
- * state in this product is written with a self-closing `<div/>`, and one appearing would
- * make the depth never return to zero, which fails loudly rather than silently.
+ * Two shapes and one scan, which is what phase 2c's retirement task collapsed. There were
+ * four conventions before it: this function found hand-written blocks and spread `Empty`
+ * calls, a second table found literal `Empty` calls under `surfaces/` by testid, a third
+ * excused the files a per-surface census covered instead, and each per-surface census
+ * enumerated its own. Four lists cannot agree, and they did not: nine `Empty` calls were in
+ * none of them, including the bell's, the four unbuilt surfaces' and Settings' own two.
+ *
+ * A block is depth-counted rather than matched with a regular expression, because two of
+ * them contain a nested `<div>` and every one contains a `{…}` expression that a lazy match
+ * would end on. `<div` and `</div>` are the only tokens counted: no empty state in this
+ * product is written with a self-closing `<div/>`, and one appearing would make the depth
+ * never return to zero, which fails loudly rather than silently.
+ *
+ * An `Empty` is read to the end of its opening tag with braces counted, so `route={{…}}`
+ * and a `children` block do not end it early. What comes back is the spread binding where
+ * there is one, the `absent=` expression otherwise, and the nearest `data-testid` above it,
+ * which is how the mounted checks address the site.
  */
-function emptyBlocks(source: string): { line: number; block: string }[] {
+interface FoundSite {
+  line: number;
+  /** The block or the opening tag, for the prose scans below. */
+  block: string;
+  /** `x.y` for `<Empty {...x.y} />`. */
+  binding?: string;
+  /** The `data-testid` on the element wrapping it, where the surface writes one. */
+  testId?: string;
+}
+
+function emptyBlocks(source: string): FoundSite[] {
   // `empty` and `empty-row` are the two empty *states*; anything after them is another
   // class on the same element, which is why the tail is there. It has to require the
   // space: `[^"]*` alone also swallowed `empty-surface`, the layout wrapper spec 39.2
-  // added — so the wrapper was enumerated as a site, took its inner block's entry, and
+  // added, so the wrapper was enumerated as a site, took its inner block's entry, and
   // left the real empty state reported as unrecorded. A container is not an empty state.
   const open = /<div\s+className="empty(?:-row)?(?:\s[^"]*)?"/g;
-  const out: { line: number; block: string }[] = [];
+  const out: FoundSite[] = [];
   for (let m = open.exec(source); m !== null; m = open.exec(source)) {
     let depth = 0;
     let j = m.index;
@@ -169,14 +230,104 @@ function emptyBlocks(source: string): { line: number; block: string }[] {
     out.push({
       line: source.slice(0, m.index).split("\n").length,
       block: source.slice(m.index, j),
+      testId: testIdAbove(source, m.index),
     });
   }
-  // A hook supplies the prose at a spread site. Keep each binding in the census;
-  // the mounted check below verifies its words and routes against the hook's real data.
-  for (const match of source.matchAll(/<Empty\s+\{\.\.\.[\w.]+\}\s*\/>/g)) {
-    out.push({ line: source.slice(0, match.index).split("\n").length, block: match[0] });
+  for (const match of source.matchAll(/<Empty(?=[\s/>])/g)) {
+    const tag = openingTag(source, match.index);
+    // Two ways a site says its words are somewhere else, and both are a binding: the
+    // spread hands over every prop at once, and `absent={x.y}` hands over the sentence
+    // while the route stays at the call site. A template literal is neither: it is a
+    // sentence written here with a name interpolated into it, and the `[\w.]+` is what
+    // tells the two apart.
+    const named = /\{\.\.\.([\w.]+)\}/.exec(tag) ?? /\babsent=\{([\w.]+)\}/.exec(tag);
+    out.push({
+      line: source.slice(0, match.index).split("\n").length,
+      block: tag,
+      ...(named ? { binding: named[1]! } : {}),
+      testId: testIdAbove(source, match.index),
+    });
   }
-  return out;
+  return out.sort((a, b) => a.line - b.line);
+}
+
+/**
+ * A JSX opening tag, from `<` to the `>` that closes it, with braces counted.
+ *
+ * A `route={{ kind: "chord", … }}` holds a `>` in none of its values today and would hold
+ * one the moment somebody wrote a comparison in it, so the depth counter is the difference
+ * between a scan that keeps working and one that silently truncates every site's text.
+ */
+function openingTag(source: string, at: number): string {
+  let depth = 0;
+  for (let i = at; i < source.length; i++) {
+    const c = source[i]!;
+    if (c === "{") depth += 1;
+    else if (c === "}") depth -= 1;
+    else if (c === ">" && depth === 0) return source.slice(at, i + 1);
+  }
+  return source.slice(at);
+}
+
+/**
+ * The `data-testid` on the element nearest above a site, or undefined.
+ *
+ * A heuristic and deliberately a weak one: it is the id a mounted test would use to reach
+ * the site, and it is only ever *checked* against an entry that declares one, never used to
+ * identify a site. Bounded at 300 characters because a testid further away than that
+ * belongs to a different element, and attributing it here would let an entry claim a
+ * neighbour's id.
+ */
+function testIdAbove(source: string, at: number): string | undefined {
+  const ids = [...source.slice(Math.max(0, at - 300), at).matchAll(/data-testid="([^"]+)"/g)];
+  return ids.length > 0 ? ids[ids.length - 1]![1] : undefined;
+}
+
+/**
+ * What a reader is shown at a site, as one string.
+ *
+ * A hand-written block is its prose. A Glow `Empty` keeps every word in an attribute, so
+ * `plain` strips all of it with the tag and leaves an empty string, which is why the shape
+ * checks below have to be given the strings instead: `absent` is the sentence, and
+ * `otherwise` and `does` are the two halves of a chord route's second one. They are joined
+ * with full stops because they are drawn as separate sentences and the count of statements
+ * is what the rule is about.
+ *
+ * A value the hook supplies is deliberately not reached for. Where the words come from a
+ * `{...binding}` the entry records `says: null` and the mounted half is what reads them,
+ * because a scan that followed the binding into the hook would be measuring source rather
+ * than the screen.
+ */
+function shownAt(found: FoundSite): string {
+  if (!found.block.startsWith("<Empty")) return plain(found.block);
+  // Both quotings, because four of these sites interpolate a name into their sentence and
+  // write it as a template literal. The `${…}` goes, for the reason `plain` gives about a
+  // brace expression: a value supplied at runtime may not stand in for a sentence somebody
+  // wrote, and what is being counted here is the writing.
+  const said = [
+    ...found.block.matchAll(/\b(?:absent|otherwise|does|label|path|because)[:=]\s*(?:"([^"]*)"|`([^`]*)`)/g),
+  ]
+    .map((m) => (m[1] ?? m[2] ?? "").replace(/\$\{[^}]*\}/g, " ").replace(/\s+/g, " ").trim())
+    .filter((line) => line.length > 0);
+  return said.join(". ").replace(/\.\.+/g, ".");
+}
+
+/**
+ * Whether a recorded entry is the site that was found.
+ *
+ * One function and one convention, which is what the retirement task collapsed four into.
+ * A `binding` names the hook property a spread passes and is matched exactly; a `says` is
+ * matched against the block's prose *and* against its source, because a hand-written block
+ * carries its sentence as text and a Glow `Empty` carries it in an `absent=` attribute that
+ * `plain` strips with the rest of the tag. A null `says` is only ever paired with a
+ * `binding`, and the empty-prose check is what proves the site really does derive its
+ * words elsewhere rather than having lost them.
+ */
+function matches(entry: Site, found: FoundSite): boolean {
+  if (entry.binding) return found.binding === entry.binding;
+  const text = plain(found.block);
+  if (entry.says === null) return text.replace(/\{[^}]*\}/g, "").trim() === "";
+  return text.includes(entry.says) || found.block.includes(entry.says);
 }
 
 /**
@@ -199,9 +350,30 @@ function plain(block: string): string {
     .trim();
 }
 
-/** Every `<Shortcut action="…">` in a block, in source order. */
+/**
+ * Every chord a site offers, in source order.
+ *
+ * Two spellings, because the product draws an empty state two ways. A hand-written block
+ * prints the user's own binding through `<Shortcut action="…">`; a Glow `Empty` takes a
+ * `route={{ kind: "chord", action: "…" }}` and prints it itself. Reading only the first
+ * left every re-composed surface's chord invisible to this scan, which reported them as
+ * offering no route while they were offering one.
+ */
 function shortcutsIn(block: string): string[] {
-  return [...block.matchAll(/<Shortcut\s+action="([^"]+)"/g)].map((m) => m[1]!);
+  return [
+    ...[...block.matchAll(/<Shortcut\s+action="([^"]+)"/g)].map((m) => m[1]!),
+    ...[...block.matchAll(/kind: "chord",\s*action: "([^"]+)"/g)].map((m) => m[1]!),
+  ];
+}
+
+/**
+ * Every control a Glow `Empty` names in its `route` prop.
+ *
+ * The counterpart of `controlsIn` for the composed sites: a hand-written block names its
+ * control in a `<strong>`, and a Glow `Empty` names it as `label:` in the route.
+ */
+function routeLabelsIn(block: string): string[] {
+  return [...block.matchAll(/kind: "control",\s*label: "([^"]+)"/g)].map((m) => m[1]!);
 }
 
 /** Every balanced `{…}` region removed, handlers and all. */
@@ -283,14 +455,30 @@ type Route =
 interface Site {
   /** Relative to `ui/src`. */
   file: string;
-  /** The hook property passed to a Glow Empty whose prose is derived outside the JSX. */
+  /**
+   * The hook property passed to a Glow `Empty` whose prose is derived outside the JSX,
+   * as `<Empty {...review.empty} />`. Exactly one of this and a non-null `says` keys an
+   * entry to a site; a `binding` is the stronger of the two, because a call site cannot
+   * change what it draws without changing it.
+   */
   binding?: string;
   /**
    * A fragment of the sentence, unique in its file: the key, and the record of what the
-   * sentence says. Null where the whole sentence arrives from elsewhere at runtime, in
-   * which case `because` says where from.
+   * sentence says. For a hand-written block it is a fragment of the prose; for a Glow
+   * `Empty` it is a fragment of the `absent=` expression as written. Null where the whole
+   * sentence arrives from elsewhere at runtime, in which case `binding` keys the entry and
+   * `because` says where the words come from.
    */
   says: string | null;
+  /**
+   * The `data-testid` the surface wraps this site in, where it writes one.
+   *
+   * Optional and asserted rather than matched: it is how a mounted check reaches the site,
+   * so an entry that names one and a site that has moved under a different id is a mounted
+   * check about to address the wrong element. Several sites share an id on purpose, because
+   * three sentences at zero are three claims drawn in one place.
+   */
+  testId?: string;
   kind: Kind;
   /**
    * One per branch. Two entries here means the element draws one of two sentences, and
@@ -312,6 +500,48 @@ interface Site {
  * teaching in another.
  */
 const SITES: Site[] = [
+  // The bell's popover. It is `shell/` rather than a surface, and it is the same empty
+  // queue the Agents inbox draws, in the place a reader looks when the badge is at zero:
+  // the same sentence and the same route, because two wordings of one absence is how a
+  // reader learns the two are different things.
+  {
+    file: "shell/Bell.tsx", says: "Nothing is waiting on you.",
+    kind: "list", routes: [{ chord: "surface.ledger" }],
+  },
+  // The four surfaces the v3 build has not written. `UNBUILT` in the component is the
+  // table of them and `every_surface_the_build_has_not_written_yet_says_so_and_names_the`
+  // `_specification` below is the mounted half; here it is one site, because the component
+  // draws one `Empty` whatever `surface` it is handed.
+  {
+    file: "components/UnbuiltSurface.tsx", says: "is not built in this tree yet",
+    kind: "unavailable", routes: [{ path: "the specification, by section" }],
+    because:
+      "Nothing a reader can press builds a surface, so the sentence names the phase that " +
+      "adds it and the section of the specification that describes it. A control here " +
+      "would be a route to something that does not exist.",
+  },
+  // Settings' two. The first is one site drawn for whichever unbuilt section is open,
+  // with the words and the route off `SETTINGS_SECTIONS`; the second is the notification
+  // matrix, which is a page rather than a section and says so on its own face.
+  {
+    file: "surfaces/settings/SettingsSurface.tsx", binding: "section.absence.absent",
+    says: null,
+    kind: "unavailable", routes: [{ path: "the specification, by section" }],
+    because:
+      "`useSettings`'s `absence` field, one per unbuilt section, and the type makes an " +
+      "absence with no way out unwritable. " +
+      "`says_what_is_absent_and_which_phase_brings_it_on_every_unbuilt_section` in " +
+      "`surfaces/settings/settings.nav.dom.test.tsx` is the mounted half and reads the " +
+      "words off the section table.",
+  },
+  {
+    file: "surfaces/settings/SettingsSurface.tsx",
+    says: "The events-by-channel matrix is not built in this tree yet",
+    kind: "unavailable", routes: [{ path: "the specification, by section" }],
+    because:
+      "The same refusal one level in: a page inside a section that the build has not " +
+      "written, naming the phase that adds it rather than offering a control.",
+  },
   {
     file: "surfaces/review/ReviewSurface.tsx", binding: "review.unavailable", says: null,
     kind: "unavailable",
@@ -502,6 +732,18 @@ const SITES: Site[] = [
     file: "surfaces/history/HistorySurface.tsx",
     says: "Nothing to summarise yet.",
     kind: "derived",
+  },
+  // History's two Glow sites, which were read by a case of their own until 2c's retirement
+  // task folded it in. The list owns the route and the summary beside it owns none, which
+  // is what the `derived` kind above is for.
+  {
+    file: "surfaces/history/HistorySurface.tsx",
+    says: "No Blocks yet.", kind: "list", routes: [{ chord: "pane.new" }],
+  },
+  {
+    file: "surfaces/history/HistorySurface.tsx",
+    says: "No Blocks match this filter.", kind: "no-match",
+    routes: [{ control: "Clear filters" }],
   },
 
   {
@@ -796,6 +1038,88 @@ const SITES: Site[] = [
       "site can and six of them were. Every surface re-composed on to it lands here as a " +
       "site of its own with the sentence it passes in.",
   },
+
+  // ---------------------------------------------------------------- the composed sites
+  //
+  // A re-composed surface passes its words and its route to a Glow `Empty` as props, so
+  // there is no prose in its JSX to read back; what is recorded is what the call site
+  // writes, and the mounted checks below assert the rendered route rather than guessing a
+  // value out of a hook. These were a table of their own with no `kind` on any of them
+  // until 2c's retirement task folded them in.
+
+  // Ledger's two.
+  {
+    file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-empty",
+    says: "Nothing has run yet.", kind: "list", routes: [{ chord: "pane.new" }],
+  },
+  {
+    file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-nomatch",
+    says: "ledger.noMatchLead", kind: "no-match",
+    routes: [{ control: "Clear the search and filters" }],
+    because:
+      "`useLedger` builds the lead out of how many rows this window loaded, so the number " +
+      "in it is not a literal a scan could read. The control is the way out and the " +
+      "mounted check presses it.",
+  },
+
+  // Four on the Terminal surface's Threads column, because the column answers three
+  // different things at zero and a fourth when a query matches none of them. "None", "not
+  // read yet" and "could not be read" are different claims and only the first is news: a
+  // relaunched window drew the first over a database holding ten Threads, which was a
+  // false sentence about the one thing the column exists to list. All three offer the same
+  // chord, because the same act fills the list whichever is true.
+  {
+    file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-empty",
+    says: "Reading the Threads this project has run.", kind: "pending",
+    routes: [{ chord: "thread.new" }],
+  },
+  {
+    file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-empty",
+    says: "could not be read, so this empty list is no count of them",
+    kind: "unavailable", routes: [{ chord: "thread.new" }],
+  },
+  {
+    file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-empty",
+    says: "No agent Threads yet.", kind: "list", routes: [{ chord: "thread.new" }],
+  },
+  {
+    file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-nomatch",
+    says: "No Thread matches ${threads.noMatchQuery}", kind: "no-match",
+    routes: [{ control: "Clear" }],
+  },
+
+  // Five on Agents. Three at zero, for the reason the Threads column has three. One for a
+  // query or a filter that matches none of them, whose way out is the control beside the
+  // sentence rather than a chord, because nothing is missing and the table is full behind
+  // it.
+  {
+    file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-empty",
+    says: "Reading the Threads this project has run.", kind: "pending",
+    routes: [{ chord: "thread.new" }],
+  },
+  {
+    file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-empty",
+    says: "could not be read, so this empty list is no count of them",
+    kind: "unavailable", routes: [{ chord: "thread.new" }],
+  },
+  {
+    file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-empty",
+    says: "No agent Threads yet.", kind: "list", routes: [{ chord: "thread.new" }],
+  },
+  {
+    file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-nomatch",
+    says: "No Thread matches that.", kind: "no-match", routes: [{ control: "Clear" }],
+  },
+  // And the fifth is the empty queue, which is the one empty state in the product that
+  // deliberately does not point at anything that would fill it: nothing a person presses
+  // puts a request there. An agent asking to run something does, which is not an action a
+  // sentence could offer. What it offers instead is where the answers already given are
+  // kept, because the question somebody brings to an empty queue is "did I miss one".
+  {
+    file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-inbox-empty",
+    says: "Nothing is waiting on you.", kind: "list",
+    routes: [{ chord: "surface.ledger" }],
+  },
 ];
 
 /**
@@ -803,115 +1127,80 @@ const SITES: Site[] = [
  *
  * The exit criterion says "every list-rendering surface", which is only checkable if the
  * set of surfaces is enumerated rather than sampled. So this covers all of them, and the
- * ones with nothing to say carry the reason — because "renders no list" is a claim, and
+ * ones with nothing to say carry the reason, because "renders no list" is a claim and
  * three of these were true only until somebody added a list.
+ *
+ * `sites` rather than `lists`, which is what the flag was called. A Glow `Empty` under an
+ * unbuilt surface is not a list and is still a site this file has to account for, so the
+ * name says what the flag means: whether the file owns an entry above.
  */
-// Composed surfaces pass their words and routes through props. Keep their sites in the
-// census and assert the rendered route instead of guessing values out of a hook.
-const COMPOSED_SITES = [
-  { file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-empty", chord: "pane.new" },
-  { file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-nomatch", control: "Clear the search and filters" },
-  // Four, because the Threads column answers three different things at zero and a fourth
-  // when a query matches none of them. "None", "not read yet" and "could not be read" are
-  // different claims and only the first is news: a relaunched window drew the first over a
-  // database holding ten Threads, which was a false sentence about the one thing the
-  // column exists to list. All three offer the same chord, because the same act fills the
-  // list whichever is true.
-  { file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-empty", chord: "thread.new" },
-  { file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-empty", chord: "thread.new" },
-  { file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-empty", chord: "thread.new" },
-  { file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-nomatch", control: "Clear" },
-  // Five on Agents. Three at zero, for the reason the Threads column has three: "none",
-  // "not read yet" and "could not be read" are different claims and only the first is news.
-  // One for a query or a filter that matches none of them, whose way out is the control
-  // beside the sentence rather than a chord, because nothing is missing and the table is
-  // full behind it.
-  { file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-empty", chord: "thread.new" },
-  { file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-empty", chord: "thread.new" },
-  { file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-empty", chord: "thread.new" },
-  { file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-nomatch", control: "Clear" },
-  // And the fifth is the empty queue, which is the one empty state in the product that
-  // deliberately does not point at anything that would fill it: nothing a person presses
-  // puts a request there. An agent asking to run something does, which is not an action a
-  // sentence could offer. What it offers instead is where the answers already given are
-  // kept, because the question somebody brings to an empty queue is "did I miss one".
-  {
-    file: "surfaces/agents/AgentsSurface.tsx",
-    testId: "agents-inbox-empty",
-    chord: "surface.ledger",
-  },
-];
-
-const SURFACES: Record<string, { lists: boolean; because?: string }> = {
-  "surfaces/debug/DebugSurface.tsx": { lists: true },
+const SURFACES: Record<string, { sites: boolean; because?: string }> = {
+  "surfaces/debug/DebugSurface.tsx": { sites: true },
   "App.tsx": {
-    lists: false,
+    sites: false,
     because:
       "The switch between the surfaces, and no list of its own. The one empty state it " +
       "drew was the well's, 'No panes open.', and it moved with the well into " +
       "surfaces/terminal/TerminalSurface.tsx, where the sentence belongs to the thing " +
       "that is absent rather than to the window around it.",
   },
-  // Was `lists: false` on the argument that the queue is absent entirely when nothing is
+  // Was `sites: false` on the argument that the queue is absent entirely when nothing is
   // waiting, so there is no empty state to record. The redesign draws the band either
   // way — the reasoning is at the top of its `return` — and the sentence it draws at zero
   // is enumerated above like every other one.
   "components/ApprovalSheet.tsx": {
-    lists: false,
+    sites: false,
     because:
       "Drawn only for a request that exists. Its three lists — reasons, categories, side " +
       "effects — are parts of that request, and each is already guarded by its own length.",
   },
-  "components/BlocksPanel.tsx": { lists: true },
-  "components/CommandHistory.tsx": { lists: true },
-  "components/CommandPalette.tsx": { lists: true },
-  "components/CompletionMenu.tsx": { lists: true },
+  "components/BlocksPanel.tsx": { sites: true },
+  "components/CommandHistory.tsx": { sites: true },
+  "components/CommandPalette.tsx": { sites: true },
+  "components/CompletionMenu.tsx": { sites: true },
   "components/CodeEditor.tsx": {
-    lists: false,
+    sites: false,
     because:
       "One file, editable. It renders a single element for CodeMirror to mount into and " +
       "draws no list of its own — an empty file is an empty buffer with a cursor in it, " +
       "which is legible, and the two nothings that need a sentence are `MarkdownView`'s: " +
       "a file it refused to read, and a file with no characters that cannot be written.",
   },
-  "components/FileCompare.tsx": { lists: true },
-  "components/ConnectionsPanel.tsx": { lists: true },
-  "components/ContextInspector.tsx": { lists: true },
-  "components/DirectoryJump.tsx": { lists: true },
-  "components/FileExplorer.tsx": { lists: true },
+  "components/FileCompare.tsx": { sites: true },
+  "components/ConnectionsPanel.tsx": { sites: true },
+  "components/ContextInspector.tsx": { sites: true },
+  "components/DirectoryJump.tsx": { sites: true },
+  "components/FileExplorer.tsx": { sites: true },
   "components/FileView.tsx": {
-    lists: false,
+    sites: false,
     because:
       "The viewer's plain-text body. It draws one row per line of a file it is only " +
       "ever handed after `fs_read_text` answered, and the two nothings a file can be " +
       "— refused, or empty — are both answered by `MarkdownView` one level up, where " +
       "one sentence covers them for a rendered document and a printed file alike.",
   },
-  "components/GitPanel.tsx": { lists: true },
-  "surfaces/history/HistorySurface.tsx": { lists: true },
+  "components/GitPanel.tsx": { sites: true },
+  "surfaces/history/HistorySurface.tsx": { sites: true },
   "surfaces/history/PromptsAbout.tsx": {
-    lists: false, because: "The preserved prompts disclosure contains prose and no list.",
+    sites: false, because: "The preserved prompts disclosure contains prose and no list.",
   },
-  "surfaces/ledger/LedgerSurface.tsx": { lists: true },
-  "surfaces/settings/SettingsSurface.tsx": {
-    lists: false,
-    because:
-      "Its two Glow Empty call sites (the unbuilt sections, and the phase 8 notice beside the " +
-      "notification rows) are registered by the settings folder's own census, " +
-      "says_what_is_absent_and_which_phase_brings_it_on_every_unbuilt_section, which reads " +
-      "them off the section module; SELF_CENSUSED below names the file for the walk.",
-  },
-  "surfaces/settings/rules.tsx": { lists: true },
-  "surfaces/settings/about.tsx": { lists: false, because: "A version readout and links; no list." },
-  "surfaces/settings/agents.tsx": { lists: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
-  "surfaces/settings/appearance.tsx": { lists: false, because: "Pickers and switches; the palette cards are a fixed set." },
-  "surfaces/settings/controls.tsx": { lists: false, because: "The folder's row primitives; it draws no list of its own." },
-  "surfaces/settings/keyboard.tsx": { lists: false, because: "The bindings table is never empty: every action has a row." },
-  "surfaces/settings/ledger.tsx": { lists: false, because: "The seal's controls; the runs live on the Ledger surface." },
-  "surfaces/settings/macos.tsx": { lists: false, because: "A fixed set of notification switches." },
-  "surfaces/settings/terminal.tsx": { lists: false, because: "Shell and profile forms; the profile list always has the default row." },
+  "surfaces/ledger/LedgerSurface.tsx": { sites: true },
+  // Two Glow Empty call sites: the unbuilt sections, and the notification matrix. Both are
+  // recorded above like every other site since 2c's retirement task; the settings folder's
+  // own `says_what_is_absent_and_which_phase_brings_it_on_every_unbuilt_section` is the
+  // mounted half and reads the words off the section module.
+  "surfaces/settings/SettingsSurface.tsx": { sites: true },
+  "surfaces/settings/rules.tsx": { sites: true },
+  "surfaces/settings/about.tsx": { sites: false, because: "A version readout and links; no list." },
+  "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
+  "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
+  "surfaces/settings/controls.tsx": { sites: false, because: "The folder's row primitives; it draws no list of its own." },
+  "surfaces/settings/keyboard.tsx": { sites: false, because: "The bindings table is never empty: every action has a row." },
+  "surfaces/settings/ledger.tsx": { sites: false, because: "The seal's controls; the runs live on the Ledger surface." },
+  "surfaces/settings/macos.tsx": { sites: false, because: "A fixed set of notification switches." },
+  "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {
-    lists: false,
+    sites: false,
     because:
       "One box and the controls around it. Its two lists are the held prompts and the " +
       "at-sign path picker, and both are absences rather than empty states: a composer " +
@@ -919,43 +1208,43 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
       "sentence for a query that matches no file.",
   },
   "surfaces/terminal/Dock.tsx": {
-    lists: false,
+    sites: false,
     because:
       "The graph and the track. A fleet with no agents in it is the Glow `Graph`'s own " +
       "'No agents running', which is a panel inside a dock rather than a surface and has " +
       "no route out of it to offer; the absence of edges is a sentence of the dock's own " +
       "beside it, and it is not an empty state either, because the graph is not empty.",
   },
-  "surfaces/agents/AgentsSurface.tsx": { lists: true },
-  "surfaces/terminal/TerminalSurface.tsx": { lists: true },
-  "surfaces/terminal/ThreadsColumn.tsx": { lists: true },
-  "components/KeyReference.tsx": { lists: true },
-  "components/Mark.tsx": { lists: false, because: "The mark: one inline SVG and no data." },
-  "components/MarkdownView.tsx": { lists: true },
-  "components/Notebook.tsx": { lists: true },
+  "surfaces/agents/AgentsSurface.tsx": { sites: true },
+  "surfaces/terminal/TerminalSurface.tsx": { sites: true },
+  "surfaces/terminal/ThreadsColumn.tsx": { sites: true },
+  "components/KeyReference.tsx": { sites: true },
+  "components/Mark.tsx": { sites: false, because: "The mark: one inline SVG and no data." },
+  "components/MarkdownView.tsx": { sites: true },
+  "components/Notebook.tsx": { sites: true },
   "components/PaneTree.tsx": {
-    lists: false,
+    sites: false,
     because:
       "A split node always has two children and a leaf has none to list. The workspace " +
       "with no panes in it is `App.tsx`'s empty state, one level up, because that is " +
       "where the tree is absent rather than empty.",
   },
-  "components/PasteHistory.tsx": { lists: true },
-  "components/PathComplete.tsx": { lists: true },
-  "components/PlanSurface.tsx": { lists: true },
-  "components/ProjectInstructions.tsx": { lists: true },
-  "components/PromptHistory.tsx": { lists: true },
-  "surfaces/review/ReviewSurface.tsx": { lists: true },
-  "components/SavedCommands.tsx": { lists: true },
+  "components/PasteHistory.tsx": { sites: true },
+  "components/PathComplete.tsx": { sites: true },
+  "components/PlanSurface.tsx": { sites: true },
+  "components/ProjectInstructions.tsx": { sites: true },
+  "components/PromptHistory.tsx": { sites: true },
+  "surfaces/review/ReviewSurface.tsx": { sites: true },
+  "components/SavedCommands.tsx": { sites: true },
   "components/SearchOverlay.tsx": {
-    lists: false,
+    sites: false,
     because:
       "Find-in-terminal renders no rows: the matches are highlighted in the pane by " +
       "xterm, and the overlay carries a query field and a two-word readout of whether " +
       "the query matched. A sentence in a 62-pixel status column is not an empty state.",
   },
   "components/Surface.tsx": {
-    lists: false,
+    sites: false,
     because:
       "What is left of the v2 shared vocabulary: the surface header and the run row, " +
       "which Specs still reads. Every list either drew is the call site's, passed in as " +
@@ -970,36 +1259,33 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
       "where there are sixty and nothing would fail to say so.",
   },
   "components/Shortcut.tsx": {
-    lists: false,
+    sites: false,
     because: "One key cap. It is what the empty states in this table are drawn with.",
   },
-  "components/UnbuiltSurface.tsx": {
-    lists: false,
-    because:
-      "The four surfaces the v3 build has not written yet, each drawing the Glow " +
-      "library's `Empty` rather than a `.empty` of its own, so the sentence is a prop " +
-      "and the block the scan above reads is `design/glow/Empty.tsx`'s, recorded there. " +
-      "What holds the words is the mounted claim below, " +
-      "`every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification`, " +
-      "which reads each absence and its route off the rendered surface. That is stronger " +
-      "than a recorded fragment, because it is what a reader sees.",
-  },
+  // The four surfaces the v3 build has not written yet, drawing one Glow `Empty` between
+  // them: `UNBUILT` is the table of absences and the component draws whichever the shell
+  // hands it. It was excused here until 2c's retirement task, on the argument that the
+  // sentence is a prop rather than prose the scan could read, and that stopped being a
+  // reason when the scan learned to read a Glow `Empty`'s own tag. The mounted claim below,
+  // `every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification`,
+  // reads each absence and its route off the rendered surface and is the stronger half.
+  "components/UnbuiltSurface.tsx": { sites: true },
   "components/TerminalPane.tsx": {
-    lists: false,
+    sites: false,
     because:
       "The well. Scrollback lives inside xterm and never becomes React state, so there " +
       "is no list here to be empty — a pane with no output is a shell at a prompt, which " +
       "is not an empty state but the normal one.",
   },
   "components/ThemeEditor.tsx": {
-    lists: false,
+    sites: false,
     because: "Sixteen fixed ANSI slots and three chromes. Neither can be empty.",
   },
-  "components/ThreadPanel.tsx": { lists: true },
-  "components/Triggers.tsx": { lists: true },
-  "components/UniversalSearch.tsx": { lists: true },
-  "components/Workflows.tsx": { lists: true },
-  "components/WorkspaceDirectory.tsx": { lists: true },
+  "components/ThreadPanel.tsx": { sites: true },
+  "components/Triggers.tsx": { sites: true },
+  "components/UniversalSearch.tsx": { sites: true },
+  "components/Workflows.tsx": { sites: true },
+  "components/WorkspaceDirectory.tsx": { sites: true },
 };
 
 describe("every empty state in the product is enumerated", () => {
@@ -1010,18 +1296,28 @@ describe("every empty state in the product is enumerated", () => {
 
     for (const file of shippedSources()) {
       const source = read(file);
-      for (const { line, block } of emptyBlocks(source)) {
+      for (const site of emptyBlocks(source)) {
+        const { line, block } = site;
         found.push(`${file}:${line}`);
         const text = plain(block);
         const index = SITES.findIndex(
-          (site, i) =>
-            !used.has(i) &&
-            site.file === file &&
-            (site.binding ? block.includes(`{...${site.binding}}`)
-              : site.says === null ? text.replace(/\{[^}]*\}/g, "").trim() === "" : text.includes(site.says)),
+          (entry, i) => !used.has(i) && entry.file === file && matches(entry, site),
         );
-        if (index === -1) unmatched.push(`${file}:${line} — ${text.slice(0, 120)}`);
-        else used.add(index);
+        if (index === -1) unmatched.push(`${file}:${line}, ${text.slice(0, 120)}`);
+        else {
+          used.add(index);
+          // The testid is checked rather than matched on, so a site that moved under a
+          // different id fails here instead of leaving a mounted check addressing the
+          // wrong element. An entry that names none says nothing about the site's.
+          const entry = SITES[index]!;
+          if (entry.testId !== undefined) {
+            expect(
+              site.testId,
+              `${file}:${line} is recorded under data-testid="${entry.testId}" and is not ` +
+                `inside one. A mounted check reaches this site by that id.`,
+            ).toBe(entry.testId);
+          }
+        }
       }
     }
 
@@ -1029,20 +1325,11 @@ describe("every empty state in the product is enumerated", () => {
       unmatched,
       "an empty state with no entry in SITES. Add one, with the kind and the route.",
     ).toEqual([]);
-    const stale = SITES.filter((_, i) => !used.has(i)).map((s) => `${s.file} — ${s.says}`);
+    const stale = SITES.filter((_, i) => !used.has(i)).map((s) => `${s.file}: ${s.says}`);
     expect(stale, "an entry in SITES matching no element. Delete it with the sentence.").toEqual([]);
     // A floor rather than an equality, so adding an empty state does not fail here as
     // well as above — but low enough that a scan silently finding nothing fails loudly.
-    expect(found.length).toBeGreaterThanOrEqual(50);
-  });
-
-  it("registers_the_history_glow_empty_sites_and_their_routes", () => {
-    // Glow owns the .empty markup, so the site census reads the literal absence props.
-    const history = read("surfaces/history/HistorySurface.tsx");
-    const sites = [...history.matchAll(/<Empty\b[^>]*absent="([^"]+)"/g)].map((match) => match[1]);
-    expect(sites.sort()).toEqual(["No Blocks match this filter.", "No Blocks yet."]);
-    expect(history).toContain('action: "pane.new"');
-    expect(history).toContain('label: "Clear filters", onPress: history.clearFilters');
+    expect(found.length).toBeGreaterThanOrEqual(60);
   });
 
   it("accounts_for_every_component_and_not_for_a_component_that_is_gone", () => {
@@ -1053,51 +1340,30 @@ describe("every empty state in the product is enumerated", () => {
 
     // The two halves have to agree: a file that owns sites is a file that renders lists,
     // and a file that renders lists has to own at least one site. Without this a
-    // component could be marked `lists: false` and keep drawing an unrecorded empty box.
-    const withSites = new Set([...SITES, ...COMPOSED_SITES].map((s) => s.file));
+    // component could be marked `sites: false` and keep drawing an unrecorded empty box.
+    const withSites = new Set(SITES.map((s) => s.file));
     for (const [file, surface] of Object.entries(SURFACES)) {
-      expect(surface.lists, `${file}: marked as rendering lists`).toBe(withSites.has(file));
-      if (!surface.lists) expect(surface.because, `${file}: no reason given`).toBeTruthy();
+      expect(surface.sites, `${file}: marked as owning an empty state`).toBe(withSites.has(file));
+      if (!surface.sites) expect(surface.because, `${file}: no reason given`).toBeTruthy();
     }
   });
 });
 
-// A composed surface whose Empty sites are registered by their own census below rather than
-// in COMPOSED_SITES: the Review surface spreads its two Empty props and
-// `registers_every_Glow_Empty_call_in_the_review_surface` walks them by name. Two
-// conventions for one census is a debt the retirement task settles; until then each file is
-// counted once, here or there, and never nowhere.
-const SELF_CENSUSED = new Set([
-  "surfaces/review/ReviewSurface.tsx",
-  "surfaces/settings/SettingsSurface.tsx",
-  // History registers its two Glow Empty sites in SITES above and reads them off the surface
-  // in its own case below; counted there, not here.
-  "surfaces/history/HistorySurface.tsx",
-  // Debug registers its five spread sites in SITES above with their bindings and checks
-  // them mounted below.
-  "surfaces/debug/DebugSurface.tsx",
-]);
-
-describe("composed surfaces keep their Empty sites in the census", () => {
-  it("records_every_composed_empty_and_no_site_that_is_gone", () => {
-    const found = shippedSources()
-      .filter((file) => file.startsWith("surfaces/") && !SELF_CENSUSED.has(file))
-      .flatMap((file) => [...read(file).matchAll(/<Empty\b/g)].map(() => file));
-    for (const file of SELF_CENSUSED) expect(read(file)).toMatch(/<Empty\b/);
-    expect(found.sort()).toEqual(COMPOSED_SITES.map((site) => site.file).sort());
-    for (const site of COMPOSED_SITES) expect(read(site.file)).toContain(`data-testid="${site.testId}"`);
-  });
-
+describe("the composed surfaces' Empty sites, mounted", () => {
   it("the_composed_ledger_empty_names_the_shell_chord_that_fills_it", async () => {
     vi.spyOn(api, "ledgerRecent").mockResolvedValue([]);
     const { container } = render(<LedgerSurface />);
     await waitFor(() => expect(container.querySelector('[data-testid="ledger-empty"] .empty')).not.toBeNull());
-    const site = COMPOSED_SITES.find((entry) => entry.testId === "ledger-empty")!;
+    const site = SITES.find((entry) => entry.testId === "ledger-empty")!;
     const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
     expect(empty.textContent).toContain("Nothing has run yet.");
     expect(empty.textContent).toContain("opens a shell");
     expect(empty.querySelectorAll("kbd")).toHaveLength(1);
-    expect(empty.querySelector("kbd")?.textContent).toBe(chordFor(site.chord!));
+    const route = site.routes![0]!;
+    expect("chord" in route, "the ledger's empty state stopped offering a chord").toBe(true);
+    expect(empty.querySelector("kbd")?.textContent).toBe(
+      chordFor((route as { chord: string }).chord),
+    );
   });
 
   it("the_composed_ledger_no_match_names_and_performs_its_clear_control", async () => {
@@ -1111,12 +1377,14 @@ describe("composed surfaces keep their Empty sites in the census", () => {
     const { container } = render(<LedgerSurface />);
     await waitFor(() => expect(container.querySelectorAll(".glow-row")).toHaveLength(1));
     fireEvent.change(container.querySelector('[data-testid="ledger-search"]')!, { target: { value: "no match" } });
-    const site = COMPOSED_SITES.find((entry) => entry.testId === "ledger-nomatch")!;
+    const site = SITES.find((entry) => entry.testId === "ledger-nomatch")!;
     const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
     expect(empty.textContent).toContain("No run matches that.");
     expect(empty.textContent).toContain("one row this window loaded");
     const control = empty.querySelector("button")!;
-    expect(control.textContent).toBe(site.control);
+    const route = site.routes![0]!;
+    expect("control" in route, "the ledger's no-match state stopped naming a control").toBe(true);
+    expect(control.textContent).toBe((route as { control: string }).control);
     fireEvent.click(control);
     expect(container.querySelectorAll(".glow-row")).toHaveLength(1);
     expect(container.querySelector('[data-testid="ledger-nomatch"]')).toBeNull();
@@ -1181,14 +1449,30 @@ describe("the two rungs the stylesheet gives an empty state", () => {
 });
 
 describe("an empty state names one action and the route to it", () => {
+  // One matcher, and it is the census's own. It was a second copy of the same three-key
+  // lookup until 2c's retirement task, and the copies had already come apart: this one
+  // read only a block's prose, so a Glow `Empty` whose sentence is in its `absent=`
+  // attribute matched nothing, came back as an empty string, and every route assertion
+  // below passed over it without a word.
   const sites = SITES.map((site) => {
     const source = read(site.file);
-    const block = emptyBlocks(source).find((b) =>
-      site.binding ? b.block.includes(`{...${site.binding}}`) : site.says === null
-        ? plain(b.block).replace(/\{[^}]*\}/g, "").trim() === ""
-        : plain(b.block).includes(site.says),
-    );
-    return { site, block: block?.block ?? "", line: block?.line ?? 0 };
+    const found = emptyBlocks(source).find((candidate) => matches(site, candidate));
+    return {
+      site,
+      found: found ?? { line: 0, block: "" },
+      block: found?.block ?? "",
+      line: found?.line ?? 0,
+    };
+  });
+
+  it("finds_the_source_of_every_recorded_site_so_no_route_goes_unchecked", () => {
+    // The failure this whole block is written against, one level up: a matcher that stops
+    // finding a site hands the assertions below an empty string, and an empty string
+    // satisfies every one of them.
+    expect(
+      sites.filter(({ block }) => block === "").map(({ site }) => `${site.file}: ${site.says}`),
+      "a recorded site whose source this file could not find. Its routes are unchecked.",
+    ).toEqual([]);
   });
 
   it("gives_every_empty_list_exactly_one_route_per_branch", () => {
@@ -1197,9 +1481,27 @@ describe("an empty state names one action and the route to it", () => {
       const where = `${site.file}:${line}`;
       expect(site.routes, `${where}: a list with no route`).toBeTruthy();
       expect(site.routes!.length, `${where}: a list with no route`).toBeGreaterThan(0);
-      // Spread sites are checked against the hook's rendered result below, since their
-      // JSX deliberately carries no route literals for a static scan to read.
-      if (site.binding) continue;
+      // A site whose route is not written at the call site is checked mounted instead.
+      // Two shapes reach here: a spread, `<Empty {...debug.empty.feed} />`, and a Glow
+      // `Empty` handed a route the hook built, `route={ledger.emptyRoute}`. Neither carries
+      // a literal a static scan could read, and reading the hook's source instead would be
+      // this file guessing at a value rather than seeing one. What holds them is that each
+      // is addressable: the assertion below requires a binding or a testid on every one, so
+      // a mounted check can reach it, and the mounted half of this file is where they are.
+      // A hand-written block always is: it prints its chord through `<Shortcut>` and names
+      // its control in a `<strong>`, both of which are here in the source. Only a Glow
+      // `Empty` can be handed a route built somewhere else.
+      const glow = block.startsWith("<Empty");
+      const literalRoute = /route=\{\{/.test(block);
+      if (site.binding || (glow && !literalRoute)) {
+        expect(
+          site.binding !== undefined || site.testId !== undefined,
+          `${where}: its route comes from a hook and it has neither a binding nor a ` +
+            `testid, so no mounted check can reach it and nothing anywhere reads the ` +
+            `route a reader is given.`,
+        ).toBe(true);
+        continue;
+      }
 
       const chords = site.routes!.flatMap((r) => ("chord" in r ? [r.chord] : []));
       const controls = site.routes!.flatMap((r) => ("control" in r ? [r.control] : []));
@@ -1209,7 +1511,10 @@ describe("an empty state names one action and the route to it", () => {
       // is recorded. One direction alone lets a second offer arrive unrecorded.
       expect(shortcutsIn(block).sort(), `${where}: chords`).toEqual([...chords].sort());
       for (const control of controls) {
-        expect(controlsIn(block), `${where}: names the control "${control}"`).toContain(control);
+        expect(
+          [...controlsIn(block), ...routeLabelsIn(block)],
+          `${where}: names the control "${control}"`,
+        ).toContain(control);
       }
       if (paths.length > 0) {
         expect(site.because, `${where}: a path route with no reason`).toBeTruthy();
@@ -1247,16 +1552,21 @@ describe("an empty state names one action and the route to it", () => {
     // stand in for a sentence somebody wrote. The palette's own model is exactly two
     // ("No matches. ⌘⏎ runs it in the focused pane."), and so is the shortest one that
     // ships: "No panes open. ⌘T opens a shell."
-    for (const { site, block, line } of sites) {
+    for (const { site, found, line } of sites) {
       if (site.says === null) continue;
-      const text = plain(block);
+      const text = shownAt(found);
+      // A Glow `Empty` handed a route the hook built keeps its second statement in the
+      // hook, so counting statements here would count half of what a reader sees and fail
+      // every one of them. The mounted half is where those are read, against the rendered
+      // element, and the route check above requires each to be addressable by one.
+      if (found.block.startsWith("<Empty") && !/route=\{\{/.test(found.block)) continue;
       if (site.kind === "list" || site.kind === "derived") {
         // A sentence boundary is punctuation followed by space, which is why `AGENTS.md`
         // and `.tervin/workflows/` do not count as two: the split needs the space.
         const statements = text.split(/(?<=[.!?])\s+/).filter((s) => s.trim().length > 2);
         expect(
           statements.length,
-          `${site.file}:${line} — "${text}" reports the absence and offers nothing`,
+          `${site.file}:${line}: "${text}" reports the absence and offers nothing`,
         ).toBeGreaterThanOrEqual(2);
       } else {
         // The other four kinds owe something different and mostly unmeasurable — a
@@ -1268,7 +1578,7 @@ describe("an empty state names one action and the route to it", () => {
         // the whole truth about a file with no blocks in it and there was no editor to
         // offer. There is one now, and that site moved to `list` with the control that
         // fills it — which is the rule working rather than an exception being retired.
-        expect(text.length, `${site.file}:${line} — "${text}" says nothing`).toBeGreaterThan(15);
+        expect(text.length, `${site.file}:${line}: "${text}" says nothing`).toBeGreaterThan(15);
       }
     }
   });
@@ -1295,6 +1605,16 @@ describe("an empty state names one action and the route to it", () => {
     // by `UNBUILT` and asserted in the mounted half.
     const paths = SITES.filter((s) => (s.routes ?? []).some((r) => "path" in r));
     expect(paths.map((s) => `${s.file}: ${s.says ?? "(computed)"}`)).toEqual([
+      // The three absences that name a specification instead of a control, and they are one
+      // refusal drawn in three places rather than three: nothing a reader can press builds
+      // a surface, so the sentence names the phase that adds it and the section that
+      // describes it. They were outside this count until 2c's retirement task folded the
+      // Glow `Empty` sites into the one census, which is the whole point of there being
+      // one: a route of last resort that no list knew about is exactly what this
+      // enumeration exists to make impossible.
+      "components/UnbuiltSurface.tsx: is not built in this tree yet",
+      "surfaces/settings/SettingsSurface.tsx: (computed)",
+      "surfaces/settings/SettingsSurface.tsx: The events-by-channel matrix is not built in this tree yet",
       "components/ConnectionsPanel.tsx: An arrangement is the tabs and panes you are in",
       "components/ProjectInstructions.tsx: No instruction files here.",
       // The audit log, on the surface that draws it. The rules engine writes the log and
@@ -1753,6 +2073,24 @@ describe("a surface with no chord names a control that is on screen", () => {
       }
     }
 
+    // The Glow `Empty` draws its own control, so the label is a `label:` in a route prop
+    // rather than a `<button>` at the call site. Collected here and not scanned for above,
+    // because `offers_a_ghost_button_when_the_route_is_a_control_and_calls_back_when_it_is`
+    // `_pressed` in `design/glow/empty.dom.test.tsx` is what proves the string reaches a
+    // real button; what this loop is about is that the string is somewhere in the product
+    // at all, rather than a control a sentence invented.
+    for (const file of shippedFiles(/\.tsx?$/)) {
+      const source = read(file);
+      for (const m of source.matchAll(/kind: "control",\s*label: "([^"]+)"/g)) {
+        labels.add(m[1]!);
+      }
+      for (const m of source.matchAll(/kind: "control",\s*label: t\("([^"]+)"\)/g)) {
+        const said = STRINGS[m[1]! as keyof typeof STRINGS];
+        expect(said, `${file} names ${m[1]} as a control and it is not in STRINGS`).toBeTruthy();
+        labels.add(said);
+      }
+    }
+
     const controls = SITES.flatMap((s) => s.routes ?? []).flatMap((r) =>
       "control" in r ? [r.control] : [],
     );
@@ -1915,20 +2253,12 @@ describe("a surface the v3 build has not written yet", () => {
 });
 
 /** Both Glow call sites are recorded even though their words live in useChanges. */
-const REVIEW_EMPTY_SITES = ["review.unavailable", "review.empty"];
-
 describe("Review's Glow Empty sites", () => {
   beforeEach(() => {
     vi.spyOn(api, "gitDiff").mockResolvedValue([]);
     vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
     vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
     useWorkspace.setState({ reviewFile: null, diffSideBySide: false });
-  });
-
-  it("registers_every_Glow_Empty_call_in_the_review_surface", () => {
-    const calls = [...read("surfaces/review/ReviewSurface.tsx").matchAll(/<Empty\s+\{\.\.\.([^}]+)\}/g)]
-      .map((match) => match[1]);
-    expect(calls).toEqual(REVIEW_EMPTY_SITES);
   });
 
   it("gives_an_empty_checkout_its_absence_and_the_path_that_fills_it", async () => {
@@ -1952,7 +2282,12 @@ describe("Review's Glow Empty sites", () => {
       expect(empty.textContent).toContain(`The ${tab.textContent} tab is not built in this tree yet`);
       expect(empty.textContent).toContain("docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md section 10");
       expect(empty.textContent).toContain("phase 7 of the v3 build adds it");
-      expect(empty.querySelectorAll("button, input, select")).toHaveLength(0);
+      // `kbd` with the three controls, and it is the half the selector was missing: a
+      // `path` route draws no control and an unbuilt tab that offered a *chord* would pass
+      // a scan for buttons while pointing a reader at a key that builds nothing. The rule
+      // this holds is the one `UNBUILT`'s route states, that nothing a reader can press
+      // builds a surface, and a key cap is exactly the shape that rule is about.
+      expect(empty.querySelectorAll("button, input, select, kbd")).toHaveLength(0);
       expect(view.queryByTestId("review-files")).toBeNull();
       expect(view.container.textContent).not.toContain("Sends to github.com");
     }

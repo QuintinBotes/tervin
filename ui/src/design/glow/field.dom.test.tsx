@@ -242,4 +242,39 @@ describe("the Glow field", () => {
     const note = container.querySelector(".glow-field-note")!;
     expect(input.getAttribute("aria-describedby")).toBe(note.id);
   });
+
+  it("turns_the_browsers_own_helpers_off_where_the_content_is_not_english", () => {
+    // A search box over paths, commands and identifiers is the case both props exist for.
+    // Left on, the red underline reports every path segment as a spelling mistake, and the
+    // autofill menu offers the reader's own address over a filter they are typing into.
+    // Both are off by the call site asking rather than by this component deciding, because
+    // a field taking a person's name wants both on and the component cannot tell which it
+    // is: `kind` says what the value is for and not what language it is in.
+    const { container } = render(
+      <Field
+        label="Filter"
+        value=""
+        onChange={() => {}}
+        kind="text"
+        spellCheck={false}
+        autoComplete="off"
+      />,
+    );
+    const input = container.querySelector("input")!;
+    expect(input.getAttribute("spellcheck")).toBe("false");
+    expect(input.getAttribute("autocomplete")).toBe("off");
+  });
+
+  it("leaves_both_helpers_to_the_browser_where_the_call_site_says_nothing", () => {
+    // The other half, and it is what keeps the pair a decision rather than a default: a
+    // field with prose in it should be spell-checked, and turning either off everywhere
+    // would be this library overriding the browser for every caller on the strength of the
+    // few that asked.
+    const { container } = render(
+      <Field label="Name" value="" onChange={() => {}} kind="text" />,
+    );
+    const input = container.querySelector("input")!;
+    expect(input.getAttribute("spellcheck")).toBeNull();
+    expect(input.getAttribute("autocomplete")).toBeNull();
+  });
 });

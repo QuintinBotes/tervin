@@ -82,21 +82,20 @@ export interface DiffViewProps {
   attribution: (hunkId: string) => Attribution | null;
 }
 
-/** One line, in the shape both modes share. */
-// Fifty pixels with eleven of padding holds five digits at the meta rung.
-// design/columns.test.ts measures this bound against the bundled mono face.
-const GUTTER = 50;
-const GUTTER_PADDING = 11;
-// Thirteen leaves a mono sign clear of the first source character at the meta rung.
-const SIGN_COLUMN = 13;
-const NUMBER_STYLE = { width: GUTTER, paddingRight: GUTTER_PADDING };
-
+/**
+ * One line, in the shape both modes share.
+ *
+ * No width here, and it used to carry two. `.glow-diff-gutter` and `.glow-diff-sign` in
+ * `glow.css` hold the three numbers with the argument for each, and this file wrote them
+ * again as an inline style that beat the rule: the sheet said 28 and the component drew 50,
+ * which is two answers to one question with only one of them on screen.
+ */
 function Line({ line, badge }: { line: DiffLine; badge?: ReactNode }) {
   return (
     <>
-      {line.oldN !== undefined && <span className="glow-diff-gutter" style={NUMBER_STYLE}>{line.oldN}</span>}
-      <span className="glow-diff-gutter" style={NUMBER_STYLE}>{line.n}</span>
-      {line.sign !== undefined && <span className="glow-diff-sign" style={{ width: SIGN_COLUMN }}>{line.sign}</span>}
+      {line.oldN !== undefined && <span className="glow-diff-gutter">{line.oldN}</span>}
+      <span className="glow-diff-gutter">{line.n}</span>
+      {line.sign !== undefined && <span className="glow-diff-sign">{line.sign}</span>}
       <span className="glow-diff-line">{line.text}</span>
       {badge}
     </>

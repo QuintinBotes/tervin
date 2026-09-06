@@ -467,6 +467,37 @@
   box-shadow: var(--tervin-glow-amber);
 }
 
+/*
+ * A filter's count is a number beside a word, not a badge.
+ *
+ * The tinted disc above is the stat chip's, where the count *is* the content and amber is
+ * saying it wants an answer. A filter chip's count says how many rows the filter would
+ * leave, which is neither a state nor a thing waiting on anybody, and a row of five filters
+ * each carrying an amber disc reads as five alerts. So the treatment is stripped back to
+ * the chip's own ink and the numeral is the whole of it.
+ *
+ * Here rather than in a surface stylesheet, which is where it was: `history.css` wrote
+ * `.history-controls .glow-chip-badge` and undid five of this rule's declarations from
+ * outside the library. That is a decision about the chip made where no reader of the chip
+ * would find it, and the next surface to draw a filter chip with a count would have got
+ * the disc. `.is-filter` is the kind the decision belongs to.
+ *
+ * The corner is not reset, and that is deliberate rather than an omission: with no fill and
+ * no padding there is no box to round, and a `border-radius: 0` here would be a number in
+ * this sheet that `components.test.ts` would rightly ask for a role token for. The tabular
+ * figures stay a `tabular` class on the element for a reason of the same shape: jsdom
+ * computes no `font-variant-numeric` from a stylesheet, so the product's claim that a
+ * numeric cell lines up is checked by walking for that class, and a declaration here would
+ * be correct and invisible to it.
+ */
+.glow-chip.is-filter .glow-chip-badge {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
 /* --------------------------------------------------------------- the button */
 
 /*
@@ -1589,6 +1620,19 @@
 .glow-table {
   width: 100%;
   border-collapse: collapse;
+}
+
+/*
+ * The fixed layout, for a table whose rows arrive over time.
+ *
+ * Automatic layout sizes each column to its widest cell, so a list that gains a row gains a
+ * new set of column widths and every row above it moves. `Table`'s `layout` prop is what
+ * asks for this and its note has the argument; the rule is here rather than in a surface
+ * stylesheet, where it was, because a surface reaching into a library class is a decision
+ * about the library written where nobody reading the library would find it.
+ */
+.glow-table.is-fixed {
+  table-layout: fixed;
 }
 
 .glow-table-head {
@@ -2726,17 +2770,40 @@
   background: var(--tervin-diff-del);
 }
 
+/*
+ * The line-number gutter, and both of its numbers are here.
+ *
+ * 50 with 11 of padding holds five digits of the terminal's face at the metadata rung, and
+ * `design/columns.test.ts` measures exactly that against the one mono face this repository
+ * bundles. The face is `--font-mono`, which is the user's own setting rather than something
+ * Tervin picks, so the measurement is a ceiling on the advance a monospaced face may have
+ * rather than a claim about any particular one; the test states it in `em`.
+ *
+ * **It said 28 here and 50 at the call site, and the call site won.** `DiffView.tsx` wrote
+ * the width inline, so this rule was a number nobody drew and nothing measured, sitting
+ * where a reader would go to find out how wide the column is. Phase 2c's retirement task
+ * moved the pair into the sheet and took the inline style out: one number, in the place
+ * that draws it.
+ */
 .glow-diff-gutter {
   flex: none;
-  width: 28px;
+  width: 50px;
+  padding-right: 11px;
   text-align: right;
   font-family: var(--font-mono);
   font-size: var(--text-meta);
   color: var(--tervin-muted);
 }
 
+/*
+ * The sign column, for a caller whose text is raw source with no leading marker.
+ *
+ * Thirteen leaves a mono sign clear of the first source character at the metadata rung,
+ * and it is measured beside the gutter for the same reason and against the same ceiling.
+ */
 .glow-diff-sign {
   flex: none;
+  width: 13px;
   font-family: var(--font-mono);
   font-size: var(--text-meta);
   white-space: pre;

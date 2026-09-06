@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BlockFilter, BlockSummary, ShellEnvironment } from "../../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
 import { currentProject, useHistory } from "./useHistory";
@@ -197,5 +197,61 @@ describe("History rules through the real store and IPC client", () => {
     act(() => useWorkspace.setState({ inspectorOpen: false }));
     expect(hook.result.current.onSelect).toBeUndefined();
     expect(hook.result.current.detailNote).toContain("inspector is closed");
+  });
+
+  it("keeps_the_five_slowest_at_five_and_orders_them_by_duration_rather_than_by_arrival", async () => {
+    // The cap is what stops the summary competing with the list above it, and it is the
+    // boundary that had no test: six rows in and five out is the only case that tells a
+    // slice from an absent one. The order matters as much as the count, because a "five
+    // slowest" that is really "the first five that happened to have a duration" is a false
+    // heading over true numbers.
+    rows = Array.from({ length: 7 }, (_, i) => block(`b${i}`, { duration_ms: (i + 1) * 100 }));
+    const hook = await mount();
+    expect(hook.result.current.slowest.map((row) => row.id)).toEqual([
+      "b6", "b5", "b4", "b3", "b2",
+    ]);
+    expect(hook.result.current.hasSlowest).toBe(true);
+  });
+
+  it("says_there_is_no_slowest_list_rather_than_an_empty_one_where_nothing_was_timed", async () => {
+    // The other end of the same cap. A command still running has no duration and one that
+    // was interrupted before the shell reported may have none either, so a project whose
+    // every row is untimed has nothing to rank: `hasSlowest` is what lets the surface leave
+    // the section out instead of drawing a heading over five blanks.
+    rows = [block("a", { duration_ms: null }), block("b", { duration_ms: null })];
+    const hook = await mount();
+    expect(hook.result.current.slowest).toEqual([]);
+    expect(hook.result.current.hasSlowest).toBe(false);
+  });
+
+  it("coalesces_typing_into_one_query_and_sends_it_only_after_the_pause", async () => {
+    // The debounce is a promise about how much of the reader's typing reaches the database,
+    // and it had no test: a pause set to zero would send a query per keystroke and nothing
+    // would say so, because every assertion about the *result* passes either way.
+    //
+    // Fake timers rather than a real wait, so the claim is about the boundary rather than
+    // about how loaded the machine is: nothing is sent at 139ms and one query is sent at
+    // 140, which is the number the constant holds.
+    // Mounted on the real clock, because the harness waits for the first query to land
+    // and a `waitFor` under fake timers never advances past its own poll.
+    const hook = await mount();
+    vi.useFakeTimers();
+    try {
+      const before = calls.filter((call) => call.command === "blocks_query").length;
+      act(() => hook.result.current.setQuery("c"));
+      act(() => hook.result.current.setQuery("ca"));
+      act(() => hook.result.current.setQuery("car"));
+      act(() => vi.advanceTimersByTime(139));
+      expect(
+        calls.filter((call) => call.command === "blocks_query").length,
+        "a query was sent before the pause elapsed",
+      ).toBe(before);
+      act(() => vi.advanceTimersByTime(1));
+      const sent = calls.filter((call) => call.command === "blocks_query");
+      expect(sent.length, "three keystrokes sent more than one query").toBe(before + 1);
+      expect(sent.at(-1)!.filter?.text).toBe("car");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

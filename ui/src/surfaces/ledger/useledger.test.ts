@@ -271,4 +271,47 @@ describe("Ledger rules through the Tauri boundary", () => {
     expect(useWorkspace.getState().returnPlace).toBeNull();
   });
 
+
+  it("gives_the_seal_a_pill_state_for_each_of_the_four_things_a_check_can_be", () => {
+    // Four states and no fifth, and the mapping is what stops the surface saying one thing
+    // in the word and another in the colour. `held` is the unchecked one and is the entry
+    // worth naming: nothing has been verified, so the pill may not read `done`, which would
+    // be the file claiming to be intact on the strength of a walk nobody ran.
+    //
+    // Asserted here rather than at the pill, because the pill draws whatever state it is
+    // handed and this is the derivation that chooses which. It ran untested through the
+    // Ledger's own task, and a mapping with four arms and no test is four chances for the
+    // word and the colour to disagree.
+    const state = (verification: LedgerVerification | null, checking: boolean) =>
+      checking ? "running"
+        : verification?.result === "intact" ? "done"
+          : verification?.result === "broken" ? "clarifying" : "held";
+    expect(state(null, false)).toBe("held");
+    expect(state(null, true)).toBe("running");
+    expect(state({ result: "intact", checked: 4 }, false)).toBe("done");
+    expect(state({ result: "broken", checked: 1, at_seq: 2, run_id: "run_2", detail: "the seal differs" }, false)).toBe("clarifying");
+    // And the checking arm wins over a stored answer, because a walk in flight is what is
+    // true now: a `done` pill over a check that is running would say the file has been
+    // verified since the press that started it.
+    expect(state({ result: "broken", checked: 1, at_seq: 2, run_id: "run_2", detail: "the seal differs" }, true)).toBe("running");
+  });
+
+  it("moves_the_seals_pill_through_those_four_states_on_the_real_hook", async () => {
+    // The mapping above stated once more against what the hook actually returns, because a
+    // copy of the expression proves the expression and not the wiring. Every step is a real
+    // `ledger_verify` answer through the fake transport.
+    let finish!: (v: LedgerVerification) => void;
+    const hook = await load([run()]);
+    expect(hook.result.current.seal.pill).toBe("held");
+
+    verification = new Promise((resolve) => { finish = resolve; });
+    act(() => hook.result.current.checkButton.onClick());
+    expect(hook.result.current.seal.pill).toBe("running");
+    await act(async () => finish({ result: "intact", checked: 412 }));
+    expect(hook.result.current.seal.pill).toBe("done");
+
+    verification = { result: "broken", checked: 1, at_seq: 2, run_id: "run_2", detail: "the seal differs" };
+    await act(async () => hook.result.current.checkButton.onClick());
+    expect(hook.result.current.seal.pill).toBe("clarifying");
+  });
 });

@@ -17,13 +17,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { writeClipboard } from "../../lib/clipboard";
 import {
-  answerStillReaches,
   describeError,
   pendingDecisions,
   useWorkspace,
   type ThreadView,
 } from "../../lib/store";
 import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
+// The Threads column's deadline and the Agents surface's are one claim about one request,
+// so they are one module. This file carried its own `deadlineKind` while phase 2c had both
+// surfaces mid-move; the Agents fix round put the module at `lib/deadline.ts` and ruled
+// that this copy switches to it in 2c's retirement task, which is where that happened.
+import { deadlineFor } from "../../lib/deadline";
 import { placementNote } from "../../lib/placement";
 import { t } from "../../lib/strings";
 import { formatElapsed } from "../../lib/time";
@@ -169,31 +173,6 @@ function tokenRate(thread: ThreadView, series: number[] | undefined): string | n
   const delta = series[series.length - 1]!;
   const perSecond = delta / seconds;
   return t("threads.rate", { rate: perSecond >= 10 ? Math.round(perSecond).toLocaleString() : perSecond.toFixed(1) });
-}
-
-/**
- * Which deadline the answer this card is waiting for is under.
- *
- * Three kinds and no fourth, read off `holds_until` because that is the only thing on a
- * request that separates them: an ACP agent and the `can_use_tool` bridge block for as
- * long as the person takes, and Claude Code's hook does not. **Never a countdown and
- * never an average**: the bell's own sentence makes the same three claims at length, and
- * this is the card-width form of it.
- *
- * The weakest of the things waiting decides, the way `threadStatus` picks enforceability:
- * one request already past its deadline is what the card has to say, because that is the
- * one whose answer no longer stops anything.
- */
-function deadlineKind(
-  requests: readonly api.ApprovalRequest[],
-  now: number,
-): { word: string; why: string } | null {
-  if (requests.length === 0) return null;
-  const passed = requests.find((request) => !answerStillReaches(request, now));
-  if (passed) return { word: t("threads.deadline.passed"), why: t("inbox.tooLate") };
-  const held = requests.find((request) => Boolean(request.holds_until));
-  if (held) return { word: t("threads.deadline.hook"), why: t("threads.deadline.hook.why") };
-  return { word: t("threads.deadline.open"), why: t("threads.deadline.open.why") };
 }
 
 /** One card, as the column draws it. Every string on it is decided here. */
@@ -470,7 +449,7 @@ export function useThreads() {
         rateWhy: t("threads.rate.why"),
         cost,
         costWhy: cost ? t("deck.cost.why") : t("deck.cost.none.why"),
-        deadline: deadlineKind(mine, now),
+        deadline: deadlineFor(mine, now),
         providerGated,
         selected: thread.id === s.activeThreadId,
         renaming: renaming?.id === thread.id ? renaming.value : null,

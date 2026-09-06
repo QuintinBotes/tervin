@@ -2532,10 +2532,6 @@ select:focus {
   overflow: auto;
 }
 
-.review-file-scroll .glow-table {
-  table-layout: fixed;
-}
-
 .review-file-content {
   gap: var(--sp-2);
 }

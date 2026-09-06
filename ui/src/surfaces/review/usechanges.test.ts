@@ -208,4 +208,77 @@ describe("selections and in-flight reads", () => {
     await act(async () => result.current.checkout!.onChange(TREE.path));
     expect(result.current.refreshDisabled.disabled).toBe(false);
   });
+
+  it("lists_six_leftover_checkouts_and_says_how_many_more_there_are_rather_than_stopping", async () => {
+    // The cap is what stops a project with thirty stale worktrees filling the surface with
+    // a band, and the sentence after it is what stops the cap being a lie: a list that
+    // silently showed six of thirty would say the repository is tidier than it is. Both
+    // halves are asserted at the boundary, because a cap with no remainder line and a cap
+    // that miscounts the remainder look identical from any single-value test.
+    trees = Array.from({ length: 9 }, (_, i) => ({
+      path: `/tmp/stale-${i}`,
+      branch: `tervin/stale-${i}`,
+      in_use: false,
+      uncommitted: 0,
+    }));
+    const { result } = await loaded();
+    expect(result.current.leftovers!.rows).toHaveLength(6);
+    expect(result.current.leftovers!.rest).toBe(
+      "3 more; git worktree list prints all of them.",
+    );
+    expect(result.current.leftovers!.text).toContain("9 copies of the repo");
+  });
+
+  it("draws_no_remainder_line_where_the_list_is_the_whole_of_it", async () => {
+    // The other side of the same boundary. `rest` is a claim that something is missing, so
+    // it has to be absent when nothing is: a "0 more" under a complete list is a sentence
+    // that sends a reader to `git worktree list` for nothing.
+    trees = Array.from({ length: 6 }, (_, i) => ({
+      path: `/tmp/stale-${i}`,
+      branch: `tervin/stale-${i}`,
+      in_use: false,
+      uncommitted: null,
+    }));
+    const { result } = await loaded();
+    expect(result.current.leftovers!.rows).toHaveLength(6);
+    expect(result.current.leftovers!.rest).toBeNull();
+  });
+
+  it("says_the_focused_pane_is_outside_the_project_only_when_it_actually_is", async () => {
+    // The sentence exists because Review shows the *project* and the pane a reader is
+    // looking at may be somewhere else entirely, which makes an empty diff read as "nothing
+    // changed" when it means "nothing changed here". Three cases and they are the three
+    // this expression gets wrong if any term is dropped: a pane inside the project is not
+    // elsewhere, a pane whose path merely begins with the project's name is, and a pane in
+    // a subdirectory is not.
+    const withPane = (cwd: string | null) =>
+      useWorkspace.setState({
+        environment: { project_root: "/Users/dev/tervin" } as never,
+        tabs: cwd === null ? [] : ([{ id: "t", activePaneId: "p" }] as never),
+        activeTabId: cwd === null ? null : "t",
+        panes: cwd === null ? {} : ({ p: { cwd } } as never),
+      });
+
+    withPane("/Users/dev/tervin");
+    expect((await loaded()).result.current.paneElsewhere).toBeNull();
+    cleanup();
+
+    withPane("/Users/dev/tervin/crates/rules-engine");
+    expect((await loaded()).result.current.paneElsewhere).toBeNull();
+    cleanup();
+
+    // Not a prefix match on the string: `/Users/dev/tervin-2c` starts with the project's
+    // path and is a different directory, which is why the separator is in the test above
+    // and in the expression.
+    withPane("/Users/dev/tervin-2c");
+    const away = (await loaded()).result.current.paneElsewhere;
+    expect(away).toContain("/Users/dev/tervin-2c");
+    expect(away).toContain("Showing /Users/dev/tervin, the open project");
+    cleanup();
+
+    // And nothing at all where there is no pane to be elsewhere from: a sentence about the
+    // focused pane on a workspace with none would be a claim about something absent.
+    withPane(null);
+    expect((await loaded()).result.current.paneElsewhere).toBeNull();
+  });
 });

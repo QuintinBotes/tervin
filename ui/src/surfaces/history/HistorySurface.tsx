@@ -82,14 +82,18 @@ export function HistorySurface() {
             />
           </div>
           <Panel className="history-about col">
+            {/* `expanded` and `controls` together, which is what `Button`'s own note
+                requires: `aria-expanded` without the id of what it expands is a claim a
+                reader cannot follow, and this one has a whole summary behind it. */}
             <Button
               variant="ghost" size="inline" expanded={history.aboutOpen}
+              controls="history-about-body"
               testId="history-about" title={history.aboutTitle} onClick={history.toggleAbout}
             >
               <span aria-hidden="true">{history.aboutGlyph}</span>
               <span className="label">About these results</span>
             </Button>
-            <div hidden={history.aboutHidden} className="history-about-body">
+            <div id="history-about-body" hidden={history.aboutHidden} className="history-about-body">
               {history.summaryEmpty ? (
                 <div className="empty" data-testid="history-summary-empty">
                   Nothing to summarise yet. Once commands have run this counts them, the

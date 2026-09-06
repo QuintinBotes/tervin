@@ -165,7 +165,7 @@ import { GitPanel } from "./components/GitPanel";
 const PlanSurface = lazy(() =>
   import("./components/PlanSurface").then((m) => ({ default: m.PlanSurface })),
 );
-const ReviewChangesSurface = lazy(() =>
+const ReviewSurface = lazy(() =>
   import("./surfaces/review/ReviewSurface").then((m) => ({ default: m.ReviewSurface })),
 );
 const LedgerSurface = lazy(() =>
@@ -1151,7 +1151,7 @@ export default function App() {
               would be the same surface built twice. */}
           {s.surface === "specs" && <PlanSurface />}
           {s.surface === "agents" && <AgentsSurface />}
-          {s.surface === "review" && <ReviewSurface />}
+          {s.surface === "review" && <ReviewWithRepository />}
           {/* `DebugSurface` takes no `narrow`, and it is the only surface here that does
               not: it is the log stacked over the dock at every width, so there is no
               supporting column to collapse and a prop that decided nothing would read as
@@ -1408,13 +1408,20 @@ export function ExplorerColumn({ where }: { where: ExplorerSurface }) {
 }
 
 /**
- * Review: what the repository looks like, then what changed.
+ * The Review surface with the repository beside it: what the repository looks like, then
+ * what changed.
  *
- * `GitPanel` reports branch, upstream divergence, and any operation in progress — a
- * rebase or merge changes what a commit means, so it belongs beside the diff rather than
- * behind it. It had been written and left unreachable, which a reachability test caught.
+ * `GitPanel` reports branch, upstream divergence, and any operation in progress. A rebase
+ * or merge changes what a commit means, so it belongs beside the diff rather than behind
+ * it. It had been written and left unreachable, which a reachability test caught.
+ *
+ * **`ReviewWithRepository` and not `ReviewSurface`, which is what it was called.** The
+ * import above was `ReviewSurface as ReviewChangesSurface` so that the surface and this
+ * wrapper could both be spelled the same way in one file, which meant the name a reader
+ * met here was whichever of the two they happened to look at first. The surface keeps its
+ * own name and the wrapper says what it wraps.
  */
-function ReviewSurface() {
+function ReviewWithRepository() {
   const s = useWorkspace();
   return (
     <TwoColumn
@@ -1430,7 +1437,7 @@ function ReviewSurface() {
           </div>
         </div>
       }
-      right={<ReviewChangesSurface />}
+      right={<ReviewSurface />}
     />
   );
 }

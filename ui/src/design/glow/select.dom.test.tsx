@@ -390,4 +390,38 @@ describe("the Glow select", () => {
     // `:disabled`, because that is where the fact lives now.
     expect(rule(".glow-select-row[aria-disabled]")).toContain("opacity: 0.45");
   });
+
+  it("keeps_the_whole_of_a_scope_the_closed_field_had_to_abbreviate", () => {
+    // The closed field is one line and a scope's full meaning is often two: "This project"
+    // against "The project directory this window was opened on, not a worktree an agent is
+    // editing". The tooltip is the second copy of the sentence and never the only one,
+    // which is `docs/INDICATION.md` §5's rule about a `title`; what makes it worth having
+    // here is that the field is enabled, so the pointer does reach it.
+    //
+    // `label` is the other half and is a different string on purpose: it names the question
+    // the picker answers, so a screen reader hears "Scope" rather than the row that happens
+    // to be chosen. The two are asserted together because the failure is writing one into
+    // the other, which announces the control as its own current value.
+    const { container } = render(
+      <Select
+        label="Scope"
+        title="The project directory this window was opened on"
+        groups={[
+          {
+            label: "Scopes",
+            rows: [{ id: "project", label: "This project", initial: "P", colour: "#4dd4c4" }],
+          },
+        ]}
+        value="project"
+        onChange={() => {}}
+        placeholder="Select a scope"
+      />,
+    );
+    const field = container.querySelector(".glow-select-field")!;
+    expect(field.getAttribute("title")).toBe(
+      "The project directory this window was opened on",
+    );
+    expect(field.getAttribute("aria-label")).toBe("Scope");
+    expect(field.textContent).toContain("This project");
+  });
 });

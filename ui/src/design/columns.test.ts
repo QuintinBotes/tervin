@@ -698,10 +698,29 @@ describe("the fact list's key column", () => {
   });
 });
 
+/**
+ * A pixel width declared on a rule in `glow.css`.
+ *
+ * The diff's three columns were TypeScript constants written inline over the rule that
+ * declared them, so the sheet said one number and the component drew another; 2c's
+ * retirement task put all three in the sheet, and this is what reads them back. Throws
+ * rather than returning a default, for the reason `design-doc.test.ts` gives about its own
+ * parses: a pattern that stops matching leaves the assertion comparing nothing.
+ */
+function glowWidth(selector: string, property = "width"): number {
+  const rule = new RegExp(`(?:^|\\})\\s*${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`, "m").exec(
+    GLOW_CSS,
+  );
+  if (!rule) throw new Error(`glow.css has no ${selector} rule`);
+  const value = new RegExp(`(?<![-a-z])${property}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`).exec(rule[1]!);
+  if (!value) throw new Error(`${selector} declares no ${property} in px`);
+  return Number(value[1]);
+}
+
 describe("the unified diff's line-number gutter", () => {
   it("holds a five-digit line number in the one mono face this repository ships", () => {
-    const gutter = constant("design/glow/DiffView.tsx", "GUTTER");
-    const padding = constant("design/glow/DiffView.tsx", "GUTTER_PADDING");
+    const gutter = glowWidth(".glow-diff-gutter");
+    const padding = glowWidth(".glow-diff-gutter", "padding-right");
 
     // The gutter is drawn in `--font-mono`, which is the user's terminal face and not
     // Tervin's to bundle — so this is a measurement of Plex Mono standing in for that
@@ -720,9 +739,9 @@ describe("the unified diff's line-number gutter", () => {
   });
 
   it("states the widest advance either mono column can take, since the face is the user's", () => {
-    const gutter = constant("design/glow/DiffView.tsx", "GUTTER");
-    const padding = constant("design/glow/DiffView.tsx", "GUTTER_PADDING");
-    const sign = constant("design/glow/DiffView.tsx", "SIGN_COLUMN");
+    const gutter = glowWidth(".glow-diff-gutter");
+    const padding = glowWidth(".glow-diff-gutter", "padding-right");
+    const sign = glowWidth(".glow-diff-sign");
 
     // The exit criterion for spec 20.10.4 is that a unified diff clips no column under
     // each mono face the picker offers, and eight of the nine are faces this repository
@@ -738,8 +757,7 @@ describe("the unified diff's line-number gutter", () => {
     expect(signCeiling).toBeGreaterThanOrEqual(0.63);
 
     // 0.63em is the top of the range the gutter's own note gives for the faces the
-    // picker offers, and Plex Mono — the one that can be opened here — is well under
-    // it. A face above the ceiling would be one whose characters are wider than they
+    // picker offers, and Plex Mono, the one that can be opened here, is well under it. A face above the ceiling would be one whose characters are wider than they
     // are tall at 11.5px, which is not a monospaced text face.
     const advance = width(MONO, "8", META) / META;
     expect(
@@ -752,7 +770,7 @@ describe("the unified diff's line-number gutter", () => {
 
 describe("the unified diff's sign column", () => {
   it("holds every sign the diff can draw beside the numbers it is measured with", () => {
-    const column = constant("design/glow/DiffView.tsx", "SIGN_COLUMN");
+    const column = glowWidth(".glow-diff-sign");
     const source = readFileSync(join(SRC, "surfaces/review/useChanges.ts"), "utf8");
     const body = /function signFor\(kind: api\.DiffLineKind\): string \{([\s\S]*?)\n\}/.exec(
       source,

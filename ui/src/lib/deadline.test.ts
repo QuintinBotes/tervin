@@ -12,8 +12,13 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type * as api from "./api";
 import { deadlineFor, deadlineKind } from "./deadline";
+
+const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** A held request as the host sends one, with or without the hook's deadline on it. */
 function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
@@ -113,3 +118,65 @@ describe("which deadline a held request is under", () => {
     );
   });
 });
+
+describe("the one module both surfaces read", () => {
+  it("leaves_no_second_derivation_of_a_deadline_anywhere_in_the_tree", () => {
+    // The Agents surface's table and inbox and the Terminal surface's Threads column each
+    // draw this, and two copies of a three-way split are two claims about one request. The
+    // Terminal surface had the second copy for the length of phase 2c, with the same three
+    // words and a different tie-break: its own version returned the *passed* row's words
+    // for a mixed row by rebuilding them, where `deadlineFor` returns the passed request's
+    // own kind. Both answers happened to agree, which is exactly why nothing failed.
+    //
+    // Asserted as an absence over the tree, because that is the shape of the defect: a
+    // third surface will need this, and the way it goes wrong is a `holds_until` read at a
+    // fourth call site rather than an import that goes missing.
+    const sources: string[] = [];
+    const walk = (dir: string, prefix: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) walk(join(dir, entry.name), rel);
+        else if (/\.tsx?$/.test(entry.name) && !entry.name.includes(".test.")) sources.push(rel);
+      }
+    };
+    walk(SRC, "");
+
+    // Comments blanked, because several of these files explain the three kinds in prose and
+    // a scan that read those would report every one of them as deriving a deadline.
+    const code = (file: string) =>
+      readFileSync(join(SRC, file), "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, " ")
+        .replace(/\/\/[^\n]*/g, " ");
+    const deciding = sources.filter(
+      (file) => file !== "lib/deadline.ts" && /\bholds_until\b/.test(code(file)),
+    );
+    expect(
+      deciding,
+      "a file other than lib/deadline.ts reads `holds_until` to decide what a row says " +
+        "about its deadline. Import `deadlineFor` instead: three kinds derived twice is " +
+        "two answers to one question about one request.",
+    ).toEqual([
+      // The wire type, which declares the field and derives nothing from it.
+      "lib/api.ts",
+      // `answerStillReaches`, which is the predicate `lib/deadline.ts` itself imports, and
+      // `deadlineSentence`, which is the bell's long form of the same three kinds: a
+      // sentence rather than a word, because a popover has room for one and a table cell
+      // does not. It is a third form and not a third derivation, and it is worth saying
+      // that the two have never been held equal by anything: they read one predicate and
+      // write two vocabularies, and a change to one would not fail on the other. Folding
+      // the bell's sentences into `lib/deadline.ts` beside the words is the next step and
+      // is not this task's.
+      "lib/store.ts",
+    ]);
+
+    // And both surfaces do import it, which is the half the absence above cannot say: a
+    // tree where nobody read `holds_until` anywhere would satisfy it.
+    for (const reader of ["surfaces/agents/useAgents.ts", "surfaces/terminal/useThreads.ts"]) {
+      expect(
+        readFileSync(join(SRC, reader), "utf8"),
+        `${reader} no longer reads the shared deadline module`,
+      ).toMatch(/from "\.\.\/\.\.\/lib\/deadline"/);
+    }
+  });
+});
+

@@ -1,23 +1,33 @@
 import { useState } from "react";
 import { t } from "../../lib/strings";
+import { Button } from "../../design/glow/Button";
 
 export function PromptsAbout() {
   const [open, setOpen] = useState(false);
   return (
     <div className="col" style={{ flex: "none", borderTop: "1px solid var(--tervin-line)" }}>
-      <button
-        className="list-row"
-        aria-expanded={open}
-        data-testid="prompts-about"
+      {/* A Glow `Button` with `expanded` and `controls`, where this was a raw `<button>`
+          with `aria-expanded` and nothing naming what it expanded. The component is what
+          makes the pair unwritable apart, which is the whole reason a disclosure is a
+          component rather than two attributes: the id is a claim a reader follows, and one
+          written by hand is one that can go missing without anything saying so. History's
+          About control beside it and Debug's dock groups take the same shape. */}
+      <Button
+        variant="ghost"
+        size="inline"
+        expanded={open}
+        controls="prompts-about-body"
+        testId="prompts-about"
         title={open ? t("history.about.hide") : t("history.about.show")}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="dim tabular" style={{ width: 10, flex: "none" }} aria-hidden="true">
+        <span className="dim tabular" aria-hidden="true">
           {open ? "▾" : "▸"}
         </span>
         <span className="label">About prompt history</span>
-      </button>
+      </Button>
       <div
+        id="prompts-about-body"
         hidden={!open}
         style={{ padding: "var(--sp-6)", maxHeight: "33vh", overflow: "auto", textWrap: "pretty" }}
       >

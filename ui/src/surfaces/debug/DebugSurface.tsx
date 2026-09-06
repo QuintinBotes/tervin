@@ -90,14 +90,20 @@ export function DebugSurface() {
               {debug.groups.map((group) => (
                 <Fragment key={group.key}>
                   <div style={{ padding: "var(--sp-2) var(--sp-6)" }}>
+                    {/* `expanded` and `controls` together, which is what `Button`'s own
+                        note requires: `aria-expanded` without the id of what it expands is
+                        a claim a reader cannot follow. The id is the group's key, which is
+                        already unique across the dock. */}
                     <Button variant="ghost" size="band" expanded={group.expanded}
+                      controls={`dock-group-${group.key}`}
                       title={group.title} onClick={group.onToggle}>
                       <span aria-hidden="true">{group.glyph}</span>
                       <Pill state={group.pill} label={group.label} />
                     </Button>
                   </div>
                   {group.expanded && (
-                    <Table columns={debug.dockColumns} label={group.label}>
+                    <Table columns={debug.dockColumns} label={group.label}
+                      id={`dock-group-${group.key}`}>
                       {group.rows.map((row) => (
                         <Row key={row.key}>
                           <Cell>{row.path !== null && (

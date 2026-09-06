@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dayLabel, formatClock, formatDuration, formatElapsed } from "./time";
+import { dayLabel, formatClock, formatDuration, formatElapsed, timeOf } from "./time";
 
 afterEach(() => vi.useRealTimers());
 
@@ -133,5 +133,33 @@ describe("History's day label", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 8, 6, 12));
     expect(dayLabel(new Date(2026, 8, 6, 8).toISOString())).toBe("Today");
+  });
+});
+
+describe("Debug's clock, which is the host's and not this machine's", () => {
+  it("keeps_the_hosts_own_wall_time_rather_than_converting_it_into_this_zone", () => {
+    // The one clock in the product that is deliberately not local. A log line's timestamp
+    // arrives from wherever the process ran, and converting it would make a line from an
+    // ssh session read at a time nobody on either machine saw. So the hours, minutes and
+    // seconds are taken out of the string as written and the offset is discarded with the
+    // rest: `+02:00` says which zone the host was in and the reader is looking at that
+    // host's log.
+    expect(timeOf("2026-08-17T09:41:02.123+02:00")).toBe("09:41:02");
+    expect(timeOf("2026-08-17T09:41:02Z")).toBe("09:41:02");
+    // Midnight, which is the value a parse-then-format round trip is most likely to move.
+    expect(timeOf("2026-08-17T00:00:00-07:00")).toBe("00:00:00");
+  });
+
+  it("returns_an_unreadable_stamp_verbatim_rather_than_calling_it_an_invalid_date", () => {
+    // The honesty rule at the smallest scale it operates at. A line whose timestamp Tervin
+    // cannot read is a line it still has to draw, and `Invalid Date` in the column would be
+    // this product's own failure printed where the host's answer belongs. What it does
+    // instead is hand back what it was given, so a reader sees the thing that could not be
+    // parsed and can say why.
+    expect(timeOf("timestamp unavailable")).toBe("timestamp unavailable");
+    expect(timeOf("")).toBe("");
+    // No `T`, so nothing matched: a date with no time in it is not a time, and inventing
+    // 00:00:00 for it would be a clock reading Tervin made up.
+    expect(timeOf("2026-08-17")).toBe("2026-08-17");
   });
 });

@@ -73,7 +73,7 @@ describe("History composed from Glow", () => {
     const chips = container.querySelectorAll(".history-controls .glow-chip.is-filter");
     expect(chips).toHaveLength(6);
     expect(container.querySelectorAll(".history-controls .glow-chip-badge.tabular")).toHaveLength(4);
-    expect(container.querySelector(".history-controls select, .history-controls .btn, .history-controls .filter-chip")).toBeNull();
+    expect(container.querySelector(".history-controls select, .history-controls .btn")).toBeNull();
     expect([...container.querySelectorAll(".history-session.glow-panel")].map((panel) => [...panel.querySelectorAll(".block-line code")].map((code) => code.textContent))).toEqual([["first"], ["second"], ["third"]]);
     fireEvent.click(screen.getByTestId("history-about"));
     expect(container.querySelectorAll(".history-slowest .glow-pill")).toHaveLength(3);

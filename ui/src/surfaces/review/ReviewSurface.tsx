@@ -60,7 +60,7 @@ export function ReviewSurface() {
                 {review.checkout && <Select {...review.checkout} />}
               </div>
               <div className="review-file-scroll grow">
-                <Table columns={review.columns} label={review.tableLabel}>
+                <Table columns={review.columns} label={review.tableLabel} layout="fixed">
                   {review.files.map((file) => (
                     <Row key={file.path} selected={file.selected} title={file.path} onClick={file.onSelect}>
                       <Cell>
