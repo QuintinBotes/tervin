@@ -55,7 +55,7 @@ describe("choosing a renderer", () => {
     markerFromADeadRun("webgl");
     const next = chooseRenderer();
 
-    expect(next.mode).toBe("canvas");
+    expect(next.mode).toBe("dom");
     expect(next.reason).toContain("stopped responding");
     // The marker is consumed, or the step would repeat on every launch from here on.
     expect(localStorage.getItem(ATTEMPT)).toBeNull();
@@ -66,15 +66,15 @@ describe("choosing a renderer", () => {
     // predates the format; discarding it would skip the step down it was written to cause.
     localStorage.setItem(ATTEMPT, "webgl");
 
-    expect(chooseRenderer().mode).toBe("canvas");
+    expect(chooseRenderer().mode).toBe("dom");
   });
 
   it("a_pane_does_not_read_the_marker_another_pane_just_wrote_as_a_crash", () => {
     // Two panes mount in one React commit when a tab is split, and each asks which
     // renderer to use. With an unstamped marker the second read the first's as a dead
-    // run's, stepped down, and recorded a fallback nothing had gone wrong with — after
-    // which every launch drew with canvas and Settings reported a GPU crash that never
-    // happened. Three panes walked it to the DOM renderer.
+    // run's, stepped down, and recorded a fallback nothing had gone wrong with, after
+    // which every launch drew with the slow renderer and Settings reported a GPU crash
+    // that never happened.
     markRendererAttempt("webgl");
 
     expect(chooseRenderer()).toEqual({ mode: "webgl", reason: null });
@@ -97,7 +97,7 @@ describe("choosing a renderer", () => {
 
     // Silently, on this second launch: the reason was said once, at the moment it
     // happened. Settings is where it stays visible.
-    expect(chooseRenderer()).toEqual({ mode: "canvas", reason: null });
+    expect(chooseRenderer()).toEqual({ mode: "dom", reason: null });
   });
 
   it("cannot step below the DOM renderer, which needs nothing of the GPU", () => {
@@ -113,17 +113,47 @@ describe("choosing a renderer", () => {
     localStorage.setItem(ATTEMPT, "metal");
     expect(chooseRenderer()).toEqual({ mode: "webgl", reason: null });
   });
+
+  it("an_install_that_pinned_canvas_before_the_rung_went_starts_over_on_webgl", () => {
+    // Not a defensive case: `canvas` is a value this product itself wrote into this key,
+    // from a Settings row that offered it, and `localStorage` outlives the upgrade that
+    // took the rung away. What it must not do is keep a machine on a renderer no build
+    // can construct any more, silently, with a pin the panel would draw as a fourth
+    // option that is not there. Unreadable is the correct reading, and the fall-through
+    // below is where an unreadable pin lands.
+    localStorage.setItem(FORCE, "canvas");
+    localStorage.setItem(FELL_BACK, "canvas");
+    localStorage.setItem(FELL_BACK_FROM, "webgl");
+
+    expect(pinnedRenderer()).toBeNull();
+    expect(rendererFellBack()).toBeNull();
+    expect(chooseRenderer()).toEqual({ mode: "webgl", reason: null });
+  });
+
+  it("a_run_that_died_on_canvas_still_steps_down_rather_than_being_read_as_nothing", () => {
+    // The other half of the case above, and the one that decides between two readings of
+    // the same stale value. A marker naming a rung this build does not have is still a
+    // run that stopped responding, so the answer is the floor rather than the default:
+    // reading it as "no marker" would put the next launch back on the renderer whose
+    // crash wrote it.
+    markerFromADeadRun("canvas");
+
+    const next = chooseRenderer();
+    expect(next.mode).toBe("dom");
+    expect(next.reason).toContain("stopped responding");
+  });
 });
 
 describe("the record of a step down", () => {
   it("names_both_the_renderer_it_left_and_the_one_it_landed_on", () => {
-    // The pair is the point. "Stepped down to canvas" cannot be turned back into
-    // "stepped down from webgl", because the step is clamped at the bottom of the
-    // ladder — a fallback recorded as `dom` may have come from `canvas` or from `dom`.
+    // The pair is the point, and two rungs did not make it one. "Stepped down to dom"
+    // cannot be turned back into "stepped down from webgl", because the step is clamped
+    // at the bottom of the ladder: a fallback recorded as `dom` may have come from
+    // `webgl`, from `dom` itself, or from a rung this build has retired.
     markerFromADeadRun("webgl");
     chooseRenderer();
 
-    expect(rendererFellBack()).toEqual({ from: "webgl", to: "canvas" });
+    expect(rendererFellBack()).toEqual({ from: "webgl", to: "dom" });
   });
 
   it("says the origin is unknown rather than inferring one from the rung below", () => {
@@ -137,7 +167,7 @@ describe("the record of a step down", () => {
   it("trying_the_fast_renderer_again_puts_the_next_launch_back_on_webgl", () => {
     markerFromADeadRun("webgl");
     chooseRenderer();
-    expect(chooseRenderer().mode).toBe("canvas");
+    expect(chooseRenderer().mode).toBe("dom");
 
     resetRendererFallback();
 

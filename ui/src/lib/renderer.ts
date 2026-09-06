@@ -1,12 +1,24 @@
 /**
  * Choosing a terminal renderer, and surviving one that crashes.
  *
- * xterm.js can draw through WebGL, a 2D canvas, or the DOM. WebGL is what keeps a
- * streaming build log at frame rate, so it is the right default — but it runs
- * inside a system webview talking to a real GPU driver, and that path can fail in
- * ways JavaScript cannot catch. A `try`/`catch` around addon construction only
- * handles a *thrown* error; if the GPU process aborts, the whole web content
- * process dies and the window goes blank with no exception to catch.
+ * xterm.js draws through WebGL or through the DOM. WebGL is what keeps a streaming
+ * build log at frame rate, so it is the right default, but it runs inside a system
+ * webview talking to a real GPU driver, and that path can fail in ways JavaScript
+ * cannot catch. A `try`/`catch` around addon construction only handles a *thrown*
+ * error; if the GPU process aborts, the whole web content process dies and the
+ * window goes blank with no exception to catch.
+ *
+ * **There were three rungs until xterm.js 6.0.0, and the middle one was a 2D canvas.**
+ * `@xterm/addon-canvas` published nothing from the 6.0.0 tag: its last release, 0.7.0,
+ * carries the git head of the 5.5.0 tag and declares `@xterm/xterm@^5.0.0` as a peer,
+ * and installing it beside 6.0.0 is a peer conflict rather than a slower renderer. So
+ * the rung is gone because upstream removed it, not because it was judged unnecessary.
+ *
+ * The mechanism below is unchanged by that, and this is the reason it survives the
+ * loss: what a crash record needs is a rung *below* the one that died, not a count of
+ * how many there are. `webgl` still steps to `dom`, `dom` is still the floor, and the
+ * one thing that genuinely changed is that a machine whose driver cannot survive WebGL
+ * now lands on xterm's built-in renderer in one step instead of two.
  *
  * So the choice is made durable instead of hopeful:
  *
@@ -33,7 +45,7 @@
  * control the ladder only ever goes one way.
  */
 
-export type RendererMode = "webgl" | "canvas" | "dom";
+export type RendererMode = "webgl" | "dom";
 
 const ATTEMPT_KEY = "tervin.renderer.attempt";
 const FORCE_KEY = "tervin.renderer.force";
@@ -42,15 +54,18 @@ const FALLBACK_KEY = "tervin.renderer.fellBack";
  * The renderer that was being attempted when a run stopped responding.
  *
  * Separate from {@link FALLBACK_KEY}, which holds where it landed. Both are needed to
- * say anything useful: "stepped down to canvas" cannot be turned back into "stepped down
+ * say anything useful: "stepped down to dom" cannot be turned back into "stepped down
  * from webgl", because the step is clamped at the bottom of the ladder and a fallback
- * recorded as `dom` may have come from `canvas` or from `dom` itself. Absent in a record
+ * recorded as `dom` may have come from `webgl` or from `dom` itself. Absent in a record
  * written before this key existed, which is why every read of it is optional.
+ *
+ * Two rungs did not make this key redundant, and the paragraph above is why: the clamp
+ * is what loses the origin, and the clamp is still there at the bottom.
  */
 const FALLBACK_FROM_KEY = "tervin.renderer.fellBackFrom";
 
 /** Safest to fastest; a crash walks this list backwards. */
-const ORDER: RendererMode[] = ["dom", "canvas", "webgl"];
+const ORDER: RendererMode[] = ["dom", "webgl"];
 
 /**
  * Identifies this run inside the attempt marker.
@@ -92,26 +107,48 @@ function remove(key: string): void {
 }
 
 function isMode(value: string | null): value is RendererMode {
-  return value === "webgl" || value === "canvas" || value === "dom";
+  return value === "webgl" || value === "dom";
+}
+
+/**
+ * A rung this build no longer has, still legible in a record it wrote.
+ *
+ * `canvas` sat between the two above until xterm.js 6.0.0, and `localStorage` outlives
+ * an upgrade: a machine whose driver took a run down last week is carrying that word in
+ * one of these keys right now. Every *instruction* naming it is refused below, because
+ * this build cannot follow one; a *record* of a crash naming it is still a crash, and
+ * the honest reading of "the last run died one rung above the floor" is the floor.
+ *
+ * Refusing it there instead would put that machine back on WebGL and cost it the blank
+ * window this whole module exists to spend once and never again.
+ */
+const RETIRED_RUNGS = ["canvas"];
+
+/** Whether a stored word names a rung, whether or not this build still has it. */
+function isRung(value: string): boolean {
+  return isMode(value) || RETIRED_RUNGS.includes(value);
 }
 
 /**
  * The renderer named by an attempt marker left by a run that is not this one.
  *
  * `null` covers every way that question is answered no: no marker, a marker this run
- * wrote itself, and a marker naming something that is not a renderer.
+ * wrote itself, and a marker naming something that is not a rung.
  *
  * A marker carrying no run id is read as a previous run's. That is an install carried
  * across the update that added the stamp: the record is real and predates the format, and
  * ignoring it would silently skip the one step down it was written to cause.
+ *
+ * The answer is a `string` rather than a `RendererMode` because a record can name a rung
+ * this build retired, and `RETIRED_RUNGS` above says why that is still an answer.
  */
-function crashedRun(value: string | null): RendererMode | null {
+function crashedRun(value: string | null): string | null {
   if (value === null) return null;
   const separator = value.indexOf(" ");
-  if (separator === -1) return isMode(value) ? value : null;
+  if (separator === -1) return isRung(value) ? value : null;
   if (value.slice(0, separator) === RUN_ID) return null;
   const mode = value.slice(separator + 1);
-  return isMode(mode) ? mode : null;
+  return isRung(mode) ? mode : null;
 }
 
 /**
@@ -134,11 +171,20 @@ export function chooseRenderer(): { mode: RendererMode; reason: string | null } 
   if (attempted) {
     // Another run set this and never cleared it, so it did not survive to paint a
     // frame. Step down rather than repeating the crash.
-    const index = ORDER.indexOf(attempted);
+    //
+    // A retired rung is not in `ORDER`, so `indexOf` answers -1 and the clamp lands on
+    // the floor. That is arithmetic rather than a special case, and it is the right
+    // answer for the same reason `RETIRED_RUNGS` gives: everything this build still has
+    // above the floor is faster than the rung that just failed.
+    const index = ORDER.indexOf(attempted as RendererMode);
     const next = ORDER[Math.max(index - 1, 0)]!;
     remove(ATTEMPT_KEY);
     write(FALLBACK_KEY, next);
-    write(FALLBACK_FROM_KEY, attempted);
+    // Only when this build can name it. A retired rung written here would come back out
+    // of `rendererFellBack` as an origin it cannot spell, and "unknown" is the answer
+    // that field already has for a record it cannot read.
+    if (isMode(attempted)) write(FALLBACK_FROM_KEY, attempted);
+    else remove(FALLBACK_FROM_KEY);
     return {
       mode: next,
       reason:
@@ -204,9 +250,10 @@ export function pinnedRenderer(): RendererMode | null {
 /**
  * Whether Tervin previously stepped down from a faster renderer, and between which two.
  *
- * `from` is null for a record written before that was tracked — an install carried
- * across an update. The step is still real; only its origin is unknown, and saying so
- * is better than naming the rung above `to` and being wrong at the bottom of the ladder.
+ * `from` is null for a record written before that was tracked, which is an install
+ * carried across an update, and for one naming a rung this build retired. The step is
+ * still real; only its origin is unknown, and saying so is better than naming the rung
+ * above `to` and being wrong at the bottom of the ladder.
  */
 export function rendererFellBack(): { from: RendererMode | null; to: RendererMode } | null {
   const to = read(FALLBACK_KEY);

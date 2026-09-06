@@ -126,11 +126,17 @@ function rgb(hex: string): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** The colour xterm actually painted its viewport. */
+/**
+ * The colour xterm actually painted the well.
+ *
+ * `.xterm-scrollable-element` and not `.xterm-viewport`: since xterm.js 6.0.0 the
+ * viewport is an empty div and the scrollable element that replaced it is what carries
+ * the background xterm writes from `theme.background`.
+ */
 function viewportBackground(): string {
-  const viewport = document.querySelector<HTMLElement>(".xterm-viewport");
-  if (!viewport) throw new Error("no terminal is mounted, so nothing was painted");
-  return viewport.style.backgroundColor;
+  const painted = document.querySelector<HTMLElement>(".xterm-scrollable-element");
+  if (!painted) throw new Error("no terminal is mounted, so nothing was painted");
+  return painted.style.backgroundColor;
 }
 
 describe("the well against the workspace behind it", () => {

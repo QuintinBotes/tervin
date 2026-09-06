@@ -1403,8 +1403,17 @@ foreground and cursor are kept, its chrome colours are dropped, and the drop is 
 background that vanishes silently is a setting somebody spends an afternoon looking for.
 
 **Renderer fallback survives a GPU crash.** A marker is written before WebGL is created and cleared only
-after a frame paints; a surviving marker on next launch steps down `webgl → canvas → dom`. Without
+after a frame paints; a surviving marker on next launch steps down `webgl → dom`. Without
 it, a driver crash makes the app permanently unopenable.
+
+The ladder had three rungs until xterm.js 6.0.0 and the middle one was a 2D canvas. It went because
+upstream removed it rather than because it was judged unnecessary: `@xterm/addon-canvas` published
+nothing from the 6.0.0 tag, its last release carries the git head of the 5.5.0 tag, and it declares
+`@xterm/xterm@^5.0.0` as a peer. What the mechanism needs is a rung below the one that died, so the
+loss costs a machine with a hostile driver one step instead of two and costs the invariant nothing.
+A record written by an older build can still name that rung, and `lib/renderer.ts`'s `RETIRED_RUNGS`
+is where a marker naming it is read as the crash it was rather than as a word this build cannot
+spell.
 
 **Unhandled keys reach the terminal.** `runAction` returns a bool and only a handled action calls
 `preventDefault`, which is what keeps `vim` and `emacs` usable and why the keymap is data with

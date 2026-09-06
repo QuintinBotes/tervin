@@ -3624,33 +3624,21 @@ kbd {
 }
 
 /*
- * The thin scrollbar the well's own viewport draws.
+ * The well's own scrollbar is not written here, and this note is what used to be.
  *
- * `scrollbar-width` is the standard property and `::-webkit-scrollbar` is what WebKit
- * actually honours; both are written because the app ships in a WKWebView and the tests
- * run in a browser engine that reads the other one. Neither is required: a platform that
- * honours neither draws its own, which is the correct outcome rather than a broken one.
+ * Four rules stood at this line: `::-webkit-scrollbar` at `--sp-2` wide with a
+ * `--tervin-well-raised` thumb and a `--tervin-well-ink-2` hover, plus the standard
+ * `scrollbar-width` and `scrollbar-color` pair further down the file, both written
+ * because the app ships in a WKWebView and the tests run in an engine that reads the
+ * other one.
  *
- * Coloured out of the well, not the chrome — a scrollbar over terminal output is on the
- * well whatever the chrome is doing.
+ * xterm.js 6.0.0 replaced the viewport's native overflow with a scrollable element that
+ * paints its own slider, so `.xterm-viewport` scrolls nothing and a rule aimed at it
+ * styles a bar that is never drawn. The two colours moved to `toXtermTheme`, which is
+ * where xterm reads a slider colour from, and they are still the well's own for the same
+ * reason they were: a scrollbar over terminal output is on the well whatever the chrome
+ * is doing. The width went with the rules, because the new slider sizes itself.
  */
-.terminal-surface .xterm-viewport::-webkit-scrollbar {
-  width: var(--sp-2);
-  height: var(--sp-2);
-}
-
-.terminal-surface .xterm-viewport::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.terminal-surface .xterm-viewport::-webkit-scrollbar-thumb {
-  background: var(--tervin-well-raised);
-  border-radius: var(--radius-chip);
-}
-
-.terminal-surface .xterm-viewport::-webkit-scrollbar-thumb:hover {
-  background: var(--tervin-well-ink-2);
-}
 
 /* -------------------------------------------------------------- xterm */
 
@@ -3737,18 +3725,6 @@ kbd {
   line-height: var(--h-20);
   padding: 0 var(--sp-3);
   background: var(--tervin-raised);
-}
-
-/*
- * The standard half of the scrollbar above, which Firefox and recent Chromium honour and
- * WebKit does not. Both halves are written because neither is universal; the colours are
- * the same two the `::-webkit-` rules name, so a platform honouring either draws the same
- * bar, and a platform honouring neither draws its own — which is the right outcome and
- * not a defect to work around.
- */
-.xterm .xterm-viewport {
-  scrollbar-width: thin;
-  scrollbar-color: var(--tervin-well-raised) transparent;
 }
 
 /* ---------------------------------------------------------------- bell */

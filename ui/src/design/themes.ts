@@ -1967,6 +1967,24 @@ export function toXtermTheme(
     // Without this xterm falls back to a flat grey of its own, which is the one colour
     // in the well that belongs to neither the chrome nor the palette.
     selectionInactiveBackground: c.tokens.selectionInactive,
+    // The well's own scrollbar, which is xterm's to draw since 6.0.0 and was the
+    // stylesheet's before it.
+    //
+    // 5.5 gave the viewport a native overflow and `base.css` coloured it with
+    // `::-webkit-scrollbar-thumb` and `scrollbar-color`. 6.0.0 replaced the viewport
+    // with a scrollable element that paints its own slider from these three theme
+    // colours, so a stylesheet rule naming `.xterm-viewport` now styles a bar nothing
+    // draws. The two values below are the two that rule carried, moved rather than
+    // reinvented, which is why the well's scrollbar did not change appearance with the
+    // upgrade. The third is xterm's own extra state: pressed goes one step past hover,
+    // to the well's brighter ink, because a slider held under the pointer that looked
+    // exactly like a hovered one would say nothing about being held.
+    //
+    // Well tokens and not chrome ones, for the reason the deleted rule gave: a scrollbar
+    // over terminal output is on the well whatever the chrome is doing.
+    scrollbarSliderBackground: c.tokens.wellRaised,
+    scrollbarSliderHoverBackground: c.tokens.wellInk2,
+    scrollbarSliderActiveBackground: c.tokens.wellInk,
     // xterm computes selection foreground itself when omitted, which keeps text
     // readable across palettes better than a fixed value would.
     black: p.ansi.black,

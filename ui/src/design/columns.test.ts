@@ -2047,8 +2047,12 @@ function wellColumns(
   // The surface area's padding, and one more of it for the gap when the inspector is the
   // second flex item in that row.
   const surface = rung("--surface-pad") * (inspector ? 3 : 2);
-  // The pane's own inset, the two 1px well borders and xterm's 15px scrollbar gutter.
-  const pane = sp(3) * 2 + 2 + 15;
+  // The pane's own inset, the two 1px well borders and xterm's 14px scrollbar gutter.
+  // 14 rather than the 15 that stood here until xterm.js 6.0.0: `FitAddon` reserves
+  // `overviewRuler.width || 14` now, where it used to subtract a `Viewport.scrollBarWidth`
+  // whose zero-measurement fallback was 15 and which macOS overlay scrollbars made the
+  // answer every time.
+  const pane = sp(3) * 2 + 2 + 14;
   const tabs = verticalTabs ? constant("App.tsx", "TAB_STRIP_W") : 0;
   // The surface rail, which stands between the window edge and every surface and is the
   // only one of these that is always drawn. Read out of `glow.css`, which is where the two
@@ -2135,7 +2139,7 @@ describe("the terminal well at the narrowest window the config permits", () => {
     // else in the suite can see it.
     const stated = constant("App.tsx", "INSPECTOR_FIXED_CHROME");
     const derived =
-      rung("--inspector-w") + rung("--surface-pad") * 3 + sp(3) * 2 + 2 + 15;
+      rung("--inspector-w") + rung("--surface-pad") * 3 + sp(3) * 2 + 2 + 14;
     expect(
       derived,
       `App.tsx reserves ${stated}px of fixed chrome beside the well; the tokens it ` +

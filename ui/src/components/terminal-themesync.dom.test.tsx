@@ -121,7 +121,7 @@ describe("a pane under a theme that follows the system", () => {
     const view = render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
     await waitFor(() => expect(paneObservability(PANE)).toEqual({ kind: "observed" }));
 
-    const viewport = view.container.querySelector(".xterm-viewport") as HTMLElement;
+    const viewport = view.container.querySelector(".xterm-scrollable-element") as HTMLElement;
     // Glow's well, because the system is dark and Glow is the chrome sync resolves dark
     // to. Not Paper's, which is what the record holds for when sync is off: a pane whose
     // well came from `chromeId` would sit a shade apart from the workspace around it,
@@ -139,7 +139,7 @@ describe("a pane under a theme that follows the system", () => {
   it("repaints_in_place_when_the_system_changes_under_it", async () => {
     const view = render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
     await waitFor(() => expect(paneObservability(PANE)).toEqual({ kind: "observed" }));
-    const viewport = view.container.querySelector(".xterm-viewport") as HTMLElement;
+    const viewport = view.container.querySelector(".xterm-scrollable-element") as HTMLElement;
 
     // What arrives from `tauri://theme-changed`, through the store, exactly as App.tsx
     // passes it on.
@@ -156,6 +156,6 @@ describe("a pane under a theme that follows the system", () => {
     // In place: the same element, so the session underneath it was not restarted. A
     // remount here would kill the shell, which is the reason appearance is applied to a
     // live terminal rather than by rebuilding one.
-    expect(view.container.querySelector(".xterm-viewport")).toBe(viewport);
+    expect(view.container.querySelector(".xterm-scrollable-element")).toBe(viewport);
   });
 });

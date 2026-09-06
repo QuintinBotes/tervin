@@ -129,7 +129,9 @@ changes not to make.
   621. Three explanations were tested and are false: forced layout costs 0.0 ms at both
   counts, the document holds one stylesheet of 260 rules at both counts, and the grid is
   smallest where the cost is highest. Attributing it further needs instrumentation inside
-  `@xterm/xterm`, which nobody has patched.
+  `@xterm/xterm`, which nobody has patched. **Superseded**: the section below took it again
+  on xterm.js 6.0 and the growth is not there. The figures here are left as taken rather
+  than corrected, because they were correct on the build they were taken on.
 - **WebGL is not the cost.** `new WebglAddon()` is 0.0 ms a pane at every count up to
   twelve, and `term.loadAddon(webgl)` — where the context is actually created — is 7.6 ms a
   pane at five and 7.9 at twelve, flat rather than contended. All twelve contexts attached
@@ -144,6 +146,49 @@ changes not to make.
   request to the last resolve is 139 ms while the durations sum to 932 — they are
   concurrent. A pane's saved screen caps at 2000 lines, about 112 KB, and writing 1 MB into
   a live pane flushes in 21 ms.
+
+### `term.open(host)` no longer grows with the panes already open
+
+Taken on 7 September 2026, on `@xterm/xterm@6.0.0`, because the row above is a number from
+5.5 and the upgrade rewrote the two services it was about: 6.0 replaced the viewport with a
+scrollable element and moved decoration and render work with it. A number from 5.5 is not a
+number from 6.0, so it was taken again rather than carried forward.
+
+| | method | five panes | twelve panes |
+|---|---|---|---|
+| `term.open(host)`, per pane | marks either side of `openDetached` | **2.8** (2.4–3.2) | **2.1** (1.9–2.1) |
+| `term.open(host)`, summed | the same, added up | 14 (12–16) | 25 (23–25) |
+| every pane's mount effect, summed | marks at the top and bottom of it | 24 (23–24) | 44 (44–47) |
+| the switch to the last pane's first byte | mark at the click, mark at the first PTY chunk | 164 (163–173) | 372 (369–448) |
+| process start to the page's `timeOrigin` | the spawn's wall clock against `performance.timeOrigin` | 267 (256–271) | 274 (269–282) |
+| ... to the startup effect running | the mark at the top of it | 424 (413–428) | 435 (426–442) |
+| the awaited `Promise.all` inside it | marks either side | 7 (7–8) | 7 (7–8) |
+
+Medians of five launches with the range beside them, milliseconds. **The growth is gone**:
+per pane the cost is flat, and at twelve it is *lower* than at five rather than 2.4 times
+higher. All twelve terminals still open.
+
+**How it was measured.** `pnpm e2e:build`, then the `--features e2e` binary launched
+directly with a throwaway `HOME` and `TAURI_WEBDRIVER_PORT` and driven over raw W3C
+WebDriver, exactly as the startup section above describes, with the same empty `.zshrc` and
+the same fixture repository as the project. Temporary `performance.now()` marks were pushed
+into a page global and read back with `execute/sync`; they are reverted, and the three files
+that carried them are byte-identical to what they were before. The session is a single tab
+holding a row of five, then twelve, panes, written into the profile's `workspaces` table as
+the row `workspace_save` writes. A warm-up launch is discarded before each set. Apple
+Silicon, macOS 26.6.2, Darwin 25.6.0; dev profile, optimized with debuginfo, not `--release`.
+
+**Two things about the method are not what the row above did, and both change what the
+numbers mean.** The v3 shell opens every launch on Board, and no pane mounts until the
+Terminal surface is on screen, so the panes are asked for by clicking Terminal in the
+surface rail and the pane rows are timed from a mark pushed immediately before that click
+rather than from the process starting. And `openDetached` landed between the two
+measurements: it opens each terminal outside the document, which the startup section credits
+with 21.0 ms attached against 5.0 detached for the first pane. **So this measurement cannot
+say how much of the improvement is the upgrade's and how much is `openDetached`'s**, and
+nothing here should be read as attributing it to either. What it does say is that the shape
+the old row described, a cost that climbs with each terminal already open, is not the shape
+this build has.
 
 ### What none of this covers
 

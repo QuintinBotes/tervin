@@ -994,14 +994,18 @@ function RendererField() {
           Use
         </span>
         {/* `auto` rather than `null` as the id: a segment is addressed by a string, and
-            "no pin" is a choice a reader makes exactly like the other three. It is turned
+            "no pin" is a choice a reader makes exactly like the other two. It is turned
             back into `null` in one place, on the way out, so nothing downstream has to
-            know the control spelled it differently. */}
+            know the control spelled it differently.
+
+            Three options rather than four since xterm.js 6.0.0, which published no canvas
+            addon. A Canvas segment beside these would be a control for a renderer no
+            build can construct, which is the disabled control this product refuses more
+            plainly than it refuses a missing one. */}
         <ChoiceRow
           options={[
             { id: "auto", label: t("settings.renderer.auto") },
             { id: "webgl", label: "WebGL" },
-            { id: "canvas", label: t("settings.renderer.canvas") },
             { id: "dom", label: "DOM" },
           ]}
           value={pinned ?? "auto"}
@@ -1010,9 +1014,7 @@ function RendererField() {
               ? t("settings.renderer.auto.why")
               : pinned === "webgl"
                 ? t("settings.renderer.webgl.why")
-                : pinned === "canvas"
-                  ? t("settings.renderer.canvas.why")
-                  : t("settings.renderer.dom.why")
+                : t("settings.renderer.dom.why")
           }
           onChange={(id) => {
             const mode = id === "auto" ? null : (id as RendererMode);

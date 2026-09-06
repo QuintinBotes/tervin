@@ -548,7 +548,6 @@ export function shadowedByGlobalHotkey(
 /** How a renderer mode is written in prose, since "webgl" is a key and not a name. */
 export const RENDERER_NAMES: Record<RendererMode, string> = {
   webgl: "WebGL",
-  canvas: "canvas",
   dom: "DOM",
 };
 

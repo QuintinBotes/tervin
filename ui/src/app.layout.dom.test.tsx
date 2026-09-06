@@ -46,10 +46,11 @@ import { LAYOUT_MODES, useWorkspace, type ThreadView } from "./lib/store";
  * One pixel either side of the width the inspector needs, named so a failure says which
  * side it is.
  *
- * 1112 is the measured width at which the well still holds 80 columns with the inspector
- * beside it; 1111 is the width at which it holds 79. It was 1048 and the difference is the
- * surface rail: 64px of collapsed rail stands between the window edge and every surface, so
- * the inspector has to close 64px sooner than it did.
+ * 1111 is the measured width at which the well still holds 80 columns with the inspector
+ * beside it; 1110 is the width at which it holds 79. It was 1048 before the surface rail,
+ * whose collapsed 64px stands between the window edge and every surface, and it was 1112
+ * until xterm.js 6.0.0: the fit addon reserves 14px for the scrollbar now where it used to
+ * reserve a measured 15, so the well is a pixel wider and the threshold a pixel lower.
  *
  * Both are *below* the 1280 the window config permits, and that is deliberate rather than
  * an oversight. `app.harness` sets `window.innerWidth` directly, which is what a test can
@@ -58,8 +59,8 @@ import { LAYOUT_MODES, useWorkspace, type ThreadView } from "./lib/store";
  * took. The user-visible consequence is the opposite one and `design/columns.test.ts` holds
  * it: at every width the product actually permits, the inspector fits.
  */
-const INSPECTOR_FITS = 1112;
-const INSPECTOR_DOES_NOT_FIT = 1111;
+const INSPECTOR_FITS = 1111;
+const INSPECTOR_DOES_NOT_FIT = 1110;
 
 /** The two ends of the resize the spec's exit criterion names. */
 const WIDE = 1920;
@@ -451,11 +452,11 @@ describe("the width the inspector needs, against the controls that change it", (
     expect(inspector(container)).not.toBeNull();
   });
 
-  it("still answers 1112 at the appearance the measurement was taken at", async () => {
+  it("still answers 1111 at the appearance the measurement was taken at", async () => {
     // The regression that matters in the other direction. The threshold moved from a
     // constant to a computation, and a computation that quietly disagreed with the
-    // measurement would be a number nobody took. 1112 is 1048 plus the collapsed rail,
-    // which is the one term the v3 shell added to it.
+    // measurement would be a number nobody took. 1111 is 1048 plus the collapsed rail the
+    // v3 shell added, less the pixel xterm.js 6.0.0 gave back at the scrollbar.
     setWindowWidth(INSPECTOR_FITS);
     const { container } = await mountApp();
     expect(inspector(container)).not.toBeNull();

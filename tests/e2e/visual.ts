@@ -987,7 +987,7 @@ async function photograph(
  * renderer injects `@keyframes blink_block_${terminalClass}` at `1s step-end infinite` for
  * the cursor, one per terminal instance, and this application had stepped down to that
  * renderer — which is what `SIGTERM` teardown does over enough runs, as `clearNoticeRail`
- * records. The WebGL and canvas renderers paint the cursor and inject nothing. So the
+ * records. The WebGL renderer paints the cursor and injects nothing. So the
  * throw was accusing Tervin's interface of a design violation belonging to a dependency,
  * on a machine state this harness produces routinely, and it took every picture in the
  * suite with it — the failure §23.7 says gets a visual suite deleted, arriving from the
@@ -1287,15 +1287,16 @@ function probeForCapture(selector: string, card: boolean, locate: string[]) {
    * Read off the document rather than out of the application's own state, which would
    * need a hook into `ui/src` that exists only for this. xterm's DOM renderer names
    * itself: it adds `xterm-dom-renderer-owner-<n>` to the terminal element and draws
-   * rows of spans. The other two paint into a canvas and put nothing else in the
-   * document, so this cannot tell WebGL from canvas and says so rather than guessing.
+   * rows of spans. WebGL paints into a canvas and puts nothing else in the document.
+   *
+   * The canvas answer used to be ambiguous, because a 2D canvas renderer sat between the
+   * two and left the same mark. xterm.js 6.0.0 published no canvas addon, so a canvas
+   * under `.xterm-screen` now has exactly one author.
    */
   function whichRendererDrewTheTerminal(): string {
     if (document.querySelector(".xterm") === null) return "no terminal on screen";
     if (document.querySelector('[class*="xterm-dom-renderer-owner-"]') !== null) return "dom";
-    if (document.querySelector(".xterm-screen canvas") !== null) {
-      return "canvas or webgl (the document cannot tell them apart)";
-    }
+    if (document.querySelector(".xterm-screen canvas") !== null) return "webgl";
     return "unrecognised: a terminal is mounted and neither renderer's mark is on it";
   }
 
@@ -2101,7 +2102,7 @@ export interface BaselineRecord {
   readonly crop: DeviceRect;
   /**
    * Which renderer was drawing the terminal, in the words `probeForCapture` reads off
-   * the document — `dom`, `canvas or webgl (…)`, or that no terminal was on screen.
+   * the document: `dom`, `webgl`, or that no terminal was on screen.
    *
    * **Recorded and deliberately not compared**, which is the opposite of every field in
    * `CaptureConditions` and needs the argument stated. The renderer is exactly the kind
@@ -2128,8 +2129,8 @@ export interface BaselineRecord {
  *
  * Zero rather than `image.ts`'s `DEFAULT_COLOUR_THRESHOLD` of 0.02, and the difference
  * between the two is the difference between the questions they answer. That default is
- * sized for a *renderer generation changing under the same string* — the WebGL to canvas
- * to DOM step-down after a GPU crash — which repaints the terminal. Nothing in this
+ * sized for a *renderer generation changing under the same string*, the WebGL to DOM
+ * step-down after a GPU crash, which repaints the terminal. Nothing in this
  * lane photographs the terminal (see `NEVER_IN_A_BASELINE`), and the chrome around it is
  * drawn by the webview's own compositor, which two runs of the same build on the same
  * display do identically.

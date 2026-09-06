@@ -888,10 +888,10 @@ rather than restating it, and measures the bar, the rail and the well against it
   chose, and the three breakpoints in the table above hide nothing, which is what let it go.
 - **The context inspector force-closes below the width at which the well would hold fewer than 80 columns,
   and that width is computed rather than chosen.** 330 of inspector, 14 of surface padding each side and
-  14 of gap, the pane's own 8 each side, two 1px well borders and xterm's 15px scrollbar gutter; plus the
+  14 of gap, the pane's own 8 each side, two 1px well borders and xterm's 14px scrollbar gutter; plus the
   file explorer and a vertical tab strip when either is on, because both stand between the window edge and
   the well; against a cell measured at 8.0361px at the default `fontSize: 13` and scaled from there. At
-  the defaults that is **1048px**; with the explorer open it is around 1374, and at `fontSize: 20` around
+  the defaults that is **1047px**; with the explorer open it is around 1374, and at `fontSize: 20` around
   1395. A force-close is the *layout's* answer and is
   held apart from the user's, so widening the window reopens what was asked for; and while it is in force
   `⌘B` says why rather than toggling a column that cannot be drawn.

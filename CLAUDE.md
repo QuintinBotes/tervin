@@ -319,7 +319,10 @@ Breaking one of these looks harmless and is not.
   one that switches to a blank rectangle is a silent disabled control.
 - **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
   created and cleared only after a frame paints; a surviving marker steps down
-  `webgl → canvas → dom` on next launch.
+  `webgl → dom` on next launch. Two rungs since xterm.js 6.0.0, which published no
+  canvas addon: `@xterm/addon-canvas`'s last release carries the 5.5.0 git head and
+  declares `@xterm/xterm@^5.0.0`. The mechanism needs a rung below the one that died,
+  not three of them.
 - **Unhandled keys reach the terminal.** `runAction` returns a bool, and only a handled
   action calls `preventDefault`. This is what keeps `vim` and `emacs` usable, and it is
   why the keymap is data with context scoping rather than a chain of `if` statements.

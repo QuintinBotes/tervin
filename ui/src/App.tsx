@@ -391,9 +391,15 @@ const WELL_MIN_COLUMNS = 80;
  *
  * `--inspector-w` at 330, `--surface-pad` twice for zone 2's padding and once more for
  * its gap (372 in all), then the pane's own `--sp-3` on each side, the two 1px well
- * borders and xterm's 15px scrollbar gutter (33).
+ * borders and xterm's 14px scrollbar gutter (32).
+ *
+ * The gutter was 15 until xterm.js 6.0.0. `FitAddon` used to subtract the `Viewport`'s
+ * own `scrollBarWidth`, which fell back to 15 whenever the measurement came out at zero,
+ * and overlay scrollbars on macOS made that the answer every time. 0.11.0 reserves
+ * `overviewRuler.width || 14` instead, with no measurement and no `Viewport` to ask, so
+ * the well is one pixel wider than it was and this constant is one smaller.
  */
-const INSPECTOR_FIXED_CHROME = 405;
+const INSPECTOR_FIXED_CHROME = 404;
 
 /**
  * A vertical tab strip's width plus nothing else — it draws no border and no fill.

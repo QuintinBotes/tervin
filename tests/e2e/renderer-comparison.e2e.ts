@@ -79,14 +79,14 @@ const LAUNCHES = Math.max(1, Number(process.env.TERVIN_E2E_LAUNCHES ?? "1") || 1
 /**
  * Pin the renderer, and answer with what the window will draw with.
  *
- * Left alone, the pane picks whatever rung of the `webgl → canvas → dom` ladder the
+ * Left alone, the pane picks whatever rung of the `webgl → dom` ladder the
  * last run left behind — and this run found `dom`, because a previous run of the suite
  * was killed while a marker was set and a killed run is indistinguishable from a GPU
  * crash by design. A throughput figure taken on the DOM renderer would be published as
  * Tervin's and be nobody's: `webgl` is the default a user gets. So it is pinned, and the
  * pin and any fallback recorded beside the number are what the reader is owed.
  */
-async function pinRenderer(mode: "webgl" | "canvas" | "dom"): Promise<void> {
+async function pinRenderer(mode: "webgl" | "dom"): Promise<void> {
   await browser.execute((value: string) => {
     localStorage.setItem("tervin.renderer.force", value);
     localStorage.removeItem("tervin.renderer.fellBack");

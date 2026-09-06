@@ -185,8 +185,8 @@ describe("a program taking the grid, and what the workspace says about it", () =
     // colour and the cells changing colour are two separate mechanisms and either could
     // land without the other. A pane whose padding ring went dark around a grid that did
     // not is the failure this second read exists to catch.
-    const grid16 = () => document.querySelector<HTMLElement>(".xterm-viewport")!.style
-      .backgroundColor;
+    const grid16 = () =>
+      document.querySelector<HTMLElement>(".xterm-scrollable-element")!.style.backgroundColor;
     const rgb = (hex: string) =>
       `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
 

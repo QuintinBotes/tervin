@@ -1483,10 +1483,8 @@ export const STRINGS = {
     "Tervin could not read your terminal profiles. The reason is in the notice rail; nothing here has been changed.",
   "settings.renderer.auto": "Automatic",
   "settings.renderer.auto.why": "WebGL, stepping down on its own if a run does not survive it.",
-  "settings.renderer.canvas": "Canvas",
-  "settings.renderer.canvas.why": "A 2D canvas. Slower than WebGL, faster than the DOM.",
   "settings.renderer.dom.why":
-    "xterm's built-in renderer. The slowest and the one with no GPU in the path.",
+    "xterm's built-in renderer. The slower of the two and the one with no GPU in the path.",
   "settings.renderer.none": "No pane has attached a renderer yet, so there is nothing to report.",
   "settings.renderer.webgl.why": "The fastest, and the one that can take the window down with it.",
   "settings.title.newPane": "Split the focused pane instead of opening a tab",
@@ -1821,7 +1819,7 @@ export const STRINGS = {
   "settings.hotkey.hint":
     "One chord, held by the operating system, that brings Tervin forward and puts it away again.",
   "settings.renderer.hint":
-    "WebGL is what holds a streaming build log at frame rate; canvas and DOM are slower and equally correct.",
+    "WebGL is what holds a streaming build log at frame rate; the DOM renderer is slower and equally correct.",
   "settings.promptEditing.hint":
     "The composer only; a terminal pane always gets every keystroke untouched. ⌘⏎ sends in every mode, plain ⏎ is a newline.",
   "settings.layout.hint": "Where the tab strip and the file explorer live.",

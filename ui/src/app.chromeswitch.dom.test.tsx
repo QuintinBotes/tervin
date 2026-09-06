@@ -60,21 +60,22 @@ afterEach(() => {
  */
 function drawnWith(): string[] {
   return [...document.body.querySelectorAll("*")]
-    // xterm's own viewport is the one element that has to move, and it is not a
+    // xterm's own scrollable element is the one that has to move, and it is not a
     // component of Tervin: xterm paints it from the `background` in `toXtermTheme`,
     // which is the chrome's well. It gets its own assertion below rather than an
     // exemption, because the well *is* the difference between the chromes inside the
     // terminal, and a test that let it pass unexamined would be excusing the only
-    // colour there.
-    .filter((el) => !el.classList.contains("xterm-viewport"))
+    // colour there. `.xterm-viewport` carried this until xterm.js 6.0.0, which left it
+    // an empty div and moved the paint one element down.
+    .filter((el) => !el.classList.contains("xterm-scrollable-element"))
     .map((el) => `${el.tagName}.${el.className} {${(el as HTMLElement).style.cssText}}`);
 }
 
-/** The colour xterm actually painted its viewport, as `rgb(r, g, b)`. */
+/** The colour xterm actually painted the well, as `rgb(r, g, b)`. */
 function viewportBackground(): string {
-  const viewport = document.querySelector(".xterm-viewport");
-  if (!viewport) throw new Error("no terminal is mounted, so nothing was painted");
-  return (viewport as HTMLElement).style.backgroundColor;
+  const painted = document.querySelector(".xterm-scrollable-element");
+  if (!painted) throw new Error("no terminal is mounted, so nothing was painted");
+  return (painted as HTMLElement).style.backgroundColor;
 }
 
 /** `#rrggbb` as jsdom reports it back. */

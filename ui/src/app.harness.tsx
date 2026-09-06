@@ -25,14 +25,57 @@ import { DEFAULT_APPEARANCE, useWorkspace } from "./lib/store";
 import { DEFAULT_DISCLOSURE } from "./lib/disclosure";
 
 /**
- * The four things standing between jsdom and a mounted workspace.
+ * One terminal cell, for a document that lays nothing out.
  *
- * Every one of them is about the environment rather than about Tervin: two APIs
- * jsdom does not implement, and two choices — renderer and platform — that the
- * product already makes for itself and that jsdom would otherwise decide wrongly.
- * Nothing here changes what the app does, only what it is running inside.
+ * xterm measures a cell by putting thirty-two `W`s in a span and reading its
+ * `offsetWidth` and `offsetHeight`. jsdom answers 0 to both, and **since xterm.js 6.0.0
+ * a zero-sized cell is a terminal that cannot scroll at all**: every scroll now goes
+ * through the viewport's scrollable element, which multiplies a line count by the cell
+ * height before it moves anything, so `scrollLines`, `scrollToLine` and Shift-PageUp
+ * alike become silent no-ops. Under 5.5 the keyboard and API paths reached the buffer
+ * directly and no measurement was involved, which is why this gap is new rather than
+ * newly noticed.
+ *
+ * 8 by 15 is the advance and line box of the shipped mono stack at the appearance
+ * default. The width is `App.tsx`'s own `CELL_W_PER_FONT_PX` reading rounded to the
+ * integer `offsetWidth` returns; the height is the one number here nobody has measured,
+ * and nothing asserts on it. What the tests need of the pair is only that it is positive
+ * and stable, because a distance in lines is `Math.round(scrollTop / cell)` and that is
+ * exact for any positive height.
+ *
+ * Scoped to the element xterm measures with. Everything else keeps jsdom's 0, which is
+ * the honest answer for a document with no layout.
+ */
+export function installMeasuredCell(): void {
+  const CELL_W = 8;
+  const CELL_H = 15;
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (!this.classList?.contains("xterm-char-measure-element")) return 0;
+      // Per character: xterm divides by the length of the string it put there.
+      return CELL_W * (this.textContent?.length || 1);
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.classList?.contains("xterm-char-measure-element") ? CELL_H : 0;
+    },
+  });
+}
+
+/**
+ * The five things standing between jsdom and a mounted workspace.
+ *
+ * Every one of them is about the environment rather than about Tervin: two APIs jsdom
+ * does not implement, one measurement it cannot take, and two choices, renderer and
+ * platform, that the product already makes for itself and that jsdom would otherwise
+ * decide wrongly. Nothing here changes what the app does, only what it is running inside.
  */
 export function installBrowserGaps(): void {
+  installMeasuredCell();
+
   // `TerminalPane` observes its own box, because a pane also changes size when a
   // sibling moves. jsdom implements no ResizeObserver at all, and constructing one
   // throws inside the effect. It never fires here — nothing lays out — so the pane

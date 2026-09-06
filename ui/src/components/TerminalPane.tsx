@@ -88,7 +88,6 @@ import type { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { CanvasAddon } from "@xterm/addon-canvas";
 import "@xterm/xterm/css/xterm.css";
 
 import * as api from "../lib/api";
@@ -252,11 +251,6 @@ interface Handles {
    */
   started: boolean;
   disposed: boolean;
-  /**
-   * False until `safeFit` has restored the scrollbar width this pane's terminal was
-   * built without. See `openDetached` and `restoreScrollBarWidth`.
-   */
-  scrollBarMeasured: boolean;
   /**
    * The vi-mode cursor over this pane's scrollback, or null when the mode is off.
    *
@@ -467,7 +461,11 @@ function soundBell(): void {
  * for the reason written there: nothing xterm owns lives outside the element it built.
  * This does the same thing one step earlier.
  *
- * What it costs is `scrollBarWidth`, and that is why `restoreScrollBarWidth` exists.
+ * It used to cost `scrollBarWidth`, which is why `restoreScrollBarWidth` stood below this
+ * and handed the measurement back. xterm.js 6.0.0 removed the field: `FitAddon` reserves
+ * `overviewRuler.width || 14` now instead of asking a `Viewport` that no longer exists,
+ * so a terminal opened detached and one opened attached reserve the same gutter and there
+ * is nothing left to restore.
  */
 function openDetached(term: Terminal, host: HTMLElement): void {
   // Not `document.createDocumentFragment()`: xterm reads `parent.ownerDocument`, and a
@@ -475,40 +473,6 @@ function openDetached(term: Terminal, host: HTMLElement): void {
   const scratch = document.createElement("div");
   term.open(scratch);
   if (term.element) host.replaceChildren(term.element);
-}
-
-/**
- * Give back the scrollbar width `openDetached` could not measure.
- *
- * `Viewport` sets `scrollBarWidth` once, in its constructor, and never again — and
- * `FitAddon.proposeDimensions` subtracts it from the available width before dividing by
- * the cell, so it decides the column count. Opened detached, both `offsetWidth` reads
- * are 0, `|| FALLBACK_SCROLL_BAR_WIDTH` applies, and the pane keeps 15.
- *
- * On macOS that is not a change at all: overlay scrollbars take no layout width, the
- * subtraction is 0 on a live tree too, and the fallback is what the measured path
- * already produced — 15 either way, confirmed by probing both in the running app. On a
- * platform whose scrollbars occupy space the two differ, so the measurement is taken
- * again here rather than assumed away.
- *
- * Here, and not straight after the move, because doing it there would reinstate exactly
- * the interleaving this change removes. `safeFit` runs inside the mount's deferred
- * double-`requestAnimationFrame`, by which point every pane in this batch has attached
- * and the browser lays out once for all of them. It is xterm's own expression, read off
- * the elements xterm built, so the two cannot drift apart silently.
- */
-function restoreScrollBarWidth(handles: Handles): void {
-  const root = handles.term.element;
-  if (!root) return;
-  const viewport = root.querySelector<HTMLElement>(".xterm-viewport");
-  const scrollArea = root.querySelector<HTMLElement>(".xterm-scroll-area");
-  if (!viewport || !scrollArea) return;
-  const core = (handles.term as unknown as { _core?: { viewport?: { scrollBarWidth: number } } })
-    ._core;
-  if (!core?.viewport) return;
-  // 15 is `FALLBACK_SCROLL_BAR_WIDTH` in `Viewport.ts`, and repeated here for the same
-  // reason xterm has it: a zero-width answer is an overlay scrollbar, not an absent one.
-  core.viewport.scrollBarWidth = viewport.offsetWidth - scrollArea.offsetWidth || 15;
 }
 
 /**
@@ -525,12 +489,6 @@ function restoreScrollBarWidth(handles: Handles): void {
 function safeFit(handles: Handles, host: HTMLElement): boolean {
   if (handles.disposed) return false;
   if (host.clientWidth < 2 || host.clientHeight < 2) return false;
-  // Before the first fit, because the fit is what consumes it. The guard above is also
-  // what makes this the right moment: a host with a real width has been laid out.
-  if (!handles.scrollBarMeasured) {
-    handles.scrollBarMeasured = true;
-    restoreScrollBarWidth(handles);
-  }
   try {
     handles.fit.fit();
     return true;
@@ -2855,19 +2813,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           term.loadAddon(webgl);
           attached = "webgl";
         } catch {
-          try {
-            term.loadAddon(new CanvasAddon());
-            attached = "canvas";
-          } catch {
-            // The DOM renderer stays active: slower, still correct.
-          }
-        }
-      } else if (rendererMode === "canvas") {
-        try {
-          term.loadAddon(new CanvasAddon());
-          attached = "canvas";
-        } catch {
-          // As above.
+          // The DOM renderer stays active: slower, still correct. There is no rung
+          // between the two since xterm.js 6.0.0, which published no canvas addon.
         }
       }
       // "dom" needs no addon; it is xterm's built-in renderer.
@@ -2879,10 +2826,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       handles = {
         term,
         fit,
-        // False because `openDetached` built this terminal outside the document, so its
-        // `Viewport` measured no scrollbar. `safeFit` takes the measurement once the
-        // element is attached and laid out.
-        scrollBarMeasured: false,
         // Attached by the first search to touch this pane; see the lazy-addons section.
         search: null,
         serialize,
@@ -3522,22 +3465,23 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       scheduleBehind();
     };
 
-    const scrollSub = term.onScroll(viewportMoved);
-    // `onScroll` is not the whole of scrolling, and the half it misses is the half a
-    // human performs. xterm's `Viewport.handleWheel` scrolls by writing the viewport
-    // element's `scrollTop`; the DOM `scroll` event that follows reaches its own
-    // `_handleScroll`, which asks the buffer to move with `suppressScrollEvent: true`,
-    // and `BufferService.scrollLines` then fires nothing. So wheel, trackpad and dragging
-    // the scrollbar move the view in silence — leaving the strip absent in the one case
-    // it exists for, and leaving a stale "N lines below" behind after a trackpad scroll
-    // back to the bottom, where Jump to bottom is already a no-op because there is
-    // nothing left to jump.
+    // `onScroll` is the whole of scrolling since xterm.js 6.0.0, and it was not before.
     //
-    // Registered after `open()`, so it runs after the listener xterm attached in the
-    // Viewport's constructor and reads a buffer position that has already moved. Passive:
-    // this only reads.
-    const viewportElement = host.querySelector<HTMLElement>(".xterm-viewport");
-    viewportElement?.addEventListener("scroll", viewportMoved, { passive: true });
+    // A second listener stood here until then, on the viewport element's DOM `scroll`
+    // event, because `onScroll` missed exactly the half a human performs: 5.5's
+    // `Viewport.handleWheel` scrolled by writing `scrollTop`, and the `scroll` event that
+    // followed reached `_handleScroll`, which asked the buffer to move with
+    // `suppressScrollEvent: true`, so `BufferService.scrollLines` fired nothing. Wheel,
+    // trackpad and scrollbar drag moved the view in silence, leaving the strip absent in
+    // the one case it exists for.
+    //
+    // 6.0.0 routes every scroll through the viewport's scrollable element and asks for
+    // the move with the flag off (`super.scrollLines(amount, false)`), so a wheel now
+    // fires `onScroll` like the keyboard does. The extra listener would be both
+    // unnecessary and inert: `.xterm-viewport` no longer scrolls and emits nothing.
+    // `a_wheel_scroll_reaches_the_strip_the_same_way_the_keyboard_does` in
+    // `terminal-scroll.dom.test.tsx` drives a real wheel event and is what holds this.
+    const scrollSub = term.onScroll(viewportMoved);
     // Also on resize: reflow moves every marker, so a header correct a moment ago can
     // become the wrong one without any scrolling at all.
     const resizeStickySub = term.onResize(viewportMoved);
@@ -4025,7 +3969,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       binarySub.dispose();
       resizeSub.dispose();
       scrollSub.dispose();
-      viewportElement?.removeEventListener("scroll", viewportMoved);
       resizeStickySub.dispose();
       bufferSub.dispose();
       altScreenSub.dispose();

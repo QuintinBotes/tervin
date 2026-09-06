@@ -289,9 +289,9 @@ function name(element: HTMLElement): string {
 /** Everything a component says about how it is drawn, for the two-chrome comparison. */
 function drawnWith(): string[] {
   return [...document.body.querySelectorAll("*")]
-    // xterm paints its own viewport from the chrome's well, which is the one thing that
-    // has to move; `app.chromeswitch.dom.test.tsx` owns that claim.
-    .filter((el) => !el.classList.contains("xterm-viewport"))
+    // xterm paints its own scrollable element from the chrome's well, which is the one
+    // thing that has to move; `app.chromeswitch.dom.test.tsx` owns that claim.
+    .filter((el) => !el.classList.contains("xterm-scrollable-element"))
     .map((el) => `${el.tagName}.${el.className} {${(el as HTMLElement).style.cssText}}`);
 }
 

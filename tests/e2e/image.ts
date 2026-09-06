@@ -56,8 +56,8 @@ export interface DeviceRect {
  * of 255 is not counted and six is; `image.test.ts` asserts that boundary so the
  * number written here cannot quietly stop being true. Five units is the size of the
  * drift subpixel text antialiasing produces along a glyph edge when the same string
- * is painted by a different renderer generation — which this app does on purpose, as
- * the WebGL renderer steps down to canvas and then to DOM after a GPU crash.
+ * is painted by a different renderer generation, which this app does on purpose: the
+ * WebGL renderer steps down to the DOM renderer after a GPU crash.
  *
  * It is meant to absorb that and nothing else, and the cost of it is worth stating:
  * Tervin's palette holds surface tokens a single unit apart — `#171918` and `#181A19`
