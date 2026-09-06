@@ -268,19 +268,41 @@ describe("a choice among alternatives", () => {
       "the explorer's two sides do not say which one is current",
     ).toBe(5);
 
-    // The palette grid is the one choice here that is not a `Segmented`, because fifteen
-    // previews are not a segmented control, and it keeps the pair the rule is about: the
-    // state as `aria-pressed` and the mark as the accent, agreeing with each other. A
-    // card that says it is applied and draws no outline is the half a screen reader gets
-    // right and the eye does not.
-    const cards = [...dialog.querySelectorAll("[aria-pressed]")];
-    expect(cards.length, "the palette grid lost its state").toBe(PALETTES.length);
+    // Two choices here are not `Segmented`, and both keep the pair the rule is about: the
+    // state as `aria-pressed`, and a mark that agrees with it. The chrome picker is three
+    // Glow buttons because the design draws a preview of each chrome and a segment holds
+    // only a string; the palette grid is fifteen previews for the same reason.
+    const pressed = [...dialog.querySelectorAll("[aria-pressed]")];
+    expect(pressed.length, "the chrome picker or the palette grid lost its state").toBe(
+      CHROMES.length + PALETTES.length,
+    );
+    expect(
+      pressed.filter((el) => el.getAttribute("aria-pressed") === "true").length,
+      "a chrome or a palette is current twice, or neither is",
+    ).toBe(2);
+
+    // A card that says it is applied and draws no outline is the half a screen reader
+    // gets right and the eye does not. The palette cards mark themselves with a whole
+    // 1px border; the chrome buttons take Glow's own pressed treatment, which is a class
+    // rather than an inline style, so only the cards are read through `style.border`.
+    const cards = [...pressed].filter((el) => (el as HTMLElement).style.border !== "");
+    expect(cards.length, "the palette cards stopped writing their own edge").toBe(
+      PALETTES.length,
+    );
     for (const el of cards) {
       const border = (el as HTMLElement).style.border;
       expect(
         border.includes("var(--tervin-accent)"),
         `a palette claims to be applied and draws no accent: ${el.textContent}`,
       ).toBe(el.getAttribute("aria-pressed") === "true");
+    }
+
+    // And the chrome buttons carry theirs as Glow's class, which is what keeps the state
+    // and the mark one fact rather than two that can disagree.
+    for (const chrome of CHROMES) {
+      const button = dialog.querySelector(`[data-testid="chrome-${chrome.id}"]`)!;
+      expect(button.className).toContain("glow-button");
+      expect((button as HTMLElement).getAttribute("style")).toBeNull();
     }
   });
 });

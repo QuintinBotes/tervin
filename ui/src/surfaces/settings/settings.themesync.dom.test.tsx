@@ -50,36 +50,13 @@ function inForce(): string {
   return activeChromeId(s.appearance, s.systemAppearance);
 }
 
-/**
- * The chrome picker, open, and the rows in it.
- *
- * The control is Glow's `Select`: a field that names the chrome in force and a listbox of
- * offers behind it. A chrome is chosen by its own name, which is what a reader sees on the
- * row, and an offer that cannot be taken carries the reason on itself rather than being
- * greyed in silence.
- */
-function openPicker(view: ReturnType<typeof render>): void {
-  // The field, found by the popup it owns rather than by the chrome it names: its label
-  // is whichever chrome is in force, which is the thing under test.
-  fireEvent.click(
-    view.container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!,
-  );
-}
-
-/** One chrome's row in the open list, by the name drawn on it. */
-function offer(view: ReturnType<typeof render>, id: string): HTMLElement {
-  const chrome = CHROMES.find((c) => c.id === id)!;
-  return view.getByRole("option", { name: chrome.name });
-}
-
 describe("choosing the chrome", () => {
   it("pressing_a_chrome_repaints_the_workspace_rather_than_filing_a_preference", () => {
     // Appearance is the section Settings opens on, so no navigation.
     const view = render(<SettingsSurface />);
     expect(inForce()).toBe(DEFAULT_CHROME_ID);
 
-    openPicker(view);
-    fireEvent.click(offer(view, PAPER_CHROME_ID));
+    fireEvent.click(view.getByTestId(`chrome-${PAPER_CHROME_ID}`));
 
     expect(useWorkspace.getState().appearance.chromeId).toBe(PAPER_CHROME_ID);
     expect(inForce()).toBe(PAPER_CHROME_ID);
@@ -90,42 +67,42 @@ describe("choosing the chrome", () => {
 
   it("exactly_three_chromes_are_offered_and_none_is_a_theme_picker", () => {
     const view = render(<SettingsSurface />);
-    openPicker(view);
 
     // Every chrome that ships, read off `CHROMES` rather than named, so a fourth arrives
     // in this picker or fails here. Three today: Glow, Graphite, Paper.
     for (const chrome of CHROMES) {
-      expect(offer(view, chrome.id), chrome.id).toBeTruthy();
+      expect(view.getByTestId(`chrome-${chrome.id}`), chrome.id).toBeTruthy();
     }
     expect(CHROMES).toHaveLength(3);
-    expect(offer(view, PAPER_CHROME_ID)).toBeTruthy();
-    expect(offer(view, GRAPHITE_CHROME_ID)).toBeTruthy();
+    expect(view.getByTestId(`chrome-${PAPER_CHROME_ID}`)).toBeTruthy();
+    expect(view.getByTestId(`chrome-${GRAPHITE_CHROME_ID}`)).toBeTruthy();
     // The pair of selects the fused theme needed. Their absence is the point: two
     // dropdowns naming whole themes would be offering a choice the product no longer has.
     expect(view.queryByTestId("theme-sync-light")).toBeNull();
     expect(view.queryByTestId("theme-sync-dark")).toBeNull();
   });
 
-  it("no_chrome_can_be_taken_while_the_system_is_deciding_and_each_row_says_why", () => {
+  it("the_three_buttons_stop_being_pressable_while_the_system_is_deciding_and_each_says_why", () => {
     useWorkspace.setState({
       appearance: { ...DEFAULT_APPEARANCE, themeSync: true },
       systemAppearance: "light",
     });
     const view = render(<SettingsSurface />);
-    openPicker(view);
 
-    // Not choosable, because with sync on they cannot act, and said out loud in the same
+    // Disabled, because with sync on they cannot act, and said out loud in the same
     // breath, because a silently disabled control is an instant reject in this product.
-    // `aria-disabled` and not `disabled`: the row stays where the arrows can reach it, so
-    // the one reader who most needs the sentence is the one who can still land on it.
-    const row = offer(view, GRAPHITE_CHROME_ID);
-    expect(row.getAttribute("aria-disabled")).toBe("true");
-    expect(row.textContent).toContain("the system is choosing");
-    fireEvent.click(row);
-    expect(useWorkspace.getState().appearance.chromeId).not.toBe(GRAPHITE_CHROME_ID);
+    // Glow's `Button` draws the reason beside each control rather than under the row: a
+    // reader lands on a control, not on the line above it.
+    const graphite = view.getByTestId(`chrome-${GRAPHITE_CHROME_ID}`) as HTMLButtonElement;
+    expect(graphite.disabled).toBe(true);
+    const reasons = [...view.container.querySelectorAll(".glow-reason")].map(
+      (el) => el.textContent,
+    );
+    expect(reasons).toEqual(CHROMES.map(() => "the system is choosing"));
+    expect(graphite.getAttribute("aria-describedby")).toBeTruthy();
 
     expect(view.getByTestId("chrome-followed").textContent).toContain(
-      "The system is choosing, so the picker above is disabled",
+      "The system is choosing, so the buttons above are disabled",
     );
     expect(inForce()).toBe(PAPER_CHROME_ID);
   });
@@ -160,10 +137,11 @@ describe("choosing the chrome", () => {
     // the control-that-does-nothing this product refuses; a greyed one is the silent
     // disabled control DESIGN.md refuses.
     expect(view.queryByTestId("theme-sync")).toBeNull();
-    // The chrome picker stays live, which is what makes the sentence true: a machine
+    // The chrome buttons stay live, which is what makes the sentence true: a machine
     // that cannot be followed is one where the manual choice is the only choice.
-    openPicker(view);
-    expect(offer(view, PAPER_CHROME_ID).getAttribute("aria-disabled")).toBeNull();
+    expect((view.getByTestId(`chrome-${PAPER_CHROME_ID}`) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
   });
 
   it("the_palette_grid_does_not_claim_the_chrome_decides_it", () => {

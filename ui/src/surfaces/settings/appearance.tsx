@@ -28,7 +28,7 @@ import { CHROMES, PALETTES, findChrome, findPalette } from "../../design/themes"
 import type { TerminalPalette } from "../../design/themes";
 import { weakestPair } from "../../design/contrast";
 import { PaletteEditor } from "../../components/ThemeEditor";
-import { Select } from "../../design/glow/Select";
+import { Button } from "../../design/glow/Button";
 import { ChoiceRow, Group, ROW_LABEL_COLUMN, SettingRow, SwitchRow } from "./controls";
 
 /**
@@ -58,10 +58,9 @@ function ChromeChoice() {
   const inForce = activeChromeId(a, s.systemAppearance);
   const followable = system !== "unreadable";
 
-  // Why the picker cannot act while the system is deciding. One sentence, passed to every
-  // row rather than to the control, because Glow's `Select` states a refusal per offer:
-  // each chrome is individually not choosable for this reason, and the reader who lands on
-  // any row hears it.
+  // Why the picker cannot act while the system is deciding. Beside the control as text
+  // rather than in a tooltip, which is Glow's rule for every disabled control: a `title`
+  // is unreadable by touch, by keyboard, and by anyone who does not hover.
   const locked = a.themeSync && followable;
 
   return (
@@ -69,35 +68,91 @@ function ChromeChoice() {
       label={t("settings.label.chrome")}
       hint={t("settings.chrome.hint")}
     >
-      {/* The tile is the chrome's own accent rather than its page, and that is a
-          legibility decision rather than a preference. `Select` draws the initial in
-          `--tervin-accent-ink`, the near-black it writes on every filled surface, and two
-          of the three chromes have a near-black page: a tile filled with `bg` would be
-          black on black for exactly the chrome a new workspace starts on. The accent is
-          the one token that is legible under all three and is the chrome's identity, and
-          the note beside each row carries what the chrome actually is in words.
+      {/* Three previews you press, rather than a list you open. The design's own sentence
+          is "chrome selector Glow / Graphite / Paper with a small preview of each", and a
+          `Select` cannot carry the preview: its row is a letter on a provider's colour.
+          What each of these carries is the chrome's furniture and the well inside it, at
+          once, which is the whole reason the swatch exists.
 
-          Read off the `ChromeTheme` object rather than written here, so a token change
-          moves the tile with it, and so this can show the chrome you are *not* in: a
-          document carries one chrome's tokens, and the other two have none to read. */}
-      <Select
-        placeholder={t("settings.label.chrome")}
-        value={inForce}
-        onChange={(id) => s.setAppearance({ chromeId: id })}
-        groups={[
-          {
-            label: "Chrome",
-            rows: CHROMES.map((c) => ({
-              id: c.id,
-              label: c.name,
-              initial: c.name.slice(0, 1),
-              colour: c.tokens.acc,
-              note: c.note,
-              unavailable: locked ? t("settings.chrome.systemDeciding") : undefined,
-            })),
-          },
-        ]}
-      />
+          `Button` with `pressed`, so the state is `aria-pressed` and the refusal is the
+          component's own `disabledReason` drawn beside it. */}
+      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        {CHROMES.map((c) => {
+          const face = (
+            <>
+              {/* Both halves of the chrome at once: its furniture and the well inside it.
+                  Read off the chrome object rather than written as two literals, so a
+                  token change moves the chip with it, and so this can show the chrome you
+                  are *not* in, which is the whole reason the chip exists.
+
+                  **The one colour in this section that is not a `var()`, and it is the
+                  sanctioned one.** Everything else Tervin draws reads a token off the
+                  running document; a document carries one chrome's tokens, so the chrome
+                  you are not in has no token to read and this control's whole job is to
+                  draw it. The stops are still not a hardcode: they come off the
+                  `ChromeTheme` object, so the chip moves when the chrome does.
+
+                  **Three bands rather than two, and the middle one is why.** The chip was
+                  `bg` against `well` alone, and under Paper that reads as a near-white
+                  half beside a near-black one while under Graphite it reads as a solid
+                  dark square: its `bg` and its `well` are six values apart per channel, a
+                  seam of 1.05:1 that no screen resolves. Neither chip was wrong. Graphite
+                  really is a near-black well inside near-black furniture and the chip was
+                  saying so; what made the pair read as broken is that only one of them
+                  showed a division at all, so the honest drawing of one chrome looked
+                  like a placeholder beside the other. The fix is a hairline in the drawn
+                  chrome's own `line`, the token that separates furniture from well
+                  everywhere else in the product.
+
+                  3%, because a `135deg` gradient across the 26px square runs about 37px
+                  corner to corner and 3% of that is 1.1px, one hairline, the weight
+                  `line` carries wherever else it is drawn. Centred on 55.5% so the two
+                  panels keep the proportion the two-stop version had.
+
+                  `.theme-swatch` owns the geometry, pinned so a second picker cannot
+                  arrive at a different size. */}
+              <span
+                aria-hidden
+                className="theme-swatch"
+                style={{
+                  background: `linear-gradient(135deg, ${c.tokens.bg} 0 54%, ${c.tokens.line} 54% 57%, ${c.tokens.well} 57% 100%)`,
+                }}
+              />
+              {c.name}
+            </>
+          );
+          return locked ? (
+            <Button
+              key={c.id}
+              variant="ghost"
+              size="inline"
+              testId={`chrome-${c.id}`}
+              pressed={inForce === c.id}
+              disabled
+              // On each of the three, and the repetition is the point rather than a cost:
+              // Glow's rule is that a disabled control carries its own reason, because a
+              // reader lands on one control and not on the row. The line under them says
+              // the same thing in full and names what the system was observed to be.
+              disabledReason={t("settings.chrome.systemDeciding")}
+              onClick={() => s.setAppearance({ chromeId: c.id })}
+            >
+              {face}
+            </Button>
+          ) : (
+            <Button
+              key={c.id}
+              variant="ghost"
+              size="inline"
+              testId={`chrome-${c.id}`}
+              pressed={inForce === c.id}
+              title={c.note}
+              onClick={() => s.setAppearance({ chromeId: c.id })}
+            >
+              {face}
+            </Button>
+          );
+        })}
+      </div>
 
       {followable ? (
         <>
@@ -123,7 +178,7 @@ function ChromeChoice() {
             // dark under every chrome, so this control moves nothing it can see.
             <div className="meta" data-testid="chrome-followed">
               Paper while the system is light, Graphite while it is dark. The system is
-              choosing, so the picker above is disabled.
+              choosing, so the buttons above are disabled.
             </div>
           )}
         </>

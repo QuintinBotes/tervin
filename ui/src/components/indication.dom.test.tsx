@@ -44,7 +44,7 @@ import { DEFAULT_APPEARANCE, useWorkspace, type Pane, type ThreadView } from "..
 import { ThreadPanel } from "./ThreadPanel";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { ContextInspector } from "./ContextInspector";
-import { SettingsSurface } from "./SettingsPanel";
+import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
 import { PromptHistory } from "./PromptHistory";
 import { BlocksPanel } from "./BlocksPanel";
 import { runAction } from "../App";
@@ -408,14 +408,13 @@ describe("Tervin Rules in Settings", () => {
   /**
    * Settings, open on the Tervin Rules section, with the mount fetches flushed.
    *
-   * Two presses since the rail became five pages: Tervin Rules is filed under Agents —
-   * what an agent is allowed to run, beside which agent runs — and opens from a row on
-   * that page rather than from a rail row of its own.
+   * One press. Tervin Rules is the body of the design's Policy section rather than a row
+   * filed under another one: what an agent may run is the question Policy is named for,
+   * and the disclosure level is drawn above it.
    */
   async function rulesSection() {
     const view = render(<SettingsSurface />);
-    fireEvent.click(view.getByTestId("settings-nav-agents"));
-    fireEvent.click(view.getByTestId("settings-nav-rules"));
+    fireEvent.click(view.getByTestId("settings-nav-policy"));
     await act(async () => {});
     return view;
   }
@@ -518,9 +517,9 @@ describe("controls that cannot act", () => {
     });
 
     const view = render(<SettingsSurface />);
-    // Two presses: Shell integration is filed under Appearance since the rail became
-    // five pages.
-    fireEvent.click(view.getByTestId("settings-nav-appearance"));
+    // Two presses: the shell-integration hook is none of the design's eight sections, so
+    // it is a group under Advanced.
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
 
     const install = view.getByTestId("shell-install-zsh") as HTMLButtonElement;

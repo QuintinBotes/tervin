@@ -30,7 +30,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { chooseRenderer, pinnedRenderer, rendererFellBack } from "./lib/renderer";
-import { SettingsSurface } from "./components/SettingsPanel";
+import { SettingsSurface } from "./surfaces/settings/SettingsSurface";
 import { useWorkspace } from "./lib/store";
 
 const ATTEMPT = "tervin.renderer.attempt";

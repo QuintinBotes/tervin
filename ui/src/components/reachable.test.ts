@@ -42,6 +42,22 @@ function sourceFiles(dir: string): string[] {
   return out;
 }
 
+/**
+ * The components nothing imports, each with the reason and the task that deletes it.
+ *
+ * An exemption here is a promise rather than a shrug: the entry says which task removes
+ * the file, and `keeps_no_exemption_for_a_component_that_is_gone` below fails when the
+ * file goes, so the list cannot outlive what it covers.
+ */
+const UNREAD: Record<string, string> = {
+  "SettingsPanel.tsx":
+    "Replaced by `ui/src/surfaces/settings/`, which phase 2c composed from the Glow " +
+    "library. It stays on disk unread until 2c's retirement task deletes it with the " +
+    "rest of the vocabulary the surfaces stopped reading, and it is not dead code in " +
+    "the sense this file is about: every claim it carried moved with the tests that " +
+    "made it, which are in the new folder and mount the new surface.",
+};
+
 describe("every component is reachable", () => {
   const files = sourceFiles(SRC);
   // Read once: this walks the whole UI tree and the assertion runs per component.
@@ -63,6 +79,7 @@ describe("every component is reachable", () => {
     const moduleName = component.replace(/\.tsx$/, "");
 
     it(`${moduleName} is imported somewhere`, () => {
+      if (UNREAD[component]) return;
       const importers = [...contents.entries()].filter(([file, text]) => {
         // A file importing itself proves nothing.
         if (file.endsWith(`/components/${component}`)) return false;
@@ -79,6 +96,28 @@ describe("every component is reachable", () => {
       ).toBeGreaterThan(0);
     });
   }
+
+  it("keeps_no_exemption_for_a_component_that_is_gone", () => {
+    // An exemption outlives the file it was written for, and then it is permission for
+    // whatever takes that name next. Both halves: the file is still here, and it is still
+    // imported by nothing, so an exemption for a component that got a reader back fails
+    // as loudly as one for a component that left.
+    const files = new Set(componentFiles());
+    for (const [component, reason] of Object.entries(UNREAD)) {
+      expect(files.has(component), `${component} is exempted and is not on disk`).toBe(true);
+      expect(reason.length, `${component} is exempted with no reason`).toBeGreaterThan(40);
+      const importers = [...contents.entries()].filter(([file, text]) => {
+        if (file.endsWith(`/components/${component}`)) return false;
+        const moduleName = component.replace(/\.tsx$/, "");
+        return new RegExp(`from\\s+["'][^"']*\\b${moduleName}(\\.tsx)?["']`).test(text);
+      });
+      expect(
+        importers.map(([file]) => file),
+        `${component} is exempted from this file and something imports it again. ` +
+          `Delete the exemption rather than the import.`,
+      ).toEqual([]);
+    }
+  });
 
   it("finds a plausible number of components, so a broken glob cannot pass silently", () => {
     // Without this, a path mistake makes the loop above iterate zero times and the whole

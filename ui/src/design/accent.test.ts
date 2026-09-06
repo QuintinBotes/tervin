@@ -530,11 +530,19 @@ describe("the accent as a fill", () => {
     //
     // Both are named here rather than the scan being narrowed to one directory, because
     // the value of this assertion is that a *third* gradient has to be argued for.
+    // Three while phase 2c has both copies of the swatch on disk: Settings is a surface
+    // composed from the Glow library now and draws the picker in
+    // `surfaces/settings/appearance.tsx`, and `components/SettingsPanel.tsx` is the
+    // component it replaced, read by nothing and deleted by 2c's retirement task. The
+    // assertions below are made against the new one.
     expect(found.map((f) => f.where.split(":")[0]).sort()).toEqual([
       "components/SettingsPanel.tsx",
       "design/themes.ts",
+      "surfaces/settings/appearance.tsx",
     ]);
-    const swatch = found.find((f) => f.where.startsWith("components/SettingsPanel.tsx"))!;
+    const swatch = found.find((f) =>
+      f.where.startsWith("surfaces/settings/appearance.tsx"),
+    )!;
     const bands = swatchBands(swatch.stops);
     // Furniture, the chrome's own rule, then the well. The middle band is 3% because a
     // `135deg` run across the 26px square is about 37px and 3% of that is 1.1px — see

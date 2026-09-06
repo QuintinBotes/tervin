@@ -26,7 +26,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace } from "./app.harness";
 import { useWorkspace } from "./lib/store";
-import { SettingsSurface } from "./components/SettingsPanel";
+import { SettingsSurface } from "./surfaces/settings/SettingsSurface";
 
 beforeAll(installBrowserGaps);
 

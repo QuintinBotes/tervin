@@ -34,7 +34,7 @@ import { SavedCommands } from "./SavedCommands";
 import { CommandHistory } from "./CommandHistory";
 import { ProjectInstructions } from "./ProjectInstructions";
 import { WorkspaceDirectory } from "./WorkspaceDirectory";
-import { SettingsSurface } from "./SettingsPanel";
+import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
 
 /** A Block, with every field overridable so a test can make one awkward. */
 function block(over: Partial<api.BlockSummary> = {}): api.BlockSummary {
@@ -2037,7 +2037,10 @@ describe("agent profiles in Settings", () => {
     });
     useWorkspace.setState({ agents: overview(profiles) });
     const view = render(<SettingsSurface />);
-    fireEvent.click(view.getByRole("button", { name: "Agents" }));
+    // Two presses: the agents' profiles are none of the design's eight sections, so they
+    // are a group under Advanced.
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
+    fireEvent.click(view.getByTestId("settings-nav-agents"));
     return view;
   }
 
@@ -2100,8 +2103,9 @@ describe("clipboard permissions in Settings", () => {
     vi.spyOn(api, "rulesList").mockResolvedValue([]);
     vi.spyOn(api, "auditRecent").mockResolvedValue([]);
     const view = render(<SettingsSurface />);
-    fireEvent.click(view.getByRole("button", { name: "Agents" }));
-    fireEvent.click(view.getByTestId("settings-nav-rules"));
+    // One press. Tervin Rules is the body of Policy now rather than a row filed under
+    // another section: what an agent may run is the question the section is named for.
+    fireEvent.click(view.getByTestId("settings-nav-policy"));
     return view;
   }
 

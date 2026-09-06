@@ -529,6 +529,14 @@ both at the meta rung; `design/columns.test.ts` measures them. Source wraps with
 `overflow-wrap: anywhere`, preserving long lines in both modes. Grid rows keep wrapped
 halves opposite each other. The hook pairs removed and added runs before rendering.
 
+## Composed surfaces
+
+A surface re-composed on to the Glow library lives in `ui/src/surfaces/<name>/`, and this
+is where each one's arrangement is written down. The rule the folder is under is the one
+`ui/src/design/glow/` states from the other side: a `*Surface.tsx` is JSX over a hook, the
+controls in it are Glow's, and a sentence composed inside one would be a sentence no test
+about that surface's behaviour could find.
+
 ### ReviewSurface: `surfaces/review/`
 
 `ReviewSurface()` composes `Tabs`, `Chip`, `Select`, `Table`, `Panel`, `Pill`, ghost
@@ -591,6 +599,47 @@ remain in tooltips; Stoppable's explanation is visible beneath the table.
 real store. `lib/seal.test.ts`: **4 tests**; Settings' existing Ledger tests also read
 this function. The old component stays on disk for phase 2c's final retirement and is
 not imported by the running app.
+### Settings: `ui/src/surfaces/settings/`
+
+A sub-nav of **186**, the design's eight sections in the design's order with a ninth beside
+them, and one content column. Appearance, Model providers, Isolation defaults,
+Integrations, Policy, Team, Notifications, Board rules, Advanced. The rows are `.nav-item`
+at `--h-36` with `aria-current="page"` and `aria-selected`; the arrows move the focus
+without selecting and a press selects, because half of these sections ask the host a
+question when they mount and a nav that selected on focus would ask eight of them on the
+way past.
+
+**Five of the nine draw Glow's `Empty` and nothing else.** Model providers and Isolation
+defaults name phase 4, Integrations and Team phase 8, Board rules phase 6, and each routes
+by `path` at the specification rather than at a control, because nothing a reader can press
+builds a settings section. Notifications is the half-built case and is drawn as one: the
+Notification Center rows the host reports are real controls, and the events-by-channel
+matrix is an `Empty` *beside* them.
+
+**Advanced is an honest remainder rather than a category.** The keyboard, the shell hook,
+the terminal profiles' machinery, the agents, the bridge, the hosts, the Ledger's two rows,
+macOS and About are none of the design's eight and not one of them may go missing, so each
+is a `SettingRow` that discloses its section. One open at a time, and a group's content is
+not rendered until it is opened, which is a claim about cost: each of these reads from the
+host on mount.
+
+The controls are Glow's. The chrome picker is three `Button`s at the `inline` rung carrying
+`.theme-swatch`, because the design draws a preview of each chrome and a `Segmented`
+segment holds only a string; the seven rows that choose between fixed labels are
+`Segmented`, each with the sentence for the option in force under it rather than a `title`;
+the fifteen switches are `Toggle` inside a row that draws the name and the sentence and
+joins them with `describedBy`. `useSettings.ts` owns the section model and the keyboard
+walk; the sections keep their own reads, which is argued in that file.
+
+`settings.nav` 10, `settings.chrome` 10, `settings.themes` 19, `settings.themesync` 6,
+`settings.keybindings` 19, `settings.hotkey` 10, `settings.bridge` 18, `settings.triggers`
+16, `settings.ledger` 10, `settings.refusals` 9, `settings.supervisor` 9,
+`settings.completion` 8, `settings.terminalprofiles` 8, `settings.macos` 7,
+`settings.agentprofiles` 6, `settings.touchid` 6, `settings.unclassified` 6,
+`settings.mcpserver` 5, `settings.addacp` 4, `settings.disclosure` 3,
+`settings.translucency` 3, `settings.lookagain` 2, `settings.scrollback` 2: **196 tests**.
+
+---
 
 ## The shell
 

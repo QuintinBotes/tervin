@@ -616,8 +616,8 @@ export async function setCssWidth(
  * of which chrome is in force and the tokens actually on the document root.
  *
  * "Follow the system light/dark setting" is asserted off rather than switched off. While
- * it is on, the two chrome buttons are `disabled` (see `ChromeChoice` in
- * `SettingsPanel.tsx`), so pressing one does nothing at all — and a pin that quietly
+ * it is on, the three chrome buttons are `disabled` (see `ChromeChoice` in
+ * `ui/src/surfaces/settings/appearance.tsx`), so pressing one does nothing at all, and a pin that quietly
  * pressed a dead control would leave the chrome coming from the machine's own appearance
  * setting, which is precisely the thing that differs between two developers' runs.
  */

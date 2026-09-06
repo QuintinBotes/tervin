@@ -43,7 +43,7 @@ import { CHROMES, applyChrome } from "../design/themes";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { ContextInspector } from "./ContextInspector";
 import { CommandPalette } from "./CommandPalette";
-import { SettingsSurface } from "./SettingsPanel";
+import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
 
 /**
  * A command naming a secret rather than carrying one.
