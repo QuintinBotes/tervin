@@ -100,7 +100,7 @@ import { ContextInspector } from "./components/ContextInspector";
 import { CommandPalette } from "./components/CommandPalette";
 import { UniversalSearch } from "./components/UniversalSearch";
 import { KeyReference } from "./components/KeyReference";
-import { SettingsSurface } from "./components/SettingsPanel";
+import { SettingsSurface } from "./surfaces/settings/SettingsSurface";
 import { AgentDeck, AgentsHeader, BackgroundWork } from "./components/AgentDeck";
 import { ApprovalInbox } from "./components/ApprovalInbox";
 // The tab strip's finished marker and a Block's own row have to agree about what

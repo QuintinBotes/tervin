@@ -32,9 +32,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { SettingsSurface } from "./SettingsPanel";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
 
 beforeEach(() => {
   useWorkspace.setState({ notices: [] });
@@ -44,10 +44,17 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-/** Settings, open on one section, after the reads that section starts have settled. */
-async function open(section: string) {
+/**
+ * Settings, open on one section, after the reads that section starts have settled.
+ *
+ * Both of the sections this file reads are filed under Advanced now: neither the agents'
+ * profiles nor About is one of the design's eight, and the ninth section is where what
+ * does not fit under those eight keeps its home. Two presses, the section then the row.
+ */
+async function open(group: string) {
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId(`settings-nav-${section}`));
+  fireEvent.click(view.getByTestId("settings-nav-advanced"));
+  fireEvent.click(view.getByTestId(`settings-nav-${group}`));
   await act(async () => {});
   return view;
 }

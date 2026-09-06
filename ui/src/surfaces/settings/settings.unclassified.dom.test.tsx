@@ -29,9 +29,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { SettingsSurface } from "./SettingsPanel";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
 
 /** One runtime's row, in the shape `commands::agents_unclassified` returns. */
 function row(over: Partial<api.UnclassifiedRuntime> = {}): api.UnclassifiedRuntime {
@@ -69,6 +69,7 @@ afterEach(cleanup);
  */
 async function bridgeSection() {
   const view = render(<SettingsSurface />);
+  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-bridge"));
   await act(async () => {});
   return view;

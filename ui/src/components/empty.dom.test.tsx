@@ -727,6 +727,32 @@ const SITES: Site[] = [
       "read as one: the sentence says what writes an entry.",
   },
 
+  // The same three, one directory over. Settings is a surface composed from the Glow
+  // library since phase 2c, and Policy is where its clipboard consent and the audit log
+  // are drawn; `components/SettingsPanel.tsx` stays on disk unread until 2c retires it,
+  // which is why both files are recorded here and why neither entry covers the other.
+  {
+    file: "surfaces/settings/rules.tsx",
+    says: "No host is allowed without asking.",
+    kind: "list",
+    routes: [{ control: "Always allow" }],
+  },
+  {
+    file: "surfaces/settings/rules.tsx",
+    says: "Tervin could not read the audit log",
+    kind: "unavailable",
+  },
+  {
+    file: "surfaces/settings/rules.tsx",
+    says: "Nothing recorded yet.",
+    kind: "list",
+    routes: [{ path: "the rules engine's own writes" }],
+    because:
+      "An append-only log written by the rules engine when an agent asks to run " +
+      "something. It is not a list anything in Settings adds to, and it must not " +
+      "read as one: the sentence says what writes an entry.",
+  },
+
   // The Tasks surface had three sites here, its sequences list, its triggers column and
   // its background-work list, and they went with the surface in phase 2b. The background
   // work is drawn by the Deck, whose own empty state is recorded above; the other two were
@@ -1258,7 +1284,7 @@ describe("an empty state names one action and the route to it", () => {
   it("keeps_the_route_of_last_resort_rare_and_argued", () => {
     // `path` is the honest answer where Tervin refuses to write the thing that would fill
     // the list, and it is also the easiest route to reach for when writing a sentence is
-    // hard. Pinned at nine so a tenth is a decision made here rather than a drift.
+    // hard. Pinned by name so a new one is a decision made here rather than a drift.
     //
     // Seven since phase 2b, and the two that left were the Tasks surface's: its
     // sequences list, which was the same `.tervin/` refusal the Workflows panel still
@@ -1271,14 +1297,18 @@ describe("an empty state names one action and the route to it", () => {
     // press builds a surface, so the sentence names the specification. They are counted
     // by `UNBUILT` and asserted in the mounted half.
     const paths = SITES.filter((s) => (s.routes ?? []).some((r) => "path" in r));
-    expect(paths.map((s) => `${s.file} — ${s.says ?? "(computed)"}`)).toEqual([
-      "components/ConnectionsPanel.tsx — An arrangement is the tabs and panes you are in",
-      "components/ProjectInstructions.tsx — No instruction files here.",
-      "components/ReviewPanel.tsx — (computed)",
-      "components/SettingsPanel.tsx — Nothing recorded yet.",
-      "components/Workflows.tsx — This project has no workflows.",
-      "components/WorkspaceDirectory.tsx — This project has no .tervin/ directory.",
-      "components/WorkspaceDirectory.tsx — and nothing in it yet.",
+    expect(paths.map((s) => `${s.file}: ${s.says ?? "(computed)"}`)).toEqual([
+      "components/ConnectionsPanel.tsx: An arrangement is the tabs and panes you are in",
+      "components/ProjectInstructions.tsx: No instruction files here.",
+      "components/ReviewPanel.tsx: (computed)",
+      "components/SettingsPanel.tsx: Nothing recorded yet.",
+      // The audit log again, on the surface that draws it now. It is the same refusal
+      // rather than an eighth: the rules engine writes the log and Settings reads it, and
+      // the entry above it goes when 2c retires the file that one names.
+      "surfaces/settings/rules.tsx: Nothing recorded yet.",
+      "components/Workflows.tsx: This project has no workflows.",
+      "components/WorkspaceDirectory.tsx: This project has no .tervin/ directory.",
+      "components/WorkspaceDirectory.tsx: and nothing in it yet.",
     ]);
     for (const site of paths) expect(site.because, `${site.file}: no reason`).toBeTruthy();
   });

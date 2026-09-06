@@ -25,19 +25,19 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { SettingsSurface } from "./SettingsPanel";
-import { PaletteEditor } from "./ThemeEditor";
+import * as api from "../../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
+import { PaletteEditor } from "../../components/ThemeEditor";
 import {
   PALETTES,
   findChrome,
   findPalette,
   registerCustomPalettes,
-} from "../design/themes";
-import { weakestPair } from "../design/contrast";
-import { draftFrom, paletteFileText, paletteFromDraft } from "../design/theme-file";
-import type { TerminalPalette } from "../design/themes";
+} from "../../design/themes";
+import { weakestPair } from "../../design/contrast";
+import { draftFrom, paletteFileText, paletteFromDraft } from "../../design/theme-file";
+import type { TerminalPalette } from "../../design/themes";
 
 const chooseFile = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: chooseFile }));

@@ -206,13 +206,16 @@ name in `aria-label`, and is not selectable. `tablist` / `tab`, not a radio grou
 
 ### Toggle: `.glow-toggle`
 
-`Toggle({ on, onChange, disabled?, disabledReason?, label })`. A **40 by 22** track with a
+`Toggle({ on, onChange, label, describedBy?, disabled?, disabledReason? })`. A **40 by 22** track with a
 **16px** thumb at `top: 3px; left: 3px`, moved by `transform: translateX(18px)` over
 `--motion-modal-in` (180ms). On is the gradient track with the violet glow on the thumb.
 `role="switch"` with `aria-checked`; the class is `.is-selected` rather than `.is-on`,
 because the live-state vocabulary is closed at three and on is the chosen one of two
-positions. A `<button>` and not a checkbox, so the thumb can be `::after`.
-`toggle.dom.test.tsx`: 8 tests.
+positions. A `<button>` and not a checkbox, so the thumb can be `::after`. `describedBy` is
+`Button`'s prop of the same name and is here for the same reason: a settings row draws the
+sentence saying what a switch costs, and an explanation belongs in a description rather
+than in the name a rotor lists. A disabled switch's own reason outranks it.
+`toggle.dom.test.tsx`: 10 tests.
 
 ### Field: `.glow-field`
 

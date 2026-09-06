@@ -27,9 +27,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { SettingsSurface, TOUCH_ID_KEY } from "./SettingsPanel";
+import * as api from "../../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
+import { TOUCH_ID_KEY } from "./macos";
 
 /** The row as the host sends it from a Mac that reports it could ask. */
 const READY: api.MacosRow = {
@@ -82,7 +83,7 @@ async function openMacos(row: api.MacosRow) {
   vi.spyOn(api, "macosStatus").mockResolvedValue(status(row));
   const view = render(<SettingsSurface />);
   // Two presses: macOS is filed under About since the rail became five pages.
-  fireEvent.click(view.getByTestId("settings-nav-about"));
+  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-macos"));
   await view.findByTestId("macos-row-touch_id");
   return view;

@@ -188,9 +188,9 @@ describe("a chord bound to bytes", () => {
     act(() => {
       useWorkspace.getState().setSurface("settings");
     });
-    // Two presses: Keyboard is filed under Appearance since the settings rail became
-    // five pages.
-    fireEvent.click(view.getByTestId("settings-nav-appearance"));
+    // Two presses: the keybinding editor is none of the design's eight sections, so it is
+    // a group under Advanced, which is where what does not fit under those eight lives.
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
     fireEvent.change(view.getByTestId("keybinding-custom-action"), {

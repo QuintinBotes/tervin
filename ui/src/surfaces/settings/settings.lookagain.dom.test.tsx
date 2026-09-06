@@ -20,9 +20,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
-import { SettingsSurface } from "./SettingsPanel";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
 
 /** One discovered runtime, in the shape the host returns. */
 function runtime(id: string, available: boolean): api.Discovery {
@@ -86,6 +86,7 @@ describe("looking for agents again", () => {
     } as unknown as api.AgentsDiscovery);
 
     render(<SettingsSurface />);
+    fireEvent.click(await screen.findByTestId("settings-nav-advanced"));
     fireEvent.click(await screen.findByTestId("settings-nav-agents"));
     await waitFor(() => expect(screen.getByTestId("agents-look-again")).toBeTruthy());
 
@@ -111,6 +112,7 @@ describe("looking for agents again", () => {
     } as unknown as api.AgentsDiscovery);
 
     render(<SettingsSurface />);
+    fireEvent.click(await screen.findByTestId("settings-nav-advanced"));
     fireEvent.click(await screen.findByTestId("settings-nav-agents"));
     fireEvent.click(await screen.findByTestId("agents-look-again"));
 

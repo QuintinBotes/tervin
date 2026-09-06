@@ -1722,6 +1722,10 @@ export const STRINGS = {
     "No level removes a safety confirmation or changes what an agent is allowed to do.",
   "settings.chrome.hint":
     "The same layout and type on a different token set. The well stays dark under both, so a program's colours do not move.",
+  // Per offer rather than per control, because that is the shape Glow's `Select` states a
+  // refusal in: the reader who lands on any chrome hears why that chrome cannot be taken.
+  "settings.chrome.systemDeciding":
+    "the system is choosing while Follow the system is on",
   "triggers.project.hint":
     "Committed to the repository in .tervin/triggers.toml and read from it. Tervin does not write .tervin/, so they are listed here and changed there. They match this project's output already, because matching runs nothing; what waits for the answer about that directory is the command a trigger runs and the Thread it starts.",
   "triggers.editing.hint": "Nothing here is in force until the set is saved.",

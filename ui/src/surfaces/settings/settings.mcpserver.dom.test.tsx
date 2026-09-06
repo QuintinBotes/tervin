@@ -18,9 +18,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import * as api from "../lib/api";
-import { MCP_SERVER_KEY, SettingsSurface } from "./SettingsPanel";
-import { useWorkspace } from "../lib/store";
+import * as api from "../../lib/api";
+import { SettingsSurface } from "./SettingsSurface";
+import { MCP_SERVER_KEY } from "./agents";
+import { useWorkspace } from "../../lib/store";
 
 /** The Bridge tab, with the host answering `stored` for the MCP key. */
 async function bridge(stored: string | null): Promise<HTMLElement> {
@@ -31,8 +32,15 @@ async function bridge(stored: string | null): Promise<HTMLElement> {
   await act(async () => {
     container = render(<SettingsSurface />).container;
   });
-  const tab = [...container.querySelectorAll("button")].find((b) => b.textContent === "Bridge");
-  if (tab) await act(async () => tab.click());
+  // Two presses: the bridge is none of the design's eight sections, so it is a group
+  // under Advanced. Found by test id rather than by the word on the control, because the
+  // control's visible word is "Show" and the section's name is on the row beside it.
+  const press = async (id: string) => {
+    const at = container.querySelector<HTMLButtonElement>(`[data-testid="settings-nav-${id}"]`);
+    if (at) await act(async () => at.click());
+  };
+  await press("advanced");
+  await press("bridge");
   return container;
 }
 
@@ -52,8 +60,8 @@ describe("Serving the Ledger over MCP", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-testid="mcp-server-toggle"]')).not.toBeNull(),
     );
-    const toggle = container.querySelector<HTMLInputElement>('[data-testid="mcp-server-toggle"]');
-    expect(toggle?.checked).toBe(false);
+    const toggle = container.querySelector('[data-testid="mcp-server-toggle"] [role="switch"]');
+    expect(toggle?.getAttribute("aria-checked")).toBe("false");
   });
 
   it("reads_its_own_key_and_not_the_external_control_one", async () => {
@@ -102,8 +110,10 @@ describe("Serving the Ledger over MCP", () => {
     await act(async () => {
       container = render(<SettingsSurface />).container;
     });
-    const tab = [...container.querySelectorAll("button")].find((b) => b.textContent === "Bridge");
-    if (tab) await act(async () => tab.click());
+    for (const id of ["advanced", "bridge"]) {
+      const at = container.querySelector<HTMLButtonElement>(`[data-testid="settings-nav-${id}"]`);
+      if (at) await act(async () => at.click());
+    }
     expect(container.querySelector('[data-testid="mcp-server-toggle"]')).toBeNull();
     expect(container.textContent).toContain("Asking the host whether the MCP server is on");
   });

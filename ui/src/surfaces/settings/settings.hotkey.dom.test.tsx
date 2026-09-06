@@ -18,10 +18,10 @@
 
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, type RenderResult } from "@testing-library/react";
-import { installBrowserGaps, mountApp, pressKey, resetWorkspace, setWindowWidth } from "../app.harness";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
-import { formatChord } from "../lib/keymap";
+import { installBrowserGaps, mountApp, pressKey, resetWorkspace, setWindowWidth } from "../../app.harness";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { formatChord } from "../../lib/keymap";
 
 /** What the host says it has registered. Replaced per test to set the starting state. */
 let hostStatus: api.HotkeyStatus;
@@ -66,6 +66,7 @@ async function keyboardSection(): Promise<RenderResult> {
   act(() => {
     useWorkspace.getState().setSurface("settings");
   });
+  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-keys"));
   // The status is asked on mount; without settling it the first assertion would be
   // made against "Reading the setting…" whatever the host answered.
@@ -120,6 +121,7 @@ describe("the global hotkey", () => {
     expect(useWorkspace.getState().surface).toBe("terminal");
 
     act(() => useWorkspace.getState().setSurface("settings"));
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
     const opened = Object.keys(useWorkspace.getState().panes).length;

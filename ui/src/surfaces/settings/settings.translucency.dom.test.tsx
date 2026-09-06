@@ -30,7 +30,7 @@ import { cleanup, render } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SettingsSurface } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsSurface";
 
 afterEach(cleanup);
 
@@ -42,7 +42,7 @@ afterEach(cleanup);
  * it resolves the relative base to `/` — the path then silently points at the root of
  * the filesystem instead of at the crate.
  */
-const APP = join(dirname(fileURLToPath(import.meta.url)), "../../../crates/tervin-app");
+const APP = join(dirname(fileURLToPath(import.meta.url)), "../../../../crates/tervin-app");
 
 describe("window opacity and background blur", () => {
   it("are_refused_in_writing_where_the_slider_would_be", () => {

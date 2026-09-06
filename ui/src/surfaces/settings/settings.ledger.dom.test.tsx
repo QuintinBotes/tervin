@@ -29,8 +29,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import * as api from "../lib/api";
-import { SettingsSurface } from "./SettingsPanel";
+import * as api from "../../lib/api";
+import { SettingsSurface } from "./SettingsSurface";
 
 /** What `history_retention` answers with, in the shape the host sends. */
 function retention(days: number): api.RetentionInfo {
@@ -40,6 +40,7 @@ function retention(days: number): api.RetentionInfo {
 /** Settings, open on the Ledger page, with the reads it fires on mount flushed. */
 async function ledgerSection() {
   const view = render(<SettingsSurface />);
+  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-ledger"));
   await act(async () => {});
   return view;

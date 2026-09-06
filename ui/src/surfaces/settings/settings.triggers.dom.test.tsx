@@ -24,9 +24,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { SettingsSurface } from "./SettingsPanel";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
 
 /** An empty answer, which every test starts from and edits. */
 function emptySet(over: Partial<api.TriggerSet> = {}): api.TriggerSet {
@@ -74,7 +74,7 @@ async function triggerSection() {
   const view = render(<SettingsSurface />);
   // Two presses: Triggers is filed under Agents since the rail became five pages —
   // what starts without being typed, beside what is allowed to start.
-  fireEvent.click(view.getByTestId("settings-nav-agents"));
+  fireEvent.click(view.getByTestId("settings-nav-policy"));
   fireEvent.click(view.getByTestId("settings-nav-triggers"));
   await act(async () => {});
   return view;

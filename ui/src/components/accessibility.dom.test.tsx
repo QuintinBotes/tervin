@@ -636,7 +636,12 @@ describe("what a screen reader can reach in the workspace", () => {
     expect(document.querySelector(".xterm-accessibility")).toBeNull();
 
     act(() => useWorkspace.getState().setSurface("settings"));
-    const toggle = document.querySelector<HTMLInputElement>('[data-testid="screen-reader-mode"]');
+    // The row carries the test id and Glow's `Toggle` is the control inside it: a
+    // `role="switch"` button, which is what a screen reader is told and what a press
+    // lands on.
+    const toggle = document.querySelector<HTMLButtonElement>(
+      '[data-testid="screen-reader-mode"] [role="switch"]',
+    );
     expect(toggle).not.toBeNull();
     act(() => toggle!.click());
 

@@ -35,10 +35,10 @@ import {
   pressKey,
   resetWorkspace,
   setWindowWidth,
-} from "../app.harness";
-import * as api from "../lib/api";
-import { useWorkspace, type Pane } from "../lib/store";
-import { formatChord } from "../lib/keymap";
+} from "../../app.harness";
+import * as api from "../../lib/api";
+import { useWorkspace, type Pane } from "../../lib/store";
+import { formatChord } from "../../lib/keymap";
 
 /** Settings written, by key, most recent last. */
 let saved: [string, string][];
@@ -79,6 +79,7 @@ async function keyboardSection(): Promise<RenderResult> {
   act(() => {
     useWorkspace.getState().setSurface("settings");
   });
+  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-keys"));
   return view;
 }
@@ -137,6 +138,7 @@ describe("recording a chord in Settings", () => {
     expect(useWorkspace.getState().surface).toBe("terminal");
 
     act(() => useWorkspace.getState().setSurface("settings"));
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
     const opened = Object.keys(useWorkspace.getState().panes).length;
@@ -387,9 +389,15 @@ describe("resetting a binding", () => {
     act(() => {
       useWorkspace.getState().setSurface("settings");
     });
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-about"));
 
-    const about = view.getByTestId("settings-nav-about").parentElement!.parentElement!;
+    // The group's own body, which is what `aria-controls` names. About is a group under
+    // Advanced now rather than a page of its own, so the element the row reveals is the
+    // one to read the chords back out of.
+    const about = view
+      .getByTestId("settings-surface")
+      .querySelector("#settings-group-body-about")!;
     expect(about.textContent).toContain(formatChord("mod+shift+j"));
     // The label comes from the same binding, so the pair cannot drift apart either.
     expect(about.textContent).toContain("Toggle context inspector");

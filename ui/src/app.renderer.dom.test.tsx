@@ -101,6 +101,22 @@ function press(dialog: HTMLElement, testId: string): void {
   fireEvent.click(control);
 }
 
+/**
+ * Choose one of the renderer's four options, by the word drawn on it.
+ *
+ * The row is Glow's `Segmented` since phase 2c, and a segment carries no test id: the
+ * component addresses an option by the name it announces, which is what a reader picks it
+ * by. `Automatic` is the fourth, and it is a choice like the other three rather than the
+ * absence of one.
+ */
+function pin(dialog: HTMLElement, label: string): void {
+  const option = [...dialog.querySelectorAll('[role="tab"]')].find(
+    (el) => el.textContent === label,
+  );
+  if (!option) throw new Error(`Settings offers no ${label} renderer`);
+  fireEvent.click(option);
+}
+
 function notices(container: HTMLElement): string {
   return [...container.querySelectorAll('[data-testid="notice"]')]
     .map((n) => n.textContent ?? "")
@@ -206,7 +222,7 @@ describe("the controls that were never wired", () => {
     const { container } = await mountApp();
     await panesReady();
     const dialog = openSettings(container);
-    press(dialog, "renderer-pin-dom");
+    pin(dialog, "DOM");
 
     press(dialog, "renderer-retry-fast");
 
@@ -220,7 +236,7 @@ describe("the controls that were never wired", () => {
     await panesReady();
     const dialog = openSettings(container);
 
-    press(dialog, "renderer-pin-canvas");
+    pin(dialog, "Canvas");
 
     expect(pinnedRenderer()).toBe("canvas");
     expect(chooseRenderer().mode).toBe("canvas");
@@ -235,10 +251,10 @@ describe("the controls that were never wired", () => {
     const { container } = await mountApp();
     await panesReady();
     const dialog = openSettings(container);
-    press(dialog, "renderer-pin-dom");
+    pin(dialog, "DOM");
     expect(pinnedRenderer()).toBe("dom");
 
-    press(dialog, "renderer-pin-auto");
+    pin(dialog, "Automatic");
 
     expect(pinnedRenderer()).toBeNull();
     expect(rendererFellBack()).toBeNull();

@@ -26,9 +26,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { SettingsSurface } from "./SettingsPanel";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
 
 /** One profile in the shape `agent_runtime::profile::AgentProfile` serialises to. */
 function profile(over: Partial<api.AgentProfile> = {}): api.AgentProfile {
@@ -84,6 +84,7 @@ afterEach(cleanup);
 /** Settings, open on Agents, with the mount fetches flushed. */
 async function agentsSection() {
   const view = render(<SettingsSurface />);
+  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-agents"));
   await act(async () => {});
   return view;

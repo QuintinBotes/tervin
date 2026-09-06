@@ -30,9 +30,9 @@
 
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { SettingsSurface } from "./SettingsPanel";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
 
 /** The environment as `commands::environment` reports it, with the shells left out. */
 function environment(completion: api.UndrivableShell | null): api.ShellEnvironment {
@@ -81,6 +81,7 @@ afterEach(cleanup);
 /** Open Settings on the shell section, where completion's own row lives. */
 async function shellSection() {
   const view = render(<SettingsSurface />);
+  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-shell"));
   // The section reads the stored setting on mount; without flushing that, every
   // assertion below would be made against the value before the database answered.
@@ -88,12 +89,19 @@ async function shellSection() {
   return view;
 }
 
-/** The switch itself, found by the label a user reads. */
-function toggle(view: ReturnType<typeof render>): HTMLInputElement {
-  const label = view.getByText("Run the command with --help when the shell offers nothing");
-  const input = label.closest("label")?.querySelector("input");
-  if (!input) throw new Error("the --help parsing row has no switch");
-  return input as HTMLInputElement;
+/**
+ * The switch itself, found by the name a user reads.
+ *
+ * Glow's `Toggle` is a `role="switch"` button carrying that name as its accessible one,
+ * and the row draws the same words beside it: one control, one name, and `aria-checked`
+ * is where the position is written. `checked` on a replaced element is what this used to
+ * read, and the two say the same thing about the same switch.
+ */
+function toggle(view: ReturnType<typeof render>): { checked: boolean; el: HTMLElement } {
+  const el = view.getByRole("switch", {
+    name: "Run the command with --help when the shell offers nothing",
+  });
+  return { checked: el.getAttribute("aria-checked") === "true", el };
 }
 
 describe("--help parsing in Settings", () => {
@@ -103,6 +111,7 @@ describe("--help parsing in Settings", () => {
     // whose settings cannot be read at all is left in, and it is the one where showing
     // "on" would tell a user their programs are being run when nothing runs them.
     const view = render(<SettingsSurface />);
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
     expect(toggle(view).checked).toBe(false);
 
@@ -139,14 +148,14 @@ describe("--help parsing in Settings", () => {
   it("stores_the_users_answer_under_the_key_the_backend_reads", async () => {
     const view = await shellSection();
 
-    fireEvent.click(toggle(view));
+    fireEvent.click(toggle(view).el);
     await waitFor(() => expect(saved).toEqual([["completion.help_parsing", "true"]]));
     // The key is spelled once on each side of the IPC boundary and there is no shared
     // source for it; `commands.rs` holds the other half, asserted by
     // `the_help_parsing_setting_is_off_until_it_is_stored`.
     expect(api.HELP_PARSING_KEY).toBe("completion.help_parsing");
 
-    fireEvent.click(toggle(view));
+    fireEvent.click(toggle(view).el);
     await waitFor(() =>
       expect(saved.at(-1)).toEqual(["completion.help_parsing", "false"]),
     );
@@ -182,6 +191,7 @@ describe("--help parsing in Settings", () => {
     useWorkspace.setState({ environment: environment({ shell: "nushell", reason }) });
 
     const view = render(<SettingsSurface />);
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-bridge"));
     await act(async () => {});
     const row = view.getByTestId("completion-support");
@@ -281,7 +291,7 @@ describe("--help parsing in Settings", () => {
     });
     const view = await shellSection();
 
-    fireEvent.click(toggle(view));
+    fireEvent.click(toggle(view).el);
 
     await waitFor(() => expect(toggle(view).checked).toBe(false));
     expect(useWorkspace.getState().notices.at(-1)).toContain("database is locked");

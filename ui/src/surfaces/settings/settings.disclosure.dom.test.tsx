@@ -15,14 +15,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
-import { SettingsSurface } from "./SettingsPanel";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
 import {
   DEFAULT_DISCLOSURE,
   DISCLOSURE_KEY,
   DISCLOSURE_READS_TODAY,
-} from "../lib/disclosure";
+} from "../../lib/disclosure";
 
 /** Settings written, by key, most recent last. */
 let saved: [string, string][];
@@ -37,21 +37,40 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+/**
+ * Settings, open on Policy, where the level is drawn.
+ *
+ * It sat in Appearance while Settings was a rail of subsystems. The design files it under
+ * Policy, which is the better reading: how much Tervin says before it acts is the same
+ * question the rules under it answer from the other side.
+ */
+function policy() {
+  const view = render(<SettingsSurface />);
+  fireEvent.click(view.getByTestId("settings-nav-policy"));
+  return view;
+}
+
+/** One of the three options, found by the word a reader sees on it. */
+function level(view: ReturnType<typeof render>, name: string): HTMLElement {
+  return view.getByRole("tab", { name });
+}
+
 describe("the disclosure control", () => {
   it("choosing_a_disclosure_level_in_settings_puts_it_in_force_and_stores_it", () => {
-    const settings = render(<SettingsSurface />);
+    const settings = policy();
 
-    // All three offered, and the one in force is marked as pressed rather than only
-    // coloured — a border is a fact available to whoever can see the border.
-    expect(settings.getByTestId("disclosure-standard").getAttribute("aria-pressed")).toBe("true");
-    expect(settings.getByTestId("disclosure-guided").getAttribute("aria-pressed")).toBe("false");
-    expect(settings.getByTestId("disclosure-expert").getAttribute("aria-pressed")).toBe("false");
+    // All three offered, and the one in force says so rather than only being coloured.
+    // Glow's `Segmented` writes it to `aria-selected`, which is a fact available to
+    // something that cannot see the fill.
+    expect(level(settings, "Standard").getAttribute("aria-selected")).toBe("true");
+    expect(level(settings, "Guided").getAttribute("aria-selected")).toBe("false");
+    expect(level(settings, "Expert").getAttribute("aria-selected")).toBe("false");
 
-    fireEvent.click(settings.getByTestId("disclosure-expert"));
+    fireEvent.click(level(settings, "Expert"));
 
     expect(useWorkspace.getState().disclosure).toBe("expert");
-    expect(settings.getByTestId("disclosure-expert").getAttribute("aria-pressed")).toBe("true");
-    expect(settings.getByTestId("disclosure-standard").getAttribute("aria-pressed")).toBe("false");
+    expect(level(settings, "Expert").getAttribute("aria-selected")).toBe("true");
+    expect(level(settings, "Standard").getAttribute("aria-selected")).toBe("false");
     // The bare word under its own key, which is what the next launch reads back.
     expect(saved.filter(([k]) => k === DISCLOSURE_KEY).at(-1)?.[1]).toBe("expert");
   });
@@ -62,7 +81,7 @@ describe("the disclosure control", () => {
     // under another name. So the panel says what Expert leaves alone, on screen, rather
     // than only in a tooltip nobody can reach by keyboard or by touch.
     useWorkspace.setState({ disclosure: "expert" });
-    const settings = render(<SettingsSurface />);
+    const settings = policy();
 
     expect(settings.getByText(/Safety confirmations stay/)).toBeTruthy();
     // And the panel says the level decides explanation only — not what an agent is
@@ -79,7 +98,7 @@ describe("the disclosure control", () => {
     // line under a Block, and it narrows again in the change that widens what reads it.
     // That is what it is for: the edit has to be deliberate, made by whoever makes the
     // old wording untrue.
-    const settings = render(<SettingsSurface />);
+    const settings = policy();
     expect(settings.getByTestId("disclosure-reads-today").textContent).toBe(
       DISCLOSURE_READS_TODAY,
     );

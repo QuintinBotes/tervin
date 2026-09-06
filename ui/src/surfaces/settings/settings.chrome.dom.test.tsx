@@ -24,11 +24,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { CHROMES, PALETTES, applyChrome } from "../design/themes";
-import { DISCLOSURE_LEVELS } from "../lib/disclosure";
-import { SettingsSurface } from "./SettingsPanel";
+import * as api from "../../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import { CHROMES, PALETTES, applyChrome } from "../../design/themes";
+import { SettingsSurface } from "./SettingsSurface";
 
 /** The shipped stylesheet, found from either working directory vitest may run in. */
 function baseCss(): string {
@@ -40,17 +39,30 @@ function baseCss(): string {
 }
 
 /**
- * Every page the rail draws, by the id its nav button is found under.
+ * Every section the sub-nav draws, by the id its nav button is found under.
  *
- * Written out rather than derived from the component, so adding a page is a deliberate
- * edit here: the two-chrome comparison below is "these five and nothing else", and a list
- * that grew itself would absorb a surface nobody had looked at.
+ * Written out rather than derived from the component, so adding a section is a deliberate
+ * edit here: the chrome comparison below is "these nine and nothing else", and a list that
+ * grew itself would absorb a section nobody had looked at.
  *
- * The other seven sections are not missing from this list — they are reached *through* it.
- * Each page's groups are walked from the page, which is how the comparison still covers
- * all twelve without a second copy of which section is filed where.
+ * The design's eight, and Advanced. What each files under it is not missing from this
+ * list: those are reached *through* it, walked from the section rather than written out
+ * again here.
  */
-const PAGES = ["appearance", "ledger", "agents", "bridge", "about"] as const;
+const PAGES = [
+  "appearance",
+  "providers",
+  "isolation",
+  "integrations",
+  "policy",
+  "team",
+  "notifications",
+  "board",
+  "advanced",
+] as const;
+
+/** How many sections the walk below has to reach: the nine, and the ten they file. */
+const SECTION_COUNT = 19;
 
 /**
  * The rail's own buttons, and not the ones a page draws.
@@ -178,15 +190,15 @@ describe("the section rail", () => {
     // screen reader read nine identical buttons in a dialog whose whole shape is "pick
     // a section, then read it".
     expect(nav("appearance").getAttribute("aria-selected")).toBe("true");
-    expect(nav("about").getAttribute("aria-selected")).toBe("false");
+    expect(nav("advanced").getAttribute("aria-selected")).toBe("false");
 
-    fireEvent.click(nav("about"));
-    expect(nav("about").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(nav("advanced"));
+    expect(nav("advanced").getAttribute("aria-selected")).toBe("true");
     expect(nav("appearance").getAttribute("aria-selected")).toBe("false");
 
-    // Exactly one at a time, across all five.
+    // Exactly one at a time, across all nine.
     const selected = PAGES.filter((id) => nav(id).getAttribute("aria-selected") === "true");
-    expect(selected).toEqual(["about"]);
+    expect(selected).toEqual(["advanced"]);
   });
 
   it("marks_it_with_an_edge_rather_than_a_fill_that_sinks_under_the_light_chrome", () => {
@@ -213,7 +225,7 @@ describe("the section rail", () => {
 
       // Reserved on every item, so the label does not shift 2px as the selection walks
       // the rail — `.nav-item`'s own argument one zone up.
-      const other = view.getByTestId("settings-nav-about");
+      const other = view.getByTestId("settings-nav-advanced");
       // `rgba(0, 0, 0, 0)` is jsdom's serialisation of `transparent`.
       expect(getComputedStyle(other).borderLeft).toBe("2px solid rgba(0, 0, 0, 0)");
       cleanup();
@@ -225,20 +237,26 @@ describe("a choice among alternatives", () => {
   it("says_which_option_is_current_rather_than_leaving_it_to_a_border_colour", () => {
     const view = open();
 
-    // The chrome row and the disclosure row carried `aria-pressed` before this slice;
-    // seven more rows did not, and each of those marked its current option with an
-    // inline accent border and nothing else. `Choice` is what makes that impossible to
-    // forget — the state and the outline are one component now.
+    // Nine rows in Settings choose between two and four fixed labels, and each of them
+    // used to mark its current option with an inline accent border and nothing else.
+    // They are Glow's `Segmented` now, so the state is `aria-selected` on a `role="tab"`
+    // and the mark is the component's: one control, one place the fact is written.
     const dialog = view.getByTestId("settings-surface");
-    const pressed = [...dialog.querySelectorAll("[aria-pressed]")];
-    // Derived rather than written, so a sixteenth palette or a fourth disclosure level
-    // is not a failure here: the chromes, the disclosure levels, the palettes, four tab
-    // positions, two `+` actions, three composer modes and four renderers. The
-    // explorer's two sides are absent because the explorer is hidden by default, which
-    // the next assertion is what proves.
-    expect(pressed.length, "a choice row in the Appearance section lost its state").toBe(
-      CHROMES.length + DISCLOSURE_LEVELS.length + PALETTES.length + 4 + 2 + 3 + 4,
-    );
+    const lists = () => [...dialog.querySelectorAll('[role="tablist"]')];
+
+    // Derived rather than written, so a fifth renderer or a third `+` action is not a
+    // failure here: tab position, the `+` button, the composer's three modes and the four
+    // renderers. The explorer's two sides are absent because the explorer is hidden by
+    // default, which the next assertion is what proves.
+    expect(lists().length, "a choice row in the Appearance section lost its control").toBe(4);
+    for (const list of lists()) {
+      const tabs = [...list.querySelectorAll('[role="tab"]')];
+      expect(tabs.length, "a choice offers nothing to choose between").toBeGreaterThan(1);
+      expect(
+        tabs.filter((t) => t.getAttribute("aria-selected") === "true").length,
+        "a choice row says two options are current, or none",
+      ).toBe(1);
+    }
 
     act(() => {
       useWorkspace.setState({
@@ -246,22 +264,23 @@ describe("a choice among alternatives", () => {
       });
     });
     expect(
-      dialog.querySelectorAll("[aria-pressed]").length - pressed.length,
+      lists().length,
       "the explorer's two sides do not say which one is current",
-    ).toBe(2);
+    ).toBe(5);
 
-    // And the mark and the state agree. A button that says it is pressed and draws no
-    // outline is the half a screen reader gets right and the eye does not.
-    for (const el of pressed) {
-      const outlined = (el as HTMLElement).style.borderColor === "var(--tervin-accent)";
-      const marked = el.getAttribute("aria-pressed") === "true";
-      // The palette cards mark themselves with a whole 1px border rather than the
-      // `borderColor` shorthand `Choice` writes, so they are checked through `border`.
+    // The palette grid is the one choice here that is not a `Segmented`, because fifteen
+    // previews are not a segmented control, and it keeps the pair the rule is about: the
+    // state as `aria-pressed` and the mark as the accent, agreeing with each other. A
+    // card that says it is applied and draws no outline is the half a screen reader gets
+    // right and the eye does not.
+    const cards = [...dialog.querySelectorAll("[aria-pressed]")];
+    expect(cards.length, "the palette grid lost its state").toBe(PALETTES.length);
+    for (const el of cards) {
       const border = (el as HTMLElement).style.border;
       expect(
-        outlined || border.includes("var(--tervin-accent)"),
-        `a control claims to be current and draws no accent: ${el.textContent}`,
-      ).toBe(marked);
+        border.includes("var(--tervin-accent)"),
+        `a palette claims to be applied and draws no accent: ${el.textContent}`,
+      ).toBe(el.getAttribute("aria-pressed") === "true");
     }
   });
 });
@@ -269,6 +288,7 @@ describe("a choice among alternatives", () => {
 describe("a field's list", () => {
   it("rules_between_its_rows_and_never_under_the_last_one", () => {
     const view = open();
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
     const lists = [...view.getByTestId("settings-surface").querySelectorAll(".field-list")];
@@ -302,6 +322,7 @@ describe("a field's list", () => {
 
   it("is_an_inner_card_rather_than_a_control", () => {
     const view = open();
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-keys"));
     const list = view.getByTestId("settings-surface").querySelector(".field-list")!;
     // All six framed lists were written at a button's corner. This is a card of rows
@@ -365,9 +386,10 @@ describe("the whole panel under every chrome", () => {
     // at a time, which is a list that grows until it covers the thing it was written to
     // catch. What cannot legitimately differ is which elements exist, in which order,
     // wearing which classes — that is what a `chromeId ===` in a render changes.
-    // All twelve sections, reached the way a reader reaches them: five pages, and each
-    // page's groups opened one at a time. The names are collected as the walk goes rather
-    // than listed, so a section filed under a different page is still covered.
+    // All nineteen sections, reached the way a reader reaches them: the nine in the
+    // sub-nav, and each one's groups opened one at a time. The names are collected as the
+    // walk goes rather than listed, so a section filed under a different one is still
+    // covered.
     const drawn: Record<string, string[][]> = {};
     const walked: string[] = [];
     for (const chrome of CHROMES) {
@@ -439,9 +461,9 @@ describe("the whole panel under every chrome", () => {
       }
     }
 
-    // And the walk really reached every section, rather than proving twelve things about
-    // five pages: a page whose groups stopped being drawn would shorten this silently.
-    expect(walked.length, "the walk did not reach every section").toBe(12);
+    // And the walk really reached every section, rather than proving nineteen things
+    // about nine: a section whose groups stopped being drawn would shorten this silently.
+    expect(walked.length, "the walk did not reach every section").toBe(SECTION_COUNT);
   });
 
   it("names_no_chrome_anywhere_in_the_sources_this_dialog_is_built_from", () => {
@@ -451,13 +473,23 @@ describe("the whole panel under every chrome", () => {
     // slice that owns them; `design/overlays.test.ts` makes the same claim for the
     // dialogs it mounts.
     const files = [
-      "SettingsPanel.tsx",
-      "ThemeEditor.tsx",
-      "Triggers.tsx",
-      "ProjectInstructions.tsx",
+      "components/ThemeEditor.tsx",
+      "components/Triggers.tsx",
+      "components/ProjectInstructions.tsx",
+      "surfaces/settings/SettingsSurface.tsx",
+      "surfaces/settings/controls.tsx",
+      "surfaces/settings/appearance.tsx",
+      "surfaces/settings/keyboard.tsx",
+      "surfaces/settings/terminal.tsx",
+      "surfaces/settings/agents.tsx",
+      "surfaces/settings/rules.tsx",
+      "surfaces/settings/ledger.tsx",
+      "surfaces/settings/macos.tsx",
+      "surfaces/settings/about.tsx",
     ];
+    let read = 0;
     for (const file of files) {
-      for (const candidate of [`ui/src/components/${file}`, `src/components/${file}`]) {
+      for (const candidate of [`ui/src/${file}`, `src/${file}`]) {
         const path = resolve(process.cwd(), candidate);
         if (!existsSync(path)) continue;
         const text = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -474,18 +506,22 @@ describe("the whole panel under every chrome", () => {
         ).not.toMatch(
           /chromeId\s*===|===\s*["'](?:glow|graphite|paper)["']|(?:GLOW|GRAPHITE|PAPER)_CHROME_ID\s*===/,
         );
+        read += 1;
         break;
       }
     }
+    // Non-vacuity: a path that stopped resolving would leave the loop reading nothing and
+    // this test passing on a scan of no files at all.
+    expect(read, "the sources this surface is built from were not found").toBe(files.length);
   });
 });
 
 describe("a section's own heading", () => {
   it("is_not_drawn_smaller_than_the_groups_underneath_it", async () => {
     const view = open();
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-about"));
     const dialog = view.getByTestId("settings-surface");
-    // The page asks the host what this build is before it draws anything.
     await waitFor(() => expect(dialog.querySelector(".surface-title")).not.toBeNull());
 
     // The inversion spec 20.10.1 found and handed here: "macOS" and "Tervin" were 14px
@@ -494,12 +530,12 @@ describe("a section's own heading", () => {
     // asserting the *relationship* rather than two numbers: what must never be true is a
     // section named smaller than the groups inside it, and neither half is pinned here.
     //
-    // Read on About rather than on macOS since the rail became five pages: macOS opens
-    // inside About now and takes its name from the row that opens it, so About is where
-    // the surface title and a `.title` group are on screen together.
+    // Read on Advanced with About open: About is a group under it now and takes its name
+    // from the row that opens it, so Advanced is where the surface title and a `.title`
+    // group are on screen together.
     const heading = dialog.querySelector(".surface-title");
-    expect(heading, "the About page lost its heading").not.toBeNull();
-    expect(heading!.textContent).toBe("About");
+    expect(heading, "the Advanced section lost its heading").not.toBeNull();
+    expect(heading!.textContent).toBe("Advanced");
 
     const css = baseCss().replace(/\/\*[\s\S]*?\*\//g, "");
     const rung = (name: string) =>
@@ -520,8 +556,8 @@ describe("a section's own heading", () => {
     // to go because they were the same word rather than two levels. The row that opens
     // it is that one name now; nothing inside it repeats the word. (About keeps its own
     // `.section-title`, where the block under the header is called "Tervin" and the pair
-    // is a hierarchy: 23 over 18 over `Field`'s 16 — which is why this is scoped to the
-    // opened section rather than to the dialog.)
+    // is a hierarchy: 23 over 18 over a group label's 16, which is why this is scoped to
+    // the opened section rather than to the surface.)
     fireEvent.click(view.getByTestId("settings-nav-macos"));
     await waitFor(() =>
       expect(dialog.querySelector("#settings-group-body-macos")).not.toBeNull(),

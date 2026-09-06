@@ -1,0 +1,1139 @@
+/**
+ * The agents: their profiles, what was discovered on this machine, and the bridge that
+ * carries a runtime's events.
+ *
+ * Drawn under Advanced. The design's Model providers section is the one this will become
+ * when phase 4 builds it; what is here now is what Tervin has actually observed, which is
+ * a different claim and is why the two are not the same section.
+ */
+
+import { useEffect, useRef, useState } from "react";
+import * as api from "../../lib/api";
+import { describeError, useWorkspace } from "../../lib/store";
+import { ProjectInstructions } from "../../components/ProjectInstructions";
+import { t } from "../../lib/strings";
+import { tierLabel, tierRung } from "../../lib/threadstate";
+import { profileRows, shadowedProfileNote } from "../../components/ThreadPanel";
+import {
+  Group,
+  NAME_COLUMN,
+  SHELL_COLUMN,
+  SettingRow,
+  SwitchRow,
+  discoveryKey,
+} from "./controls";
+import { LookAgain } from "./terminal";
+
+export function AgentsSection() {
+  const s = useWorkspace();
+  const agents = s.agents;
+  // Arrives after the profiles above, and may never arrive at all. Everything read
+  // from it therefore has to render sensibly while it is still null.
+  const discovery = s.agentsDiscovery;
+
+  return (
+    <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <Group
+        label={t("settings.label.projectInstructions")}
+        // The worked case for the right-hand column, which is that the same CLAUDE.md is in force for
+        // Claude Code and ignored by Codex, so an undifferentiated list would let a
+        // reader believe a file is governing an agent that has never seen it, is why
+        // that column exists. The column itself is the argument, per file and per
+        // runtime, and it is on screen beside every row.
+        hint={t("settings.projectInstructions.hint")}
+      >
+        <ProjectInstructions />
+      </Group>
+
+      <Group
+        label={t("settings.label.agentProfiles")}
+        // Why aliases cannot be used, which is that Tervin launches agents as direct child processes
+        // so their environment is set explicitly rather than inherited from a shell, is
+        // the mechanism the two facts after it follow from. Both facts stay: the limit,
+        // and that an ambient CLAUDE_CONFIG_DIR is cleared, which is what makes "fully
+        // determines" true rather than a hope.
+        hint={t("settings.agentProfiles.hint")}
+      >
+        {(agents?.profiles ?? []).length > 0 && (
+          <div className="field-list">
+            {/* `profileRows` and not the list itself, for the reason written where it is
+                defined: `agents.toml` is hand-editable and watched, so it can arrive with
+                `[[profile]]` twice under one id, and a key that is only the id makes React
+                draw one of the two rows and silently drop the other. This is the panel
+                that names the file and says an edit that does not parse is reported. This is the
+                one place a user comes to when their profiles are wrong, so it is the
+                last place that may hide a row.
+
+                The radio is the half that is this panel's alone. Two of them under one
+                `name` with the same `checked` is a group with two selected members, and
+                pressing the second would save a default that resolves back to the first:
+                the setting would read as applied and nothing would have changed. */}
+            {profileRows(agents!.profiles).map(({ profile: p, key, shadowed }) => (
+              <div
+                key={key}
+                className="row"
+                style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}
+              >
+                <input
+                  type="radio"
+                  name="default-profile"
+                  disabled={shadowed}
+                  // Never the checked one: the default resolves to the first profile under
+                  // this id, which is the row above.
+                  checked={!shadowed && agents?.default_profile === p.id}
+                  onChange={() =>
+                    void api
+                      .agentsSaveProfiles(agents?.profiles ?? [], p.id)
+                      .then(() => s.refreshAgents())
+                      .catch((e) => s.pushNotice(describeError(e)))
+                  }
+                  title={
+                    shadowed
+                      ? shadowedProfileNote(p.id, agents?.profiles_path)
+                      : t("settings.title.useAsDefault")
+                  }
+                />
+                {/* Truncated with the whole name in a `title`, because a profile is
+                    named by whoever wrote `agents.toml`: no width is safe, and without
+                    this a long name drew across the environment beside it. */}
+                <span className="truncate" title={p.name} style={{ width: NAME_COLUMN, flex: "none" }}>
+                  {p.name}
+                </span>
+                <code className="mono meta truncate grow">
+                  {[
+                    ...Object.entries(p.env).map(([k, v]) => `${k}=${v}`),
+                    // Named, never valued. There is no value to print: it is read from
+                    // the environment at launch and is not written to agents.toml.
+                    ...(p.secrets_from_env ?? []).map((k) => `${k}=<from environment>`),
+                    // An endpoint profile launches no process, so it has neither of the
+                    // two above and its `binary` is empty. The address is what it has,
+                    // and a row that read only the other two drew a blank line.
+                  ].join(" ") || p.binary || p.endpoint || ""}
+                </code>
+                {agents?.tiers?.[p.runtime_id] && (
+                  <span className="chip" title={tierLabel(agents.tiers[p.runtime_id]!)}>
+                    {tierRung(agents.tiers[p.runtime_id]!)}
+                  </span>
+                )}
+                {/* The word, because the `title` on the refused radio is the weakest of
+                    the three indications `docs/INDICATION.md` §5 allows and on a disabled
+                    control may be none at all: a browser does not dispatch pointer events
+                    to one, so the reader who needs the sentence is the reader who cannot
+                    open it. Two words in the quiet ink and not a chip, because a config problem
+                    is not a state colour, and this is the same treatment the top bar's
+                    menu gives the same row. */}
+                {shadowed && <span className="meta">duplicate id</span>}
+                {p.sensitive && <span className="chip tone-amber">shared account</span>}
+              </div>
+            ))}
+          </div>
+        )}
+        {(agents?.profiles ?? []).some((p) => (p.secrets_from_env ?? []).length > 0) && (
+          <div className="meta" style={{ marginTop: "var(--sp-2)" }}>
+            A variable shown as <code className="mono">&lt;from environment&gt;</code> is read
+            from the environment Tervin was launched in; Tervin does not store its value.
+            If it is not set there, the Thread does not start and says which is missing.
+          </div>
+        )}
+        <div className="meta" style={{ marginTop: "var(--sp-2)" }}>
+          {/* The real path, from the backend: it differs by platform, and naming the
+              wrong one sends the user looking somewhere that does not exist. */}
+          Profiles live in <code className="mono">{agents?.profiles_path ?? "the Tervin config directory"}</code>,
+          and an edit that does not parse is reported with the loaded profiles left in use.
+          {" "}
+          {/* Said separately because the two files reload differently, and one sentence
+              covering both would claim for `mcp.json` something only `agents.toml` does.
+              Nothing holds `mcp.json` in memory: every ACP session reads it itself. */}
+          MCP servers for ACP agents live in{" "}
+          <code className="mono">{agents?.mcp_path ?? "mcp.json"}</code>, read by each
+          session as it starts.
+        </div>
+      </Group>
+
+      {(discovery?.import_candidates.length ?? 0) > 0 && (
+        <Group
+          label={t("settings.label.foundOnThisMachine")}
+          // "Nothing is adopted automatically" is the claim; what adopting one then
+          // decides is what the Add profile button beside each row does.
+          hint={t("settings.foundAgents.hint")}
+        >
+          <div className="field-list">
+            {discovery!.import_candidates.map((c) => (
+              <div
+                key={c.profile.id}
+                className="row"
+                style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}
+              >
+                <span className="truncate" title={c.profile.name} style={{ width: NAME_COLUMN, flex: "none" }}>
+                  {c.profile.name}
+                </span>
+                <span className="meta truncate grow">{c.source}</span>
+                <button
+                  className="btn btn-primary"
+                  onClick={() =>
+                    void api
+                      .agentsSaveProfiles(
+                        [...(agents?.profiles ?? []), c.profile],
+                        agents?.default_profile ?? null,
+                      )
+                      .then(() => s.refreshAgents())
+                      .catch((e) => s.pushNotice(describeError(e)))
+                  }
+                >
+                  Add profile
+                </button>
+              </div>
+            ))}
+          </div>
+        </Group>
+      )}
+
+      <AddAcpAgent />
+
+      <AddLocalModel />
+
+      {/* **Discovery runs once, when the window opens.** `App.tsx` fires `refreshAgents`
+          during startup and nothing re-runs it, so a local endpoint started afterwards is
+          reported as "Nothing is answering" for the life of the window, which was true
+          when it was measured and stops being true without anything noticing. That is the
+          honesty rule's harder half: a stale observation reads exactly like a current one.
+          Observed with LM Studio, whose server answers `GET /v1/models` with two models
+          while this list still said nothing was there.
+
+          A control rather than a poll. Probing nine loopback ports on a timer is a
+          background network request the user did not ask for, repeated forever; this is
+          the same request, made when somebody wants the answer. */}
+      <LookAgain />
+
+      <Group label={t("settings.label.discoveredRuntimes")} hint={t("settings.discoveredRuntimes.hint")}>
+        {/* Said rather than shown as an empty list: "nothing installed" and "not
+            finished looking" are different answers, and only one of them is news. */}
+        {discovery === null && (
+          <div className="meta" style={{ padding: "var(--sp-2)" }}>
+            Looking for installed agents…
+          </div>
+        )}
+        {(discovery?.discovered ?? []).length > 0 && (
+          <div className="field-list">
+            {discovery!.discovered.map((d, index) => (
+              <div key={discoveryKey(d, index)} style={{ padding: "var(--sp-2)" }}>
+                <div className="row" style={{ gap: "var(--sp-2)" }}>
+                  {/* A bare coloured dot claims whatever the reader takes it to mean,
+                      and what this one knows is narrower than "this agent works":
+                      `available` is `path.is_some()`, so the binary resolved somewhere
+                      Tervin can run it. Discovery is not evidence that the agent
+                      functions, which is the honesty rule's own distinction between a
+                      thing being configured and a thing being observed working, so the
+                      dot says what it observed rather than leaving it to the colour.
+                      The row's notes below carry `Located`'s wording for the other
+                      three answers (not installed, installed where Tervin cannot see
+                      it, and could not check) which are three different asks. */}
+                  <span
+                    className={`dot ${d.available ? "dot-green" : "dot-muted"}`}
+                    role="img"
+                    aria-label={
+                      d.available
+                        ? t("settings.field.binaryResolves")
+                        : t("settings.field.noBinary")
+                    }
+                    title={
+                      d.available
+                        ? `Tervin found ${d.display_name}'s binary where it can run it. Nothing has run it, so that is not proof it works.`
+                        : `Tervin did not resolve a binary for ${d.display_name}. The note below says which of the reasons it is.`
+                    }
+                  />
+                  {/* Truncated as well, though the shipped vocabulary fits: the list
+                      also holds an ACP agent registered from the form below, whose
+                      display name is whatever the user typed. */}
+                  <span
+                    className="truncate"
+                    title={d.display_name}
+                    style={{ width: NAME_COLUMN, flex: "none" }}
+                  >
+                    {d.display_name}
+                  </span>
+                  <span className="meta tabular">{d.version ?? ""}</span>
+                  <div className="grow" />
+                  {/* The one capability worth calling out in a list: whether a "Deny"
+                      here actually stops anything. */}
+                  {d.capabilities.native_permission_bridge.level === "supported" && (
+                    <span className="chip tone-green" title={t("settings.title.tervinGates")}>
+                      Tervin gates
+                    </span>
+                  )}
+                  <span className="chip">{tierLabel(d.capabilities.tier)}</span>
+                </div>
+                {d.notes.map((note) => (
+                  <div
+                    key={note}
+                    className="meta"
+                    style={{ paddingLeft: "var(--field-detail-indent)", marginTop: "var(--sp-0)" }}
+                  >
+                    {note}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+      </Group>
+      {/* What a runtime sent that no adapter could read is counted in Bridge, not here.
+          It is a fact about the wire rather than about which agent to run, and 21.8 asked
+          for it there, moved rather than copied, because two places counting one query
+          is how the one nobody looks at goes stale. */}
+
+      {/* Last in the section, and written down rather than left as an absence.
+          `bypassPermissions` is the one setting a reader arrives here already looking for
+          (it is Claude Code's own mode name) and finding no row for it reads as a
+          version that has not caught up rather than as a decision. The refusal is the
+          product's and not one adapter's: `SessionMode::is_bypass` lives beside the type
+          in `agent-runtime`, so an agent that reports the mode over ACP gets the same
+          answer as the CLI that ships with one.
+
+          Not a control, and never a disabled one. A greyed switch here would say the
+          capability exists and is out of reach, which is the opposite of what is true. */}
+      <SettingRow
+        testId="bypass-permissions-refused"
+        label={t("settings.label.bypasspermissions")}
+        // Three enforcement facts and no reasoning: what Tervin takes out, that it says
+        // so, and that setting it another way is refused. "Under every spelling" keeps
+        // `bypass-permissions` and `bypass_all` on screen, because a refusal naming one
+        // spelling reads as a refusal a rename gets around. Why they are the same offer
+        // is self-evident once both are printed.
+        why={t("settings.bypass.why")}
+        refused={t("settings.bypass.refused")}
+      />
+    </div>
+  );
+}
+
+/**
+ * Bridge: what crosses between Tervin and a runtime, and what does not.
+ *
+ * Paper Chrome §5.8 puts this in Settings rather than on the rail, and the v3 palette
+ * categorises *"Bridge: adapters and MCP tools"* under Settings alongside Rules. Three
+ * specs had been writing exit criteria against a "Bridge panel" that was never built
+ * (`03-completion.md`, `11-agent-ux.md`, and the previous spec 15's rail); this tab is
+ * what satisfies them, and both facts they were waiting for **moved** here from the
+ * sections that were holding them rather than being stated twice.
+ *
+ * Everything drawn is a count of something that happened. The adapter rows report what
+ * each adapter says it can carry, which is a claim by the adapter, so the field says
+ * so, and the two lists below are observations: a server a running session named, and
+ * a message an adapter could not read. A runtime with none of either shows none, on the
+ * rule both moved fields already carried: "0" would claim Tervin has looked at
+ * everything that runtime can send, and it only knows that about what it has been sent.
+ */
+export function BridgeSection() {
+  const s = useWorkspace();
+  // Arrives after startup and may never arrive at all, so everything read off it has to
+  // render sensibly while it is still null, the same contract the Agents section has.
+  const discovery = s.agentsDiscovery;
+  const env = s.environment;
+  const mcpPath = s.agents?.mcp_path ?? null;
+
+  /**
+   * MCP servers as sessions reported them, in the order the store holds the Threads.
+   *
+   * Read off `SessionMetadata` rather than off `mcp.json`, and that is the whole
+   * difference between this list and a list of configuration: a server in the file that
+   * never started is not on the bridge, and one an ACP agent brought with it is, whether
+   * or not Tervin has ever seen the file that names it. `docs/INDICATION.md` records
+   * `SessionMetadata.mcp_servers` as arriving and being shown nowhere; this is where it
+   * lands.
+   */
+  const sessions = Object.values(s.threads)
+    .map((t) => ({
+      threadId: t.id,
+      title: t.title,
+      runtimeId: t.runtimeId,
+      servers: t.info?.metadata.mcp_servers ?? [],
+      tools: t.info?.metadata.tools.length ?? 0,
+      // Whether the session that reported these is still there. A finished session's
+      // servers are a record of what was on the bridge, not of what is, and the row has
+      // to be able to say which, the same distinction the Deck draws.
+      running: t.info?.running === true,
+    }))
+    .filter((t) => t.servers.length > 0);
+
+  return (
+    <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <Group label={t("settings.label.whatThisTabReports")}>
+        {/* The pinned two-column list from spec 20.9, at the one width the component
+            declares. Two standing statements rather than counts, because a count of
+            something absent is exactly what the rest of this tab refuses to draw. */}
+        <dl className="fact-list">
+          <div>
+            <dt>Observed</dt>
+            <dd>
+              The lists below are things that happened, and a runtime with none of either
+              is absent rather than shown as zero.
+            </dd>
+          </div>
+          <div>
+            <dt>MCP</dt>
+            <dd>
+              Supported where a runtime supports it, and required nowhere: Tervin's own
+              permission gate, plan and tool events do not travel over MCP.
+            </dd>
+          </div>
+        </dl>
+      </Group>
+
+      <ExternalControl />
+      <McpServer />
+
+      <Group
+        label={t("settings.label.adapters")}
+        // Which lists hold the observations is answered by the lists themselves, two
+        // rows down and labelled. What this row cannot lose is the word "declares" made
+        // explicit: every other number on this tab is something that happened, and this
+        // one is a runtime's own account of itself.
+        hint={t("settings.adapters.hint")}
+      >
+        {/* Said rather than shown as an empty list, in the Agents section's own words:
+            "nothing installed" and "not finished looking" are different answers. */}
+        {discovery === null && (
+          <div className="meta" style={{ padding: "var(--sp-2)" }}>
+            Looking for installed agents…
+          </div>
+        )}
+        {(discovery?.discovered ?? []).length > 0 && (
+          <div className="field-list">
+            {discovery!.discovered.map((d, index) => (
+              <div
+                key={discoveryKey(d, index)}
+                className="row"
+                data-testid="bridge-adapter"
+                data-runtime-id={d.runtime_id}
+                style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
+              >
+                {/* The same dot and the same two answers the Agents section's list
+                    carries, and the same reason for naming it: `available` is
+                    `path.is_some()`, which nothing else on this row says. The row's chip
+                    reports the adapter's MCP level, which is a different fact: an
+                    adapter can declare `supported` and have no binary resolved. */}
+                <span
+                  className={`dot ${d.available ? "dot-green" : "dot-muted"}`}
+                  role="img"
+                  aria-label={
+                    d.available ? t("settings.field.binaryResolves") : t("settings.field.noBinary")
+                  }
+                />
+                {/* Truncated for the reason every name column in this panel is: the list
+                    holds an ACP agent registered from the Agents section, whose display
+                    name is whatever the user typed. */}
+                <span
+                  className="truncate"
+                  title={d.display_name}
+                  style={{ width: NAME_COLUMN, flex: "none" }}
+                >
+                  {d.display_name}
+                </span>
+                <span className="chip" style={{ flex: "none" }}>
+                  MCP {d.capabilities.mcp.level}
+                </span>
+                {/* The adapter's own sentence, never one composed here. `partial` carries
+                    a note and `unsupported` a reason (the type will not let either exist
+                    without one) and `supported` and `unknown` carry neither, so the
+                    column is empty rather than filled with a sentence Tervin invented. */}
+                <span className="meta grow selectable">{capabilityNote(d.capabilities.mcp)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Group>
+
+      <Group
+        label={t("settings.label.mcpServers")}
+        // That a session reporting none is absent rather than drawn as zero is one of
+        // the two standing statements at the head of this tab, which is where it covers
+        // every list below it rather than only this one.
+        hint={t("settings.mcpSessions.hint")}
+      >
+        {sessions.length > 0 && (
+          <div className="field-list">
+            {sessions.map((session) => (
+              <div key={session.threadId} data-testid="bridge-mcp-session" style={{ padding: "var(--sp-2)" }}>
+                <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
+                  {/* The dot the other lists in this panel lead with, carrying the one
+                      thing that is observable about the session from here: whether it is
+                      still running. It is also what makes the indent under this row the
+                      panel's own `--field-detail-indent` rather than a second number. */}
+                  <span
+                    className={`dot ${session.running ? "dot-green" : "dot-muted"}`}
+                    role="img"
+                    // The one observable thing about the session from here, and the rest
+                    // of the row is counts and a runtime id, none of which says whether
+                    // it is still going.
+                    aria-label={session.running ? "running" : "ended"}
+                  />
+                  <span
+                    className="truncate"
+                    title={session.title}
+                    style={{ width: NAME_COLUMN, flex: "none" }}
+                  >
+                    {session.title}
+                  </span>
+                  <span className="meta tabular" style={{ flex: "none" }}>
+                    {session.servers.length === 1 ? "1 server" : `${session.servers.length} servers`}
+                    {" · "}
+                    {/* The session's whole tool list, and named as such. A session does
+                        not say which server provided which tool, so splitting the count
+                        per server would be Tervin inventing an attribution. */}
+                    {session.tools === 1 ? "1 tool in the session" : `${session.tools} tools in the session`}
+                  </span>
+                  <span className="meta grow truncate" title={session.runtimeId}>
+                    {session.runtimeId}
+                  </span>
+                </div>
+                {session.servers.map((server) => (
+                  <div
+                    key={server.name}
+                    className="row"
+                    data-testid="bridge-mcp-server"
+                    style={{
+                      gap: "var(--sp-2)",
+                      alignItems: "baseline",
+                      paddingLeft: "var(--field-detail-indent)",
+                      marginTop: "var(--sp-0)",
+                    }}
+                  >
+                    {/* Named by whoever wrote the config the session read, so it clips. */}
+                    <span
+                      className="mono meta truncate"
+                      title={server.name}
+                      style={{ width: NAME_COLUMN, flex: "none" }}
+                    >
+                      {server.name}
+                    </span>
+                    {/* Verbatim, and a word rather than a colour: Tervin has no table of
+                        which statuses a runtime can report, so mapping one to green would
+                        be a claim about a vocabulary it has not seen. */}
+                    <span className="chip">{server.status}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
+          {/* Drawn whether or not the list above has anything in it: it is what this tab
+              is for, not an apology for an empty list. The path is the backend's, because
+              it differs by platform and naming the wrong one sends someone looking in a
+              directory that does not exist. */}
+          MCP servers for ACP agents are configured in{" "}
+          <code className="mono">{mcpPath ?? "mcp.json"}</code>, which each session reads
+          as it starts; a server appears above once a session has reported it.
+        </div>
+      </Group>
+
+      {/* The completion degradation, moved here from Shell integration by spec 21.8 and
+          not copied. The comment it travelled with is worth keeping: a shell Tervin has
+          no driver for is a standing fact about this machine, so it belongs on a surface
+          rather than in a message that appears while typing: the backend records the
+          same sentence in the notice rail, de-duplicated, and this is the version a user
+          who never opens the completion menu can still read. There is no control, because
+          there is nothing to do.
+
+          Only the shortfall is drawn. zsh, bash and fish render no field at all: saying
+          "supported" because a driver exists would be a capability claimed from
+          configuration, and whether a shell has anything registered is only known after
+          one has been asked. */}
+      {env?.completion && (
+        <Group
+          label={t("settings.label.completion")}
+          // That this is said once here rather than each time the completion menu opens
+          // is the argument for the field's existence, which the field's existence makes.
+          hint={t("settings.completion.hint")}
+        >
+          <div className="field-list">
+            <div
+              className="row"
+              data-testid="completion-support"
+              style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
+            >
+              <span className="dot dot-muted" aria-hidden="true" />
+              {/* The same column the shell-integration rows put a shell name in, which is
+                  what `UndrivableShell` in `api.ts` says this half is drawn in: the two
+                  halves arrive apart because they are drawn apart. */}
+              <span style={{ width: SHELL_COLUMN, flex: "none" }}>{env.completion.shell}</span>
+              <span className="meta grow selectable">{env.completion.reason}</span>
+            </div>
+          </div>
+        </Group>
+      )}
+
+      <UnclassifiedRuntimes />
+    </div>
+  );
+}
+
+/**
+ * External control: the one control on the Bridge tab, and one switch for two routes.
+ *
+ * Off by default, and off means no socket rather than a socket that says no. The gate
+ * is the point of this surface, so the copy leads with what turning it on exposes and
+ * what stands between an outside command and the pane, not with what the feature can
+ * do for you.
+ *
+ * Since slice 34.1d the copy names both ways in. The AppleScript dictionary's two verbs
+ * read the same `ctl.enabled` this toggle writes (`ctl::SWITCHED_OFF` is what a script
+ * gets back while it is off) and until then this row said "tervin ctl" while `new tab`
+ * went through ungated. The three read-only properties are named too, and named as the
+ * exception: they answer either way, which is a decision `macos::scripting`'s module doc
+ * argues and this sentence is the user's half of.
+ *
+ * The checkbox is drawn from [`api.CtlStatus.enabled`], the switch itself, which is
+ * the row both routes are gated on, and not from `listening`, which is an observation
+ * about one of them. Until the dictionary read the same row those two answered the same
+ * thing everywhere; now a bind that failed at launch is a state where the switch is on
+ * and no socket is bound, and a box drawn from the socket read *off* there while `new
+ * tab` still opened a tab. So the tick is the switch, the socket is a line under it, and
+ * on-with-no-socket is written out rather than being the absence of a tick.
+ */
+/** Where the MCP server's switch lives. The host reads the same key. */
+export const MCP_SERVER_KEY = "mcp.server_enabled";
+
+/**
+ * Tervin as an MCP server: the Ledger, handed to an agent that asks.
+ *
+ * **Its own switch, deliberately not External control's.** Turning on a socket that can
+ * type at your prompt and turning on the handing of your command history to an agent are
+ * two different decisions, and somebody who made the first must not discover they had
+ * made the second. Two rows on one tab rather than one row with two meanings.
+ *
+ * Off until the host answers, and no control drawn from a guess: the same contract
+ * `ExternalControl` above keeps, and for the same reason: a toggle over an unread state
+ * claims one.
+ */
+function McpServer() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    api
+      .settingsGet(MCP_SERVER_KEY)
+      .then((stored) => setOn(stored === "on"))
+      .catch((e) => setProblem(describeError(e)));
+  }, []);
+
+  async function set(next: boolean) {
+    setOn(next);
+    try {
+      await api.settingsSet(MCP_SERVER_KEY, next ? "on" : "off");
+    } catch (e) {
+      // Put back rather than left showing the new state, the reason Touch ID's switch
+      // does: the host reads the stored value on every connection, so a switch that
+      // stayed on after the write failed would claim a server that is not there.
+      setOn(!next);
+      useWorkspace.getState().pushNotice(describeError(e));
+    }
+  }
+
+  return (
+    <Group
+      label={t("settings.label.mcpServer")}
+      // A consent surface, so it is trimmed by wording and never by fact. Two sentences
+      // went and neither was one: the breakdown of what an agent can ask for, being the
+      // command or the refusal, who asked, how it ended, what was stopping it, which
+      // "what has run on this machine" already covers, and why this is a separate switch
+      // from External control, which is the argument in this component's doc comment for
+      // why there are two rows. Everything left is a bound on what turning it on gives
+      // away, and `settings.mcpserver.dom.test.tsx` reads four of them back.
+      hint={t("settings.mcpServer.hint")}
+    >
+      {problem !== null ? (
+        <div className="meta tone-red selectable" data-testid="mcp-server-problem">
+          {problem}
+        </div>
+      ) : on === null ? (
+        <div className="meta">Asking the host whether the MCP server is on…</div>
+      ) : (
+        <div className="col" style={{ gap: "var(--sp-1)" }}>
+          <SwitchRow
+            on={on}
+            onChange={(next) => void set(next)}
+            label={t("settings.label.serveTheLedgerOver")}
+            testId="mcp-server-toggle"
+          />
+          {on && (
+            <div className="meta selectable" data-testid="mcp-server-how">
+              Add <code>tervin mcp</code> as an MCP server in your agent's configuration.
+              Nothing listens until an agent starts it: no socket and no port, only that
+              process's stdin and stdout.
+            </div>
+          )}
+        </div>
+      )}
+    </Group>
+  );
+}
+
+function ExternalControl() {
+  /** Null until the host answers; no control is drawn from a guess. */
+  const [status, setStatus] = useState<api.CtlStatus | null>(null);
+  /** Why there is no control, when the status read itself failed. */
+  const [problem, setProblem] = useState<string | null>(null);
+  // Guarded by a ref rather than by state for StrictMode, the same shape as
+  // `UnclassifiedRuntimes` above.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    // A failed read is said where the control would be, not on the rail: the rail is
+    // for things that happened, and what happened here is that this field has no
+    // answer to draw: a toggle over an unread state would claim one.
+    api
+      .ctlStatus()
+      .then(setStatus)
+      .catch((e) => setProblem(describeError(e)));
+  }, []);
+
+  async function setEnabled(enabled: boolean) {
+    try {
+      setStatus(await api.ctlSet(enabled));
+    } catch (e) {
+      useWorkspace.getState().pushNotice(describeError(e));
+    }
+  }
+
+  return (
+    <Group
+      label={t("settings.label.externalControl")}
+      // The longest string in this panel and it stays long, because every clause in it is
+      // a disclosure rather than an explanation: this is the sentence somebody reads
+      // before ticking a box that opens a socket. What a trim could take was the wording:
+      // "one switch for both ways in" describes the row's own shape, and the properties
+      // no longer need "what a process running as you can already read" spelled out
+      // beside "cannot act". Nothing about what the switch exposes has gone, and
+      // `settings.bridge.dom.test.tsx` reads the verbs and the properties out of
+      // `macos.rs` to make sure a new one cannot leave this copy a member behind.
+      hint={t("settings.externalControl.hint")}
+    >
+      {problem !== null ? (
+        // Written out rather than drawn as a toggle that sets nothing, which is the silent
+        // disabled control this product refuses.
+        <div className="meta tone-red selectable" data-testid="ctl-problem">
+          {problem}
+        </div>
+      ) : status === null ? (
+        // No control yet: a checkbox drawn before the answer would claim a state
+        // nobody has observed.
+        <div className="meta">Asking the host whether external control is on…</div>
+      ) : (
+        <div className="col" style={{ gap: "var(--sp-1)" }}>
+          <SwitchRow
+            on={status.enabled}
+            onChange={(v) => void setEnabled(v)}
+            label={t("settings.label.allowExternalControl")}
+            testId="ctl-toggle"
+          />
+          {status.listening && status.socket && (
+            <div className="meta mono selectable" data-testid="ctl-socket">
+              {status.socket}
+            </div>
+          )}
+          {status.enabled && !status.listening && (
+            // The switch is on and one of its two routes is missing. Said in full,
+            // because the reader's next question is what still answers: the verbs do,
+            // and a line that named only the absent socket would read as "nothing can
+            // reach Tervin" while a script opens tabs.
+            <div className="meta tone-red" data-testid="ctl-no-socket">
+              No socket is bound, so tervin ctl has nothing to connect to. The two
+              AppleScript verbs still answer. Switch this off to close them, or off and
+              on again to retry the socket.
+            </div>
+          )}
+        </div>
+      )}
+    </Group>
+  );
+}
+
+/**
+ * The sentence an adapter attached to a capability, or nothing.
+ *
+ * `partial` carries a note and `unsupported` a reason (`CONTRIBUTING.md` requires both
+ * and the type enforces it) while `supported` and `unknown` carry neither. Returning
+ * an empty string for those two is deliberate: a column filled with "no note" would be
+ * this file writing a sentence the adapter did not.
+ */
+function capabilityNote(level: api.CapabilityLevel): string {
+  if (level.level === "partial") return level.note;
+  if (level.level === "unsupported") return level.reason;
+  return "";
+}
+
+/**
+ * What each runtime has sent that no adapter could read, counted.
+ *
+ * `CONTRIBUTING.md` requires an adapter to keep what it cannot classify rather than
+ * dropping it, and every adapter does, but a kept event nobody counts is only a
+ * slower kind of silence. Subagent `task_progress` sat in that bucket for months:
+ * *"the data was never missing, it was in the discard bucket."* This is the number
+ * that makes the next one a glance instead of a bug report.
+ *
+ * Only the shortfall is drawn, for the reason the completion row gives: a runtime with
+ * nothing unclassified renders no row, because "0 unclassified" would claim Tervin has
+ * looked at everything that runtime sends, and it only knows that about one that has
+ * sent something.
+ *
+ * Drawn in Bridge, which is where `21-new-surfaces.md` 21.8 puts a runtime diagnostic.
+ * It moved there from the Agents section rather than being added a second time, because two
+ * places counting the same thing is how one of them goes stale, and `11-agent-ux.md`'s
+ * exit criterion, written against a "Bridge panel" that was never built, is met by the
+ * tab.
+ */
+function UnclassifiedRuntimes() {
+  const rows = useWorkspace((s) => s.agentsUnclassified);
+  // Asked on mount rather than at startup: this number changes while the app runs, and
+  // startup's copy would be however many events old the session is. Guarded by a ref
+  // rather than by state because StrictMode runs effect → cleanup → effect inside one
+  // commit, and a state flag still reads its old value there.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    void useWorkspace.getState().refreshAgentsUnclassified();
+  }, []);
+
+  // Null is "not counted yet" and empty is "nothing was dropped". Neither is worth a
+  // row, and the second is worth no sentence either: it is the ordinary case.
+  if (!rows || rows.length === 0) return null;
+
+  return (
+    <Group
+      label={t("settings.label.unclassified")}
+      // What a growing number usually means, that a runtime changed its output format,
+      // is a diagnosis, and the Show message button hands over the evidence to make it
+      // with. The two facts that stay are the ones the honesty rule turns on: nothing was
+      // dropped, and what is stored is what arrived rather than Tervin's reading of it.
+      hint={t("settings.unclassified.hint")}
+    >
+      <div className="field-list">
+        {rows.map((row) => (
+          <UnclassifiedRow key={row.runtime_id} row={row} />
+        ))}
+      </div>
+    </Group>
+  );
+}
+
+/** One runtime's count, with the newest message it sent readable underneath. */
+function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
+  const [shown, setShown] = useState(false);
+  /** Undefined until asked; null when the store holds nothing under the pointer. */
+  const [body, setBody] = useState<string | null | undefined>(undefined);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function toggle() {
+    if (shown) {
+      setShown(false);
+      return;
+    }
+    setShown(true);
+    // Fetched once. The stored body cannot change, because `raw_payloads` is keyed on a
+    // pointer that belongs to a single event, so a second read would only be a
+    // second chance to fail.
+    if (body !== undefined || !row.raw_pointer) return;
+    try {
+      setBody(await api.eventRawPayload(row.raw_pointer));
+    } catch (e) {
+      setProblem(describeError(e));
+    }
+  }
+
+  return (
+    <div
+      className="col"
+      data-testid="unclassified-runtime"
+      data-runtime-id={row.runtime_id}
+      style={{ padding: "var(--sp-2)", gap: "var(--sp-1)" }}
+    >
+      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
+        <span className="dot dot-muted" aria-hidden="true" />
+        <span className="truncate" title={row.runtime_name} style={{ width: NAME_COLUMN, flex: "none" }}>
+          {row.runtime_name}
+        </span>
+        <span className="meta tabular" style={{ flex: "none" }}>
+          {row.count === 1 ? "1 message" : `${row.count} messages`}
+        </span>
+        <span
+          className="meta grow truncate"
+          title={`Most recent, ${new Date(row.newest_ts).toLocaleString()}`}
+        >
+          {row.newest_summary}
+        </span>
+        {row.raw_pointer ? (
+          <button className="btn btn-xs" onClick={() => void toggle()}>
+            {shown ? "Hide message" : "Show message"}
+          </button>
+        ) : (
+          // No control, because there is nothing behind one. A disabled button here
+          // would be the silent dead end DESIGN.md rejects.
+          <span className="meta" style={{ flex: "none" }}>
+            No message body was kept
+          </span>
+        )}
+      </div>
+
+      {shown && (
+        <div className="col" style={{ gap: "var(--sp-1)", paddingLeft: "var(--field-detail-indent)" }}>
+          {/* Stated above the text rather than beside it. The field exists so an export
+              can say what it stripped, and a payload shown without the mark is claiming
+              to be the runtime's message verbatim. */}
+          {row.raw_redacted === true && (
+            <div className="meta tone-amber" data-testid="unclassified-redacted">
+              Parts of this message were removed before it was stored. What follows is
+              not what the runtime sent, in full.
+            </div>
+          )}
+          {problem && <div className="meta tone-red selectable">{problem}</div>}
+          {!problem && body === undefined && <div className="meta">Reading…</div>}
+          {!problem && body === null && (
+            <div className="meta">
+              Nothing is stored under this event's pointer. Either the adapter kept no
+              body with it, or retention has already removed it.
+            </div>
+          )}
+          {/* `.command-echo`: machine text shown back verbatim, drawn in the well's
+              material so it reads the same under any chrome. It had painted
+              `--tervin-bg`, the page colour, inside a dialog card, which is a step
+              lighter than the page under Graphite and a step darker under Paper.
+
+              The component already wraps rather than clips (`pre-wrap` and
+              `overflow-wrap: anywhere`), which is what this needs: one long line of
+              JSON must not push the panel sideways. The bound is what is left at the
+              call site, because it is about this box rather than about the material. */}
+          {typeof body === "string" && (
+            <pre
+              className="command-echo selectable"
+              data-testid="unclassified-raw"
+              style={{
+                margin: 0,
+                lineHeight: 1.5,
+                maxHeight: 240,
+                overflow: "auto",
+              }}
+            >
+              {body}
+            </pre>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Register a model endpoint.
+ *
+ * Separate from adding an agent because it is a different kind of thing: a model
+ * answers questions about the workspace and can carry context between agents, but it
+ * cannot run a command or change a file. Presenting the two in one form would invite
+ * the assumption that they are interchangeable.
+ */
+function AddLocalModel() {
+  const s = useWorkspace();
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const [keyEnv, setKeyEnv] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+
+  const canAdd = name.trim().length > 0 && url.trim().length > 0 && !busy;
+
+  async function add() {
+    setBusy(true);
+    setResult(null);
+    try {
+      // No key is passed from here: this form collects a variable name, and the
+      // value is resolved from Tervin's own environment at the far end. A session-
+      // only key is still accepted by the command, and nothing in Settings sends one.
+      const discovery = await api.agentsAddLocalModel(
+        name.trim(),
+        url.trim(),
+        null,
+        keyEnv.trim() || null,
+      );
+      // The notes already say what was found or why nothing answered, so they are
+      // shown verbatim rather than reworded into something vaguer.
+      setResult(discovery.notes.join(" "));
+      if (discovery.available) {
+        setName("");
+        setUrl("");
+        setKeyEnv("");
+      }
+      await s.refreshAgents();
+    } catch (e) {
+      s.pushNotice(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Group
+      label={t("settings.label.addAModelEndpoint")}
+      // The capability boundary is the clause that cannot go: a row headed "model" in a
+      // product full of agents that run things has to say that this one does not. What
+      // an address Tervin does not look at might be (a different port, another machine,
+      // a proxy) is the reader's own situation rather than something to be told. The
+      // `/v1` clause moved to the paragraph under the form, beside the other two facts
+      // about what these three fields do with what is typed in them; it is behaviour of
+      // the address field rather than a bound on what an endpoint can do, and keeping it
+      // here is what put this row on the exemption list.
+      hint={t("settings.modelEndpoint.hint")}
+    >
+      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <input
+          style={{ width: NAME_COLUMN }}
+          placeholder={t("settings.placeholder.name")}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <input
+          className="mono grow"
+          style={{ minWidth: 200 }}
+          placeholder={t("settings.placeholder.endpointUrl")}
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          spellCheck={false}
+        />
+        {/* Not a password field. This asks for the name of an environment variable,
+            and a masked box would say the opposite: that a secret is being typed and
+            kept somewhere. Nothing typed here is a credential, so it is shown. */}
+        <input
+          className="mono"
+          style={{ width: 180 }}
+          placeholder={t("settings.placeholder.keyVariable")}
+          aria-label={t("settings.field.keyVariable")}
+          value={keyEnv}
+          onChange={(e) => setKeyEnv(e.target.value)}
+          spellCheck={false}
+        />
+        <button className="btn btn-primary" disabled={!canAdd} onClick={() => void add()}>
+          {busy ? "Checking…" : "Add"}
+        </button>
+      </div>
+      {/* The name and address are configuration and are written down; the key is a
+          credential and is not. Saying which of the three fields reaches disk is what
+          keeps the form from reading either as "nothing is saved" (it was, before
+          `[[endpoint]]` existed) or as "your key is saved here", which it never is.
+
+          The clause that went explained why a variable can be unset from Tervin's side
+          when the shell exported it: an app opened from Finder is given none of a login
+          shell's environment. That is the whole subject of `tervin_core::binaries` and it
+          is why the row under Discovered runtimes names the variable rather than leaving
+          the reader to guess, which is what this now says instead of explaining. */}
+      <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
+        The name and address are written to agents.toml, with <code>/v1</code> added if
+        you leave it off, so the endpoint survives a restart. The third field is the name
+        of an environment variable, not a key: its value is read from the environment
+        Tervin was launched in and is never written to disk. If it is not set, the
+        endpoint&rsquo;s row under Discovered runtimes says so and names it.
+      </div>
+      {result && (
+        <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
+          {result}
+        </div>
+      )}
+    </Group>
+  );
+}
+
+/**
+ * Register an agent Tervin has never heard of.
+ *
+ * This exists because Tervin integrates with a protocol rather than with vendors:
+ * anything that speaks ACP gets plans, tool events, and a real permission gate from
+ * a command line typed here. No release required, no adapter written.
+ */
+function AddAcpAgent() {
+  const s = useWorkspace();
+  const [name, setName] = useState("");
+  const [command, setCommand] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+
+  // The command is typed as one line, the way it would be run in a shell.
+  const parts = command.trim().split(/\s+/).filter(Boolean);
+  const canAdd = name.trim().length > 0 && parts.length > 0 && !busy;
+
+  async function add() {
+    setBusy(true);
+    setResult(null);
+    try {
+      const discovery = await api.agentsAddAcp(name.trim(), parts[0]!, parts.slice(1));
+      setResult(
+        discovery.available
+          ? `Added ${discovery.display_name}${discovery.version ? ` (${discovery.version})` : ""}.`
+          : // Registered, and Tervin could not run it. Discovery already knows which of
+            // the two reasons applies (the binary is absent, or the login shell would
+            // not say) and only one of those is the user's to fix. Repeating a flat
+            // "not found on PATH" here would state an absence Tervin has not
+            // established, which is the case `Located::Unproven` exists to keep open.
+            `Added. ${discovery.notes[0] ?? t("settings.acp.unconfirmed")}`,
+      );
+      setName("");
+      setCommand("");
+      await s.refreshAgents();
+    } catch (e) {
+      s.pushNotice(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Group
+      label={t("settings.label.addAnAcpAgent")}
+      // The gate is the claim and it is the strong kind: the agent asks Tervin before it
+      // acts, so a refusal here can be stopped rather than only observed. The examples
+      // went because the command field's own placeholder is one, and the sentence about
+      // the list above went because this form's existence beneath it says the same thing.
+      hint={t("settings.acpAgent.hint")}
+    >
+      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <input
+          style={{ width: NAME_COLUMN }}
+          data-testid="add-acp-name"
+          placeholder={t("settings.placeholder.name")}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <input
+          className="mono grow"
+          data-testid="add-acp-command"
+          style={{ minWidth: 220 }}
+          placeholder={t("settings.placeholder.acpCommand")}
+          value={command}
+          onChange={(e) => setCommand(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && canAdd) void add();
+          }}
+        />
+        <button
+          className="btn btn-primary"
+          data-testid="add-acp-submit"
+          disabled={!canAdd}
+          onClick={() => void add()}
+        >
+          {busy ? "Adding…" : "Add"}
+        </button>
+      </div>
+      {result && (
+        <div
+          className="meta"
+          data-testid="add-acp-result"
+          style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}
+        >
+          {result}
+        </div>
+      )}
+    </Group>
+  );
+}

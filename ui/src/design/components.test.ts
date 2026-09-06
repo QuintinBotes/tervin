@@ -894,6 +894,9 @@ describe("the command echo", () => {
       "components/ContextInspector.tsx",
       "components/ContextInspector.tsx",
       "components/SettingsPanel.tsx",
+      // The bridge's command echo, on the surface that draws it since phase 2c.
+      // `components/SettingsPanel.tsx` above stays until 2c retires the file.
+      "surfaces/settings/agents.tsx",
     ]);
   });
 });
@@ -1330,8 +1333,11 @@ describe("the ANSI swatch, which two previews draw", () => {
 
     const users = SOURCES.filter((s) => /className="ansi-swatch/.test(s.text)).map((s) => s.name);
     expect(users.sort()).toEqual([
+      // The palette grid, on the surface that draws it since phase 2c, and the editor it
+      // opens. `components/SettingsPanel.tsx` stays until 2c retires the file.
       "components/SettingsPanel.tsx",
       "components/ThemeEditor.tsx",
+      "surfaces/settings/appearance.tsx",
     ]);
   });
 });
@@ -1378,7 +1384,13 @@ describe("the section title, which is the fourth type role", () => {
     const users = SOURCES.filter((s) => /className="section-title"/.test(s.text)).map(
       (s) => s.name,
     );
-    expect(users.sort()).toEqual(["components/SettingsPanel.tsx"]);
+    // Both are About's, which is the one block in Settings that is a level under the
+    // section heading rather than the heading itself: "Tervin" under "Advanced". The
+    // first entry goes when 2c retires the file it names.
+    expect(users.sort()).toEqual([
+      "components/SettingsPanel.tsx",
+      "surfaces/settings/about.tsx",
+    ]);
     for (const source of SOURCES) {
       expect(source.text, `${source.name} reads the deleted heading alias`).not.toMatch(
         /--text-heading/,

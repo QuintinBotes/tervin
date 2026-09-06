@@ -26,10 +26,11 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, appearanceFromStored, useWorkspace } from "../lib/store";
-import { SCROLLBACK_MAX, SCROLLBACK_MIN, SettingsSurface } from "./SettingsPanel";
-import { TerminalPane, paneObservability, searchScrollback } from "./TerminalPane";
+import * as api from "../../lib/api";
+import { DEFAULT_APPEARANCE, appearanceFromStored, useWorkspace } from "../../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
+import { SCROLLBACK_MAX, SCROLLBACK_MIN } from "./appearance";
+import { TerminalPane, paneObservability, searchScrollback } from "../../components/TerminalPane";
 
 const PANE = "pane_scrollback";
 const BACKEND_PANE = "backend_scrollback";

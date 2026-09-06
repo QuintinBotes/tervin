@@ -24,9 +24,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { SettingsSurface } from "./SettingsPanel";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
 
 /** A discovery in the shape `commands::agents_add_acp` returns. */
 function discovery(over: Partial<api.Discovery> = {}): api.Discovery {
@@ -53,6 +53,7 @@ afterEach(cleanup);
 /** Settings, open on Agents, with a command typed and submitted. */
 async function addAgent(command = "gemini --experimental-acp") {
   const view = render(<SettingsSurface />);
+  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-agents"));
   await act(async () => {});
 

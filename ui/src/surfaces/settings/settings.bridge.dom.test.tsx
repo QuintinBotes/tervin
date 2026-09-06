@@ -28,12 +28,12 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { SettingsSurface } from "./SettingsPanel";
-import { ConnectionsPanel } from "./ConnectionsPanel";
-import * as api from "../lib/api";
-import { keymapFor } from "../lib/keymap";
-import { useWorkspace, type ThreadView } from "../lib/store";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { SettingsSurface } from "./SettingsSurface";
+import { ConnectionsPanel } from "../../components/ConnectionsPanel";
+import * as api from "../../lib/api";
+import { keymapFor } from "../../lib/keymap";
+import { useWorkspace, type ThreadView } from "../../lib/store";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,7 +45,7 @@ import { fileURLToPath } from "node:url";
  * under jsdom the global `URL` is jsdom's own and resolves a relative base to `/`, so
  * the path would silently point at the root of the filesystem instead of at the crate.
  */
-const APP = join(dirname(fileURLToPath(import.meta.url)), "../../../crates/tervin-app");
+const APP = join(dirname(fileURLToPath(import.meta.url)), "../../../../crates/tervin-app");
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
@@ -237,40 +237,45 @@ function openControl(row: Element): HTMLButtonElement {
  * Only the sections named here, because a full copy of the arrangement belongs in one
  * place and that place is `settings.nav.dom.test.tsx`. What this needs is the route.
  */
-const PAGE_OF: Record<string, string> = { shell: "appearance", hosts: "bridge" };
+/**
+ * Which of the design's nine sections files each of these under.
+ *
+ * All three are under Advanced: the shell-integration hook, the bridge and the hosts are
+ * none of the design's eight, and the ninth section is where what does not fit under
+ * those eight keeps its home.
+ */
+const SECTION_OF: Record<string, string> = {
+  agents: "advanced",
+  shell: "advanced",
+  bridge: "advanced",
+  hosts: "advanced",
+};
 
 /**
  * Settings, opened on one section, with the reads that section fires on mount flushed.
  *
- * Two presses where the section is not one of the five the rail draws: the page it is
- * filed under, then the row on that page that opens it.
+ * Two presses: the section in the sub-nav, then the row inside it that opens the group.
  */
 async function section(id: string) {
   const view = render(<SettingsSurface />);
-  const page = PAGE_OF[id];
+  const page = SECTION_OF[id];
   if (page) fireEvent.click(view.getByTestId(`settings-nav-${page}`));
   fireEvent.click(view.getByTestId(`settings-nav-${id}`));
   await act(async () => {});
   return view;
 }
 
-describe("Settings' tabs", () => {
-  it("offers_bridge_and_hosts_beside_the_nine_that_were_already_there", async () => {
+describe("Settings' sections", () => {
+  it("keeps_bridge_and_hosts_reachable_now_that_the_sub_nav_is_the_designs_own", async () => {
     const view = render(<SettingsSurface />);
-    const nav = view.getByTestId("settings-nav-appearance").parentElement!;
-    const labels = [...nav.querySelectorAll(".nav-item")].map((b) => b.textContent);
 
-    // Five, in the order the rail draws them, since the rail became pages. Bridge is one
-    // of them and keeps its name.
-    expect(labels).toEqual(["Appearance", "Ledger", "Agents", "Bridge", "About"]);
+    // What this claim was always worth is unchanged: no section came off the rail when it
+    // was rearranged. Neither the bridge nor a host is one of the design's eight, so both
+    // are filed under Advanced, and each opens from a row there under its own name.
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
+    expect(view.getByTestId("settings-group-bridge").textContent).toContain("Bridge");
+    expect(view.getByTestId("settings-group-hosts").textContent).toContain("Hosts");
 
-    // And what this claim was always worth is unchanged: no section came off the rail
-    // when it was rearranged, and Hosts is the one this file cares about. It is filed
-    // under Bridge now — both are Tervin reaching something that is not this window —
-    // and it opens from a row on that page under its own name.
-    fireEvent.click(view.getByTestId("settings-nav-bridge"));
-    const hosts = view.getByTestId("settings-group-hosts");
-    expect(hosts.textContent).toContain("Hosts");
     fireEvent.click(view.getByTestId("settings-nav-hosts"));
     await act(async () => {});
     expect(
@@ -289,9 +294,9 @@ describe("a capability degradation, stated once", () => {
     // either section alone.
     const view = render(<SettingsSurface />);
 
-    // Two presses: Shell integration is filed under Appearance since the rail became
-    // five pages.
-    fireEvent.click(view.getByTestId("settings-nav-appearance"));
+    // Two presses: Shell integration is filed under Advanced, which is where every
+    // section that is none of the design's eight keeps its home.
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
     await act(async () => {});
     const shellText = view.getByTestId("settings-surface").textContent ?? "";
@@ -514,12 +519,26 @@ describe("the adapters and what they carry", () => {
   });
 });
 
+/**
+ * The external-control switch, and the position it is in.
+ *
+ * The row carries the test id and Glow's `Toggle` carries the state: a `role="switch"`
+ * button with `aria-checked`, which is what `checked` on a replaced element used to be.
+ */
+function ctlSwitch(view: ReturnType<typeof render>): HTMLElement {
+  return within(view.getByTestId("ctl-toggle")).getByRole("switch");
+}
+
+/** Whether that switch is on. */
+function ctlOn(view: ReturnType<typeof render>): boolean {
+  return ctlSwitch(view).getAttribute("aria-checked") === "true";
+}
+
 describe("external control, off by default and switched in Bridge", () => {
   it("renders_the_toggle_off_by_default_with_the_copy_naming_the_gate", async () => {
     const view = await section("bridge");
 
-    const toggle = view.getByTestId("ctl-toggle") as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
+    expect(ctlOn(view)).toBe(false);
     // No socket path is shown while nothing listens: a path would be a claim that
     // something is there to connect to.
     expect(view.queryByTestId("ctl-socket")).toBeNull();
@@ -545,7 +564,7 @@ describe("external control, off by default and switched in Bridge", () => {
 
     const view = await section("bridge");
 
-    expect((view.getByTestId("ctl-toggle") as HTMLInputElement).checked).toBe(true);
+    expect(ctlOn(view)).toBe(true);
     // No path drawn, because there is nothing to connect to — and the absence is said
     // rather than left as a missing line.
     expect(view.queryByTestId("ctl-socket")).toBeNull();
@@ -618,18 +637,18 @@ describe("external control, off by default and switched in Bridge", () => {
     }));
 
     const view = await section("bridge");
-    fireEvent.click(view.getByTestId("ctl-toggle"));
+    fireEvent.click(ctlSwitch(view));
     await waitFor(() =>
-      expect((view.getByTestId("ctl-toggle") as HTMLInputElement).checked).toBe(true),
+      expect(ctlOn(view)).toBe(true),
     );
     expect(api.ctlSet).toHaveBeenCalledWith(true);
     // Where the socket is, shown only while it exists — the one fact a script author
     // needs and the one the panel may not invent.
     expect(view.getByTestId("ctl-socket").textContent).toContain("ctl.sock");
 
-    fireEvent.click(view.getByTestId("ctl-toggle"));
+    fireEvent.click(ctlSwitch(view));
     await waitFor(() =>
-      expect((view.getByTestId("ctl-toggle") as HTMLInputElement).checked).toBe(false),
+      expect(ctlOn(view)).toBe(false),
     );
     expect(api.ctlSet).toHaveBeenLastCalledWith(false);
     expect(view.queryByTestId("ctl-socket")).toBeNull();

@@ -18,9 +18,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { SettingsSurface } from "./SettingsPanel";
+import * as api from "../../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
 
 const WORK: api.TerminalProfile = {
   id: "work",

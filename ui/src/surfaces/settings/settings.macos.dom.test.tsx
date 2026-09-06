@@ -19,9 +19,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { SettingsSurface } from "./SettingsPanel";
+import * as api from "../../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import { SettingsSurface } from "./SettingsSurface";
 
 /**
  * One row of each level, shaped exactly as the host sends them.
@@ -38,11 +38,21 @@ import { SettingsSurface } from "./SettingsPanel";
  * claim below is "these buttons and nothing else", and a list that grew itself would
  * quietly absorb a control this test exists to catch.
  *
- * Five since the rail became pages. The seven sections that were rail rows of their own —
- * macOS among them — open from a row inside the page they are filed under, which is why
- * this test presses twice to reach one.
+ * Nine: the design's eight, and Advanced, which is where every section that is none of
+ * the eight keeps its home. macOS is one of those, which is why this test presses twice
+ * to reach it.
  */
-const PAGE_LABELS = ["Appearance", "Ledger", "Agents", "Bridge", "About"];
+const PAGE_LABELS = [
+  "Appearance",
+  "Model providers",
+  "Isolation defaults",
+  "Integrations",
+  "Policy",
+  "Team",
+  "Notifications",
+  "Board rules",
+  "Advanced",
+];
 
 const STATUS: api.MacosStatus = {
   on_macos: true,
@@ -100,42 +110,81 @@ afterEach(() => {
 /**
  * Open Settings on the macOS section. It opens on Appearance.
  *
- * Two presses since the rail became five pages: macOS is filed under About — what this
- * build does natively on this machine, under what this build is — and opens from a row on
- * that page rather than from a rail row of its own.
+ * Two presses: what this build does natively on this machine is none of the design's
+ * eight sections, so it is a group under Advanced and opens from a row there.
  */
 async function openMacos() {
+  // Both halves are read in one `it` below, and two mounted surfaces in one document put
+  // two of every test id in it. The previous one goes before this one arrives.
+  cleanup();
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-about"));
+  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-macos"));
   // The section reads its status once on mount; the row list does not exist until then.
   await view.findByTestId("macos-row-system_appearance");
   return view;
 }
 
+/**
+ * Open Settings on the Notifications section, which is one of the design's eight.
+ *
+ * **The five `notify_` rows are drawn here and nowhere else.** The host groups them under
+ * Notification Center already; the design gives them a section, and the macOS group under
+ * Advanced draws the rest. One press, and the split is a filter over the host's own
+ * grouping rather than a second table, so no row is listed twice.
+ */
+async function openNotifications() {
+  cleanup();
+  const view = render(<SettingsSurface />);
+  fireEvent.click(view.getByTestId("settings-nav-notifications"));
+  await view.findByTestId("macos-row-notify_time_sensitive");
+  return view;
+}
+
+/** Whether a row belongs to the half Notifications draws. */
+function isNotification(id: string): boolean {
+  return id.startsWith("notify_");
+}
+
 describe("the macOS section", () => {
   it("every_row_is_drawn_with_the_level_it_reports", async () => {
-    const view = await openMacos();
-
-    for (const group of STATUS.groups) {
-      expect(view.getByText(group.title)).toBeTruthy();
-      for (const row of group.rows) {
-        const el = view.getByTestId(`macos-row-${row.id}`);
-        expect(el.textContent).toContain(row.label);
-        // The row says what it is about, not only whether Tervin does it: "Absent" with
-        // no subject is a verdict on a question the reader was never told.
-        expect(el.textContent).toContain(row.detail);
+    // Both halves, in the two sections that draw them, and every row from the host is
+    // read back in exactly one of them: a row that fell between the two would be a
+    // capability the product stopped mentioning, which is the thing the census is for.
+    for (const half of [false, true]) {
+      const view = half ? await openNotifications() : await openMacos();
+      for (const group of STATUS.groups) {
+        const rows = group.rows.filter((row) => isNotification(row.id) === half);
+        if (rows.length === 0) continue;
+        expect(view.getAllByText(group.title).length).toBeGreaterThan(0);
+        for (const row of rows) {
+          const el = view.getByTestId(`macos-row-${row.id}`);
+          expect(el.textContent).toContain(row.label);
+          // The row says what it is about, not only whether Tervin does it: "Absent" with
+          // no subject is a verdict on a question the reader was never told.
+          expect(el.textContent).toContain(row.detail);
+        }
+        for (const row of group.rows.filter((r) => isNotification(r.id) !== half)) {
+          expect(
+            view.queryByTestId(`macos-row-${row.id}`),
+            `${row.id} is drawn in both sections`,
+          ).toBeNull();
+        }
       }
     }
 
     // Three levels, three words, and none of them the type's own name.
-    expect(view.getByTestId("macos-level-system_appearance").textContent).toBe("Built");
-    expect(view.getByTestId("macos-level-accessibility").textContent).toBe("Partly");
-    expect(view.getByTestId("macos-level-notify_time_sensitive").textContent).toBe("Absent");
+    const capabilities = await openMacos();
+    expect(capabilities.getByTestId("macos-level-system_appearance").textContent).toBe("Built");
+    expect(capabilities.getByTestId("macos-level-accessibility").textContent).toBe("Partly");
+    const notifications = await openNotifications();
+    expect(notifications.getByTestId("macos-level-notify_time_sensitive").textContent).toBe(
+      "Absent",
+    );
   });
 
   it("a_row_that_reports_an_absence_carries_the_reason_and_nothing_to_press", async () => {
-    const view = await openMacos();
+    const view = await openNotifications();
     const row = view.getByTestId("macos-row-notify_time_sensitive");
 
     // Verbatim. Summarising a reason is how a permanent limit becomes a shrug — this one
@@ -151,25 +200,29 @@ describe("the macOS section", () => {
   });
 
   it("no_row_in_the_section_offers_a_switch_for_something_this_build_does_not_do", async () => {
-    const view = await openMacos();
-
+    for (const half of [false, true]) {
+      const view = half ? await openNotifications() : await openMacos();
     for (const group of STATUS.groups) {
       for (const row of group.rows) {
+        if (isNotification(row.id) !== half) continue;
         if (row.level.level === "supported" || row.level.level === "partial") continue;
         const el = view.getByTestId(`macos-row-${row.id}`);
         expect(el.querySelectorAll("input, select, textarea, button").length).toBe(0);
       }
     }
 
-    // And nothing anywhere in the section sets a macOS preference: nineteen designed
-    // switches, none shipped.
+    }
+
+    // And nothing anywhere in the capability half sets a macOS preference: nineteen
+    // designed switches, none shipped.
     //
-    // Scoped to the section rather than to the dialog, and the narrowing is a consequence
-    // of the rail rather than a weakening of the claim. macOS opens inside the About page
-    // now, so the dialog also holds About's own controls — the update-consent switch among
-    // them — and a query over the whole panel would be asserting that About has no
-    // controls, which is a claim about a different section entirely. The element is the
-    // one `aria-controls` names, so what is measured is exactly what the row revealed.
+    // Scoped to the group rather than to the surface, and the narrowing is a consequence
+    // of the arrangement rather than a weakening of the claim. macOS opens inside the
+    // Advanced section, so the surface also holds whatever other group is open, and a
+    // query over the whole panel would be asserting that Advanced has no controls, which
+    // is a claim about eight sections at once. The element is the one `aria-controls`
+    // names, so what is measured is exactly what the row revealed.
+    const view = await openMacos();
     const section = view
       .getByTestId("settings-surface")
       .querySelector("#settings-group-body-macos")!;
@@ -178,10 +231,9 @@ describe("the macOS section", () => {
       "Open Appearance",
     ]);
 
-    // The rail is still five rows, and every section is still reachable, which is the claim
-    // `settings.nav.dom.test.tsx` owns in full, checked here only far enough that a rail
-    // which had quietly lost a row would fail this too. The Close beneath them went with
-    // the dialog in phase 2b: Settings is a surface, and the way out is another surface.
+    // The sub-nav is still the design's nine, and every section is still reachable, which
+    // is the claim `settings.nav.dom.test.tsx` owns in full, checked here only far enough
+    // that a nav which had quietly lost a row would fail this too.
     const rail = view.getByTestId("settings-surface").querySelector("nav")!;
     expect([...rail.querySelectorAll("button")].map((b) => b.textContent)).toEqual(PAGE_LABELS);
   });
@@ -209,7 +261,7 @@ describe("the macOS section", () => {
   it("an_unreadable_status_says_so_rather_than_drawing_an_empty_section", async () => {
     vi.spyOn(api, "macosStatus").mockRejectedValue(new Error("no window"));
     const view = render(<SettingsSurface />);
-    fireEvent.click(view.getByTestId("settings-nav-about"));
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-macos"));
 
     const notice = await view.findByTestId("macos-unread");
@@ -228,7 +280,7 @@ describe("the macOS section", () => {
       groups: [],
     });
     const view = render(<SettingsSurface />);
-    fireEvent.click(view.getByTestId("settings-nav-about"));
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-macos"));
 
     const notice = await view.findByTestId("macos-not-applicable");

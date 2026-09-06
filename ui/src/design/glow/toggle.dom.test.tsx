@@ -99,6 +99,42 @@ describe("the Glow toggle", () => {
     expect(container.querySelector(".glow-reason")).toBeNull();
   });
 
+  it("points_at_the_sentence_a_row_draws_beside_it_without_taking_it_into_the_name", () => {
+    // A settings row draws the switch's name and, under most of them, a sentence saying
+    // what turning it on costs. The name is what a rotor lists and what a voice-control
+    // user has to say, so the sentence has to be a *description* rather than part of it;
+    // `describedBy` is where the row hands it over, exactly as `Button`'s is.
+    const { container } = render(
+      <Toggle
+        on={false}
+        onChange={() => {}}
+        label="Jump to the bottom when you type"
+        describedBy="why-jump"
+      />,
+    );
+    const toggle = container.querySelector(".glow-toggle")!;
+    expect(toggle.getAttribute("aria-label")).toBe("Jump to the bottom when you type");
+    expect(toggle.getAttribute("aria-describedby")).toBe("why-jump");
+  });
+
+  it("lets_a_disabled_switchs_own_reason_outrank_the_description_it_was_given", () => {
+    // The one sentence this component exists to guarantee is heard is the refusal, so a
+    // caller's description must not replace it at the moment it matters.
+    const { container } = render(
+      <Toggle
+        on={false}
+        onChange={() => {}}
+        label="Email on approval"
+        describedBy="why-email"
+        disabled
+        disabledReason="Set an SMTP host before turning this on"
+      />,
+    );
+    const toggle = container.querySelector(".glow-toggle")!;
+    const reason = container.querySelector(".glow-reason")!;
+    expect(toggle.getAttribute("aria-describedby")).toBe(reason.id);
+  });
+
   it("is_a_button_rather_than_a_checkbox_so_the_thumb_can_be_a_pseudo_element", () => {
     // The thumb is `::after` on the track, which a replaced element like `<input>` cannot
     // carry, and a hidden input with a styled label beside it is two elements where the
