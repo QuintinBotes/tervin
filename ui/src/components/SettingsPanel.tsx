@@ -61,7 +61,7 @@ import { PaletteEditor } from "./ThemeEditor";
 // Taken from where the composer's picker and the top bar's menu already get it. Three
 // lists are drawn over one array of profiles, and a third copy of the duplicate-id rule
 // is how one of them falls behind the other two.
-import { profileRows, shadowedProfileNote } from "./ThreadPanel";
+import { profileRows, shadowedProfileNote } from "../lib/profiles";
 import {
   ACTION_STATUS,
   DEFAULT_BINDINGS,

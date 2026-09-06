@@ -60,21 +60,30 @@ One composer, two routes, and the user holds the switch.
   keymap data (`composer.route`, scoped `composer`) and `ACTION_STATUS` says
   `component`, which is the table's honest word for "rebinding this row does not move
   the key".
-- **The route rests at Agent, every time the composer is built**: at launch, and again
-  whenever the Threads column or the surface around it is rebuilt. It is deliberately not
-  persisted, because a remembered route is a claim about intent the user stated some other
-  day, and the failure it invites is muscle-memory ⌘⏎ against a destination chosen last
-  week.
+- **The route rests at Agent at launch, and is not reset again while the window is open.**
+  It is deliberately not persisted, because a remembered route is a claim about intent the
+  user stated some other day. The earlier clause said "every time the composer is built",
+  which was true of the panel and is not true here: the composer sits in the Terminal
+  surface's unconditional centre column, collapsing the Threads column does not rebuild it,
+  and the surface itself is never unmounted. **So the reset on returning to the Agents
+  surface is gone, and the cost is named rather than left to be found: a route switched to
+  Terminal an hour ago still holds, and a ⌘⏎ fired from muscle memory sends where the reader
+  last chose rather than where they usually go.** What stands against that is the clause
+  above, which this composition strengthens: the pair is on screen with the box at all
+  times, the button's own label says the destination, and the pane a fill lands in is now
+  directly above the box rather than on another surface.
 - **Routed at the Agent, nothing changes.** The existing prompt path — gate,
   attachments, held prompts — is untouched by this decision.
 - **Routed at the Terminal, the picker rule holds.** The text fills the focused pane's
   prompt through `writeToPane`, the same single door every picker submits through, with
   nothing appended: no carriage return, ever. The Return is the user's, pressed at a
   prompt where the line can be read, which is the safeguard the picker rule is made of.
-  Nothing switches surface any more, and that is not a clause dropped: the whole point of
-  the switch was to put the filled prompt in front of the person who has to read it, and
-  the pane is now directly above the box. Nothing goes to any agent; staged attachments
-  stay staged.
+  **The new composer switches no surface**, and that is not a clause dropped: the whole
+  point of the switch was to put the filled prompt in front of the person who has to read
+  it, and the pane is now directly above the box. `ThreadPanel.tsx`'s copy, still drawn on
+  the Agents surface until the retirement task, still switches to Terminal, because from
+  there the pane is on another surface and the reason for the switch still holds. Nothing
+  goes to any agent; staged attachments stay staged.
 - **Several lines are refused whole, never trimmed to fit.** A newline written to a
   pane runs the line before it, so a multi-line fill would be a run, which is the exact
   thing this route promises not to do. The refusal says so; `tervin ctl send-text` refuses

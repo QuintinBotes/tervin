@@ -224,6 +224,19 @@ describe("the actions a card offers, and the one it refuses", () => {
     expect(only().card.kebab.find((item) => item.label === "Pause")!.disabled).toBe(false);
   });
 
+  it("states_a_reason_that_covers_every_row_the_menu_has_turned_off", () => {
+    // The sheet says one reason at its foot, so the reason has to describe every disabled
+    // row under it. A stored Thread has no session, which is why both Pause and Kill are
+    // off, and a reason that only mentioned interruption would leave the reader looking at
+    // a dead Kill with nothing said about it.
+    useWorkspace.setState({ threads: { thr_one: thread({ storedOnly: true }) } });
+    const { card } = only();
+    const off = card.kebab.filter((item) => item.disabled).map((item) => item.label);
+    expect(off).toEqual(["Pause", "Kill", "Open in new window"]);
+    expect(card.kebabReason).toContain("record rather than a running session");
+    expect(card.kebabReason).toContain("second window");
+  });
+
   it("refuses_open_in_new_window_with_a_reason_rather_than_leaving_it_off_the_menu", () => {
     useWorkspace.setState({ threads: { thr_one: thread() } });
     const { card } = only();

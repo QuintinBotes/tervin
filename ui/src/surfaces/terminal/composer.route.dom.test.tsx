@@ -265,6 +265,58 @@ describe("one composer, two explicit routes", () => {
     expect(api.threadStart).not.toHaveBeenCalled();
   });
 
+  it("keeps_the_pair_on_screen_with_the_box_whatever_the_route_and_whatever_is_typed", async () => {
+    // The clause the rest of this file rests on and that nothing named: *no send happens
+    // whose destination was not on screen*. It held only implicitly, as the thing every
+    // other test here had to find the control in order to press. A pair that appeared on
+    // hover, or only on the agent route, or only while a Thread was selected, would pass
+    // every one of those and break the decision.
+    const { container } = await openComposer();
+
+    const both = () => [
+      ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] [role="tab"]'),
+    ].map((option) => option.textContent);
+
+    expect(both()).toEqual(["Agent", "Terminal"]);
+    expect(pressedRoute(container)).toBe("agent");
+
+    // On the other route.
+    fireEvent.click(routeButton(container, "terminal"));
+    expect(both()).toEqual(["Agent", "Terminal"]);
+
+    // With text in the box, and with the box empty again.
+    fireEvent.change(composer(container), { target: { value: "git status" } });
+    expect(both()).toEqual(["Agent", "Terminal"]);
+    fireEvent.change(composer(container), { target: { value: "" } });
+    expect(both()).toEqual(["Agent", "Terminal"]);
+
+    // And with a Thread selected, which is the state the panel drew a different composer
+    // for. The group carries the name a screen reader reads it by throughout.
+    await act(async () => {
+      useWorkspace.setState({
+        threads: {
+          thr_one: {
+            id: "thr_one",
+            profileId: "p1",
+            runtimeId: "claude-code",
+            title: "a running Thread",
+            state: "executing",
+            events: [],
+            capabilities: null,
+            permissions: null,
+            paneId: null,
+            info: null,
+          },
+        },
+        activeThreadId: "thr_one",
+      });
+    });
+    expect(both()).toEqual(["Agent", "Terminal"]);
+    expect(
+      container.querySelector('[data-testid="composer-route"]')?.getAttribute("aria-label"),
+    ).toBe("Send to");
+  });
+
   it("several_lines_routed_at_the_terminal_are_refused_whole_and_run_nothing", async () => {
     const { container } = await openComposer();
 

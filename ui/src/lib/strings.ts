@@ -836,6 +836,11 @@ export const STRINGS = {
   "thread.composer.start": "Describe a task. @ attaches a file, ⌘⏎ sends.",
   "thread.composer.label": "Prompt",
   "thread.attachments.clear": "Clear",
+  // Said before the prompt goes, because this is what will leave the machine. The count is
+  // the lead rather than a badge: a reader scanning a composer reads the sentence.
+  "thread.attachments.lead":
+    "{n, plural, one {# attachment goes with this prompt} other {# attachments go with this prompt}}",
+  "thread.attachments.remove": "Remove",
 
   "thread.held":
     "{n, plural, one {Held by Tervin. Sent when this turn ends.} other {Held by Tervin. Sent in order, one per turn, starting when this turn ends. # waiting.}}",
@@ -870,6 +875,8 @@ export const STRINGS = {
   "threads.kebab.kill": "Kill",
   "threads.kebab.bundle": "Copy context bundle",
   "threads.kebab.window": "Open in new window",
+  "threads.kebab.reason.record":
+    "This Thread is a record rather than a running session, so there is nothing to pause or end. Tervin also has no command that opens a second window on a Thread.",
   "threads.kebab.reason.window":
     "Tervin has no command that opens a second window on a Thread, so Open in new window does nothing yet.",
   "threads.kebab.reason.both":

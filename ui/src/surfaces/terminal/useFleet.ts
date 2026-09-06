@@ -14,7 +14,7 @@
  * Threads already, and the playhead re-renders the graph as of the moment under it.
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useWorkspace, type ThreadView } from "../../lib/store";
 import { deckGroup } from "../../lib/threadstate";
 import { formatElapsed } from "../../lib/time";
@@ -28,6 +28,28 @@ import type { TimelineEvent, TimelineEventKind, TimelineSpeed } from "../../desi
  * draws six. Fewer leaves the track unreadable at its right end and more crowds the mono.
  */
 const TICKS = 6;
+
+/**
+ * How much of the trace one second of playback covers at 1x, as a fraction.
+ *
+ * A twentieth, so a whole run replays in twenty seconds at 1x, ten at 2x and five at 4x.
+ * The design gives the three speeds and no duration, so a number had to be chosen, and the
+ * one thing it must not be is the trace's own wall-clock length: a session that ran for
+ * forty minutes would take forty minutes to watch, and one that ran for four seconds would
+ * be over before the playhead moved. Twenty seconds is long enough to follow a handoff
+ * across the graph and short enough to sit through twice.
+ */
+const TRACE_PER_SECOND = 1 / 20;
+
+/**
+ * How often the playhead is advanced while it is playing, in milliseconds.
+ *
+ * Fifty, which is twenty steps a second: below the rate at which a moving playhead reads
+ * as stepping, and far above the rate at which the graph under it changes. This is a
+ * transport rather than an animation, and it exists only while `playing` is true, so a
+ * dock nobody is replaying has no timer at all.
+ */
+const PLAY_TICK_MS = 50;
 
 /**
  * The runtime's short tag, drawn inside a node's circle.
@@ -88,6 +110,40 @@ export function useFleet() {
   const [position, setPosition] = useState(1);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<TimelineSpeed>(1);
+
+  /**
+   * The playhead moving, which is the whole of what Play claims.
+   *
+   * Written because the control was there and the track was not moving: the glyph swapped
+   * to Pause, the reader watched, and nothing happened. A button whose label says the
+   * playhead is running while it stands still is an affirmative claim the product cannot
+   * honour, which is the one kind of defect the honesty rule names outright.
+   *
+   * It stops at the end rather than wrapping, and it turns itself off there, so the
+   * control goes back to Play and the reader is not left with a Pause over a playhead that
+   * has nothing left to do. Live is untouched by playback: pressing Play from the present
+   * is the reader asking to watch, and `onScrub` is what takes the playhead off the
+   * present, which the first step below does through the same door.
+   */
+  useEffect(() => {
+    if (!playing) return;
+    const handle = setInterval(() => {
+      setPosition((was) => {
+        const next = was + (TRACE_PER_SECOND * speed * PLAY_TICK_MS) / 1000;
+        if (next >= 1) {
+          setPlaying(false);
+          return 1;
+        }
+        return next;
+      });
+      // The playhead is somewhere the reader put it rather than the present, for the same
+      // reason a scrub is: a graph of now under a playhead in the past is two moments side
+      // by side. Set on every step rather than once, because the step that lands on 1 is
+      // the one that must leave it true until the reader asks for Live back.
+      setLive(false);
+    }, PLAY_TICK_MS);
+    return () => clearInterval(handle);
+  }, [playing, speed]);
 
   const rows = useMemo(() => Object.values(threads), [threads]);
 
@@ -212,7 +268,15 @@ export function useFleet() {
       setLive(false);
     },
     playing,
-    onPlayPause: () => setPlaying((was) => !was),
+    onPlayPause: () => {
+      setPlaying((was) => {
+        // Pressing Play at the end starts again from the beginning rather than doing
+        // nothing: a control that is live and, pressed, changes nothing is the silent
+        // control this design system rejects, and there is nowhere forward to go.
+        if (!was && position >= 1) setPosition(0);
+        return !was;
+      });
+    },
     speed,
     onSpeed: setSpeed,
   };

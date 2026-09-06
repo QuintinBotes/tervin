@@ -33,7 +33,7 @@ import { isSubmit } from "../../lib/editing";
 import { deckGroup } from "../../lib/threadstate";
 import { t } from "../../lib/strings";
 import { writeToPane } from "../../components/TerminalPane";
-import { profileRows, shadowedProfileNote } from "../../components/ThreadPanel";
+import { profileRows, shadowedProfileNote } from "../../lib/profiles";
 import type { SelectGroup } from "../../design/glow/Select";
 
 /**
@@ -115,6 +115,25 @@ export function describeOutcome(outcome: api.WorktreeOutcome): string {
 }
 
 /**
+ * What one staged attachment is, in the words the chip carries.
+ *
+ * The same table `ThreadPanel` draws, because it is the same staging area read twice: a
+ * second vocabulary for one list would let the two disagree about what is about to leave
+ * the machine. It goes with the panel when the panel goes.
+ */
+export function describeAttachment(attachment: Record<string, unknown>): string {
+  const kind = String(attachment.kind ?? "context");
+  if (kind === "file" || kind === "diff") return String(attachment.path ?? kind);
+  if (kind === "selection") {
+    const text = String(attachment.text ?? "");
+    return t("thread.attachment.selection", { n: text.length });
+  }
+  if (kind === "block")
+    return t("thread.attachment.block", { command: String(attachment.command ?? "") });
+  return kind;
+}
+
+/**
  * A launch picker's tooltip: the chosen option's own note, plus who it applies to.
  *
  * Both halves are the adapter's or the product's rather than this file's, and either can
@@ -186,9 +205,13 @@ export function useComposer() {
   /**
    * The composer's text, kept in the store rather than in this hook.
    *
-   * The Terminal surface is never unmounted, but the box is, whenever the column is
-   * collapsed, and a `useState` would go with it. Keyed per Thread so two agents do not
-   * share one box.
+   * **Because it is keyed per Thread**, and not because the box unmounts. It does not: the
+   * composer sits in the Terminal surface's centre column, which is unconditional, and the
+   * surface itself is never unmounted. What the store buys is that selecting another agent
+   * shows that agent's draft and leaves this one where it was, and that a briefing prepared
+   * on another surface has somewhere to land. The unmount argument was the panel's, where
+   * the whole composer went with the Agents surface, and it stopped being true when the box
+   * moved under the well.
    */
   const prompt = s.composerDrafts[threadId ?? NEW_THREAD_DRAFT] ?? "";
   const setPrompt = useCallback(
@@ -200,10 +223,20 @@ export function useComposer() {
   /**
    * Where the next send goes: the user's own setting, and nothing else's.
    *
-   * Hook state, so it rests at Agent every time the composer is built, and that is a
-   * decision rather than a shortcut. A route remembered across surfaces or restarts is a
-   * claim about intent the user stated some other day, and the failure it invites is
-   * muscle-memory submit against a destination chosen last week.
+   * Hook state and never persisted, because a route remembered across restarts is a claim
+   * about intent the user stated some other day.
+   *
+   * **What that guarantees, exactly: the route is Agent at launch, and not again while the
+   * window is open.** The composer is in the surface's unconditional centre column, so
+   * collapsing the Threads column does not rebuild it, and the Terminal surface is never
+   * unmounted, so nothing else does either. The panel this moved from was rebuilt every
+   * time the reader came back to the Agents surface, and that reset is gone. The cost is
+   * real and is worth naming rather than discovering: a route switched to Terminal an hour
+   * ago still holds, so a submit chord fired from muscle memory sends where the reader last
+   * chose rather than where they usually go. What stands against that is that the pair is
+   * on screen with the box at all times and the button's own label says the destination,
+   * which is the safeguard `docs/UNIVERSAL-INPUT.md` argues for and the one this composition
+   * strengthens: the box and the pane it fills are now on the same screen.
    */
   const [route, setRoute] = useState<ComposerRoute>("agent");
   /**
@@ -378,6 +411,25 @@ export function useComposer() {
    * Send carrying `composerNote`, which is the runtime's own account of why.
    */
   const stoppable = turnActive && !holdsPrompt && caps?.interrupt?.level === "supported";
+  /**
+   * Why Stop is not offered, in the runtime's own words about interruption.
+   *
+   * `concurrent_turns` answers a different question: it says whether a *second prompt*
+   * would be refused, which is what the amber line above the box is about. A runtime that
+   * declares `interrupt` at `partial` has said something specific about stopping a turn
+   * and carries a note saying what the partial support amounts to, and handing the reader
+   * the concurrency reason instead would answer a question they did not ask while dropping
+   * the one sentence about the control that is missing.
+   *
+   * Null on `supported`, because Stop is drawn, and on `unknown`, because a runtime that
+   * has said nothing has no words of its own to quote.
+   */
+  const interruptNote =
+    caps?.interrupt?.level === "unsupported"
+      ? caps.interrupt.reason
+      : caps?.interrupt?.level === "partial"
+        ? caps.interrupt.note
+        : null;
 
   const nextCwd = s.activeCwd ?? focusedCwd ?? s.environment?.project_root ?? null;
 
@@ -571,7 +623,13 @@ export function useComposer() {
         label: continuesThread ? t("thread.send.send") : t("thread.send.start"),
         onPress: () => {},
         disabled: true,
-        reason: composerNote ?? t("thread.turnLimit.unstated"),
+        // Two sentences where the runtime gave two, because they answer two questions: why
+        // a second prompt is refused, and why there is no Stop beside it. Joined rather
+        // than chosen between, since dropping either leaves a control unexplained.
+        reason:
+          [composerNote ?? t("thread.turnLimit.unstated"), interruptNote]
+            .filter(Boolean)
+            .join(" ") || t("thread.turnLimit.unstated"),
       };
     }
     return {
@@ -721,6 +779,28 @@ export function useComposer() {
     // Agent route only: routed at the terminal, sending fills a pane and neither holds nor
     // waits, so a note about the agent's turn would describe a button that is not there.
     note: route === "agent" ? composerNote : null,
+
+    /**
+     * What this prompt will carry out of the machine, on screen before it goes.
+     *
+     * `attachmentsFor` sends every staged item with the next prompt, and until now nothing
+     * in this composer said so: the honesty rule's last clause is about code paths that
+     * send what the user did not attach, and a staging area the user cannot see is the
+     * same failure one step back. Each is removable, and the whole list can be cleared,
+     * because a list that can only be added to is one that accumulates by accident.
+     */
+    attachments: s.stagedAttachments.map((attachment, index) => ({
+      key: index,
+      label: describeAttachment(attachment),
+      remove: t("thread.attachments.remove"),
+      onRemove: () => s.removeAttachment(index),
+    })),
+    attachmentsLead:
+      s.stagedAttachments.length > 0
+        ? t("thread.attachments.lead", { n: s.stagedAttachments.length })
+        : null,
+    attachmentsClear: t("thread.attachments.clear"),
+    onAttachmentsClear: s.clearAttachments,
 
     held: held.map((entry) => ({
       id: entry.id,

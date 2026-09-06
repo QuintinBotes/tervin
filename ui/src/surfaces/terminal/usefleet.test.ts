@@ -9,7 +9,7 @@
  * Tervin claiming a handoff happened in the one view a person opens to find out what did.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type * as api from "../../lib/api";
 import { useWorkspace, type ThreadView } from "../../lib/store";
@@ -134,6 +134,102 @@ describe("the timeline the graph is replayed against", () => {
 
     act(() => result.current.onLive());
     expect(result.current.live).toBe(true);
+  });
+
+  it("moves_the_playhead_while_play_is_pressed_and_stops_it_at_the_end", () => {
+    // The claim Play makes. The glyph swapped to Pause and the track stood still, which is
+    // an affirmative claim the product could not honour: a control saying the playhead is
+    // running while it is not.
+    vi.useFakeTimers();
+    try {
+      useWorkspace.setState({
+        threads: {
+          thr_one: thread({
+            events: [
+              event("thread.started", "2026-01-01T00:00:00Z"),
+              event("thread.completed", "2026-01-01T00:10:00Z"),
+            ],
+          }),
+        },
+      });
+      const { result } = renderHook(useFleet);
+
+      // From the end, because that is where a live playhead rests, and pressing Play there
+      // starts again rather than doing nothing.
+      expect(result.current.position).toBe(1);
+      act(() => result.current.onPlayPause());
+      expect(result.current.playing).toBe(true);
+      expect(result.current.position).toBe(0);
+
+      act(() => void vi.advanceTimersByTime(1000));
+      // A twentieth of the trace a second at 1x, so one second in is a twentieth along.
+      expect(result.current.position).toBeCloseTo(0.05, 5);
+      // A playhead the reader put somewhere is not the present, which is the same fact a
+      // scrub reports.
+      expect(result.current.live).toBe(false);
+
+      // And it stops at the end rather than wrapping, turning itself off so the control
+      // goes back to Play rather than leaving a Pause over a playhead with nothing to do.
+      act(() => void vi.advanceTimersByTime(30_000));
+      expect(result.current.position).toBe(1);
+      expect(result.current.playing).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops_the_playhead_where_pause_was_pressed_and_leaves_it_there", () => {
+    vi.useFakeTimers();
+    try {
+      useWorkspace.setState({
+        threads: {
+          thr_one: thread({
+            events: [
+              event("thread.started", "2026-01-01T00:00:00Z"),
+              event("thread.completed", "2026-01-01T00:10:00Z"),
+            ],
+          }),
+        },
+      });
+      const { result } = renderHook(useFleet);
+
+      act(() => result.current.onPlayPause());
+      act(() => void vi.advanceTimersByTime(2000));
+      const stopped = result.current.position;
+      expect(stopped).toBeGreaterThan(0);
+
+      act(() => result.current.onPlayPause());
+      expect(result.current.playing).toBe(false);
+      act(() => void vi.advanceTimersByTime(5000));
+      // The timer exists only while it is playing, so a paused dock has none at all.
+      expect(result.current.position).toBe(stopped);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("covers_the_trace_faster_at_a_higher_speed_because_the_number_is_a_multiplier", () => {
+    vi.useFakeTimers();
+    try {
+      useWorkspace.setState({
+        threads: {
+          thr_one: thread({
+            events: [
+              event("thread.started", "2026-01-01T00:00:00Z"),
+              event("thread.completed", "2026-01-01T00:10:00Z"),
+            ],
+          }),
+        },
+      });
+      const { result } = renderHook(useFleet);
+
+      act(() => result.current.onSpeed(4));
+      act(() => result.current.onPlayPause());
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(result.current.position).toBeCloseTo(0.2, 5);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves_a_thread_that_had_not_started_off_a_scrubbed_graph", () => {

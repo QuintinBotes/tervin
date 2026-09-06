@@ -15,6 +15,7 @@
  */
 
 import { Button } from "../../design/glow/Button";
+import { Chip } from "../../design/glow/Chip";
 import { Pill } from "../../design/glow/Pill";
 import { Segmented } from "../../design/glow/Segmented";
 import { Select } from "../../design/glow/Select";
@@ -146,6 +147,44 @@ export function Composer() {
           }}
         />
       </div>
+
+      {/* What will leave the machine with this prompt, before it does. `attachmentsFor`
+          sends every staged item with the next send, and a staging area the reader cannot
+          see is the honesty rule's last clause failing one step back: they are not code
+          paths that send what nobody attached, but they are attachments nobody was shown.
+          Each is removable, because a list that can only be added to accumulates. */}
+      {composer.attachmentsLead && (
+        <div className="col" data-testid="composer-attachments" style={{ gap: "var(--sp-1)" }}>
+          <span className="meta">{composer.attachmentsLead}</span>
+          <div className="row" style={{ gap: "var(--dc-2)", flexWrap: "wrap" }}>
+            {composer.attachments.map((attachment) => (
+              <span key={attachment.key} className="row" style={{ gap: "var(--sp-1)" }}>
+                {/* `key` and not a filter: an attachment is a label in machine
+                    vocabulary rather than something to press, and the chip type is what
+                    keeps it out of the tab order. The control beside it is the removal. */}
+                <Chip kind="key" label={attachment.label} />
+                <Button
+                  variant="ghost"
+                  size="band"
+                  testId="composer-attachment-remove"
+                  label={`${attachment.remove} ${attachment.label}`}
+                  onClick={attachment.onRemove}
+                >
+                  {attachment.remove}
+                </Button>
+              </span>
+            ))}
+            <Button
+              variant="ghost"
+              size="band"
+              testId="composer-attachments-clear"
+              onClick={composer.onAttachmentsClear}
+            >
+              {composer.attachmentsClear}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* The refusal is shown beside the control it applies to, before the control is
           reached. A disabled button on its own is a silent no. */}

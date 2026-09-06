@@ -3634,6 +3634,15 @@ interface WorkspaceActions {
   setComposerDraft: (threadId: string | null, text: string) => void;
 
   stageAttachment: (attachment: Record<string, unknown>) => void;
+  /**
+   * Take one staged item back off, by its position in the list.
+   *
+   * By index rather than by identity, because a staged attachment has none: it is whatever
+   * object the staging call was handed, and two selections of the same length are equal in
+   * every field. The composer draws the list in this order, so the index is what the reader
+   * pointed at.
+   */
+  removeAttachment: (index: number) => void;
   clearAttachments: () => void;
   refreshConnections: () => Promise<void>;
   /**
@@ -7356,6 +7365,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   stageAttachment: (attachment) =>
     set((s) => ({ stagedAttachments: [...s.stagedAttachments, attachment] })),
+
+  removeAttachment: (index) =>
+    set((s) => ({ stagedAttachments: s.stagedAttachments.filter((_, at) => at !== index) })),
 
   clearAttachments: () => set({ stagedAttachments: [] }),
 

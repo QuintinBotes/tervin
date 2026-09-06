@@ -27,8 +27,7 @@ import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
 import { placementNote } from "../../lib/placement";
 import { t } from "../../lib/strings";
 import { formatElapsed } from "../../lib/time";
-import { describeOutcome } from "./useComposer";
-import { abbreviatePath } from "../../components/ThreadPanel";
+import { abbreviatePath, describeOutcome } from "./useComposer";
 import type { CardState } from "../../design/glow/Card";
 import type { EmptyRoute } from "../../design/glow/Empty";
 import type { KebabItem } from "../../design/glow/Kebab";
@@ -228,6 +227,8 @@ export interface ThreadCard {
   sparkline: number[] | null;
   elapsed: string | null;
   rate: string | null;
+  /** What the rate was measured between, so a reading nobody can decompose says how. */
+  rateWhy: string;
   cost: string | null;
   costWhy: string;
   deadline: { word: string; why: string } | null;
@@ -466,6 +467,7 @@ export function useThreads() {
         sparkline: tokenShape(series),
         elapsed,
         rate: tokenRate(thread, series),
+        rateWhy: t("threads.rate.why"),
         cost,
         costWhy: cost ? t("deck.cost.why") : t("deck.cost.none.why"),
         deadline: deadlineKind(mine, now),
@@ -494,7 +496,16 @@ export function useThreads() {
         },
         onKillCancel: () => setKilling(null),
         kebab,
-        kebabReason: stoppable ? t("threads.kebab.reason.window") : t("threads.kebab.reason.both"),
+        // The menu states one reason at its foot, so the reason has to describe every row
+        // that is off. A stored Thread is a record with no session behind it, which is why
+        // both Pause and Kill are disabled on one, and a reason that only mentioned
+        // interruption would leave the reader looking at a dead Kill with nothing said
+        // about it.
+        kebabReason: !live
+          ? t("threads.kebab.reason.record")
+          : stoppable
+            ? t("threads.kebab.reason.window")
+            : t("threads.kebab.reason.both"),
         onOpen: () => open(thread, true),
         onOpenBackground: () => open(thread, false),
         onRenameStart: () => setRenaming({ id: thread.id, value: thread.title }),

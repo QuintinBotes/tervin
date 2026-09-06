@@ -312,7 +312,11 @@ export function ThreadsColumn() {
                       </span>
                     )}
                     {card.rate && (
-                      <span className="mono meta dim tabular" data-testid="threads-rate">
+                      <span
+                        className="mono meta dim tabular"
+                        data-testid="threads-rate"
+                        title={card.rateWhy}
+                      >
                         {card.rate}
                       </span>
                     )}

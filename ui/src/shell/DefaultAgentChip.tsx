@@ -24,7 +24,7 @@
 import { useEffect, useRef } from "react";
 import { Button } from "../design/glow";
 import { withChord } from "../App";
-import { profileRows, shadowedProfileNote } from "../components/ThreadPanel";
+import { profileRows, shadowedProfileNote } from "../lib/profiles";
 import type { Keymap } from "../lib/keymap";
 import { t } from "../lib/strings";
 import { tierLabel, tierRung } from "../lib/threadstate";

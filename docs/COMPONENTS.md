@@ -764,15 +764,23 @@ capability is upgraded by evidence and never by silence. Open in new window is d
 with its reason, because Tervin has no command that opens one.
 
 `Composer()` composes `Segmented` for the Agent or Terminal route, `Select` for the profile
-and the model, `Toggle` for the shared worktree, ghost `Button`s for the held prompts and a
-primary `Button` whose label is a claim about what the press does. **Its text entry is a
-raw `<textarea>`, and that is the one shell primitive this surface keeps**: Glow's `Field`
-is a single-line `<input>` and a prompt is routinely a paragraph, so the box opens at six
-lines and grows to twenty-four. `PathComplete` is mounted above it unchanged.
+and the model, `Toggle` for the shared worktree, `Chip` per staged attachment, ghost
+`Button`s for the held prompts and the attachment removals, and a primary `Button` whose
+label is a claim about what the press does. **Its text entry is a raw `<textarea>`, and
+that is the one shell primitive this surface keeps**: Glow's `Field` is a single-line
+`<input>` and a prompt is routinely a paragraph, so the box opens at six lines and grows to
+twenty-four. `PathComplete` is mounted above it unchanged. The staged attachments are drawn
+above the box with a count and a removal each, because `attachmentsFor` sends every one of
+them with the next prompt and a staging area the reader cannot see is the honesty rule's
+last clause failing one step back.
 
 `useComposer()` owns the route, the at-sign completion, the send-label machine, the held
-prompts, the destination sentence and `abbreviatePath`, `describe`, `REFUSED_BY`,
-`describeOutcome`, `sendDestination` and `composerRows`. The route moves only by the user,
+prompts, the staged attachments, the destination sentence and `abbreviatePath`, `describe`,
+`describeAttachment`, `REFUSED_BY`, `describeOutcome`, `sendDestination` and
+`composerRows`. **The route is Agent at launch and is not reset again while the window is
+open**, because the composer sits in the surface's unconditional centre column and the
+surface is never unmounted; `docs/UNIVERSAL-INPUT.md` names what that costs. The route moves
+only by the user,
 the terminal route fills through `writeToPane` and appends nothing, and Stop replaces Send
 only where the runtime declared `interrupt` at `supported`; anywhere else a disabled Send
 carries the runtime's own reason. The model picker is drawn only where the adapter offers
@@ -781,7 +789,12 @@ completion over Threads**: the at sign resolves to a file attachment, and a Thre
 completed there would be sent as a path that does not exist.
 
 `Dock()` composes `Toggle` for Auto-follow, `Segmented` for Threads or Roles, `Graph` and
-`Timeline` over `useFleet()`. **`edges` is empty in phase 2 and the dock says so**: an edge
+`Timeline` over `useFleet()`. Play advances the playhead on a timer at a twentieth of the
+trace per second at 1x, so a whole run replays in twenty seconds and the speed is a
+multiplier on that; it stops at the end and turns itself off, and pressing Play from the end
+starts again. The duration is chosen rather than the trace's own wall clock, because a
+forty-minute session would take forty minutes to watch. **`edges` is empty in phase 2 and
+the dock says so**: an edge
 is a handoff a runtime reported, nothing in the event vocabulary carries one yet, and two
 Threads are never joined because they share a project. The track carries only the five
 kinds the Timeline has a word for, its bounds come from the events rather than a clock, and
@@ -791,15 +804,17 @@ moments side by side.
 `surfaces/terminal/terminal.dom.test.tsx`: **6 tests**; `threads.card.dom.test.tsx`: **9**;
 `threads.groups.dom.test.tsx`: **9**; `threads.rename.dom.test.tsx`: **5**;
 `threads.interrupted.dom.test.tsx`: **5**; `threads.chrome.dom.test.tsx`: **2**;
-`composer.route.dom.test.tsx`: **4**; `composer.destination.dom.test.tsx`: **9**;
+`composer.route.dom.test.tsx`: **5**; `composer.destination.dom.test.tsx`: **9**;
 `composer.continue.dom.test.tsx`: **7**; `composer.queue.dom.test.tsx`: **7**;
 `composer.turnactive.dom.test.tsx`: **3**; `dock.dom.test.tsx`: **4**;
-`usethreads.test.ts`: **14**; `usecomposer.test.ts`: **14**; `usefleet.test.ts`: **8**.
-**106 in the folder.** `components/empty.dom.test.tsx` records the four composed `Empty`
+`usethreads.test.ts`: **15**; `usecomposer.test.ts`: **18**; `usefleet.test.ts`: **11**.
+**115 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
 sites: three at zero, because a project that has run nothing, a read that has not come back
 and a read that failed are different claims, and one for a query that matches none of them.
 `AgentDeck.tsx` and `ThreadPanel.tsx` stay on disk and are still drawn by the Agents
-surface until Task 3 re-composes it.
+surface until Task 3 re-composes it. Nothing under `surfaces/` imports either of them:
+`profileRows` and `shadowedProfileNote` moved to `lib/profiles.ts`, which the composer, the
+panel, Settings and the top bar's default-agent chip all read.
 
 ## The shell
 

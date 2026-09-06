@@ -136,6 +136,37 @@ describe("what the primary button claims pressing it does", () => {
     expect(silent.current.primary.reason).toContain("did not say why");
   });
 
+  it("carries_the_interrupt_note_where_interrupt_is_why_there_is_no_stop", () => {
+    // Two questions and two answers. `concurrent_turns` says whether a second prompt would
+    // be refused; `interrupt` says whether the turn can be stopped. Handing the reader the
+    // first where the second is what is missing answers a question nobody asked and drops
+    // the runtime's only sentence about the control that is not there.
+    const result = over(
+      thread({
+        info: { accepts_input: true, turn_active: true } as api.ThreadInfo,
+        capabilities: caps({
+          concurrent_turns: { level: "unsupported", reason: "One turn at a time." },
+          interrupt: { level: "partial", note: "The turn stops after the tool call in flight." },
+        }),
+      }),
+    );
+    expect(result.current.primary.label).toBe("Hold");
+    // Partial support is not support, so no Stop; and the note is on the control it is
+    // about rather than dropped.
+    const stopped = over(
+      thread({
+        info: { accepts_input: false, turn_active: true } as api.ThreadInfo,
+        capabilities: caps({
+          concurrent_turns: { level: "unknown" },
+          interrupt: { level: "partial", note: "The turn stops after the tool call in flight." },
+        }),
+      }),
+    );
+    expect(stopped.current.primary.label).toBe("Start Thread");
+    expect(stopped.current.primary.disabled).toBe(true);
+    expect(stopped.current.primary.reason).toContain("after the tool call in flight");
+  });
+
   it("refuses_an_empty_box_on_both_routes_without_a_reason_to_explain", () => {
     const empty = over(null, "   ");
     expect(empty.current.primary.disabled).toBe(true);
@@ -168,6 +199,43 @@ describe("the pickers that are drawn only where they can do something", () => {
     // A directory sentence about an agent, beside a button that reaches none, is the
     // fake parity DESIGN.md rejects.
     expect(result.current.destination).toBeNull();
+  });
+});
+
+describe("what leaves the machine with the prompt", () => {
+  it("draws_every_staged_attachment_before_it_is_sent_rather_than_only_sending_it", () => {
+    useWorkspace.setState({
+      stagedAttachments: [
+        { kind: "file", path: "src/lib.rs" },
+        { kind: "block", command: "cargo test" },
+      ],
+    });
+    const result = over(null);
+    expect(result.current.attachments.map((a) => a.label)).toEqual([
+      "src/lib.rs",
+      "Block · cargo test",
+    ]);
+    expect(result.current.attachmentsLead).toBe("2 attachments go with this prompt");
+  });
+
+  it("takes_one_back_off_without_clearing_the_rest", () => {
+    useWorkspace.setState({
+      stagedAttachments: [
+        { kind: "file", path: "src/lib.rs" },
+        { kind: "file", path: "src/main.rs" },
+      ],
+    });
+    const result = over(null);
+    act(() => result.current.attachments[0]!.onRemove());
+    expect(useWorkspace.getState().stagedAttachments).toEqual([
+      { kind: "file", path: "src/main.rs" },
+    ]);
+  });
+
+  it("says_nothing_at_all_where_nothing_is_staged", () => {
+    // The absence is the claim: a row that is always there and usually empty is furniture
+    // between the reader and the box.
+    expect(over(null).current.attachmentsLead).toBeNull();
   });
 });
 
