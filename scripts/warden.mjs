@@ -149,6 +149,29 @@ const FORCE_RENDERER_REASON =
   `a surface that has not loaded rather than a limit of the camera. This is for the ` +
   `pictures, not the product; the ladder still starts at webgl for a person.`;
 
+/**
+ * The script `execute/sync` runs to take the pin back off, once `warden agent` is done.
+ *
+ * The exact counterpart of `FORCE_RENDERER_SCRIPT` above, and of `unpinRenderer` in
+ * `tests/e2e/renderer-comparison.e2e.ts`, which reads back the same key. Only the one
+ * key: this step never wrote `tervin.renderer.fellBack`, `tervin.renderer.fellBackFrom`
+ * or `tervin.renderer.attempt`, and removing keys it did not set would be a claim about
+ * a step down that this run has no evidence for.
+ */
+const UNPIN_RENDERER_SCRIPT = `localStorage.removeItem(${JSON.stringify(RENDERER_FORCE_KEY)});`;
+
+/**
+ * Where the pin lives when it cannot be removed, named for a person to clear by hand.
+ *
+ * `tests/e2e/wdio.conf.ts` documents the path: WKWebView keeps a page's localStorage
+ * under the developer's real home rather than under any `HOME` a launcher sets, so a pin
+ * left here outlives this run, this machine's throwaway profile, and the process that
+ * wrote it. `<origin>` is left as the placeholder that file uses; this script has no
+ * reason to know WebKit's own encoding of `tauri://localhost` and no business guessing.
+ */
+const RENDERER_STORE_PATH =
+  "~/Library/WebKit/tervin/WebsiteData/Default/<origin>/LocalStorage/localstorage.sqlite3";
+
 const usage = [
   "usage: node scripts/warden.mjs [options]",
   "",
@@ -586,10 +609,25 @@ const STEPS = {
       if (model.provider !== null) argv.push("--provider", model.provider);
       if (model.model !== null) argv.push("--model", model.model);
 
-      const result = await run("agent", process.execPath, argv, {
-        log: path.join(args.out, "logs", "agent.log"),
-      });
-      return result.code === 0 ? null : `warden agent exited ${result.code}`;
+      // A `finally` of its own, separate from the one around the whole step below, so a
+      // thrown error out of `run` or an agent killed mid-journey still reaches the unpin:
+      // the pin is not scoped to how `warden agent` ended, and a failing run left the
+      // well on dom exactly as much as a passing one did.
+      let agentFailure = null;
+      try {
+        const result = await run("agent", process.execPath, argv, {
+          log: path.join(args.out, "logs", "agent.log"),
+        });
+        agentFailure = result.code === 0 ? null : `warden agent exited ${result.code}`;
+      } finally {
+        if (!args.keepRenderer) {
+          const unpinFailure = await unpinRenderer(args.port);
+          if (unpinFailure !== null) {
+            agentFailure = agentFailure === null ? unpinFailure : `${agentFailure}; and ${unpinFailure}`;
+          }
+        }
+      }
+      return agentFailure;
     } finally {
       await stopApp(app, args.port);
       fs.closeSync(appLog);
@@ -748,6 +786,14 @@ function printPlan(args, plan) {
       `node ${args.warden} agent --strategy exploratory --url tauri://localhost --cuj ${path.join(repoRoot, ".warden", "cuj", "surfaces.yaml")} --artifacts-dir ${args.out} --output ${path.join(args.out, "agent", "exploratory.json")}` +
         (args.agentProvider === null ? `` : ` --provider ${args.agentProvider}`) +
         (args.agentModel === null ? `` : ` --model ${args.agentModel}`),
+      // The pin taken back off once the agent is done, whatever it reported. Shown after
+      // the agent's own command for the same reason it runs after it: nothing here was
+      // pinned to remove if `--keep-renderer` never wrote it.
+      args.keepRenderer ? null : `POST http://127.0.0.1:${args.port}/session   {capabilities: {alwaysMatch: {}}}`,
+      args.keepRenderer
+        ? null
+        : `POST http://127.0.0.1:${args.port}/session/<id>/execute/sync   {script: ${JSON.stringify(UNPIN_RENDERER_SCRIPT)}, args: []}`,
+      args.keepRenderer ? null : `DELETE http://127.0.0.1:${args.port}/session/<id>`,
     ].filter((line) => line !== null),
     snapshot: [
       `pnpm --dir ${path.join(wardenRepo(args), "apps", "dashboard")} snapshot   (WARDEN_STORE=${short(args.db)}, WARDEN_AGENT_REPORTS=${short(path.join(args.out, "agent"))})`,
@@ -890,6 +936,33 @@ async function withWebDriverSession(port, script) {
     }
   } finally {
     await fetch(`http://127.0.0.1:${port}/session/${sessionId}`, { method: "DELETE" });
+  }
+}
+
+/**
+ * Take the renderer pin back off, and say plainly when it could not be reached to do so.
+ *
+ * Returns null on success, or a sentence on failure, matching every other function in
+ * this file whose caller has to decide whether the step failed. Never throws: the caller
+ * runs this from a `finally` around `warden agent`, and an exception raised there would
+ * replace whatever that run already decided rather than add to it.
+ */
+async function unpinRenderer(port) {
+  try {
+    await withWebDriverSession(port, UNPIN_RENDERER_SCRIPT);
+    return null;
+  } catch (e) {
+    console.error(
+      `\n${paragraph(
+        `The renderer pin could not be removed: the window did not answer on port ${port} ` +
+          `to run the script (${e?.message ?? String(e)}). \`${RENDERER_FORCE_KEY}\` is ` +
+          `still set to "dom" in WebKit's own storage for this app, at ${RENDERER_STORE_PATH} ` +
+          `under the real home rather than this run's throwaway one, and nothing else clears ` +
+          `it. Remove that key by hand, or the next ordinary launch of Tervin opens on dom ` +
+          `with a notice nobody asked for.`,
+      )}\n`,
+    );
+    return `the renderer pin could not be removed; see above for where it lives`;
   }
 }
 

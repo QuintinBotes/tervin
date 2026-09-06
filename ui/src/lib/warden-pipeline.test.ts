@@ -244,18 +244,23 @@ describe("the agent step", () => {
  * snapshot cannot read the WebGL canvas the default renderer draws the well into: a run
  * on 2026-09-07 came back with all nine of the agent's pictures showing a blank well, and
  * the model reading them called it "Terminal tab not loading properly" rather than a
- * limit of the camera.
+ * limit of the camera. The same run showed why the pin cannot be left behind either:
+ * WKWebView keeps a page's localStorage under the developer's real home rather than
+ * under any throwaway one a launcher sets, so a pin this step wrote and never removed
+ * would put the next ordinary launch of Tervin on dom, with a notice nobody asked for.
  *
  * There is no fake WebDriver server in this file for these cases to drive, and adding one
  * would mean giving the agent step a way to point its window launch at something other
  * than `target/debug/tervin`, which nothing here asks for. So the claim these cases hold
  * is the one `--dry-run` can prove without a window: the plan names the pin, the reason,
- * and the three requests in the order they run. The requests' own shape, `POST /session`
- * answering `{value: {sessionId}}` and `execute/sync` taking `{script, args}`, was checked
- * separately against a real HTTP server standing in for the plugin, outside this suite.
+ * and the requests in the order they run, pin before the agent and unpin after it. The
+ * requests' own shape, `POST /session` answering `{value: {sessionId}}` and
+ * `execute/sync` taking `{script, args}`, and the unpin's graceful failure when the port
+ * cannot be reached, were checked separately against a real HTTP server standing in for
+ * the plugin, outside this suite.
  */
 describe("the renderer forced for the agent's pictures", () => {
-  it("a_dry_run_names_the_pin_the_reason_and_the_three_requests_in_order", () => {
+  it("a_dry_run_names_the_pin_the_reason_and_orders_pin_agent_unpin", () => {
     const planned = run(["--suite", "agent", "--dry-run"]);
 
     expect(planned.status, planned.output).toBe(0);
@@ -265,10 +270,12 @@ describe("the renderer forced for the agent's pictures", () => {
     expect(planned.flat).toContain("WKWebView snapshot cannot");
     expect(planned.flat).toContain("webgl for a person");
     expect(planned.flat).toContain("tervin.renderer.force");
+    expect(planned.flat).toContain("localStorage.setItem(");
+    expect(planned.flat).toContain("localStorage.removeItem(");
 
     // The dance itself, in the order it has to run: open a session, force the pin,
-    // close the session, then hand off to `warden agent` only after the window that
-    // will be photographed has been relaunched under it.
+    // close the session, relaunch the window under it, hand off to `warden agent`, and
+    // only then open a second session to take the pin back off.
     const sessionAt = planned.output.search(
       /POST http:\/\/127\.0\.0\.1:\d+\/session\s+\{capabilities: \{alwaysMatch: \{\}\}\}/,
     );
@@ -282,15 +289,32 @@ describe("the renderer forced for the agent's pictures", () => {
     expect(deleteAt, planned.output).toBeGreaterThan(executeAt);
     expect(relaunchAt, planned.flat).toBeGreaterThan(deleteAt);
     expect(agentAt, planned.flat).toBeGreaterThan(relaunchAt);
+
+    // The unpin's own three requests, searched for only after the agent's command line
+    // so a match against the pin's identical `POST .../session` shape cannot be mistaken
+    // for the unpin's.
+    const afterAgent = planned.output.slice(planned.output.indexOf("agent --strategy exploratory"));
+    const unpinSessionAt = afterAgent.search(
+      /POST http:\/\/127\.0\.0\.1:\d+\/session\s+\{capabilities: \{alwaysMatch: \{\}\}\}/,
+    );
+    const unpinExecuteAt = afterAgent.search(/\/execute\/sync\s+\{script:/);
+    const unpinDeleteAt = afterAgent.search(/DELETE http:\/\/127\.0\.0\.1:\d+\/session\/<id>/);
+
+    expect(unpinSessionAt, planned.output).toBeGreaterThan(-1);
+    expect(unpinExecuteAt, planned.output).toBeGreaterThan(unpinSessionAt);
+    expect(unpinDeleteAt, planned.output).toBeGreaterThan(unpinExecuteAt);
+    expect(afterAgent.slice(unpinExecuteAt, unpinDeleteAt)).toContain("removeItem");
   });
 
-  it("keep_renderer_removes_the_pin_from_the_plan_and_documents_why_in_help", () => {
+  it("keep_renderer_removes_the_pin_and_the_unpin_and_documents_why_in_help", () => {
     const planned = run(["--suite", "agent", "--dry-run", "--keep-renderer"]);
 
     expect(planned.status, planned.output).toBe(0);
     expect(planned.flat).not.toContain("Forcing the renderer to dom");
     expect(planned.output).not.toContain("/session");
     expect(planned.output).not.toContain("execute/sync");
+    expect(planned.flat).not.toContain("localStorage.setItem(");
+    expect(planned.flat).not.toContain("localStorage.removeItem(");
     // The one launch that is left, not a second one under a pin nobody asked to skip.
     expect(planned.flat).not.toContain("relaunched under the same HOME");
 

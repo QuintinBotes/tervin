@@ -95,7 +95,12 @@ the agent takes a single picture: a WKWebView snapshot cannot read the WebGL can
 default renderer draws the terminal well into, which is what left every one of a
 2026-09-07 run's nine screenshots blank and read by a model as the surface not loading.
 `--keep-renderer` skips that relaunch for a run that wants to see what webgl draws
-instead, which today is nothing.
+instead, which today is nothing. The pin is taken back off the same way once
+`warden agent` returns, whatever it reported, and a run that cannot reach the window to
+remove it says so and names where the key still sits under the real home rather than
+this run's throwaway one,
+`~/Library/WebKit/tervin/WebsiteData/Default/<origin>/LocalStorage/localstorage.sqlite3`,
+so the next ordinary launch of Tervin does not have to discover it running on dom.
 
 The agent's endpoint is named before anything is built. `ANTHROPIC_API_KEY` is
 api.anthropic.com; `OPENAI_API_KEY` on its own is api.openai.com; the same key with
