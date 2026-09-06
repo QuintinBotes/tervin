@@ -90,6 +90,13 @@ it. That binary embeds the bundle `pnpm build` writes to `ui-dist`, so building 
 Rust half serves whichever bundle was there already and the agent then photographs and
 reports on a tree that is not this commit's.
 
+Once the window is up, it is relaunched once more with the renderer forced to dom before
+the agent takes a single picture: a WKWebView snapshot cannot read the WebGL canvas the
+default renderer draws the terminal well into, which is what left every one of a
+2026-09-07 run's nine screenshots blank and read by a model as the surface not loading.
+`--keep-renderer` skips that relaunch for a run that wants to see what webgl draws
+instead, which today is nothing.
+
 The agent's endpoint is named before anything is built. `ANTHROPIC_API_KEY` is
 api.anthropic.com; `OPENAI_API_KEY` on its own is api.openai.com; the same key with
 `OPENAI_BASE_URL` is whatever that URL says, which here is usually LM Studio on the machine.

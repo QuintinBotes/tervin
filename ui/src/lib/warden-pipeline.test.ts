@@ -239,6 +239,69 @@ describe("the agent step", () => {
   });
 });
 
+/**
+ * The renderer is forced to dom before the agent's own screenshots, because a WKWebView
+ * snapshot cannot read the WebGL canvas the default renderer draws the well into: a run
+ * on 2026-09-07 came back with all nine of the agent's pictures showing a blank well, and
+ * the model reading them called it "Terminal tab not loading properly" rather than a
+ * limit of the camera.
+ *
+ * There is no fake WebDriver server in this file for these cases to drive, and adding one
+ * would mean giving the agent step a way to point its window launch at something other
+ * than `target/debug/tervin`, which nothing here asks for. So the claim these cases hold
+ * is the one `--dry-run` can prove without a window: the plan names the pin, the reason,
+ * and the three requests in the order they run. The requests' own shape, `POST /session`
+ * answering `{value: {sessionId}}` and `execute/sync` taking `{script, args}`, was checked
+ * separately against a real HTTP server standing in for the plugin, outside this suite.
+ */
+describe("the renderer forced for the agent's pictures", () => {
+  it("a_dry_run_names_the_pin_the_reason_and_the_three_requests_in_order", () => {
+    const planned = run(["--suite", "agent", "--dry-run"]);
+
+    expect(planned.status, planned.output).toBe(0);
+    // Both halves of the honesty rule: what changed, and that it is scoped to the
+    // pictures rather than to what a person's own Tervin opens on.
+    expect(planned.flat).toContain("Forcing the renderer to dom");
+    expect(planned.flat).toContain("WKWebView snapshot cannot");
+    expect(planned.flat).toContain("webgl for a person");
+    expect(planned.flat).toContain("tervin.renderer.force");
+
+    // The dance itself, in the order it has to run: open a session, force the pin,
+    // close the session, then hand off to `warden agent` only after the window that
+    // will be photographed has been relaunched under it.
+    const sessionAt = planned.output.search(
+      /POST http:\/\/127\.0\.0\.1:\d+\/session\s+\{capabilities: \{alwaysMatch: \{\}\}\}/,
+    );
+    const executeAt = planned.output.search(/\/execute\/sync\s+\{script:/);
+    const deleteAt = planned.output.search(/DELETE http:\/\/127\.0\.0\.1:\d+\/session\/<id>/);
+    const relaunchAt = planned.flat.indexOf("relaunched under the same HOME");
+    const agentAt = planned.flat.indexOf("agent --strategy exploratory");
+
+    expect(sessionAt, planned.output).toBeGreaterThan(-1);
+    expect(executeAt, planned.output).toBeGreaterThan(sessionAt);
+    expect(deleteAt, planned.output).toBeGreaterThan(executeAt);
+    expect(relaunchAt, planned.flat).toBeGreaterThan(deleteAt);
+    expect(agentAt, planned.flat).toBeGreaterThan(relaunchAt);
+  });
+
+  it("keep_renderer_removes_the_pin_from_the_plan_and_documents_why_in_help", () => {
+    const planned = run(["--suite", "agent", "--dry-run", "--keep-renderer"]);
+
+    expect(planned.status, planned.output).toBe(0);
+    expect(planned.flat).not.toContain("Forcing the renderer to dom");
+    expect(planned.output).not.toContain("/session");
+    expect(planned.output).not.toContain("execute/sync");
+    // The one launch that is left, not a second one under a pin nobody asked to skip.
+    expect(planned.flat).not.toContain("relaunched under the same HOME");
+
+    const help = run(["--help"]);
+    expect(help.output).toContain("--keep-renderer");
+    // The flag's own help says what it costs today, not only what it does: the ladder
+    // has nowhere to fall to, because nothing here photographs the alternative.
+    expect(help.flat).toContain("WKWebView snapshot cannot");
+  });
+});
+
 describe("the Warden CLI", () => {
   it("says_it_is_not_on_npm_and_how_to_build_it_when_the_path_names_nothing", () => {
     const missing = run([
