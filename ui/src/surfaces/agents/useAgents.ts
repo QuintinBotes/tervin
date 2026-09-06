@@ -697,11 +697,6 @@ export function useAgents() {
   return {
     kicker: "agents",
     title: agentsHeading(threads, s.threadsLoaded),
-    // The number the rail's badge is lit by, out of the same predicate the title counts
-    // with. `badgeFor` reads it through `threadsNeedingUser`, which is `waitingOnYou` over
-    // the whole state, so the badge and this surface cannot disagree about the one number
-    // in the product with a clock on it.
-    waitingCount: waitingOnYou(threads).length,
     line: t("agents.line"),
     newThread,
 
