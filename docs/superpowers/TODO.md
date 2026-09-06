@@ -77,6 +77,10 @@ Every existing surface re-composed from the Glow components, one folder each, an
 - [x] Code-split surfaces with `React.lazy`; bundle evaluation measured before and after. done, 2026-09-06, "Surfaces load when opened, and the bundle's first evaluation is measured" (Opus). Seven modules behind `import()` under one `Suspense` drawing `null`; first-load JavaScript 2,255,393 raw bytes to 2,026,955, with 236,765 in seven chunks fetched when a surface is opened. Those are `docs/PERFORMANCE.md`'s re-measured figures; the 2,078,179 and the six chunks this line used to carry were the pre-rebase reading, taken before the Agents landing added a seventh module. Two exceptions, each with its reason in `app.codesplit.test.ts`: the Terminal, which is never unmounted and is a sibling of the boundary rather than a child of it, and `UnbuiltSurface`, which draws the four unwritten surfaces and so has to be in the chunk that draws the first frame. Agents was a third until the rebase gave it a `ui/src/surfaces/` folder and an `import()` in the same step. The launch measurement is **not taken**: it needs the built window, and `docs/PERFORMANCE.md`'s new section says so where the row would be, for 2d's measured run.
 - [x] Finding 1 (from the first rendered picture): the shell was 1620px wide at every window width and the timeline spilled past its track; fixed in "The shell is never wider than its window, and the bar gives way in the design's order" and "The timeline's playhead layer never leaves its track", measured by `tests/e2e/shell-width.e2e.ts`.
 - [x] Retire the v2 surface vocabulary and settle the leftovers the per-surface reviews deferred. done, 2026-09-06, in three commits: "The old surface vocabulary is retired, and every reader has moved" (seven components deleted, `Surface.tsx` reduced to the two Specs still reads, the dim-control census widened to `surfaces/` and re-counted), "One Empty census, and one doc comment per Glow prop" (four conventions collapsed into one table and one matcher, eight prop tests added, and the deferred caps, the diff gutter, the table layout, the filter badge, the disclosures' `controls` and the one deadline module settled), and "The documents name where each retired rule went" (Opus).
+- [x] The lint gate green again: eight react-hooks/exhaustive-deps warnings against a ceiling of four, none wanting a wider array. done 2026-09-06, "Eight warnings, four shapes: none of them wanted a wider array" (Sonnet).
+- [x] The whole-branch review's seven findings: two tests' prose, the observed suffix into the Terminal hook, four documents describing the tree before the rebase, the Layout section naming `ui/src/surfaces`. done 2026-09-07, "Review's and Ledger's tests say it in sentences, and the observed suffix is the hook's" and "The documents describe this tree rather than the one before the rebase" (Opus).
+- [x] Findings 2 to 6, from the first full e2e run under this shell (the Warden pipeline ran it): the dock's Live pill pulsing while nothing was in flight, the harness asking Escape to close a surface, the visual harness naming surfaces by copies, a restore counted before anybody looked at the well, a collapse claim printing pixels alone. done 2026-09-07, five commits from "The dock's Live pill is a mode, and only the fleet may make it pulse" to "Review round 1: the surface routes are derived, a binding has no window scope, inFlight is tested" (Opus). Two e2e cases still fail and say why: the twelve visual baselines are not recorded yet (the baseline run is the next step), and the well-floor share on a pane narrowed by the Threads column and the dock is unsettled and goes to the owner.
+- [x] The notice's Dismiss carries `data-testid="notice-dismiss"` again, the name two e2e helpers dismiss it by, lost when the notice became a Glow `Toast`. done 2026-09-07, "A notice's Dismiss carries the name the harness dismisses it by" (the controller).
 
 ### 2d: the terminal well (plan `2026-09-02-v3-phase-2d-terminal-well.md`)
 
@@ -117,7 +121,7 @@ xterm.js 6.0 and the renderer ladder, then the two forms of the Block well built
 
 - [ ] `fleet_graph` and `fleet_events_since`; graph component with Threads and Roles views; observed edges only. open.
 - [ ] Timeline with replay, Live and Scrubbed. open.
-- [ ] Agents table with inbox and deadline kinds. open.
+- [x] Agents table with inbox and deadline kinds. done 2026-09-06 in phase 2c, "Agents is an inbox over a table, and a deadline is a kind" (`ui/src/surfaces/agents/`); what phase 5 adds is the roles column once roles exist.
 - [ ] Overview surface. open.
 - [ ] Insights surface with `insights_series`. open.
 - [ ] Configurable stat chips: Cost this week, Average cycle time. open.
@@ -155,24 +159,30 @@ xterm.js 6.0 and the renderer ladder, then the two forms of the Block well built
 
 ## Warden
 
-Warden is the owner's QA platform, in a separate repository, and until this it had no true
-picture of this tree: it can run its own Playwright suites and Tervin has none. The work is
-one pipeline command plus the three files it reads, and the honest list of what it still
-cannot say is in `docs/TESTING.md`.
+Warden is the owner's QA platform, in a separate repository, and until 2026-09-06 it had no
+true picture of this tree: it ran its own Playwright suites against a URL and Tervin has
+none. Warden's side of the work is on its branch `webdriver-engine` and `tervin-reality`
+(a W3C WebDriver engine that names elements by XPath and requests its viewport in CSS pixels
+whatever unit the server speaks; `warden convert` for vitest, cargo and the wdio reporter;
+`warden ingest` folding one invocation into one execution with provenance on each test;
+`warden agent` walking a journey with a screenshot per step; the dashboard drawing a real
+store's run, media and findings and saying in words what the store lacks), reviewed and
+re-reviewed per task, not pushed. The honest list of what Warden still cannot say about
+this tree is in `docs/TESTING.md`.
 
-- [ ] `scripts/warden.mjs`: seven steps, each skippable with `--suite`, feeding the three
+- [x] `scripts/warden.mjs`: seven steps, each skippable with `--suite`, feeding the three
       suites, the requirements and one journey into a local Warden store and the
       dashboard's snapshot. `ui/src/lib/warden-pipeline.test.ts` drives it as a process.
-      in progress. The Warden CLI it shells out to does not have `convert` or `ingest`
-      yet, so steps 4 to 7 are written to the agreed contract and have not been run
-      against a build that answers them. The first review round is folded in: the agent
-      step builds with `pnpm e2e:build` so the window serves this commit's bundle, the
-      convert step empties `artifacts/warden/ctrf/` before it fills it, the vitest
-      conversion is rooted at the checkout, the endpoint the model will be called at is
-      printed before anything is built, and `--artifacts-dir` keeps the tests out of the
-      tree's own `artifacts/`.
-- [ ] `tests/e2e/warden-reporter.ts`, `.warden/requirements.yaml` and `.warden/cuj/surfaces.yaml`. open.
-- [ ] `warden.config.ts` gains the browser engine, the two viewports, the store path and the journey directory. open.
+      done 2026-09-06, "One command gives Warden a picture of this tree, and says what it
+      cannot see" and "The pipeline builds what it launches, and empties what it re-derives"
+      (Opus), and run end to end on 104778d the same night: vitest 4,718 and cargo 1,976
+      passed, 13 e2e spec reports (14 failures, which became findings 2 to 6 above), 15
+      CTRF files ingested as one execution linking all 22 requirements, 8 of 8 journey steps
+      with 9 screenshots, and the dashboard read at localhost:3001 showing this tree's run
+      with the gate held on the e2e failures.
+- [x] `tests/e2e/warden-reporter.ts`, `.warden/requirements.yaml` and `.warden/cuj/surfaces.yaml`. done 2026-09-06, "Warden reads this tree: a wdio reporter, the requirements, the journey, the config" and "The requirements name the scenarios they hold, and the journey clicks a fixed name" (Opus).
+- [x] `warden.config.ts` gains the browser engine, the two viewports, the store path and the journey directory. done 2026-09-06, in the same two commits.
+- [ ] Run the pipeline on the merged `main` after the 2c merge and keep the dashboard served for the owner; then the two Warden follow-ups the run showed (the verdict card prints a whole stack trace where its first line and a disclosure would do; the results list draws all 6,748 rows where a page or a cap with a sentence would). open.
 
 ## Cross-cutting, every phase
 
