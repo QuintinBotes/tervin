@@ -755,11 +755,11 @@ describe("the inspector's change marker", () => {
   it("holds every marker git status can produce, in the column reserved for it", () => {
     const column = constant("components/ContextInspector.tsx", "MARKER_COLUMN");
 
-    // The eight characters `markerFor` maps to, read out of the component rather than
+    // The eight characters `markerFor` maps to, read out of the shared module rather than
     // written here: a ninth arriving with a new `git status` code is the change this
     // assertion exists to see. The `?? "M"` fallback is one of them already.
-    const source = readFileSync(join(SRC, "components/ContextInspector.tsx"), "utf8");
-    const table = /const map: Record<string, string> = \{([^}]*)\}/s.exec(source)![1]!;
+    const source = readFileSync(join(SRC, "lib/changekind.ts"), "utf8");
+    const table = /const MARKERS: Record<ChangeKind, string> = \{([^}]*)\}/s.exec(source)![1]!;
     const markers = [...table.matchAll(/:\s*"([^"]+)"/g)].map(([, m]) => m!);
     expect(markers.length, "the change-marker table was not readable").toBe(8);
 
@@ -911,12 +911,12 @@ describe("the change marker, which three surfaces draw", () => {
     const review = constant("components/ReviewPanel.tsx", "MARKER_COLUMN");
     expect(review).toBe(inspector);
 
-    // The eight markers `markerFor` maps to, read out of the component that owns the
+    // The eight markers `markerFor` maps to, read out of the shared module that owns the
     // vocabulary. `GitPanel` used to derive its own by uppercasing the first character
     // of the change kind, which drew `U` for both `untracked` and `unmerged`; it calls
     // this function now, so this list is what all three surfaces draw.
-    const source = readFileSync(join(SRC, "components/ReviewPanel.tsx"), "utf8");
-    const table = /const map: Record<string, string> = \{([^}]*)\}/s.exec(source)![1]!;
+    const source = readFileSync(join(SRC, "lib/changekind.ts"), "utf8");
+    const table = /const MARKERS: Record<ChangeKind, string> = \{([^}]*)\}/s.exec(source)![1]!;
     const markers = [...table.matchAll(/:\s*"([^"]+)"/g)].map(([, m]) => m!);
     expect(markers.length, "the change-marker table was not readable").toBe(8);
 

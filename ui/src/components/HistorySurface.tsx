@@ -102,10 +102,11 @@
 import { useEffect, useMemo, useState } from "react";
 import * as api from "../lib/api";
 import { historyDetailPlace, useWorkspace } from "../lib/store";
-import { BlocksPanel, formatBytes, formatDuration, toneForStatus } from "./BlocksPanel";
+import { BlocksPanel, formatBytes, toneForStatus } from "./BlocksPanel";
 import { PromptHistory } from "./PromptHistory";
 import { FilterChip, SurfaceHeader } from "./Surface";
 import { t } from "../lib/strings";
+import { dayLabel, formatClock, formatDuration } from "../lib/time";
 
 /**
  * How many Blocks one query asks for.
@@ -122,10 +123,8 @@ const QUERY_LIMIT = 300;
 /**
  * How long a command has to have taken to count as slow, in milliseconds.
  *
- * A second, and it is not a taste: `formatDuration` in `BlocksPanel` switches from
- * milliseconds to seconds at exactly 1000, so this is the threshold at which the number
- * already on the row changes shape. A chip whose cut lands anywhere else would be
- * splitting a column of `900ms` and `1100ms` at a place nothing on screen marks.
+ * One second preserves which commands the Slow chip includes. Duration formatting now
+ * uses seconds even below this boundary, so display precision no longer defines the cut.
  */
 const SLOW_MS = 1000;
 
@@ -657,8 +656,8 @@ function SessionHeader({ blocks }: { blocks: readonly api.BlockSummary[] }) {
   const name =
     [latest.project, latest.git_branch].filter(Boolean).join(" · ") ||
     t("history.group.noProject");
-  const from = clock(earliest.started_at);
-  const to = clock(latest.started_at);
+  const from = formatClock(earliest.started_at);
+  const to = formatClock(latest.started_at);
 
   return (
     <div className="panel-header" data-testid="history-session" title={t("history.group.why")}>
@@ -676,38 +675,6 @@ function SessionHeader({ blocks }: { blocks: readonly api.BlockSummary[] }) {
       </span>
     </div>
   );
-}
-
-/** The clock a Block's row draws, so the header's times and the rows' agree. */
-function clock(started: string): string {
-  return new Date(started).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
-
-/**
- * Today, Yesterday, or the date.
- *
- * The two words are worth their special case: they are the two days people look for by
- * name, and a reader scanning for "this morning" should not have to compare a date to
- * one they are holding in their head. Anything older is a date, and it carries its year
- * once the year is not this one — a bare "Mar 3" nine months on is a date that could be
- * either of two.
- */
-function dayLabel(started: string): string {
-  const when = new Date(started);
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  if (when.toDateString() === today.toDateString()) return t("history.group.today");
-  if (when.toDateString() === yesterday.toDateString()) return t("history.group.yesterday");
-  return when.toLocaleDateString([], {
-    month: "short",
-    day: "numeric",
-    year: when.getFullYear() === today.getFullYear() ? undefined : "numeric",
-  });
 }
 
 /**

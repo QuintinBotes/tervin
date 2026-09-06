@@ -63,6 +63,7 @@
 import { leavesTheWorktree, REACH_LABEL, riskTone, type ApprovalRequest } from "../lib/api";
 import { answerStillReaches, pendingDecisions, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { formatElapsed } from "../lib/time";
 import { Shortcut } from "./Shortcut";
 
 /**
@@ -110,29 +111,6 @@ function reachRank(request: ApprovalRequest): number {
   let worst = 0;
   for (const path of named) worst = Math.max(worst, REACH_ORDER.indexOf(path.reach));
   return worst;
-}
-
-/**
- * How long this request has been held, at the resolution a queue is read at.
- *
- * Coarser than the Deck's clock on purpose, and this is the one duration in the product
- * that drops its seconds: `14m 07s` beside a decision somebody is about to take reads as a
- * measurement of the request, when what the reader is doing is deciding whether the agent
- * has given up. Seconds survive under a minute, where they are the whole of the answer.
- *
- * Null rather than `0s` when the stamp does not parse. A held time is the row's evidence
- * that a person is late, and `NaNm` is worse than saying nothing.
- */
-function heldFor(request: ApprovalRequest, now: number): string | null {
-  const at = Date.parse(request.created_at);
-  if (!Number.isFinite(at)) return null;
-  // Clamped at zero: the stamp is the host's and the clock is the browser's, and the two
-  // can disagree by a few milliseconds at the instant a request arrives.
-  const seconds = Math.max(0, Math.floor((now - at) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
 /**
@@ -253,7 +231,9 @@ export function ApprovalInbox() {
           const reaches = answerStillReaches(request, now);
           const reach = widestReach(request);
           const leaves = leavesTheWorktree(request.blast);
-          const held = heldFor(request, now);
+          const createdAt = Date.parse(request.created_at);
+          // An unreadable stamp is no evidence of how long somebody has been waiting.
+          const held = Number.isFinite(createdAt) ? formatElapsed(now - createdAt) : null;
           const stoppable = request.interceptable;
           return (
             <div

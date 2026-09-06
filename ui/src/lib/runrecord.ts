@@ -35,6 +35,7 @@
  */
 
 import type { StepRun, StepRunOutcome } from "./steprunner";
+import { formatDuration } from "./time";
 
 /**
  * The committed file a sequence came from, when it came from one.
@@ -154,24 +155,10 @@ export function describeLastRun(record: LastRun | null): string {
 }
 
 /**
- * A measured duration, at the resolution it was actually measured to.
- *
- * A tenth of a second below ten seconds, because a sequence of two quick commands is
- * genuinely a two-second thing and `2s` throws away half of what was measured. Above ten
- * the tenth is noise — nobody reads the fourth digit of a four-minute build — so it goes
- * to whole seconds and then to minutes.
- *
- * Not the same function as the Tasks surface's running clock, and the difference is the
- * point: a clock redrawn once a second cannot show a tenth it does not have, while this
- * is one subtraction between two stamps.
+ * Keeps the run-record name for callers while completed measurements share one formatter.
  */
 export function formatRunDuration(ms: number): string {
-  if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+  return formatDuration(ms);
 }
 
 /**

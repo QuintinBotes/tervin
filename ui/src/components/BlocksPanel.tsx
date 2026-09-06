@@ -44,6 +44,7 @@ import {
   type RunningBlock,
 } from "../lib/store";
 import { t } from "../lib/strings";
+import { formatClock, formatDuration, formatElapsed } from "../lib/time";
 import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
@@ -772,11 +773,7 @@ function BlockRow({
               ? `exit ${block.exit_code}`
               : null,
             block.duration_ms !== null ? formatDuration(block.duration_ms) : null,
-            new Date(block.started_at).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-              hour12: false,
-            }),
+            formatClock(block.started_at),
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -1503,30 +1500,6 @@ export function toneForStatus(status: api.BlockStatus): string {
     default:
       return "muted";
   }
-}
-
-export function formatDuration(ms: number): string {
-  if (ms < 1000) return `${ms}ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  const minutes = Math.floor(ms / 60_000);
-  const seconds = Math.round((ms % 60_000) / 1000);
-  return `${minutes}m ${seconds}s`;
-}
-
-/**
- * How long a running command has been going.
- *
- * Whole seconds, unlike `formatDuration`'s tenths: this is redrawn once a second, and a
- * fractional part would either be stale for most of its life or invite a faster tick to
- * keep it honest. Negative is clamped to zero rather than shown — a clock that stepped
- * backwards would otherwise render "-1s".
- */
-function formatElapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
 export function formatBytes(bytes: number): string {

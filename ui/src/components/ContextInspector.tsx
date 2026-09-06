@@ -65,6 +65,7 @@
 
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
+import { markerFor } from "../lib/changekind";
 import {
   describeError,
   inspectorBlockId,
@@ -74,11 +75,11 @@ import {
   type ThreadView,
 } from "../lib/store";
 import { t } from "../lib/strings";
+import { formatDuration } from "../lib/time";
 import { borderForKind, threadStatus, tierRung, type ThreadStatus } from "../lib/threadstate";
 import {
   countOf,
   formatBytes,
-  formatDuration,
   OUTPUT_BOX,
   toneForStatus,
   truncationReason,
@@ -892,7 +893,8 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
               }}
             >
               <span className="meta" style={{ width: MARKER_COLUMN, flex: "none" }}>
-                {markerFor(file)}
+                {/* Worktree first because this footer describes what is on disk now. */}
+                {markerFor(file.worktree_change ?? file.index_change ?? "modified")}
               </span>
               {/* Truncated at the end and titled with the whole path.
                   Review's tree draws the same strings and stopped clipping this way in
@@ -974,20 +976,4 @@ function settledSentence(thread: ThreadView, status: ThreadStatus): string {
         label: `${status.label.charAt(0).toUpperCase()}${status.label.slice(1)}`,
       });
   }
-}
-
-/** The one-character change marker, worktree first: it is what is on disk now. */
-function markerFor(file: api.FileStatus): string {
-  const kind = file.worktree_change ?? file.index_change;
-  const map: Record<string, string> = {
-    added: "A",
-    modified: "M",
-    deleted: "D",
-    renamed: "R",
-    copied: "C",
-    type_changed: "T",
-    untracked: "?",
-    unmerged: "!",
-  };
-  return kind ? (map[kind] ?? "M") : "M";
 }

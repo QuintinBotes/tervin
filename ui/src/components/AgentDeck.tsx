@@ -35,6 +35,7 @@ import { pendingDecisions, useKeymap, useWorkspace, type ThreadView } from "../l
 import { deckGroup, threadStatus, type DeckGroup, type Tone } from "../lib/threadstate";
 import { placementNote } from "../lib/placement";
 import { t } from "../lib/strings";
+import { formatElapsed } from "../lib/time";
 import { Shortcut } from "./Shortcut";
 import { SurfaceHeader } from "./Surface";
 import { abbreviatePath } from "./ThreadPanel";
@@ -204,22 +205,6 @@ const COST_COLUMN = 78;
  * at the end, which is the half an ellipsis eats first.
  */
 const TASK_TITLE_WIDTH = TITLE_COLUMN + ROW_GAP + RUNTIME_COLUMN;
-
-/**
- * How long a running task has been going.
- *
- * Whole seconds, for the reason the tick is one second: a tenth redrawn once a second
- * is stale for nine tenths of its life. Clamped at zero rather than allowed to go
- * negative — the timestamp is the host's and the clock is the browser's, and the two
- * can disagree by a few milliseconds at the moment a task starts.
- */
-function formatElapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
-}
 
 /**
  * What this Thread has been observed costing, and null where nothing has said.

@@ -74,6 +74,7 @@
 
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
+import { markerFor } from "../lib/changekind";
 import { describeError, useWorkspace } from "../lib/store";
 import { FilterChip, SurfaceHeader } from "./Surface";
 import { t } from "../lib/strings";
@@ -1552,31 +1553,4 @@ function bgFor(kind: api.DiffLineKind): string {
 
 function signFor(kind: api.DiffLineKind): string {
   return kind === "added" ? "+" : kind === "removed" ? "−" : kind === "no_newline" ? "\\" : " ";
-}
-
-/**
- * One letter for what happened to a file, in the vocabulary the whole product uses.
- *
- * Exported because `GitPanel` draws the same eight kinds two columns away and derived
- * its letter by uppercasing the first character of the kind, which collapsed
- * `untracked` and `unmerged` onto one `U` — a file nobody has added and a file with
- * conflict markers in it, reported by the same mark on the same surface.
- *
- * `?` and `!` are git's own for the first of those and not for the second: porcelain
- * writes `??` for untracked and `UU` for unmerged. `U` is not available here because it
- * is the letter this list already has to keep apart, so the unmerged case takes the
- * mark that reads as "stop", and the row's `title` carries the word.
- */
-export function markerFor(kind: api.ChangeKind): string {
-  const map: Record<string, string> = {
-    added: "A",
-    modified: "M",
-    deleted: "D",
-    renamed: "R",
-    copied: "C",
-    type_changed: "T",
-    untracked: "?",
-    unmerged: "!",
-  };
-  return map[kind] ?? "M";
 }
