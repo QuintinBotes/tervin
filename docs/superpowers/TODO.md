@@ -72,6 +72,7 @@ The whole-branch review then found eleven things to fix and one commit landed al
 
 Every existing surface re-composed from the Glow components, one folder each, and the code split measured.
 
+- [x] One clock in `ui/src/lib/time.ts` and one change marker in `ui/src/lib/changekind.ts`, where there were six formatters and three tables. done, 2026-09-06, "One clock and one change marker, where there were six and three" (implemented by Codex from the controller's brief, reviewed and integrated by the controller).
 - [ ] Every existing surface re-composed from the Glow components, one folder each under `ui/src/surfaces/`. open.
 - [ ] Code-split surfaces with `React.lazy`; bundle evaluation measured before and after. open.
 
