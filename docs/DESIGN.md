@@ -376,12 +376,33 @@ because a macOS icon is composited on whatever is behind it and the mark needs i
 qlmanage -t -s 1024 -o /tmp/tervin-icon /tmp/tervin-icon/tervin-icon.svg
 sips -g pixelWidth -g pixelHeight /tmp/tervin-icon/tervin-icon.svg.png   # must be 1024 x 1024
 
-# 2. Regenerate. Writes every size tauri.conf.json names, plus the Windows and mobile sets.
-pnpm tauri icon /tmp/tervin-icon/tervin-icon.svg.png
+# 2. Key the corners. Quick Look paints its canvas white wherever the plate does not
+#    reach, so the render is opaque white outside the rounded corners and the Dock drew
+#    exactly that until 2026-09-06. The rule, so it can be repeated: in each corner square
+#    of side 200 (the arc meets the edge at 172), a neutral pixel (the channels within a
+#    few steps of each other and brighter than the plate) is a blend of the plate and
+#    white, so its alpha is (255 - R) / (255 - 10) and its colour is the plate. Nothing
+#    else is touched, because the mark's glow is blue and reaches no corner.
+python3 - <<'PY'
+from PIL import Image
+im = Image.open("/tmp/tervin-icon/tervin-icon.svg.png").convert("RGBA"); w, h = im.size; px = im.load()
+PLATE, CORNER = (10, 11, 15), 200
+for x0, y0 in [(0, 0), (w - CORNER, 0), (0, h - CORNER), (w - CORNER, h - CORNER)]:
+    for y in range(y0, y0 + CORNER):
+        for x in range(x0, x0 + CORNER):
+            r, g, b, a = px[x, y]
+            if abs(r - g) <= 6 and abs(b - r) <= 10 and r > PLATE[0]:
+                px[x, y] = (*PLATE, round(max(0.0, min(1.0, (255 - r) / (255 - PLATE[0]))) * 255))
+im.save("/tmp/tervin-icon/tervin-icon.png")
+PY
+
+# 3. Regenerate. Writes every size tauri.conf.json names, plus the Windows and mobile sets.
+pnpm tauri icon /tmp/tervin-icon/tervin-icon.png
 ```
 
 **macOS only**, and that is a fact about the tooling rather than about the product: `qlmanage` and
-`sips` ship with the system and exist nowhere else, so this is one more thing that has been done on
+`sips` ship with the system and exist nowhere else, and step 2 wants Pillow, which is on this machine and is not a
+dependency of the tree, so this is one more thing that has been done on
 the only platform Tervin is exercised on. The wrapper SVG and the 1024px PNG are build inputs and
 are not committed; what is committed is `crates/tervin-app/icons/`.
 
