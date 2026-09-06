@@ -4,7 +4,7 @@
  * What the Ledger surface may say, and the things it may not.
  *
  * The ledger is the one surface whose whole value is that it is believed. So the tests
- * here are not about layout — they are about the sentences that decide whether it
+ * here are not about layout : they are about the sentences that decide whether it
  * deserves to be:
  *
  *  1. **`observed` is not `allowed`.** A row whose gate could not have stopped anything
@@ -12,7 +12,7 @@
  *     product makes its central claim, and the failure mode is silent: a tint, and a
  *     reader who now believes they have a gate they do not have.
  *  2. **Tamper-evident is not signed**, and the sentence saying so is on screen whether
- *     or not anybody has checked — because it is a fact about what the seal *is*, not
+ *     or not anybody has checked : because it is a fact about what the seal *is*, not
  *     about what a check returned. Somebody reading a green "intact" without it would
  *     take it for a guarantee it is not.
  *  3. **A break names one row.** Every row after a break fails too, so a list would
@@ -35,9 +35,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import * as api from "../lib/api";
+import * as api from "../../lib/api";
 import { LedgerSurface } from "./LedgerSurface";
-import { useWorkspace } from "../lib/store";
+import { useWorkspace } from "../../lib/store";
 
 function row(over: Partial<api.SealedRun> = {}): api.SealedRun {
   return {
@@ -76,29 +76,32 @@ async function show(rows: api.SealedRun[]): Promise<HTMLElement> {
 /**
  * The rendered rows and their cells, by class rather than by a test id.
  *
- * `DataRow` and `Cell` are the shared components the whole redesign is composed from and
- * neither takes an identifier — so reading the table back means reading the classes the
- * stylesheet uses, which has the side effect of making the column *order* part of every
+ * Glow's table cells carry their content and tooltips inside real table elements.
+ * Reading them in order makes the column *order* part of every
  * assertion below. That is the stronger claim: a Stoppable value that appeared under
  * "What happened" would pass a test that found it by name.
  */
 function rows(container: HTMLElement): HTMLElement[] {
-  return [...container.querySelectorAll<HTMLElement>(".data-row")];
+  return [...container.querySelectorAll<HTMLElement>(".glow-row")];
 }
 
 function cells(row: HTMLElement): HTMLElement[] {
-  return [...row.querySelectorAll<HTMLElement>(".data-cell")];
+  return [...row.querySelectorAll<HTMLElement>(".glow-cell")].map((cell, index) => {
+    const content = cell.firstElementChild as HTMLElement;
+    return index === RAN ? content.firstElementChild as HTMLElement : content;
+  });
 }
 
-/** The five columns, in the order the header names them. */
+/** The six columns, in the order the Glow table names them. */
 const WHO = 0;
 const RAN = 1;
-const STOPPABLE = 2;
-const HAPPENED = 3;
-const WHEN = 4;
+const WHEN = 2;
+const DURATION = 3;
+const HAPPENED = 4;
+const STOPPABLE = 5;
 
 function chip(container: HTMLElement, label: string): HTMLElement {
-  const found = [...container.querySelectorAll<HTMLElement>(".filter-chip")].find(
+  const found = [...container.querySelectorAll<HTMLElement>(".glow-chip.is-filter")].find(
     (c) => c.textContent === label,
   );
   if (!found) throw new Error(`no filter chip reads "${label}"`);
@@ -121,8 +124,8 @@ describe("The Ledger surface", () => {
   });
 
   it("keeps_the_caveat_with_the_seal_it_is_about_rather_than_in_a_band_of_its_own", async () => {
-    // The redesign draws three regions on this surface — the header, the row that narrows
-    // the list, and the table — and the caveat used to be a fourth, stretched across the
+    // The redesign draws three regions on this surface : the header, the row that narrows
+    // the list, and the table : and the caveat used to be a fourth, stretched across the
     // page between the first two. It is a sentence about the seal, so it belongs in the
     // column the seal state and the two seal controls are already in: same information,
     // no region, and nothing on this surface says what a seal is at a distance from one.
@@ -147,7 +150,7 @@ describe("The Ledger surface", () => {
       fireEvent.click(container.querySelector('[data-testid="ledger-check"]')!);
     });
     await waitFor(() => expect(state.textContent).toBe("seal checked"));
-    // Green only once something has walked the file — the tone follows the word rather
+    // Green only once something has walked the file : the tone follows the word rather
     // than arriving with the surface.
     expect(state.className).toContain("tone-green");
   });
@@ -175,7 +178,7 @@ describe("The Ledger surface", () => {
   it("lines_up_the_two_columns_a_reader_scans_down_and_quiets_the_clock", async () => {
     // `exit 101` over `exit 0` is only a column if the digits sit on the same x, which
     // proportional figures do not give. And the clock is the quietest thing in the table
-    // on purpose — a row is found by its time and read for what happened — so it is the
+    // on purpose : a row is found by its time and read for what happened : so it is the
     // machine face at the metadata rung rather than the row's own 12.5px chrome sans.
     const container = await show([
       row({ id: "a", outcome: "failed", exit_code: 101, seq: 1 }),
@@ -195,7 +198,7 @@ describe("The Ledger surface", () => {
 
   it("an_unchecked_seal_is_reported_as_unchecked_and_never_as_unbroken", async () => {
     // The reference build draws `seal unbroken` on arrival. Nothing has read the file at
-    // that point, so it is a claim about a check that did not happen — the same shape as
+    // that point, so it is a claim about a check that did not happen : the same shape as
     // an "approved" over an action nothing gated, one surface up.
     const container = await show([row()]);
     const state = container.querySelector('[data-testid="ledger-seal-state"]');
@@ -220,7 +223,7 @@ describe("The Ledger surface", () => {
     );
 
     // Scoped to what the *check* reported. The caveat beside the button legitimately
-    // contains the word — as "not signed" — and asserting over the whole surface would
+    // contains the word : as "not signed" : and asserting over the whole surface would
     // be a test that fails on the one sentence keeping the surface honest.
     const result = container.querySelector('[data-testid="ledger-intact"]')?.textContent ?? "";
     expect(result).not.toMatch(/\bsigned\b/i);
@@ -291,7 +294,7 @@ describe("The Ledger surface", () => {
   it("nothing_asked_is_not_written_as_allowed", async () => {
     // `ungated` is the absence of a question and `enforced_allow` is a decision.
     // Collapsing them turns a record of what Tervin did into a claim about what Tervin
-    // decided — which is the most common row in the ledger, so getting it wrong
+    // decided : which is the most common row in the ledger, so getting it wrong
     // mislabels most of the file.
     expect(api.GATE_LABEL.ungated).toBe("Nothing asked");
     expect(api.GATE_LABEL.ungated).not.toMatch(/allow/i);
@@ -314,8 +317,8 @@ describe("The Ledger surface", () => {
 
   it("never_says_you_stopped_it_about_a_decision_the_row_does_not_record", async () => {
     // The reference build writes "you stopped it" in this column. A gate can refuse
-    // without anybody being asked — a rule with `Effect::Deny` matches and the run never
-    // reaches a person — and the row records the gate, not who was behind it. So the
+    // without anybody being asked : a rule with `Effect::Deny` matches and the run never
+    // reaches a person : and the row records the gate, not who was behind it. So the
     // sentence names what happened to the run and attributes it to nobody.
     const container = await show([
       row({ outcome: "refused", gate: "enforced_deny", exit_code: null }),
@@ -345,7 +348,7 @@ describe("The Ledger surface", () => {
     expect(only.textContent ?? "").not.toMatch(/exit /);
     expect(only.textContent ?? "").not.toMatch(/0\.0s/);
     // The host's own phrase for the outcome is what the cell summarises, and it is still
-    // in reach — with no duration beside it, because there was none to measure.
+    // in reach : with no duration beside it, because there was none to measure.
     const outcome = cells(only)[HAPPENED]!.getAttribute("title") ?? "";
     expect(outcome).toContain(api.OUTCOME_LABEL.refused);
     expect(outcome).not.toMatch(/\d+(\.\d+)?s/);
@@ -380,7 +383,7 @@ describe("The Ledger surface", () => {
 
   it("every_gate_and_outcome_the_host_can_send_renders_a_word_rather_than_a_blank", async () => {
     // Two vocabularies that must not disagree, checked where it matters: on screen. A
-    // word with no entry renders `undefined` — or, worse, an empty cell — in a row whose
+    // word with no entry renders `undefined` : or, worse, an empty cell : in a row whose
     // entire job is to be read.
     const gates: api.LedgerGate[] = [
       "enforced_allow",
@@ -413,7 +416,7 @@ describe("The Ledger surface", () => {
 
   it("speaks_the_redesigns_vocabulary_in_every_place_it_speaks_at_all", async () => {
     // The words are a rule rather than a preference, and a tooltip is as much a place the
-    // product speaks as a cell is — which is where the old vocabulary would survive a
+    // product speaks as a cell is : which is where the old vocabulary would survive a
     // rewrite of the visible text. So this reads the whole surface: its prose, every
     // `title`, every placeholder and every accessible name.
     const gates: api.LedgerGate[] = [
@@ -502,7 +505,7 @@ describe("The Ledger surface", () => {
     // The sweep before this redesign corrected the opening sentence because
     // `ledgerRecent` returns the newest page and the surface claimed the file. The
     // sentence is now the header's one line and says nothing about completeness, so the
-    // count is where that correction lives — and it is only true if the page the count
+    // count is where that correction lives : and it is only true if the page the count
     // names is the page that was asked for.
     const asked = vi.spyOn(api, "ledgerRecent").mockResolvedValue([]);
     const full = Array.from({ length: 200 }, (_, i) => row({ id: `r${i}`, seq: i + 1 }));
@@ -560,7 +563,7 @@ describe("The Ledger surface", () => {
     expect(rows(container)).toHaveLength(1);
     expect(cells(rows(container)[0]!)[STOPPABLE]!.textContent).toBe("no");
     // And the chip says in a sentence what its two words cannot.
-    expect(chip(container, "Couldn't stop").getAttribute("title")).toMatch(/could not have prevented/i);
+    expect(chip(container, "Couldn't stop").parentElement!.getAttribute("title")).toMatch(/could not have prevented/i);
   });
 
   it("narrows_by_the_three_fields_a_row_actually_carries", async () => {
@@ -611,7 +614,7 @@ describe("The Ledger surface", () => {
     });
     const none = container.querySelector('[data-testid="ledger-nomatch"]');
     expect(none?.textContent ?? "").toContain("No run matches that");
-    // It does not claim the ledger is empty — it names how many rows are being hidden.
+    // It does not claim the ledger is empty : it names how many rows are being hidden.
     expect(none?.textContent ?? "").toContain("2 rows this window loaded");
     expect(container.querySelector('[data-testid="ledger-empty"]')).toBeNull();
 
@@ -632,7 +635,7 @@ describe("The Ledger surface", () => {
     expect(rows(container)).toHaveLength(0);
     // No table at all: a header over nothing, on a surface that has never had a row, is
     // furniture explaining columns that do not exist yet.
-    expect(container.querySelector(".data-head")).toBeNull();
+    expect(container.querySelector("thead")).toBeNull();
   });
 
   it("a_ledger_that_could_not_be_read_says_that_rather_than_saying_nothing_ran", async () => {
@@ -660,8 +663,10 @@ describe("The Ledger surface", () => {
     const container = await show([row()]);
     const button = container.querySelector<HTMLButtonElement>('[data-testid="ledger-export"]')!;
     expect(button.disabled).toBe(true);
-    expect(button.getAttribute("title") ?? "").toMatch(/no route/i);
-    expect(button.getAttribute("title") ?? "").not.toBe("");
+    const reason = container.querySelector(`[id="${button.getAttribute("aria-describedby")}"]`)!;
+    expect(reason.textContent).toMatch(/no route/i);
+    expect(reason.textContent).not.toBe("");
+    expect(button.getAttribute("title")).toBeNull();
     // And it does not call what it would write "proof": the seal is tamper-evident, and
     // a button offering proof would undo the caveat beside it.
     expect(button.textContent).not.toMatch(/proof/i);
@@ -678,41 +683,41 @@ describe("The Ledger surface", () => {
     expect(line.split(".").filter((part) => part.trim() !== "")).toHaveLength(1);
   });
 
-  it("draws_five_columns_in_one_order_and_moves_the_clock_rather_than_dropping_it", async () => {
+  it("draws_six_columns_in_design_order_and_keeps_the_whole_clock_in_reach", async () => {
     const wide = await show([row()]);
-    expect([...wide.querySelectorAll(".data-head span")].map((h) => h.textContent)).toEqual([
+    expect([...wide.querySelectorAll("thead th")].map((h) => h.textContent)).toEqual([
       "Who",
       "What they ran",
-      "Stoppable",
-      "What happened",
       "When",
+      "Duration",
+      "What happened",
+      "Stoppable",
     ]);
-    expect(cells(rows(wide)[0]!)).toHaveLength(5);
-    // A row from another day draws a date rather than a bare clock — `17:38` on a row
-    // from last week is a wrong answer rather than a short one — and the whole stamp is
+    expect(cells(rows(wide)[0]!)).toHaveLength(6);
+    // A row from another day draws a date rather than a bare clock : `17:38` on a row
+    // from last week is a wrong answer rather than a short one : and the whole stamp is
     // in reach either way.
     const clock = cells(rows(wide)[0]!)[WHEN]!;
     expect(clock.textContent).toBeTruthy();
     expect(clock.textContent).not.toMatch(/^\d{2}:\d{2}$/);
     expect(clock.getAttribute("title")).toContain("2026");
     // The column that carries a term rather than a word carries the sentence too.
-    const stoppable = [...wide.querySelectorAll(".data-head span")].find(
-      (h) => h.textContent === "Stoppable",
-    );
-    expect(stoppable?.getAttribute("title") ?? "").toMatch(/held this before it ran/i);
+    expect(wide.querySelector('[data-testid="ledger-stoppable-explanation"]')?.textContent)
+      .toMatch(/held this before it ran/i);
+    expect(cells(rows(wide)[0]!)[DURATION]!.textContent).toBe("12s");
 
     // **A narrow window used to drop `When`, and the second track list is gone with the
     // threshold that chose it.** `COLUMNS_NARROW` moved the stamp into the tooltip on
     // `What happened` in the same breath, on the argument that a column which survived by
     // becoming unreadable would be worse than one that moved. That argument is unchanged
     // and unreachable: it was selected by `window.innerWidth < 860` and the window config
-    // refuses anything under 1280. Five columns at every width the product permits.
+    // refuses anything under 1280. The clock stays visible at every permitted width.
   });
 
   it("keeps_the_whole_of_a_command_in_reach_when_the_column_clips_it", async () => {
     // The column is fluid and the command is somebody else's text, so the cell is the one
     // place either can be recovered from. `Cell` writes the tooltip from the same string
-    // it renders; this is the surface's half — the directory the run happened in, which
+    // it renders; this is the surface's half : the directory the run happened in, which
     // has no column of its own and is one of the three things the field searches.
     const container = await show([
       row({ intent: "git commit -m 'hold the scroll region across the reflow'" }),
@@ -732,7 +737,7 @@ describe("The Ledger surface", () => {
 
   it("draws_a_row_it_cannot_type_safely_as_something_other_than_a_control", async () => {
     // An agent turn's intent can be a whole prompt, and a newline in it is not text a
-    // shell holds — it is a Return, which would run whatever came before it. A row that
+    // shell holds : it is a Return, which would run whatever came before it. A row that
     // cannot be written without submitting something is not offered as one that can.
     const container = await show([
       row({ id: "typeable", intent: "git status", seq: 1 }),
@@ -744,16 +749,18 @@ describe("The Ledger surface", () => {
       }),
     ]);
     const [first, second] = rows(container);
-    expect(first!.tagName).toBe("BUTTON");
+    expect(first!.tagName).toBe("TR");
+    expect(first!.tabIndex).toBe(0);
     // What the press writes, rather than what the control is.
-    expect(first!.getAttribute("title")).toMatch(/Nothing runs until you press Return/);
-    expect(second!.tagName).toBe("DIV");
-    expect(second!.getAttribute("title")).toBeNull();
+    expect(cells(first!)[RAN]!.parentElement!.getAttribute("title")).toMatch(/Nothing runs until you press Return/);
+    expect(second!.tagName).toBe("TR");
+    expect(second!.hasAttribute("tabindex")).toBe(false);
+    expect(cells(second!)[RAN]!.parentElement!.getAttribute("title")).toBeNull();
   });
 
   it("offers_the_thread_only_on_a_row_that_names_one", async () => {
     // A person's own command has no Thread and never will, so the absent control is the
-    // honest answer rather than a disabled one — a greyed button would offer a route that
+    // honest answer rather than a disabled one : a greyed button would offer a route that
     // does not exist rather than one that is unavailable.
     const container = await show([
       row({ id: "mine", seq: 1 }),
@@ -772,7 +779,7 @@ describe("The Ledger surface", () => {
   it("crosses_to_the_thread_without_typing_the_command_the_row_would_fill", async () => {
     // The row itself fills its command at a prompt, and the crossing sits inside it. A
     // click that did both would type a command nobody asked for on the way to reading a
-    // record — the picker rule broken by a stray bubble.
+    // record : the picker rule broken by a stray bubble.
     const reveal = vi
       .spyOn(useWorkspace.getState(), "revealThread")
       .mockResolvedValue(true);
@@ -819,4 +826,27 @@ describe("The Ledger surface", () => {
     await waitFor(() => expect(notices).toHaveLength(1));
     expect(notices[0]).toMatch(/no longer in this workspace/);
   });
+
+  it("the_thread_control_keeps_return_and_space_from_activating_its_row", async () => {
+    const reveal = vi.spyOn(useWorkspace.getState(), "revealThread").mockResolvedValue(true);
+    const notice = vi.spyOn(useWorkspace.getState(), "pushNotice");
+    const container = await show([row({ thread_id: "thr_7" })]);
+    const button = container.querySelector('[data-testid="ledger-open-thread"]')!;
+    for (const key of ["Enter", " "]) fireEvent.keyDown(button, { key });
+    expect(notice).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(button));
+    expect(reveal).toHaveBeenCalledExactlyOnceWith("thr_7", "Back to the Ledger");
+    expect(notice).not.toHaveBeenCalled();
+  });
+
+  it("completed_outcome_pills_always_carry_words_and_never_claim_live_work", async () => {
+    const outcomes: api.SealedRun["outcome"][] = ["ok", "failed", "interrupted", "unobserved", "refused"];
+    const container = await show(outcomes.map((outcome) => row({ id: outcome, outcome })));
+    for (const run of rows(container)) {
+      const outcome = cells(run)[HAPPENED]!.querySelector(".glow-pill")!;
+      expect(outcome.textContent).toBeTruthy();
+      expect(outcome.hasAttribute("data-live")).toBe(false);
+    }
+  });
+
 });

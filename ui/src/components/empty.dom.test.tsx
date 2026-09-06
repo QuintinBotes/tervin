@@ -81,6 +81,7 @@ import { ACTION_STATUS, keymapFor } from "../lib/keymap";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { installBrowserGaps, mountApp, resetWorkspace } from "../app.harness";
 import { AgentDeck } from "./AgentDeck";
+import { LedgerSurface } from "../surfaces/ledger/LedgerSurface";
 import { BlocksPanel } from "./BlocksPanel";
 import { CommandHistory } from "./CommandHistory";
 import { ConnectionsPanel } from "./ConnectionsPanel";
@@ -872,6 +873,13 @@ const SITES: Site[] = [
  * ones with nothing to say carry the reason — because "renders no list" is a claim, and
  * three of these were true only until somebody added a list.
  */
+// Composed surfaces pass their words and routes through props. Keep their sites in the
+// census and assert the rendered route instead of guessing values out of a hook.
+const COMPOSED_SITES = [
+  { file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-empty", chord: "pane.new" },
+  { file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-nomatch", control: "Clear the search and filters" },
+];
+
 const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "App.tsx": { lists: true },
   "components/AgentDeck.tsx": { lists: true },
@@ -915,6 +923,7 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/GitPanel.tsx": { lists: true },
   "components/HistorySurface.tsx": { lists: true },
   "components/LedgerSurface.tsx": { lists: true },
+  "surfaces/ledger/LedgerSurface.tsx": { lists: true },
   "components/KeyReference.tsx": { lists: true },
   "components/Mark.tsx": { lists: false, because: "The mark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { lists: true },
@@ -1039,11 +1048,63 @@ describe("every empty state in the product is enumerated", () => {
     // The two halves have to agree: a file that owns sites is a file that renders lists,
     // and a file that renders lists has to own at least one site. Without this a
     // component could be marked `lists: false` and keep drawing an unrecorded empty box.
-    const withSites = new Set(SITES.map((s) => s.file));
+    const withSites = new Set([...SITES, ...COMPOSED_SITES].map((s) => s.file));
     for (const [file, surface] of Object.entries(SURFACES)) {
       expect(surface.lists, `${file}: marked as rendering lists`).toBe(withSites.has(file));
       if (!surface.lists) expect(surface.because, `${file}: no reason given`).toBeTruthy();
     }
+  });
+});
+
+// A composed surface whose Empty sites are registered by their own census below rather than
+// in COMPOSED_SITES: the Review surface spreads its two Empty props and
+// `registers_every_Glow_Empty_call_in_the_review_surface` walks them by name. Two
+// conventions for one census is a debt the retirement task settles; until then each file is
+// counted once, here or there, and never nowhere.
+const SELF_CENSUSED = new Set(["surfaces/review/ReviewSurface.tsx"]);
+
+describe("composed surfaces keep their Empty sites in the census", () => {
+  it("records_every_composed_empty_and_no_site_that_is_gone", () => {
+    const found = shippedSources()
+      .filter((file) => file.startsWith("surfaces/") && !SELF_CENSUSED.has(file))
+      .flatMap((file) => [...read(file).matchAll(/<Empty\b/g)].map(() => file));
+    for (const file of SELF_CENSUSED) expect(read(file)).toMatch(/<Empty\b/);
+    expect(found.sort()).toEqual(COMPOSED_SITES.map((site) => site.file).sort());
+    for (const site of COMPOSED_SITES) expect(read(site.file)).toContain(`data-testid="${site.testId}"`);
+  });
+
+  it("the_composed_ledger_empty_names_the_shell_chord_that_fills_it", async () => {
+    vi.spyOn(api, "ledgerRecent").mockResolvedValue([]);
+    const { container } = render(<LedgerSurface />);
+    await waitFor(() => expect(container.querySelector('[data-testid="ledger-empty"] .empty')).not.toBeNull());
+    const site = COMPOSED_SITES.find((entry) => entry.testId === "ledger-empty")!;
+    const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
+    expect(empty.textContent).toContain("Nothing has run yet.");
+    expect(empty.textContent).toContain("opens a shell");
+    expect(empty.querySelectorAll("kbd")).toHaveLength(1);
+    expect(empty.querySelector("kbd")?.textContent).toBe(chordFor(site.chord!));
+  });
+
+  it("the_composed_ledger_no_match_names_and_performs_its_clear_control", async () => {
+    vi.spyOn(api, "ledgerRecent").mockResolvedValue([{
+      id: "run", parent_id: null, actor: { kind: "human" }, intent: "cargo test",
+      cwd: "/repo", repo_root: "/repo", worktree: null, branch: "main",
+      started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-01T00:00:12Z",
+      exit_code: 0, outcome: "ok", gate: "ungated", thread_id: null, block_id: null,
+      cost_json: null, seq: 1, prev_hash: "0".repeat(64), hash: "a".repeat(64),
+    }]);
+    const { container } = render(<LedgerSurface />);
+    await waitFor(() => expect(container.querySelectorAll(".glow-row")).toHaveLength(1));
+    fireEvent.change(container.querySelector('[data-testid="ledger-search"]')!, { target: { value: "no match" } });
+    const site = COMPOSED_SITES.find((entry) => entry.testId === "ledger-nomatch")!;
+    const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
+    expect(empty.textContent).toContain("No run matches that.");
+    expect(empty.textContent).toContain("one row this window loaded");
+    const control = empty.querySelector("button")!;
+    expect(control.textContent).toBe(site.control);
+    fireEvent.click(control);
+    expect(container.querySelectorAll(".glow-row")).toHaveLength(1);
+    expect(container.querySelector('[data-testid="ledger-nomatch"]')).toBeNull();
   });
 });
 

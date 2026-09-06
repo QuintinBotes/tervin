@@ -560,6 +560,35 @@ one 180ms in `base.css` that is not a token. `exit-timing.test.ts`: 3 tests.
 
 ---
 
+### Ledger surface: `surfaces/ledger/`
+
+`LedgerSurface()` composes the seal header from `Panel`, `Pill` and ghost `Button`s,
+the seven filters from `Chip`, and runs from `Table`, `Row`, `Cell` and outcome `Pill`s.
+The columns are Who, What they ran, When, Duration, What happened and Stoppable.
+Rows use the existing **48** `--glow-row-h`, hairline separators and no zebra; controls
+use the **28** and **32** rungs. The search input keeps its placeholder and accessible
+name, using Glow's field class at **32**. Export's refusal is text beside its disabled
+button, joined by `aria-describedby`. Completed outcome pills carry words and no live
+state; an active seal check alone can animate.
+
+`useLedger()` owns the page read, requested verification, filters, count, actor names,
+gate words, outcome words, dates, measured durations and the prompt and Thread actions.
+`lib/time.ts` supplies duration and clock formatting. Refusals, unobserved outcomes and
+invalid or nonpositive timestamp pairs have no duration. `lib/seal.ts` exports the plain
+`sealState` function shared with Settings, so both places make the same claim about a
+verification. The surface derives none of those readings.
+
+Two `Empty` sites are registered in `components/empty.dom.test.tsx`: nothing has run yet
+with the `pane.new` chord, and no filter match with the clear-search-and-filters control.
+A row activates by click, Return or Space only when its intent can be typed as one line;
+its Thread button stops both click and key propagation. The whole command and timestamp
+remain in tooltips; Stoppable's explanation is visible beneath the table.
+`surfaces/ledger/ledger.dom.test.tsx`: **38 tests**, including all 36 moved claims.
+`surfaces/ledger/useledger.test.ts`: **16 tests** through the fake Tauri IPC boundary and
+real store. `lib/seal.test.ts`: **4 tests**; Settings' existing Ledger tests also read
+this function. The old component stays on disk for phase 2c's final retirement and is
+not imported by the running app.
+
 ## The shell
 
 The furniture the window draws around whatever surface is up, under `ui/src/shell/`. It is

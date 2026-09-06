@@ -21,7 +21,7 @@ import { ConnectionsPanel } from "./ConnectionsPanel";
 // Ledger surface does, and two functions turning one verification into a phrase is two
 // places for `not checked` to become `unbroken` in only one of them — which is the exact
 // claim the surface's own header says the seal may not make.
-import { sealState } from "./LedgerSurface";
+import { sealState } from "../lib/seal";
 import { ProjectInstructions } from "./ProjectInstructions";
 // The header every surface in the product opens with. Taken rather than rewritten: a
 // second copy of the kicker/title/line stack is how Settings ended up naming its

@@ -111,7 +111,7 @@ import { PlanSurface } from "./components/PlanSurface";
 import { DebugSurface } from "./components/DebugSurface";
 import { UnbuiltSurface } from "./components/UnbuiltSurface";
 import { HistorySurface } from "./components/HistorySurface";
-import { LedgerSurface } from "./components/LedgerSurface";
+import { LedgerSurface } from "./surfaces/ledger/LedgerSurface";
 import { FileExplorer, type ExplorerSurface } from "./components/FileExplorer";
 import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
