@@ -150,11 +150,11 @@ describe("the two-column collapse, which is gone with the width that reached it"
     setWindowWidth(NARROWEST);
     const { container, queryByRole } = await mountApp();
 
-    // Review is fetched when it is opened, and `beforeEach` opens it before the mount, so
-    // the first frame here is the `Suspense` boundary's empty fallback. The assertion is
-    // unchanged; what is new is waiting for the surface the width claim is about.
+    // The supporting column is drawn. `waitFor` rather than a bare `expect`, because
+    // Review is fetched when it is opened and `beforeEach` opens it before the mount, so
+    // the first frame here is the `Suspense` boundary's empty fallback. The claim is the
+    // one this file has always made; the wait is for the surface it is about.
     await waitFor(() => expect(container.textContent).toContain(IN_THE_LIST_COLUMN));
-    expect(container.textContent).toContain(IN_THE_LIST_COLUMN);
     expect(dividers(container)).toBe(1);
     // And no toggle, because there is nothing hidden to toggle back. This is the assertion
     // that would fail if the collapse came back with a threshold somebody could reach.

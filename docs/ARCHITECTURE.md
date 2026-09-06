@@ -1346,8 +1346,17 @@ rather than inside it, and that is the load-bearing half: React does not delete 
 boundary's existing children, it writes `display: none` on them and draws the fallback
 beside them, leaving their effects alone. A `TerminalPane` in there would keep its PTY and
 lose its screen, blank for as long as the first fetch of whatever surface was opened, with
-xterm measuring a box of no size while it waited. `docs/PERFORMANCE.md`'s "The surfaces load
-when opened" has the sizes either side and says which launch number was not taken.
+xterm measuring a box of no size while it waited.
+
+That paragraph about React is a reading rather than a recollection, and
+`a_suspended_boundary_hides_its_siblings_and_keeps_their_effects` in
+`app.codesplit.dom.test.tsx` is where it was taken: a boundary with a counted child beside a
+`lazy` sibling whose promise the test holds open, asserting `display: none`, one mount and
+zero cleanups while suspended and the same counts after. React 19.2.8 under jsdom. It is a
+characterisation test, so it fails when React changes and not when Tervin does, which is the
+event this argument would have to be revisited for. `docs/PERFORMANCE.md`'s "The surfaces
+load when opened" has the sizes either side and a last row whose method column says the
+launch reading was not taken.
 
 **Chrome and palette are two types, and the well belongs to the chrome.** A `ChromeTheme` is the
 workspace furniture and there are exactly three, Glow, Graphite and Paper, with Glow the one a new

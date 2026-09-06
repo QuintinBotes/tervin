@@ -1139,7 +1139,10 @@ export default function App() {
           whichever surface somebody opened, and xterm would spend that time measuring a box
           with no size. A well that disappears while you read the Ledger is not a well you
           can leave a build running in, so the one surface that is never unmounted is a
-          sibling of the boundary. `app.codesplit.test.ts` holds the arrangement.
+          sibling of the boundary. Two tests hold this, and they hold different halves:
+          `a_suspended_boundary_hides_its_siblings_and_keeps_their_effects` in
+          `app.codesplit.dom.test.tsx` is where the paragraph above was read off React, and
+          `app.codesplit.test.ts` holds the arrangement in this file.
         */}
         <Suspense fallback={null}>
           {/* Specs draws the plan review until phase 3 folds it into the Specs surface's

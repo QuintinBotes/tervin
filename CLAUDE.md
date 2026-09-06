@@ -267,9 +267,13 @@ Breaking one of these looks harmless and is not.
   in there would keep its PTY and lose its screen for the length of the first fetch of
   whatever else was opened. Static as well as outside, because a surface that is never
   unmounted has its chunk fetched at every launch anyway and an unconditional child
-  suspends the whole switch. `app.codesplit.test.ts` holds the arrangement and the reason
-  written beside each exception; Agents is the other one, until its `ui/src/surfaces/`
-  folder exists.
+  suspends the whole switch. Two files hold this and they hold different halves.
+  `a_suspended_boundary_hides_its_siblings_and_keeps_their_effects` in
+  `app.codesplit.dom.test.tsx` is the reading of React that the sentence above rests on,
+  taken on 19.2.8 under jsdom; it fails when React changes rather than when Tervin does,
+  which is precisely the event that would put this argument back in question.
+  `app.codesplit.test.ts` holds the arrangement in `App.tsx` and the reason written beside
+  each exception; Agents is the other exception, until its `ui/src/surfaces/` folder exists.
 - **There are twelve surfaces and exactly one list of them.** `SURFACES` is exported from
   `App.tsx`, and the surface rail, the tab row, the command palette, the keymap's dispatch
   and every test that enumerates surfaces read it rather than declaring their own. This is

@@ -192,20 +192,27 @@ macOS 26.6.2, Apple Silicon. Node v22.18.0, Vite 8.2.2, reported by the binary i
 
 ### What the first frame evaluates
 
-Bytes, raw with gzip in brackets. **The row that matters is the third one**, and the first
-two are there because the first one alone would be a much better number than the truth: the
-entry chunk lost 962,410 bytes and 785,196 of them moved into shared chunks that the entry
-statically imports and `index.html` preloads. Those are evaluated before the first frame
-exactly as they were when they sat inside the entry.
+Bytes, raw with gzip in brackets, and one row that is not a number. **The row that matters
+is the third one**, and the first two are there because the first one alone would be a much
+better number than the truth: the entry chunk lost 962,410 bytes and 785,196 of them moved
+into shared chunks that the entry statically imports and `index.html` preloads. Those are
+evaluated before the first frame exactly as they were when they sat inside the entry.
 
-| | before | after |
-|---|---|---|
-| the entry chunk | 2,255,393 (659,433) | 1,292,983 (405,728) |
-| shared chunks the entry statically imports | none | 785,196 (211,992) |
-| **first-load JavaScript** | **2,255,393 (659,433)** | **2,078,179 (617,720)** |
-| first-load CSS | 59,696 (10,582) | 58,437 (10,549) |
+| | method | before | after |
+|---|---|---|---|
+| the entry chunk | `pnpm build`, read from the manifest | 2,255,393 (659,433) | 1,292,983 (405,728) |
+| shared chunks the entry statically imports | the same | none | 785,196 (211,992) |
+| **first-load JavaScript** | the same | **2,255,393 (659,433)** | **2,078,179 (617,720)** |
+| first-load CSS | the same | 59,696 (10,582) | 58,437 (10,549) |
+| bundle evaluation, `timeOrigin` to the startup effect | **not taken: needs the built window** | 158 ms | not taken |
 
-So 177,214 raw bytes, 7.9% of the module graph, are no longer evaluated at launch.
+So 177,214 raw bytes, 7.9% of the module graph, are no longer evaluated at launch. **What
+that is worth in milliseconds is the last row, and it is not a number.** The 158 ms in the
+before column is the one from "What else has been measured" above, taken by another method
+on another day, and it is repeated here only so the row has something to be compared
+against; nothing has been measured after. The method column is the whole point of the row:
+the reading needs the built window and the WebDriver marks the startup section describes,
+and it is taken in phase 2d's measured run.
 
 ### What is fetched when a surface is opened
 
@@ -230,12 +237,17 @@ individual fetches, not to be added up.
 
 ### The launch measurement, which was not taken
 
-**Bundle evaluation before and after: not taken. It needs the built window, and it is taken
-in phase 2d's measured run.** The 158 ms figure came from five launches of an e2e build
-carrying temporary marks read back over WebDriver, which is the method the startup section
-above describes; this task had no such build. What the tables hold is the *input* to that
-number rather than the number: a module graph 177,214 bytes smaller is less to parse and
-evaluate, and how many of the 158 ms that is worth has not been observed by anybody.
+The last row of the first table is the whole of this, and this is why it reads the way it
+does. The 158 ms figure came from five launches of an e2e build carrying temporary marks
+read back over WebDriver, which is the method the startup section above describes; this task
+had no such build, so there is no after column to put beside it. What the tables hold is the
+*input* to that number rather than the number: a module graph 177,214 bytes smaller is less
+to parse and evaluate, and how many of the 158 ms that is worth has not been observed by
+anybody.
+
+There is a reason to expect less than the proportion. The two shared chunks that stayed in
+the first load, `TerminalPane` at 571,305 bytes and `Shortcut` at 209,722, are the expensive
+modules to evaluate here, and none of the 177,214 came out of them.
 
 ### What none of this covers
 
