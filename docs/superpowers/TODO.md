@@ -73,7 +73,7 @@ The whole-branch review then found eleven things to fix and one commit landed al
 Every existing surface re-composed from the Glow components, one folder each, and the code split measured.
 
 - [x] One clock in `ui/src/lib/time.ts` and one change marker in `ui/src/lib/changekind.ts`, where there were six formatters and three tables. done, 2026-09-06, "One clock and one change marker, where there were six and three" (implemented by Codex from the controller's brief, reviewed and integrated by the controller).
-- [ ] Every existing surface re-composed from the Glow components, one folder each under `ui/src/surfaces/`. in progress: Review landed 2026-09-06, "Review is a tab row over the Changes tab, and its rules live in one hook" (Codex, from the controller's brief); Ledger, Settings, History and Debug are in review or in flight in their worktrees; Terminal and Agents follow.
+- [ ] Every existing surface re-composed from the Glow components, one folder each under `ui/src/surfaces/`. in progress: Review landed 2026-09-06, "Review is a tab row over the Changes tab, and its rules live in one hook", and Ledger the same day, "Ledger is a Table under its seal, and its wording test is unchanged" (both Codex, from the controller's briefs); Settings, History and Debug are in review or in flight in their worktrees; Terminal and Agents follow.
 - [ ] Code-split surfaces with `React.lazy`; bundle evaluation measured before and after. open.
 
 ### 2d: the terminal well (plan `2026-09-02-v3-phase-2d-terminal-well.md`)
