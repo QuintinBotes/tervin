@@ -307,10 +307,21 @@ interface OverlayRoute {
   readonly click?: string;
   /** A chord to send, for the ones that do. */
   readonly keys?: readonly string[];
+  /**
+   * Whether this route puts the shared `.overlay-surface` card over the window.
+   *
+   * False for exactly one of the three, and it is a fact about the product rather than an
+   * exemption: Settings has been a surface since phase 2b, so it fills the window like
+   * Terminal or Review does and has no modal corner to draw. It stays in this table
+   * because the other two scenarios want it. The type walk below reads a surface with
+   * twelve sections of small type, and the close route has to know that Escape leaves it
+   * where it is; only the corner scenario leaves it out.
+   */
+  readonly card: boolean;
 }
 
 /**
- * The three overlays these scenarios open, each by a route a person would take.
+ * The three things these scenarios open, each by a route a person would take.
  *
  * Three rather than one because the claim is about the shared card and not about a
  * dialog: `.overlay-surface` was introduced by spec 20.7 precisely because thirteen
@@ -318,6 +329,12 @@ interface OverlayRoute {
  * green on a product where the other eighteen had drifted. These three are the ones any
  * user reaches without a project, an agent or a task in flight, which is why they are the
  * three a first frame can open.
+ *
+ * **Two of them are overlays and the third is a surface**, which `card` below says and
+ * which the file's own name for this list no longer quite does. ⌘, went from opening a
+ * dialog to switching surface at phase 2b, and the two places that assumed otherwise both
+ * failed in the first end-to-end run under the v3 shell: this file waited for Escape to
+ * close Settings, and asked a surface filling the window for a modal's corner.
  *
  * `selector` is the scrim, which is what carries the testid; the card is the one element
  * it wraps. See `SurfaceRef.card` in `visual.ts` for why that walk is the honest way to
@@ -340,18 +357,21 @@ const OVERLAYS: readonly OverlayRoute[] = [
     how: "the identity button in the top bar",
     click: '[data-testid="lockup"]',
     selector: '[data-testid="palette-dialog"]',
+    card: true,
   },
   {
     what: "Settings",
     how: "⌘,",
     keys: [Key.Command, ","],
     selector: '[data-testid="settings-surface"]',
+    card: false,
   },
   {
     what: "the keyboard reference",
     how: "⌘/",
     keys: [Key.Command, "/"],
     selector: '[data-testid="key-reference"]',
+    card: true,
   },
 ];
 
@@ -398,19 +418,33 @@ async function openOverlay(overlay: OverlayRoute): Promise<void> {
 }
 
 /**
- * Escape, and then every overlay this file opens confirmed gone.
+ * Escape, then back to the terminal, and then every card this file opens confirmed gone.
  *
  * All three checked rather than the one just opened, because `overlay.close` closes every
  * overlay at once (see `App.tsx`) and what this needs to be true afterwards is that the
  * window is bare — the next thing done to it is a measurement of what it is painted.
+ *
+ * **Two of the three are dismissed and the third is left behind, which is correct.**
+ * Settings stopped being a dialog at phase 2b: it is a surface with a tab in the bar and an
+ * item in the rail, ⌘, switches to it rather than putting a card over the window, and
+ * Escape then has nothing to close. This helper asserted the opposite and reported it as
+ * "Escape did not close Settings", which reads as a keyboard defect and is a stale
+ * expectation. The way out of a surface is another surface, so ⌘1 follows the Escape, and
+ * it is what `visual.ts`'s `closeSettings` and `settings-font.e2e.ts` already do.
+ *
+ * Both keys are sent before anything is waited for. Escape on a window with no overlay up
+ * does nothing, and ⌘1 on a window that has one is answered anyway, since `surface.terminal`
+ * is a window-scoped binding; sending them in order costs one keystroke and keeps the
+ * helper one route rather than a branch on what happens to be open.
  */
 async function closeOverlays(): Promise<void> {
   await browser.keys([Key.Escape]);
+  await browser.keys([Key.Command, "1"]);
   for (const overlay of OVERLAYS) {
     await $(overlay.selector).waitForDisplayed({
       reverse: true,
       timeout: 20_000,
-      timeoutMsg: `Escape did not close ${overlay.what}`,
+      timeoutMsg: `${overlay.what} was still on screen after Escape and ⌘1`,
     });
   }
   await settle();
@@ -506,7 +540,11 @@ describe("Three claims a token file cannot make", () => {
     for (const chromeId of PINNED_CHROMES) {
       await pinChrome(chromeId);
 
-      for (const overlay of OVERLAYS) {
+      // The two that draw the card. Settings is opened by the other two scenarios and not
+      // by this one: a surface fills the window, and asking it for a modal's corner would
+      // be this file asserting a shape the design does not draw there. `card` on the table
+      // above is where that is decided, so the filter is one word rather than a name.
+      for (const overlay of OVERLAYS.filter((route) => route.card)) {
         await openOverlay(overlay);
         const reading = await readOverlayCorners([
           { what: overlay.what, selector: overlay.selector, card: true },
