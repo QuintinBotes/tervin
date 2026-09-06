@@ -15,7 +15,7 @@ import { Field } from "../../design/glow/Field";
 import { ProjectInstructions } from "../../components/ProjectInstructions";
 import { t } from "../../lib/strings";
 import { tierLabel, tierRung } from "../../lib/threadstate";
-import { profileRows, shadowedProfileNote } from "../../components/ThreadPanel";
+import { profileRows, shadowedProfileNote } from "../../lib/profiles";
 import {
   Group,
   NAME_COLUMN,
