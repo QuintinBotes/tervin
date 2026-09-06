@@ -757,8 +757,9 @@ describe("the unified diff's line-number gutter", () => {
     expect(signCeiling).toBeGreaterThanOrEqual(0.63);
 
     // 0.63em is the top of the range the gutter's own note gives for the faces the
-    // picker offers, and Plex Mono, the one that can be opened here, is well under it. A face above the ceiling would be one whose characters are wider than they
-    // are tall at 11.5px, which is not a monospaced text face.
+    // picker offers, and Plex Mono, the one that can be opened here, is well under it. A
+    // face above the ceiling would be one whose characters are wider than they are tall at
+    // 11.5px, which is not a monospaced text face.
     const advance = width(MONO, "8", META) / META;
     expect(
       advance,

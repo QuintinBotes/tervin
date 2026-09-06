@@ -2173,11 +2173,11 @@ pub mod touch_id {
     /// Where the user's answer is kept.
     ///
     /// Spelled the same way in `ui/src/surfaces/settings/macos.tsx`, as `TOUCH_ID_KEY`,
-    /// which is the only other place that reads or writes it. There is no shared source for a key across the two languages,
-    /// so the pair is held together by a test on each side — the arrangement
-    /// `commands::HELP_PARSING_KEY` already uses. Absent means off and nothing writes a
-    /// default row, so "off" and "never asked" behave identically while staying
-    /// distinguishable in the database.
+    /// which is the only other place that reads or writes it. There is no shared source
+    /// for a key across the two languages, so the pair is held together by a test on each
+    /// side, which is the arrangement `commands::HELP_PARSING_KEY` already uses. Absent
+    /// means off and nothing writes a default row, so "off" and "never asked" behave
+    /// identically while staying distinguishable in the database.
     pub const SETTING_KEY: &str = "security.touch_id_high_risk";
 
     /// How long a caller waits for the sensor before giving up on it.

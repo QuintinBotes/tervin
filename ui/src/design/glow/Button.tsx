@@ -59,20 +59,6 @@ export type ButtonProps = {
   title?: string;
   /** `aria-pressed`, for a toggle. Absent on a button that is not one. */
   pressed?: boolean;
-  /**
-   * `aria-expanded` and `aria-controls`, for a button that discloses a region.
-   *
-   * A disclosure is not a toggle and the difference is what a screen reader is told: a
-   * toggle is a control with two positions, `aria-pressed`, and a disclosure is a control
-   * that reveals something, `aria-expanded` with `aria-controls` naming what. Settings
-   * files eight sections under Advanced behind one of these each, and spelling them as
-   * `pressed` would announce eight two-position switches over regions that are not states.
-   *
-   * They arrive together or not at all: `aria-expanded` without the id of what it expands
-   * is a claim a reader cannot follow.
-   */
-  expanded?: boolean;
-  controls?: string;
   /** The element a screen reader should read as this control's description. */
   describedBy?: string;
   /**
@@ -94,7 +80,25 @@ export type ButtonProps = {
    * every file that looks for it.
    */
   testId?: string;
-} & ({ disabled?: false; disabledReason?: never } | { disabled: true; disabledReason: string });
+} & ({ disabled?: false; disabledReason?: never } | { disabled: true; disabledReason: string }) &
+  /**
+   * `aria-expanded` and `aria-controls`, for a button that discloses a region.
+   *
+   * A disclosure is not a toggle and the difference is what a screen reader is told: a
+   * toggle is a control with two positions, `aria-pressed`, and a disclosure is a control
+   * that reveals something, `aria-expanded` with `aria-controls` naming what. Settings
+   * files eight sections under Advanced behind one of these each, and spelling them as
+   * `pressed` would announce eight two-position switches over regions that are not states.
+   *
+   * **A union rather than two optional props, and it was two.** The pair's own note said
+   * they arrive together or not at all, and the type let a caller write one without the
+   * other; three of the four disclosures in the product had done exactly that until phase
+   * 2c's retirement task, so `aria-expanded` was announcing a region a reader had no way to
+   * reach. A sentence in a doc comment is not a rule, and this is the same union
+   * `disabled` and `disabledReason` are held by one field up, for the same reason: what
+   * makes the pair inseparable is that the combination is unwritable.
+   */
+  ({ expanded?: never; controls?: never } | { expanded: boolean; controls: string });
 
 export function Button({
   variant,

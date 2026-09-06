@@ -496,10 +496,13 @@ describe("what a surface may say under its title", () => {
     ).toEqual([
       // Specs, which still draws the v2 `<SurfaceHeader>` because phase 3 re-composes it.
       "components/PlanSurface.tsx",
-      // The seven phase 2c re-composed, each drawing its own header markup over a line its
-      // hook returns. The four `components/` names that used to be on this list -
-      // `AgentDeck.tsx`, `DebugSurface.tsx`, `LedgerSurface.tsx` and `SettingsPanel.tsx` -
-      // were deleted by 2c's retirement task, and the surfaces that replaced them are here.
+      // Six of the seven phase 2c re-composed, each drawing its own header markup over a
+      // line its hook returns. Terminal is the seventh and is absent on purpose: it is a
+      // pane canvas rather than a titled surface and draws no line at all, which is the same
+      // reason the section in `docs/COMPONENTS.md` gives for the count never having been the
+      // surface count. Four `components/` names used to be on this list, and they were
+      // `AgentDeck.tsx`, `DebugSurface.tsx`, `LedgerSurface.tsx` and `SettingsPanel.tsx`;
+      // 2c's retirement task deleted all four, and the surfaces that replaced them are here.
       "surfaces/agents/AgentsSurface.tsx",
       "surfaces/debug/DebugSurface.tsx",
       "surfaces/history/HistorySurface.tsx",

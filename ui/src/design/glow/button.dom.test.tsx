@@ -280,14 +280,21 @@ describe("the Glow button", () => {
     expect(button.getAttribute("aria-pressed")).toBeNull();
   });
 
-  it("writes_neither_half_of_a_disclosure_on_a_button_that_is_not_one", () => {
-    // `aria-controls` without `aria-expanded` is a claim a reader cannot follow, so an
-    // ordinary button carries neither even if a caller passes the id alone.
+  it("refuses_half_a_disclosure_in_the_type_and_draws_neither_half_if_one_gets_past_it", () => {
+    // `aria-controls` without `aria-expanded` is a claim a reader cannot follow, and the
+    // props are a union so that the pair cannot be written apart at all. The
+    // `@ts-expect-error` *is* the assertion for that half: it fails the build if the
+    // combination ever compiles again, which is the only way a type rule can be tested from
+    // here.
     const { container } = render(
+      // @ts-expect-error `controls` without `expanded` is not a ButtonProps.
       <Button variant="ghost" controls="body-keys" onClick={() => {}}>
         Reload
       </Button>,
     );
+    // And the runtime keeps the guard, which is not redundant with the union: a caller who
+    // casts to `ButtonProps` is past the type and still may not put an `aria-controls` on a
+    // button that discloses nothing.
     const button = container.querySelector("button")!;
     expect(button.getAttribute("aria-expanded")).toBeNull();
     expect(button.getAttribute("aria-controls")).toBeNull();
@@ -330,12 +337,23 @@ describe("the Glow button", () => {
   });
 
   it("announces_whether_a_disclosures_content_is_expanded", () => {
+    // `controls` on both arms because the type admits no disclosure without one, and the
+    // id is asserted across the rerender: the region a button names must not change when
+    // only its open state does.
     const { getByRole, rerender } = render(
-      <Button variant="ghost" expanded={false} onClick={() => {}}>Diagnostics</Button>,
+      <Button variant="ghost" expanded={false} controls="dock-diagnostics" onClick={() => {}}>
+        Diagnostics
+      </Button>,
     );
     expect(getByRole("button").getAttribute("aria-expanded")).toBe("false");
-    rerender(<Button variant="ghost" expanded={true} onClick={() => {}}>Diagnostics</Button>);
+    expect(getByRole("button").getAttribute("aria-controls")).toBe("dock-diagnostics");
+    rerender(
+      <Button variant="ghost" expanded={true} controls="dock-diagnostics" onClick={() => {}}>
+        Diagnostics
+      </Button>,
+    );
     expect(getByRole("button").getAttribute("aria-expanded")).toBe("true");
+    expect(getByRole("button").getAttribute("aria-controls")).toBe("dock-diagnostics");
   });
 
   it("gives_way_only_where_a_caller_asks_and_refuses_to_by_default", () => {

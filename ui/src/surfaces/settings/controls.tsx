@@ -280,6 +280,22 @@ export function SwitchRow({
 }
 
 /**
+ * `Omit` that keeps a union a union.
+ *
+ * `ButtonProps` is two unions intersected, `disabled`/`disabledReason` and
+ * `expanded`/`controls`, and a bare `Omit` over it collapses both into one object of
+ * optional fields: the members stop being tied together, and a spread of the result then
+ * satisfies neither arm of either. `BusyButton` below spreads exactly that, so without this
+ * the file does not compile the moment a second pair is added, which is what happened when
+ * the disclosure pair became a union.
+ *
+ * `T extends unknown` is the distribution: it maps over each member of the union rather
+ * than over the union, so what comes back is `Omit<A, K> | Omit<B, K>` and every pair the
+ * caller did not omit stays inseparable.
+ */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/**
  * A Glow `Button` that is disabled while something it started is running.
  *
  * Six controls in Settings have this shape: press it, a subprocess or a round trip
@@ -300,7 +316,7 @@ export function BusyButton({
   busy: boolean;
   /** What is happening, in the words the reader sees: "the walk is running". */
   busyReason: string;
-} & Omit<ButtonProps, "disabled" | "disabledReason">) {
+} & DistributiveOmit<ButtonProps, "disabled" | "disabledReason">) {
   return busy ? (
     <Button {...rest} disabled={true} disabledReason={busyReason} />
   ) : (

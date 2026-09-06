@@ -163,21 +163,23 @@ and a non-vacuity check against the union.
 `Chip({ kind, label, title?, selected?, badge?, live?, sparkline?, onPress? })`. `title` is
 drawn only on the two pressable kinds, because a tooltip on a label nobody can reach is a
 sentence with no reader. A filter's `badge` is a number beside a word rather than the stat
-chip's amber disc, which is `.glow-chip.is-filter .glow-chip-badge`. `chip.dom.test.tsx`:
-**10 tests**. Filter and stat at
+chip's amber disc, which is `.glow-chip.is-filter .glow-chip-badge`. Filter and stat at
 **28** (`--h-28`), 11.5px; runtime and key tags at **20** (`--h-20`) in the chrome's mono at
 10.5px, uppercase, 0.06em. Filter and stat are `<button>`; the two tags are `<span>`, because
 a tag rendered as a button is a focus stop that does nothing. Chosen is the gradient fill with
 `--tervin-accent-ink` as the label. A stat chip's badge is tinted amber and glows only while
-`live`. `chip.dom.test.tsx`: 9 tests.
+`live`. `chip.dom.test.tsx`: 10 tests.
 
 ### Button: `.glow-button`
 
 `Button({ variant, size?, disabled?, disabledReason?, label?, title?, pressed?, expanded?,
 controls?, describedBy?, shrink?, testId?, onClick, children })`. `expanded` and `controls`
-arrive together and neither is optional given the other: an `aria-expanded` with no id
-naming what it expands is a claim a reader cannot follow. `button.dom.test.tsx`: **20
-tests**. Four rungs by role: band **28** at `--sp-3` and the metadata
+are a union and not two optional props, so one without the other does not compile: an
+`aria-expanded` with no id naming what it expands is a claim a reader cannot follow. The
+runtime keeps its guard beside the type, because a caller who casts to `ButtonProps` is past
+the union and still may not put an `aria-controls` on a button that discloses nothing;
+`button.dom.test.tsx` holds both halves, the type refusal with a `@ts-expect-error` and the
+guard with a render. Four rungs by role: band **28** at `--sp-3` and the metadata
 type rung, inline **32** at 11px padding, form **36** at 16, modal **44** at 22, all radius
 **8**. **Band exists because two chrome bands in this product are 28 tall**: the status bar
 under the terminal well and the keyboard hint bar, and 32 is clipped by the `overflow:
@@ -203,7 +205,7 @@ an ellipsis is honest and the alternative is the top bar drawn past the window's
 `expanded` with `controls` is the disclosure pair, and it is deliberately not `pressed`: a
 toggle is a control with two positions and a disclosure is a control that reveals
 something, and Settings files eight sections behind one of these each.
-`button.dom.test.tsx`: 19 tests.
+`button.dom.test.tsx`: 20 tests.
 
 ### Segmented: `.glow-segmented`
 
@@ -218,8 +220,7 @@ name in `aria-label`, and is not selectable. `tablist` / `tab`, not a radio grou
 
 `Toggle({ on, onChange, label, describedBy?, disabled?, disabledReason? })`. `describedBy`
 points at the sentence a settings row draws beside the switch, because an explanation
-belongs in a description rather than in the name a rotor lists. `toggle.dom.test.tsx`: **10
-tests**. A **40 by 22** track with a
+belongs in a description rather than in the name a rotor lists. A **40 by 22** track with a
 **16px** thumb at `top: 3px; left: 3px`, moved by `transform: translateX(18px)` over
 `--motion-modal-in` (180ms). On is the gradient track with the violet glow on the thumb.
 `role="switch"` with `aria-checked`; the class is `.is-selected` rather than `.is-on`,
@@ -235,8 +236,7 @@ than in the name a rotor lists. A disabled switch's own reason outranks it.
 `Field({ label, value, onChange, kind, state?, note?, placeholder?, spellCheck?,
 autoComplete?, testId?, onKeyDown? })`. `spellCheck` and `autoComplete` are the browser's
 own helpers turned off where the content is not prose, and both are off by the call site
-asking rather than by this component deciding for every caller. `field.dom.test.tsx`: **14
-tests**. Height **36**, radius **8**, 11px
+asking rather than by this component deciding for every caller. Height **36**, radius **8**, 11px
 padding, the chrome's mono at 12.5. `resolved` shows the caller's already-masked note in
 green mono; `unset` shows "not set in your environment" in red with a red edge at 40%.
 **A secret field holds the name of an environment variable and never a value**, and there is
@@ -245,7 +245,7 @@ name is not the secret. The mono face is the secret name's alone: an ordinary `t
 stays in the interface face, because mono is what says *a program will look this up*.
 `placeholder`, `testId` and `onKeyDown` pass through, and the first of them is never the
 name: a placeholder disappears the moment somebody types, so `label` stays required.
-`field.dom.test.tsx`: 12 tests.
+`field.dom.test.tsx`: 14 tests.
 
 ### Kebab: `.glow-kebab`
 
@@ -336,8 +336,7 @@ No icon package is added. `lucide-react` is permitted and nothing here needs it.
 `Select({ groups, value, onChange, placeholder, searchable?, label?, title? })`. `label`
 names the question the picker answers and `title` carries the scope's full meaning where the
 closed field abbreviates it; they are different strings on purpose, because writing one into
-the other announces the control as its own current value. `select.dom.test.tsx`: **20
-tests**. A **44** field
+the other announces the control as its own current value. A **44** field
 (`--h-44`) with a 22px provider tile and the icon set's chevron, turned 180 while open over
 `--motion-fast`; the open list is radius 8 (`--radius-button`), elevation 3, glass, with the
 accent at **35%** on its edge and at **50%** on the field's while it is open. Group headings
@@ -359,7 +358,7 @@ the start of what they typed. The arrows are the other way round, because enteri
 from the search box is what a reader expects of every combobox. The runtime line under the
 field is the caller's, because a resolved path is a fact only the surface has. `colour` is the one colour value in the library and it is the provider's brand
 hue, written to a `background` and never composited: a chrome may not restyle somebody
-else's mark. `select.dom.test.tsx`: 19 tests.
+else's mark. `select.dom.test.tsx`: 20 tests.
 
 ### Modal: `.glow-modal`
 
@@ -395,15 +394,14 @@ and hovering stops the clock. `toast.dom.test.tsx`: 8 tests; `lib/toasts.test.ts
 `layout="fixed"` is for a table whose rows arrive over time, where automatic layout moves
 every column the moment a longer value lands; `id` is for a table a disclosure names in its
 `aria-controls`. A `Row`'s `selected` is a fact separate from its `state`, and its `title` is
-where the whole of a path the cells clipped stays in reach. `table.dom.test.tsx`: **11
-tests**. Real `<table>` elements with `scope="col"` headings, not a
+where the whole of a path the cells clipped stays in reach. Real `<table>` elements with `scope="col"` headings, not a
 grid of `<div>`s with roles written on it. Rows are `--glow-row-h` (**48**) with a
 `--tervin-hairline` separator and **no zebra**: alternating fills cost a second background
 that every state tint then has to sit on. `.glow-row.is-waiting` is amber at **4%**, far
 under the pill's 7.8%, because the same alpha across a whole row reads as a highlight
 somebody applied. A numeric cell is the chrome's mono at 11.5px with `tabular-nums`. A row
 with an `onClick` gains `tabindex` and answers Return and Space; one without gains neither.
-`table.dom.test.tsx`: 8 tests.
+`table.dom.test.tsx`: 11 tests.
 
 `selected` writes `aria-selected` and the shared selection edge; `title` keeps a truncated
 path available in full. Review's mounted layout tests hold both on real table rows.
@@ -547,7 +545,7 @@ by `n - 1`. This is not the bar `docs/INDICATION.md` refuses and carries none of
 where a caller has only one and an invented line number would look like a fact; `sign` is a
 column of its own for a caller whose text is raw source with no leading marker, so the marker
 appears exactly once. The gutter's three widths are `glow.css`'s and `columns.test.ts` reads
-them from there. `diffview.dom.test.tsx`: **14 tests**. Rows tinted from `--tervin-diff-add` and
+them from there. Rows tinted from `--tervin-diff-add` and
 `--tervin-diff-del`, the two tokens `applyChrome` writes for this and nothing else, with the
 line in green or red. **The container sits on `--tervin-well-alt`**, the darkest value any
 chrome writes and otherwise the ground a full-screen program takes: `Components.dc.html` draws
@@ -561,7 +559,7 @@ it sat on the right alone until a review found what that costs, which is that a 
 with a pure deletion has no right-hand line and lost its badge entirely. The line is set in `--font-mono`, the *terminal's* face, which is the opposite call
 `.glow-field` makes about a variable's name and right for the same reason turned around.
 Side by side is one grid of `1fr 1px 1fr` rather than two panes, so the halves cannot scroll
-apart, and the tint is per half rather than per row. `diffview.dom.test.tsx`: 12 tests.
+apart, and the tint is per half rather than per row. `diffview.dom.test.tsx`: 14 tests.
 
 Review supplies `oldN` beside `n` for the two unified numberings and a separate `sign`
 beside raw source. Gutters are **50px** including **11px** right padding, signs **13px**,
