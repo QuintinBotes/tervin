@@ -120,6 +120,20 @@ interface Reading {
   readonly surfaceArea: Box;
   readonly pill: Box;
   readonly cluster: Box;
+  /**
+   * The dock, which is the first box outside the run timeline's track.
+   *
+   * The track's own `scrollWidth` is not the measurement: WebKit keeps a clipped element's
+   * own scrolling area, so `.glow-timeline` reports 652 in a 326px box whether it clips or
+   * not. What `overflow: clip` changes is that the region stops being anybody else's, and
+   * the dock is where that becomes visible.
+   *
+   * Null on the eleven surfaces that do not draw one, which is why it is read as an absence
+   * rather than as a selector that has to match.
+   */
+  readonly dock: Box | null;
+  /** Whether the run timeline's playhead is at the present, which is its worst case. */
+  readonly scrubber: string;
   /** The pill's placeholder, so an elided name is a measurement rather than a guess. */
   readonly placeholder: { readonly scrollWidth: number; readonly clientWidth: number };
   /** The chord cap's right edge, which is the half of the pill that goes first. */
@@ -134,11 +148,11 @@ interface Reading {
  * whether they agree.
  */
 function readTheWindow(): Reading {
-  const box = (selector: string): Box => {
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const boxOrNull = (selector: string): Box | null => {
     const element = document.querySelector(selector) as HTMLElement | null;
-    if (element === null) throw new Error(`nothing matches ${selector}`);
+    if (element === null) return null;
     const rect = element.getBoundingClientRect();
-    const round = (value: number) => Math.round(value * 100) / 100;
     return {
       width: round(rect.width),
       left: round(rect.left),
@@ -146,6 +160,11 @@ function readTheWindow(): Reading {
       scrollWidth: element.scrollWidth,
       clientWidth: element.clientWidth,
     };
+  };
+  const box = (selector: string): Box => {
+    const found = boxOrNull(selector);
+    if (found === null) throw new Error(`nothing matches ${selector}`);
+    return found;
   };
   const shell = document.querySelector('[data-testid="shell"]') as HTMLElement;
   const root = document.querySelector("#root") as HTMLElement;
@@ -163,6 +182,8 @@ function readTheWindow(): Reading {
     surfaceArea: box('[data-testid="surface-area"]'),
     pill: box(".searchfield"),
     cluster: box(".glow-topbar-right"),
+    dock: boxOrNull('[data-testid="dock"]'),
+    scrubber: (document.querySelector(".glow-timeline-live") as HTMLElement | null)?.textContent ?? "",
     placeholder: { scrollWidth: placeholder.scrollWidth, clientWidth: placeholder.clientWidth },
     chordRight: Math.round(chord.getBoundingClientRect().right * 100) / 100,
   };
@@ -193,6 +214,13 @@ function theShellIsInsideItsWindow(reading: Reading, where: string): void {
     reading.shell.clientWidth === reading.innerWidth,
     `${where}: the shell's box is ${reading.shell.clientWidth}px in a ` +
       `${reading.innerWidth}px window`,
+  );
+  claim(
+    reading.shell.scrollWidth === reading.shell.clientWidth,
+    `${where}: the shell's box is ${reading.shell.clientWidth}px and its scrolling area is ` +
+      `${reading.shell.scrollWidth}px, so something inside it is drawn or laid out past the ` +
+      `window and can be scrolled to. A surface that overflows has to do it inside its own ` +
+      `box.`,
   );
   claim(
     reading.surfaceArea.right <= reading.innerWidth,
@@ -355,6 +383,32 @@ describe("The shell, in a window it may not be wider than", () => {
       `the cluster is still ${narrow.cluster.width}px at ${MINIMUM}, where the pill is at its ` +
         `floor: something else in the bar is giving way instead, or the bar is overflowing`,
     );
+  });
+
+  it("keeps the run timeline's playhead layer out of every box outside the track", async () => {
+    await openTerminalSurface();
+    const reading = await readAt(STANDARD);
+
+    claim(
+      reading.dock !== null,
+      "the terminal surface is not drawing its dock, so the run timeline is not on screen " +
+        "and this scenario measured nothing",
+    );
+    // At Live, which is where the playhead is worst: the carriage is translated by a whole
+    // track width, so it is entirely to the right of the track it belongs to.
+    claim(
+      reading.scrubber === "Live",
+      `the timeline's scrubber says "${reading.scrubber}", so the playhead is not at the ` +
+        `present and the layer is not as far right as it goes`,
+    );
+    claim(
+      reading.dock!.scrollWidth === reading.dock!.clientWidth,
+      `the dock's box is ${reading.dock!.clientWidth}px and its scrolling area is ` +
+        `${reading.dock!.scrollWidth}px. The playhead's carriage is as wide as the track and ` +
+        `is translated by a track width at Live, so without the track's clip it is a second ` +
+        `track's worth of scrollable area in a column 360px wide.`,
+    );
+    theShellIsInsideItsWindow(reading, `the timeline at Live at ${STANDARD}`);
   });
 
   it("lays every one of the twelve surfaces out inside the narrowest window", async () => {

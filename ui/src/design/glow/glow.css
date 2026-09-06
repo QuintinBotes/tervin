@@ -2359,11 +2359,30 @@
   gap: var(--sp-3);
 }
 
+/*
+ * The track clips, and `clip` rather than `hidden` is the whole of the difference.
+ *
+ * The playhead's carriage spans the track and is translated by up to a whole track width, so
+ * at Live it sits entirely to the right of it: measured in a 326px track, a 326px layer and
+ * 652px of scrolling area, which propagated upward until the shell's own scrolling area was
+ * 289px wider than the window. Nothing is drawn out there, which is what kept it invisible
+ * until a `scrollIntoView` from anything in that row moved the whole shell sideways.
+ *
+ * `overflow: hidden` paints the same picture and keeps the problem: a hidden box is a scroll
+ * container, so the carriage stays inside its scrolling area and a focus in the track can
+ * still scroll to it. `clip` has no scrollable overflow region at all, which is the property
+ * being asked for. Measured in this window: with the clip the dock's scrolling area is its
+ * own 346px again, where it was 662.
+ *
+ * Every mark on the track is inset by its own width at the ends, so the clip cuts nothing
+ * that is drawn. `Timeline.tsx` writes that law and argues it.
+ */
 .glow-timeline {
   position: relative;
   display: flex;
   align-items: center;
   height: var(--glow-row-h);
+  overflow: clip;
   cursor: ew-resize;
 }
 
@@ -2399,10 +2418,15 @@
  * The ring is the page colour rather than a shade of it, so a dot that lands on top of
  * another is still two dots. Dots that the playhead has passed are drawn larger, which is
  * the design's way of saying *this already happened* without a second colour.
+ *
+ * The inset that centres it on its moment is written by `Timeline.tsx` rather than here,
+ * because it is the same percentage the dot is positioned by: a dot at the start of a run is
+ * inset by none of its width and one at the end by all of it, which is what keeps both
+ * inside a track that clips. `useFleet` maps the first stored event to 0 and the last to 1,
+ * so both of those are the ordinary case rather than an edge.
  */
 .glow-timeline-dot {
   position: absolute;
-  transform: translateX(-50%);
   border: 2px solid var(--tervin-bg);
   background: var(--event-ink);
 }
@@ -2443,6 +2467,11 @@
  * width is the track's, 62% of it is 62% of the run, and the 2px rule rides at its left
  * edge.
  *
+ * That is also why this layer leaves the track, and why `.glow-timeline` clips: a layer as
+ * wide as the track, moved by up to a track width, ends up a track width past the right
+ * edge. Making it as wide as the playhead instead would mean positioning it by `left`, which
+ * is the relayout this shape exists to avoid.
+ *
  * `pointer-events: none` on the carriage, because it covers the whole track and would
  * otherwise swallow the press that jumps the playhead; the rule itself takes them back.
  */
@@ -2455,6 +2484,15 @@
   pointer-events: none;
 }
 
+/*
+ * The rule and its handle, both inset by `Timeline.tsx` rather than here.
+ *
+ * Their transform is the same percentage the carriage carries, negated: at the start of a
+ * run the rule's left edge is the track's, at the end its right edge is, and in the middle
+ * it is the `translateX(-50%)` this rule used to declare. One law rather than a centring
+ * with two exceptions, and what it buys is a handle that is whole at both ends of a track
+ * that clips.
+ */
 .glow-timeline-playhead {
   position: absolute;
   left: 0;
@@ -2463,7 +2501,6 @@
   width: 2px;
   border-radius: 2px;
   background: var(--tervin-ink);
-  transform: translateX(-50%);
   pointer-events: auto;
 }
 
@@ -2471,7 +2508,6 @@
   position: absolute;
   top: -4px;
   left: 50%;
-  transform: translateX(-50%);
   width: 9px;
   height: 9px;
   border-radius: 2px;

@@ -21,6 +21,19 @@
  * travel spent against the stop. And a `left` in a percentage would relay the panel out on
  * every pointer move, which `design/motion.test.ts` refuses across the product.
  *
+ * **Every mark on the track is inset by its own width at the ends.** A dot at `t` and the
+ * playhead at `position` are both moved back by that same fraction of their own width, so a
+ * mark at the start of the run has its left edge on the track's left edge, one at the end
+ * has its right edge on the right, and one in the middle is centred on its moment, which is
+ * the `translateX(-50%)` these elements used to declare in the stylesheet. Two things make
+ * it the law rather than a special case at the ends. `useFleet` maps the first stored event
+ * to 0 and the last to 1, so both extremes are the ordinary reading of this track; and
+ * `.glow-timeline` clips, because the playhead's carriage is as wide as the track and moves
+ * by up to a track width, so anything drawn outside the track is now cut rather than merely
+ * untidy. The cost is that a mark near an end is up to half its own width off the moment it
+ * marks, which for the 2px rule is a pixel and for a 7px dot is three and a half, and a mark
+ * half outside the box it belongs to was the alternative.
+ *
  * **A dot is the statement rather than the colour on one.** There is no word beside an
  * event on a 48px track, so each dot carries `role="img"` and a name that says its kind and
  * its time. `design/dots.test.ts` requires every dot in the product to declare which of the
@@ -149,7 +162,10 @@ export function Timeline({
             role="img"
             aria-label={`${KIND_WORDS[event.kind]} at ${event.at}`}
             title={`${KIND_WORDS[event.kind]} at ${event.at}`}
-            style={{ left: `${(event.t * 100).toFixed(2)}%` }}
+            style={{
+              left: `${(event.t * 100).toFixed(2)}%`,
+              transform: `translateX(-${(event.t * 100).toFixed(2)}%)`,
+            }}
           />
         ))}
         {/* The carriage spans the track so a percentage transform on it is a percentage of
@@ -159,6 +175,10 @@ export function Timeline({
           <div
             ref={grip}
             className="glow-timeline-playhead"
+            // The same percentage the carriage carries, negated, which is a percentage of
+            // the playhead's own 2px: none of its width at the start of the run, half of it
+            // in the middle, all of it at the end. See the law above the component.
+            style={{ transform: `translateX(-${percent})` }}
             role="slider"
             aria-label="Playhead"
             aria-valuemin={0}
@@ -189,7 +209,13 @@ export function Timeline({
               onScrub(clamp(position + delta));
             }}
           >
-            <span className="glow-timeline-grip" aria-hidden="true" />
+            {/* The handle takes the same inset as the rule it sits on, because it is 9px
+                wide and would otherwise be the thing the clip cut at the ends. */}
+            <span
+              className="glow-timeline-grip"
+              aria-hidden="true"
+              style={{ transform: `translateX(-${percent})` }}
+            />
           </div>
         </div>
         <div className="glow-timeline-ticks" aria-hidden="true">
