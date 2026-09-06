@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * Background work in the Deck and in the rail, and the absence where nothing was
- * counted.
+ * Background work on the Agents surface and in the status bar, and the absence where
+ * nothing was counted.
  *
  * Spec 16.5's exit criterion is one sentence with a refusal in it: *a running workflow
  * appears as a task with progress, and a task that reports no progress shows none
@@ -14,19 +14,19 @@
  * files it will find until it has found them, and `DELETE FROM events WHERE ts < ?`
  * reports rows removed. So the assertion here is about an element that must not exist.
  *
- * The whole app is mounted rather than the Deck alone, because the two halves of the
- * criterion are on two different surfaces — the Deck's group and the rail's task slot —
- * and asserting them from one store update is what makes them one fact rather than two
- * that happen to agree today. `app.harness` explains what stands behind the IPC
- * boundary here, which is nothing; none of these claims cross it.
+ * The whole app is mounted rather than the section alone, because the two halves of the
+ * criterion are on two different surfaces, the Agents surface's background section and the
+ * status bar's task slot, and asserting them from one store update is what makes them one
+ * fact rather than two that happen to agree today. `app.harness` explains what stands
+ * behind the IPC boundary here, which is nothing; none of these claims cross it.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
-import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
-import { BackgroundWork } from "./AgentDeck";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../../app.harness";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { AgentsSurface } from "./AgentsSurface";
 
 /** A task as the host reports one, with every field overridable. */
 function task(over: Partial<api.Task> = {}): api.Task {
@@ -40,17 +40,17 @@ function task(over: Partial<api.Task> = {}): api.Task {
   };
 }
 
-/** The rows the Background group drew. */
+/** The rows the Background section drew. */
 function taskRows(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-testid="deck-task"]'));
 }
 
-/** One row, by the title it carries — the Deck may hold several. */
+/** One row, by the title it carries. The section may hold several. */
 function rowTitled(title: string): HTMLElement {
   const row = taskRows().find(
     (r) => r.querySelector('[data-testid="deck-task-title"]')?.textContent === title,
   );
-  if (!row) throw new Error(`no task row titled "${title}" in the Deck`);
+  if (!row) throw new Error(`no task row titled "${title}" in the background section`);
   return row;
 }
 
@@ -63,7 +63,7 @@ function cell(row: HTMLElement, testid: string): string | null {
  * What the status bar's task field says, or null while it is absent.
  *
  * The band is drawn under the terminal well and nowhere else, so a test that has walked to
- * the Agents surface to read the Deck has to come back before reading this. That is the
+ * the Agents surface to read these rows has to come back before reading this. That is the
  * shape of the change rather than an inconvenience: the field used to be on a rail along
  * the bottom of the window and was on screen from everywhere, which is what made three of
  * its neighbours claims about a pane nobody was looking at.
@@ -80,7 +80,7 @@ function onTerminal(): void {
 beforeAll(() => {
   installBrowserGaps();
   // Wide enough that the Agents surface keeps both its columns; a narrow window puts
-  // the Deck behind a button, which is 15.8's subject rather than this one's.
+  // the agents behind a button, which is 15.8's subject rather than this one's.
   setWindowWidth(1400);
 });
 
@@ -93,7 +93,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("background work in the Deck", () => {
+describe("background work at the foot of the Agents surface", () => {
   it("renders_the_count_a_task_reported_and_the_unit_it_counted_in", async () => {
     await mountApp();
     act(() => {
@@ -191,7 +191,7 @@ describe("background work in the Deck", () => {
       });
     });
 
-    // The Deck's history read has to have answered: "none" and "not read yet" are
+    // The surface's history read has to have answered: "none" and "not read yet" are
     // different sentences now, and only the first is the one this asserts.
     expect(document.body.textContent).toContain("No agent Threads yet");
     expect(taskRows()).toHaveLength(1);
@@ -207,15 +207,18 @@ describe("background work in the Deck", () => {
     // timers for startup, which fake ones would hold for ever. Everything the row draws
     // is the real component's; only the passage of time is supplied.
     //
-    // `BackgroundWork` and not `AgentDeck`: these rows left the Deck when the Agents
-    // surface became one column. A task is not an agent, and under a heading that says
-    // agent it read as one — so it is its own section below the list now, with its own
-    // clock. The rows and their testids are unchanged, which is why every other claim in
-    // this file still reads them through the mounted app.
+    // The surface on its own rather than through `mountApp`: a task is not an agent, and
+    // under a heading that says agent it read as one, so these rows are their own section
+    // at the foot of the Agents surface. The rows and their testids are unchanged, which
+    // is why every other claim in this file still reads them through the mounted app.
+    //
+    // One clock for the surface and not one per section, which is what the last assertion
+    // in this test is about: two intervals a second apart inside one column draw two rows
+    // that disagree about what "3m 04s" means.
     vi.useFakeTimers();
     try {
       useWorkspace.setState({ tasks: [task({ title: "Index /Users/dev/proj" })] });
-      render(<BackgroundWork />);
+      render(<AgentsSurface />);
       expect(cell(rowTitled("Index /Users/dev/proj"), "deck-task-elapsed")).toBe("0s");
 
       act(() => void vi.advanceTimersByTime(3_000));
@@ -253,7 +256,7 @@ describe("background work in the Deck", () => {
 describe("the rail's task slot", () => {
   it("says_nothing_at_all_while_no_background_work_is_running", async () => {
     // Absent rather than "0 tasks", and absent for a task that has *finished* too: the
-    // rail is what is happening now, and a record of what happened belongs in the Deck,
+    // band is what is happening now, and a record of what happened belongs on Agents,
     // which keeps it.
     await mountApp();
     expect(barTasks()).toBeNull();
@@ -300,9 +303,9 @@ describe("the rail's task slot", () => {
   it("moves_the_rail_and_the_deck_together_when_one_task_finishes", async () => {
     // One update of the kind the host actually sends: `task://changed` carries the whole
     // task again, with the count it ended up with. The rail drops the work because it is
-    // no longer happening; the Deck keeps the row and gains the number; and it is the
+    // no longer happening; the surface keeps the row and gains the number; and it is the
     // same row rather than a second one, which is the failure that would otherwise leave
-    // a task on the Deck saying "running" for the rest of the session.
+    // a task on Agents saying "running" for the rest of the session.
     await mountApp();
     const started = task({ title: "Index /Users/dev/proj" });
     act(() => {
@@ -310,7 +313,7 @@ describe("the rail's task slot", () => {
       useWorkspace.getState().noteTaskChanged(started);
     });
 
-    // The Deck's row, on the surface that draws it, and the band's field, on the surface
+    // The task's row, on the surface that draws it, and the band's field, on the surface
     // that draws that. Two surfaces for one claim is what the band moving under the
     // terminal well costs, and it is the honest reading of "together": one store update,
     // two renderings, neither of them cached.
@@ -425,7 +428,7 @@ describe("where the workspace gets its tasks from", () => {
     expect(cell(row, "deck-task-progress")).toBe(`${(1204).toLocaleString()} files`);
     // Finished before anyone could see it start, so the band says nothing: it is not
     // happening now. Read on the terminal, which is where the band is drawn, and then back
-    // to the Deck.
+    // to the agents.
     onTerminal();
     expect(barTasks()).toBeNull();
     act(() => useWorkspace.getState().setSurface("agents"));

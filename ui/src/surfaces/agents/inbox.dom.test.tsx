@@ -24,11 +24,11 @@
  *     says which of the two worlds the row is in.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
-import { ApprovalInbox } from "./ApprovalInbox";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { AgentsSurface } from "./AgentsSurface";
 
 function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
   return {
@@ -57,21 +57,38 @@ function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
 
 function show(pending: api.ApprovalRequest[]): HTMLElement {
   useWorkspace.setState({ pendingApprovals: pending, notices: [] });
-  return render(<ApprovalInbox />).container;
+  return render(<AgentsSurface />).container;
 }
 
 const decisionPath = useWorkspace.getState().resolveApproval;
+
+beforeAll(() => {
+  // The surface draws the composer under the table, and jsdom implements neither call.
+  // They exist in every real browser and in the WebView Tervin ships.
+  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollTo = () => {};
+});
 
 beforeEach(() => {
   vi.restoreAllMocks();
   // `deferredApprovalId` is reset with the rest: it is what decides whether the sheet is
   // over this queue, so one test leaving it set is one that changes what the next test is
   // looking at.
+  //
+  // The whole surface is mounted rather than a queue component, so the zones under the
+  // inbox are named here too. Left to whatever ran last, a Thread from another file would
+  // put a table under the queue and a row of it into the text these claims read.
   useWorkspace.setState({
     pendingApprovals: [],
     notices: [],
     resolveApproval: decisionPath,
     deferredApprovalId: null,
+    threads: {},
+    threadsLoaded: "loaded",
+    activeThreadId: null,
+    tasks: [],
+    agents: null,
+    keybindings: {},
   });
 });
 afterEach(cleanup);
@@ -92,6 +109,12 @@ describe("The queue of decisions waiting on you", () => {
     expect(container.querySelector('[data-testid="approval-inbox-count"]')).toBeNull();
     expect(container.textContent).toContain("Nothing is waiting on you.");
     expect(container.textContent).toContain("Your answers are in the Ledger");
+    // And the route out of it is a sentence rather than a control: nothing anybody presses
+    // puts a request here, so the way out names where the answers already given are kept.
+    expect(
+      container.querySelector('[data-testid="agents-inbox-empty"] button'),
+      "the empty queue offered a control that would fill it",
+    ).toBeNull();
   });
 
   it("counts_decisions_rather_than_agents", () => {
@@ -404,7 +427,7 @@ describe("The queue of decisions waiting on you", () => {
     // when they want to know what they agreed to.
     const resolveApproval = vi.fn().mockResolvedValue(true);
     useWorkspace.setState({ pendingApprovals: [request({ id: "req-9" })], resolveApproval });
-    const { container } = render(<ApprovalInbox />);
+    const { container } = render(<AgentsSurface />);
 
     act(() => {
       fireEvent.click(container.querySelector('[data-testid="approval-inbox-approve"]')!);

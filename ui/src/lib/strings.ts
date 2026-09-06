@@ -750,6 +750,42 @@ export const STRINGS = {
   "deck.forget": "Forget",
   "deck.forget.why": "Forget “{title}”: the timeline goes, its Blocks stay",
 
+  /* ------------------------------------------------------------- the Agents surface
+   *
+   * The inbox over the table. Its group words, its filter and its clock reuse the Deck's
+   * keys above, because the words did not change with the place; what is new here is the
+   * table's own columns and the three of them that are an absence rather than a value.
+   */
+
+  "agents.line": "Each row says whether Tervin can stop that agent.",
+  "agents.table.label": "Agents",
+  "agents.controls.label": "Narrow the agents",
+  "agents.filter.idle.why":
+    "Idle or unknown. A state this build cannot read is not an idle agent, and both land here.",
+  "agents.role.none": "no role",
+  "agents.role.why": "The profile this Thread was started from.",
+  "agents.role.none.why":
+    "No profile answers for this Thread, and a runtime id names a program rather than a job. Roles of their own arrive in phase 3.",
+  "agents.spec.none": "no spec",
+  "agents.spec.none.why":
+    "Nothing in this build writes a spec, so no Thread has one to link to. The Specs surface fills this in phase 3.",
+  "agents.duration.why":
+    "Between the first thing this Thread was seen doing and the last. A running Thread's last thing has not finished, so it counts up.",
+  "agents.duration.none.why":
+    "Nothing was observed on this Thread, so there are no two ends to measure between. A Thread read back from the database has no events until it is opened.",
+  "agents.isolation.worktree": "Worktree",
+  "agents.isolation.shared": "Shared",
+  "agents.isolation.none.why":
+    "Tervin did not place this Thread, so where its edits land is not something Tervin watched being decided.",
+  "agents.kebab.terminal": "Open in Terminal",
+  "agents.timeline.close": "All agents",
+  "agents.timeline.close.why":
+    "Show every agent again. “{title}” keeps running, stays selected, and the composer below still sends to it.",
+  "agents.inbox.way": "Your answers are in the Ledger.",
+  "agents.rebuild": "Rebuild index",
+  "agents.rebuild.why":
+    "Walk the project again. The row it adds below says what the walk found, or why it stopped.",
+
   /* ------------------------------------------------------------------ the Thread panel */
 
   "thread.profile.shadowed":

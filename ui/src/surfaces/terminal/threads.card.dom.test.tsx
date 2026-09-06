@@ -7,7 +7,8 @@
  * Terminal surface's leading column now. The claims are the Deck's own: that *stoppable* is
  * a word rather than a colour and carries the runtime's own reason, that a **cost is
  * evidence and never an inference**, and that pressing a card opens the Thread. The
- * `AgentsHeader` half of that file stays where it is; the surface it heads is Task 3's.
+ * header half of that file went to `surfaces/agents/agents.header.dom.test.tsx` with the
+ * surface it heads.
  *
  * The card is drawn by `ThreadsColumn` over `useThreads()`, so these mount the column
  * directly the way the old file mounted the Deck.

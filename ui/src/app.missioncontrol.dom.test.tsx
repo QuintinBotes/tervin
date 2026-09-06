@@ -119,7 +119,7 @@ function threeRuntimes(): Record<string, ThreadView> {
   };
 }
 
-/** One background task, so the Deck's last group is on screen with the Threads. */
+/** One background task, so the surface's background section is on screen with them. */
 function walkTask(state: api.TaskState = "running"): api.Task {
   return {
     id: "tsk_index",
@@ -220,16 +220,18 @@ function surfaceColumns(): HTMLElement[] {
 }
 
 /**
- * The Deck as a reader goes down it: headings, the state on each Thread row, and the
- * state on each task row, in document order.
+ * The agents as a reader goes down them: the state on each agent row, then the background
+ * section's heading and the state on each task row, in document order.
  *
- * One selector for all three, so the sequence proves rows sit under their own heading —
- * the same reader `agentdeck.groups.dom.test.tsx` uses, extended with the task rows this
- * file is about seeing beside the Threads.
+ * One selector for all of it, so the sequence proves the tasks are drawn after the agents
+ * and outside their table rather than as another group of them. The five band headings this
+ * used to read went with the grouped list into the Terminal surface's Threads column;
+ * `surfaces/terminal/threads.groups.dom.test.tsx` is where a heading per state is asserted
+ * now, and what the Agents surface has instead is one table under one default sort.
  */
 function deck(root: ParentNode = document): string[] {
   const nodes = root.querySelectorAll(
-    '[data-testid^="deck-group-"], [data-testid="deck-thread-state"], ' +
+    '[data-testid="agents-status"], [data-testid="deck-group-background"], ' +
       '[data-testid="deck-task-state"]',
   );
   return Array.from(nodes, (n) => n.textContent ?? "");
@@ -289,13 +291,12 @@ describe("Mission Control", () => {
     expect(navBadge("decisions waiting on you")).toBeNull();
     expect(waitingSentence()).toBe("1 agent waiting on you");
 
-    // Every Thread under its own heading, and the background group below all of them.
-    // Three rows across two groups, none of them finished: this is what "three
-    // concurrent Threads" looks like on the surface that reports them.
+    // Every Thread on the surface with its own state, in the table's default order, and
+    // the background section below all of them. Three rows, none of them finished: this is
+    // what "three concurrent Threads" looks like on the surface that reports them, and the
+    // waiting one is first because that is the only one asking a question.
     expect(deck()).toEqual([
-      "Waiting on you · 1",
       "waiting for permission",
-      "Working · 2",
       "executing",
       "editing",
       "Background · 1",
@@ -303,15 +304,18 @@ describe("Mission Control", () => {
     ]);
 
     // And each row names the runtime it is running on, so the three are legible as three
-    // agents rather than as three rows. The Deck falls back to the runtime id when no
+    // agents rather than as three rows. The table falls back to the runtime id when no
     // profile has been loaded, which is the state a workspace with no backend is in.
     for (const [runtime, title] of [
       ["claude-code", "apply the migration"],
       ["codex-cli", "run the test suite"],
       ["local-endpoint", "rename the columns"],
     ]) {
-      const row = view.getByRole("button", { name: new RegExp(title!) });
-      expect(row.textContent, `the ${title} row does not say what it is running on`).toContain(
+      const row = [...document.querySelectorAll<HTMLElement>(".glow-row")].find((r) =>
+        (r.textContent ?? "").includes(title!),
+      );
+      expect(row, `no row is drawn for ${title}`).toBeDefined();
+      expect(row!.textContent, `the ${title} row does not say what it is running on`).toContain(
         runtime!,
       );
     }
@@ -319,14 +323,18 @@ describe("Mission Control", () => {
     // **In their place, not beside them.** This used to read "beside, not below" and
     // assert a left column of agents with the selected Thread's timeline in a right one.
     // The redesign gives the surface one full-width column, so opening a Thread replaces
-    // the list with that Thread's timeline — and what 15.7 actually forbids, a mode
+    // the table with that Thread's timeline, and what 15.7 actually forbids, a mode
     // inventing an arrangement of its own, is unchanged: this is the arrangement going to
     // Agents by name gives, which the last test in this file asserts directly.
     //
     // Pressing the row is what opens it, because selecting an agent and showing its
     // transcript are two acts here: the composer under the list sends to whichever agent
     // is selected, so closing the timeline must not deselect it.
-    act(() => view.getByRole("button", { name: /run the test suite/ }).click());
+    act(() =>
+      [...document.querySelectorAll<HTMLElement>(".glow-row")]
+        .find((r) => (r.textContent ?? "").includes("run the test suite"))!
+        .click(),
+    );
 
     const surface = surfaceColumns()[0]!.parentElement!;
     expect(surface.querySelector('[data-testid="thread-timeline"]')).not.toBeNull();
@@ -348,7 +356,7 @@ describe("Mission Control", () => {
 
   it("adds_no_third_column_and_no_width_of_its_own", async () => {
     // The negative half of 15.7's rule, on the mode most likely to want an exception.
-    // A compact task timeline or a Deck summary given a column here would be a fourth
+    // A compact task timeline or an agent summary given a column here would be a fourth
     // design, and the day one is added this fails rather than the spec quietly widening.
     const view = await mountApp();
     act(() => {

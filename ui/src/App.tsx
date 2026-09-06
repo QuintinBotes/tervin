@@ -90,7 +90,6 @@ import {
 // against `ui/src/components/`, which is the surfaces themselves. `Shell` is the frame the
 // window is: the bar, the rail, the surface area and the toast host, in one grid.
 import { Shell } from "./shell/Shell";
-import { ThreadPanel } from "./components/ThreadPanel";
 import { ReviewSurface as ReviewChangesSurface } from "./surfaces/review/ReviewSurface";
 import { ApprovalSheet } from "./components/ApprovalSheet";
 import { ContextInspector } from "./components/ContextInspector";
@@ -98,8 +97,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { UniversalSearch } from "./components/UniversalSearch";
 import { KeyReference } from "./components/KeyReference";
 import { SettingsSurface } from "./surfaces/settings/SettingsSurface";
-import { AgentDeck, AgentsHeader, BackgroundWork } from "./components/AgentDeck";
-import { ApprovalInbox } from "./components/ApprovalInbox";
+import { AgentsSurface as AgentsView } from "./surfaces/agents/AgentsSurface";
 // The tab strip's finished marker and a Block's own row have to agree about what
 // "failed" looks like, so they read the status through the same function — and the
 // same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
@@ -1405,141 +1403,27 @@ function ConnectionsOverlay() {
 }
 
 /**
- * Agents: one full-width column, in five zones down the page.
+ * Agents: the file tree beside the surface, and the surface.
  *
- * **It was two columns, and the redesign is why it is not.** The Deck sat in a resizable
- * left column with the selected Thread's timeline beside it, which put the two things a
- * reader comes here for — the questions waiting on them, and the list of agents — into a
- * third of the window, under a `Threads` panel header, with the decisions queue scrolling
- * away above the list. The design draws them as one column at full width and the reason
- * is what each zone is: the surface header, then everything held, then the agents, then
- * one composer under all of it.
+ * The zones are `surfaces/agents/AgentsSurface.tsx` now: the header, the inbox of held
+ * decisions, the table of agents or one Thread's timeline in its place, Tervin's own
+ * background work, and one composer under whichever of the two middle zones is drawn.
  *
- * ```
- *   header              agents · how many need you · New Thread
- *   needs your answer   accent-edged, ordered by what they reach
- *   the agents          hairline rows — or one Thread's timeline, in their place
- *   Tervin's own work   only where there is any
- *   composer            pinned, whichever of the two is above it
- * ```
- *
- * The reference build's title is `2 of 4 agents need you` and both numbers are seeded
- * into the prototype. `agentsHeading` derives them from the Threads this workspace has,
- * through the same partition the top bar's bell counts an agent waiting with.
- *
- * ## Where the Thread timeline went
- *
- * There is no second column for it, so opening a Thread **replaces the agent list** with
- * that Thread's timeline and the header offers the way back. The alternative — pushing
- * the timeline over the whole surface as a detail view — was declined for one reason: it
- * would take the accent-edged queue of held decisions off screen, and a request nobody
- * can see while they read an agent's transcript is a request answered late. The queue and
- * the header are above both, always.
- *
- * Closing the timeline does **not** deselect the agent. Selecting is what the composer
- * sends to; showing is what the middle zone draws. They were one act while the timeline
- * had a column that was always there, and separating them is what lets a reader go back
- * to the list and keep replying to the agent they were reading.
- *
- * `narrow` is gone with the second column. There is nothing to collapse at 720px, which
- * is the same answer Plan and Tasks reached when the redesign made them one column.
+ * What is left here is the one thing that belongs to the window rather than to the
+ * surface. `explorerVisible` and `explorerSide` are answers to "do I want a file tree, and
+ * which side" rather than to "on which surface", and the shortcut means the same thing
+ * wherever it is pressed, so the terminal and the agents read one preference. The tree
+ * belongs on this surface for what a click on a file does: it opens the file, so a reader
+ * following an agent's diff no longer has to leave the agents to look at what changed.
  */
 function AgentsSurface() {
   const s = useWorkspace();
-  /**
-   * The Thread whose timeline the reader has closed, or null.
-   *
-   * State about *this view* and not about the workspace, which is why it is here and not
-   * in the store: it is answering "am I reading the list or a transcript", and leaving
-   * the surface ends the question. It holds the Thread's id rather than a bool so that
-   * selecting a different agent opens that one — a closed timeline is closed for the
-   * Thread it was closed on, not for every Thread after it.
-   */
-  const [closed, setClosed] = useState<string | null>(null);
-  const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
-  const timeline = thread != null && closed !== thread.id;
-
-  const body = (
-    // `grow` and the two `min-*: 0` are the shape every surface here is a flex child of
-    // `<main>` with: without them the column sizes to its content and the scroller inside
-    // has nothing to clip against.
-    <div
-      className="col grow"
-      style={{ gap: "var(--sp-4)", padding: "var(--sp-4)", minWidth: 0, minHeight: 0 }}
-    >
-      <AgentsHeader
-        trailing={
-          timeline && (
-            <button
-              className="btn btn-ghost"
-              style={{ flex: "none" }}
-              data-testid="agents-close-timeline"
-              onClick={() => setClosed(thread.id)}
-              // Named for what the press does. It does not end the Thread, it does not
-              // deselect it, and it does not stop anything — all three are things a
-              // reader could reasonably fear from a control beside a running agent.
-              title={
-                `Show every agent again. "${thread.title}" keeps running, stays selected, ` +
-                `and the composer below still sends to it.`
-              }
-            >
-              All agents
-            </button>
-          )
-        }
-      />
-
-      {/* Zone one, and above everything: the Deck lists *agents* and groups them by
-          state; this lists *decisions*, and the two counts come apart in both directions
-          — a Thread holding three requests is one agent and three questions, and a
-          request with no Thread at all belongs to neither. Above rather than below
-          because a queue that has to be scrolled to is a queue that is answered late,
-          and the whole cost of a late answer is that the agent has stopped waiting. */}
-      <ApprovalInbox />
-
-      {timeline ? (
-        // The timeline in the list's place, inside the same hairline box the list wears
-        // so the swap is one thing becoming another rather than the surface changing
-        // shape. It brings its own composer, which is why none is drawn under it.
-        <div
-          className="col grow"
-          style={{
-            minHeight: 0,
-            border: "1px solid var(--tervin-hairline)",
-            borderRadius: "var(--radius-panel)",
-            overflow: "hidden",
-          }}
-        >
-          <ThreadPanel />
-        </div>
-      ) : (
-        <>
-          {/* The one region that scrolls. The header and the queue above it are pinned,
-              and so is the composer below — a list of agents is the only thing here long
-              enough to need scrolling, and it is the thing a reader scrolls. */}
-          <div className="col grow" style={{ overflow: "auto", minHeight: 0, gap: "var(--sp-4)" }}>
-            <AgentDeck onOpen={() => setClosed(null)} />
-            {/* Below the agents and outside their list. Not an agent, nothing to answer,
-                and its own heading says so. */}
-            <BackgroundWork />
-          </div>
-          <ThreadPanel zone="composer" />
-        </>
-      )}
-    </div>
-  );
+  const body = <AgentsView />;
 
   if (!s.appearance.explorerVisible) return body;
 
-  // The same tree, on the surface where an agent's work is read. It was the terminal's
-  // alone, and the reason it belongs here as well is what a click on a file now does:
-  // it opens the file, so a reader following an agent's diff no longer has to leave the
-  // agents to look at what was changed.
-  //
-  // One preference for both, not two. `explorerVisible` and `explorerSide` are answers to
-  // "do I want a file tree, and which side" rather than to "on which surface", and ⇧⌘E
-  // means the same thing wherever it is pressed. A second flag would be a second thing to
-  // find in Settings and a second state to be wrong about.
+  // A second flag for this surface would be a second thing to find in Settings and a
+  // second state to be wrong about, which is the argument written above.
   return (
     <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
       {s.appearance.explorerSide === "left" ? (

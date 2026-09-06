@@ -56,6 +56,11 @@ const UNREAD: Record<string, string> = {
     "rest of the vocabulary the surfaces stopped reading, and it is not dead code in " +
     "the sense this file is about: every claim it carried moved with the tests that " +
     "made it, which are in the new folder and mount the new surface.",
+  "ApprovalInbox.tsx":
+    "Replaced by `ui/src/surfaces/agents/`, whose inbox draws the same held decisions as " +
+    "amber-edged Cards over `useAgents()`. It stays on disk unread until 2c's retirement " +
+    "task deletes it with the rest of the vocabulary the surfaces stopped reading; every " +
+    "claim it carried moved with `inbox.dom.test.tsx`, which mounts the new surface.",
 };
 
 describe("every component is reachable", () => {
@@ -64,15 +69,15 @@ describe("every component is reachable", () => {
   const contents = new Map(files.map((f) => [f, readFileSync(f, "utf8")]));
 
   for (const component of componentFiles()) {
-    if (component === "ReviewPanel.tsx") {
-      it("ReviewPanel is retained for retirement and no source imports it", () => {
+    const replacement = RETAINED_FOR_RETIREMENT[component];
+    if (replacement !== undefined) {
+      const name = component.replace(/\.tsx$/, "");
+      it(`${name} is retained for retirement and no source imports it`, () => {
         const importers = [...contents.values()].filter((text) =>
-          /from\s+["'][^"']*\bReviewPanel(?:\.tsx)?["']/.test(text),
+          new RegExp(`from\\s+["'][^"']*\\b${name}(?:\\.tsx)?["']`).test(text),
         );
         expect(importers).toEqual([]);
-        expect(readFileSync(join(SRC, "App.tsx"), "utf8")).toContain(
-          'from "./surfaces/review/ReviewSurface"',
-        );
+        expect(readFileSync(join(SRC, "App.tsx"), "utf8")).toContain(replacement);
       });
       continue;
     }

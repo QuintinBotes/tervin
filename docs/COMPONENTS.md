@@ -811,10 +811,71 @@ moments side by side.
 **115 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
 sites: three at zero, because a project that has run nothing, a read that has not come back
 and a read that failed are different claims, and one for a query that matches none of them.
-`AgentDeck.tsx` and `ThreadPanel.tsx` stay on disk and are still drawn by the Agents
-surface until Task 3 re-composes it. Nothing under `surfaces/` imports either of them:
-`profileRows` and `shadowedProfileNote` moved to `lib/profiles.ts`, which the composer, the
-panel, Settings and the top bar's default-agent chip all read.
+`AgentDeck.tsx` is on disk and drawn by nothing since the Agents surface was composed;
+`ThreadPanel.tsx` is still drawn there, for a Thread's timeline and the composer under the
+table, and is the one file under `components/` the Agents folder imports. `profileRows` and
+`shadowedProfileNote` moved to `lib/profiles.ts`, which the composer, the panel, Settings
+and the top bar's default-agent chip all read.
+
+---
+
+### Agents surface: `surfaces/agents/`
+
+`AgentsSurface()` is one full-width column in four zones: the header, the **Needs your
+answer** inbox, the table of agents or one Thread's timeline in its place, and Tervin's own
+background work at the foot, with one composer pinned under whichever middle zone is drawn.
+It composes `Panel`, `Card`, `Pill`, `Chip`, `Button`, `Kebab`, `Table`, `Row`, `Cell`,
+`Empty` and `RoleIcon` over `useAgents()`, and holds no derivation of its own.
+
+The inbox draws one `Card` at `is-waiting` per held decision, which is where the amber edge
+comes from. A row carries who asked as a plain noun, how long it has been held, the gate
+word in green or the accent, the classifier's risk `chip`, **the deadline kind**, the line
+that would run in mono, what it reaches in the host's own phrase, the two honesty lines, and
+Detail, Allow-or-Acknowledge and the refusal. Detail is disabled with its reason on every
+row but the one `pendingApprovals[0]` names, because that is the only request the sheet can
+show. The queue is ordered by the widest path a request names and never by risk, and the
+band says so over the rows.
+
+The table's columns are Agent, Role, Spec, Status, Duration, Cost, Isolation and Actions, on
+the existing **48** `--glow-row-h` with hairline separators and no zebra. Three of them are
+an absence first and each says so in words: **Cost** reads `not reported` where no runtime
+sent a `cost.updated` snapshot that priced the work, **Duration** reads `not recorded` where
+nothing was observed to measure between, and **Isolation** reads `not recorded` where Tervin
+did not place the Thread. **Role** reads `no role` where no profile answers for a Thread, and
+never borrows the runtime id, which names a program rather than a job. **Spec** reads
+`no spec` on every row, because nothing in this build writes one. Status is a `Pill` with the
+word, the `· observed` suffix where Tervin cannot hold the Thread, the stoppable word under
+it and the deadline kind where something is waiting. Actions is one `Kebab`, which is the
+whole of what a row draws in the lane the eye runs down: Open in Terminal, Plan where there
+is a plan, and Forget on a row that is only a record. The default sort is Waiting on you,
+Running, Done, Failed, then Idle or unknown, and longest first inside each group; a row
+nobody timed sorts under every row that has a duration, because an absent one is not a short
+one. Above the table is a search box at the **32** rung using Glow's field class and six
+`Chip` filters.
+
+`useAgents()` owns the sort, the deadline kinds, the cost walk, the isolation word, the
+filter, the search, `agentsHeading`, the timeline's open and close, and every action. **A
+deadline is a kind and never an average**: `answerStillReaches` and `holds_until` are the
+only two facts a request carries about how long it waits, and they separate an ACP agent,
+which blocks for as long as the person takes, from Claude Code's hook, which holds the call
+about three and a half seconds and then lets it through. A row holding two requests takes the
+deadline of the one already past, because that is the answer that no longer stops anything.
+Nothing counts down.
+
+Five `Empty` sites are registered in `components/empty.dom.test.tsx`'s `COMPOSED_SITES`:
+three at zero, because a project that has run nothing, a read that has not come back and a
+read that failed are different claims; one for a query or filter that matches none of them,
+whose way out is the Clear control beside the sentence; and one over an empty queue, which is
+the only empty state in the product that deliberately points at nothing that would fill it,
+because nothing a person presses puts a request there.
+
+`surfaces/agents/inbox.dom.test.tsx`: **17 tests**; `useagents.test.ts`: **16**;
+`background.dom.test.tsx`: **13**; `agents.dom.test.tsx`: **10**;
+`agents.header.dom.test.tsx`: **5**; `agents.table.dom.test.tsx`: **2**;
+`agents.approvals.dom.test.tsx`: **1**. **64 in the folder.** `AgentDeck.tsx` and
+`ApprovalInbox.tsx` stay on disk for 2c's final retirement and neither is drawn by the
+running app; `ThreadPanel.tsx` is still drawn here, for the Thread's timeline and for the
+composer under the table, until it is retired with them.
 
 ## The shell
 

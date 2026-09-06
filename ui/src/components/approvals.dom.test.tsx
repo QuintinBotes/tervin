@@ -22,7 +22,6 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import * as api from "../lib/api";
 import { approvalSheetOpen, useWorkspace } from "../lib/store";
 import { ApprovalSheet } from "./ApprovalSheet";
-import { ApprovalInbox } from "./ApprovalInbox";
 
 /**
  * A permission request waiting on an answer, in the shape `rules_pending` returns.
@@ -212,50 +211,15 @@ describe("Answering a permission request", () => {
   });
 });
 
+/**
+ * The half of this section that mounts the queue moved with the queue.
+ *
+ * `hands_a_request_to_the_queue_on_agents_rather_than_to_an_inspector_that_is_not_drawn`
+ * is `surfaces/agents/agents.approvals.dom.test.tsx`'s now, because it renders the surface
+ * the request is handed to and that surface is `AgentsSurface`. What stays here is the
+ * derivation, which is the sheet's own and mounts nothing.
+ */
 describe("Moving a request out of the sheet", () => {
-  it("hands_a_request_to_the_queue_on_agents_rather_than_to_an_inspector_that_is_not_drawn", async () => {
-    // The queue is mounted on one surface and the sheet covers that surface with a
-    // full-window scrim at z-index 100, so for as long as Agents was excluded from the
-    // hand-off the queue was a component nobody could reach: it draws nothing when it is
-    // empty, and it was underneath the scrim every time it was not.
-    //
-    // This request belongs to no Thread — a command a rule held — which is the second
-    // half of it: the inspector's card shows one Thread and can never take this one, so
-    // before the queue was a destination there was no hand-off for it anywhere.
-    useWorkspace.setState({ surface: "agents" });
-    const { container } = render(<ApprovalSheet />);
-
-    const move = container.querySelector<HTMLButtonElement>(
-      '[data-testid="approval-to-queue"]',
-    );
-    if (!move) throw new Error("the sheet offered no hand-off on the surface that has a queue");
-    // The label names the surface the press actually reaches. It read "Answer in the
-    // inspector" everywhere until the destination and the word came off one answer.
-    expect(move.textContent).toBe("Answer in the queue");
-
-    await act(async () => {
-      fireEvent.click(move);
-    });
-
-    // Moving is not deciding: nothing left the process, and the request is still pending
-    // with the action still blocked.
-    expect(api.rulesResolve).not.toHaveBeenCalled();
-    expect(useWorkspace.getState().pendingApprovals).toHaveLength(1);
-    // The scrim has to go, or the queue is exactly as unreachable as it was.
-    expect(approvalSheetOpen(useWorkspace.getState())).toBe(false);
-    // And no preference was recorded on the way. `setInspectorOpen` persists, so opening
-    // a column that this surface does not draw would arrive as a surprise on the next
-    // surface the user walked to.
-    expect(useWorkspace.getState().inspectorOpen).toBe(false);
-
-    // Where it went, which is the whole claim: the question is on screen, in a row with
-    // its own buttons, rather than merely no longer in a dialog.
-    const queue = render(<ApprovalInbox />).container;
-    const row = queue.querySelector('[data-testid="approval-inbox-row"]');
-    expect(row?.textContent ?? "").toContain("rm -rf build");
-    expect(queue.querySelector('[data-testid="approval-inbox-approve"]')).not.toBeNull();
-  });
-
   it("brings_the_sheet_back_when_the_surface_that_took_the_question_is_gone", async () => {
     // The derivation rather than a stored flag, and this is what it buys: leaving Agents
     // leaves the queue behind, so the request has nowhere to be answered again and the

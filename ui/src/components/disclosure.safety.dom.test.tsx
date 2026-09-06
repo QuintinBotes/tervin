@@ -99,6 +99,14 @@ const CONFIRMATIONS: Confirmation[] = [
     asks: "the same permission requests as a queue, answered oldest first",
   },
   {
+    // The queue's rules in their new place. `ApprovalInbox.tsx` above is the retired
+    // drawing of the same questions and stays on disk until 2c's last task removes it, so
+    // the pair is one confirmation named twice rather than two.
+    file: "surfaces/agents/useAgents.ts",
+    scopes: null,
+    asks: "the same permission requests as the Agents surface's inbox, ordered by reach",
+  },
+  {
     file: "components/ContextInspector.tsx",
     scopes: null,
     asks: "the same permission request, from the inspector",

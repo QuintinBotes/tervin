@@ -307,8 +307,8 @@ beforeAll(() => {
   // mount, which is a real behaviour with nowhere to happen here.
   Element.prototype.scrollIntoView = () => {};
   Element.prototype.scrollTo = () => {};
-  // Wide enough that the Agents surface keeps both columns: a narrow window puts the
-  // Deck behind a button, and a control that is not drawn cannot be measured.
+  // Wide enough that no surface collapses a column: a narrow window puts a list behind a
+  // button, and a control that is not drawn cannot be measured.
   setWindowWidth(1400);
   const sheet = document.createElement("style");
   sheet.textContent = baseCss();
@@ -452,11 +452,18 @@ describe("what a screen reader can reach in the workspace", () => {
     // where they are and a heading that exists in only one of the two states is a place
     // that cannot be found from the other.
     //
-    // The list first, which is what the surface opens on.
+    // The table first, which is what the surface opens on.
     act(() => useWorkspace.setState({ activeThreadId: null }));
-    expect(headings()).toContain("Waiting on you · 1");
+    // The surface's own title, which is the heading the rotor lands on for the agents.
+    // The five band headings this used to read moved to the Terminal surface's Threads
+    // column with the grouped list itself: the table here is one list under one default
+    // sort, so what names it is the count at the top rather than a band per state.
+    expect(headings()).toContain("1 of 2 agents needs you");
+    // The decisions above them, which counts questions rather than agents and says which.
+    // Both numbers are on screen at once, so each has to be findable on its own.
+    expect(headings()).toContain("1 decision waiting on you");
     // Tervin's own work, in a section of its own below the agents rather than as a sixth
-    // group inside their list — it is not an agent, and the heading over the list says
+    // group inside their list: it is not an agent, and the heading over the list says
     // agent. Still a heading, because it is still a run of rows worth jumping to.
     expect(headings()).toContain("Background · 1");
 

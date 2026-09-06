@@ -1,34 +1,34 @@
 /**
  * @vitest-environment jsdom
  *
- * Where the Deck's two controls leave you.
+ * The Agents surface's header: what it counts, and where its one control leaves you.
  *
- * The Deck is drawn inside the Agents surface, so its own reachability was never the
- * question — this is about the surface each control switches to. Both of them used to
- * do it through `setInspectorTab("thread")`, a survivor of the rail-and-inspector
- * model that mapped an inspector tab name onto a `Surface`. Reading either call site
- * told you nothing about where it went: the tab name and the surface name were
- * different words, and the mapping lived a thousand lines away.
+ * The header sits above both middle zones, the inbox of held decisions and the table of
+ * agents, because inside the list it was drawn under the queue and the surface opened with
+ * a band saying `needs your answer` and no title over it. It also has to survive the table
+ * being replaced by a Thread's timeline, or the count of what is waiting goes off screen at
+ * the moment somebody is reading one of them.
  *
- * With the indirection gone the calls say `setSurface("agents")` outright, and these
- * are the tests that make that a claim about behaviour rather than a rename. They
- * start from a surface the Deck is *not* on, because a test that starts on Agents
+ * New Thread used to switch surfaces through `setInspectorTab("thread")`, a survivor of the
+ * rail-and-inspector model that mapped an inspector tab name onto a `Surface`, and reading
+ * the call site told you nothing about where it went. These two claims are what make the
+ * `setSurface("agents")` that replaced it a claim about behaviour rather than a rename, and
+ * they start from a surface the agents are *not* on, because a test that started on Agents
  * would pass against a control that navigates nowhere at all.
  *
  * ## What used to be here
  *
- * The Deck's own row claims, about the three right-aligned answers a row carries: state,
+ * The Deck's own row claims, about the three right-aligned answers a row carried: state,
  * stoppable, cost. Those moved with the Thread list into
- * `surfaces/terminal/threads.card.dom.test.tsx`, where the list is drawn now. What is left
- * is the surface header, which is the Agents surface's own and is Task 3's to re-compose.
+ * `surfaces/terminal/threads.card.dom.test.tsx`, where that list is drawn now.
  */
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
-import { useWorkspace, type ThreadView } from "../lib/store";
-import { AgentsHeader } from "./AgentDeck";
+import { useWorkspace, type ThreadView } from "../../lib/store";
+import { AgentsSurface } from "./AgentsSurface";
 
-/** A Thread as the Deck receives one: a row it can rank, name and click. */
+/** A Thread as the surface receives one: a row it can rank, name and open. */
 function thread(over: Partial<ThreadView> = {}): ThreadView {
   return {
     id: "thr_deck",
@@ -45,6 +45,13 @@ function thread(over: Partial<ThreadView> = {}): ThreadView {
   };
 }
 
+beforeAll(() => {
+  // The surface draws a Thread's timeline where one is selected, and jsdom implements
+  // neither call. They exist in every real browser and in the WebView Tervin ships.
+  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollTo = () => {};
+});
+
 beforeEach(() => {
   cleanup();
   // The terminal surface, so every assertion below is about a control that moved the
@@ -52,23 +59,19 @@ beforeEach(() => {
   useWorkspace.setState({
     surface: "terminal",
     threads: {},
+    threadsLoaded: "loaded",
     activeThreadId: null,
+    pendingApprovals: [],
+    tasks: [],
+    agents: null,
     keybindings: {},
   });
 });
 
-/**
- * `AgentsHeader` and not `AgentDeck`, since the redesign made the surface one column.
- *
- * The button and the title are the surface's header now rather than the Deck's opening
- * rows, because the header sits above *both* zones — the accent-edged queue of decisions
- * and the list of agents — and inside the Deck it was drawn under the queue. Same markup,
- * same derivation, same claims; what moved is which component draws it.
- */
 describe("the surface header's New Thread button", () => {
   it("clears_the_composer_and_lands_on_the_surface_that_holds_it", () => {
     useWorkspace.setState({ activeThreadId: "thr_deck", threads: { thr_deck: thread() } });
-    const { getByRole } = render(<AgentsHeader />);
+    const { getByRole } = render(<AgentsSurface />);
 
     getByRole("button", { name: "New Thread" }).click();
 
@@ -79,10 +82,10 @@ describe("the surface header's New Thread button", () => {
   });
 
   it("still_navigates_when_the_workspace_is_empty_and_the_deck_shows_no_rows", () => {
-    // The header is drawn whatever the list under it holds, and the button is the same
-    // one in both. Asserting only the populated case would leave the empty one — the
-    // state of a fresh install — untested.
-    const { getByRole } = render(<AgentsHeader />);
+    // The header is drawn whatever the table under it holds, and the button is the same
+    // one in both. Asserting only the populated case would leave the empty one, which is
+    // the state of a fresh install, untested.
+    const { getByRole } = render(<AgentsSurface />);
 
     getByRole("button", { name: "New Thread" }).click();
 
@@ -92,18 +95,18 @@ describe("the surface header's New Thread button", () => {
 
 describe("the Agents surface header", () => {
   it("counts_agents_and_says_how_many_are_stopped_at_a_question", () => {
-    // Agents, not decisions — the queue below draws that number and says so. Both are on
-    // screen at once, which is why each says what it counts.
+    // Agents, not decisions. The inbox above draws that number and says so, and both are
+    // on screen at once, which is why each says what it counts.
     useWorkspace.setState({
       threads: {
         thr_a: thread({ id: "thr_a", state: "waiting_for_permission" }),
         thr_b: thread({ id: "thr_b", state: "executing" }),
       },
     });
-    // The surface title itself, not "a heading": the Deck's group headings are also
-    // level two — a rotor has to find them — so a role query would match six things.
+    // The surface title itself rather than "a heading": the inbox draws a heading of its
+    // own for the count of decisions, so a role query would match more than one thing.
     expect(
-      render(<AgentsHeader />).container.querySelector(".surface-title")?.textContent,
+      render(<AgentsSurface />).container.querySelector(".surface-title")?.textContent,
       // "needs", singular, because the subject of the sentence is the one that is
       // waiting rather than the two that exist. The reference build never inflects this
       // — it was counting held requests there rather than agents.
@@ -116,7 +119,7 @@ describe("the Agents surface header", () => {
     // has not come back is no evidence about what is stored.
     useWorkspace.setState({ threads: {}, threadsLoaded: "failed" });
     expect(
-      render(<AgentsHeader />).container.querySelector(".surface-title")?.textContent,
+      render(<AgentsSurface />).container.querySelector(".surface-title")?.textContent,
     ).toBe("What this project has run could not be read");
   });
 
@@ -126,7 +129,7 @@ describe("the Agents surface header", () => {
     // been read says so rather than naming a number nothing counted.
     useWorkspace.setState({ threads: {}, threadsLoaded: "loaded" });
     expect(
-      render(<AgentsHeader />).container.querySelector(".surface-title")?.textContent,
+      render(<AgentsSurface />).container.querySelector(".surface-title")?.textContent,
     ).toBe("No agents yet");
   });
 });

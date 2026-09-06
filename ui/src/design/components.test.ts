@@ -938,7 +938,7 @@ describe("teal as text", () => {
     const uses = SOURCES.flatMap((s) =>
       [...s.text.matchAll(/tone-teal/g)].map((m) => at(s.name, s.text, m.index)),
     );
-    // Four, and they are two different jobs rather than one worn four times.
+    // Two different jobs rather than one worn several times.
     //
     // `shell/TopBar.tsx` is the original and it is a selection marker rather than a
     // sentence: the ✓ against the agent profile in force. Same role as `.dot-teal` one
@@ -946,9 +946,9 @@ describe("teal as text", () => {
     // nothing in that column. It was in `App.tsx` until the v3 shell took the bar out of
     // there; the profile menu moved with it and the role did not change.
     //
-    // The other three are the redesign's one meaning for this colour — *this needs you* —
-    // and each is the same fact said in the same words, which is what keeps them from
-    // being three exceptions:
+    // The others are the redesign's one meaning for this colour, *this needs you*, and
+    // each is the same fact said in the same words, which is what keeps them from being
+    // exceptions:
     //
     // - `AgentDeck.tsx`, the Deck's stoppable column: `can be stopped` in green against
     //   `cannot be stopped` in the accent, one per Thread row.
@@ -963,20 +963,25 @@ describe("teal as text", () => {
     // rule rather than being an exception to it: a reader who cannot tell the two hues
     // apart still reads "cannot be stopped".
     //
-    // A fifth name here is the question worth asking, not this list growing. These are
-    // all `.label` or `.meta` spans built at their call sites; a fifth is the point at
-    // which the gate word should be a component that owns both arms and both tooltips,
+    // A new name here is the question worth asking, not this list growing. These are all
+    // `.label` or `.meta` spans built at their call sites, and the point has been reached
+    // at which the gate word should be a component that owns both arms and both tooltips,
     // the way `FilterChip` took the chips.
     //
-    // The fifth is the Terminal surface's Threads column, which is the Deck's gate word
-    // in its new place: `AgentDeck.tsx` keeps its copy until phase 2c retires it, so the
-    // pair is one claim drawn twice rather than a fifth call site. The component the
-    // paragraph above asks for is what settles both, and it is phase 3's.
+    // **Three of the seven are one claim drawn twice, and the list is not growing.** The
+    // Terminal surface's Threads column and the Agents surface's table and inbox are the
+    // Deck's and the queue's own gate words in their new places; `AgentDeck.tsx` and
+    // `ApprovalInbox.tsx` keep their copies until phase 2c retires the two files, and the
+    // day they go this list loses three rows rather than gaining any. The component the
+    // paragraph above asks for is what settles all of them, and it is phase 3's.
     expect(uses.map((u) => u.split(":")[0]).sort()).toEqual([
       "components/AgentDeck.tsx",
       "components/ApprovalInbox.tsx",
       "components/ApprovalInbox.tsx",
       "shell/DefaultAgentChip.tsx",
+      "surfaces/agents/AgentsSurface.tsx",
+      "surfaces/agents/AgentsSurface.tsx",
+      "surfaces/agents/AgentsSurface.tsx",
       "surfaces/terminal/ThreadsColumn.tsx",
     ]);
   });

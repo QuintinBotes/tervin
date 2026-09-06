@@ -19,10 +19,11 @@
  * Both are asserted structurally, because that is what the arrangement is. The words are
  * unchanged and a claim about them would pass either way.
  *
- * The file's other two claims stayed behind with `AgentDeck`, which still draws the three
- * hover-revealed row controls the Agents surface has: this column carries one kebab per
- * card instead, which is the same argument those tests were written under carried further,
- * and Plan is not one of its rows. Task 3 is where the Agents surface answers for them.
+ * The file's other two claims went to `surfaces/agents/agents.table.dom.test.tsx`, where
+ * the Agents surface answers for them: its table carries one kebab per row rather than the
+ * three hover-revealed controls the Deck drew, which is the same argument those tests were
+ * written under carried further. This column carries one kebab per card for the same
+ * reason, and Plan is not one of its rows.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";

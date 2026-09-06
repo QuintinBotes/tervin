@@ -4,15 +4,20 @@
  * The three agent surfaces, mounted, under every chrome and under every mono face the
  * product offers.
  *
- * Spec 20.10.3 is the restyle of `ThreadPanel`, `AgentDeck` and the inspector, and it
+ * Spec 20.10.3 is the restyle of `ThreadPanel`, the agent list and the inspector, and it
  * carries the one measurement instruction the rest of 20.10 does not: *the timeline's
  * fixed widths are re-measured here against the new mono face.* That splits in two, and
  * the two halves cannot be proved in the same place.
  *
+ * The third surface is `AgentsSurface` rather than the Deck, which is what the Agents
+ * surface is composed from now. Its own columns are the Glow table's and carry no pixel
+ * width at all, which is the strongest form of the claim below rather than an exemption
+ * from it: a column with no fixed width cannot be overrun by a face the user picks.
+ *
  * **The widths are measured in `design/columns.test.ts`**, out of the advances in the
  * bundled `woff2`, because jsdom performs no layout and can therefore never say a
  * string fits. That file covers the timeline's clock and event-kind columns, the Deck's
- * runtime column, the inspector's change marker and the diff gutter.
+ * surviving runtime column, the inspector's change marker and the diff gutter.
  *
  * **What is proved here is that the mono face cannot reach any of them.** The interface
  * is drawn in IBM Plex Sans, which Tervin bundles; `--font-mono` is the *terminal's*
@@ -39,12 +44,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type * as api from "../lib/api";
-import { CHROMES, applyChrome } from "../design/themes";
-import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
-import { AgentDeck } from "./AgentDeck";
-import { ContextInspector } from "./ContextInspector";
-import { ThreadPanel } from "./ThreadPanel";
+import type * as api from "../../lib/api";
+import { CHROMES, applyChrome } from "../../design/themes";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../../lib/store";
+import { ContextInspector } from "../../components/ContextInspector";
+import { ThreadPanel } from "../../components/ThreadPanel";
+import { AgentsSurface } from "./AgentsSurface";
 
 /** A source file, from either working directory vitest may be started in. */
 function source(relative: string): string {
@@ -117,9 +122,9 @@ function thread(over: Partial<ThreadView> = {}): ThreadView {
     capabilities: capabilities(),
     permissions: null,
     // A session with a working directory, because the directory is drawn in the
-    // terminal's own face — in the panel header and again inside the Deck's title
-    // column — and it is one of the strings these claims are about. A null `info` here
-    // would leave the mono sweep below with nothing in the Deck to find.
+    // terminal's own face, in the panel header and again on the agents surface's rows,
+    // and it is one of the strings these claims are about. A null `info` here would leave
+    // the mono sweep below with nothing on the agents surface to find.
     info: {
       thread_id: "thr_agents_1",
       profile_id: "profile_1",
@@ -295,7 +300,7 @@ afterEach(() => {
 /** The three surfaces this slice restyles, each mounted on its own. */
 const SURFACES: Array<[name: string, element: React.ReactNode]> = [
   ["thread panel", <ThreadPanel key="t" />],
-  ["deck", <AgentDeck key="d" />],
+  ["agents surface", <AgentsSurface key="a" />],
   ["inspector", <ContextInspector key="i" />],
 ];
 
@@ -405,10 +410,10 @@ describe("the mono face the user chooses cannot reach a fixed column", () => {
 
     // Both halves of the sweep have to have found something, or an empty result would
     // mean the fixture stopped rendering rather than that the rule holds. The surfaces
-    // draw the timeline's two columns, the Deck's three and the inspector's marker; and
-    // the terminal's face is genuinely in these surfaces — the header's working
-    // directory, the Deck's per-row path, the thread id, the changed-file paths and the
-    // command echo — so a walk finding no mono at all has stopped looking.
+    // draw the timeline's two columns and the inspector's marker; and the terminal's face
+    // is genuinely in these surfaces (the header's working directory, the agents
+    // surface's command echo, the thread id and the changed-file paths), so a walk
+    // finding no mono at all has stopped looking.
     expect(boxes, "no fixed-width box was found in any agent surface").toBeGreaterThan(4);
     expect(monoElements, "no text in the terminal's face was found to check").toBeGreaterThan(3);
 

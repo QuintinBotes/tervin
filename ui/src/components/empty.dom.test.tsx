@@ -965,6 +965,25 @@ const COMPOSED_SITES = [
   { file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-empty", chord: "thread.new" },
   { file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-empty", chord: "thread.new" },
   { file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-nomatch", control: "Clear" },
+  // Five on Agents. Three at zero, for the reason the Threads column has three: "none",
+  // "not read yet" and "could not be read" are different claims and only the first is news.
+  // One for a query or a filter that matches none of them, whose way out is the control
+  // beside the sentence rather than a chord, because nothing is missing and the table is
+  // full behind it.
+  { file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-empty", chord: "thread.new" },
+  { file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-empty", chord: "thread.new" },
+  { file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-empty", chord: "thread.new" },
+  { file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-nomatch", control: "Clear" },
+  // And the fifth is the empty queue, which is the one empty state in the product that
+  // deliberately does not point at anything that would fill it: nothing a person presses
+  // puts a request there. An agent asking to run something does, which is not an action a
+  // sentence could offer. What it offers instead is where the answers already given are
+  // kept, because the question somebody brings to an empty queue is "did I miss one".
+  {
+    file: "surfaces/agents/AgentsSurface.tsx",
+    testId: "agents-inbox-empty",
+    chord: "surface.ledger",
+  },
 ];
 
 const SURFACES: Record<string, { lists: boolean; because?: string }> = {
@@ -1056,6 +1075,7 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
       "no route out of it to offer; the absence of edges is a sentence of the dock's own " +
       "beside it, and it is not an empty state either, because the graph is not empty.",
   },
+  "surfaces/agents/AgentsSurface.tsx": { lists: true },
   "surfaces/terminal/TerminalSurface.tsx": { lists: true },
   "surfaces/terminal/ThreadsColumn.tsx": { lists: true },
   "components/KeyReference.tsx": { lists: true },
