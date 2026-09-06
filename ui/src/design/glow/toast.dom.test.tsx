@@ -91,6 +91,24 @@ describe("the Glow toast", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
+  it("names_its_action_by_the_test_id_it_was_given_and_by_nothing_when_it_was_not", () => {
+    const { container } = render(
+      <Toast
+        tone="info"
+        text={LAUNCHED}
+        action={{ label: "Dismiss", testId: "notice-dismiss", onSelect: () => {} }}
+      />,
+    );
+    expect(container.querySelector('[data-testid="notice-dismiss"]')).not.toBeNull();
+    cleanup();
+    const bare = render(
+      <Toast tone="info" text={LAUNCHED} action={{ label: "View", onSelect: () => {} }} />,
+    );
+    expect(bare.container.querySelector(".glow-toast-action")!.hasAttribute("data-testid")).toBe(
+      false,
+    );
+  });
+
   it("draws_no_control_at_all_where_there_is_nothing_to_do_about_it", () => {
     // And in particular no close button. A toast takes itself away, so a control offering
     // to do the one thing it was going to do is a control asking the reader for nothing.

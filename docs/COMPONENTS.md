@@ -385,7 +385,10 @@ itself away. Enter `glow-toast-in` over `--motion-toast-in` (**240**), a rise of
 opacity; exit `glow-toast-out` over `--motion-toast-out` (**200**). `role="status"` and not
 `alert`, which interrupts. The list lives in the store: `ui/src/lib/toasts.ts` holds the
 slice, the dwell is `lib/dwell.ts`'s one rule for every sentence Tervin raises by itself,
-and hovering stops the clock. `toast.dom.test.tsx`: 8 tests; `lib/toasts.test.ts`: 11.
+and hovering stops the clock. An action may carry a `testId`, which is the one stable name
+a harness can dismiss a standing notice by: the e2e helpers read `notice-dismiss` rather than
+the label, and the name went missing when the notice became a `Toast`.
+`toast.dom.test.tsx`: 9 tests; `lib/toasts.test.ts`: 11.
 
 ### Table: `.glow-table` / `.glow-row` / `.glow-cell`
 

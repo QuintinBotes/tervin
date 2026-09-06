@@ -45,6 +45,13 @@ export type ToastTone = "info" | "good" | "warn" | "bad";
 export interface ToastAction {
   label: string;
   onSelect: () => void;
+  /**
+   * A stable name for the control, for a harness that dismisses a standing notice before it
+   * photographs a frame. The e2e helpers read `notice-dismiss` by this name and not by the
+   * label, because a label is copy and copy moves; the name lived on the retired
+   * `NoticeStrip` and went with it when the notice became a `Toast`.
+   */
+  testId?: string;
 }
 
 /** One toast on screen. */

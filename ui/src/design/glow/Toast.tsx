@@ -48,7 +48,12 @@ export function Toast({ tone, text, leaving, action, onHold, onRelease }: ToastP
       <span className="dot glow-toast-dot" aria-hidden="true" />
       <span className="glow-toast-text">{text}</span>
       {action ? (
-        <button type="button" className="glow-toast-action" onClick={action.onSelect}>
+        <button
+          type="button"
+          className="glow-toast-action"
+          data-testid={action.testId}
+          onClick={action.onSelect}
+        >
           {action.label}
         </button>
       ) : null}
