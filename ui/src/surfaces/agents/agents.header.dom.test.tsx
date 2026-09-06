@@ -76,7 +76,7 @@ describe("the surface header's New Thread button", () => {
     getByRole("button", { name: "New Thread" }).click();
 
     // Deselected, which is what makes the composer start a Thread instead of
-    // continuing one — and useless from the terminal surface, where it is not drawn.
+    // continuing one. It is useless from the terminal surface, where it is not drawn.
     expect(useWorkspace.getState().activeThreadId).toBeNull();
     expect(useWorkspace.getState().surface).toBe("agents");
   });
@@ -108,8 +108,8 @@ describe("the Agents surface header", () => {
     expect(
       render(<AgentsSurface />).container.querySelector(".surface-title")?.textContent,
       // "needs", singular, because the subject of the sentence is the one that is
-      // waiting rather than the two that exist. The reference build never inflects this
-      // — it was counting held requests there rather than agents.
+      // waiting rather than the two that exist. The reference build never inflects this,
+      // because it was counting held requests there rather than agents.
     ).toBe("1 of 2 agents needs you");
   });
 

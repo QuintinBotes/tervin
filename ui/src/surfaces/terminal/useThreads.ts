@@ -185,11 +185,19 @@ export interface ThreadCard {
   /** Where it is working and what that directory is, or null where nothing has said. */
   where: string | null;
   whereTitle: string;
+  /**
+   * The state's colour and the whole word beside it, `· observed` suffix included.
+   *
+   * The suffix is part of the label rather than something the column appends, because it
+   * is a claim about what Tervin can do and not a decoration: a call site that composes it
+   * is a call site that can forget it. This card used to carry an `observed` boolean and
+   * let `ThreadsColumn` build the string, which is the shape `useAgents` already refused
+   * for the same reason. Five surfaces draw this marker and `app.threadstate.dom.test.tsx`
+   * holds them to it character for character.
+   */
   pill: { state: PillState; label: string };
   /** Which of the Card's five states this card is drawn in. */
   card: CardState;
-  /** `observed` where Tervin can see the Thread and not stop it. Never dropped. */
-  observed: boolean;
   gate: { word: string; why: string; enforceable: boolean };
   /** What it last did, or the restart that took its events. Null on a fresh Thread. */
   action: string | null;
@@ -413,7 +421,13 @@ export function useThreads() {
         whereTitle: [profile?.name ?? thread.runtimeId, cwd, placement?.claim]
           .filter(Boolean)
           .join("\n"),
-        pill: { state: PILL_FOR[group], label: status.label },
+        pill: {
+          state: PILL_FOR[group],
+          // The suffix is decided here and never at the call site, for the reason on the
+          // field: it is the honesty rule's own marker, and a component that composes it is
+          // a component that can leave it off.
+          label: status.enforceable ? status.label : `${status.label} · observed`,
+        },
         // Selection wins over activity, because the card's ring is answering "which one
         // am I reading" and the pill beside it already answers "what is it doing".
         card:
@@ -424,7 +438,6 @@ export function useThreads() {
               : group === "waiting"
                 ? "waiting"
                 : "idle",
-        observed: !status.enforceable,
         gate: {
           word: status.enforceable ? t("gate.stoppable") : t("gate.unstoppable"),
           why: status.note ?? t("deck.gate.why"),

@@ -104,6 +104,33 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
     expect(card.pill).toEqual({ state: "waiting", label: "waiting for permission" });
   });
 
+  it("writes_the_observed_marker_into_the_label_and_leaves_it_off_where_it_would_be_false", () => {
+    // Both directions, because the marker is only informative if its absence is. It is
+    // composed here rather than in `ThreadsColumn`, which is where it used to be built out
+    // of a boolean on the card: a component that assembles the honesty rule's own marker
+    // is a component that can leave it off, and the four other surfaces drawing the same
+    // string would not have noticed.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          permissions: {
+            mode: "acceptEdits",
+            tervin_can_intercept: false,
+            explanation: "The runtime gates its own calls.",
+            denials: [],
+          } as unknown as api.PermissionState,
+        }),
+      },
+    });
+    expect(only().card.pill.label).toBe("executing · observed");
+
+    cleanup();
+    // Nothing has reported that Tervin cannot intercept, and an absent report is not an
+    // unenforceable one, so the same state carries no suffix at all.
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    expect(only().card.pill.label).toBe("executing");
+  });
+
   it("draws_a_state_this_build_has_never_seen_still_rather_than_guessing_at_it", () => {
     // `deckGroup` files an unrecognised state under idle, which is the honest answer to
     // "Tervin cannot tell": the pill is drawn without the loop the two live ones carry.

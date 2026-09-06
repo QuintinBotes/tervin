@@ -6,7 +6,7 @@
  * Three claims, and two of them are about what is *not* said.
  *
  * A file one Thread changed names that Thread. A file two Threads changed names both
- * and says Tervin does not merge them : and nowhere in the surface is there a control
+ * and says Tervin does not merge them, and nowhere in the surface is there a control
  * that would, because §4.1 asks for the overlap to be surfaced and explicitly not
  * resolved. A file no Thread claimed gets neither sentence: an agent that edited
  * through a shell command leaves no attribution event, and the Thread that happened to
@@ -118,7 +118,7 @@ describe("who changed the file on screen", () => {
     // scope, where the change is uncommitted *and* staged.
     //
     // The scope is chosen with a chip now rather than a `<select>`, and the chip's label
-    // is one word : "Staged" : because three of them have to sit across a 236px column.
+    // is one word, "Staged", because three of them have to sit across a 236px column.
     // That is why this claim matters more than it did: the chip is the short form and
     // this sentence is the only place the scope is written out in full.
     vi.spyOn(api, "gitDiff").mockResolvedValue([fileDiff("src/lib.rs")]);
@@ -200,7 +200,7 @@ describe("who changed the file on screen", () => {
     expect(view.queryByText(/No agent reported changing this file/)).toBeNull();
     expect(view.queryByText(/Authored by/)).toBeNull();
     // And the header over the diff says nothing either. It carries a four-word version of
-    // the same claim : "changed by Claude Code" : and the redesign gave it a third state
+    // the same claim, "changed by Claude Code", and the redesign gave it a third state
     // that is the one this test is about: absent, because a slot where a name goes reads
     // as "nobody" and nobody is a finding.
     expect(view.queryByText(/no agent reported changing it/)).toBeNull();

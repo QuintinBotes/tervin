@@ -250,12 +250,11 @@ export function ThreadsColumn() {
                   <div className="row" style={{ gap: "var(--dc-2)", flexWrap: "wrap", alignItems: "center" }}>
                     {/* The word is always drawn and the colour only reinforces it. The
                         observed suffix stays on the state, where the five surfaces that
-                        draw it agree character for character. */}
+                        draw it agree character for character, and `useThreads` is what
+                        composes it: a marker built at a call site is one a call site can
+                        leave off. */}
                     <span data-testid="threads-state" title={card.gate.why}>
-                      <Pill
-                        state={card.pill.state}
-                        label={card.observed ? `${card.pill.label} · observed` : card.pill.label}
-                      />
+                      <Pill state={card.pill.state} label={card.pill.label} />
                     </span>
                     {/* Whether an answer here would actually stop anything, as a word on
                         every card rather than only on the ones where the answer is no: a

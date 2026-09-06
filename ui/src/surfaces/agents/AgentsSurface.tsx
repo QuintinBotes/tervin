@@ -320,7 +320,11 @@ export function AgentsSurface() {
                             {/* The word is always drawn and the colour only reinforces it.
                                 The `observed` suffix arrives inside the label, because the
                                 surfaces that draw it agree character for character and a
-                                call site that composed it is one that could leave it off. */}
+                                call site that composes it is one that can leave it off.
+                                That is a defect this tree has had rather than a rule nobody
+                                has broken: `ThreadsColumn` built the string from a boolean
+                                on its card until 2c's fix round moved the composition into
+                                `useThreads`, beside the one this row reads. */}
                             <span data-testid="agents-status" title={row.gate.why}>
                               <Pill state={row.pill.state} label={row.pill.label} />
                             </span>
