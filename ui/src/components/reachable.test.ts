@@ -69,15 +69,15 @@ describe("every component is reachable", () => {
   const contents = new Map(files.map((f) => [f, readFileSync(f, "utf8")]));
 
   for (const component of componentFiles()) {
-    const replacement = RETAINED_FOR_RETIREMENT[component];
-    if (replacement !== undefined) {
-      const name = component.replace(/\.tsx$/, "");
-      it(`${name} is retained for retirement and no source imports it`, () => {
+    if (component === "ReviewPanel.tsx") {
+      it("ReviewPanel is retained for retirement and no source imports it", () => {
         const importers = [...contents.values()].filter((text) =>
-          new RegExp(`from\\s+["'][^"']*\\b${name}(?:\\.tsx)?["']`).test(text),
+          /from\s+["'][^"']*\bReviewPanel(?:\.tsx)?["']/.test(text),
         );
         expect(importers).toEqual([]);
-        expect(readFileSync(join(SRC, "App.tsx"), "utf8")).toContain(replacement);
+        expect(readFileSync(join(SRC, "App.tsx"), "utf8")).toContain(
+          'from "./surfaces/review/ReviewSurface"',
+        );
       });
       continue;
     }
