@@ -9,11 +9,11 @@
  * true. They are facts about the *arrangement*, which is the thing no test in this
  * repository was measuring:
  *
- * - **The list's own controls had a band each.** The filter box appeared at five Threads
- *   and Forget all at one stored Thread, on separate rows, so the ordinary workspace —
- *   more than five Threads, some of them read back from disk — opened the Deck with two
- *   full-width bands before the first agent. They are the same kind of control: neither
- *   is about a row, and both are about the list.
+ * The band claim moved with the Thread list into
+ * `surfaces/terminal/threads.chrome.dom.test.tsx`, where the list is drawn now. What is
+ * left is the half about a row's own controls, which the Deck still draws on the Agents
+ * surface until Task 3 re-composes it.
+ *
  * - **The three controls a row can carry followed two rules.** Rename and Forget wait for
  *   the row to be hovered or focused; Plan was drawn permanently. A dozen agents that had
  *   each proposed a plan is a dozen buttons standing in the lane the eye runs down to
@@ -81,54 +81,6 @@ beforeEach(() => {
     tasks: [],
     keybindings: {},
     threadsLoaded: "loaded",
-  });
-});
-
-describe("the Deck's own chrome, above the list", () => {
-  it("puts_the_list_s_two_controls_in_one_band_rather_than_a_band_each", () => {
-    useWorkspace.setState({ threads: busy() });
-    const view = render(<AgentDeck />);
-
-    const filter = view.getByTestId("deck-filter");
-    const forgetAll = view.getByTestId("deck-forget-all");
-
-    // The claim: one band. Asserted as a shared parent rather than by counting rows,
-    // because the count would have to be told which rows are chrome and which are group
-    // headings, and a test that has to be told that is a test that can be told wrong.
-    expect(
-      filter.parentElement,
-      "the filter box and Forget all are back in separate bands",
-    ).toBe(forgetAll.parentElement);
-
-    // And the band is above the list rather than inside it: the first group heading comes
-    // after it, which is what makes it chrome rather than a row.
-    const deck = view.getByRole("region", { name: "Deck" });
-    const order = [...deck.querySelectorAll<HTMLElement>("[data-testid]")].map((el) =>
-      el.getAttribute("data-testid"),
-    );
-    expect(order.indexOf("deck-filter")).toBeLessThan(order.indexOf("deck-group-working"));
-    expect(order.indexOf("deck-forget-all")).toBeLessThan(order.indexOf("deck-group-working"));
-  });
-
-  it("keeps_each_control_on_the_threshold_that_already_decided_whether_to_draw_it", () => {
-    // Merging two bands into one must not have merged the two conditions. A single
-    // stored Thread is under the filter's threshold of five and over Forget all's of one,
-    // so exactly one of the pair belongs on screen — and the band is still drawn, because
-    // it has something in it.
-    useWorkspace.setState({ threads: { thr_deck: thread({ storedOnly: true }) } });
-    const view = render(<AgentDeck />);
-
-    expect(view.queryByTestId("deck-filter")).toBeNull();
-    expect(view.queryByTestId("deck-forget-all")).not.toBeNull();
-
-    // And nothing at all where neither has anything to do, which is the rule this band
-    // inherits from the two it replaced: a bar that is always present and usually empty
-    // is furniture between the reader and the rows.
-    cleanup();
-    useWorkspace.setState({ threads: { thr_deck: thread() } });
-    const quiet = render(<AgentDeck />);
-    expect(quiet.queryByTestId("deck-filter")).toBeNull();
-    expect(quiet.queryByTestId("deck-forget-all")).toBeNull();
   });
 });
 

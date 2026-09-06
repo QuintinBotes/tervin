@@ -20,9 +20,9 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
-import { ThreadPanel } from "./ThreadPanel";
+import * as api from "../../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../../lib/store";
+import { Composer } from "./Composer";
 
 /**
  * Codex's own words, copied from `codex_capabilities()`.
@@ -121,8 +121,8 @@ beforeEach(() => {
 
 /** Type into the composer and press the button. */
 function compose(text: string) {
-  const { getByTestId } = render(<ThreadPanel />);
-  const composer = getByTestId("thread-composer") as HTMLTextAreaElement;
+  const { getByTestId } = render(<Composer />);
+  const composer = getByTestId("composer-box") as HTMLTextAreaElement;
   fireEvent.change(composer, { target: { value: text } });
   return { getByTestId, composer };
 }
@@ -137,7 +137,7 @@ describe("the composer, on a runtime with no process between turns", () => {
     });
 
     const { getByTestId } = compose("now do the tests");
-    fireEvent.click(getByTestId("thread-send"));
+    fireEvent.click(getByTestId("composer-send"));
 
     expect(send).toHaveBeenCalledWith("thr_codex", "now do the tests", []);
     // The whole defect in one assertion. A Codex session between turns is not dead,
@@ -153,7 +153,7 @@ describe("the composer, on a runtime with no process between turns", () => {
     const { getByTestId } = compose("carry on");
     // The label is the user's only warning before clicking. "Start Thread" on a
     // session that is about to be continued is a lie about what the click does.
-    expect(getByTestId("thread-send").textContent).toBe("Send");
+    expect(getByTestId("composer-send").textContent).toBe("Send");
   });
 
   it("starts a Thread when the session has no id to resume from", async () => {
@@ -174,8 +174,8 @@ describe("the composer, on a runtime with no process between turns", () => {
     });
 
     const { getByTestId } = compose("start over");
-    expect(getByTestId("thread-send").textContent).toBe("Start Thread");
-    fireEvent.click(getByTestId("thread-send"));
+    expect(getByTestId("composer-send").textContent).toBe("Start Thread");
+    fireEvent.click(getByTestId("composer-send"));
 
     expect(start).toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
@@ -194,13 +194,13 @@ describe("the composer, while a turn is in flight", () => {
     // This button was disabled once, with the sentence below as the whole of the
     // answer. It is live because there is now something for it to do, and it is
     // labelled for that rather than for sending, which is not what the click does.
-    const button = getByTestId("thread-send") as HTMLButtonElement;
+    const button = getByTestId("composer-send") as HTMLButtonElement;
     expect(button.disabled).toBe(false);
     expect(button.textContent).toBe("Hold");
     // Verbatim and first, because the point is that the reason comes from the adapter
     // that would do the refusing. A sentence written here would be wrong for ACP, wrong
     // for a model endpoint, and unfixable from the interface when a runtime changes.
-    const shown = getByTestId("thread-turn-limit").textContent ?? "";
+    const shown = getByTestId("composer-turn-limit").textContent ?? "";
     expect(shown.startsWith(CODEX_REFUSAL)).toBe(true);
     // What Tervin does about it is Tervin's own claim and stays outside the quotation:
     // Codex refuses a second turn, and it has queued nothing.
@@ -223,7 +223,7 @@ describe("the composer, while a turn is in flight", () => {
 
     expect(send).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
-    expect(getByTestId("thread-queued-prompt").textContent).toBe("and another thing");
+    expect(getByTestId("composer-queued-prompt").textContent).toBe("and another thing");
   });
 
   it("says the reason is missing rather than disabling in silence anyway", () => {
@@ -237,8 +237,8 @@ describe("the composer, while a turn is in flight", () => {
     useWorkspace.setState({ activeThreadId: "thr_codex", threads: { thr_codex: thread } });
 
     const { getByTestId } = compose("and another thing");
-    expect((getByTestId("thread-send") as HTMLButtonElement).disabled).toBe(true);
-    const shown = getByTestId("thread-turn-limit").textContent ?? "";
+    expect((getByTestId("composer-send") as HTMLButtonElement).disabled).toBe(true);
+    const shown = getByTestId("composer-turn-limit").textContent ?? "";
     expect(shown).toContain("turn already in flight");
     expect(shown).toContain("did not say why");
   });
@@ -250,7 +250,7 @@ describe("the composer, while a turn is in flight", () => {
       activeThreadId: "thr_codex",
       threads: { thr_codex: codexThread({ accepts_input: true, turn_active: false }) },
     });
-    const { queryByTestId } = render(<ThreadPanel />);
-    expect(queryByTestId("thread-turn-limit")).toBeNull();
+    const { queryByTestId } = render(<Composer />);
+    expect(queryByTestId("composer-turn-limit")).toBeNull();
   });
 });

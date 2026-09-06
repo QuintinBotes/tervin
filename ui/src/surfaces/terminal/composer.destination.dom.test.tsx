@@ -29,10 +29,11 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace, type Pane, type ThreadView } from "../lib/store";
-import { leaf } from "../lib/panes";
-import { ThreadPanel, abbreviatePath } from "./ThreadPanel";
+import * as api from "../../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace, type Pane, type ThreadView } from "../../lib/store";
+import { leaf } from "../../lib/panes";
+import { Composer } from "./Composer";
+import { abbreviatePath } from "./useComposer";
 
 /** The project the window was launched in — the real repository, in the incident. */
 const PROJECT = "/Users/agent/Projects/tervin";
@@ -149,7 +150,7 @@ beforeEach(() => {
 
 /** What the composer says it is about to do, as one string. */
 function destination(get: (id: string) => HTMLElement): string {
-  return get("thread-destination").textContent ?? "";
+  return get("composer-destination").textContent ?? "";
 }
 
 describe("the composer, before anything has been sent", () => {
@@ -157,12 +158,12 @@ describe("the composer, before anything has been sent", () => {
     const start = vi.spyOn(api, "threadStart");
     workspace(SCRATCH);
 
-    const { getByTestId } = render(<ThreadPanel />);
+    const { getByTestId } = render(<Composer />);
 
     // No Thread, nothing typed, nothing sent — and the directory is already on screen.
     // Said after the fact, in the header of a Thread that is already editing, it is not
     // a guard; it is a record of what went wrong.
-    expect(getByTestId("thread-send").textContent).toBe("Start Thread");
+    expect(getByTestId("composer-send").textContent).toBe("Start Thread");
     expect(start).not.toHaveBeenCalled();
     expect(destination(getByTestId)).toContain(SCRATCH);
   });
@@ -170,22 +171,22 @@ describe("the composer, before anything has been sent", () => {
   it("names the path in full, where the header abbreviates away which checkout it is", () => {
     workspace(DEEP);
 
-    const { getByTestId, getByTitle } = render(<ThreadPanel />);
+    const { getByTestId } = render(<Composer />);
 
     const said = destination(getByTestId);
     expect(said).toContain(DEEP);
-    // The two things an abbreviation does to a path, and both are refused here: `~`
+    // The two things an abbreviation does to a path, and both are refused here: the tilde
     // drops the account, and the ellipsis drops everything above the last segments.
     expect(said).not.toContain("~");
     expect(said).not.toContain("…");
 
-    // The header, on the same screen, on the same directory. It is not being called
-    // wrong — this is what a header column has room for — but `…/crates/block-engine/src`
-    // is the same line under `tervin` and under `tervin-testbed`, which is exactly the
-    // check the owner made and the reason it did not catch anything.
-    const header = getByTitle(/Following the focused pane/);
-    expect(header.textContent).toBe(abbreviatePath(DEEP));
-    expect(header.textContent).not.toContain("tervin-testbed");
+    // The abbreviation the same directory gets in a header, which is what this sentence
+    // is refusing to be. `abbreviatePath` is not being called wrong: it is what a header
+    // column has room for. The point is that its answer is the same line under `tervin`
+    // and under `tervin-testbed`, which is exactly the check the owner made and the
+    // reason it did not catch anything.
+    expect(abbreviatePath(DEEP)).not.toContain("tervin-testbed");
+    expect(said).not.toBe(abbreviatePath(DEEP));
   });
 
   it("follows the focused pane into another checkout", async () => {
@@ -195,7 +196,7 @@ describe("the composer, before anything has been sent", () => {
     vi.spyOn(api, "followProjectRoot").mockResolvedValue(null);
     workspace(PROJECT);
 
-    const { getByTestId } = render(<ThreadPanel />);
+    const { getByTestId } = render(<Composer />);
     expect(destination(getByTestId)).toContain(PROJECT);
 
     // The real store action the `pane://cwd` listener calls when a shell reports a `cd`.
@@ -215,7 +216,7 @@ describe("the composer, before anything has been sent", () => {
   it("says the edits land in the directory itself when the project tree is shared", () => {
     workspace(SCRATCH);
 
-    const { getByTestId, getByLabelText } = render(<ThreadPanel />);
+    const { getByTestId, getByLabelText } = render(<Composer />);
     fireEvent.click(getByLabelText("Share the project directory"));
 
     // `placementNote`'s shared sentence — "Editing the project directory directly" —
@@ -230,7 +231,7 @@ describe("the composer, before anything has been sent", () => {
     // Before the environment read comes back there is no pane directory and no root to
     // name. `thread_start` with no cwd is not a Thread with no cwd — the host uses its
     // own project root — so the state that is unknown is which directory that is.
-    const { getByTestId } = render(<ThreadPanel />);
+    const { getByTestId } = render(<Composer />);
 
     const said = destination(getByTestId);
     expect(said).toContain("the project root");
@@ -240,15 +241,20 @@ describe("the composer, before anything has been sent", () => {
   it("says nothing about a Thread's directory on the terminal route", () => {
     workspace(SCRATCH);
 
-    const { getByTestId, queryByTestId } = render(<ThreadPanel />);
-    expect(queryByTestId("thread-destination")).not.toBeNull();
+    const { container, queryByTestId } = render(<Composer />);
+    expect(queryByTestId("composer-destination")).not.toBeNull();
 
-    fireEvent.click(getByTestId("composer-route-terminal"));
+    // The pair is a Glow `Segmented`, so an option is found by the name a reader sees.
+    fireEvent.click(
+      [
+        ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] [role="tab"]'),
+      ].find((option) => option.textContent === "Terminal")!,
+    );
 
     // A fill writes into the focused pane and starts no Thread. A directory sentence
     // about an agent, beside a button that reaches no agent, is the fake parity
     // DESIGN.md rejects — and the pane's own footer says where a fill lands.
-    expect(queryByTestId("thread-destination")).toBeNull();
+    expect(queryByTestId("composer-destination")).toBeNull();
   });
 });
 
@@ -260,7 +266,7 @@ describe("the composer, once a Thread is running", () => {
       threads: { thr_9c2f: runningThread(WORKTREE) },
     });
 
-    const { getByTestId } = render(<ThreadPanel />);
+    const { getByTestId } = render(<Composer />);
 
     // The next prompt goes to a session already working somewhere, and where that is
     // was decided when it started. The window has moved since — this is exactly the
@@ -278,7 +284,7 @@ describe("the composer, once a Thread is running", () => {
       threads: { thr_9c2f: runningThread(null) },
     });
 
-    const { getByTestId } = render(<ThreadPanel />);
+    const { getByTestId } = render(<Composer />);
 
     // An absence stated is correct; an absence filled in with the nearest plausible
     // directory is the defect this whole spec is about. The window's directory would
@@ -304,12 +310,12 @@ describe("the sentence and the call it describes", () => {
     vi.spyOn(api, "threadInfo").mockRejectedValue(new Error("no host in a DOM test"));
     workspace(DEEP);
 
-    const { getByTestId } = render(<ThreadPanel />);
+    const { getByTestId } = render(<Composer />);
     const said = destination(getByTestId);
 
-    fireEvent.change(getByTestId("thread-composer"), { target: { value: "rename the parser" } });
+    fireEvent.change(getByTestId("composer-box"), { target: { value: "rename the parser" } });
     await act(async () => {
-      fireEvent.click(getByTestId("thread-send"));
+      fireEvent.click(getByTestId("composer-send"));
     });
 
     // The whole reason the sentence is derived from the same expression `send` reads.

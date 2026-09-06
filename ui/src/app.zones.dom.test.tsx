@@ -257,13 +257,12 @@ function zones(): { bar: HTMLElement; surface: HTMLElement; floor: HTMLElement }
 /**
  * The pane tab row, whichever of the four sides it is on.
  *
- * Scoped to the surface area, because there are two tab strips in the v3 shell: the command
- * bar's surface switcher is a `tablist` too and it comes first in document order.
+ * Found by its own testid rather than by its role, because a `tablist` no longer names it:
+ * the command bar's surface switcher is one, and so are the Terminal surface's composer
+ * route pair and the dock's Threads or Roles choice, both drawn as a Glow `Segmented`.
  */
 function tabRow(): HTMLElement {
-  const strip = document.querySelector<HTMLElement>(
-    '[data-testid="surface-area"] [role="tablist"]',
-  );
+  const strip = document.querySelector<HTMLElement>('[data-testid="pane-tab-strip"]');
   if (!strip) throw new Error("the pane tab row is not on screen");
   return strip;
 }
@@ -590,7 +589,7 @@ describe("zone 3, the terminal canvas", () => {
     // so a document-wide count is the five tabs plus the panes'.
     await waitFor(() =>
       expect(
-        document.querySelectorAll('[data-testid="surface-area"] [role="tab"]').length,
+        document.querySelectorAll('[data-testid="pane-tab-strip"] [role="tab"]').length,
       ).toBe(2),
     );
 
@@ -833,11 +832,11 @@ describe("zone 3, the terminal canvas", () => {
     // so a document-wide count is the five tabs plus the panes'.
     await waitFor(() =>
       expect(
-        document.querySelectorAll('[data-testid="surface-area"] [role="tab"]').length,
+        document.querySelectorAll('[data-testid="pane-tab-strip"] [role="tab"]').length,
       ).toBe(2),
     );
     const tabs = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]'),
+      document.querySelectorAll<HTMLElement>('[data-testid="pane-tab-strip"] [role="tab"]'),
     );
     const selected = tabs.filter((t) => t.getAttribute("aria-selected") === "true");
     expect(selected).toHaveLength(1);

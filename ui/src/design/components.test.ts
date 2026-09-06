@@ -967,11 +967,17 @@ describe("teal as text", () => {
     // all `.label` or `.meta` spans built at their call sites; a fifth is the point at
     // which the gate word should be a component that owns both arms and both tooltips,
     // the way `FilterChip` took the chips.
+    //
+    // The fifth is the Terminal surface's Threads column, which is the Deck's gate word
+    // in its new place: `AgentDeck.tsx` keeps its copy until phase 2c retires it, so the
+    // pair is one claim drawn twice rather than a fifth call site. The component the
+    // paragraph above asks for is what settles both, and it is phase 3's.
     expect(uses.map((u) => u.split(":")[0]).sort()).toEqual([
       "components/AgentDeck.tsx",
       "components/ApprovalInbox.tsx",
       "components/ApprovalInbox.tsx",
       "shell/DefaultAgentChip.tsx",
+      "surfaces/terminal/ThreadsColumn.tsx",
     ]);
   });
 

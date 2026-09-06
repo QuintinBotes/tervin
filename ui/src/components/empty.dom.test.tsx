@@ -348,7 +348,9 @@ const SITES: Site[] = [
     because: "useDebug supplies the empty dock's Terminal chord; the mounted census checks it.",
   },
   {
-    file: "App.tsx",
+    // It moved with the surface: the well is `surfaces/terminal/` now, and this sentence
+    // is the well's own rather than the window's.
+    file: "surfaces/terminal/TerminalSurface.tsx",
     says: "No panes open.",
     kind: "list",
     routes: [{ chord: "pane.new" }],
@@ -953,11 +955,28 @@ const SITES: Site[] = [
 const COMPOSED_SITES = [
   { file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-empty", chord: "pane.new" },
   { file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-nomatch", control: "Clear the search and filters" },
+  // Four, because the Threads column answers three different things at zero and a fourth
+  // when a query matches none of them. "None", "not read yet" and "could not be read" are
+  // different claims and only the first is news: a relaunched window drew the first over a
+  // database holding ten Threads, which was a false sentence about the one thing the
+  // column exists to list. All three offer the same chord, because the same act fills the
+  // list whichever is true.
+  { file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-empty", chord: "thread.new" },
+  { file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-empty", chord: "thread.new" },
+  { file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-empty", chord: "thread.new" },
+  { file: "surfaces/terminal/ThreadsColumn.tsx", testId: "threads-nomatch", control: "Clear" },
 ];
 
 const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "surfaces/debug/DebugSurface.tsx": { lists: true },
-  "App.tsx": { lists: true },
+  "App.tsx": {
+    lists: false,
+    because:
+      "The switch between the surfaces, and no list of its own. The one empty state it " +
+      "drew was the well's, 'No panes open.', and it moved with the well into " +
+      "surfaces/terminal/TerminalSurface.tsx, where the sentence belongs to the thing " +
+      "that is absent rather than to the window around it.",
+  },
   "components/AgentDeck.tsx": { lists: true },
   // Was `lists: false` on the argument that the queue is absent entirely when nothing is
   // waiting, so there is no empty state to record. The redesign draws the band either
@@ -1021,6 +1040,24 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "surfaces/settings/ledger.tsx": { lists: false, because: "The seal's controls; the runs live on the Ledger surface." },
   "surfaces/settings/macos.tsx": { lists: false, because: "A fixed set of notification switches." },
   "surfaces/settings/terminal.tsx": { lists: false, because: "Shell and profile forms; the profile list always has the default row." },
+  "surfaces/terminal/Composer.tsx": {
+    lists: false,
+    because:
+      "One box and the controls around it. Its two lists are the held prompts and the " +
+      "at-sign path picker, and both are absences rather than empty states: a composer " +
+      "holding nothing draws no queue, and `PathComplete` one level down owns the " +
+      "sentence for a query that matches no file.",
+  },
+  "surfaces/terminal/Dock.tsx": {
+    lists: false,
+    because:
+      "The graph and the track. A fleet with no agents in it is the Glow `Graph`'s own " +
+      "'No agents running', which is a panel inside a dock rather than a surface and has " +
+      "no route out of it to offer; the absence of edges is a sentence of the dock's own " +
+      "beside it, and it is not an empty state either, because the graph is not empty.",
+  },
+  "surfaces/terminal/TerminalSurface.tsx": { lists: true },
+  "surfaces/terminal/ThreadsColumn.tsx": { lists: true },
   "components/KeyReference.tsx": { lists: true },
   "components/Mark.tsx": { lists: false, because: "The mark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { lists: true },
@@ -1863,7 +1900,12 @@ describe("a workspace with nothing in it lands somewhere legible", () => {
       useWorkspace.setState({ tabs: [], activeTabId: null, panes: {} });
     });
 
-    const empty = view.container.querySelector(".empty") as HTMLElement;
+    // Inside the stack rather than the first `.empty` in the document: the Terminal
+    // surface has three columns now, and a workspace with no panes in it usually has no
+    // Threads either, so the column beside the well draws its own empty state first.
+    const empty = view.container.querySelector(
+      '[data-testid="terminal-stack"] .empty',
+    ) as HTMLElement;
     expect(empty, "a workspace with no pane in it drew nothing at all").toBeTruthy();
     expect(empty.textContent).toContain("No panes open");
     expect([...empty.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual([

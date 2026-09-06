@@ -86,13 +86,10 @@ import {
   type TriggerRunPorts,
   type TriggerThreadPorts,
 } from "./lib/triggers";
-import { PaneTree } from "./components/PaneTree";
 // The v3 shell. `ui/src/shell/` is the furniture the design draws around a surface, as
 // against `ui/src/components/`, which is the surfaces themselves. `Shell` is the frame the
 // window is: the bar, the rail, the surface area and the toast host, in one grid.
 import { Shell } from "./shell/Shell";
-import { StatusBar } from "./shell/StatusBar";
-import { SearchOverlay } from "./components/SearchOverlay";
 import { ThreadPanel } from "./components/ThreadPanel";
 import { ReviewSurface as ReviewChangesSurface } from "./surfaces/review/ReviewSurface";
 import { ApprovalSheet } from "./components/ApprovalSheet";
@@ -112,12 +109,16 @@ import { DebugSurface } from "./surfaces/debug/DebugSurface";
 import { UnbuiltSurface } from "./components/UnbuiltSurface";
 import { HistorySurface } from "./surfaces/history/HistorySurface";
 import { LedgerSurface } from "./surfaces/ledger/LedgerSurface";
+// Terminal is `surfaces/terminal/`, and the three columns are its composition rather
+// than this file's: the well keeps every rule it had, and Threads and the dock arrive
+// beside it. `ExplorerColumn` and `FrameHint` below are exported for it, because both
+// are still shared with the surfaces that have not been re-composed yet.
+import { TerminalSurface } from "./surfaces/terminal/TerminalSurface";
 import { FileExplorer, type ExplorerSurface } from "./components/FileExplorer";
 import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
 import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
-import { Shortcut } from "./components/Shortcut";
 import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
@@ -1276,189 +1277,6 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
 // ----------------------------------------------------------------- surfaces
 
 /**
- * Terminal: tab strip plus the pane tree. One column, full width.
- *
- * **A tab's panes mount the first time it is shown, and are never unmounted again.**
- * This is not a rendering optimisation missed — it is the opposite, and it is what
- * makes a background command possible at all. `TerminalPane`'s cleanup closes the PTY,
- * so a tab rendered only while selected loses its shell the moment you switch away: a
- * build started in one tab was killed by moving to another, and the Blocks list could
- * never hold a running row because reaching it unmounted the pane that was running.
- *
- * Mounting is deferred to first view rather than done for every tab up front, and the
- * reason is measured rather than theoretical: concurrent login shells contend badly on
- * a real machine — `crates/tervin-app/tests/blocks_end_to_end.rs` has eight of them,
- * two of which sat for thirty seconds without drawing a prompt. Restoring twelve tabs
- * must not begin with twelve `zsh -l` at once, and a tab nobody has opened has nothing
- * running to preserve.
- *
- * The cost of what does stay mounted is real and worth naming: N terminals hold N
- * scrollback buffers and N renderer contexts, and a browser drops the oldest WebGL
- * context somewhere around sixteen. `TerminalPane` already survives that — it disposes
- * the addon on context loss and falls back to the DOM renderer for that pane.
- *
- * `display: none` rather than an off-screen position, so a hidden pane measures zero,
- * `safeFit` declines to resize it, and its shell is never told about a size change it
- * cannot see. `ResizeObserver` fires again when the box comes back, which is the fit.
- */
-function TerminalSurface({ visible }: { visible: boolean }) {
-  const s = useWorkspace();
-  const keymap = useKeymap();
-  const { tabBarPosition, explorerVisible, explorerSide } = s.appearance;
-  const tabsVertical = tabBarPosition === "left" || tabBarPosition === "right";
-  const activeTab = s.tabs.find((t) => t.id === s.activeTabId);
-
-  // Tabs that have been on screen. A ref rather than state, and written during render
-  // rather than in an effect, because it must be true *for this render*: deciding it
-  // afterwards would leave a newly selected tab blank for a frame while its terminal
-  // mounted. Writing it is idempotent, so a double-invoked render changes nothing.
-  const everShown = useRef(new Set<string>());
-  if (visible && s.activeTabId) everShown.current.add(s.activeTabId);
-  // A closed tab's id is never coming back — pane and tab ids are generated per run.
-  for (const id of everShown.current) {
-    if (!s.tabs.some((t) => t.id === id)) everShown.current.delete(id);
-  }
-
-  const panes = (
-    <div
-      className="grow"
-      style={{
-        display: "flex",
-        // Stretch, not centre: centring leaves the divider colour showing as bands
-        // above and below each pane.
-        alignItems: "stretch",
-        minHeight: 0,
-        minWidth: 0,
-        background: "var(--tervin-line)",
-        position: "relative",
-      }}
-    >
-      {s.searchOpen && <SearchOverlay paneId={activeTab?.activePaneId ?? null} />}
-      {!activeTab?.root && (
-        <div className="empty">
-          {/* The chord is the useful half of this sentence, so it is read from the
-              binding rather than written here. Unbound, the sentence says where the
-              action still is instead of naming a key that does nothing: the palette
-              is reachable from the top bar whatever its own chord is. This used to
-              be that branch written out by hand, one of a kind in the product;
-              `Shortcut` is the same decision made in one place for the eleven empty
-              states spec 20.13 puts a route on. */}
-          No panes open.{" "}
-          <Shortcut action="pane.new" otherwise="New pane in the command palette" /> opens
-          one.
-        </div>
-      )}
-      {s.tabs.map((tab) => {
-        if (!tab.root || !everShown.current.has(tab.id)) return null;
-        const shown = visible && tab.id === s.activeTabId;
-        return (
-          <div
-            key={tab.id}
-            style={{ display: shown ? "flex" : "none", flex: 1, minWidth: 0, minHeight: 0 }}
-          >
-            <PaneTree
-              node={tab.root}
-              // Null for a tab nobody is looking at, and for every tab while another
-              // surface is up. `TerminalPane` calls `term.focus()` on the active pane,
-              // and a hidden pane taking focus would send what you type in the History
-              // search box to a shell.
-              activePaneId={shown ? tab.activePaneId : null}
-              zoomedPaneId={tab.zoomedPaneId}
-              onFocus={s.setActivePane}
-              onResize={s.resizeFocusedSplit}
-              onMoveDivider={s.moveFocusedDivider}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
-
-  // The panes and the line under them.
-  //
-  // It was a bordered, rounded frame around both, one per window rather than one per pane,
-  // drawn in the accent, with the terminal inside it. The v3 shell took it away and the
-  // reason is the design's whole first idea: the well *is* the surface, and a frame around
-  // it says the terminal is a thing placed on a page. What is left is the stack, which is
-  // what made the four tab positions one arrangement: the hint belongs to the terminal
-  // rather than to the strip, so with the strip at the bottom it still sits above it and
-  // under the panes.
-  //
-  // **Three properties this element and every ancestor of it may never grow, and the reason
-  // is not taste.** No `filter`, no `transform`, no `opacity` below 1. xterm's canvas and
-  // WebGL renderers draw into their own layers, and any of the three forces the compositor
-  // to rasterise that layer through a second pass: on the WebGL renderer it drops the fast
-  // path outright, and on the canvas renderer it resamples the grid, which is a terminal
-  // rendered blurry. The inactive-pane dim in `PaneTree` is the shape a fade has to take
-  // instead: a sibling layer over the pane, composited once.
-  const well = (
-    <div
-      className="col grow"
-      data-testid="terminal-stack"
-      style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
-    >
-      {panes}
-      <FrameHint keymap={keymap} />
-    </div>
-  );
-
-  // One layout for all four tab positions: the strip and the panes go in a row or a
-  // column, in one order or the other. A branch per side would drift out of step.
-  const withTabs = (
-    <div
-      className={tabsVertical ? "row grow" : "col grow"}
-      style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
-    >
-      {tabBarPosition === "top" || tabBarPosition === "left" ? (
-        <>
-          <TabStrip />
-          {well}
-        </>
-      ) : (
-        <>
-          {well}
-          <TabStrip />
-        </>
-      )}
-    </div>
-  );
-
-  // The tabs, the well and the line of facts under them: the centre column, which is
-  // what the status bar belongs to rather than to the window.
-  //
-  // Inside this wrapper and not beside the explorer, because the explorer is a column
-  // standing between the window edge and the well and the bar describes the pane, not the
-  // tree beside it. The design draws the band under the centre column for the same
-  // reason. `minHeight: 0` again at this level: the bar is `flex: none` and the well
-  // above it must still be allowed to shrink, which a `min-height: auto` default would
-  // refuse the moment a run of output made the panes taller than the window.
-  const centre = (
-    <div className="col grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
-      {withTabs}
-      <StatusBar />
-    </div>
-  );
-
-  if (!explorerVisible) return centre;
-
-  return (
-    <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
-      {explorerSide === "left" ? (
-        <>
-          <ExplorerColumn where="terminal" />
-          {centre}
-        </>
-      ) : (
-        <>
-          {centre}
-          <ExplorerColumn where="terminal" />
-        </>
-      )}
-    </div>
-  );
-}
-
-/**
  * The file explorer's column, with a draggable edge.
  *
  * Width is persisted with the same value the two-column surfaces use, so the layout
@@ -1470,7 +1288,7 @@ function TerminalSurface({ visible }: { visible: boolean }) {
  * would make every query for one of them ambiguous, and a test that silently picked the
  * hidden column would be a test about nothing.
  */
-function ExplorerColumn({ where }: { where: ExplorerSurface }) {
+export function ExplorerColumn({ where }: { where: ExplorerSurface }) {
   const s = useWorkspace();
   const width = Math.max(180, Math.min(s.listColumnWidth, 520));
   const onLeft = s.appearance.explorerSide === "left";
@@ -2258,6 +2076,12 @@ export function TabStrip({
       ref={stripRef}
       className={vertical ? "col" : "row"}
       role="tablist"
+      // Named, because `role="tablist"` no longer identifies this strip inside the
+      // surface area: the Terminal surface's composer draws the route pair as a Glow
+      // `Segmented`, which is a tablist too, and the dock draws a second one. A query
+      // that found the strip by its role alone would now pick whichever came first in
+      // document order, which is the same ambiguity `ExplorerColumn` names above.
+      data-testid="pane-tab-strip"
       aria-orientation={vertical ? "vertical" : "horizontal"}
       // No border, no background, no radius, in any of the four positions. The strip is
       // part of zone 3 and the well below it is the subject; a rule between the two would
@@ -3084,7 +2908,7 @@ const ZONE_HINT_ACTIONS = ["pane.split.right", "inspector.toggle"];
  * `data-testid` is still `zone-hint`. It names which zone the hint belongs to and that
  * has not changed; renaming it would only cost every test that reads it its history.
  */
-function FrameHint({ keymap }: { keymap: Keymap }) {
+export function FrameHint({ keymap }: { keymap: Keymap }) {
   const bindings = keymap.all();
   const hints = ZONE_HINT_ACTIONS.map((id) => {
     const keys = keymap.keysFor(id);

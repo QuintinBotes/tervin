@@ -15,21 +15,18 @@
  * start from a surface the Deck is *not* on, because a test that starts on Agents
  * would pass against a control that navigates nowhere at all.
  *
- * ## And what a row says once you are there
+ * ## What used to be here
  *
- * The redesign gives the Deck three right-aligned answers per row — state, stoppable,
- * cost — and two of the three are claims Tervin has to be able to back. The second half
- * of this file is about those: that *stoppable* is a word rather than a colour and
- * carries its reason, and that a **cost is evidence and never an inference**. A runtime
- * that has priced nothing has reported nothing, and `$0.00` there would be Tervin saying
- * the work was free.
+ * The Deck's own row claims, about the three right-aligned answers a row carries: state,
+ * stoppable, cost. Those moved with the Thread list into
+ * `surfaces/terminal/threads.card.dom.test.tsx`, where the list is drawn now. What is left
+ * is the surface header, which is the Agents surface's own and is Task 3's to re-compose.
  */
 
 import { beforeEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
-import type * as api from "../lib/api";
 import { useWorkspace, type ThreadView } from "../lib/store";
-import { AgentDeck, AgentsHeader } from "./AgentDeck";
+import { AgentsHeader } from "./AgentDeck";
 
 /** A Thread as the Deck receives one: a row it can rank, name and click. */
 function thread(over: Partial<ThreadView> = {}): ThreadView {
@@ -90,105 +87,6 @@ describe("the surface header's New Thread button", () => {
     getByRole("button", { name: "New Thread" }).click();
 
     expect(useWorkspace.getState().surface).toBe("agents");
-  });
-});
-
-describe("a row in the Deck", () => {
-  it("selects_that_thread_and_shows_the_surface_it_is_read_on", () => {
-    // The point of the Deck is that background work stays visible from anywhere, so
-    // the row has to carry you to the Thread rather than only mark it as current.
-    useWorkspace.setState({
-      threads: {
-        thr_deck: thread(),
-        thr_other: thread({ id: "thr_other", title: "update the changelog" }),
-      },
-    });
-    const { getByRole } = render(<AgentDeck />);
-
-    getByRole("button", { name: /update the changelog/ }).click();
-
-    expect(useWorkspace.getState().activeThreadId).toBe("thr_other");
-    expect(useWorkspace.getState().surface).toBe("agents");
-  });
-});
-
-/** A `cost.updated` event carrying whatever the runtime priced, or nothing at all. */
-function costEvent(snapshot: Record<string, unknown>): api.TervinEvent {
-  return {
-    id: "ev_cost",
-    ts: "2026-01-01T09:41:07.000Z",
-    summary: "cost",
-    payload: { type: "cost.updated", snapshot },
-  } as unknown as api.TervinEvent;
-}
-
-describe("what the Deck says about stopping an agent", () => {
-  it("says_it_in_a_word_on_every_row_rather_than_only_where_the_answer_is_no", () => {
-    // Both halves, because a marker that appears only in the bad case is one a reader has
-    // to know the absence of. "I can stop this one" is exactly as load-bearing an answer.
-    useWorkspace.setState({ threads: { thr_deck: thread() } });
-    const { getByTestId } = render(<AgentDeck />);
-    expect(getByTestId("deck-thread-gate").textContent).toBe("can be stopped");
-  });
-
-  it("carries_the_runtimes_own_reason_rather_than_a_sentence_of_its_own", () => {
-    // The word is two words and the reason is the rest of what it means. Where the
-    // runtime explained itself that explanation is what is shown — a second sentence
-    // written here would be Tervin's opinion of somebody else's gate.
-    const explanation = "This runtime answers its own permission prompts.";
-    useWorkspace.setState({
-      threads: {
-        thr_deck: thread({
-          permissions: {
-            mode: "acceptEdits",
-            tervin_can_intercept: false,
-            explanation,
-            denials: [],
-          } as unknown as api.PermissionState,
-        }),
-      },
-    });
-    const { getByTestId } = render(<AgentDeck />);
-    const gate = getByTestId("deck-thread-gate");
-    expect(gate.textContent).toBe("cannot be stopped");
-    expect(gate.getAttribute("title")).toBe(explanation);
-    // And the colour is reinforcement rather than the whole message: the class is there,
-    // and so is the word, and the assertion above is the one that matters.
-    expect(gate.className).toContain("tone-teal");
-  });
-});
-
-describe("the Deck's cost column", () => {
-  it("draws_what_a_runtime_reported_and_nothing_where_none_has", () => {
-    // Evidence rather than configuration. Nothing here consults
-    // `capabilities.cost_reporting`: a runtime that declares cost reporting and has
-    // reported none has nothing to draw.
-    useWorkspace.setState({
-      threads: {
-        thr_priced: thread({ id: "thr_priced", events: [costEvent({ total_cost_usd: 0.8412 })] }),
-      },
-    });
-    expect(render(<AgentDeck />).getByTestId("deck-thread-cost").textContent).toBe("$0.84");
-  });
-
-  it("says_not_reported_rather_than_drawing_a_zero_nobody_measured", () => {
-    // The case this column is sized for, and the one it is easiest to get wrong. A
-    // provider that does not price its turns omits the field; a Thread read back from
-    // disk has no events loaded at all. `$0.00` in either place is Tervin saying the work
-    // was free, which is a measurement nobody took.
-    useWorkspace.setState({
-      threads: {
-        thr_tokens: thread({
-          id: "thr_tokens",
-          // A real snapshot with real token counts and no price on them, which is what
-          // every adapter that cannot price a turn sends.
-          events: [costEvent({ input_tokens: 12_400, output_tokens: 812 })],
-        }),
-      },
-    });
-    const cell = render(<AgentDeck />).getByTestId("deck-thread-cost");
-    expect(cell.textContent).toBe("not reported");
-    expect(cell.textContent).not.toContain("$");
   });
 });
 

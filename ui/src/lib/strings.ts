@@ -848,6 +848,36 @@ export const STRINGS = {
   "thread.send.hold": "Hold",
   "thread.send.send": "Send",
   "thread.send.start": "Start Thread",
+  // Offered only where the runtime declared it can be interrupted. Where it did not, the
+  // button stays a disabled Send carrying the runtime's own reason: a Stop that stops
+  // nothing is the silent control the design system rejects.
+  "thread.send.stop": "Stop",
+
+  // The Threads column on the Terminal surface. Its group headings, its filter and its
+  // rename reuse the Deck's keys above, because the words did not change with the place;
+  // what is new here is the card's own readings.
+  "threads.column.label": "Threads",
+  "threads.rate": "{rate} tok/s",
+  "threads.rate.why":
+    "Measured between the last two usage snapshots this runtime sent. Not an average of the run.",
+  "threads.deadline.open": "waits for your answer",
+  "threads.deadline.open.why": "The agent waits for as long as you take.",
+  "threads.deadline.hook": "held about 3.5 seconds",
+  "threads.deadline.hook.why":
+    "A Claude Code hook: held about 3.5 seconds, then the tool call proceeds.",
+  "threads.deadline.passed": "too late to stop it",
+  "threads.kebab.pause": "Pause",
+  "threads.kebab.kill": "Kill",
+  "threads.kebab.bundle": "Copy context bundle",
+  "threads.kebab.window": "Open in new window",
+  "threads.kebab.reason.window":
+    "Tervin has no command that opens a second window on a Thread, so Open in new window does nothing yet.",
+  "threads.kebab.reason.both":
+    "This runtime has not reported that a turn can be interrupted, and Tervin has no command that opens a second window on a Thread.",
+  "threads.bundle.copied":
+    "The briefing is on the clipboard. Nothing was sent: paste it wherever you want it read.",
+  "threads.bundle.refused":
+    "The briefing was built and the clipboard refused it, so nothing was copied.",
 
   "thread.model.label": "Model",
   "thread.model.why": "Which model a Thread starts with.{scope}",

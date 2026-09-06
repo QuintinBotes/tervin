@@ -101,6 +101,10 @@ describe("what a control is allowed to call itself", () => {
     // each one is there, not that they are identical.
     const promises = [
       ["components/ThreadPanel.tsx", /Nothing runs until you\s+press Return there/],
+      // The same promise in its new place. `ThreadPanel` keeps its copy until phase 2c
+      // retires it, and both are listed because both are drawn: a surface that writes to
+      // a pane states this, and there are two of them until the old one goes.
+      ["surfaces/terminal/useComposer.ts", /Nothing runs until you\s+press Return there/],
       ["components/CommandHistory.tsx", /it does not run it/],
       ["components/DirectoryJump.tsx", /it does not run it/],
       ["components/PasteHistory.tsx", /it does not run/],

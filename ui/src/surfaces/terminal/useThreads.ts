@@ -1,0 +1,599 @@
+/**
+ * The Threads column's one hook: the list, its groups, its words and its actions.
+ *
+ * Every rule the Deck carried about a Thread row lives here, so `ThreadsColumn.tsx` is
+ * JSX and nothing else. The derivations are the Deck's own, moved rather than rewritten:
+ * the group partition is `deckGroup`, the state word is `threadStatus`, the elapsed time
+ * is `formatElapsed`, and the cost is the newest `cost.updated` snapshot a runtime
+ * actually sent.
+ *
+ * **Three readings are new here and each of them is an absence first.** A sparkline is
+ * drawn only where the runtime reported tokens; a rate is measured between two snapshots
+ * that both arrived and is null otherwise; a deadline kind is drawn only on a card that
+ * has a request waiting, and it is the kind the request is under rather than a countdown.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as api from "../../lib/api";
+import { writeClipboard } from "../../lib/clipboard";
+import {
+  answerStillReaches,
+  describeError,
+  pendingDecisions,
+  useWorkspace,
+  type ThreadView,
+} from "../../lib/store";
+import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
+import { placementNote } from "../../lib/placement";
+import { t } from "../../lib/strings";
+import { formatElapsed } from "../../lib/time";
+import { describeOutcome } from "./useComposer";
+import { abbreviatePath } from "../../components/ThreadPanel";
+import type { CardState } from "../../design/glow/Card";
+import type { EmptyRoute } from "../../design/glow/Empty";
+import type { KebabItem } from "../../design/glow/Kebab";
+import type { PillState } from "../../design/glow/Pill";
+import type { Role } from "../../design/glow/icons";
+
+/**
+ * The groups the column draws, in the order it draws them.
+ *
+ * The Deck's order and the Deck's argument: waiting first because it is the only group
+ * asking a question, working next because it is the only one still changing, and a
+ * failure below both because it has already happened and will not move while it is read.
+ */
+const GROUPS: { id: DeckGroup; heading: string }[] = [
+  { id: "waiting", heading: t("deck.group.waiting") },
+  { id: "working", heading: t("deck.group.working") },
+  { id: "failed", heading: t("deck.group.failed") },
+  { id: "done", heading: t("deck.group.done") },
+  { id: "idle", heading: t("deck.group.idle") },
+];
+
+/**
+ * How often a live card's elapsed time is redrawn, in milliseconds.
+ *
+ * One second, the resolution it is shown at, and the Deck's own constant. The interval
+ * exists only while something is working or waiting, so a column of finished cards has no
+ * timer at all: this is a clock and not an animation.
+ */
+const TICK_MS = 1000;
+
+/**
+ * Below how many Threads the filter box is furniture.
+ *
+ * Five, the Deck's threshold, which is about where a list stops fitting the eye in one
+ * pass. The second arm of the condition it feeds is not symmetry: a query keeps filtering
+ * whether or not the box is drawn, so while there is one the box stays however short the
+ * list it is narrowing has become. A way out that is not on screen is no way out.
+ */
+const FILTER_FLOOR = 5;
+
+/**
+ * A Thread's state to the pill it wears.
+ *
+ * Five words to ten, and the mapping is a narrowing rather than a rename: `threadStatus`
+ * writes the label, which is the runtime's own state with its underscores taken out, and
+ * this only chooses the colour it is drawn in. `waiting` and `running` are the two that
+ * glow, which is `Pill`'s own list and is why the partition is `deckGroup`'s rather than a
+ * table of every `ThreadState`: a state this build has never seen lands in `idle` and is
+ * drawn still, which is the honest answer to "Tervin cannot tell".
+ */
+const PILL_FOR: Record<DeckGroup, PillState> = {
+  waiting: "waiting",
+  working: "running",
+  failed: "failed",
+  done: "done",
+  idle: "paused",
+};
+
+/**
+ * The role a card's avatar is drawn in, until phase 3 gives a Thread a role of its own.
+ *
+ * `custom` for everything, and the reason is the honesty rule rather than laziness: a role
+ * is a claim about what an agent is for, nothing in the event vocabulary carries one yet,
+ * and picking `coder` off a runtime id would be Tervin inventing the fact the icon draws.
+ * The profile is what the card names in words beside it, which is what a reader can act on.
+ */
+const ROLE_UNTIL_PHASE_3: Role = "custom";
+
+/**
+ * What this Thread has been observed costing, and null where nothing has said.
+ *
+ * Evidence and never configuration: nothing here consults `capabilities.cost_reporting`,
+ * because a runtime that declares cost reporting and has reported none has nothing to
+ * draw. Backwards through the events, because the newest snapshot is the current one.
+ *
+ * An absent field is absent rather than zero. A provider that does not price its turns
+ * omits it, and `$0.00` would be Tervin saying the turn was free.
+ */
+function observedCost(thread: ThreadView): string | null {
+  for (let i = thread.events.length - 1; i >= 0; i--) {
+    const event = thread.events[i];
+    if (event?.payload.type !== "cost.updated") continue;
+    const snapshot = (event.payload as { snapshot?: unknown }).snapshot;
+    if (!snapshot || typeof snapshot !== "object") return null;
+    const usd = (snapshot as Record<string, unknown>).total_cost_usd;
+    if (typeof usd !== "number" || !Number.isFinite(usd)) return null;
+    // Two decimals because that is the resolution money is read at, and because a raw
+    // float from a provider is fourteen digits of noise beside a Thread title.
+    return `$${usd.toFixed(2)}`;
+  }
+  return null;
+}
+
+/**
+ * The series normalised to 0..1, or null where the runtime reported no tokens.
+ *
+ * `costSeries` holds the deltas the store recorded from `cost.updated`, so an absent key
+ * means *nothing was reported* rather than *nothing was spent*, and a single point is not
+ * a line: the arithmetic that draws one divides by `length - 1`. Both cases answer null
+ * and the card then draws no sparkline at all.
+ *
+ * Against the tallest point rather than a fixed ceiling, for `TokenSparkline`'s reason:
+ * there is no number of tokens per turn that means "full", so the only honest vertical
+ * scale is the series' own.
+ */
+function tokenShape(series: number[] | undefined): number[] | null {
+  if (!series || series.length < 2) return null;
+  const peak = Math.max(...series);
+  return series.map((value) => (peak > 0 ? value / peak : 0));
+}
+
+/**
+ * How fast tokens are arriving, measured between the last two snapshots that arrived.
+ *
+ * **Never averaged over the Thread's life and never extrapolated.** A rate over the whole
+ * run answers a question nobody asked, which is what it *has* been, while the card is
+ * trying to say what is happening now; and a rate carried on after the snapshots stopped
+ * would be a live reading of a Thread that has gone quiet. So this is one difference over one
+ * interval, both ends observed, and null the moment either end is missing.
+ *
+ * The deltas come from `costSeries` and the interval from the `cost.updated` events those
+ * deltas were folded out of, which is why both are read here rather than one being
+ * derived from the other: the series carries no stamps and the events carry no deltas.
+ */
+function tokenRate(thread: ThreadView, series: number[] | undefined): string | null {
+  if (!series || series.length === 0) return null;
+  const stamps: number[] = [];
+  for (let i = thread.events.length - 1; i >= 0 && stamps.length < 2; i--) {
+    const event = thread.events[i];
+    if (event?.payload.type !== "cost.updated") continue;
+    const at = Date.parse(event.ts);
+    if (Number.isFinite(at)) stamps.push(at);
+  }
+  if (stamps.length < 2) return null;
+  const seconds = (stamps[0]! - stamps[1]!) / 1000;
+  // Two snapshots inside one millisecond divide by zero, and a clock that went backwards
+  // is not an interval. Either is an absence rather than a number to round.
+  if (!(seconds > 0)) return null;
+  const delta = series[series.length - 1]!;
+  const perSecond = delta / seconds;
+  return t("threads.rate", { rate: perSecond >= 10 ? Math.round(perSecond).toLocaleString() : perSecond.toFixed(1) });
+}
+
+/**
+ * Which deadline the answer this card is waiting for is under.
+ *
+ * Three kinds and no fourth, read off `holds_until` because that is the only thing on a
+ * request that separates them: an ACP agent and the `can_use_tool` bridge block for as
+ * long as the person takes, and Claude Code's hook does not. **Never a countdown and
+ * never an average**: the bell's own sentence makes the same three claims at length, and
+ * this is the card-width form of it.
+ *
+ * The weakest of the things waiting decides, the way `threadStatus` picks enforceability:
+ * one request already past its deadline is what the card has to say, because that is the
+ * one whose answer no longer stops anything.
+ */
+function deadlineKind(
+  requests: readonly api.ApprovalRequest[],
+  now: number,
+): { word: string; why: string } | null {
+  if (requests.length === 0) return null;
+  const passed = requests.find((request) => !answerStillReaches(request, now));
+  if (passed) return { word: t("threads.deadline.passed"), why: t("inbox.tooLate") };
+  const held = requests.find((request) => Boolean(request.holds_until));
+  if (held) return { word: t("threads.deadline.hook"), why: t("threads.deadline.hook.why") };
+  return { word: t("threads.deadline.open"), why: t("threads.deadline.open.why") };
+}
+
+/** One card, as the column draws it. Every string on it is decided here. */
+export interface ThreadCard {
+  id: string;
+  title: string;
+  role: Role;
+  /** The profile's name, or the runtime id where no profile answers for it. */
+  who: string;
+  /** Where it is working and what that directory is, or null where nothing has said. */
+  where: string | null;
+  whereTitle: string;
+  pill: { state: PillState; label: string };
+  /** Which of the Card's five states this card is drawn in. */
+  card: CardState;
+  /** `observed` where Tervin can see the Thread and not stop it. Never dropped. */
+  observed: boolean;
+  gate: { word: string; why: string; enforceable: boolean };
+  /** What it last did, or the restart that took its events. Null on a fresh Thread. */
+  action: string | null;
+  actionWhy: string | null;
+  /**
+   * Whether that line is the restart rather than an event.
+   *
+   * Two different claims in one place, so the card names them apart: a Thread that was
+   * cut off has no last event, and one that failed on its own account has one. A reader
+   * looking for a mistake needs to know which of the two they are looking at.
+   */
+  interrupted: boolean;
+  /** Normalised token points, or null where the runtime reported none. */
+  sparkline: number[] | null;
+  elapsed: string | null;
+  rate: string | null;
+  cost: string | null;
+  costWhy: string;
+  deadline: { word: string; why: string } | null;
+  providerGated: string | null;
+  selected: boolean;
+  renaming: string | null;
+  /** The Kill question, drawn on the card while it is open and nowhere else. */
+  killing: { ask: string; confirm: string; cancel: string } | null;
+  onKillConfirm: () => void;
+  onKillCancel: () => void;
+  kebab: KebabItem[];
+  kebabReason: string;
+  onOpen: () => void;
+  /** Middle click: opens the Thread's tab without taking the keyboard off this list. */
+  onOpenBackground: () => void;
+  onRenameStart: () => void;
+  onRenameChange: (value: string) => void;
+  /** Return: commits, and gives the keyboard back to the card. */
+  onRenameSubmit: () => void;
+  /** A blur: commits, and leaves the keyboard wherever the press that caused it put it. */
+  onRenameCommit: () => void;
+  onRenameAbandon: () => void;
+  renameLabel: string;
+}
+
+export function useThreads() {
+  const s = useWorkspace();
+  const threads = useMemo(() => Object.values(s.threads), [s.threads]);
+  const decisions = pendingDecisions(s).length;
+
+  // Running only while something is actually in flight, so a column of finished cards has
+  // no timer at all. A finished row's age stops mattering the moment it finishes.
+  const anyLive = threads.some((thread) => {
+    const group = deckGroup(thread.state);
+    return group === "working" || group === "waiting";
+  });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!anyLive) return;
+    // Read again as the clock starts, not left at whatever it was when the column
+    // mounted. The Terminal surface is never unmounted, so that reading can be minutes
+    // old by the time the first Thread starts, and every age on the column would be short
+    // by exactly how long the window had been open.
+    setNow(Date.now());
+    const handle = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => clearInterval(handle);
+  }, [anyLive]);
+
+  const [filter, setFilter] = useState("");
+  const [clearing, setClearing] = useState(false);
+  const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
+  /**
+   * The Thread whose Kill has been asked for and not yet answered, or null.
+   *
+   * One at a time and held here rather than per card, for the reason the rename is: two
+   * open questions over one list is two answers to "which of these am I ending".
+   */
+  const [killing, setKilling] = useState<string | null>(null);
+  /**
+   * The card to put the keyboard back on when a rename ends at the keyboard's own request.
+   *
+   * A field that takes focus has to give it back, and this one has nowhere of its own to
+   * give it to: the menu row that opened it is inside a sheet that closes with it. Set
+   * only by Return and Escape and never by a blur, because a blur is also what a click on
+   * another control produces and pulling focus back after one takes the keyboard away
+   * from what the reader just pressed.
+   */
+  const returnToCard = useRef<string | null>(null);
+  useEffect(() => {
+    const id = returnToCard.current;
+    if (renaming !== null || id === null) return;
+    returnToCard.current = null;
+    // The card itself, which is the focusable element in it: the menu row that opened
+    // the field is inside a sheet that closed with it, so there is nothing else in the
+    // card the keyboard can be given back to.
+    document
+      .querySelector<HTMLElement>(`[data-threads-card="${CSS.escape(id)}"] .glow-card`)
+      ?.focus();
+  }, [renaming]);
+
+  const query = filter.trim().toLowerCase();
+  const shown = threads.filter(
+    (thread) =>
+      query === "" ||
+      [thread.title, thread.runtimeId, thread.info?.metadata?.cwd].some((field) =>
+        (field ?? "").toLowerCase().includes(query),
+      ),
+  );
+
+  const open = useCallback(
+    (thread: ThreadView, focus: boolean) => {
+      // A card read back from the database has no events until it is opened.
+      // `openStoredThread` fetches them and derives the state from the stream, which is
+      // the true one where the stored column is only what was last written to it.
+      if (thread.storedOnly) void s.openStoredThread(thread.id);
+      else s.setActiveThread(thread.id);
+      // Middle click selects without moving the reader, which is what "in the background"
+      // means for a column that stands beside the well rather than in front of it.
+      if (focus) s.setSurface("agents");
+    },
+    [s],
+  );
+
+  const card = useCallback(
+    (thread: ThreadView): ThreadCard => {
+      const status = threadStatus(thread, s.pendingApprovals);
+      const group = deckGroup(thread.state);
+      const profile = s.agents?.profiles.find((p) => p.id === thread.profileId);
+      const placement = placementNote(thread.placement, thread.info?.metadata?.cwd);
+      const cwd = thread.info?.metadata?.cwd;
+      const last = [...thread.events].reverse().find((e) => e.payload.type !== "thread.state");
+      const mine = s.pendingApprovals.filter((request) => request.thread_id === thread.id);
+      const series = s.costSeries[thread.id];
+      const cost = observedCost(thread);
+      // Only while it is working or waiting: what a finished Thread took is a fact about
+      // the past. Measured from the last event rather than from a start time, which is
+      // the narrower claim this data supports, since a `ThreadView` has no `started_at`.
+      const at = thread.events[thread.events.length - 1]?.ts;
+      const since = at ? Date.parse(at) : NaN;
+      const elapsed =
+        (group === "working" || group === "waiting") && Number.isFinite(since)
+          ? formatElapsed(now - since)
+          : null;
+      // Not the same claim as `observed` beside the state: this is about the session, and
+      // the marker is about the state on this card. They differ whenever Tervin is holding
+      // a request it can answer for a session it does not otherwise gate.
+      const providerGated =
+        thread.info?.permissions != null && !thread.info.permissions.tervin_can_intercept
+          ? thread.info.permissions.explanation
+          : null;
+      const interrupted = thread.interruptedByRestart;
+      // The runtime's own answer about whether a turn can be stopped, and never a guess
+      // from which runtime it is. `supported` and nothing weaker: a capability is
+      // upgraded by evidence rather than by an absence, so a runtime that has said
+      // nothing has not said a turn can be interrupted, and the row says so instead of
+      // offering a press that may do nothing.
+      const stoppable = thread.capabilities?.interrupt?.level === "supported";
+      // A stored row is a record rather than a session: there is no process to end, and
+      // the two are different acts. Forgetting the record is the whole-column control.
+      const live = thread.storedOnly !== true;
+
+      const kebab: KebabItem[] = [
+        {
+          // "Pause" is the design's word and `thread_interrupt` is what it does: the turn
+          // in flight stops and the session stays open. It is not a resume point and
+          // nothing here says it is.
+          label: t("threads.kebab.pause"),
+          disabled: !stoppable || !live,
+          onSelect: () => {
+            void api
+              .threadInterrupt(thread.id)
+              // A refused interrupt produces no event, so silence here would be silence
+              // everywhere: the turn goes on running and the person who asked it to stop
+              // has been told nothing.
+              .catch((e) => s.pushNotice(t("thread.interrupt.failed", { reason: describeError(e) })));
+          },
+        },
+        {
+          // Asked before it is done, because ending a session decides about a worktree
+          // and cannot be undone. The card draws the question; this row only opens it.
+          label: t("threads.kebab.kill"),
+          danger: true,
+          disabled: !live,
+          onSelect: () => setKilling(thread.id),
+        },
+        {
+          label: t("deck.rename"),
+          onSelect: () => setRenaming({ id: thread.id, value: thread.title }),
+        },
+        {
+          // The briefing the handoff builds, onto the clipboard and nowhere else. Nothing
+          // leaves the machine on this path: it is the same bundle the composer would
+          // have received, put where the reader can paste it themselves.
+          label: t("threads.kebab.bundle"),
+          onSelect: () => {
+            void api
+              .threadHandoff(thread.id)
+              .then(async (handoff) => {
+                const copied = await writeClipboard(handoff.prompt);
+                s.pushNotice(copied ? t("threads.bundle.copied") : t("threads.bundle.refused"));
+              })
+              .catch((e) => s.pushNotice(describeError(e)));
+          },
+        },
+        {
+          // Disabled with a reason rather than absent. The design draws this row and
+          // Tervin has no command that opens a second window on a Thread, so the honest
+          // form of a capability the product does not have is a control that says so.
+          label: t("threads.kebab.window"),
+          disabled: true,
+          onSelect: () => {},
+        },
+      ];
+
+      return {
+        id: thread.id,
+        title: thread.title,
+        role: ROLE_UNTIL_PHASE_3,
+        who: profile?.name ?? thread.runtimeId,
+        where: cwd
+          ? `${placement ? `${placement.marker} · ` : ""}${abbreviatePath(cwd)}`
+          : (placement?.marker ?? null),
+        whereTitle: [profile?.name ?? thread.runtimeId, cwd, placement?.claim]
+          .filter(Boolean)
+          .join("\n"),
+        pill: { state: PILL_FOR[group], label: status.label },
+        // Selection wins over activity, because the card's ring is answering "which one
+        // am I reading" and the pill beside it already answers "what is it doing".
+        card:
+          thread.id === s.activeThreadId
+            ? "selected"
+            : group === "working"
+              ? "running"
+              : group === "waiting"
+                ? "waiting"
+                : "idle",
+        observed: !status.enforceable,
+        gate: {
+          word: status.enforceable ? t("gate.stoppable") : t("gate.unstoppable"),
+          why: status.note ?? t("deck.gate.why"),
+          enforceable: status.enforceable,
+        },
+        // A Thread the window lost to a restart says so where its last event would have
+        // been, because it has none: the card is the memory of a Thread rather than a
+        // Thread, and the events went with the process.
+        action: interrupted
+          ? t("deck.interrupted", { doing: interrupted.wasDoing.replace(/_/g, " ") })
+          : (last?.summary ?? null),
+        actionWhy: interrupted
+          ? t("deck.interrupted.why", {
+              doing: interrupted.wasDoing.replace(/_/g, " "),
+              where: interrupted.cwd ? t("deck.interrupted.in", { cwd: interrupted.cwd }) : "",
+            })
+          : (last?.summary ?? null),
+        interrupted: interrupted != null,
+        sparkline: tokenShape(series),
+        elapsed,
+        rate: tokenRate(thread, series),
+        cost,
+        costWhy: cost ? t("deck.cost.why") : t("deck.cost.none.why"),
+        deadline: deadlineKind(mine, now),
+        providerGated,
+        selected: thread.id === s.activeThreadId,
+        renaming: renaming?.id === thread.id ? renaming.value : null,
+        killing:
+          killing === thread.id
+            ? {
+                ask: t("thread.end.confirm"),
+                confirm: t("thread.end"),
+                cancel: t("thread.end.cancel"),
+              }
+            : null,
+        onKillConfirm: () => {
+          setKilling(null);
+          void api
+            .threadStop(thread.id)
+            .then((outcome) => {
+              s.pushNotice(describeOutcome(outcome));
+              // The registry no longer holds this session, so `thread_info` now answers
+              // null, which is what stops the composer asserting a turn on a dead Thread.
+              void s.refreshThreadInfo(thread.id);
+            })
+            .catch((e) => s.pushNotice(describeError(e)));
+        },
+        onKillCancel: () => setKilling(null),
+        kebab,
+        kebabReason: stoppable ? t("threads.kebab.reason.window") : t("threads.kebab.reason.both"),
+        onOpen: () => open(thread, true),
+        onOpenBackground: () => open(thread, false),
+        onRenameStart: () => setRenaming({ id: thread.id, value: thread.title }),
+        onRenameChange: (value: string) => setRenaming({ id: thread.id, value }),
+        onRenameSubmit: () => {
+          // Claimed before the field closes, because the effect above reads it after the
+          // render that takes the field away.
+          returnToCard.current = thread.id;
+          if (renaming?.value.trim()) void s.renameThread(thread.id, renaming.value);
+          setRenaming(null);
+        },
+        // No claim on the keyboard. A blur is also what a click on another control
+        // produces, and pulling focus back to the card after one would take the keyboard
+        // away from what the reader just pressed.
+        onRenameCommit: () => {
+          if (renaming?.value.trim()) void s.renameThread(thread.id, renaming.value);
+          setRenaming(null);
+        },
+        onRenameAbandon: () => {
+          returnToCard.current = thread.id;
+          setRenaming(null);
+        },
+        renameLabel: t("deck.rename.label", { title: thread.title }),
+      };
+    },
+    [s, now, renaming, killing, open],
+  );
+
+  const groups = GROUPS.map((group) => ({
+    id: group.id,
+    heading: t("deck.group.heading", {
+      heading: group.heading,
+      n: shown.filter((thread) => deckGroup(thread.state) === group.id).length,
+    }),
+    // Beside the Thread count and never replacing it: this heading counts Threads, and a
+    // Thread holding three requests is one card. Only on the group that can have one, and
+    // only above zero.
+    decisions:
+      group.id === "waiting" && decisions > 0
+        ? {
+            label: t("deck.decisions", { n: decisions }),
+            why: t("deck.decisions.why", {
+              decisions,
+              threads: shown.filter((thread) => deckGroup(thread.state) === "waiting").length,
+            }),
+          }
+        : null,
+    cards: shown.filter((thread) => deckGroup(thread.state) === group.id).map(card),
+  })).filter((group) => group.cards.length > 0);
+
+  const storedCount = threads.filter((thread) => thread.storedOnly).length;
+  const clear = useCallback(() => setFilter(""), []);
+
+  const emptyRoute: EmptyRoute = {
+    kind: "chord",
+    action: "thread.new",
+    otherwise: "New Thread in the command palette",
+    does: "starts one.",
+  };
+  const noMatchRoute: EmptyRoute = {
+    kind: "control",
+    label: t("deck.filter.clear"),
+    onPress: clear,
+  };
+
+  return {
+    label: t("threads.column.label"),
+    groups,
+    filtering: threads.length >= FILTER_FLOOR || query !== "",
+    filter,
+    onFilterChange: setFilter,
+    filterLabel: t("deck.filter.label"),
+    filterPlaceholder: t("deck.filter.placeholder"),
+    filterCount:
+      query === "" ? null : t("deck.filter.count", { shown: shown.length, total: threads.length }),
+    onClear: clear,
+    clearWhy: t("deck.filter.clear.why"),
+    // Three answers, because "none", "not read yet" and "could not be read" are different
+    // claims and only the first is news. A relaunched window drew the first over a
+    // database holding ten of them, which was a false sentence about the one thing this
+    // column exists to list. The hook chooses which; the sentences stay literal at the
+    // call site, where `components/empty.dom.test.tsx` can read them.
+    emptyKind:
+      threads.length > 0 ? null : (s.threadsLoaded as "pending" | "loaded" | "failed"),
+    emptyRoute,
+    noMatchQuery: threads.length > 0 && shown.length === 0 ? filter.trim() : null,
+    noMatchRoute,
+    storedCount,
+    clearing,
+    onClearHistory: () => setClearing(true),
+    onClearHistoryCancel: () => setClearing(false),
+    onClearHistoryConfirm: () => {
+      setClearing(false);
+      void s.forgetAllThreads();
+    },
+    clearHistory: t("deck.forgetAll"),
+    clearHistoryWhy: t("deck.forgetAll.why"),
+    clearHistoryConfirm: t("deck.forgetAll.confirm", { n: storedCount }),
+    clearHistoryDo: t("deck.forgetAll.do"),
+    clearHistoryCancel: t("deck.forgetAll.cancel"),
+  };
+}

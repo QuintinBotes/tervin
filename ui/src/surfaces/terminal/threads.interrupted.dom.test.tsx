@@ -1,7 +1,11 @@
 /**
  * @vitest-environment jsdom
  *
- * A Thread the restart cut off, on the Deck rather than gone from it.
+ * A Thread the restart cut off, on the Threads column rather than gone from it.
+ *
+ * Moved from `components/agentdeck.interrupted.dom.test.tsx` with the list, and every
+ * claim is the one it was. The column is beside the well, so nothing here switches
+ * surface to reach it.
  *
  * Finding #12: *"previous uncompleted threads did not survive the restart"*. They cannot
  * — a Thread holds a live agent process launched as a child of the window, and the
@@ -10,16 +14,16 @@
  * was. So what is fixed is not the losing; it is the *silence*, which is the same
  * failure `pane://supervisor-lost` already avoids for a pane.
  *
- * `../lib/session.threads.test.ts` holds which Threads are recorded. This is the half
- * only a rendered Deck can say: that the row is there, that it says it was cut off
+ * `../../lib/session.threads.test.ts` holds which Threads are recorded. This is the half
+ * only a rendered column can say: that the row is there, that it says it was cut off
  * rather than that it failed, and that a Thread which really did fail still reads as
  * having failed.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup } from "@testing-library/react";
-import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
-import { useWorkspace, type ThreadView } from "../lib/store";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../../app.harness";
+import { useWorkspace, type ThreadView } from "../../lib/store";
 
 function interrupted(id: string, wasDoing: string, cwd: string): ThreadView {
   return {
@@ -81,18 +85,18 @@ afterEach(() => {
 });
 
 describe("a Thread that did not survive a restart", () => {
-  it("is on the Deck rather than missing from it", async () => {
+  it("is on the column rather than missing from it", async () => {
     const { container } = await mountApp();
     await act(async () => {
       useWorkspace.setState({
         threads: { thr_cut: interrupted("thr_cut", "waiting_for_permission", "/repo") },
-        surface: "agents",
+        surface: "terminal",
       });
     });
 
     // The row exists at all, which is the whole finding: it used to be gone with no
     // trace that anything had been running.
-    expect(container.querySelector('[data-testid="deck-thread-interrupted"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="threads-interrupted"]')).not.toBeNull();
   });
 
   it("says it was cut off, and what it was doing when it was", async () => {
@@ -100,11 +104,11 @@ describe("a Thread that did not survive a restart", () => {
     await act(async () => {
       useWorkspace.setState({
         threads: { thr_cut: interrupted("thr_cut", "waiting_for_permission", "/repo") },
-        surface: "agents",
+        surface: "terminal",
       });
     });
 
-    const line = rowText(container, "deck-thread-interrupted") ?? "";
+    const line = rowText(container, "threads-interrupted") ?? "";
     // "did not survive the restart" and not "failed": it did not fail, and the
     // difference tells a reader whether to look for a mistake or simply start again.
     expect(line).toContain("did not survive the restart");
@@ -119,13 +123,13 @@ describe("a Thread that did not survive a restart", () => {
     await act(async () => {
       useWorkspace.setState({
         threads: { thr_cut: interrupted("thr_cut", "editing", "/repo/crates/parser") },
-        surface: "agents",
+        surface: "terminal",
       });
     });
 
     const title =
       container
-        .querySelector('[data-testid="deck-thread-interrupted"]')
+        .querySelector('[data-testid="threads-interrupted"]')
         ?.getAttribute("title") ?? "";
     // Why, not just what: a reader who does not know that a Thread is a child process
     // has no way to tell this from a bug.
@@ -142,11 +146,11 @@ describe("a Thread that did not survive a restart", () => {
     await act(async () => {
       useWorkspace.setState({
         threads: { thr_bad: reallyFailed("thr_bad") },
-        surface: "agents",
+        surface: "terminal",
       });
     });
 
-    expect(container.querySelector('[data-testid="deck-thread-interrupted"]')).toBeNull();
+    expect(container.querySelector('[data-testid="threads-interrupted"]')).toBeNull();
     expect(container.textContent).toContain("the runtime exited with status 1");
   });
 
@@ -158,10 +162,10 @@ describe("a Thread that did not survive a restart", () => {
     await act(async () => {
       useWorkspace.setState({
         threads: { thr_cut: interrupted("thr_cut", "running", "/repo") },
-        surface: "agents",
+        surface: "terminal",
       });
     });
 
-    expect(rowText(container, "deck-thread-state")).toContain("failed");
+    expect(rowText(container, "threads-state")).toContain("failed");
   });
 });

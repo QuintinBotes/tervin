@@ -814,7 +814,7 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
     // surface switcher and opened nothing.
     () => {
       const tab = document.querySelector<HTMLElement>(
-        '[data-testid="surface-area"] [role="tab"]',
+        '[data-testid="pane-tab-strip"] [role="tab"]',
       );
       if (!tab) throw new Error("the workspace drew no pane tab to open a menu on");
       tab.dispatchEvent(
@@ -887,9 +887,19 @@ describe("what a screen reader can reach in an overlay", () => {
     const app = files.get("App.tsx");
     expect(app, "App.tsx was not found in the source walk").toBeTruthy();
 
-    // `&& <Foo` and `&& (<Foo`, which between them are every conditional render in this
-    // file: the palette is the one wrapped in parentheses, because it takes a prop.
-    const rendered = [...app!.matchAll(/&&\s*\(?\s*<([A-Z]\w*)/g)].map((m) => m[1]!);
+    // The Terminal surface is read beside it, because the well moved out of this file:
+    // `SearchOverlay` is drawn over the panes and is still one of the dialogs this list
+    // covers, and a census that read `App.tsx` alone would report the row as stale rather
+    // than the overlay as accounted for.
+    const wellFile = "surfaces/terminal/TerminalSurface.tsx";
+    const well = files.get(wellFile);
+    expect(well, `${wellFile} was not found in the source walk`).toBeTruthy();
+
+    // `&& <Foo` and `&& (<Foo`, which between them are every conditional render in these
+    // two files: the palette is the one wrapped in parentheses, because it takes a prop.
+    const rendered = [app!, well!].flatMap((text) =>
+      [...text.matchAll(/&&\s*\(?\s*<([A-Z]\w*)/g)].map((m) => m[1]!),
+    );
     expect(rendered.length).toBeGreaterThan(10);
 
     /**
@@ -901,10 +911,18 @@ describe("what a screen reader can reach in an overlay", () => {
      * so a file-level check calls every one of them a dialog.
      */
     const sourceOf = (component: string): string => {
-      const imported = new RegExp(
+      const pattern = new RegExp(
         `import \\{[^}]*\\b${component}\\b[^}]*\\} from "([^"]+)"`,
-      ).exec(app!);
-      if (imported) return files.get(`${imported[1]!.replace(/^\.\//, "")}.tsx`) ?? "";
+      );
+      for (const text of [app!, well!]) {
+        const imported = pattern.exec(text);
+        // The well's imports are two directories up, so the specifier is normalised to a
+        // key of the walk rather than trusted as one.
+        if (imported) {
+          const path = imported[1]!.replace(/^(?:\.\.\/)+/, "").replace(/^\.\//, "");
+          return files.get(`${path}.tsx`) ?? "";
+        }
+      }
       const at = app!.indexOf(`function ${component}(`);
       if (at === -1) return "";
       const next = app!.indexOf("\nfunction ", at + 1);

@@ -1,7 +1,12 @@
 /**
  * @vitest-environment jsdom
  *
- * Two Deck controls that were legal to look at and wrong to use.
+ * Two list controls that were legal to look at and wrong to use.
+ *
+ * Moved from `components/agentdeck.rename.dom.test.tsx` with the Thread list. Both claims
+ * are the ones they were; what changed is where the rename is reached from, which is the
+ * card's kebab rather than a button revealed on hover, and what the keyboard is given back
+ * to when the field closes, which is the card itself.
  *
  * Both are structural rather than textual, which is why neither was caught by the tests
  * that already read this surface: `agentdeck.groups.dom.test.tsx` asserts the fields a
@@ -29,9 +34,9 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import * as api from "../lib/api";
-import { useWorkspace, type ThreadView } from "../lib/store";
-import { AgentDeck } from "./AgentDeck";
+import * as api from "../../lib/api";
+import { useWorkspace, type ThreadView } from "../../lib/store";
+import { ThreadsColumn } from "./ThreadsColumn";
 
 /** A Thread as the Deck receives one: a row it can rank, name and filter. */
 function thread(over: Partial<ThreadView> = {}): ThreadView {
@@ -64,24 +69,44 @@ beforeEach(() => {
   cleanup();
   vi.restoreAllMocks();
   useWorkspace.setState({
-    surface: "agents",
+    surface: "terminal",
     threads: {},
     activeThreadId: null,
     pendingApprovals: [],
+    costSeries: {},
     tasks: [],
     keybindings: {},
     threadsLoaded: "loaded",
   });
 });
 
-describe("renaming a Thread from the Deck", () => {
+/**
+ * Open one card's menu and press Rename.
+ *
+ * The three row controls the Deck revealed on hover are one kebab now, which is what the
+ * design draws and what stops a column of a dozen agents being a column of a dozen
+ * buttons. Scoped to a card where the id is given, because the claim about focus is about
+ * which card the keyboard comes back to.
+ */
+function openRename(cardId?: string): void {
+  const scope = cardId
+    ? document.querySelector<HTMLElement>(`[data-threads-card="${cardId}"]`)!
+    : document.body;
+  fireEvent.click(scope.querySelector<HTMLElement>('[aria-label="More actions"]')!);
+  const rename = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent === "Rename",
+  )!;
+  fireEvent.click(rename);
+}
+
+describe("renaming a Thread from the column", () => {
   it("opens_a_field_that_is_not_inside_the_row_button", () => {
     useWorkspace.setState({ threads: { thr_deck: thread() } });
-    const { getByTestId, getByLabelText } = render(<AgentDeck />);
+    const { getByTestId, getByLabelText } = render(<ThreadsColumn />);
 
-    fireEvent.click(getByTestId("deck-rename-thread"));
+    openRename();
 
-    const field = getByTestId("deck-rename-input");
+    const field = getByTestId("threads-rename-input");
     // The claim, and it is made on the nesting rather than on the accessible name for a
     // reason worth writing down: jsdom does not implement the presentational-children
     // rule, so `getByLabelText` finds this field either way and a test written against
@@ -100,11 +125,11 @@ describe("renaming a Thread from the Deck", () => {
     // answers, not the write behind one of them.
     const rename = vi.spyOn(api, "threadRename").mockResolvedValue("auth flake");
     useWorkspace.setState({ threads: { thr_deck: thread() } });
-    const { getByTestId } = render(<AgentDeck />);
+    const { getByTestId } = render(<ThreadsColumn />);
 
-    fireEvent.click(getByTestId("deck-rename-thread"));
-    fireEvent.change(getByTestId("deck-rename-input"), { target: { value: "auth flake" } });
-    fireEvent.keyDown(getByTestId("deck-rename-input"), { key: "Enter" });
+    openRename();
+    fireEvent.change(getByTestId("threads-rename-input"), { target: { value: "auth flake" } });
+    fireEvent.keyDown(getByTestId("threads-rename-input"), { key: "Enter" });
 
     await waitFor(() => expect(rename).toHaveBeenCalledWith("thr_deck", "auth flake"));
     await waitFor(() =>
@@ -114,9 +139,9 @@ describe("renaming a Thread from the Deck", () => {
     // Escape is the other answer, and it has to reach `setRenaming(null)` without the
     // blur that follows it writing anything: a field that committed on the way out would
     // make Escape a slower Enter.
-    fireEvent.click(getByTestId("deck-rename-thread"));
-    fireEvent.change(getByTestId("deck-rename-input"), { target: { value: "discarded" } });
-    fireEvent.keyDown(getByTestId("deck-rename-input"), { key: "Escape" });
+    openRename();
+    fireEvent.change(getByTestId("threads-rename-input"), { target: { value: "discarded" } });
+    fireEvent.keyDown(getByTestId("threads-rename-input"), { key: "Escape" });
 
     expect(rename).toHaveBeenCalledTimes(1);
     expect(useWorkspace.getState().threads.thr_deck!.title).toBe("auth flake");
@@ -131,22 +156,22 @@ describe("renaming a Thread from the Deck", () => {
     // somewhere else entirely.
     vi.spyOn(api, "threadRename").mockResolvedValue("auth flake");
     useWorkspace.setState({ threads: { thr_deck: thread() } });
-    const { getByTestId } = render(<AgentDeck />);
+    const { getByTestId } = render(<ThreadsColumn />);
 
-    fireEvent.click(getByTestId("deck-rename-thread"));
-    fireEvent.keyDown(getByTestId("deck-rename-input"), { key: "Enter" });
+    openRename();
+    fireEvent.keyDown(getByTestId("threads-rename-input"), { key: "Enter" });
 
-    // The row itself, which is the first control in it and the place the rename was
-    // reached from. Asserted by containment rather than by identity: the button React
-    // draws after the field closes is a new node, and pinning the old one would be
-    // asserting an implementation detail that is not true.
-    const row = document.querySelector<HTMLElement>('[data-deck-row="thr_deck"]')!;
+    // The card itself, which is the focusable element the rename was reached from: the
+    // menu row that opened the field is inside a sheet that closed with it. Asserted by
+    // containment rather than by identity, because the node React draws after the field
+    // closes is a new one and pinning the old one would assert nothing true.
+    const row = document.querySelector<HTMLElement>('[data-threads-card="thr_deck"]')!;
     await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
-    expect(document.activeElement!.tagName).toBe("BUTTON");
+    expect(document.activeElement!.className).toContain("glow-card");
 
     // And Escape, which closes without writing anything and still has to land somewhere.
-    fireEvent.click(getByTestId("deck-rename-thread"));
-    fireEvent.keyDown(getByTestId("deck-rename-input"), { key: "Escape" });
+    openRename();
+    fireEvent.keyDown(getByTestId("threads-rename-input"), { key: "Escape" });
     await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
   });
 
@@ -157,49 +182,50 @@ describe("renaming a Thread from the Deck", () => {
     // thing the user had just pressed.
     vi.spyOn(api, "threadRename").mockResolvedValue("auth flake");
     useWorkspace.setState({ threads: { thr_deck: thread(), thr_two: thread({ id: "thr_two" }) } });
-    render(<AgentDeck />);
+    render(<ThreadsColumn />);
 
-    fireEvent.click(
-      document.querySelector<HTMLElement>(
-        '[data-deck-row="thr_deck"] [data-testid="deck-rename-thread"]',
-      )!,
-    );
+    openRename("thr_deck");
     // Moving focus is the whole gesture: jsdom fires the field's own `blur` from it, the
     // same way a browser does when a click lands on another control.
-    const elsewhere = document.querySelector<HTMLElement>('[data-deck-row="thr_two"] button')!;
+    // The other card itself rather than a control inside it: a kebab trigger takes focus
+    // back when its own sheet closes, so focusing one would be measuring that instead of
+    // the blur this claim is about.
+    const elsewhere = document.querySelector<HTMLElement>(
+      '[data-threads-card="thr_two"] .glow-card',
+    )!;
     act(() => elsewhere.focus());
 
     await waitFor(() =>
-      expect(document.querySelector('[data-testid="deck-rename-input"]')).toBeNull(),
+      expect(document.querySelector('[data-testid="threads-rename-input"]')).toBeNull(),
     );
     expect(document.activeElement).toBe(elsewhere);
   });
 });
 
-describe("the Deck's filter box", () => {
+describe("the column's filter box", () => {
   it("stays_on_screen_while_a_query_is_narrowing_a_list_below_the_threshold", () => {
     useWorkspace.setState({
       threads: { ...threads(4), thr_stored: thread({ id: "thr_stored", title: "stored row" }) },
     });
-    const { getByTestId, queryByTestId } = render(<AgentDeck />);
+    const { getByTestId, queryByTestId } = render(<ThreadsColumn />);
 
-    fireEvent.change(getByTestId("deck-filter"), { target: { value: "stored" } });
-    expect(getByTestId("deck-filter-count").textContent).toBe("1 of 5");
+    fireEvent.change(getByTestId("threads-filter"), { target: { value: "stored" } });
+    expect(getByTestId("threads-filter-count").textContent).toBe("1 of 5");
 
-    // Forgetting the one row the query matched, which is what the Deck's own Forget
+    // Forgetting the one row the query matched, which is what the card's own Kill
     // button does: five rows become four, and the query goes on filtering.
     act(() => useWorkspace.setState({ threads: threads(4) }));
 
-    const empty = getByTestId("deck-filter-empty");
+    const empty = getByTestId("threads-nomatch");
     expect(empty.textContent).toContain("No Thread matches");
     // The sentence names Clear. This is the assertion that it is a control on screen
     // rather than a word in a paragraph.
-    expect(queryByTestId("deck-filter-clear")).not.toBeNull();
+    expect(queryByTestId("threads-filter-clear")).not.toBeNull();
 
-    fireEvent.click(getByTestId("deck-filter-clear"));
-    expect(queryByTestId("deck-filter-empty")).toBeNull();
+    fireEvent.click(getByTestId("threads-filter-clear"));
+    expect(queryByTestId("threads-nomatch")).toBeNull();
     // And with nothing left to narrow, a list of four goes back to having no box: the
     // threshold is still the rule, and the query was the exception to it.
-    expect(queryByTestId("deck-filter")).toBeNull();
+    expect(queryByTestId("threads-filter")).toBeNull();
   });
 });

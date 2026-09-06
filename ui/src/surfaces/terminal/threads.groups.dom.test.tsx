@@ -1,7 +1,11 @@
 /**
  * @vitest-environment jsdom
  *
- * The Deck groups by state, and the top bar counts the same group.
+ * The Threads column groups by state, and the top bar counts the same group.
+ *
+ * Moved from `components/agentdeck.groups.dom.test.tsx` with the list. Every claim is the
+ * one it was, and the surface it is made on is the Terminal one: the column stands beside
+ * the well, so nothing here switches surface to reach it any more.
  *
  * Spec 16.4's exit criterion is two claims in one sentence: *the Deck groups by state and
  * updates live; "1 agent waiting on you" in the top bar matches what the Deck shows*. The
@@ -23,9 +27,9 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup } from "@testing-library/react";
-import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
-import type * as api from "../lib/api";
-import { useWorkspace, type ThreadView } from "../lib/store";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../../app.harness";
+import type * as api from "../../lib/api";
+import { useWorkspace, type ThreadView } from "../../lib/store";
 
 /** A Thread as the store holds one. */
 function thread(id: string, state: api.ThreadState, title: string): ThreadView {
@@ -63,7 +67,7 @@ function fiveStates(): Record<string, ThreadView> {
  */
 function deck(): string[] {
   const nodes = document.querySelectorAll(
-    '[data-testid^="deck-group-"], [data-testid="deck-thread-state"]',
+    '[data-testid^="threads-group-"], [data-testid="threads-state"]',
   );
   return Array.from(nodes, (n) => n.textContent ?? "");
 }
@@ -83,8 +87,7 @@ function waitingSentence(): string | null {
 
 beforeAll(() => {
   installBrowserGaps();
-  // Wide enough that the Agents surface keeps both its columns; a narrow window puts the
-  // Deck behind a button, which is 15.8's subject rather than this one's.
+  // Wide enough that the Terminal surface keeps all three of its columns.
   setWindowWidth(1400);
 });
 
@@ -94,12 +97,11 @@ beforeEach(resetWorkspace);
 // answering after its test finished.
 afterEach(cleanup);
 
-describe("the Deck", () => {
+describe("the Threads column", () => {
   it("puts_every_thread_under_a_heading_for_its_state_with_the_count_in_it", async () => {
     await mountApp();
 
     act(() => {
-      useWorkspace.getState().setSurface("agents");
       useWorkspace.setState({ threads: fiveStates() });
     });
 
@@ -127,7 +129,6 @@ describe("the Deck", () => {
     await mountApp();
 
     act(() => {
-      useWorkspace.getState().setSurface("agents");
       useWorkspace.setState({
         threads: {
           a: thread("a", "editing", "rename the columns"),
@@ -142,10 +143,9 @@ describe("the Deck", () => {
   it("moves_its_waiting_count_and_the_top_bar_s_together_on_one_state_change", async () => {
     await mountApp();
     act(() => {
-      useWorkspace.getState().setSurface("agents");
       useWorkspace.setState({ threads: fiveStates() });
     });
-    expect(document.querySelector('[data-testid="deck-group-waiting"]')?.textContent).toBe(
+    expect(document.querySelector('[data-testid="threads-group-waiting"]')?.textContent).toBe(
       "Waiting on you · 1",
     );
     expect(waitingSentence()).toBe("1 agent waiting on you");
@@ -156,12 +156,12 @@ describe("the Deck", () => {
 
     // Both moved, and to the same number. They match because they are one derivation:
     // the chip counts `deckGroup(state) === "waiting"` and so does the heading.
-    expect(document.querySelector('[data-testid="deck-group-waiting"]')?.textContent).toBe(
+    expect(document.querySelector('[data-testid="threads-group-waiting"]')?.textContent).toBe(
       "Waiting on you · 2",
     );
     expect(waitingSentence()).toBe("2 agents waiting on you");
     // And the group it left is gone rather than left behind saying nothing.
-    expect(document.querySelector('[data-testid="deck-group-working"]')).toBeNull();
+    expect(document.querySelector('[data-testid="threads-group-working"]')).toBeNull();
   });
 
   it("says_nothing_is_waiting_in_either_place_when_the_last_one_answers", async () => {
@@ -169,13 +169,12 @@ describe("the Deck", () => {
     // never read again. The chip is absent rather than zero, and the heading with it.
     await mountApp();
     act(() => {
-      useWorkspace.getState().setSurface("agents");
       useWorkspace.setState({ threads: fiveStates() });
     });
 
     act(() => useWorkspace.getState().setThreadState("thr_waiting", "executing"));
 
-    expect(document.querySelector('[data-testid="deck-group-waiting"]')).toBeNull();
+    expect(document.querySelector('[data-testid="threads-group-waiting"]')).toBeNull();
     expect(waitingSentence()).toBeNull();
   });
 });
@@ -191,7 +190,7 @@ describe("the Deck", () => {
  * are; the badge beside it counts decisions, because that is the number with a deadline
  * attached. Neither replaces the other — "3" over one row would read as three agents.
  */
-describe("what the Deck counts, and how long a row has been in its state", () => {
+describe("what the column counts, and how long a card has been in its state", () => {
   /** A request as the host sends one, optionally belonging to no Thread. */
   function request(id: string, threadId: string | null): api.ApprovalRequest {
     return {
@@ -218,13 +217,13 @@ describe("what the Deck counts, and how long a row has been in its state", () =>
   }
 
   const decisions = () =>
-    document.querySelector('[data-testid="deck-decisions"]')?.textContent ?? null;
+    document.querySelector('[data-testid="threads-decisions"]')?.textContent ?? null;
 
   it("counts_three_decisions_on_one_waiting_thread_without_claiming_three_agents", async () => {
     await mountApp();
     act(() =>
       useWorkspace.setState({
-        surface: "agents",
+        surface: "terminal",
         threads: { thr_waiting: thread("thr_waiting", "waiting_for_permission", "apply it") },
         pendingApprovals: [
           request("a", "thr_waiting"),
@@ -237,7 +236,7 @@ describe("what the Deck counts, and how long a row has been in its state", () =>
     // The heading is unchanged and still counts rows, which is the half a replacement
     // would have broken.
     expect(
-      document.querySelector('[data-testid="deck-group-waiting"]')?.textContent,
+      document.querySelector('[data-testid="threads-group-waiting"]')?.textContent,
     ).toBe("Waiting on you · 1");
     expect(decisions()).toBe("3 decisions");
   });
@@ -249,7 +248,7 @@ describe("what the Deck counts, and how long a row has been in its state", () =>
     await mountApp();
     act(() =>
       useWorkspace.setState({
-        surface: "agents",
+        surface: "terminal",
         threads: { thr_waiting: thread("thr_waiting", "waiting_for_permission", "apply it") },
         pendingApprovals: [request("a", "thr_waiting"), request("loose", null)],
       }),
@@ -263,7 +262,7 @@ describe("what the Deck counts, and how long a row has been in its state", () =>
     await mountApp();
     act(() =>
       useWorkspace.setState({
-        surface: "agents",
+        surface: "terminal",
         threads: { thr_working: thread("thr_working", "executing", "run the tests") },
         pendingApprovals: [],
       }),
@@ -297,12 +296,12 @@ describe("what the Deck counts, and how long a row has been in its state", () =>
 
     act(() =>
       useWorkspace.setState({
-        surface: "agents",
+        surface: "terminal",
         threads: { thr_working: spoke("thr_working", "executing", 95_000) },
         pendingApprovals: [],
       }),
     );
-    expect(document.querySelector('[data-testid="deck-thread-age"]')?.textContent).toBe(
+    expect(document.querySelector('[data-testid="threads-elapsed"]')?.textContent).toBe(
       "1m 35s",
     );
 
@@ -313,7 +312,7 @@ describe("what the Deck counts, and how long a row has been in its state", () =>
         threads: { thr_done: spoke("thr_done", "completed", 95_000) },
       }),
     );
-    expect(document.querySelector('[data-testid="deck-thread-age"]')).toBeNull();
+    expect(document.querySelector('[data-testid="threads-elapsed"]')).toBeNull();
   });
 
   it("draws_no_age_on_a_thread_that_has_not_spoken_yet_rather_than_a_zero", async () => {
@@ -322,11 +321,11 @@ describe("what the Deck counts, and how long a row has been in its state", () =>
     await mountApp();
     act(() =>
       useWorkspace.setState({
-        surface: "agents",
+        surface: "terminal",
         threads: { thr_working: thread("thr_working", "executing", "just started") },
         pendingApprovals: [],
       }),
     );
-    expect(document.querySelector('[data-testid="deck-thread-age"]')).toBeNull();
+    expect(document.querySelector('[data-testid="threads-elapsed"]')).toBeNull();
   });
 });

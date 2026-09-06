@@ -5,6 +5,10 @@
  * route moved by nothing but the user's own toggle. docs/UNIVERSAL-INPUT.md is the
  * decision; these are its testable clauses.
  *
+ * Moved with the composer out of the Agents surface and under the well, where the pane a
+ * fill lands in is the one directly above the box. Every claim is the one it was; what
+ * changed is which surface has to be on screen for it, and the answer is now none.
+ *
  * The claims here are about the wire and about the switch. Routed at the terminal,
  * what crosses `ptyWrite` is exactly the composer's text — through `writeToPane`, the
  * same single door every picker submits through — and never a carriage return or a
@@ -28,10 +32,10 @@ import {
   pressKey,
   resetWorkspace,
   setWindowWidth,
-} from "../app.harness";
-import * as api from "../lib/api";
-import { NEW_THREAD_DRAFT, useWorkspace } from "../lib/store";
-import { paneObservability } from "./TerminalPane";
+} from "../../app.harness";
+import * as api from "../../lib/api";
+import { NEW_THREAD_DRAFT, useWorkspace } from "../../lib/store";
+import { paneObservability } from "../../components/TerminalPane";
 
 /** The id the stubbed `ptySpawn` hands back, which is what `ptyWrite` must name. */
 const BACKEND_PANE = "backend-pane-1";
@@ -96,40 +100,54 @@ function writes(): { target: string; bytes: Uint8Array; text: string }[] {
 }
 
 /**
- * Mount the workspace with its pane attached, then stand on the Agents surface.
+ * Mount the workspace with its pane attached. The composer is under the well, so there
+ * is no surface to switch to: that is the move this file records.
  *
- * The pane first: `writeToPane` answers only for a session a supervisor handed back,
- * so a fill claim made before the attach would be measuring an unreachable pane
- * rather than the route.
+ * The pane first: `writeToPane` answers only for a session a supervisor handed back, so a
+ * fill claim made before the attach would be measuring an unreachable pane rather than
+ * the route.
  */
 async function openComposer(): Promise<RenderResult> {
   const view = await mountApp();
   await waitFor(() => expect(feed).not.toBeNull());
   await waitFor(() => expect(paneObservability(activePaneId())).toEqual({ kind: "observed" }));
-  act(() => useWorkspace.getState().setSurface("agents"));
   return view;
 }
 
 /** The composer's textarea, never xterm's own hidden one. */
 function composer(container: HTMLElement): HTMLTextAreaElement {
-  const input = container.querySelector<HTMLTextAreaElement>('[data-testid="thread-composer"]');
-  if (!input) throw new Error("the Agents surface rendered no composer");
+  const input = container.querySelector<HTMLTextAreaElement>('[data-testid="composer-box"]');
+  if (!input) throw new Error("the Terminal surface rendered no composer");
   return input;
 }
 
-/** One route button, read the way a screen reader reads it. */
+/** The primary button, whatever it currently claims pressing it does. */
+function sendButton(container: HTMLElement): HTMLButtonElement {
+  const button = container.querySelector<HTMLButtonElement>('[data-testid="composer-send"]');
+  if (!button) throw new Error("the composer has no primary control");
+  return button;
+}
+
+/**
+ * One route option, read the way a screen reader reads it.
+ *
+ * The pair is a Glow `Segmented` now rather than two pressed buttons, so the state is
+ * `aria-selected` on a `role="tab"` and the option is found by its visible name. Scoped to
+ * the composer's own group: the dock draws a `Segmented` too.
+ */
 function routeButton(container: HTMLElement, route: "agent" | "terminal"): HTMLElement {
-  const button = container.querySelector<HTMLElement>(
-    `[data-testid="composer-route-${route}"]`,
-  );
+  const label = route === "agent" ? "Agent" : "Terminal";
+  const button = [
+    ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] [role="tab"]'),
+  ].find((option) => option.textContent === label);
   if (!button) throw new Error(`the composer has no visible ${route} route control`);
   return button;
 }
 
 /** Which destination the control claims, which must always be exactly one. */
 function pressedRoute(container: HTMLElement): "agent" | "terminal" {
-  const agent = routeButton(container, "agent").getAttribute("aria-pressed") === "true";
-  const terminal = routeButton(container, "terminal").getAttribute("aria-pressed") === "true";
+  const agent = routeButton(container, "agent").getAttribute("aria-selected") === "true";
+  const terminal = routeButton(container, "terminal").getAttribute("aria-selected") === "true";
   if (agent === terminal) {
     throw new Error(`the route control claims ${agent ? "both destinations" : "neither destination"}`);
   }
@@ -144,8 +162,7 @@ describe("one composer, two explicit routes", () => {
     expect(pressedRoute(container)).toBe("terminal");
     // The button says what a click does before it is clicked. "Send" here would be a
     // claim about a wire this route stays off.
-    const send = container.querySelector('[data-testid="thread-send"]');
-    expect(send?.textContent).toBe("Type into the pane");
+    expect(sendButton(container).textContent).toBe("Type into the pane");
 
     const box = composer(container);
     fireEvent.change(box, { target: { value: "echo hello from the composer" } });
@@ -168,10 +185,10 @@ describe("one composer, two explicit routes", () => {
     // Nothing went to any agent on the side.
     expect(api.threadStart).not.toHaveBeenCalled();
     expect(api.threadSend).not.toHaveBeenCalled();
-    // The text moved to the pane, so the draft no longer holds it — read from the
-    // store, because the workspace now shows the prompt the text landed in, which is
-    // the line the user must read before consenting to it with Return, and the
-    // composer left the screen with the surface switch.
+    // The text moved to the pane, so the draft no longer holds it, and the prompt it
+    // landed in is on screen: the composer is under the well, so the line the user must
+    // read before consenting to it with Return is directly above the box they typed it
+    // in. No surface changed, which is the half of this claim that moved.
     expect(useWorkspace.getState().composerDrafts[NEW_THREAD_DRAFT] ?? "").toBe("");
     expect(useWorkspace.getState().surface).toBe("terminal");
   });
@@ -199,7 +216,7 @@ describe("one composer, two explicit routes", () => {
     expect(flip.reachedTarget).toBe(true);
     expect(pressedRoute(container)).toBe("terminal");
     fireEvent.change(box, { target: { value: "ls -la" } });
-    const send = container.querySelector<HTMLButtonElement>('[data-testid="thread-send"]')!;
+    const send = sendButton(container);
     expect(send.textContent).toBe("Type into the pane");
     expect(send.disabled).toBe(false);
 
@@ -258,7 +275,7 @@ describe("one composer, two explicit routes", () => {
     fireEvent.change(box, { target: { value: "echo one\necho two" } });
     act(() => useWorkspace.setState({ notices: [] }));
 
-    fireEvent.click(container.querySelector('[data-testid="thread-send"]')!);
+    fireEvent.click(sendButton(container));
 
     // Refused whole: no bytes at all, not the first line, not the text minus its
     // newlines — and the refusal is said rather than left as a click that did nothing.

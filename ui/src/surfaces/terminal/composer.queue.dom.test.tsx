@@ -21,9 +21,9 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
-import { ThreadPanel } from "./ThreadPanel";
+import * as api from "../../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../../lib/store";
+import { Composer } from "./Composer";
 
 /** ACP's own words, copied from the adapter's `concurrent_turns` capability. */
 const ACP_REFUSAL =
@@ -129,20 +129,20 @@ describe("a prompt sent while the agent is working", () => {
     const send = vi.spyOn(api, "threadSend").mockResolvedValue([]);
     useWorkspace.setState({ activeThreadId: "thr_q", threads: { thr_q: workingThread() } });
 
-    const { getByTestId } = render(<ThreadPanel />);
-    const composer = getByTestId("thread-composer") as HTMLTextAreaElement;
+    const { getByTestId } = render(<Composer />);
+    const composer = getByTestId("composer-box") as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: "and then run the tests" } });
 
     // The control says what the click will do before it is clicked. It used to be
     // disabled here, which is the silent no this replaces.
-    const button = getByTestId("thread-send") as HTMLButtonElement;
+    const button = getByTestId("composer-send") as HTMLButtonElement;
     expect(button.disabled).toBe(false);
     expect(button.textContent).toBe("Hold");
 
     fireEvent.click(button);
 
     await waitFor(() => {
-      expect(getByTestId("thread-queued-prompt").textContent).toBe("and then run the tests");
+      expect(getByTestId("composer-queued-prompt").textContent).toBe("and then run the tests");
     });
     // The whole claim: nothing was offered to the runtime.
     expect(send).not.toHaveBeenCalled();
@@ -150,7 +150,7 @@ describe("a prompt sent while the agent is working", () => {
     expect(composer.value).toBe("");
     // Who is holding it, and why. The runtime's sentence is the runtime's; the clause
     // about holding is plainly Tervin's, because the runtime queued nothing.
-    const note = getByTestId("thread-turn-limit").textContent ?? "";
+    const note = getByTestId("composer-turn-limit").textContent ?? "";
     expect(note).toContain(ACP_REFUSAL);
     expect(note).toContain("Tervin holds your next prompt");
   });
@@ -160,10 +160,10 @@ describe("a prompt sent while the agent is working", () => {
     const send = vi.spyOn(api, "threadSend").mockResolvedValue([]);
     useWorkspace.setState({ activeThreadId: "thr_q", threads: { thr_q: workingThread() } });
 
-    const { getByTestId, queryByTestId } = render(<ThreadPanel />);
-    fireEvent.change(getByTestId("thread-composer"), { target: { value: "now the tests" } });
-    fireEvent.click(getByTestId("thread-send"));
-    await waitFor(() => expect(getByTestId("thread-queued-prompt")).toBeTruthy());
+    const { getByTestId, queryByTestId } = render(<Composer />);
+    fireEvent.change(getByTestId("composer-box"), { target: { value: "now the tests" } });
+    fireEvent.click(getByTestId("composer-send"));
+    await waitFor(() => expect(getByTestId("composer-queued-prompt")).toBeTruthy());
 
     // The runtime's side of the turn ending: the adapter clears the flag and then emits
     // the state that takes the Thread out of the working set, which is what arrives on
@@ -174,7 +174,7 @@ describe("a prompt sent while the agent is working", () => {
     await waitFor(() => expect(send).toHaveBeenCalledWith("thr_q", "now the tests", []));
     // Released means released: the entry leaves the screen when the runtime has it, so
     // "held" never describes a prompt that is already being answered.
-    await waitFor(() => expect(queryByTestId("thread-queue")).toBeNull());
+    await waitFor(() => expect(queryByTestId("composer-queue")).toBeNull());
     expect(send).toHaveBeenCalledTimes(1);
   });
 
@@ -184,13 +184,13 @@ describe("a prompt sent while the agent is working", () => {
     useWorkspace.setState({ activeThreadId: "thr_q", threads: { thr_q: workingThread() } });
     useWorkspace.getState().stageAttachment({ kind: "block", block_id: "blk_first" });
 
-    const { getByTestId } = render(<ThreadPanel />);
-    fireEvent.change(getByTestId("thread-composer"), { target: { value: "look at @src/tax.rs" } });
-    fireEvent.click(getByTestId("thread-send"));
-    await waitFor(() => expect(getByTestId("thread-queued-prompt")).toBeTruthy());
+    const { getByTestId } = render(<Composer />);
+    fireEvent.change(getByTestId("composer-box"), { target: { value: "look at @src/tax.rs" } });
+    fireEvent.click(getByTestId("composer-send"));
+    await waitFor(() => expect(getByTestId("composer-queued-prompt")).toBeTruthy());
     // Counted on the entry, because what a held prompt carries is what will leave the
     // machine when it goes — the same reason the staged chips are shown before sending.
-    expect(getByTestId("thread-queued-attachments").textContent).toBe("2 attachments");
+    expect(getByTestId("composer-queued-attachments").textContent).toBe("2 attachments");
 
     // Staged after the prompt was held. Reading the staging area at release time would
     // send this with text written before it existed — one prompt's context on another's
@@ -217,18 +217,18 @@ describe("a prompt sent while the agent is working", () => {
     const send = vi.spyOn(api, "threadSend").mockResolvedValue([]);
     useWorkspace.setState({ activeThreadId: "thr_q", threads: { thr_q: workingThread() } });
 
-    const { getByTestId, queryByTestId } = render(<ThreadPanel />);
-    fireEvent.change(getByTestId("thread-composer"), { target: { value: "wrong instruction" } });
-    fireEvent.click(getByTestId("thread-send"));
-    await waitFor(() => expect(getByTestId("thread-queued-prompt")).toBeTruthy());
+    const { getByTestId, queryByTestId } = render(<Composer />);
+    fireEvent.change(getByTestId("composer-box"), { target: { value: "wrong instruction" } });
+    fireEvent.click(getByTestId("composer-send"));
+    await waitFor(() => expect(getByTestId("composer-queued-prompt")).toBeTruthy());
 
-    fireEvent.click(getByTestId("thread-queued-cancel"));
-    expect(queryByTestId("thread-queue")).toBeNull();
+    fireEvent.click(getByTestId("composer-queued-cancel"));
+    expect(queryByTestId("composer-queue")).toBeNull();
 
     threadInfo.mockResolvedValue(info(false));
     useWorkspace.getState().setThreadState("thr_q", "completed");
     await waitFor(() => {
-      expect((getByTestId("thread-send") as HTMLButtonElement).textContent).toBe("Send");
+      expect((getByTestId("composer-send") as HTMLButtonElement).textContent).toBe("Send");
     });
     // A turn runs for minutes. Cancelling is the whole reason the hold is safe, so a
     // cancelled prompt arriving anyway is worse than never having offered the control.
@@ -248,16 +248,16 @@ describe("a prompt sent while the agent is working", () => {
       threads: { thr_q: workingThread(false, CLAUDE_STDIN) },
     });
 
-    const { getByTestId, queryByTestId } = render(<ThreadPanel />);
-    fireEvent.change(getByTestId("thread-composer"), { target: { value: "also check the CSV" } });
-    expect((getByTestId("thread-send") as HTMLButtonElement).textContent).toBe("Send");
+    const { getByTestId, queryByTestId } = render(<Composer />);
+    fireEvent.change(getByTestId("composer-box"), { target: { value: "also check the CSV" } });
+    expect((getByTestId("composer-send") as HTMLButtonElement).textContent).toBe("Send");
 
-    fireEvent.click(getByTestId("thread-send"));
+    fireEvent.click(getByTestId("composer-send"));
     await waitFor(() => expect(send).toHaveBeenCalledWith("thr_q", "also check the CSV", []));
     // Nothing was held, so there is nothing on screen claiming to be waiting — and no
     // amber sentence quoting a refusal at a runtime that did not refuse.
-    expect(queryByTestId("thread-queue")).toBeNull();
-    expect(queryByTestId("thread-turn-limit")).toBeNull();
+    expect(queryByTestId("composer-queue")).toBeNull();
+    expect(queryByTestId("composer-turn-limit")).toBeNull();
     expect(useWorkspace.getState().queuedPrompts.thr_q ?? []).toEqual([]);
   });
 
@@ -283,10 +283,10 @@ describe("a prompt sent while the agent is working", () => {
     const send = vi.spyOn(api, "threadSend").mockResolvedValue([]);
     useWorkspace.setState({ activeThreadId: "thr_q", threads: { thr_q: workingThread() } });
 
-    const { getByTestId, queryByTestId } = render(<ThreadPanel />);
-    fireEvent.change(getByTestId("thread-composer"), { target: { value: "finish the refactor" } });
-    fireEvent.click(getByTestId("thread-send"));
-    await waitFor(() => expect(getByTestId("thread-queued-prompt")).toBeTruthy());
+    const { getByTestId, queryByTestId } = render(<Composer />);
+    fireEvent.change(getByTestId("composer-box"), { target: { value: "finish the refactor" } });
+    fireEvent.click(getByTestId("composer-send"));
+    await waitFor(() => expect(getByTestId("composer-queued-prompt")).toBeTruthy());
 
     // `thread_info` answers null for a session the registry no longer holds — what
     // `thread_stop` leaves behind. There is nothing left to release into, so holding on
@@ -294,7 +294,7 @@ describe("a prompt sent while the agent is working", () => {
     threadInfo.mockResolvedValue(null);
     useWorkspace.getState().setThreadState("thr_q", "completed");
 
-    await waitFor(() => expect(queryByTestId("thread-queue")).toBeNull());
+    await waitFor(() => expect(queryByTestId("composer-queue")).toBeNull());
     expect(send).not.toHaveBeenCalled();
     // Dropped is not the same as never held. Tervin took responsibility for this text
     // when it kept it back, so losing it is a sentence rather than a silence.

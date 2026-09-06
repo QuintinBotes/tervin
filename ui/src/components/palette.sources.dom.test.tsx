@@ -129,7 +129,7 @@ function markedSurface(): string {
 
 /** What the tab strip calls the tab that is not selected. */
 function unselectedTabTitle(): string {
-  const tabs = [...document.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]')].filter(
+  const tabs = [...document.querySelectorAll<HTMLElement>('[data-testid="pane-tab-strip"] [role="tab"]')].filter(
     (tab) => tab.getAttribute("aria-selected") !== "true",
   );
   if (tabs.length !== 1) throw new Error(`${tabs.length} unselected tabs in the strip, not one`);

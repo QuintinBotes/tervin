@@ -727,6 +727,80 @@ leave-and-return route for an unavailable dock.
 `usedebug.test.ts`: 15 tests. `components/empty.dom.test.tsx` registers every hook-fed
 Empty binding and checks the routes the hook supplies.
 
+---
+
+### Terminal surface: `surfaces/terminal/`
+
+`TerminalSurface()` is three columns. Threads at **280** on the leading edge, the pane
+tree with its tab strip and the composer under it, and the dock at **360** on the trailing
+edge. Both side columns collapse; the centre does not, because a surface whose centre can
+be closed is not this surface. The two widths are fixed rather than draggable in this
+phase: a drag needs a persisted width, and a width persisted before the columns have been
+used is a setting nobody chose. The well's interior is untouched here and is phase 2d's.
+
+The surface is hidden and never unmounted, which is what makes a background command
+possible: `TerminalPane`'s cleanup closes its PTY. `ExplorerColumn` and `FrameHint` are
+exported from `App.tsx` because the Agents surface still draws the first and the well draws
+the second. The pane tab strip gained `data-testid="pane-tab-strip"`, because `role=
+"tablist"` no longer identifies it inside the surface area: the composer's route pair and
+the dock's view choice are both a Glow `Segmented`, which is a tablist too.
+
+`ThreadsColumn()` composes `Card`, `Pill`, `Kebab`, `Sparkline`, `Empty`, ghost `Button`s
+and `RoleIcon` over `useThreads()`. A card carries the avatar, the title, who is running it
+and where, the state `Pill` with the `observed` suffix where Tervin cannot hold the Thread,
+the stoppable word, the deadline kind on a card with a request waiting, the current action
+line, the token sparkline, the elapsed time, the rate and the cost. Its kebab is Pause,
+Kill, Rename, Copy context bundle and Open in new window, with the reason at the foot for
+the disabled rows. The testids are `threads-` rather than `deck-` for the reason
+`ExplorerColumn` states: both lists are in the document at once until the Deck is retired,
+and one testid answering for two components is a query that silently picks the hidden one.
+
+`useThreads()` owns the group partition, the filter and its threshold, the rename, the Kill
+confirmation, the elapsed clock, the pill state, the token shape, the rate and the deadline
+kinds. Three readings are absences first: no sparkline without reported tokens, no rate
+without two snapshots that both arrived, and no deadline on a card with nothing waiting.
+Pause is offered only where the runtime declared `interrupt` at `supported`, because a
+capability is upgraded by evidence and never by silence. Open in new window is disabled
+with its reason, because Tervin has no command that opens one.
+
+`Composer()` composes `Segmented` for the Agent or Terminal route, `Select` for the profile
+and the model, `Toggle` for the shared worktree, ghost `Button`s for the held prompts and a
+primary `Button` whose label is a claim about what the press does. **Its text entry is a
+raw `<textarea>`, and that is the one shell primitive this surface keeps**: Glow's `Field`
+is a single-line `<input>` and a prompt is routinely a paragraph, so the box opens at six
+lines and grows to twenty-four. `PathComplete` is mounted above it unchanged.
+
+`useComposer()` owns the route, the at-sign completion, the send-label machine, the held
+prompts, the destination sentence and `abbreviatePath`, `describe`, `REFUSED_BY`,
+`describeOutcome`, `sendDestination` and `composerRows`. The route moves only by the user,
+the terminal route fills through `writeToPane` and appends nothing, and Stop replaces Send
+only where the runtime declared `interrupt` at `supported`; anywhere else a disabled Send
+carries the runtime's own reason. The model picker is drawn only where the adapter offers
+models and the runtime has not said the model cannot be changed. There is **no at-sign
+completion over Threads**: the at sign resolves to a file attachment, and a Thread
+completed there would be sent as a path that does not exist.
+
+`Dock()` composes `Toggle` for Auto-follow, `Segmented` for Threads or Roles, `Graph` and
+`Timeline` over `useFleet()`. **`edges` is empty in phase 2 and the dock says so**: an edge
+is a handoff a runtime reported, nothing in the event vocabulary carries one yet, and two
+Threads are never joined because they share a project. The track carries only the five
+kinds the Timeline has a word for, its bounds come from the events rather than a clock, and
+scrubbing takes Auto-follow off because a playhead in the past over a live graph is two
+moments side by side.
+
+`surfaces/terminal/terminal.dom.test.tsx`: **6 tests**; `threads.card.dom.test.tsx`: **9**;
+`threads.groups.dom.test.tsx`: **9**; `threads.rename.dom.test.tsx`: **5**;
+`threads.interrupted.dom.test.tsx`: **5**; `threads.chrome.dom.test.tsx`: **2**;
+`composer.route.dom.test.tsx`: **4**; `composer.destination.dom.test.tsx`: **9**;
+`composer.continue.dom.test.tsx`: **7**; `composer.queue.dom.test.tsx`: **7**;
+`composer.turnactive.dom.test.tsx`: **3**; `dock.dom.test.tsx`: **4**;
+`usethreads.test.ts`: **14**; `usecomposer.test.ts`: **14**; `usefleet.test.ts`: **8**.
+**106 in the folder.** `components/empty.dom.test.tsx` records the four composed `Empty`
+sites: three at zero, because a project that has run nothing, a read that has not come back
+and a read that failed are different claims, and one for a query that matches none of them.
+`AgentDeck.tsx` and `ThreadPanel.tsx` stay on disk and are still drawn by the Agents
+surface until Task 3 re-composes it.
+
 ## The shell
 
 The furniture the window draws around whatever surface is up, under `ui/src/shell/`. It is

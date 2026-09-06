@@ -22,9 +22,9 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
-import { ThreadPanel } from "./ThreadPanel";
+import * as api from "../../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../../lib/store";
+import { Composer } from "./Composer";
 
 /** ACP's own refusal, copied from the adapter's `concurrent_turns` capability. */
 const ACP_REFUSAL =
@@ -120,23 +120,23 @@ describe("the composer, after a turn ends", () => {
       threads: { thr_acp: workingThread() },
     });
 
-    const { getByTestId, queryByTestId } = render(<ThreadPanel />);
-    const composer = getByTestId("thread-composer") as HTMLTextAreaElement;
+    const { getByTestId, queryByTestId } = render(<Composer />);
+    const composer = getByTestId("composer-box") as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: "now do the tests" } });
     // Mid-turn the button holds rather than sends, which is the state that used to
     // persist for the rest of the session — as a dead control, before it had anything
     // to offer.
-    expect((getByTestId("thread-send") as HTMLButtonElement).textContent).toBe("Hold");
+    expect((getByTestId("composer-send") as HTMLButtonElement).textContent).toBe("Hold");
 
     // The event that ends the turn, exactly as `thread://state` delivers it.
     useWorkspace.getState().setThreadState("thr_acp", "completed");
 
     await waitFor(() => {
-      expect((getByTestId("thread-send") as HTMLButtonElement).disabled).toBe(false);
+      expect((getByTestId("composer-send") as HTMLButtonElement).disabled).toBe(false);
     });
     // And the refusal goes with it. A sentence saying the runtime refuses a second turn
     // is false the moment the first one has finished.
-    expect(queryByTestId("thread-turn-limit")).toBeNull();
+    expect(queryByTestId("composer-turn-limit")).toBeNull();
     expect(threadInfo).toHaveBeenCalledWith("thr_acp");
   });
 
@@ -148,14 +148,14 @@ describe("the composer, after a turn ends", () => {
       threads: { thr_acp: workingThread() },
     });
 
-    const { getByTestId } = render(<ThreadPanel />);
-    fireEvent.change(getByTestId("thread-composer"), { target: { value: "carry on" } });
+    const { getByTestId } = render(<Composer />);
+    fireEvent.change(getByTestId("composer-box"), { target: { value: "carry on" } });
     useWorkspace.getState().setThreadState("thr_acp", "completed");
     await waitFor(() => {
-      expect((getByTestId("thread-send") as HTMLButtonElement).disabled).toBe(false);
+      expect((getByTestId("composer-send") as HTMLButtonElement).disabled).toBe(false);
     });
 
-    fireEvent.click(getByTestId("thread-send"));
+    fireEvent.click(getByTestId("composer-send"));
     // `send`, not `start`. The guard inside `send()` reads the same stale value the
     // button did, so a fix that only re-enabled the control would still drop ⌘⏎.
     await waitFor(() => expect(send).toHaveBeenCalledWith("thr_acp", "carry on", []));
@@ -171,15 +171,15 @@ describe("the composer, after a turn ends", () => {
       threads: { thr_acp: workingThread() },
     });
 
-    const { getByTestId, queryByTestId } = render(<ThreadPanel />);
-    fireEvent.change(getByTestId("thread-composer"), { target: { value: "anything" } });
+    const { getByTestId, queryByTestId } = render(<Composer />);
+    fireEvent.change(getByTestId("composer-box"), { target: { value: "anything" } });
     useWorkspace.getState().setThreadState("thr_acp", "completed");
 
     await waitFor(() => {
-      expect((getByTestId("thread-send") as HTMLButtonElement).disabled).toBe(false);
+      expect((getByTestId("composer-send") as HTMLButtonElement).disabled).toBe(false);
     });
-    expect(queryByTestId("thread-turn-limit")).toBeNull();
+    expect(queryByTestId("composer-turn-limit")).toBeNull();
     // With no session to continue, the button says what the click will do.
-    expect(getByTestId("thread-send").textContent).toBe("Start Thread");
+    expect(getByTestId("composer-send").textContent).toBe("Start Thread");
   });
 });
