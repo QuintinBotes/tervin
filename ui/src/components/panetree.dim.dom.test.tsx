@@ -20,7 +20,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import {
   installBrowserGaps,
   mountApp,
@@ -161,6 +161,10 @@ describe("dimming panes that do not have the keyboard", () => {
     await split("/split");
     await act(async () => useWorkspace.getState().setSurface("settings"));
 
+    // Waited for, because Settings is fetched when it is opened.
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="inactive-pane-dim"]')).not.toBeNull(),
+    );
     const slider = container.querySelector<HTMLInputElement>(
       '[data-testid="inactive-pane-dim"]',
     );

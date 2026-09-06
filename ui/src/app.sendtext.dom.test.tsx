@@ -188,6 +188,9 @@ describe("a chord bound to bytes", () => {
     act(() => {
       useWorkspace.getState().setSurface("settings");
     });
+    // `findBy`, because Settings is fetched when it is opened: the frame straight after
+    // the switch is the `Suspense` boundary's empty fallback.
+    await view.findByTestId("settings-nav-advanced");
     // Two presses: the keybinding editor is none of the design's eight sections, so it is
     // a group under Advanced, which is where what does not fit under those eight lives.
     fireEvent.click(view.getByTestId("settings-nav-advanced"));

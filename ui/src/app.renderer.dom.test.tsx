@@ -26,7 +26,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { chooseRenderer, pinnedRenderer, rendererFellBack } from "./lib/renderer";
@@ -81,10 +81,15 @@ async function panesReady(count = 1): Promise<void> {
 }
 
 /** Open Settings on Appearance, where the renderer lives, the way a user reaches it. */
-function openSettings(container: HTMLElement): HTMLElement {
+async function openSettings(container: HTMLElement): Promise<HTMLElement> {
   act(() => {
     useWorkspace.getState().setSurface("settings");
   });
+  // Settings is fetched when it is opened, so the frame straight after the switch is the
+  // `Suspense` boundary's empty fallback rather than the surface.
+  await waitFor(() =>
+    expect(container.querySelector('[data-testid="settings-surface"]')).not.toBeNull(),
+  );
   const dialog = container.querySelector<HTMLElement>('[data-testid="settings-surface"]');
   if (!dialog) throw new Error("Settings did not open");
   fireEvent.click(dialog.querySelector('[data-testid="settings-nav-appearance"]')!);
@@ -154,7 +159,7 @@ describe("what Settings says about the renderer", () => {
     const { container } = await mountApp();
     await panesReady();
 
-    expect(text(openSettings(container), "renderer-in-use")).toBe("Drawing with DOM.");
+    expect(text(await openSettings(container), "renderer-in-use")).toBe("Drawing with DOM.");
   });
 
   it("says_which_renderer_a_previous_run_stopped_responding_on", async () => {
@@ -168,7 +173,7 @@ describe("what Settings says about the renderer", () => {
     const { container } = await mountApp();
     await panesReady();
 
-    const said = text(openSettings(container), "renderer-fell-back");
+    const said = text(await openSettings(container), "renderer-fell-back");
     expect(said).toContain("stopped responding while using WebGL");
     expect(said).toContain("stepped down to canvas");
   });
@@ -190,7 +195,7 @@ describe("what Settings says about the renderer", () => {
     const { container } = await mountApp();
     await panesReady();
 
-    expect(text(openSettings(container), "renderer-fell-back")).toBe("");
+    expect(text(await openSettings(container), "renderer-fell-back")).toBe("");
   });
 });
 
@@ -200,7 +205,7 @@ describe("the controls that were never wired", () => {
     localStorage.setItem(ATTEMPT, "webgl");
     const { container } = await mountApp();
     await panesReady();
-    const dialog = openSettings(container);
+    const dialog = await openSettings(container);
     expect(rendererFellBack()).toEqual({ from: "webgl", to: "canvas" });
 
     press(dialog, "renderer-retry-fast");
@@ -221,7 +226,7 @@ describe("the controls that were never wired", () => {
     localStorage.setItem(ATTEMPT, "webgl");
     const { container } = await mountApp();
     await panesReady();
-    const dialog = openSettings(container);
+    const dialog = await openSettings(container);
     pin(dialog, "DOM");
 
     press(dialog, "renderer-retry-fast");
@@ -234,7 +239,7 @@ describe("the controls that were never wired", () => {
   it("pinning_a_renderer_is_what_the_next_pane_opens_with", async () => {
     const { container } = await mountApp();
     await panesReady();
-    const dialog = openSettings(container);
+    const dialog = await openSettings(container);
 
     pin(dialog, "Canvas");
 
@@ -250,7 +255,7 @@ describe("the controls that were never wired", () => {
     localStorage.setItem(ATTEMPT, "webgl");
     const { container } = await mountApp();
     await panesReady();
-    const dialog = openSettings(container);
+    const dialog = await openSettings(container);
     pin(dialog, "DOM");
     expect(pinnedRenderer()).toBe("dom");
 

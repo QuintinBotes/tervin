@@ -259,6 +259,17 @@ Breaking one of these looks harmless and is not.
   an `ArrayBuffer`.
 - **Panes are a tree, not a list.** Splitting one half of an existing split is the
   second thing anyone does in a terminal, and a list cannot express it.
+- **The Terminal surface is outside the `Suspense` boundary, not inside it.** Every other
+  surface is `React.lazy` and fetched when somebody opens it, under one boundary whose
+  fallback draws `null`; the Terminal is static and is a *sibling* of that boundary. React
+  does not delete a suspended boundary's existing children, it writes `display: none` on
+  them and draws the fallback beside them, leaving their effects alone, so a `TerminalPane`
+  in there would keep its PTY and lose its screen for the length of the first fetch of
+  whatever else was opened. Static as well as outside, because a surface that is never
+  unmounted has its chunk fetched at every launch anyway and an unconditional child
+  suspends the whole switch. `app.codesplit.test.ts` holds the arrangement and the reason
+  written beside each exception; Agents is the other one, until its `ui/src/surfaces/`
+  folder exists.
 - **There are twelve surfaces and exactly one list of them.** `SURFACES` is exported from
   `App.tsx`, and the surface rail, the tab row, the command palette, the keymap's dispatch
   and every test that enumerates surfaces read it rather than declaring their own. This is

@@ -17,7 +17,16 @@
  * terminal and a terminal-shaped widget.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import * as api from "./lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -90,27 +99,34 @@ import {
 // against `ui/src/components/`, which is the surfaces themselves. `Shell` is the frame the
 // window is: the bar, the rail, the surface area and the toast host, in one grid.
 import { Shell } from "./shell/Shell";
-import { ReviewSurface as ReviewChangesSurface } from "./surfaces/review/ReviewSurface";
 import { ApprovalSheet } from "./components/ApprovalSheet";
 import { ContextInspector } from "./components/ContextInspector";
 import { CommandPalette } from "./components/CommandPalette";
 import { UniversalSearch } from "./components/UniversalSearch";
 import { KeyReference } from "./components/KeyReference";
-import { SettingsSurface } from "./surfaces/settings/SettingsSurface";
-import { AgentsSurface as AgentsView } from "./surfaces/agents/AgentsSurface";
 // The tab strip's finished marker and a Block's own row have to agree about what
 // "failed" looks like, so they read the status through the same function — and the
 // same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
 import { progressLabel, progressTitle, toneForStatus } from "./components/BlocksPanel";
-import { PlanSurface } from "./components/PlanSurface";
-import { DebugSurface } from "./surfaces/debug/DebugSurface";
+// Static, and the one surface component below that is: it draws the four surfaces nobody
+// has written, so it is the first chunk's home surface and a chunk of its own would be a
+// fetch to say a place does not exist yet.
 import { UnbuiltSurface } from "./components/UnbuiltSurface";
-import { HistorySurface } from "./surfaces/history/HistorySurface";
-import { LedgerSurface } from "./surfaces/ledger/LedgerSurface";
 // Terminal is `surfaces/terminal/`, and the three columns are its composition rather
 // than this file's: the well keeps every rule it had, and Threads and the dock arrive
 // beside it. `ExplorerColumn` and `FrameHint` below are exported for it, because both
 // are still shared with the surfaces that have not been re-composed yet.
+//
+// Static where the other surfaces are lazy, and for two reasons that are both about this
+// surface being the one that is never unmounted. Its chunk would be fetched on every
+// launch whatever the reader opened first, so a dynamic import would move the fetch rather
+// than avoid it; and inside the single `Suspense` boundary below, an unconditional child
+// suspends the whole switch, so the home surface would wait at every launch on a surface
+// nobody had asked for. The boundary's own comment carries the third reason, which is what
+// React does to a suspended boundary's existing children.
+//
+// It is also a cycle: this module imports `ExplorerColumn`, `FrameHint` and `TabStrip`
+// back out of this file.
 import { TerminalSurface } from "./surfaces/terminal/TerminalSurface";
 import { FileExplorer, type ExplorerSurface } from "./components/FileExplorer";
 import { beginAxisDrag } from "./lib/drag";
@@ -125,6 +141,48 @@ import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
+
+/**
+ * The surfaces that are fetched when somebody opens them, rather than before the first
+ * frame.
+ *
+ * `docs/PERFORMANCE.md` measured 158 ms of bundle evaluation between the page's
+ * `timeOrigin` and the startup effect, on a single chunk of 2.2 MB, and named the split as
+ * the fix that number pointed at: most of what was evaluated draws a surface nobody had
+ * opened. Each of these is its own chunk now, and the section "The surfaces load when
+ * opened" in that document is the measurement either side.
+ *
+ * Two are deliberately not here and each says so at its import: `TerminalSurface`, which is
+ * never unmounted and so would be fetched on every launch anyway, and the Agents
+ * components, which have no `surfaces/` folder until phase 2c's Agents task lands.
+ * `app.codesplit.test.ts` holds all three lists, and the reason beside each exception.
+ *
+ * `.then` per module because these are named exports and `lazy` wants a default. Written
+ * out rather than generated from `SURFACES`: a template literal inside `import()` is a
+ * dynamic specifier, and the bundler answers it by putting *every* module the pattern could
+ * match into the graph, which is the opposite of the thing being asked for here.
+ */
+const PlanSurface = lazy(() =>
+  import("./components/PlanSurface").then((m) => ({ default: m.PlanSurface })),
+);
+const ReviewChangesSurface = lazy(() =>
+  import("./surfaces/review/ReviewSurface").then((m) => ({ default: m.ReviewSurface })),
+);
+const LedgerSurface = lazy(() =>
+  import("./surfaces/ledger/LedgerSurface").then((m) => ({ default: m.LedgerSurface })),
+);
+const HistorySurface = lazy(() =>
+  import("./surfaces/history/HistorySurface").then((m) => ({ default: m.HistorySurface })),
+);
+const DebugSurface = lazy(() =>
+  import("./surfaces/debug/DebugSurface").then((m) => ({ default: m.DebugSurface })),
+);
+const SettingsSurface = lazy(() =>
+  import("./surfaces/settings/SettingsSurface").then((m) => ({ default: m.SettingsSurface })),
+);
+const AgentsView = lazy(() =>
+  import("./surfaces/agents/AgentsSurface").then((m) => ({ default: m.AgentsSurface })),
+);
 
 /**
  * Every Block that finishes, which is how both trigger actions learn that the command a
@@ -1061,32 +1119,56 @@ export default function App() {
         >
           <TerminalSurface visible={s.surface === "terminal"} />
         </div>
-        {/* Specs draws the plan review until phase 3 folds it into the Specs surface's
-            proposed tasks. The component keeps its name and its empty state's route;
-            what moved is the place, because deleting it here and writing it again there
-            would be the same surface built twice. */}
-        {s.surface === "specs" && <PlanSurface />}
-        {s.surface === "agents" && <AgentsSurface />}
-        {s.surface === "review" && <ReviewSurface />}
-        {/* `DebugSurface` takes no `narrow`, and it is the only surface here that does
-            not: it is the log stacked over the dock at every width, so there is no
-            supporting column to collapse and a prop that decided nothing would read as a
-            two-column surface that had forgotten to become one. */}
-        {s.surface === "debug" && <DebugSurface />}
-        {s.surface === "ledger" && <LedgerSurface />}
-        {s.surface === "history" && <HistorySurface />}
-        {/* Settings, drawn as a surface rather than as a dialog over one. The body is
-            the same panel it was; what it lost is the scrim, the fixed 940 by 660 box
-            and the close button, none of which a place has. */}
-        {s.surface === "settings" && <SettingsSurface />}
-        {/* The four the v3 build has not written yet. Each says so and names the
-            specification section that describes it, because a rail item that switched to
-            a blank rectangle is a silent disabled control and one that was simply missing
-            is the defect the one-list rule exists to prevent. It draws nothing on the
-            eight surfaces above, which is why there is no condition here: the list of
-            which four is the component's, and a copy of it in this switch would be the
-            second list. */}
-        <UnbuiltSurface surface={s.surface} />
+        {/*
+          One boundary for the whole switch, and it draws nothing while a chunk is in
+          flight.
+
+          `null` rather than a spinner, and that is the honesty rule rather than a taste:
+          a spinner is a claim that the wait has a duration worth watching, and nobody has
+          measured this one. A blank surface for one frame, once per surface per launch,
+          is an absence stated as an absence. It is also the only rendering that cannot be
+          wrong about how long it will last.
+
+          The Terminal is deliberately *above* this rather than inside it, and what that is
+          worth was measured rather than assumed. React does not leave a suspended
+          boundary's existing children on screen: on 19.2.8, in jsdom, it writes
+          `display: none` on them and draws the fallback beside them. It does **not** run
+          their effect cleanups, which is the half that matters most here, so a
+          `TerminalPane` inside this boundary would keep its PTY. What it would lose is the
+          screen. Every pane in the window would go blank for as long as the first fetch of
+          whichever surface somebody opened, and xterm would spend that time measuring a box
+          with no size. A well that disappears while you read the Ledger is not a well you
+          can leave a build running in, so the one surface that is never unmounted is a
+          sibling of the boundary. `app.codesplit.test.ts` holds the arrangement.
+        */}
+        <Suspense fallback={null}>
+          {/* Specs draws the plan review until phase 3 folds it into the Specs surface's
+              proposed tasks. The component keeps its name and its empty state's route;
+              what moved is the place, because deleting it here and writing it again there
+              would be the same surface built twice. */}
+          {s.surface === "specs" && <PlanSurface />}
+          {s.surface === "agents" && <AgentsSurface />}
+          {s.surface === "review" && <ReviewSurface />}
+          {/* `DebugSurface` takes no `narrow`, and it is the only surface here that does
+              not: it is the log stacked over the dock at every width, so there is no
+              supporting column to collapse and a prop that decided nothing would read as
+              a two-column surface that had forgotten to become one. */}
+          {s.surface === "debug" && <DebugSurface />}
+          {s.surface === "ledger" && <LedgerSurface />}
+          {s.surface === "history" && <HistorySurface />}
+          {/* Settings, drawn as a surface rather than as a dialog over one. The body is
+              the same panel it was; what it lost is the scrim, the fixed 940 by 660 box
+              and the close button, none of which a place has. */}
+          {s.surface === "settings" && <SettingsSurface />}
+          {/* The four the v3 build has not written yet. Each says so and names the
+              specification section that describes it, because a rail item that switched to
+              a blank rectangle is a silent disabled control and one that was simply missing
+              is the defect the one-list rule exists to prevent. It draws nothing on the
+              eight surfaces above, which is why there is no condition here: the list of
+              which four is the component's, and a copy of it in this switch would be the
+              second list. */}
+          <UnbuiltSurface surface={s.surface} />
+        </Suspense>
 
         {/*
           Zone 4, a sibling of the surface rather than something inside it: it is beside

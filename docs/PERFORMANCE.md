@@ -169,3 +169,87 @@ changes not to make.
   renderer to make the check work would have measured a different mount. So both columns
   carry the same marks rather than neither, which settles the comparison between them and
   leaves the absolute numbers a few milliseconds high.
+
+## The surfaces load when opened
+
+"Bundle evaluation, 158 ms" above is the item this section is about, and the sentence under
+it named the fix: the bundle was a single chunk, and most of what it evaluated drew a
+surface nobody had opened. `App.tsx` now fetches each surface's module when somebody opens
+it. What follows is what the build says about that, taken on 6 September 2026.
+
+### How it was measured
+
+`pnpm build` at the repository root, twice: once on `768f59c`, the commit before the split,
+and once on the commit that made it. `build.manifest` is on in `vite.config.ts` for both
+sides, so which chunk holds what is read out of `ui-dist/.vite/manifest.json` rather than
+guessed from a file name. Raw is the file's size on disk; gzip is Node's own
+`zlib.gzipSync` at its defaults over that same file. Vite's console summary prints a gzip
+figure about 1% larger for the identical file, because it compresses with settings of its
+own; the two are not mixed in the tables below, which are all `zlib.gzipSync`.
+
+macOS 26.6.2, Apple Silicon. Node v22.18.0, Vite 8.2.2, reported by the binary itself as
+`vite/8.2.2 darwin-arm64 node-v22.18.0`.
+
+### What the first frame evaluates
+
+Bytes, raw with gzip in brackets. **The row that matters is the third one**, and the first
+two are there because the first one alone would be a much better number than the truth: the
+entry chunk lost 962,410 bytes and 785,196 of them moved into shared chunks that the entry
+statically imports and `index.html` preloads. Those are evaluated before the first frame
+exactly as they were when they sat inside the entry.
+
+| | before | after |
+|---|---|---|
+| the entry chunk | 2,255,393 (659,433) | 1,292,983 (405,728) |
+| shared chunks the entry statically imports | none | 785,196 (211,992) |
+| **first-load JavaScript** | **2,255,393 (659,433)** | **2,078,179 (617,720)** |
+| first-load CSS | 59,696 (10,582) | 58,437 (10,549) |
+
+So 177,214 raw bytes, 7.9% of the module graph, are no longer evaluated at launch.
+
+### What is fetched when a surface is opened
+
+| chunk | module | raw | gzip |
+|---|---|---|---|
+| `SettingsSurface` | `src/surfaces/settings/SettingsSurface.tsx` | 118,853 | 29,734 |
+| `PlanSurface` | `src/components/PlanSurface.tsx` | 15,858 | 5,492 |
+| `DebugSurface` | `src/surfaces/debug/DebugSurface.tsx` | 14,464 | 4,824 |
+| `ReviewSurface` | `src/surfaces/review/ReviewSurface.tsx` | 13,519 | 4,759 |
+| `HistorySurface` | `src/surfaces/history/HistorySurface.tsx` | 11,924 | 4,117 |
+| `LedgerSurface` | `src/surfaces/ledger/LedgerSurface.tsx` | 11,271 | 3,894 |
+| all six | | 185,889 | 52,820 |
+
+`HistorySurface` also takes a stylesheet of its own, 1,261 raw and 496 gzip, which is not in
+the CSS row above and arrives with it.
+
+The six sum to 185,889 while only 177,214 left the first load. The 8,675-byte difference is
+the split itself: seven chunks need module wrappers and cross-chunk re-exports that one
+chunk did not. The gzip column is per file and does not sum meaningfully across a split at
+all, because each file is compressed against its own dictionary; it is here to size the
+individual fetches, not to be added up.
+
+### The launch measurement, which was not taken
+
+**Bundle evaluation before and after: not taken. It needs the built window, and it is taken
+in phase 2d's measured run.** The 158 ms figure came from five launches of an e2e build
+carrying temporary marks read back over WebDriver, which is the method the startup section
+above describes; this task had no such build. What the tables hold is the *input* to that
+number rather than the number: a module graph 177,214 bytes smaller is less to parse and
+evaluate, and how many of the 158 ms that is worth has not been observed by anybody.
+
+### What none of this covers
+
+- **The entry chunk's own size is not a measurement of anything on its own**, and the table
+  above is arranged so that reading only its first row is hard. A split that moved every
+  byte into a preloaded sibling would shrink the entry chunk to nothing and change no
+  launch.
+- **Two surfaces are still in the first load, on purpose.** The Terminal is never
+  unmounted, so its chunk would be fetched at every launch whatever the reader opened, and
+  the Agents surface has no `ui/src/surfaces/` folder to split until phase 2c's Agents task
+  lands. `app.codesplit.test.ts` holds both exceptions and the reason written beside each.
+- **These are bytes, not milliseconds.** Nothing here says how long a surface takes to
+  appear the first time it is opened. The fetch is from the application's own bundle
+  through the custom scheme the entry came from rather than over a network, and the
+  `Suspense` fallback draws nothing while it happens, which is a rendering nobody has
+  timed.
+- **One build, one machine.** As with everything else in this file.

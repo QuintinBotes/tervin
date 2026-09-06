@@ -435,7 +435,7 @@ describe("the production bundle", () => {
    * `url()` rewriting, the asset hashing and the emitted stylesheet are the real
    * ones, because the rewritten paths are the claim and they exist nowhere else.
    */
-  async function buildToTemp(): Promise<{ css: string; dir: string }> {
+  async function buildToTemp(): Promise<{ css: string; everyCss: string; dir: string }> {
     const { build } = await import("vite");
     const dir = mkdtempSync(join(tmpdir(), "tervin-fonts-"));
     await build({
@@ -445,15 +445,31 @@ describe("the production bundle", () => {
       build: { outDir: dir, emptyOutDir: true },
     });
     const assets = join(dir, "assets");
-    const sheet = readdirSync(assets).find((name) => name.endsWith(".css"));
-    if (!sheet) throw new Error("the build emitted no stylesheet");
-    return { css: readFileSync(join(assets, sheet), "utf8"), dir };
+    const sheets = readdirSync(assets).filter((name) => name.endsWith(".css"));
+    if (sheets.length === 0) throw new Error("the build emitted no stylesheet");
+    // Which sheet the first frame paints with, read from the manifest rather than
+    // guessed at by name. The build emits one stylesheet per chunk that carries CSS, so
+    // since the surfaces were split there are several of them; `readdirSync().find()`
+    // used to answer this and quietly started answering with a lazy surface's sheet,
+    // which fetches nothing and declares no face.
+    const manifest = JSON.parse(
+      readFileSync(join(dir, ".vite", "manifest.json"), "utf8"),
+    ) as Record<string, { isEntry?: boolean; css?: string[] }>;
+    const entrySheet = Object.values(manifest).find((chunk) => chunk.isEntry)?.css?.[0];
+    if (!entrySheet) throw new Error("the manifest names no stylesheet for the entry");
+    return {
+      css: readFileSync(join(dir, entrySheet), "utf8"),
+      // Every sheet the build wrote. A `url()` in a lazily loaded one is still a fetch
+      // from CSS, so the census below is over all of them and not only the entry's.
+      everyCss: sheets.map((name) => readFileSync(join(assets, name), "utf8")).join("\n"),
+      dir,
+    };
   }
 
   it("serves every font it ships from inside the application", async () => {
-    const { css, dir } = await buildToTemp();
+    const { css, everyCss, dir } = await buildToTemp();
     try {
-      const urls = [...css.matchAll(/url\(([^)]*)\)/g)].map(([, url]) =>
+      const urls = [...everyCss.matchAll(/url\(([^)]*)\)/g)].map(([, url]) =>
         url!.replace(/^["']|["']$/g, ""),
       );
 

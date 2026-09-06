@@ -31,7 +31,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, waitFor } from "@testing-library/react";
 import {
   installBrowserGaps,
   mountApp,
@@ -150,6 +150,10 @@ describe("the two-column collapse, which is gone with the width that reached it"
     setWindowWidth(NARROWEST);
     const { container, queryByRole } = await mountApp();
 
+    // Review is fetched when it is opened, and `beforeEach` opens it before the mount, so
+    // the first frame here is the `Suspense` boundary's empty fallback. The assertion is
+    // unchanged; what is new is waiting for the surface the width claim is about.
+    await waitFor(() => expect(container.textContent).toContain(IN_THE_LIST_COLUMN));
     expect(container.textContent).toContain(IN_THE_LIST_COLUMN);
     expect(dividers(container)).toBe(1);
     // And no toggle, because there is nothing hidden to toggle back. This is the assertion

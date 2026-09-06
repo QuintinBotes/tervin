@@ -30,7 +30,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, within } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
@@ -643,9 +643,16 @@ describe("what a screen reader can reach in the workspace", () => {
     expect(document.querySelector(".xterm-accessibility")).toBeNull();
 
     act(() => useWorkspace.getState().setSurface("settings"));
+    // Waited for, because Settings is fetched when it is opened and the frame straight
+    // after the switch is the `Suspense` boundary's empty fallback.
     // The row carries the test id and Glow's `Toggle` is the control inside it: a
     // `role="switch"` button, which is what a screen reader is told and what a press
     // lands on.
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-testid="screen-reader-mode"] [role="switch"]'),
+      ).not.toBeNull(),
+    );
     const toggle = document.querySelector<HTMLButtonElement>(
       '[data-testid="screen-reader-mode"] [role="switch"]',
     );

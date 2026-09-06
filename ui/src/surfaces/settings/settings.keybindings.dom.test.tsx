@@ -79,6 +79,10 @@ async function keyboardSection(): Promise<RenderResult> {
   act(() => {
     useWorkspace.getState().setSurface("settings");
   });
+  // `findBy`, not `getBy`: Settings is fetched when it is opened, so the first frame
+  // after the switch is the `Suspense` boundary's empty fallback. What is being waited
+  // for is the module arriving, which is what a reader waits for too.
+  await view.findByTestId("settings-nav-advanced");
   fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-keys"));
   return view;

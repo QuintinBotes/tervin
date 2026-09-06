@@ -62,5 +62,16 @@ export default defineConfig({
     // brings them back, which is the same shape as every other opt-in in this
     // repository — the expensive thing is available and is not the default.
     sourcemap: process.env.TERVIN_SOURCEMAPS === "1",
+    // On, so that the chunk table in `docs/PERFORMANCE.md` has something to read.
+    //
+    // Nothing in the application fetches it. Tauri serves `index.html`, and this file
+    // exists for the measurement rather than for the runtime. Vite's console summary is
+    // not enough on its own: it rounds to two decimals and names output files rather than
+    // the modules that produced them, and what the table records is which *surface* left
+    // the entry chunk. `ui-dist/.vite/manifest.json` answers that directly, and
+    // `app.codesplit.test.ts` reads the same file when a build is present.
+    //
+    // A few KB of JSON inside the `.app`, which buys a number somebody can take again.
+    manifest: true,
   },
 });

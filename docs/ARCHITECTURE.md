@@ -1333,6 +1333,22 @@ bar draws those five. Four of the twelve, Overview, Board, Runs and Insights, ar
 this tree and say so on their own faces. Plan's component draws Specs until phase 3 folds the
 plan review into it; Tasks was retired in phase 2b, its background work now drawn by the Deck.
 
+**A surface is fetched when it is opened, and the Terminal is not.** The switch is
+`React.lazy` per surface module under one `Suspense` boundary whose `fallback` is `null`: a
+spinner claims a duration nobody has measured, and a blank surface for a frame is an absence
+stated as one. Two of the twelve are deliberately still in the first chunk, and
+`app.codesplit.test.ts` holds both exceptions with the reason written beside each. Agents
+has no `ui/src/surfaces/` folder to split until phase 2c's Agents task lands. The Terminal
+is never unmounted, so a dynamic import would move its fetch to every launch rather than
+avoid it, and an unconditional child of the boundary suspends the whole switch, which would
+make the home surface wait on a surface nobody asked for. It is also *outside* the boundary
+rather than inside it, and that is the load-bearing half: React does not delete a suspended
+boundary's existing children, it writes `display: none` on them and draws the fallback
+beside them, leaving their effects alone. A `TerminalPane` in there would keep its PTY and
+lose its screen, blank for as long as the first fetch of whatever surface was opened, with
+xterm measuring a box of no size while it waited. `docs/PERFORMANCE.md`'s "The surfaces load
+when opened" has the sizes either side and says which launch number was not taken.
+
 **Chrome and palette are two types, and the well belongs to the chrome.** A `ChromeTheme` is the
 workspace furniture and there are exactly three, Glow, Graphite and Paper, with Glow the one a new
 workspace starts on; a `TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor,

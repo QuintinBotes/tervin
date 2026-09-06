@@ -61,6 +61,13 @@ const UNREAD: Record<string, string> = {
     "amber-edged Cards over `useAgents()`. It stays on disk unread until 2c's retirement " +
     "task deletes it with the rest of the vocabulary the surfaces stopped reading; every " +
     "claim it carried moved with `inbox.dom.test.tsx`, which mounts the new surface.",
+  "DebugSurface.tsx":
+    "Replaced by `ui/src/surfaces/debug/DebugSurface.tsx`, and unread since that folder " +
+    "landed. It was not exempted then because the check below matches a module *name* " +
+    "rather than a path, so `App.tsx` importing the new surface answered for the old " +
+    "one as well. The code split made the new import dynamic, the coincidence went with " +
+    "the `from`, and what was left is what had been true for days. Deleted by 2c's " +
+    "retirement task, with the rest of the vocabulary the surfaces stopped reading.",
 };
 
 describe("every component is reachable", () => {
@@ -75,8 +82,12 @@ describe("every component is reachable", () => {
           /from\s+["'][^"']*\bReviewPanel(?:\.tsx)?["']/.test(text),
         );
         expect(importers).toEqual([]);
+        // The surface that replaced it, named as `App.tsx` now writes it: an `import()`
+        // rather than a `from`, because the Review surface is fetched when somebody opens
+        // it. The claim is unchanged, that something still draws Review; only the spelling
+        // moved, and `app.codesplit.test.ts` is what holds the split itself.
         expect(readFileSync(join(SRC, "App.tsx"), "utf8")).toContain(
-          'from "./surfaces/review/ReviewSurface"',
+          'import("./surfaces/review/ReviewSurface")',
         );
       });
       continue;

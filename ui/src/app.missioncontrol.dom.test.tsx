@@ -36,7 +36,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, type RenderResult } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, type RenderResult } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
@@ -408,6 +408,15 @@ describe("Mission Control", () => {
     const view = await mountApp();
     runFirstMatch(view, "Review Desk");
     expect(markedSurface()).toBe("Review");
+    // Review is fetched when it is opened, so its columns are one frame behind the
+    // switch. Waited for by the divider between them, which is the surface's own: zone 2
+    // still has children while the boundary is empty, and a count of them would have been
+    // answered by the context inspector.
+    await waitFor(() =>
+      expect(
+        document.querySelector('[role="separator"][aria-label="Resize columns"]'),
+      ).not.toBeNull(),
+    );
 
     act(() => useWorkspace.getState().setListColumnWidth(412));
     expect(surfaceColumns()[0]!.style.width).toBe("412px");

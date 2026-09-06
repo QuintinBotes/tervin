@@ -178,6 +178,10 @@ describe("the log the Debug surface draws", () => {
     await mountApp();
     await emit("thread://event", event({ payload: { type: "thread.failed" } }));
     act(() => useWorkspace.getState().setSurface("debug"));
+    // Debug is fetched when it is opened, so the frame straight after the switch is the
+    // `Suspense` boundary's empty fallback. Every other test in this file already waits
+    // here, on an event or a filter; this one asserts on the first draw and has to say so.
+    await waitFor(() => expect(document.querySelector('[data-testid="debug-surface"]')).not.toBeNull());
     const surface = document.querySelector('[data-testid="debug-surface"]')!;
     expect(word("All")!.className).toContain("glow-chip is-filter");
     expect(word("All")!.querySelector(".glow-chip-badge")!.textContent).toBe("1");
