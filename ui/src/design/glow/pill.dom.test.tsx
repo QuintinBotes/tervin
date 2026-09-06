@@ -66,6 +66,26 @@ describe("the Glow pill", () => {
     expect(live).toEqual(["running", "waiting", "executing"]);
   });
 
+  it("takes_the_pulse_off_a_live_state_the_caller_says_is_not_happening", () => {
+    // The dock's defect, held one level down from where it was found. Its two pills say
+    // "Live" on the running state and mean the playhead is on the present, which is true
+    // of a fleet with nothing in it, so the dot looped beside "No agents running".
+    const { container } = render(<Pill state="running" label="Live" live={false} />);
+    const pill = container.querySelector(".glow-pill.is-running")!;
+    expect(pill.hasAttribute("data-live")).toBe(false);
+    // The word stays. A state that reads as a word is the design's first rule, and the cure
+    // for an idle loop is to stop animating rather than to stop saying.
+    expect(pill.textContent).toBe("Live");
+  });
+
+  it("never_lets_the_prop_light_up_a_state_that_does_not_glow", () => {
+    // The narrowing is one-directional on purpose: `true` here on a state whose word says
+    // the work stopped would be the same defect pointed the other way, and there is no
+    // rule under `.is-done` for a stylesheet scan to catch it with either.
+    const { container } = render(<Pill state="done" label="done" live={true} />);
+    expect(container.querySelector(".glow-pill")!.hasAttribute("data-live")).toBe(false);
+  });
+
   it("renders_its_label_verbatim_rather_than_deriving_one_from_the_state", () => {
     // The state and the word are separate props on purpose. "waiting" is the state and
     // "waiting on you" is the sentence, and a surface that has to say "waiting on Alex"

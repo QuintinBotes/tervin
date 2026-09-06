@@ -63,6 +63,25 @@ describe("the orchestration graph, in the phase that has no handoffs to draw", (
     expect(renderHook(useFleet).result.current.nodes[0]!.state).toBe("idle");
   });
 
+  it("reports_activity_from_the_threads_rather_than_from_the_playheads_mode", () => {
+    // The two are separate answers and the dock draws both: `live` is where the playhead
+    // is, `activity` is whether the fleet is doing anything. They were one boolean, and a
+    // pill reading "Live" over an empty dock pulsed on it.
+    expect(renderHook(useFleet).result.current.activity).toBe(false);
+    cleanup();
+
+    useWorkspace.setState({ threads: { thr_one: thread({ state: "completed" }) } });
+    // Finished, so no longer in flight. This is the reading an "any Threads at all" test
+    // would have got wrong.
+    expect(renderHook(useFleet).result.current.activity).toBe(false);
+    cleanup();
+
+    useWorkspace.setState({ threads: { thr_one: thread({ state: "waiting_for_permission" }) } });
+    // In flight: the wait belongs to a person, and `Pill` counts waiting-on-you among the
+    // three states that mean something is happening now.
+    expect(renderHook(useFleet).result.current.activity).toBe(true);
+  });
+
   it("gives_every_node_the_role_nothing_has_reported_rather_than_one_read_off_a_runtime_id", () => {
     useWorkspace.setState({ threads: { thr_one: thread({ runtimeId: "codex" }) } });
     const node = renderHook(useFleet).result.current.nodes[0]!;

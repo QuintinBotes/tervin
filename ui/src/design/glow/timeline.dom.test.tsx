@@ -73,6 +73,9 @@ function timeline(props: Partial<Parameters<typeof Timeline>[0]> = {}) {
       speed={1}
       onSpeed={() => {}}
       live={false}
+      // Seven events on the fixture's track, so the default answer to "is anything
+      // arriving" is yes. The pill's own scenario below hands both answers in.
+      activity={true}
       onLive={() => {}}
       stamp="14:22:07"
       ticks={TICKS}
@@ -304,6 +307,16 @@ describe("the Glow timeline", () => {
     const pill = live.container.querySelector(".glow-pill")!;
     expect(pill.textContent).toBe("Live");
     expect(pill.hasAttribute("data-live")).toBe(true);
+  });
+
+  it("pulses_the_live_pill_on_the_fleet_rather_than_on_the_playheads_mode", () => {
+    // "Live" here is the playhead sitting on the present, which is as true of a run that
+    // ended an hour ago as of one under way. The loop is the claim that has to be earned:
+    // a dot pulsing over a track nothing is arriving on is ambient motion.
+    const { container } = timeline({ live: true, activity: false });
+    const pill = container.querySelector(".glow-pill")!;
+    expect(pill.textContent).toBe("Live");
+    expect(pill.hasAttribute("data-live")).toBe(false);
   });
 
   it("returns_to_the_present_when_the_live_control_is_pressed", () => {

@@ -44,6 +44,7 @@ export function Dock() {
         edges={fleet.edges}
         clusters={fleet.clusters}
         live={fleet.live}
+        activity={fleet.activity}
         onNodeClick={fleet.onNodeClick}
         onResetView={fleet.onResetView}
       />
@@ -64,6 +65,7 @@ export function Dock() {
         speed={fleet.speed}
         onSpeed={fleet.onSpeed}
         live={fleet.live}
+        activity={fleet.activity}
         onLive={fleet.onLive}
         stamp={fleet.stamp}
         ticks={fleet.ticks}

@@ -22,7 +22,7 @@ import {
   useWorkspace,
   type ThreadView,
 } from "../../lib/store";
-import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
+import { deckGroup, inFlight, threadStatus, type DeckGroup } from "../../lib/threadstate";
 // The Threads column's deadline and the Agents surface's are one claim about one request,
 // so they are one module. This file carried its own `deadlineKind` while phase 2c had both
 // surfaces mid-move; the Agents fix round put the module at `lib/deadline.ts` and ruled
@@ -248,10 +248,11 @@ export function useThreads() {
 
   // Running only while something is actually in flight, so a column of finished cards has
   // no timer at all. A finished row's age stops mattering the moment it finishes.
-  const anyLive = threads.some((thread) => {
-    const group = deckGroup(thread.state);
-    return group === "working" || group === "waiting";
-  });
+  //
+  // `inFlight` rather than the two groups written out here: `useFleet` asks the same
+  // question to decide whether the dock's Live pill pulses, and a clock that has stopped
+  // beside a dot that has not is the two copies disagreeing on screen.
+  const anyLive = threads.some((thread) => inFlight(thread.state));
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!anyLive) return;

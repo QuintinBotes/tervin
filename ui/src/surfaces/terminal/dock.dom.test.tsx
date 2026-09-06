@@ -7,6 +7,13 @@
  * say: that the absence of edges is a sentence on screen rather than blank space between
  * the circles, that the Live pill is drawn as a word beside its colour, and that
  * Auto-follow and the track's own Live control are one fact rather than two.
+ *
+ * **And what neither the stylesheet scans nor the component tests could say.**
+ * `design/motion.test.ts` reads `glow.css`, where the one loop is correctly written under
+ * `[data-live]`, and `pill.dom.test.tsx` reads a pill in isolation, where the attribute is
+ * correctly derived from the state. Both stayed green while this panel put two pulsing dots
+ * beside "No agents running", because the missing claim was about the condition a composed
+ * surface applies the selector under. That is what the first group below is.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -62,6 +69,44 @@ describe("what the dock draws where the design draws edges", () => {
     expect(view.container.querySelector(".glow-graph-empty")?.textContent).toBe(
       "No agents running",
     );
+  });
+});
+
+describe("what the dock animates, and what it only says", () => {
+  it("draws_no_loop_anywhere_while_the_fleet_is_doing_nothing", () => {
+    // The defect the first end-to-end run under the v3 shell found, as a claim a unit test
+    // can hold. Both Live pills sat on the running state because the playhead was on the
+    // present, which is true of an empty dock, so two dots pulsed beside "No agents
+    // running" and "No handoffs recorded".
+    //
+    // `[data-live]` and not the pill, because that attribute is the whole of what
+    // `glow.css` keys its one loop and its three glows on: anything in this panel wearing
+    // it while nothing is in flight is the same defect wherever it was written.
+    const view = render(<Dock />);
+    expect(view.container.querySelectorAll("[data-live]")).toHaveLength(0);
+    // Said, though. The word is a fact about the playhead and stays true; it was the motion
+    // beside it that had nothing behind it.
+    expect(view.container.textContent).toContain("Live");
+  });
+
+  it("pulses_both_live_pills_while_a_thread_is_in_flight", () => {
+    // The other direction, which is what stops the fix being "never pulse". `executing` is
+    // the working group, so the fleet is doing something and the dot is the design's own
+    // statement that it is.
+    useWorkspace.setState({ threads: { thr_one: thread({ state: "executing" }) } });
+    const view = render(<Dock />);
+    const pills = [...view.container.querySelectorAll(".glow-pill")];
+    expect(pills.map((pill) => pill.textContent)).toEqual(["Live", "Live"]);
+    expect(pills.every((pill) => pill.hasAttribute("data-live"))).toBe(true);
+  });
+
+  it("stops_pulsing_when_the_only_thread_has_finished", () => {
+    // The case a "does the dock hold any Thread at all" test would have passed while the
+    // window went on looping: a completed Thread is not in flight, and a dock that has
+    // watched a run end is the commonest thing on this screen.
+    useWorkspace.setState({ threads: { thr_one: thread({ state: "completed" }) } });
+    const view = render(<Dock />);
+    expect(view.container.querySelectorAll("[data-live]")).toHaveLength(0);
   });
 });
 

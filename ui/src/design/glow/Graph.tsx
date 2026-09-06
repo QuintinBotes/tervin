@@ -41,6 +41,16 @@ export interface GraphProps {
   clusters: GraphClusterInput[];
   /** Whether the panel is subscribed to the event stream. */
   live: boolean;
+  /**
+   * Whether anything on the graph is actually running, which is a different question from
+   * `live` and is the one the pill's pulse answers.
+   *
+   * A panel subscribed to a stream that nothing is on is still live, and the picture under
+   * it can read "No agents running". A loop over that is ambient motion, which
+   * `docs/DESIGN.md` refuses; the caller answers this because only the caller knows what
+   * the fleet is doing.
+   */
+  activity: boolean;
   onNodeClick: (id: string) => void;
   onResetView: () => void;
 }
@@ -60,6 +70,7 @@ export function Graph({
   edges,
   clusters,
   live,
+  activity,
   onNodeClick,
   onResetView,
 }: GraphProps) {
@@ -71,8 +82,10 @@ export function Graph({
         <span className="glow-graph-heading">Orchestration graph</span>
         {/* The Live pill is the status pill, not a second one drawn here: three states in
             this product mean "something is happening now" and they are all one component,
-            so the dot pulses at the same 1.6s everywhere. */}
-        {live ? <Pill state="running" label="Live" /> : null}
+            so the dot pulses at the same 1.6s everywhere. The word says the panel is on the
+            present; `activity` is what says the fleet is doing something, and without it
+            the dot pulsed over "No agents running". */}
+        {live ? <Pill state="running" label="Live" live={activity} /> : null}
         <Button variant="ghost" size="inline" onClick={onResetView}>
           Reset view
         </Button>

@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useWorkspace, type ThreadView } from "../../lib/store";
-import { deckGroup } from "../../lib/threadstate";
+import { deckGroup, inFlight } from "../../lib/threadstate";
 import { formatElapsed } from "../../lib/time";
 import type { GraphNodeInput, GraphNodeState, GraphView } from "../../design/glow/graph-layout";
 import type { TimelineEvent, TimelineEventKind, TimelineSpeed } from "../../design/glow/Timeline";
@@ -248,6 +248,18 @@ export function useFleet() {
     /** The one sentence the design's edge layer is replaced by until a handoff is reported. */
     noEdges: "No handoffs recorded",
     live,
+    /**
+     * Whether the fleet is doing anything, which is what the two Live pills pulse on.
+     *
+     * `live` beside it is the playhead's mode and is true of an empty dock, so the pill
+     * used to loop over "No agents running" and "No handoffs recorded". The first
+     * end-to-end run under the v3 shell is what found it: the screenshot harness finishes
+     * every animation before it captures a frame, and an infinite one refuses.
+     *
+     * `inFlight` rather than a predicate of this hook's own, because `useThreads` asks the
+     * same question of the same Threads to decide whether its ages clock runs.
+     */
+    activity: rows.some((thread) => inFlight(thread.state)),
     onLive: () => setLive(true),
     autoFollow: live,
     onAutoFollow: setLive,

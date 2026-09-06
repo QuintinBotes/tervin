@@ -242,6 +242,26 @@ export function deckGroup(state: api.ThreadState): DeckGroup {
 }
 
 /**
+ * Whether a Thread in this state is still in flight: an agent is working, or a person is
+ * being waited on.
+ *
+ * The one predicate for "something is happening now", because two readers ask it and they
+ * must not answer differently. `surfaces/terminal/useThreads.ts` runs its ages clock on it,
+ * so a column of finished cards has no timer; `surfaces/terminal/useFleet.ts` reads it for
+ * the dock, where the answer decides whether a pulse is drawn. Written here rather than in
+ * either hook because a copy in the second one is how a dot comes to loop beside a column
+ * that has stopped ticking.
+ *
+ * The two failure groups and `done` are not in flight, and neither is `idle`, which holds
+ * `unknown` as well: a state this build cannot read is not evidence that anything is
+ * running.
+ */
+export function inFlight(state: api.ThreadState): boolean {
+  const group = deckGroup(state);
+  return group === "working" || group === "waiting";
+}
+
+/**
  * Group to colour.
  *
  * Amber is "this is waiting on you" rather than "this is wrong", which is why

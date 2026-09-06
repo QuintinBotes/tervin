@@ -79,6 +79,14 @@ export interface TimelineProps {
   onSpeed: (speed: TimelineSpeed) => void;
   /** True while the playhead is following the present rather than sitting where it was put. */
   live: boolean;
+  /**
+   * Whether anything is actually arriving on the track, which the word "Live" does not say.
+   *
+   * The playhead can sit on the present of a run that ended, or of a fleet that never
+   * started, and the pill would then pulse beside a track with nothing on it. The scrub
+   * mode is `live` above; this is the fleet.
+   */
+  activity: boolean;
   onLive: () => void;
   /** The moment under the playhead, in mono at the right: `14:22:07`. */
   stamp: string;
@@ -112,6 +120,7 @@ export function Timeline({
   speed,
   onSpeed,
   live,
+  activity,
   onLive,
   stamp,
   ticks,
@@ -247,9 +256,15 @@ export function Timeline({
         </Button>
         <span className="glow-timeline-stamp">{stamp}</span>
         {/* The word, always. A reader who cannot tell whether the graph beside this is now
-            or a moment they dragged to is reading the wrong picture with no way to know. */}
+            or a moment they dragged to is reading the wrong picture with no way to know.
+            The pulse is the fleet's and not the mode's: "Live" over an empty track is a
+            true word with nothing behind it to animate. */}
         <button type="button" className="glow-timeline-live" onClick={onLive}>
-          <Pill state={live ? "running" : "paused"} label={live ? "Live" : "Scrubbed"} />
+          <Pill
+            state={live ? "running" : "paused"}
+            label={live ? "Live" : "Scrubbed"}
+            live={activity}
+          />
         </button>
       </div>
     </div>
