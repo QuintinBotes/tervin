@@ -255,7 +255,8 @@ export interface ChromeTokens {
    * it to blur; gradient is the accent because a flat chrome has one accent and no
    * blend; the glows are `none` because a flat chrome never glows.
    *
-   * Nine of them are not colours at all, which is new here and is why
+   * Seventeen of them are not colours at all (the count `chrome.test.ts`'s `NOT_A_COLOUR`
+   * holds), which is new here and is why
    * `chrome.test.ts` now names them rather than requiring every written value to be a
    * hex: a length, a filter and a box-shadow cannot be held above the well's floor and
    * are listed there as `NOT_A_COLOUR` instead of being quietly skipped.
@@ -306,6 +307,27 @@ export interface ChromeTokens {
   glowViolet: string;
   /** The glow a waiting or pending chip casts, or `none`. */
   glowAmber: string;
+  /**
+   * How much of the mark's glow shows at rest: `0.9` under Glow, `0` under the others.
+   *
+   * The mark is one of the three elements `design/live.ts` lets carry the accent at rest,
+   * and section 15 of the v3 specification draws it with a blurred copy of itself behind
+   * the crisp one. A component may not ask which chrome is on, so the blurred copy is in
+   * the SVG under every chrome and this is what decides whether it shows. **The flat
+   * chromes write `0` because a flat chrome never glows**, which is the same answer they
+   * give the three `glow*` box-shadows, in the one form an SVG group can take it.
+   */
+  markGlow: string;
+  /**
+   * The same, while the pointer is on the mark: `1` under Glow and `0` under the others.
+   *
+   * A second token rather than a literal `1` in the hover rule, and the flat chromes are
+   * the whole reason. A fixed `1` would light a blurred copy of the mark under a chrome
+   * that has no glow at all, which is a chrome branch written as a stylesheet rule instead
+   * of as an `if`. The design asks for 0.9 at rest and full on hover *under Glow*; under a
+   * flat chrome the honest hover value is the resting one.
+   */
+  markGlowHover: string;
   /**
    * The wash behind a modal.
    *
@@ -567,6 +589,11 @@ const FLAT_MATERIAL = {
   glowCyan: "none",
   glowViolet: "none",
   glowAmber: "none",
+  // The mark's glow, at rest and under the pointer, in the one form an opacity can say
+  // `none`. Both are zero for the same reason the three box-shadows above are: a flat
+  // chrome never glows, and it does not start glowing because a pointer arrived.
+  markGlow: "0",
+  markGlowHover: "0",
   scrim: "rgba(4,4,6,0.42)",
   elevation1: "none",
   elevation2: "none",
@@ -691,6 +718,11 @@ export const CHROMES: ChromeTheme[] = [
       glowCyan: "0 0 24px rgba(34,211,238,0.35)",
       glowViolet: "0 0 24px rgba(139,92,246,0.35)",
       glowAmber: "0 0 18px rgba(245,184,96,0.30)",
+      // Section 15's own two figures for the mark: drawn at 0.9 at rest and in full when
+      // the pointer is on it. This is the chrome the design was drawn in, so it is the one
+      // chrome where the pair differs.
+      markGlow: "0.9",
+      markGlowHover: "1",
       // Deeper than the flat chromes' 0.42, because this scrim is cast on a near-black
       // page: the same wash that dims an off-white one leaves this one barely changed.
       scrim: "rgba(6,6,9,0.55)",
@@ -1562,6 +1594,8 @@ export const CHROME_REQUIRED = keysOf<RequiredKeys<ChromeTokens>>({
   glowCyan: true,
   glowViolet: true,
   glowAmber: true,
+  markGlow: true,
+  markGlowHover: true,
   scrim: true,
   diffAdd: true,
   diffDel: true,
@@ -1830,8 +1864,10 @@ export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documen
 
   // The Glow superset. Written under every chrome, not only Glow: a component reads
   // `--tervin-glow-cyan` and gets `none` under a flat chrome, which is what keeps the
-  // component from asking which chrome it is in. Nine of these are not colours, which is
-  // why `chrome.test.ts` names them rather than measuring them.
+  // component from asking which chrome it is in. Seventeen of these are not colours at
+  // all. A filter function, a gradient, three glows, two opacities, three elevations,
+  // two tints and five corners, which is why `chrome.test.ts` names each of them in
+  // `NOT_A_COLOUR` rather than measuring it.
   set("--tervin-glass", t.glass);
   set("--tervin-glass-border", t.glassBorder);
   set("--tervin-glass-blur", t.glassBlur);
@@ -1839,6 +1875,11 @@ export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documen
   set("--tervin-glow-cyan", t.glowCyan);
   set("--tervin-glow-violet", t.glowViolet);
   set("--tervin-glow-amber", t.glowAmber);
+  // An opacity rather than a shadow, because the mark's glow is a blurred copy of the mark
+  // itself and a box-shadow follows an element's box rather than its shape. `.tervin-mark`
+  // in `base.css` is the one reader of each.
+  set("--tervin-mark-glow", t.markGlow);
+  set("--tervin-mark-glow-hover", t.markGlowHover);
   set("--tervin-scrim", t.scrim);
   set("--tervin-diff-add", t.diffAdd);
   set("--tervin-diff-del", t.diffDel);

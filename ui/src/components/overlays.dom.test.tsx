@@ -36,8 +36,8 @@ import { resolve } from "node:path";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { CHROMES, applyChrome } from "../design/themes";
-import { formatChord, keymapFor } from "../lib/keymap";
-import { AppMenu } from "./AppMenu";
+import { formatChord } from "../lib/keymap";
+import { Bell } from "../shell/Bell";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { CommandHistory } from "./CommandHistory";
 import { CommandPalette } from "./CommandPalette";
@@ -46,7 +46,6 @@ import { KeyReference } from "./KeyReference";
 import { PasteHistory } from "./PasteHistory";
 import { SavedCommands } from "./SavedCommands";
 import { SearchOverlay } from "./SearchOverlay";
-import { SettingsPanel } from "./SettingsPanel";
 import { UniversalSearch } from "./UniversalSearch";
 
 /**
@@ -122,7 +121,6 @@ function seed(): void {
     inspectorForceClosed: false,
     inspectorPin: null,
     paletteOpen: true,
-    settingsOpen: true,
     tabs: [],
     panes: {},
     activeTabId: null,
@@ -184,18 +182,21 @@ afterEach(() => {
  * its first line and still sit outside this hand-written set for a whole programme before
  * anybody notices, so the next dialog has to be added here the same deliberate way.
  *
- * The eleventh is the application menu, and it is why there is a third member: its card is
+ * The last is the application menu, and it is why there is a third member: its card is
  * drawn only while the menu is open, and `open` is what puts it there. Every other entry
  * renders its card on mount. The step is a press on the control the product ships rather
  * than a flag set on the component, so what is measured is the card a person actually
  * sees.
+ *
+ * Settings left this list in phase 2b. It is a surface now rather than a card over one,
+ * so it has no card to hold to the shared recipe, which is a dialog becoming a place
+ * rather than a dialog escaping the rule.
  */
 const OVERLAYS: Array<
   [name: string, element: React.ReactNode, open?: (view: RenderResult) => void]
 > = [
   ["command palette", <CommandPalette key="p" onNewPane={() => {}} />],
   ["approval sheet", <ApprovalSheet key="a" />],
-  ["settings", <SettingsPanel key="s" />],
   ["saved commands", <SavedCommands key="v" />],
   ["command history", <CommandHistory key="h" />],
   ["directory jump", <DirectoryJump key="d" />],
@@ -204,12 +205,15 @@ const OVERLAYS: Array<
   ["keyboard reference", <KeyReference key="k" />],
   ["find in pane", <SearchOverlay key="f" paneId={null} />],
   [
-    "application menu",
-    <AppMenu key="m" keymap={keymapFor({}, [])} />,
+    // The application menu was here until the v3 cluster; its rows are the identity's
+    // menu now, and that sheet is the Glow `Kebab`'s own surface rather than this
+    // recipe's. What replaces it in this list is the other popover the top bar opens.
+    "notifications",
+    <Bell key="m" />,
     // `fireEvent` rather than a bare `.click()`: React 19 flushes a state update
     // inside `act`, and a raw DOM click leaves the card unrendered when the line
     // below reads for it.
-    (view) => fireEvent.click(view.getByTestId("app-menu-button")),
+    (view) => fireEvent.click(view.getByTestId("bell")),
   ],
 ];
 

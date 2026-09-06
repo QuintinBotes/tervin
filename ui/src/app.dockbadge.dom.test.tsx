@@ -33,6 +33,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
+import { useWorkspace } from "./lib/store";
 
 /** Every handler the app subscribed, by event name. */
 let listeners: Map<string, Set<(payload: unknown) => void>>;
@@ -109,16 +110,25 @@ function onTheDock(): number {
 }
 
 /**
- * The number the chip in the bar is showing, read off the rendered text.
+ * The number on the bell's badge, read off the rendered text.
  *
  * Parsed rather than taken from the store, because the store is the input both readings
  * share: reading it twice would prove only that one number equals itself.
+ *
+ * **This is not the Dock's number and the two agree only in a fixture like this one.** The
+ * badge was the waiting chip until the v3 cluster, and the chip counted agents in a waiting
+ * state, which is exactly what the Dock carries. The badge counts a longer list: decisions
+ * with a deadline on them, agents waiting that have asked nothing, errors logged since
+ * Debug was looked at, and commands that finished out of sight. Every one of those extra
+ * sources is empty in the tests below, which is what makes the comparison in them a real
+ * comparison; `the_bell_counts_more_than_the_dock_does` turns them all on and holds the
+ * difference, so nothing here can quietly become a claim that the two are one number.
  */
-function inTheChip(container: HTMLElement): number {
-  const chip = container.querySelector('[data-testid="waiting-chip"]');
-  if (!chip) return 0;
-  const shown = /^(\d+)/.exec(chip.textContent ?? "");
-  if (!shown) throw new Error(`the waiting chip reads "${chip.textContent}" and names no count`);
+function onTheBell(container: HTMLElement): number {
+  const badge = container.querySelector('[data-testid="bell-badge"]');
+  if (!badge) return 0;
+  const shown = /^(\d+)/.exec(badge.textContent ?? "");
+  if (!shown) throw new Error(`the bell badge reads "${badge.textContent}" and names no count`);
   return Number(shown[1]);
 }
 
@@ -161,12 +171,84 @@ describe("the Dock badge", () => {
 
     expect(onTheDock()).toBe(2);
 
-    // The claim the feature is actually making, from one render: the icon and the chip
-    // are the same number, because they are the same derivation.
-    expect(onTheDock()).toBe(inTheChip(container));
-    expect(container.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
-      "2 agents waiting on you⌘2",
+    // The claim the feature is actually making, from one render: the icon and the count
+    // on screen are the same number, because they are the same derivation of the same
+    // fact. It holds here because the bell's three other sources are empty, which is the
+    // premise `the_bell_counts_more_than_the_dock_does` below makes into an assertion.
+    expect(onTheDock()).toBe(onTheBell(container));
+    // And the sentence, which is the live region rather than the badge: the badge is a
+    // count and the announcement is what a screen reader hears.
+    expect(container.querySelector('[data-testid="waiting-announcement"]')?.textContent).toBe(
+      "2 agents waiting on you",
     );
+  });
+
+  it("the_bell_counts_more_than_the_dock_does", async () => {
+    // **The premise the two assertions above rest on, made into an assertion of its own.**
+    // They compare the Dock's number with the bell's badge and pass because the fixture
+    // leaves the bell's other three sources empty. That is a true comparison and a fragile
+    // one to leave implicit: a badge that quietly became a second copy of the waiting
+    // count would pass both of them, and so would one that quietly stopped counting three
+    // of its four sources.
+    //
+    // So this turns all four on at once. The Dock carries agents waiting on you and
+    // nothing else, because that is the one number worth putting on an icon somebody sees
+    // from another application; the badge carries everything the bell will list, because
+    // pressing it is how you find out what any of it was.
+    const { container } = await mountApp();
+    await emit("thread://observed", observed("thr_migration", "apply the pending migration"));
+    await emit("thread://state", { threadId: "thr_migration", state: "awaiting_input" });
+    expect(onTheDock()).toBe(1);
+
+    act(() =>
+      useWorkspace.setState({
+        // A decision, which belongs to a Thread of its own so it is a second row rather
+        // than the same wait counted twice.
+        pendingApprovals: [
+          {
+            id: "req_1",
+            action: "rm -rf ./build",
+            kind: "command",
+            cwd: "/Users/dev/proj",
+            host: "local",
+            thread_id: "thr_other",
+            actor: "claude",
+            risk: {
+              level: "high",
+              categories: [],
+              reasons: [],
+              side_effects: [],
+              matched_rule: null,
+              enforceable: true,
+            },
+            reason: "Deletes a directory",
+            interceptable: true,
+            created_at: "2026-01-01T00:00:00Z",
+            available_scopes: [],
+          } as unknown as api.ApprovalRequest,
+        ],
+        unseenLogErrors: 4,
+        finishedBlocks: {
+          pane_x: {
+            blockId: "blk_1",
+            paneId: "pane_x",
+            command: "cargo test",
+            status: "failed",
+          },
+        },
+      }),
+    );
+
+    // One waiting agent, one decision, one row for however many errors, one finished
+    // command. Four, and the errors are a row rather than four rows, which is why this
+    // asserts the number and not the sum of the inputs.
+    expect(onTheBell(container)).toBe(4);
+    expect(container.querySelectorAll('[data-testid="bell-row"]')).toHaveLength(0);
+
+    // And the Dock did not move, because none of the three things added is an agent
+    // waiting on you.
+    expect(onTheDock()).toBe(1);
+    expect(onTheDock()).not.toBe(onTheBell(container));
   });
 
   it("clears_rather_than_reading_zero_once_the_last_request_is_answered", async () => {
@@ -182,14 +264,14 @@ describe("the Dock badge", () => {
     // this is the event a resolution actually produces.
     await emit("thread://state", { threadId: "thr_migration", state: "executing" });
     expect(onTheDock()).toBe(1);
-    expect(onTheDock()).toBe(inTheChip(container));
+    expect(onTheDock()).toBe(onTheBell(container));
 
     await emit("thread://state", { threadId: "thr_deps", state: "executing" });
 
     // Zero, and the host is what turns that into an absent badge rather than a badge
     // reading "0" — `macos::dock::badge_for` and the test beside it hold that half.
     expect(onTheDock()).toBe(0);
-    expect(container.querySelector('[data-testid="waiting-chip"]')).toBeNull();
+    expect(container.querySelector('[data-testid="bell-badge"]')).toBeNull();
   });
 
   it("is_not_set_again_when_a_waiting_thread_carries_on_emitting_events", async () => {

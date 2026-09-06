@@ -206,14 +206,17 @@ function declared(css: string, selector: string, name: string): string | null {
 
 describe("the one overlay card", () => {
   it("finds_every_dialog_the_product_opens_so_the_scan_cannot_pass_by_finding_none", () => {
-    // A scan whose corpus quietly went empty passes everything. Seventeen is what the
-    // tree holds today, one fewer than before the Unicode picker went; the assertion is
-    // a floor rather than a count, because adding a dialog is a normal thing to do and
-    // removing most of them is not.
-    expect(CARDS.length).toBeGreaterThanOrEqual(17);
+    // A scan whose corpus quietly went empty passes everything. Sixteen is what the tree
+    // holds today, one fewer than before Settings became a surface and two fewer than
+    // before the Unicode picker went; the assertion is a floor rather than a count,
+    // because adding a dialog is a normal thing to do and removing most of them is not.
+    expect(CARDS.length).toBeGreaterThanOrEqual(16);
 
     // Spec 20.10.1's own list, by file, so a failure below has somewhere to start and
     // so a surface being renamed out of this scan is visible rather than silent.
+    // `SettingsPanel.tsx` left it in phase 2b: it draws a surface now rather than a card
+    // over one, which is a dialog leaving the census rather than a scan that stopped
+    // finding it.
     const files = new Set(CARDS.map((c) => c.file));
     expect([...files].sort()).toEqual(
       expect.arrayContaining([
@@ -223,7 +226,6 @@ describe("the one overlay card", () => {
         "components/CommandPalette.tsx",
         "components/DirectoryJump.tsx",
         "components/SavedCommands.tsx",
-        "components/SettingsPanel.tsx",
       ]),
     );
   });

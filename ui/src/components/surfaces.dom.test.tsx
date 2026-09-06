@@ -34,7 +34,7 @@ import { SavedCommands } from "./SavedCommands";
 import { CommandHistory } from "./CommandHistory";
 import { ProjectInstructions } from "./ProjectInstructions";
 import { WorkspaceDirectory } from "./WorkspaceDirectory";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 
 /** A Block, with every field overridable so a test can make one awkward. */
 function block(over: Partial<api.BlockSummary> = {}): api.BlockSummary {
@@ -2036,7 +2036,7 @@ describe("agent profiles in Settings", () => {
       adoptable: [],
     });
     useWorkspace.setState({ agents: overview(profiles) });
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     fireEvent.click(view.getByRole("button", { name: "Agents" }));
     return view;
   }
@@ -2099,7 +2099,7 @@ describe("clipboard permissions in Settings", () => {
   function rulesSection() {
     vi.spyOn(api, "rulesList").mockResolvedValue([]);
     vi.spyOn(api, "auditRecent").mockResolvedValue([]);
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     fireEvent.click(view.getByRole("button", { name: "Agents" }));
     fireEvent.click(view.getByTestId("settings-nav-rules"));
     return view;

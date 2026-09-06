@@ -59,6 +59,26 @@ export const LIVE_STATE_SELECTORS = [
  * state: it is Tervin's own glyph and it is drawn once. `chrome.test.ts` reads these
  * beside the eight above, because the rule it holds is about paint.
  *
+ * **`.tervin-mark` is on this list for a rule no stylesheet census can see, and that is
+ * worth saying rather than leaving somebody to find.** The mark's blend is a
+ * `<linearGradient>` inside the component and its bloom is an SVG `filter`, both in
+ * `components/Mark.tsx`; what `base.css` carries is one `opacity`, reading
+ * `--tervin-mark-glow`, which the chrome sets to zero where it does not glow. So the scan
+ * over the sheets finds nothing here to allow or refuse, and the name is permission held
+ * open for a shape the scan cannot reach. The argument that this is an identity rather
+ * than a state is `docs/DESIGN.md`'s mark section, which is also where the geometry, the
+ * two stops and both glow tokens are written down.
+ *
+ * **A second gradient the census cannot see is deliberately *not* on this list**, and the
+ * difference is the whole rule. `shell/TokenSparkline.tsx` strokes its line with the same
+ * shape the mark uses, a `<linearGradient>` of two token stops declared inside the SVG, so
+ * the scan over the sheets finds nothing there either. It needs no permission here because
+ * the element is not idle: `TokenSparkline` returns `null` unless a running Thread is
+ * reporting tokens, so the blend exists exactly while something is happening and is a state
+ * by construction rather than by a selector. What a name on this list buys is paint on
+ * something at *rest*, and adding one for a component that cannot be at rest would make the
+ * list mean nothing.
+ *
  * **`.glow-bar-fill` is the third and it was added with the Glow primitives**, so the
  * argument for it is written here rather than left as a precedent somebody infers. The bar
  * is the acceptance-criteria meter: its denominator is the number of criteria a person

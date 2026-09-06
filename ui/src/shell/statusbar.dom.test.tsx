@@ -1,0 +1,1026 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The status bar under the terminal well.
+ *
+ * Every claim here is the same claim in a different field: what the bar says is derived
+ * from the store on render, and a field with nothing behind it draws nothing. That second
+ * half is the one worth testing, because it is the half that decays. A `$0.00` for a
+ * runtime that reports no price, or a `0 waiting` beside a workspace with no agents, is
+ * the kind of thing that reads as working software and is a claim Tervin cannot support.
+ *
+ * These are the claims `components/statusrail.dom.test.tsx` made about the rail, moved onto
+ * the bar that replaced it, plus the ones the bar adds: it is drawn under the Terminal well
+ * and nowhere else, it carries an isolation indicator the rail never had, and the route from
+ * a pane to the Thread driving it is the thread-state field itself rather than a button
+ * beside it. The rail's file is gone; this one holds all of it.
+ *
+ * The bar is mounted on its own rather than through the whole workspace. It is a function
+ * of the store and nothing else, no IPC, no pane, no terminal, and mounting `App` to
+ * reach it would put an xterm instance behind assertions about a line of text. The store
+ * is the real one; only the height test needs anything else, and what it needs is the
+ * shipped stylesheet read off disk.
+ *
+ * ## What the height assertion proves, and what it does not
+ *
+ * jsdom does no layout and does not substitute `var()` into a property, so nothing here
+ * says the bar paints 28 device-independent pixels. It says the bar's height is a rung on
+ * the shared scale and that the rung is 28px, which is the pair that actually goes wrong:
+ * a component that stopped reading the rung, or a rung that moved.
+ *
+ * ## Where the cost fixtures come from
+ *
+ * `cost.updated` carries `CostSnapshot` from `crates/tervin-core/src/events.rs`, whose
+ * every field is `skip_serializing_if = "Option::is_none"`, so a figure the runtime did
+ * not report is *absent from the JSON*, not null and not zero. The two fixtures below are
+ * the two adapters as they actually behave: Claude Code fills the token fields and
+ * `total_cost_usd` (`claude/normalize.rs`, `ingest_result`), and Codex fills the token
+ * fields with `total_cost_usd: None` because it reports usage and not money
+ * (`codex/normalize.rs`, `TurnCompleted`). The field names are transcribed across a seam
+ * no compiler checks, which is why they are written out here in full rather than built by
+ * a helper that could quietly agree with a mistake.
+ */
+
+import { beforeAll, beforeEach, afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, render } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type * as api from "../lib/api";
+import { useWorkspace, type Pane, type Tab, type ThreadView } from "../lib/store";
+import { DEFAULT_DISCLOSURE } from "../lib/disclosure";
+import { leaf } from "../lib/panes";
+import { StatusBar } from "./StatusBar";
+
+const THREAD = "thr_bar";
+
+/** The shipped stylesheet, found from either root the suite is run from. */
+function baseCss(): string {
+  for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`base.css was not found from ${process.cwd()}`);
+}
+
+/**
+ * A declared height, with the one indirection followed.
+ *
+ * `getComputedStyle(el).height` comes back as the literal `var(--h-28)` in jsdom; the
+ * rung itself resolves, so the chain is walked by hand rather than asserted as a string,
+ * which would pass while the rung said any number at all.
+ */
+function declaredHeight(el: Element): string {
+  const declared = getComputedStyle(el).height;
+  const token = /^var\((--[\w-]+)\)$/.exec(declared);
+  if (!token) return declared;
+  return getComputedStyle(document.documentElement).getPropertyValue(token[1]!).trim();
+}
+
+/** Every capability, with `cost_reporting` set to whatever the test is about. */
+function capabilities(cost: api.CapabilityLevel): api.Capabilities {
+  const unknown: api.CapabilityLevel = { level: "unknown" };
+  return {
+    tier: "structured",
+    plan_mode: unknown,
+    resume: unknown,
+    tool_events: unknown,
+    file_edits: unknown,
+    native_permission_bridge: unknown,
+    mcp: unknown,
+    hooks: unknown,
+    subagents: unknown,
+    reasoning_text: unknown,
+    image_input: unknown,
+    cost_reporting: cost,
+    model_selection: unknown,
+    remote_execution: unknown,
+    multi_turn: unknown,
+    concurrent_turns: unknown,
+    interrupt: unknown,
+  };
+}
+
+/** Session facts as `thread_info` returns them. */
+function info(
+  metadata: Partial<api.SessionMetadata> = {},
+  cost: api.CapabilityLevel = { level: "unknown" },
+): api.ThreadInfo {
+  return {
+    thread_id: THREAD,
+    profile_id: "p1",
+    runtime_id: "claude-code",
+    running: true,
+    // A live Claude session: the next prompt continues it, and it refuses nothing.
+    accepts_input: true,
+    turn_active: false,
+    metadata: {
+      resume_id: null,
+      model: null,
+      permission_mode: null,
+      runtime_version: null,
+      tools: [],
+      mcp_servers: [],
+      slash_commands: [],
+      instruction_sources: [],
+      hook_runs: [],
+      modes: [],
+      ...metadata,
+    },
+    permissions: { mode: "", tervin_can_intercept: true, explanation: "", denials: [] },
+    capabilities: capabilities(cost),
+    diagnostics: [],
+  };
+}
+
+/** A Thread as the store holds one. */
+function thread(over: Partial<ThreadView> = {}): ThreadView {
+  return {
+    id: THREAD,
+    profileId: "p1",
+    runtimeId: "claude-code",
+    title: "apply the pending migration",
+    state: "executing",
+    events: [],
+    capabilities: null,
+    permissions: null,
+    paneId: null,
+    info: null,
+    ...over,
+  };
+}
+
+/** A `cost.updated`, carrying exactly the fields the runtime reported and no others. */
+function costUpdated(snapshot: Record<string, number>): api.TervinEvent {
+  return {
+    id: `evt_${Math.random().toString(36).slice(2)}`,
+    thread_id: THREAD,
+    ts: new Date().toISOString(),
+    agent: { runtime_id: "claude-code", display_name: "Claude Code", tier: "1" },
+    project: "proj",
+    cwd: "/Users/dev/proj",
+    summary: "Usage updated",
+    raw: null,
+    links: [],
+    payload: { type: "cost.updated", snapshot },
+  };
+}
+
+/** A pane as the store holds one. */
+function pane(over: Partial<Pane> = {}): Pane {
+  return {
+    id: "pane_1",
+    title: "Shell",
+    cwd: "/Users/dev/proj",
+    threadId: null,
+    exited: false,
+    exitCode: null,
+    bell: false,
+    ...over,
+  };
+}
+
+/** The environment as the backend reports one, with only the fields the bar reads set. */
+function environment(): api.ShellEnvironment {
+  return {
+    shell: "zsh",
+    integration: [],
+    aliases: {
+      aliases: {},
+      functions: [],
+      global_aliases: {},
+      shell: "zsh",
+      notes: [],
+      enumerated: true,
+    },
+    project_root: "/Users/dev/proj",
+    home: "/Users/dev",
+    notices: [],
+    completion: null,
+    supervisor: { kind: "window", socket: null, reason: "No daemon was asked for.", lost: null },
+    version: "0.1.0",
+  };
+}
+
+/** A tab holding that one pane, which is how the bar finds the active pane at all. */
+function tab(): Tab {
+  return {
+    id: "tab_1",
+    title: "Tab",
+    titlePinned: false,
+    root: leaf("pane_1"),
+    activePaneId: "pane_1",
+    zoomedPaneId: null,
+  };
+}
+
+/** The bar, mounted over whatever the test put in the store. */
+function bar(): HTMLElement {
+  const { container } = render(<StatusBar />);
+  const el = container.querySelector<HTMLElement>('[data-testid="statusbar"]');
+  if (!el) throw new Error("the status bar is not on screen");
+  return el;
+}
+
+/** What one slot says, or null where the slot drew nothing at all. */
+function slot(el: HTMLElement, testid: string): string | null {
+  return el.querySelector(`[data-testid="${testid}"]`)?.textContent ?? null;
+}
+
+beforeAll(() => {
+  const sheet = document.createElement("style");
+  sheet.textContent = baseCss();
+  document.head.append(sheet);
+});
+
+beforeEach(() => {
+  useWorkspace.setState({
+    // The bar is drawn under the Terminal well and nowhere else, so every claim below
+    // starts from the surface that has one. The claim about the other eleven is its own
+    // test, further down.
+    surface: "terminal",
+    threads: {},
+    activeThreadId: null,
+    pendingApprovals: [],
+    agents: null,
+    notices: [],
+    gitStatus: null,
+    blocks: [],
+    // Reset, not left: `setState` merges, so an environment written by one test would
+    // otherwise put a shell and a project root into the next test's bar from a backend
+    // answer that test never received.
+    environment: null,
+    tabs: [],
+    panes: {},
+    activeTabId: null,
+    activeMode: "",
+    broadcast: null,
+    inspectorForceClosed: false,
+    // Reset for the same reason as the rest: a reveal left behind by one test draws a
+    // `Back to …` in the next test's band, which is a control that test never asked for.
+    returnPlace: null,
+    // A level left behind by one test would name itself in the next one's bar, from a
+    // settings row that test never wrote.
+    disclosure: DEFAULT_DISCLOSURE,
+  });
+});
+
+afterEach(cleanup);
+
+describe("the status bar", () => {
+  it("measures_the_band_at_the_shared_rung_and_the_rung_is_28px", () => {
+    // The design draws this band at 28 and the scale has a rung there, so the bar reads
+    // the rung rather than repeating the number. `design/components.test.ts` refuses a
+    // literal in the range; this says the declaration resolves to the design's figure.
+    expect(declaredHeight(bar())).toBe("28px");
+  });
+
+  it("names the shell and the directory the focused pane is in, under the project it belongs to", () => {
+    // A pane that has `cd`'d somewhere is the case this exists for, and since spec 36 it
+    // is the ordinary one: the root follows the focused pane but resolves to the
+    // enclosing repository, so a pane below the root moves this slot and nothing else.
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane({ cwd: "/Users/dev/proj/crates/terminal-core" }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+    });
+    // From the root's own name down, rather than `shortenPath`'s `…/crates/terminal-core`
+    // which names no project at all, so the one line that disagrees with the repository
+    // chip read as a different tree instead of as a directory inside the one on screen.
+    expect(slot(bar(), "bar-shell")).toBe("zsh · proj/crates/terminal-core");
+  });
+
+  it("says a pane outside the project is outside it, rather than drawing it as if inside", () => {
+    // The state the host's three refusals produce: a pane in `/`, in the home directory,
+    // or, this one, inside a worktree Tervin cut for a Thread. The root deliberately does
+    // not follow the pane there, so this is the one case where the bar and the repository
+    // chip name unrelated trees, and saying nothing about it is what made four surfaces
+    // read as a contradiction in the first place.
+    const worktree = "/Users/dev/Library/Application Support/tervin/worktrees/thr_x";
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane({ cwd: worktree }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+    });
+    const el = bar().querySelector('[data-testid="bar-shell"]') as HTMLElement;
+    // Shortened from the tail, because there is no root here for the name to hang from.
+    expect(el.textContent).toBe("zsh · …/worktrees/thr_x");
+    expect(el.title).toBe(`${worktree}\nOutside the project root /Users/dev/proj.`);
+  });
+
+  it("compares a remote pane's directory against no local project at all", () => {
+    // `~/src` on another machine may also exist here and be a different project, so
+    // resolving it against this machine's root would answer about a tree nobody is in.
+    // `followFocusedPane` refuses to ask the question for a remote pane; this is the same
+    // refusal in the surface that would otherwise print the answer.
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane({ cwd: "/Users/dev/proj/crates", remote: true }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+    });
+    const el = bar().querySelector('[data-testid="bar-shell"]') as HTMLElement;
+    expect(el.textContent).toBe("zsh · …/proj/crates");
+    expect(el.title).toBe("/Users/dev/proj/crates");
+  });
+
+  it("leaves the dirty count to the repository chip and says what that chip does not", () => {
+    // Both read the same `gitStatus`, so the division is the only thing keeping one fact
+    // from being drawn twice in one window. What is here is the part the repository chip
+    // has no room for: the branch against its upstream, and an operation caught
+    // mid-flight.
+    useWorkspace.setState({
+      gitStatus: {
+        root: "/Users/dev/proj",
+        branch: "v1",
+        head_sha: "3f2ad19",
+        detached: false,
+        upstream: "origin/v1",
+        ahead: 2,
+        behind: 1,
+        files: [
+          {
+            path: "ui/src/App.tsx",
+            original_path: null,
+            stage: "unstaged",
+            index_change: null,
+            worktree_change: "modified",
+          },
+        ],
+        dirty: true,
+        operation_in_progress: "rebase",
+      },
+    });
+    const el = bar();
+
+    expect(slot(el, "bar-git")).toBe("v1 ↑2 ↓1 · rebase");
+    // The one changed file is not counted here. Two renderings of one number is what
+    // this division is removing, not adding.
+    expect(el.textContent).not.toContain("1 changed");
+  });
+
+  it("says nothing about a branch that is clean, level, and named in the top bar already", () => {
+    // The half the division was missing. The dirty count was moved out of the rail and
+    // the branch *name* was not, so on the ordinary branch, level with its upstream and
+    // with no rebase half-finished, the line spent a permanent slot saying what the
+    // repository chip was saying at the same moment. The slot appears when it has
+    // something the chip cannot carry, and this is the case where it has nothing.
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane() },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      gitStatus: {
+        root: "/Users/dev/proj",
+        branch: "main",
+        head_sha: "3f2ad19",
+        detached: false,
+        upstream: "origin/main",
+        ahead: 0,
+        behind: 0,
+        files: [],
+        dirty: false,
+        operation_in_progress: null,
+      },
+    });
+    const el = bar();
+
+    expect(slot(el, "bar-git")).toBeNull();
+    // Absent rather than emptied: a slot drawn with nothing in it is a gap in a line read
+    // left to right, and the neighbours would sit either side of it for ever.
+    expect(el.querySelector('[data-testid="bar-git"]')).toBeNull();
+    expect(el.textContent).not.toContain("main");
+  });
+
+  it("names the branch once the focused pane has walked out of the project", () => {
+    // The other arm, and the reason the slot is conditional rather than deleted. The top
+    // bar deliberately says nothing about a branch it cannot attach to the directory in
+    // front of you, `cd ~` and the chip goes quiet, so this becomes the only place the
+    // project's branch is named, and it is still a true thing to say, because the status
+    // is about the project rather than about the pane.
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane({ cwd: "/Users/dev" }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      gitStatus: {
+        root: "/Users/dev/proj",
+        branch: "main",
+        head_sha: "3f2ad19",
+        detached: false,
+        upstream: "origin/main",
+        ahead: 0,
+        behind: 0,
+        files: [],
+        dirty: false,
+        operation_in_progress: null,
+      },
+    });
+
+    expect(slot(bar(), "bar-git")).toBe("main");
+  });
+
+  it("counts the agents running and the agents waiting, and drops the half that is zero", () => {
+    useWorkspace.setState({
+      threads: {
+        a: thread({ id: "a", state: "editing" }),
+        b: thread({ id: "b", state: "testing" }),
+        c: thread({ id: "c", state: "waiting_for_permission" }),
+      },
+    });
+    const el = bar();
+    expect(slot(el, "bar-agents")).toBe("2 running · 1 waiting");
+
+    // One store update, and the phrase loses a half rather than printing a zero. The two
+    // running Threads are untouched by it, which is what makes this a claim about the
+    // waiting half alone.
+    act(() => useWorkspace.getState().setThreadState("c", "completed"));
+    expect(slot(el, "bar-agents")).toBe("2 running");
+  });
+
+  it("says nothing about agents in a workspace that has none", () => {
+    // Absent, not "0 running". A slot that is always there teaches the eye to stop
+    // reading it, and a zero is a sentence about nothing.
+    expect(slot(bar(), "bar-agents")).toBeNull();
+  });
+
+  it("shows no cost at all for a runtime that has reported none", () => {
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({
+          info: info(
+            { model: "claude-opus-4" },
+            { level: "unsupported", reason: "ACP reports no usage" },
+          ),
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+    const el = bar();
+
+    expect(slot(el, "bar-cost")).toBeNull();
+    // And nothing that looks like money anywhere else in the line, which is the failure a
+    // missing element would still allow: a zero rendered into a neighbouring slot.
+    expect(el.textContent).not.toContain("$");
+    expect(el.textContent).not.toContain("tok");
+    // The model beside it is drawn, which is what makes the absence above a statement
+    // about cost rather than about a bar that has stopped reading the session at all.
+    expect(slot(el, "bar-model")).toBe("claude-opus-4");
+  });
+
+  it("shows no cost for a runtime that promises one until it has actually reported it", () => {
+    // The honesty rule in the direction that is easy to get wrong. `supported` is a
+    // declaration; a snapshot is the thing itself, and the bar draws the second.
+    useWorkspace.setState({
+      threads: { [THREAD]: thread({ info: info({}, { level: "supported" }) }) },
+      activeThreadId: THREAD,
+    });
+    expect(slot(bar(), "bar-cost")).toBeNull();
+  });
+
+  it("puts the numbers a session reported into the bar, and adds up only the fields it sent", () => {
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({
+          events: [
+            costUpdated({ input_tokens: 12_000, output_tokens: 3400 }),
+            // The newest snapshot is the current one; a Thread accumulates one per turn.
+            costUpdated({
+              input_tokens: 14_000,
+              output_tokens: 4200,
+              cache_read_tokens: 2000,
+              total_cost_usd: 0.0342,
+            }),
+          ],
+          info: info({}, { level: "supported" }),
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+    const el = bar();
+
+    expect(slot(el, "bar-cost")).toBe("20.2k tok · $0.03");
+    // The composition is inspectable rather than asserted: `cache_write_tokens` was not
+    // sent, so it is in neither the sum nor the breakdown.
+    expect(el.querySelector("[data-testid='bar-cost']")?.getAttribute("title")).toBe(
+      "Reported by this session:\n14,000 input\n4,200 output\n2,000 cache read",
+    );
+  });
+
+  it("never turns a token count into a price", () => {
+    // Codex's shape: usage without money. A bar that filled in `$0.00` here would be
+    // reporting a free turn, which is a claim about billing nobody made.
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({ events: [costUpdated({ input_tokens: 812, output_tokens: 96 })] }),
+      },
+      activeThreadId: THREAD,
+    });
+    const el = bar();
+
+    expect(slot(el, "bar-cost")).toBe("908 tok");
+    expect(el.textContent).not.toContain("$");
+  });
+
+  it("adds a codex turn up to the tokens it processed and not to one bucket twice", () => {
+    // The bar adds the four token fields, which is only sound because `CostSnapshot`
+    // makes them disjoint by contract. Codex is the adapter that has to do work to keep
+    // that contract: OpenAI counts the cached prefix *inside* `input_tokens`, so this
+    // fixture is `codex/normalize.rs`'s own, `{input_tokens: 1200, output_tokens: 340,
+    // cached_input_tokens: 900}`, after the adapter has taken the cached 900 back out.
+    // Read straight across it would render `2.4k tok` for a turn that processed 1,540, a
+    // 58% overstatement presented as an observed measurement.
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({
+          events: [costUpdated({ input_tokens: 300, output_tokens: 340, cache_read_tokens: 900 })],
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+    const el = bar();
+
+    expect(slot(el, "bar-cost")).toBe("1.5k tok");
+    expect(el.querySelector("[data-testid='bar-cost']")?.getAttribute("title")).toBe(
+      "Reported by this session:\n300 input\n340 output\n900 cache read",
+    );
+  });
+
+  it("writes a cost too small to round to a cent as less than one, never as zero", () => {
+    useWorkspace.setState({
+      threads: { [THREAD]: thread({ events: [costUpdated({ total_cost_usd: 0.0021 })] }) },
+      activeThreadId: THREAD,
+    });
+    expect(slot(bar(), "bar-cost")).toBe("<$0.01");
+  });
+
+  it("shows the mode the running session is in, not the one the next Thread will start in", () => {
+    // The distinction the bar has no room to spell out, so it renders only the half it
+    // can state without qualification. `activeMode` governs the *next* Thread; the picker
+    // that sets it says so beside itself, and a status slot cannot.
+    useWorkspace.setState({
+      activeMode: "plan",
+      threads: {
+        [THREAD]: thread({
+          info: info({
+            permission_mode: "acceptEdits",
+            modes: [
+              { id: "plan", name: "Plan", description: "Proposes a plan and writes nothing." },
+              {
+                id: "acceptEdits",
+                name: "Accept edits",
+                description: "File edits go through without asking; commands still do.",
+              },
+            ],
+          }),
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+    const el = bar();
+
+    expect(slot(el, "bar-mode")).toBe("accept edits");
+    expect(el.querySelector("[data-testid='bar-mode']")?.getAttribute("title")).toBe(
+      "File edits go through without asking; commands still do.",
+    );
+    // "Where known" for the model too: this session reported none, so there is no slot
+    // for it rather than an empty one or a guess at the account default.
+    expect(slot(el, "bar-model")).toBeNull();
+  });
+
+  it("shows a mode the session did not list under the name the session gave it", () => {
+    // A runtime is allowed to report a mode Tervin has no entry for. Renaming it to
+    // something recognisable would be the interface inventing a state.
+    useWorkspace.setState({
+      threads: { [THREAD]: thread({ info: info({ permission_mode: "danger-full-access" }) }) },
+      activeThreadId: THREAD,
+    });
+    expect(slot(bar(), "bar-mode")).toBe("danger-full-access");
+  });
+
+  it("names the host a remote pane runs on and says when that session ended", () => {
+    useWorkspace.setState({
+      panes: { pane_1: pane({ title: "prod-web-01", remote: true, exited: true, exitCode: 255 }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+    });
+    expect(slot(bar(), "bar-host")).toBe("prod-web-01 · disconnected");
+  });
+
+  it("says nothing about a host for a pane on this machine", () => {
+    // "local" in every window Tervin will ever draw is a word that carries nothing, and
+    // the shell and directory beside it already say which machine this is.
+    useWorkspace.setState({
+      panes: { pane_1: pane() },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+    });
+    const el = bar();
+
+    expect(slot(el, "bar-host")).toBeNull();
+    expect(el.textContent).not.toContain("local");
+  });
+
+  it("the_status_bar_names_the_disclosure_level_in_force", () => {
+    // Spec 19.4's `{{levelLabel}} mode`. The store is driven through the real action
+    // rather than through `setState`, because the claim is about the pair: the level
+    // Settings writes is the level the bar reads, and a slot fed from a second copy of
+    // that value could agree with the store and disagree with the control.
+    const el = bar();
+    // The default is drawn, not skipped. This is the one slot in the line that is present
+    // in every state, and the reason is the user who chose Expert weeks ago and is now
+    // looking for where the explanations went.
+    expect(slot(el, "bar-disclosure")).toBe("Standard mode");
+
+    act(() => useWorkspace.getState().setDisclosure("guided"));
+    expect(slot(el, "bar-disclosure")).toBe("Guided mode");
+
+    act(() => useWorkspace.getState().setDisclosure("expert"));
+    expect(slot(el, "bar-disclosure")).toBe("Expert mode");
+
+    // What Expert does and does not do, in the tooltip, because a level chosen to be
+    // asked less is exactly where someone would assume the safety questions went too.
+    const title = el.querySelector('[data-testid="bar-disclosure"]')?.getAttribute("title");
+    expect(title).toContain("Safety confirmations stay");
+    expect(title).toContain("Settings");
+    // And what actually reads the level, said where the level is shown rather than only
+    // in the panel. One surface does; a bar that named a level and left the reader to
+    // discover that nearly nothing turns on it is the claim this project's honesty rule
+    // exists to stop. Narrow this in the change that widens what reads the level.
+    expect(title).toContain("One surface reads the level");
+    expect(title).toContain("Expert removes no text");
+  });
+});
+
+/**
+ * The two claims the bar adds, which the rail had no field for.
+ *
+ * The isolation indicator is the design's, and it is the first field on this line that is
+ * about the *agent's* tree rather than the pane's. Phase 4 gives it three tiers; until
+ * then the only tier the product can observe is the worktree `git-service` cuts, so the
+ * honest reading is one word or nothing.
+ */
+describe("the isolation indicator", () => {
+  /** A Thread Tervin cut a worktree for, working inside it. */
+  const ISOLATED: api.ThreadPlacement = {
+    kind: "isolated",
+    worktree: {
+      path: "/Users/dev/Library/Application Support/tervin/worktrees/thr_bar",
+      cwd: "/Users/dev/Library/Application Support/tervin/worktrees/thr_bar",
+      repo: "/Users/dev/proj",
+      branch: "tervin/thr_bar",
+    },
+  };
+
+  it("says Worktree for a Thread Tervin cut one for and nothing has contradicted", () => {
+    useWorkspace.setState({
+      threads: { [THREAD]: thread({ placement: ISOLATED }) },
+      activeThreadId: THREAD,
+    });
+    const el = bar();
+
+    expect(slot(el, "bar-isolation")).toBe("Worktree");
+    // The tier is one word and the sentence behind it is the placement note's, so the bar
+    // never becomes a second vocabulary for where an agent's edits land.
+    expect(el.querySelector('[data-testid="bar-isolation"]')?.getAttribute("title")).toContain(
+      "its own worktree on tervin/thr_bar",
+    );
+  });
+
+  it("says nothing where no checkout was watched being made, and nothing where the runtime left it", () => {
+    // Two absences and one field. A Thread this window did not start has no placement at
+    // all, and inventing one from the shape of a directory would be a claim about a
+    // checkout nobody saw. A Thread whose runtime reports working somewhere else has a
+    // placement and has contradicted it, which is the case `placementNote` exists for:
+    // "Tervin cut a worktree" and "this agent's edits are isolated" are different
+    // statements and only the first is Tervin's to make on its own.
+    useWorkspace.setState({
+      threads: { [THREAD]: thread() },
+      activeThreadId: THREAD,
+    });
+    expect(bar().querySelector('[data-testid="bar-isolation"]')).toBeNull();
+
+    act(() =>
+      useWorkspace.setState({
+        threads: {
+          [THREAD]: thread({
+            placement: ISOLATED,
+            info: info({ cwd: "/Users/dev/proj" }),
+          }),
+        },
+      }),
+    );
+    expect(bar().querySelector('[data-testid="bar-isolation"]')).toBeNull();
+  });
+});
+
+/**
+ * Where the bar is, and where it is not.
+ *
+ * The rail was one line along the bottom of the window, visible from every surface. The
+ * bar is not that: it sits under the Terminal well, under the centre column, and every
+ * field on it is a fact about the pane you are looking at or about the session driving
+ * it. Drawn on Board or on Settings it would be a line of facts about something that is
+ * not on screen.
+ */
+describe("the bar's place", () => {
+  it("draws nothing at all on a surface that is not the Terminal", () => {
+    useWorkspace.setState({
+      surface: "board",
+      environment: environment(),
+      panes: { pane_1: pane() },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+    });
+    const { container } = render(<StatusBar />);
+    // Absent rather than hidden. A hidden band is still in the accessibility tree and
+    // still says `zsh · proj` to a screen reader standing on the Board.
+    expect(container.querySelector('[data-testid="statusbar"]')).toBeNull();
+    expect(container.textContent).toBe("");
+  });
+
+  it("renders no element for a field with nothing behind it, rather than an empty one", () => {
+    // The rule in one assertion, over the whole line at once rather than field by field.
+    // An empty workspace has a disclosure level, because the user set one, and it has a
+    // control. It has no pane, no session, no repository and no agents, and every one of
+    // those fields is absent from the tree rather than present and blank: a slot drawn
+    // with nothing in it is a gap in a line read left to right, and it also costs the
+    // gap the flex row puts either side of it.
+    const el = bar();
+    const drawn = [...el.querySelectorAll("[data-testid]")]
+      .map((node) => node.getAttribute("data-testid"))
+      .sort();
+
+    expect(drawn).toEqual(["bar-disclosure", "bar-inspector"]);
+  });
+});
+
+/**
+ * The bar's inspector toggle, and the two controls it shares the band with.
+ *
+ * Spec 15.5 asks for it and it was not built: on Terminal, Plan, Review and History there
+ * was nothing to press, and the context inspector could only be reached by `⌘B`, a chord
+ * a first-run user has not been told, or by finding a row in the palette.
+ *
+ * **The claim below used to be that this is the band's only control, and it was passing
+ * vacuously.** The fixture had no Thread and no `returnPlace`, so the two conditional
+ * controls were not drawn and the count of one was a count of the fixture. The band draws
+ * three, each on its own condition, and what is worth holding is the shape rather than the
+ * number: every control in it is at the band's own rung, and every field beside them is a
+ * fact drawn as text. So the fixture now has all three on screen.
+ */
+describe("the bar's inspector toggle", () => {
+  /**
+   * Mount once and hold the button.
+   *
+   * `bar()` above renders a fresh tree per call, which is right for a test that asserts
+   * one snapshot and wrong for these: a control has to be the same node before and after
+   * it is pressed, or what is being asserted is a second component's first render.
+   */
+  function mountToggle(): HTMLButtonElement {
+    const { container } = render(<StatusBar />);
+    const button = container.querySelector('[data-testid="bar-inspector"]');
+    if (!button) throw new Error("the status bar has no inspector toggle");
+    return button as HTMLButtonElement;
+  }
+
+  it("every_control_in_the_band_is_a_band_button_and_every_field_beside_them_is_text", () => {
+    // All three conditions satisfied at once, so the claim is about the band the product
+    // draws at its fullest rather than about the one the fixture happened to leave.
+    useWorkspace.setState({
+      panes: { pane_1: pane({ threadId: THREAD }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      threads: { [THREAD]: thread() },
+      activeThreadId: THREAD,
+      returnPlace: {
+        label: "Back to the pane",
+        surface: "terminal",
+        tabId: "tab_1",
+        paneId: "pane_1",
+        threadId: null,
+      },
+      // Two ahead, because the branch slot is drawn only where it has news: a repository
+      // level with the focused pane inside it and nothing to say draws no element, which
+      // would leave this fixture without a field to make the second half of the claim on.
+      gitStatus: {
+        root: "/Users/dev/proj",
+        branch: "v1",
+        head_sha: null,
+        detached: false,
+        upstream: null,
+        ahead: 2,
+        behind: 0,
+        files: [],
+        dirty: false,
+        operation_in_progress: null,
+      },
+    });
+    // The whole band rather than the band minus a landmark, which is what the rail's
+    // form of this claim had to say: the surface dock lived in that zone and was nine
+    // buttons. The dock is not here.
+    const el = bar();
+    const controls = ["bar-inspector", "bar-return", "bar-thread-state"];
+    const buttons = [...el.querySelectorAll("button")];
+    expect(buttons.map((button) => button.getAttribute("data-testid")).sort()).toEqual(controls);
+    // Each at the band's own rung, which is the whole of why the Glow button gained one:
+    // this band is 28 with `overflow: hidden`, and a 32px control in it is clipped.
+    for (const button of buttons) {
+      expect(
+        button.classList.contains("is-band") || button.classList.contains("bar-link"),
+        `${button.getAttribute("data-testid")} is not at the band's rung`,
+      ).toBe(true);
+    }
+
+    // And the other direction, which is the half that decays: every remaining slot is a
+    // fact, and a fact you can press is a fact that looks like it does something. Read off
+    // the slots the band actually drew rather than off a list restated here, so a field
+    // that becomes a control fails this without anyone remembering to add it.
+    const fields = [...el.querySelectorAll("[data-testid]")].filter(
+      (node) => !controls.includes(node.getAttribute("data-testid") ?? ""),
+    );
+    expect(fields.map((node) => node.getAttribute("data-testid")).sort()).toEqual([
+      "bar-agents",
+      "bar-disclosure",
+      "bar-git",
+      "bar-shell",
+    ]);
+    expect(new Set(fields.map((node) => node.tagName))).toEqual(new Set(["SPAN"]));
+    expect(fields.filter((node) => node.querySelector("button") !== null)).toEqual([]);
+  });
+
+  it("names what pressing it does rather than the state it is in", () => {
+    // A control reading `inspector` beside an open inspector reads as a label for the
+    // column rather than as a way to close it. `aria-pressed` carries the state for
+    // anything that cannot see the column itself.
+    useWorkspace.setState({ inspectorOpen: false });
+    const toggle = mountToggle();
+    expect(toggle.textContent).toBe("show inspector");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+
+    act(() => useWorkspace.setState({ inspectorOpen: true }));
+    expect(toggle.textContent).toBe("hide inspector");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("opens and closes the context inspector from the bar", () => {
+    useWorkspace.setState({ inspectorOpen: false });
+    const toggle = mountToggle();
+
+    act(() => toggle.click());
+    expect(useWorkspace.getState().inspectorOpen).toBe(true);
+
+    act(() => toggle.click());
+    expect(useWorkspace.getState().inspectorOpen).toBe(false);
+  });
+
+  it("says why it cannot act before it is pressed, in the one state where it cannot", () => {
+    // 15.4's defect-not-to-copy, and the reason this is a tooltip rather than only a
+    // notice: a control that changes a label and does nothing is bad enough, and one that
+    // will not say why until it has been clicked is worse.
+    //
+    // One state and not two. `toggleInspector` refuses on the Agents surface as well, and
+    // that refusal has no site on this bar, because the bar is not drawn on the Agents
+    // surface at all. The test above this one is the other half of that claim.
+    useWorkspace.setState({ inspectorForceClosed: true });
+    const toggle = mountToggle();
+    expect(toggle.getAttribute("title")).toContain("under 80 columns");
+
+    // And when it can act, the tooltip names the control and the chord that runs it. The
+    // chord itself is not written out here: `withChord` reads it from the keymap, which
+    // renders it per platform, and a literal would be this file asserting the wrong half.
+    act(() => useWorkspace.setState({ inspectorForceClosed: false }));
+    expect(toggle.getAttribute("title")).toMatch(/^The context inspector · \S+$/);
+  });
+
+  it("refuses through the store rather than silently, so the reason reaches the notices", () => {
+    useWorkspace.setState({ inspectorOpen: true, inspectorForceClosed: true, notices: [] });
+    const toggle = mountToggle();
+    act(() => toggle.click());
+
+    // The preference is untouched, because pressing a control that cannot act must not
+    // record an answer, and the sentence is where the user is looking.
+    expect(useWorkspace.getState().inspectorOpen).toBe(true);
+    expect(useWorkspace.getState().notices.join(" ")).toContain("under 80 columns");
+  });
+});
+
+/**
+ * The route out of the pane, which was a button in the rail and is the word in the band.
+ *
+ * `RailThreadLink` drew *Open the Thread* next to a slot saying what that Thread was doing,
+ * which is one fact and one control with nothing joining them. These are its claims, moved:
+ * the route exists where the pane is running a Thread, it does not where the pane is not,
+ * and it is withdrawn when the Thread's row is taken away while the pane goes on running.
+ *
+ * The crossing itself: press it, land on the Agents surface with that Thread open, and
+ * come back to the pane you left: is `components/threadpane.route.dom.test.tsx`, which
+ * drives the whole workspace. What is here is what the band decides.
+ */
+describe("the band's route into the Thread the pane is running", () => {
+  /** A pane, a tab and a Thread the pane points at. */
+  function runningAnAgent(): void {
+    useWorkspace.setState({
+      panes: { pane_1: pane({ threadId: THREAD }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      threads: { [THREAD]: thread() },
+      activeThreadId: THREAD,
+    });
+  }
+
+  it("draws_the_state_as_a_link_where_the_pane_has_a_thread_to_open", () => {
+    runningAnAgent();
+    const field = bar().querySelector('[data-testid="bar-thread-state"]')!;
+
+    expect(field.tagName).toBe("BUTTON");
+    expect(field.className).toContain("bar-link");
+    // The word is still the state. A route that replaced the fact with "Open the Thread"
+    // would be a control where a reader was looking for an answer.
+    expect(field.textContent).toBe("executing");
+    // And the tooltip says what pressing it does, naming the Thread rather than promising
+    // control over the agent: an agent started in a pane is one Tervin watches.
+    expect(field.getAttribute("title")).toContain("apply the pending migration");
+  });
+
+  it("draws_the_state_as_a_word_where_the_pane_is_running_nothing", () => {
+    // The ordinary case, and the one that decides whether this is a route or furniture: a
+    // shell is what most panes are, and a control offering to open a Thread that does not
+    // exist is the silent-disabled-control defect.
+    useWorkspace.setState({
+      panes: { pane_1: pane() },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      threads: { [THREAD]: thread() },
+      activeThreadId: THREAD,
+    });
+    const field = bar().querySelector('[data-testid="bar-thread-state"]')!;
+
+    expect(field.tagName).toBe("SPAN");
+    expect(field.textContent).toBe("executing");
+  });
+
+  it("withdraws_the_route_when_the_window_forgets_the_thread_the_pane_points_at", () => {
+    // The pane's pointer outliving the row it points at. `forgetThread` takes the row away
+    // while the pane goes on running, and a control offering a timeline nothing can draw is
+    // worse than no control.
+    runningAnAgent();
+    act(() => useWorkspace.setState({ threads: {} }));
+
+    // No Thread at all now, so no state to say and nothing to press.
+    expect(bar().querySelector('[data-testid="bar-thread-state"]')).toBeNull();
+  });
+
+  it("offers_the_way_back_only_while_a_reveal_left_somewhere_to_return_to", () => {
+    runningAnAgent();
+    expect(bar().querySelector('[data-testid="bar-return"]')).toBeNull();
+    cleanup();
+
+    act(() =>
+      useWorkspace.setState({
+        returnPlace: {
+          label: "Back to the pane",
+          surface: "terminal",
+          tabId: "tab_1",
+          paneId: "pane_1",
+          threadId: null,
+        },
+      }),
+    );
+    const back = bar().querySelector('[data-testid="bar-return"]')!;
+    expect(back.textContent).toBe("Back to the pane");
+    // At the band's own rung, which is the whole of why the Glow button gained one: this
+    // band is 28 with `overflow: hidden`, and a 32px control in it is clipped top and
+    // bottom.
+    expect(back.className).toContain("is-band");
+  });
+
+  it("keeps_every_control_in_the_band_at_or_under_the_bands_own_height", () => {
+    // The band is `--h-28` and clips what does not fit, so a control taller than the rung
+    // is one drawn half over the terminal. Asserted as the class rather than as a measured
+    // box, because jsdom lays nothing out: what goes wrong is a control reaching for a
+    // different rung, and the class is where that shows.
+    runningAnAgent();
+    act(() =>
+      useWorkspace.setState({
+        returnPlace: {
+          label: "Back to the pane",
+          surface: "terminal",
+          tabId: "tab_1",
+          paneId: "pane_1",
+          threadId: null,
+        },
+      }),
+    );
+    const buttons = [...bar().querySelectorAll("button")];
+    expect(buttons.length).toBeGreaterThan(1);
+    for (const button of buttons) {
+      const bandRung =
+        button.classList.contains("is-band") || button.classList.contains("bar-link");
+      expect(bandRung, `${button.getAttribute("data-testid")} is not at the band's rung`).toBe(
+        true,
+      );
+    }
+  });
+});

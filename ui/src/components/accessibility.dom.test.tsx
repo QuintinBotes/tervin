@@ -54,12 +54,11 @@ import { CodeEditor } from "./CodeEditor";
  * *added* to the dock and missing from a copy is the unforgiving one, and that is what
  * this removes the possibility of.
  *
- * `tasks` is appended by name because it is genuinely not in the dock and is genuinely
- * still built: `App.tsx` renders `TasksSurface` whenever something sets the surface, and
- * a walk that stopped covering it would lose coverage the moment the list became one.
- * When it comes back to the dock this line goes and nothing else changes.
+ * `tasks` used to be appended by name, because it was built and out of the dock at the
+ * same time. It is neither now, because phase 2b retired the surface, so the list is the
+ * one list and nothing is added to it.
  */
-const SURFACES: Surface[] = [...DOCK_SURFACES.map((s) => s.id), "tasks"];
+const SURFACES: Surface[] = DOCK_SURFACES.map((s) => s.id);
 
 /**
  * The shipped stylesheet, found from the working directory.
@@ -278,7 +277,7 @@ function fillTheWorkspace(): void {
       threads: {
         thr_waiting: waitingThread(),
         // A second Thread that is working rather than waiting, so both counts the bar
-        // draws are non-zero: the waiting chip and the Agents badge are different
+        // draws are non-zero: the bell's badge and the Agents badge are different
         // derivations and a workspace with one Thread in it exercises only one.
         thr_working: waitingThread({
           id: "thr_working",
@@ -288,10 +287,10 @@ function fillTheWorkspace(): void {
       },
       activeThreadId: "thr_waiting",
       // A decision waiting, because the Agents badge counts decisions rather than
-      // Threads — the number in the bar with a clock on it. Two Threads and one request
-      // is also the pair that keeps the two derivations apart: the waiting chip counts
-      // agents and the badge counts questions, and a workspace where those happened to
-      // be the same number would exercise neither.
+      // Threads, which is the number in the bar with a clock on it. Two Threads and one
+      // request is also the pair that keeps the two derivations apart: the live region
+      // counts agents and the rail's badge counts questions, and a workspace where those
+      // happened to be the same number would exercise neither.
       pendingApprovals: [pendingRequest()],
       tasks: [task()],
       gitStatus: repo(3),
@@ -366,13 +365,27 @@ describe("what a screen reader can reach in the workspace", () => {
       // or unmounted — so the surface under test has to be the one on screen.
       act(() => useWorkspace.getState().setSurface(surface));
 
-      // Zone by zone rather than over the document, so a failure names the region that
-      // grew the nameless control rather than only the control.
+      // Region by region rather than over the document, so a failure names the part of
+      // the shell that grew the nameless control rather than only the control.
+      //
+      // **The status bar is on this list only for the Terminal**, and that is the shell's
+      // own change rather than a gap in the sweep. It replaced a status rail that ran along
+      // the bottom of the *window* and was therefore on screen from everywhere, saying
+      // `zsh · proj` about a pane nobody was looking at; it is drawn under the terminal
+      // well now, so on the other eleven surfaces there is no workspace-status region and a
+      // check for one would be asking for a landmark the product deliberately does not
+      // draw.
       const zones: [string, HTMLElement][] = [
         ["the command bar", namedRegion("banner", "Command bar")],
-        ["the notice rail", namedRegion("log", "Notices")],
+        ["the surface rail", namedRegion("navigation", "Surfaces")],
+        ["the toast host", namedRegion("log", "Notices")],
         [`the ${surface} surface`, namedRegion("main", "Surface")],
-        ["the status rail", namedRegion("contentinfo", "Workspace status")],
+        ...(surface === "terminal"
+          ? ([["the status bar", namedRegion("contentinfo", "Workspace status")]] as [
+              string,
+              HTMLElement,
+            ][])
+          : []),
       ];
       for (const [zone, scope] of zones) {
         expect({ surface, zone, nameless: unnamedControls(scope) }).toEqual({
@@ -383,6 +396,45 @@ describe("what a screen reader can reach in the workspace", () => {
       }
     });
   }
+
+  // A button inside a button is invalid HTML, and it is the parser rather than the
+  // standard that makes it cost something: the browser refuses the nesting and moves the
+  // inner control out to be a sibling of the outer one, so the tree a person operates is
+  // not the tree anybody wrote, and a screen reader announces two controls where the
+  // markup promised one inside the other. React prints a warning at mount when it sees
+  // it, and the preview at `86bfacb` printed exactly that while the footer dock and the
+  // status rail were still drawn. Both are gone. This is the check that says whether they
+  // were the cause, and it stays afterwards as the record of the answer.
+  //
+  // Over the whole document rather than the surface area: the top bar's clusters and the
+  // toast host are drawn outside it, and a nested control there is the same defect
+  // somewhere the per-surface sweep above does not look. Only `button` within `button`,
+  // which is the pair the parser rearranges; a `div` with `role="button"` around a real
+  // one is a different (and rarer) defect and would need a different claim.
+  it("nests_no_control_inside_another_control_on_any_surface", async () => {
+    await mountApp();
+    fillTheWorkspace();
+
+    const nested: string[] = [];
+    let walked = 0;
+    for (const surface of SURFACES) {
+      act(() => useWorkspace.getState().setSurface(surface));
+      walked += document.querySelectorAll("button").length;
+      for (const inner of Array.from(document.querySelectorAll("button button"))) {
+        const outer = inner.parentElement?.closest("button");
+        nested.push(
+          `${surface}: ${describeElement(inner)} inside ${outer ? describeElement(outer) : "?"}`,
+        );
+      }
+    }
+    expect(nested).toEqual([]);
+    // An empty answer is only worth something if there was something to answer about. A
+    // shell that failed to mount, or a selector that stopped matching, would satisfy the
+    // assertion above in silence; the floor is well under the count the twelve surfaces
+    // actually draw, so it fails on a broken walk rather than on a surface losing a
+    // control.
+    expect(walked).toBeGreaterThan(100);
+  });
 
   it("the_rotor_finds_the_deck_and_the_thread_by_name", async () => {
     await mountApp();
@@ -428,24 +480,17 @@ describe("what a screen reader can reach in the workspace", () => {
     expect(region!.getAttribute("aria-live")).toBe("polite");
     expect(region!.getAttribute("role")).toBe("status");
     expect(region!.textContent).toBe("");
-    // And it is not a second copy of the chip on screen: the chip is still absent
-    // while nothing is waiting.
-    expect(queryByTestId("waiting-chip")).toBeNull();
+    // And there is nothing on screen saying otherwise: the bell's badge is absent while
+    // nothing is waiting, which is what makes a badge worth reading when it appears.
+    expect(queryByTestId("bell-badge")).toBeNull();
 
     act(() => useWorkspace.setState({ threads: { thr_waiting: waitingThread() } }));
 
-    // The same sentence in both, because they are one derivation. A region saying a
-    // different number from the chip beside it would leave no way to tell which one
-    // the workspace means.
+    // The same count in both, because they are one derivation over one store. The region
+    // says the sentence and the badge says the number: a badge announcing "1 agent
+    // waiting on you" beside a region saying it would be the same claim read twice.
     expect(queryByTestId("waiting-announcement")!.textContent).toBe("1 agent waiting on you");
-    // The chip, without the chord cap the redesign put inside it: the sentence is the
-    // claim, and the cap is read off `keysFor` so pinning it here would fail on a rebind.
-    expect(
-      [...queryByTestId("waiting-chip")!.childNodes]
-        .filter((node) => !(node instanceof HTMLElement && node.tagName === "KBD"))
-        .map((node) => node.textContent ?? "")
-        .join(""),
-    ).toBe("1 agent waiting on you");
+    expect(queryByTestId("bell-badge")!.textContent).toBe("1");
 
     act(() => useWorkspace.setState({ threads: {} }));
     expect(queryByTestId("waiting-announcement")!.textContent).toBe("");
@@ -553,26 +598,30 @@ describe("what a screen reader can reach in the workspace", () => {
     );
   });
 
-  it("the_notice_rail_is_a_live_region_that_was_already_being_watched", async () => {
+  it("the_toast_host_is_a_live_region_that_was_already_being_watched", async () => {
     const { queryByTestId } = await mountApp();
 
-    // Startup with no backend behind it raises notices of its own, and this claim is
-    // about the empty rail: it has to be in the document *before* the first sentence
-    // arrives, which is precisely the state a rail rendered on demand never has.
+    // Startup with no backend behind it raises notices of its own, and this claim is about
+    // the empty host: it has to be in the document *before* the first sentence arrives,
+    // which is precisely the state a region rendered on demand never has. It was the notice
+    // rail that made this claim and the host that makes it now; the rail was a band between
+    // the surface and the footer, and the toasts float over the well, and neither of those
+    // is what a screen reader hears: what it hears is one region, mounted early, appended
+    // to.
     act(() => useWorkspace.setState({ notices: [] }));
 
-    const rail = queryByTestId("notice-rail");
-    expect(rail).not.toBeNull();
-    // `log`, not `status`: the rail is appended to, and `status` carries an implicit
-    // `aria-atomic`, which would re-read every notice on screen for each new one.
-    expect(rail!.getAttribute("role")).toBe("log");
-    expect(rail!.getAttribute("aria-live")).toBe("polite");
-    expect(rail!.querySelectorAll('[data-testid="notice"]')).toHaveLength(0);
+    const host = queryByTestId("toast-host");
+    expect(host).not.toBeNull();
+    // `log`, not `status`: the host is appended to, and `status` carries an implicit
+    // `aria-atomic`, which would re-read every sentence on screen for each new one.
+    expect(host!.getAttribute("role")).toBe("log");
+    expect(host!.getAttribute("aria-live")).toBe("polite");
+    expect(host!.querySelectorAll('[data-testid="notice"]')).toHaveLength(0);
 
     act(() => useWorkspace.getState().pushNotice("No pane is focused, so there is none to close."));
 
     // Inside the region that was already there, which is what makes it an announcement.
-    const notices = queryByTestId("notice-rail")!.querySelectorAll('[data-testid="notice"]');
+    const notices = queryByTestId("toast-host")!.querySelectorAll('[data-testid="notice"]');
     expect(notices).toHaveLength(1);
     expect(notices[0]!.textContent).toContain("No pane is focused");
   });
@@ -586,7 +635,7 @@ describe("what a screen reader can reach in the workspace", () => {
     await mountApp();
     expect(document.querySelector(".xterm-accessibility")).toBeNull();
 
-    act(() => useWorkspace.getState().setSettings(true));
+    act(() => useWorkspace.getState().setSurface("settings"));
     const toggle = document.querySelector<HTMLInputElement>('[data-testid="screen-reader-mode"]');
     expect(toggle).not.toBeNull();
     act(() => toggle!.click());
@@ -674,19 +723,24 @@ describe("what a screen reader can reach in the workspace", () => {
     await mountApp();
     fillTheWorkspace();
 
-    // The footer's dock, not the command bar: the redesign moved the navigation into
-    // zone 4, and the badges went with it. What is asserted is unchanged — that is the
-    // point of checking it here rather than in a snapshot.
-    const dock = namedRegion("navigation", "Surfaces");
-    const named = (name: string) => within(dock).queryAllByRole("button", { name });
+    // The surface rail, not the command bar and no longer the footer dock: the v3 shell
+    // draws all twelve surfaces down the left edge and the badges went with them. What is
+    // asserted is unchanged through both moves, which is the point of checking it here
+    // rather than in a snapshot.
+    //
+    // The rail draws its labels only when it is expanded, and the accessible name is there
+    // either way: that is what makes a collapsed rail answerable at all, and it is why this
+    // reads names rather than text.
+    const rail = namedRegion("navigation", "Surfaces");
+    const named = (name: string) => within(rail).queryAllByRole("button", { name });
     // "Review, 3 changed files" rather than "Review 3", which is a number next to a
     // word and could be anything. The tooltip and the name come from one derivation,
     // so a pointer and a screen reader are told the same thing.
     expect(named("Review, 3 changed files")).toHaveLength(1);
     expect(named("Agents, 1 decision waiting on you")).toHaveLength(1);
     // And a surface with nothing to count is named by its label alone: no Thread here
-    // has proposed a plan, so the Plan button carries no number to explain.
-    expect(named("Plan")).toHaveLength(1);
+    // has proposed a plan, so the Specs button carries no number to explain.
+    expect(named("Specs")).toHaveLength(1);
   });
 });
 
@@ -706,7 +760,6 @@ describe("what a screen reader can reach in the workspace", () => {
 const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
   ["CommandPalette", "the command palette", () => useWorkspace.setState({ paletteOpen: true })],
   ["UniversalSearch", "universal search", () => useWorkspace.setState({ universalSearchOpen: true })],
-  ["SettingsPanel", "settings", () => useWorkspace.setState({ settingsOpen: true })],
   ["ConnectionsOverlay", "connections", () => useWorkspace.setState({ connectionsOpen: true })],
   ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
   ["WorkspaceDirectory", "the workspace directory", () => useWorkspace.setState({ workspaceDirOpen: true })],
@@ -750,9 +803,15 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
     // to have only an unnamed double-click. Dispatched as a real bubbling event so it
     // reaches React's own listener at the root, rather than by reaching into the
     // strip's local state, which nothing outside it can do.
+    //
+    // Scoped to the surface area, because there are two tab rows in the v3 shell and the
+    // one in the command bar is first in document order: a bare `[role="tab"]` found the
+    // surface switcher and opened nothing.
     () => {
-      const tab = document.querySelector<HTMLElement>('[role="tab"]');
-      if (!tab) throw new Error("the workspace drew no tab to open a menu on");
+      const tab = document.querySelector<HTMLElement>(
+        '[data-testid="surface-area"] [role="tab"]',
+      );
+      if (!tab) throw new Error("the workspace drew no pane tab to open a menu on");
       tab.dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 40 }),
       );
@@ -1523,6 +1582,33 @@ describe("a state that was drawn only as a colour", () => {
 
   it("the_profile_marker_says_sensitive_rather_than_turning_amber", async () => {
     await mountApp();
+    // A profile has to be selected for there to be a marker at all, which is the v3
+    // cluster's change and is the honest half of it: the chip used to draw a teal dot
+    // reading "ordinary profile" in a workspace with no profile configured, which is a
+    // claim about a thing that does not exist.
+    act(() =>
+      useWorkspace.setState({
+        agents: {
+          profiles: [
+            {
+              id: "p1",
+              name: "Work account",
+              runtime_id: "claude-code",
+              binary: "claude",
+              args: [],
+              env: {},
+              model: null,
+              permission_mode: null,
+              badge: null,
+              sensitive: false,
+            },
+          ],
+          profiles_path: "/Users/dev/.tervin/agents.toml",
+          tiers: {},
+        } as unknown as api.AgentsOverview,
+        activeProfileId: "p1",
+      }),
+    );
 
     // Teal against amber was the whole of this state, and the chip beside it says the
     // runtime and the profile's name — neither of which moves when the mark is set.

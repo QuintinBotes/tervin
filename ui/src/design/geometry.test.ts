@@ -300,10 +300,15 @@ describe("the one shadow", () => {
     const declared = /--shadow-overlay:\s*([^;]+);/.exec(chrome)?.[1]?.trim();
     expect(declared).toBe("var(--tervin-elevation-3)");
 
-    // Exactly one rule is raised, and it is the overlay card.
+    // Two rules are raised and both are cards over the app. `.overlay-surface` is every
+    // dialog; `.toast-question` is the clipboard's question floating at the foot of the
+    // window, which is a dialog in everything but its shape: a program is waiting on the
+    // answer, and it is drawn over the terminal rather than in the flow above it. The
+    // toasts beside it take the same rung from `glow.css` and are measured by the test
+    // below.
     const raised = [...chrome.matchAll(/([^{}]+)\{([^}]*box-shadow:\s*var\(--shadow-overlay\)[^}]*)\}/g)]
       .map((m) => m[1]!.trim());
-    expect(raised).toEqual([".overlay-surface"]);
+    expect(raised.sort()).toEqual([".overlay-surface", ".toast-question"]);
   });
 
   it("names_every_glow_rule_that_raises_a_surface_and_the_rung_it_raises_it_to", () => {

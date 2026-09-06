@@ -27,11 +27,21 @@ export interface TopBarProps {
   centre: ReactNode;
   /** The status cluster: the default model, git, tokens, the daemon dot, the bell, the account. */
   right: ReactNode;
+  /**
+   * What the rotor calls this landmark.
+   *
+   * The role is written above and the name is the caller's, because a name is copy: a rotor
+   * lists landmarks out of position, so "banner" on its own is the least useful entry in
+   * that list, and the word that makes it useful is the product's rather than the library's.
+   * Optional, so a page with one bar and nothing to disambiguate is not forced to invent a
+   * second name for it.
+   */
+  label?: string;
 }
 
-export function TopBar({ left, centre, right }: TopBarProps) {
+export function TopBar({ left, centre, right, label }: TopBarProps) {
   return (
-    <header className="glow-topbar" role="banner">
+    <header className="glow-topbar" role="banner" aria-label={label}>
       <div className="glow-topbar-left">{left}</div>
       <div className="glow-topbar-centre">{centre}</div>
       <div className="glow-topbar-right">{right}</div>

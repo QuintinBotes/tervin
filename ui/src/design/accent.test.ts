@@ -3,9 +3,14 @@
  *
  * Spec 20.8 states it as a closed list. Teal is the only non-semantic colour in the
  * product and it appears as a 2px nav underline, a 2px left border on a selected row, a
- * 1px button outline, a prompt glyph, a fill on a control no taller than 44px, and the
- * seam in the mark. Green, amber and red are states and never emphasis. No second
+ * 1px button outline, a prompt glyph, a fill on a control no taller than 44px, and one
+ * element of the mark. Green, amber and red are states and never emphasis. No second
  * accent, no glows, no tinted section backgrounds.
+ *
+ * The mark's own entry has been three things and is worth reading as one: the seam spec
+ * 20.8 wrote it for, the caret that replaced the seam, and the far stop of the gradient
+ * the v3 mark is filled with. What survives every rewrite is the claim, which is that the
+ * accent in the mark is the product's identity and not a licence to fill anything.
  *
  * A closed list is only closed if something closes it. The failure this exists to stop
  * is not one bad rule — it is the twentieth good one: every accent that arrives is
@@ -258,16 +263,16 @@ describe("the accent, enumerated", () => {
     // class rather than `[aria-selected="true"]` like the two above because the row
     // carries `aria-current` instead — see the reason at the attribute in `BlocksPanel`.
     ".block-row.block-row-selected": "2px left border on a selected row",
-    // The dock's count badge: 16px, which is inside the discipline's 44px bound by more
-    // than the dot below it is. It is the nav badge's successor and it takes the fill
-    // the old one did not — a bare accent number in a bar was a colour with no shape,
-    // where in a dock item the badge is the only thing that carries one.
-    ".dock-badge": FILL_ROLE,
-    // The identity lockup: the mark and the wordmark, both `currentColor` off this. The
-    // discipline's "teal as text" entry rather than a new role — a logotype is the one
-    // place in the product where the accent is an identity rather than a state, and the
-    // rule that governs it is the same one that governs a link: it is drawn, not filled.
-    ".lockup": "teal as text",
+    // **`.lockup` was here and has left, which is a deletion rather than an omission.** It
+    // carried `color: var(--tervin-accent)` because the wordmark beside the mark was the
+    // word `tervin` set in the accent, and this list called that the discipline's "teal as
+    // text" entry: a logotype is the one place the accent is an identity rather than a
+    // state. The wordmark is the design's own image now and the mark takes its colour from
+    // its own gradient stops, so the rule coloured nothing that renders. The identity
+    // reading survives in the mark, where the accent is the far stop of the blend, and
+    // `ends_the_marks_gradient_on_the_accent_and_lets_it_paint_nothing_else_anywhere` is
+    // where it is held.
+    //
     // A marker, not a chip: 6px, or 7 with `.dot-7`.
     ".dot-teal": FILL_ROLE,
     // The 17px switch track, and the 5px divider under the pointer.
@@ -312,14 +317,6 @@ describe("the accent, enumerated", () => {
     // is the boundary the terminal lives inside, and `docs/DESIGN.md`'s radius section
     // gives it a corner of its own on the same grounds — being noticed as a shape is its
     // job. What keeps that from being a licence for tinted regions is the fill scan
-    // below, which this rule does not appear in: its interior is `--tervin-well`, and the
-    // accent never crosses from the edge into the field.
-    //
-    // `TerminalSurface` wears it, around the panes and the keyboard hint under them.
-    // This entry closed the list against a rule no component rendered for one phase —
-    // the stylesheet landed ahead of its markup — and `app.zones.dom.test.tsx` now reads
-    // the frame back around the panes it encloses.
-    ".workspace-frame": "1px control outline",
     // Teal as text: the anchor default, the utility, and the one component.
     a: "teal as text",
     "a:hover": "teal as text",
@@ -338,37 +335,68 @@ describe("the accent, enumerated", () => {
     ).toEqual(Object.keys(ENUMERATED).sort());
   });
 
-  it("keeps_the_accent_a_caret_in_the_mark_rather_than_a_field_anywhere_else", () => {
-    // `fill=` rather than `background`: the mark is an SVG and paints through the
-    // presentation attribute, so the fill scan below cannot see it.
+  it("ends_the_marks_gradient_on_the_accent_and_lets_it_paint_nothing_else_anywhere", () => {
+    // The scan is over SVG paint attributes rather than `background`, because the mark is
+    // an SVG and the stylesheet-side fill census below cannot see it. Three spellings and
+    // not one: the mark stopped painting a flat accent rectangle when it became the
+    // two-bar T, so a scan that still looked only for `fill=` would find nothing at all
+    // and report that as a clean result for the rest of the product too.
     const painted = SOURCES.flatMap((s) =>
-      [...s.text.matchAll(/fill="var\(--tervin-accent\)"/g)].map((m) => at(s.name, s.text, m.index)),
+      [...s.text.matchAll(/(?:fill|stroke|stopColor)="var\(--tervin-accent\)"/g)].map((m) =>
+        at(s.name, s.text, m.index),
+      ),
     );
     expect(painted.map((p) => p.split(":")[0])).toEqual(["components/Mark.tsx"]);
 
-    // **The shape this bounds changed with the mark, and the claim did not.** The old
-    // mark was two tapered halves around a 6-unit seam, and this asserted the seam was a
-    // line: under 5% of a 128-unit box. The mark is now a prompt chevron with a block
-    // caret after it, and a caret is a rectangle rather than a hairline — so the old
-    // regex matches nothing and the old 5% would fail a mark that is drawn correctly.
+    // **The shape this bounds has changed twice and the claim has not.** The first mark
+    // was two tapered halves around a 6-unit seam and this asserted the seam was a line;
+    // the second was a prompt chevron with a block caret after it and the assertion became
+    // a bound on the caret's area. The third is the design's own italic T, filled edge to
+    // edge with a blend, so there is no small element to bound any more, and a bound on
+    // area would fail a mark that is drawn exactly right.
     //
-    // What is defended is not the shape. It is that the accent in the mark is one small
-    // deliberate element and never a field, so the last entry on the discipline's list
-    // above cannot be read as permission to fill something with the accent. The caret is
-    // 20 units of 128, and the bound is 20% — the smallest round figure that admits the
-    // drawn caret, so a mark that grew its accent by half still fails. Area matters more
-    // than width for a rectangle, so both are held.
+    // What is defended is what was always being defended: that the accent's appearance in
+    // the mark is the *identity* the discipline's last entry names, and never a licence to
+    // fill something else with the accent. So the mark's own paint is pinned instead: two
+    // stops, both chrome tokens, in the order the design's gradient runs. The scan
+    // above is what says nothing else in the product paints with the accent at all.
     const mark = SOURCES.find((s) => s.name === "components/Mark.tsx")!.text;
-    expect(mark).toMatch(/viewBox="0 0 128 128"/);
-    const caret =
-      /<rect x="\d+" y="\d+" width="(\d+)" height="(\d+)" fill="var\(--tervin-accent\)"/.exec(mark);
-    expect(caret, "the mark's accent is no longer a plain rectangular caret").not.toBeNull();
-    const [w, h] = [Number(caret![1]), Number(caret![2])];
-    expect(w, "the caret is wider than a fifth of the mark").toBeLessThanOrEqual(128 * 0.2);
+    expect(mark, "the mark is no longer drawn in the asset's own 64-unit box").toMatch(
+      /viewBox="0 0 64 64"/,
+    );
+    const stops = [...mark.matchAll(/<stop offset="(\d)" stopColor="var\((--[\w-]+)\)" \/>/g)].map(
+      (m) => [m[1], m[2]],
+    );
     expect(
-      (w * h) / (128 * 128),
-      "the accent covers more of the mark than a caret can account for",
-    ).toBeLessThanOrEqual(0.03);
+      stops,
+      `The mark's fill is a two-stop <linearGradient> of chrome tokens: cyan, which is the ` +
+        `running colour and has no name of its own, and the accent. It cannot be ` +
+        `\`--tervin-gradient\`, because an SVG fill takes a paint server rather than a CSS ` +
+        `gradient string, and it may not be a hex, because then the mark would stop ` +
+        `taking the chrome.`,
+    ).toEqual([
+      ["0", "--tervin-role-coder"],
+      ["1", "--tervin-accent"],
+    ]);
+    expect(
+      [...mark.matchAll(/#[0-9A-Fa-f]{3,8}\b/g)].map(([hex]) => hex),
+      "the mark writes a colour literal, so one chrome's mark is every chrome's",
+    ).toEqual([]);
+
+    // And the glow, which is the other half of what the mark reads from the chrome. The
+    // group is in the SVG under every chrome, because a component never asks which one is
+    // on, and its opacity is the chrome's answer to whether it glows at all.
+    expect(mark, "the mark's blurred copy is no longer the class the sheet draws").toMatch(
+      /className="tervin-mark-glow"/,
+    );
+    expect(declaration(rule(".tervin-mark-glow"), "opacity")).toBe("var(--tervin-mark-glow)");
+    // The hover is read off the mark's *parent* rather than off the mark: at 16 or 20
+    // pixels the glyph is a target a pointer crosses by accident, and what a reader is
+    // pointing at is the control it sits in. Written without naming that control, so a
+    // second surface drawing the mark lights it too.
+    expect(declaration(rule(":hover > .tervin-mark .tervin-mark-glow"), "opacity")).toBe(
+      "var(--tervin-mark-glow-hover)",
+    );
   });
 });
 
@@ -385,12 +413,8 @@ describe("the accent as a fill", () => {
   const FILL_SITES = [
     { selector: ".btn-primary", box: ".btn-lg", axis: "height" },
     { selector: ".btn-primary:hover:not(:disabled)", box: ".btn-lg", axis: "height" },
-    // 16px, declared on the rule itself rather than borrowed from a box class: the
-    // badge has no sibling to size it, which is what `.dock-badge` being both the fill
-    // and the box means.
-    { selector: ".dock-badge", box: ".dock-badge", axis: "height" },
-    // 28px, and the box is its own rule for `.dock-badge`'s reason: the modifier is worn
-    // by the chip and nothing else, so the chip is the thing being measured.
+    // 28px, and the box is its own rule: the modifier is worn by the chip and nothing
+    // else, so the chip is the thing being measured.
     { selector: '.filter-chip[aria-pressed="true"]', box: ".filter-chip", axis: "height" },
     // 32px, the inline-button rung, and the box is `.segmented-item` for the reason above
     // it: the modifier declares the fill and the base rule declares the geometry the fill
@@ -450,18 +474,18 @@ describe("the accent as a fill", () => {
           `product may not do.`,
       ).toEqual({ selector, overCeiling: false });
     }
-    // Non-vacuity: a table of ten sites that all resolved to zero would pass the loop
+    // Non-vacuity: a table of nine sites that all resolved to zero would pass the loop
     // above, and every one of these is a real declaration in the sheet. The 28 is the
     // filter chip and the 2 is the seam beside a running run: the narrowest fill in the
     // product, which is the shape a seam is supposed to have.
     //
     // **Nothing sits on the bound any more, and that is the one thing this list has lost.**
-    // Three of the ten used to be exactly 30, which was a bound being tested by the
+    // Three of them used to be exactly 30, which was a bound being tested by the
     // product rather than only by this file. The tallest filled control is 36 now, eight
     // under the ceiling, so the number below is argued rather than exercised. It is worth
     // writing down because the next control to reach 44 is the one that finds out whether
     // the argument holds.
-    expect(measured.map((m) => m.across)).toEqual([36, 36, 16, 28, 32, 36, 2, 7, 17, 5]);
+    expect(measured.map((m) => m.across)).toEqual([36, 36, 28, 32, 36, 2, 7, 17, 5]);
   });
 
   it("writes_no_accent_fill_at_a_call_site", () => {

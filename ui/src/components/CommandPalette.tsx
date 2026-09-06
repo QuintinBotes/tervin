@@ -853,8 +853,36 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       category: "Workspace",
       // One of the four ids the keymap spells differently; `BINDING_BY_ENTRY` is where
       // the gap is recorded, and this lookup is what it is recorded for.
+      //
+      // Settings is a surface now, so the Go to rows above already carry it under its
+      // own name and its own chord. This row stays because it is the verb: somebody
+      // typing "open settings" is looking for the panel rather than for a place, and a
+      // palette that answered one spelling and not the other would be a search that
+      // depends on which noun a person reached for.
       hint: chord("settings.open"),
-      run: () => s.setSettings(true),
+      run: () => s.setSurface("settings"),
+    });
+    // The one piece of background work the interface can ask for. Its button was in the
+    // Tasks surface's header and came here when that surface was retired: the walk has no
+    // surface of its own, the row it produces is drawn by the Deck's background section,
+    // and the palette is where a verb with no home belongs. Losing the control would have
+    // left a registered command nothing could reach.
+    //
+    // Not refused while a walk is running: a second walk is a legitimate thing to want
+    // after changing branches.
+    out.push({
+      id: "index.rebuild",
+      label: "Rebuild the file index",
+      category: "Workspace",
+      run: () => {
+        void api.pathIndexRebuild().catch((error: unknown) => {
+          // Said once, in the notice rail, because the walk it describes produced no
+          // row: a rejected `invoke` never reached the task producer, so there is
+          // nothing in the Deck for a reader to find the failure on. A walk that
+          // *starts* and fails reports itself, as a failed row with its reason.
+          s.pushNotice(t("tasks.reindex.failed", { error: String(error) }));
+        });
+      },
     });
     // The refusal, drawn as a row for the reason at {@link SINGLE_WINDOW}. Pressing it
     // answers in full, exactly as the keyboard rows with no dispatcher do — the column

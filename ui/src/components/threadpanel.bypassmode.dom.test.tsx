@@ -30,7 +30,7 @@ import { cleanup, render } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { ThreadPanel } from "./ThreadPanel";
-import { StatusRail } from "../App";
+import { StatusBar } from "../shell/StatusBar";
 
 const THREAD = "thr_bypass";
 
@@ -99,6 +99,10 @@ beforeEach(() => {
     activeEffort: "",
     activeMode: "",
     activeCwd: null,
+    // The status bar draws under the Terminal well and nowhere else, so the surface is
+    // part of the fixture: on any other surface it renders nothing and the two claims
+    // below would be about an absent band rather than about the word it draws.
+    surface: "terminal",
   });
 });
 
@@ -201,17 +205,17 @@ describe("the mode picker, given a runtime that offers a bypass mode", () => {
  *    the stated ground that "refusing to offer a mode and refusing to report the agent's
  *    own state are different things, and the second one would hide the very fact that
  *    matters most".
- *  - `StatusRail` resolves `permission_mode` through the listed modes and falls back to
+ *  - `StatusBar` resolves `permission_mode` through the listed modes and falls back to
  *    the runtime's own id, so an agent sitting in `bypassPermissions` renders that word.
  *
  * An agent that is running without permission checks is the single most important thing
- * the workspace can tell someone. A rail that blanked it would leave the session looking
- * like any other while every check was off — Tervin claiming a gate it does not have,
- * which is the honesty rule inverted. So the exit criterion is met for the control that
+ * the workspace can tell someone. A band that blanked it would leave the session looking
+ * like any other while every check was off, Tervin claiming a gate it does not have, which
+ * is the honesty rule inverted. So the exit criterion is met for the control that
  * *sets* a mode and knowingly not met for the slot that *reports* one, and the tests
  * below are what stop that distinction from being re-litigated or lost.
  */
-describe("the status rail, given a session already in a bypass mode", () => {
+describe("the status bar, given a session already in a bypass mode", () => {
   it("names the bypass mode the agent reported rather than hiding it", () => {
     const threadInfo = info(
       [{ id: "default", name: "Default" } as api.SessionMode],
@@ -222,10 +226,10 @@ describe("the status rail, given a session already in a bypass mode", () => {
       activeThreadId: THREAD,
     });
 
-    const { container } = render(<StatusRail />);
-    const mode = container.querySelector('[data-testid="rail-mode"]');
+    const { container } = render(<StatusBar />);
+    const mode = container.querySelector('[data-testid="bar-mode"]');
 
-    // Verbatim, and specifically *not* renamed to something softer: the rail has no
+    // Verbatim, and specifically *not* renamed to something softer: the band has no
     // room for a qualification, so the runtime's own word is the only honest one.
     expect(mode?.textContent).toBe("bypassPermissions");
   });
@@ -243,7 +247,7 @@ describe("the status rail, given a session already in a bypass mode", () => {
       activeThreadId: THREAD,
     });
 
-    const { container } = render(<StatusRail />);
+    const { container } = render(<StatusBar />);
 
     expect(container.textContent).not.toContain("bypass");
   });

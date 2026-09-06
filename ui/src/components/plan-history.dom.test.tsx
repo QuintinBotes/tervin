@@ -236,8 +236,8 @@ afterEach(() => {
 
 /** The four renderings this slice restyles. History is two surfaces behind one tab. */
 const SURFACES: Array<[name: string, element: React.ReactNode]> = [
-  ["plan", <PlanSurface key="p" narrow={false} />],
-  ["history", <HistorySurface key="h" narrow={false} />],
+  ["plan", <PlanSurface key="p" />],
+  ["history", <HistorySurface key="h" />],
   ["instructions", <ProjectInstructions key="i" />],
 ];
 
@@ -314,7 +314,7 @@ describe("no surface in this slice branches on the chrome", () => {
     // eleven `.label` sites and the second `<em>`, and a surface reached by a click is
     // one a chrome sweep walks past.
     for (const chrome of CHROMES) {
-      const view = await settled(<HistorySurface narrow={false} />, chrome.id);
+      const view = await settled(<HistorySurface />, chrome.id);
       const prompts = view.getByRole("tab", { name: "Prompts" });
       prompts.click();
       await waitFor(() => expect(view.container.textContent).toContain("About prompt history"));
@@ -358,9 +358,11 @@ describe("the section label, at the eleven call sites this slice owns", () => {
     // Two of the Plan surface's three went with its supporting column and one arrived
     // with the redesign. "Expected to touch" and "Step" titled a pane that showed the
     // selected step; the files it named are chips on the row now and the description was
-    // always the row's own text. "plan" is the surface kicker `SurfaceHeader` draws, and
+    // always the row's own text. "specs" is the surface kicker `SurfaceHeader` draws, and
     // it is a `.label` rather than a rule of its own precisely so that this census sees
-    // it: the kicker is the section-label role in a new position, not a new role.
+    // it: the kicker is the section-label role in a new position, not a new role. It read
+    // "plan" until phase 2b moved this component on to the Specs surface; the kicker is
+    // the surface's name, not the component's.
     //
     // History made the same trade Plan did, one surface later: "Commands" was a
     // `.panel-header` label over the list, and the surface it titled now opens with
@@ -377,7 +379,7 @@ describe("the section label, at the eleven call sites this slice owns", () => {
         "Running",
         "Slowest here",
         "history",
-        "plan",
+        "specs",
       ].sort(),
     );
 
@@ -386,7 +388,7 @@ describe("the section label, at the eleven call sites this slice owns", () => {
     // costs a click — and a label behind an interaction is exactly the one a sweep walks
     // past, which is the argument `renders_history_prompts_view_under_every_chrome_as_well`
     // makes for History's second tab.
-    const plan = await settled(<PlanSurface narrow={false} />, "graphite");
+    const plan = await settled(<PlanSurface />, "graphite");
     act(() => {
       (plan.container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -404,7 +406,7 @@ describe("the meta numerals these surfaces redraw in place", () => {
     // The one the exit criterion is about. Both numbers move while the header is on
     // screen — a command finishing takes one off `running` and adds one to the count
     // beside it — and in proportional figures the whole line reflows to do it.
-    const view = await settled(<HistorySurface narrow={false} />, "graphite");
+    const view = await settled(<HistorySurface />, "graphite");
     await waitFor(() => expect(view.container.textContent).toContain("running"));
 
     const header = Array.from(view.container.querySelectorAll<HTMLElement>(".meta")).find(
@@ -418,7 +420,7 @@ describe("the meta numerals these surfaces redraw in place", () => {
   });
 
   it("sets_the_plans_clock_and_its_step_ordinals_in_tabular_figures", async () => {
-    const view = await settled(<PlanSurface narrow={false} />, "graphite");
+    const view = await settled(<PlanSurface />, "graphite");
 
     const clock = Array.from(view.container.querySelectorAll<HTMLElement>(".meta")).find(
       (el) => (el.textContent ?? "").startsWith("proposed "),
@@ -475,7 +477,7 @@ describe("the meta numerals these surfaces redraw in place", () => {
 
 describe("History's summary is the fact list rather than a sixth key column", () => {
   it("draws_a_real_definition_list_at_the_one_pinned_key_width", async () => {
-    const view = await settled(<HistorySurface narrow={false} />, "graphite");
+    const view = await settled(<HistorySurface />, "graphite");
 
     const list = view.container.querySelector<HTMLElement>("dl.fact-list");
     expect(list, "History's summary is not a fact list").toBeTruthy();
@@ -506,7 +508,7 @@ describe("History's summary is the fact list rather than a sixth key column", ()
     // `.fact-list dd` sets a colour and beats `.tone-amber` — a class and a type against
     // a class alone — so a tone written on the `dd` would be silently lost, and the one
     // thing on this panel that says a number is worth looking at would stop saying it.
-    const view = await settled(<HistorySurface narrow={false} />, "graphite");
+    const view = await settled(<HistorySurface />, "graphite");
 
     // The defect stated as its own assertion, because the selector below only reports
     // an absence: a tone written on the `dd` renders, reads as ink-2, and looks exactly
@@ -548,7 +550,7 @@ describe("the plan as the agent wrote it", () => {
     // and the box is under the list, so the route to it is the control that produces the
     // list. The fixture's plan numbers its own work, which is what makes that control
     // appear at all.
-    const withSteps = await settled(<PlanSurface narrow={false} />, "graphite");
+    const withSteps = await settled(<PlanSurface />, "graphite");
     act(() => {
       (withSteps.container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -585,7 +587,7 @@ describe("the plan as the agent wrote it", () => {
         }),
       },
     });
-    const withoutSteps = await settled(<PlanSurface narrow={false} />, "graphite");
+    const withoutSteps = await settled(<PlanSurface />, "graphite");
     // A `<textarea>` rather than a `<pre>`: a plan written as a document is edited on
     // this surface, so the box holding it has to accept typing. The treatment asserted
     // below is unchanged, which is what this test is about — the element carrying it is
@@ -699,7 +701,7 @@ describe("what the Plan surface says the agent is doing", () => {
     useWorkspace.setState({
       threads: { [THREAD_ID]: thread({ state: state as ThreadView["state"] }) },
     });
-    const view = await settled(<PlanSurface narrow={false} />, "graphite");
+    const view = await settled(<PlanSurface />, "graphite");
     const line = Array.from(view.container.querySelectorAll<HTMLElement>(".meta")).find((el) =>
       (el.textContent ?? "").startsWith("The agent"),
     );

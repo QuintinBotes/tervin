@@ -1010,8 +1010,8 @@ describe("the chrome's text at the size it is drawn", () => {
     "--text-meta": 11.5,
     "--text-chip": 10.5,
     // An alias of `--text-chip`, and in the table under its own name because it is the
-    // rung `.tag` and `.nav-badge` read: the smallest type the product draws, which is
-    // the rung the exit criterion is pointed at.
+    // rung `.tag` reads: the smallest type the product draws, which is the rung the exit
+    // criterion is pointed at. `.nav-badge` read it too until the rule went with the dock.
     "--text-tag": 10.5,
   };
 
@@ -1124,20 +1124,6 @@ describe("the chrome's text at the size it is drawn", () => {
       surfaces: ["--tervin-accent", "--tervin-accent-fill-hover"],
     },
     {
-      name: "the amber block",
-      why:
-        "Paper Chrome pins an amber block — a fill, an outline and an ink — and the " +
-        "pending pill is the first thing in the product to draw one. Its own family " +
-        "rather than a surface added to the chrome's, because `--tervin-amber-ink` is " +
-        "drawn on this fill and nowhere else, and `--tervin-amber` is drawn on the " +
-        "page and never on this. Measuring the chrome's inks here reported three " +
-        "failures for pairs that do not occur, and measuring this ink on a panel " +
-        "would report the token's own definition as a fault — the same argument the " +
-        "accent family one entry up is built on.",
-      inks: ["--tervin-amber-ink"],
-      surfaces: ["--tervin-amber-bg"],
-    },
-    {
       name: "the well",
       why:
         "The well's interior is the same graphite under every chrome, which is spec " +
@@ -1185,9 +1171,11 @@ describe("the chrome's text at the size it is drawn", () => {
 
   it("the_only_text_colour_base_css_writes_outside_the_token_set_is_an_inherit", () => {
     // The other half of the census, from the direction a hardcoded colour would arrive
-    // from. `button { color: inherit }` is the one non-token `color` in the stylesheet
-    // and it names no colour at all; a literal here would be a colour no chrome owns
-    // and no measurement could reach.
+    // from. Two rules write a `color` that is not a token and neither names a colour at
+    // all: `button` resets the user agent's, and `.bar-link` is the status bar's field that
+    // is also a route: the word keeps the tone of the state it is saying, so the link
+    // takes its ink from the element rather than declaring one of its own. A literal here
+    // would be a colour no chrome owns and no measurement could reach.
     const outside: string[] = [];
     for (const rule of RULES) {
       const declared = /(?:^|[;\s])color:\s*([^;]+)/.exec(rule.body)?.[1];
@@ -1195,7 +1183,7 @@ describe("the chrome's text at the size it is drawn", () => {
         outside.push(`${rule.selector} { color: ${declared.trim()} }`);
       }
     }
-    expect(outside).toEqual(["button { color: inherit }"]);
+    expect(outside.sort()).toEqual([".bar-link { color: inherit }", "button { color: inherit }"]);
   });
 
   it("every_surface_the_stylesheet_paints_is_measured_or_says_why_no_text_sits_on_it", () => {
@@ -1293,11 +1281,6 @@ describe("the chrome's text at the size it is drawn", () => {
     "--tervin-green": { glow: 10.44, graphite: 10.54, paper: 4.92 },
     "--tervin-red": { glow: 6.30, graphite: 6.21, paper: 4.99 },
     "--tervin-amber": { glow: 10.31, graphite: 8.62, paper: 2.83 },
-    // The block's own ink, on the block's own fill and nowhere else. It joined the
-    // census when `.chip-waiting` became the first thing to draw the block; before that
-    // it was written by `applyChrome`, read by nothing, and measured by the test two
-    // blocks down that existed to stop it arriving unreadable.
-    "--tervin-amber-ink": { glow: 9.65, graphite: 9.76, paper: 6.69 },
     // A primary button's label, drawn as the hole in the accent's fill. It moves with the
     // accent under Graphite and Paper in opposite directions: 5.66 to 4.28 under Graphite,
     // 5.57 to 6.86 under Paper. Glow's is the near-black page, which is the reading
@@ -1422,9 +1405,10 @@ describe("the chrome's text at the size it is drawn", () => {
    * list on its own.
    *
    * **`--tervin-dim`, five entries, Glow only, 3.55 to 3.83.** The ink every timestamp,
-   * key cap, placeholder and directory prefix is drawn in, at 10.5px in `kbd` and
-   * `.nav-badge`, which is the worst combination of a low ratio and a small size the
-   * product has under any chrome. The design gives three inks and the product needs four,
+   * key cap, placeholder and directory prefix is drawn in, at 10.5px in `kbd`, which is the
+   * worst combination of a low ratio and a small size the product has under any chrome.
+   * `.nav-badge` was the second rule at that size and went with the footer dock, which
+   * moves nothing here: `kbd` still draws this ink at the floor. The design gives three inks and the product needs four,
    * so Glow's `dim` is a grey chosen in `themes.ts` a step below the design's `muted` and
    * it recedes further than WCAG allows text to. The flat chromes are **not** here: their
    * `dim` was `#5E5E6A` and `#93939F` and sat under AA until both moved to `#80808B` and
@@ -1436,8 +1420,8 @@ describe("the chrome's text at the size it is drawn", () => {
    * **`--tervin-amber`, five entries, Paper only, 2.83 to 3.11.** `#B98A3A` on a light
    * page, and the only group here under AA *large* as well. The reader who cares is
    * `.tone-amber`, every amber sentence in the product; `.chip-waiting` used to be the
-   * pair that mattered and is now drawn from the amber block instead, which is asserted
-   * separately below. Under Graphite the same token measures 9.28. There is a dark amber
+   * pair that mattered, was moved on to the amber block instead, and then left the tree
+   * altogether with the v3 cluster. Under Graphite the same token measures 9.28. There is a dark amber
    * in the chrome already, `--tervin-amber-ink` at 6.69 on its own block, which is what a
    * fix would reach for; that is a decision for whoever owns the state colours.
    *
@@ -1529,11 +1513,12 @@ describe("the chrome's text at the size it is drawn", () => {
     // The headline of the list above, asserted on its own so it cannot be lost inside a
     // sorted array of sixteen strings.
     //
-    // **The control this named has been fixed, and the finding has not.** It used to be
-    // `.chip-waiting`, drawn in `--tervin-amber` at `--text-secondary` — the control the
-    // product uses to say an agent has stopped and wants an answer, at 2.83 under Paper.
-    // The redesign draws that pill as Paper Chrome's amber *block* instead, so its ink
-    // is `--tervin-amber-ink` at 6.69 and the worst case has left the worst control.
+    // **The control this named has been fixed twice over, and the finding has not.** It
+    // used to be `.chip-waiting`, drawn in `--tervin-amber` at `--text-secondary`: the
+    // control the product used to say an agent has stopped and wants an answer, at 2.83
+    // under Paper. It was moved on to Paper Chrome's amber *block*, whose ink measures
+    // 6.69, and then the v3 cluster replaced the pill with the bell's badge and the rule
+    // went out of the sheet.
     //
     // What remains is `.tone-amber`, the utility, which is every other amber sentence in
     // the product and is the same 2.83 wherever it lands on `--tervin-raised`. So the
@@ -1543,14 +1528,22 @@ describe("the chrome's text at the size it is drawn", () => {
     // of the finding, and `.tone-amber` is the reader to check afterwards.
     const utility = RULES.find((r) => r.selector === ".tone-amber")!;
     expect(token(/(?:^|[;\s])color:\s*([^;]+)/.exec(utility.body)![1]!)).toBe("--tervin-amber");
-    // And the pill it used to name is out of it, asserted rather than left to the prose:
-    // a revert that put `--tervin-amber` back on the block's fill would otherwise leave
-    // this file green while re-creating the 2.70 the census caught.
-    const waiting = RULES.find((r) => r.selector === ".chip-waiting")!;
-    expect(token(/(?:^|[;\s])color:\s*([^;]+)/.exec(waiting.body)![1]!)).toBe(
-      "--tervin-amber-ink",
+    // **The half that used to name the pill is an absence now, and it is a wider claim
+    // than the one it replaces.** It read the rule and asserted its ink was the block's;
+    // with the rule gone there is nothing to read, so what is asserted instead is that
+    // *no* rule in this sheet draws `--tervin-amber` on the block's fill. A revert, or a
+    // new pending chip written from memory, re-creates the 2.70 the census caught and
+    // fails here rather than passing because the selector it was pinned to is not there.
+    const onTheBlock = RULES.filter(
+      (rule) =>
+        token(/background(?:-color)?:\s*([^;]+)/.exec(rule.body)?.[1] ?? "") ===
+          "--tervin-amber-bg" &&
+        token(/(?:^|[;\s])color:\s*([^;]+)/.exec(rule.body)?.[1] ?? "") === "--tervin-amber",
     );
-    expect(resolvePx(/font-size:\s*([^;]+)/.exec(waiting.body)![1]!)).toBe(12);
+    expect(
+      onTheBlock.map((rule) => rule.selector),
+      "a rule draws --tervin-amber on the amber block, which is 2.70 under Paper",
+    ).toEqual([]);
 
     const paper = findChrome("paper");
     const onRail = contrastRatio(
@@ -1581,10 +1574,12 @@ describe("the chrome's text at the size it is drawn", () => {
     // which is 2.70 under Paper, and the family census caught it in the same run; these
     // two numbers are what said which ink the block's fill actually takes.
     //
-    // Kept as its own assertion now that the pair is inside `familyPairs` too. That is
-    // the headline number of a control the product uses to say an agent has stopped and
-    // wants an answer, and it should not be readable only as one row of a sorted array
-    // of fifty-four.
+    // **It is the only measurement of this pair again, and that is why it was kept.** It
+    // was kept once because a headline number should not be readable only as one row of a
+    // sorted array of fifty-four, while `familyPairs` measured the pair as well. The v3
+    // cluster took the pending pill out of the sheet, so nothing in `base.css` draws the
+    // block today, the family left the census with it, and this is the whole of what
+    // stands between the block and arriving unreadable the next time a surface wants one.
     for (const [chrome, expected] of [
       [findChrome("glow"), 9.65],
       [findChrome("graphite"), 9.76],
@@ -1605,10 +1600,15 @@ describe("the chrome's text at the size it is drawn", () => {
     // measuring nothing at all.
     expect(RULES.length).toBeGreaterThan(120);
     expect(DECLARED.size).toBeGreaterThan(50);
-    expect(TEXT_COLOURS.size).toBe(14);
+    // 13, and it was 14 while `.chip-waiting` existed: that rule was the only thing in
+    // this sheet drawing text on Paper Chrome's amber block, and it left with the v3
+    // cluster. The block is still measured, by
+    // `the_amber_block_arrived_readable_because_it_was_measured_before_it_was_drawn`,
+    // which reads the two tokens directly rather than through a rule.
+    expect(TEXT_COLOURS.size).toBe(13);
     for (const chrome of CHROMES) {
-      // 54, not 31: the Glow superset added twenty-three properties to every chrome, of
-      // which nine are not colours at all. The pair count did *not* move with it, and
+      // 56, not 31: the Glow superset added twenty-three properties to every chrome, and
+      // the mark's two glow opacities followed it. The pair count did *not* move with it, and
       // that is the interesting half rather than an oversight. `familyPairs` measures
       // what `base.css` actually draws text on, and no rule in the stylesheet reads a
       // glass, a gradient, a glow, a role colour, an elevation or a radius yet: those
@@ -1621,8 +1621,18 @@ describe("the chrome's text at the size it is drawn", () => {
       // It moved the property count and not the pair count, because it did not join a
       // family: it *replaced* `accent-hi` as the accent family's second surface when a
       // filled button's hover stopped lifting. One surface out, one in.
-      expect(PROPERTIES.get(chrome.id)!.size).toBe(54);
-      expect(familyPairs(chrome)).toHaveLength(57);
+      //
+      // The property count was 54 until `--tervin-mark-glow` and `--tervin-mark-glow-hover`
+      // arrived with the two-bar mark. Neither is a colour and neither is drawn on, so the
+      // pair count below is unmoved by them, which is the same reading as the paragraph
+      // above: a chrome property is not a surface until a rule paints text on it.
+      //
+      // The pair count is 56, and it was 57: the amber block's one pair left the census
+      // with `.chip-waiting`, which was the only rule in this sheet drawing text on that
+      // fill. The chrome still writes all three block tokens and the pair is still
+      // measured, in the test named at `TEXT_COLOURS.size` above.
+      expect(PROPERTIES.get(chrome.id)!.size).toBe(56);
+      expect(familyPairs(chrome)).toHaveLength(56);
     }
   });
 });

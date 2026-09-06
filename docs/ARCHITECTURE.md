@@ -605,6 +605,39 @@ rather than as a second opinion.
 `two_threads_editing_one_file_each_see_only_their_own_change` run against real repositories and real
 `git`.
 
+### Who a commit here would be signed with, and why git is asked rather than read
+
+`git-service/src/identity.rs` runs `git config --get user.name` and `--get user.email` in the
+repository, and the command `git_identity` hands the pair to the window. It exists because agents
+commit: a Thread's work lands under whatever `git commit` would sign it with, and the top bar draws
+that name. Reading `~/.gitconfig` directly would have been Tervin's own opinion of what git would do
+(an `includeIf` on a directory, a `--local` override for a work repository and a global default all
+resolve in the checkout and nowhere else), and the whole reason this crate shells out is that it has
+no opinion.
+
+**Absent is an answer, and it is the common one.** Both fields are `Option`, and a fresh clone on a
+machine with no global identity has neither; so does a directory that is not a repository, and the
+two are deliberately not distinguished, for the reason `git_status` answers `null` in both cases.
+A caller that had to tell them apart would be asking a question nothing on this path can act on.
+`a_repository_with_no_identity_reports_neither_rather_than_an_empty_name` runs against a real
+temporary repository with `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` pointed at `/dev/null`,
+because otherwise it would be asserting something about the machine running the suite. That
+suppression belongs to the test and never to the product: a global identity is where almost every
+identity lives.
+
+### A token series is deltas, and a Thread with no series reported nothing
+
+The window keeps `costSeries: Record<ThreadId, number[]>` beside the Threads, appended in
+`appendThreadEvent` whenever a `cost.updated` carries a token field: the point is the *difference*
+against the newest snapshot already on that Thread, clamped at zero, bounded to the last sixty. Two
+decisions are load-bearing. Deltas rather than totals, because a running total only ever climbs and a
+line through it is the same line for an agent that has stopped and one halfway through a large file.
+And a Thread appears in the map only once a runtime has reported tokens, so an absent key means
+*nothing was reported* rather than zero. A Claude Code hook reports no usage, and a runtime can
+price the work in dollars without counting tokens. The top bar's sparkline rests entirely on that
+distinction: it draws the sum of the running Threads' series and draws nothing at all when there is
+none, because a flat line at zero is a measurement and "nobody reported one" is not.
+
 ## Shell integration is injected, not requested
 
 Blocks need the shell to report prompt boundaries, and asking a user to edit their rc file first
@@ -1078,12 +1111,13 @@ wrote its audit pair only for an actor that was not the user, because a person p
 the gate can see the answer on screen, and a step's approval sheet has somebody on the other end,
 which is why `waitForAnswer` is untimed. A trigger fails that test.
 
-**Every route in is that press, and it was checked rather than assumed.** Four call sites reach
-`startStepRun`: `Workflows.tsx`, `Notebook.tsx` and `TasksSurface.tsx`, each a button under a listed
-sequence, and `lib/triggers.ts`, the one caller with nobody at the keyboard and the one that sets
-`trigger`. A trigger cannot reach a committed sequence, since `TriggerAction`'s `Run` carries a
-command line rather than a workflow's name, and AppleScript's `run workflow` resolves a name and
-*opens that workflow's consent surface*, submitting nothing.
+**Every route in is that press, and it was checked rather than assumed.** Three call sites reach
+`startStepRun`: `Workflows.tsx` and `Notebook.tsx`, each a button under a listed sequence, and
+`lib/triggers.ts`, the one caller with nobody at the keyboard and the one that sets `trigger`. A
+fourth was the Tasks surface's own listing, until phase 2b retired the surface. A trigger cannot
+reach a committed sequence, since `TriggerAction`'s `Run` carries a command line rather than a
+workflow's name, and AppleScript's `run workflow` resolves a name and *opens that workflow's
+consent surface*, submitting nothing.
 
 **A fifth `Actor` arm was declined.** `Actor` is the same four actors `rules_engine::ActionContext`
 distinguishes, because a ledger that grouped them differently from the gate that classified them
@@ -1289,19 +1323,38 @@ open.
 **Panes are a tree, not a list.** The moment someone splits one half of an existing split, the second
 thing anyone does in a terminal, a list cannot express it.
 
-**There are seven surfaces and exactly one list of them.** Terminal, Plan, Agents, Review, Debug, Tasks
-and History; `SURFACES` in `App.tsx` is exported and the palette reads it rather than a literal of
-its own, which is how History came to be the one surface a search could not find.
+**There are twelve surfaces and exactly one list of them.** Overview, Terminal, Board, Agents,
+Specs, Runs, Insights, Review, Ledger, History, Debug and Settings; `SURFACES` in `App.tsx` is
+exported and the rail, the tab row, the palette and the surface dispatch read it rather than a
+literal of their own, which is how History came to be the one surface a search could not find.
+Five carry a `tab` flag, which `shell/TopBar.tsx`'s tab row reads and which is a second
+*rendering* rather than a second list: the rail down the left draws all twelve and the row in the
+bar draws those five. Four of the twelve, Overview, Board, Runs and Insights, are not written in
+this tree and say so on their own faces. Plan's component draws Specs until phase 3 folds the
+plan review into it; Tasks was retired in phase 2b, its background work now drawn by the Deck.
 
 **Chrome and palette are two types, and the well belongs to the chrome.** A `ChromeTheme` is the
-workspace furniture and there are exactly two, Paper and Graphite; a `TerminalPalette` is the
-sixteen ANSI colours, the foreground and the cursor, and fifteen ship. A palette carries **no
-background at all**, because the terminal well is `ChromeTheme.tokens.well`, and `tokens.wellAlt`
-replaces it while a program owns the alternate screen; that second well, not the ordinary one, is
-the darkest colour either chrome writes. The two are chosen independently and "follow the system
-light/dark setting" moves the chrome alone, because a user whose room gets dark must not watch
-powerlevel10k change colour. A component never branches on which chrome is active, only tokens do,
-and `app.chromeswitch.dom.test.tsx` walks the mounted workspace under both.
+workspace furniture and there are exactly three, Glow, Graphite and Paper, with Glow the one a new
+workspace starts on; a `TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor,
+and fifteen ship. A palette carries **no background at all**, because the terminal well is
+`ChromeTheme.tokens.well`, and `tokens.wellAlt` replaces it the moment a program claims the
+alternate screen.
+
+**That second well is the floor, and the ordinary one is not.** `wellAlt` is `#050506` under all
+three chromes and is the darkest colour any of them writes, strictly and with no exceptions, which
+`design/chrome.test.ts` measures against every property `applyChrome` writes, compositing a
+translucent value over its own chrome's page first. The ordinary well is free to sit above the
+chrome around it and does: Glow's `#0D0E14` is lighter than that chrome's own page, and under
+Graphite four of the chrome's colours are darker than the well. A well is identified by being a
+bounded surface with its own edge, corner and interior palette rather than by being the darkest
+thing in the room, and the rule had to move down a surface to say so, because one making the
+ordinary well the floor forbids the second well outright. `docs/DESIGN.md`'s well section carries
+the argument and the table.
+
+The two are chosen independently and "follow the system light/dark setting" moves the chrome alone,
+because a user whose room gets dark must not watch powerlevel10k change colour. A component never
+branches on which chrome is active, only tokens do, and `app.chromeswitch.dom.test.tsx` walks the
+mounted workspace under all three.
 
 **The palette registry is module state, and its load order is load-bearing.** One function resolves the
 fifteen and any a user registered, and it is called from `TerminalPane` and from the store, neither

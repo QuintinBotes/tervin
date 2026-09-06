@@ -26,7 +26,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace } from "./app.harness";
 import { useWorkspace } from "./lib/store";
-import { SettingsPanel } from "./components/SettingsPanel";
+import { SettingsSurface } from "./components/SettingsPanel";
 
 beforeAll(installBrowserGaps);
 
@@ -65,7 +65,7 @@ describe("the ligature setting", () => {
     useWorkspace.setState({
       appearance: { ...useWorkspace.getState().appearance, ligatures: true },
     });
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
 
     // The preview carries `className="mono"`, so `base.css` would otherwise give it
     // ligatures from the variable above. It is pinned off inline instead: xterm
@@ -77,8 +77,8 @@ describe("the ligature setting", () => {
   });
 
   it("says which text it reaches, rather than naming the terminal", () => {
-    const view = render(<SettingsPanel />);
-    const text = view.getByTestId("settings-dialog").textContent ?? "";
+    const view = render(<SettingsSurface />);
+    const text = view.getByTestId("settings-surface").textContent ?? "";
 
     expect(text).toContain("Ligatures in the interface");
     expect(text).toContain("does not reach the terminal grid");
@@ -88,7 +88,7 @@ describe("the ligature setting", () => {
   });
 
   it("is previewed by the same variable it sets, not by a separate imitation", () => {
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     const preview = view.getByTestId("interface-ligature-preview");
 
     // Asserted on the attribute rather than the parsed property: jsdom's CSS

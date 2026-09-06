@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 
 /**
  * One row of each level, shaped exactly as the host sends them.
@@ -105,7 +105,7 @@ afterEach(() => {
  * that page rather than from a rail row of its own.
  */
 async function openMacos() {
-  const view = render(<SettingsPanel />);
+  const view = render(<SettingsSurface />);
   fireEvent.click(view.getByTestId("settings-nav-about"));
   fireEvent.click(view.getByTestId("settings-nav-macos"));
   // The section reads its status once on mount; the row list does not exist until then.
@@ -171,21 +171,19 @@ describe("the macOS section", () => {
     // controls, which is a claim about a different section entirely. The element is the
     // one `aria-controls` names, so what is measured is exactly what the row revealed.
     const section = view
-      .getByTestId("settings-dialog")
+      .getByTestId("settings-surface")
       .querySelector("#settings-group-body-macos")!;
     expect(section.querySelectorAll("input, select, textarea").length).toBe(0);
     expect([...section.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
       "Open Appearance",
     ]);
 
-    // The rail is still five rows and a Close, and every section is still reachable — the
-    // claim `settings.nav.dom.test.tsx` owns in full, checked here only far enough that a
-    // rail which had quietly lost a row would fail this too.
-    const rail = view.getByTestId("settings-dialog").querySelector("nav")!;
-    expect([...rail.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
-      ...PAGE_LABELS,
-      "Close",
-    ]);
+    // The rail is still five rows, and every section is still reachable, which is the claim
+    // `settings.nav.dom.test.tsx` owns in full, checked here only far enough that a rail
+    // which had quietly lost a row would fail this too. The Close beneath them went with
+    // the dialog in phase 2b: Settings is a surface, and the way out is another surface.
+    const rail = view.getByTestId("settings-surface").querySelector("nav")!;
+    expect([...rail.querySelectorAll("button")].map((b) => b.textContent)).toEqual(PAGE_LABELS);
   });
 
   it("a_caveated_row_shows_the_note_rather_than_only_the_word_partly", async () => {
@@ -210,7 +208,7 @@ describe("the macOS section", () => {
 
   it("an_unreadable_status_says_so_rather_than_drawing_an_empty_section", async () => {
     vi.spyOn(api, "macosStatus").mockRejectedValue(new Error("no window"));
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     fireEvent.click(view.getByTestId("settings-nav-about"));
     fireEvent.click(view.getByTestId("settings-nav-macos"));
 
@@ -229,7 +227,7 @@ describe("the macOS section", () => {
         "This build is running on linux. Everything in this section is macOS integration.",
       groups: [],
     });
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     fireEvent.click(view.getByTestId("settings-nav-about"));
     fireEvent.click(view.getByTestId("settings-nav-macos"));
 

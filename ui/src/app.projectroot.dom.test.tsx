@@ -10,10 +10,9 @@
  * directly. The owner believed they were pointed at a scratch repository.
  *
  * So the assertions are deliberately made together, in one window, after one `cd`.
- * Each surface has its own test elsewhere — the store's follow logic in
- * `store.projectroot`, the adoption path in `app.link`, the rail's slots in
- * `statusrail` — and every one of those passed while the bug was shipping, because the
- * defect was never inside a surface. It was between them, and a test that checks one
+ * Each surface has its own test elsewhere: the store's follow logic in `store.projectroot`,
+ * the adoption path in `app.link`, the band's fields in `shell/statusbar`. Every one of them
+ * passed while the bug was shipping, because the defect was never inside a surface. It was between them, and a test that checks one
  * surface and stops is a test that stays green through exactly this bug.
  *
  * `follow_project_root` is the host's own walk and is asserted against real repositories
@@ -251,16 +250,19 @@ describe("a cd that leaves the project", () => {
     // one — the tag was reduced to the mark after being reported twice, once as "maybe
     // make this only the logo??" and again for holding a project the pane had left, and
     // the redesign's lockup put a wordmark beside the mark. A wordmark naming Tervin is
-    // the one label in this bar that cannot go stale.
+    // the one label in this bar that cannot go stale. It is the design's own image rather
+    // than text now, so the name is read off its `alt`, which is also the button's whole
+    // accessible name: the mark beside it is `aria-hidden`.
     //
     // Where the project's name *is* drawn is the repo chip, under `paneInProject` — and
     // it is not asserted here, because this fixture opens no repository and the chip is
     // absent for that reason rather than for this one. `topbar.dom.test.tsx` is where
     // its name is a claim.
-    expect(el("identity").title.split("\n")[0]).toBe(TESTBED);
-    expect(el("identity").textContent, "the lockup names a project rather than Tervin").toBe(
-      "tervin",
-    );
+    expect(el("identity-project").title).toBe(TESTBED);
+    expect(
+      el("lockup").querySelector("img")?.getAttribute("alt"),
+      "the lockup names a project rather than Tervin",
+    ).toBe("Tervin");
 
     // 2. The background work, which is the list this move used to forget. The index is
     // rebuilt on the Rust side and that walk is a task, so a move produces a new row —
@@ -313,12 +315,19 @@ describe("a cd that leaves the project", () => {
     // handed a path that completed to one file and means another.
     expect(start.mock.calls[0]![0].cwd).toBe(TESTBED_CWD);
 
-    // 4. The rail, which is the surface that says something *different* from the other
-    // three and has to stay legible as a different fact. The pane is below the root, so
-    // the line is drawn from the root's own name down and the tooltip carries the
+    // 4. The status bar, which is the surface that says something *different* from the
+    // other three and has to stay legible as a different fact. The pane is below the root,
+    // so the line is drawn from the root's own name down and the tooltip carries the
     // absolute path and the relationship in words.
-    expect(el("rail-shell").textContent).toBe("zsh · tervin-testbed/crates/parser");
-    expect(el("rail-shell").title).toBe(`${TESTBED_CWD}\nInside the project root ${TESTBED}.`);
+    //
+    // Read on the Terminal, because the band is drawn under the terminal well and nowhere
+    // else: the step above walked to Agents to start a Thread, and the fourth surface in
+    // this list is one the reader has to be looking at the pane to see.
+    await act(async () => {
+      useWorkspace.getState().setSurface("terminal");
+    });
+    expect(el("bar-shell").textContent).toBe("zsh · tervin-testbed/crates/parser");
+    expect(el("bar-shell").title).toBe(`${TESTBED_CWD}\nInside the project root ${TESTBED}.`);
   });
 
   it("leaves_the_tag_where_it_is_when_the_cd_stays_inside_the_project", async () => {
@@ -337,7 +346,7 @@ describe("a cd that leaves the project", () => {
     expect(followed).toContain(`${PROJECT}/ui/src`);
     // Exact, for the reason the first case gives one way round: this one has to fail if
     // the tag followed the pane into a directory that is inside the project already open.
-    expect(el("identity").title.split("\n")[0]).toBe(PROJECT);
+    expect(el("identity-project").title).toBe(PROJECT);
     // The explorer is the surface that *does* follow the pane, so it names the
     // subdirectory even though the project root did not move. That is the whole
     // difference between the two: one answers "where am I", the other "what is open".
@@ -352,20 +361,20 @@ describe("a cd that leaves the project", () => {
 
     // And the rail says where the pane actually is, named under the project it is inside
     // — which is the sentence that stops this line reading as a second project.
-    expect(el("rail-shell").textContent).toBe("zsh · tervin/ui/src");
-    expect(el("rail-shell").title).toBe(`${PROJECT}/ui/src\nInside the project root ${PROJECT}.`);
+    expect(el("bar-shell").textContent).toBe("zsh · tervin/ui/src");
+    expect(el("bar-shell").title).toBe(`${PROJECT}/ui/src\nInside the project root ${PROJECT}.`);
   });
 });
 
 describe("a root that moves under a running Thread", () => {
   /** The rail as it is drawn, one string per row, which is what a reader actually gets. */
   function railNotices(): string[] {
-    const rail = document.querySelector('[data-testid="notice-rail"]');
-    if (!rail) throw new Error("the notice rail is not mounted");
+    const rail = document.querySelector('[data-testid="toast-host"]');
+    if (!rail) throw new Error("the toast host is not mounted");
     return [...rail.querySelectorAll('[data-testid="notice"]')].map(
-      // The row carries a dot and a Dismiss button either side of the sentence, so the
+      // The toast carries a dot and a Dismiss action either side of the sentence, so the
       // sentence is read off the span that holds it rather than off the row.
-      (row) => row.querySelector("span.grow")?.textContent ?? "",
+      (row) => row.querySelector(".glow-toast-text")?.textContent ?? "",
     );
   }
 

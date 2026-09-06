@@ -26,7 +26,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 
@@ -72,7 +72,6 @@ beforeEach(() => {
   // behind by another file would decide what this one counts.
   useWorkspace.setState({
     notices: [],
-    settingsOpen: true,
     agents: overview(DUPLICATE),
     agentsDiscovery: null,
   });
@@ -84,7 +83,7 @@ afterEach(cleanup);
 
 /** Settings, open on Agents, with the mount fetches flushed. */
 async function agentsSection() {
-  const view = render(<SettingsPanel />);
+  const view = render(<SettingsSurface />);
   fireEvent.click(view.getByTestId("settings-nav-agents"));
   await act(async () => {});
   return view;

@@ -24,7 +24,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 
@@ -54,7 +54,7 @@ const UNCLOSED =
   "          ^\nerror: unclosed group";
 
 beforeEach(() => {
-  useWorkspace.setState({ panes: {}, tabs: [], notices: [], settingsOpen: true, workspaceDirOpen: false });
+  useWorkspace.setState({ panes: {}, tabs: [], notices: [], workspaceDirOpen: false });
   // Watched rather than assumed: the whole claim of the sample box is that nothing is
   // attached to anything, and a pane opened underneath it would be the way that stops
   // being true. Left calling through on purpose — a call would reach a Tauri bridge that
@@ -71,7 +71,7 @@ afterEach(cleanup);
 
 /** Settings, open on the trigger section. */
 async function triggerSection() {
-  const view = render(<SettingsPanel />);
+  const view = render(<SettingsSurface />);
   // Two presses: Triggers is filed under Agents since the rail became five pages —
   // what starts without being typed, beside what is allowed to start.
   fireEvent.click(view.getByTestId("settings-nav-agents"));
@@ -515,9 +515,37 @@ describe("the project's own triggers", () => {
     fireEvent.click(view.getByTestId("trigger-open-project-dir"));
 
     // The one control that changes the answer is in the `.tervin/` panel, which shows
-    // every file being agreed to rather than only the triggers.
+    // every file being agreed to rather than only the triggers. Settings is a surface
+    // since phase 2b, so the panel is an overlay over it and nothing here closes: the
+    // assertion that this section is still on screen is the half that changed.
     expect(useWorkspace.getState().workspaceDirOpen).toBe(true);
-    expect(useWorkspace.getState().settingsOpen).toBe(false);
+    expect(view.getByTestId("trigger-open-project-dir")).toBeTruthy();
+  });
+
+  /**
+   * The one claim that came here from the Tasks surface's trigger column.
+   *
+   * That column drew the same set this section does, and the claim is that a set which
+   * could not be read says so: reported as "no triggers", it would be the interface
+   * stating an absence it did not observe.
+   *
+   * **What this section does that the retired column did not, written down rather than
+   * asserted away.** It draws the empty-list sentence *beside* the refusal, because the
+   * two are decided separately: the refusal from `unreadable`, the sentence from the
+   * length of the draft list. So a reader of an unreadable set is told both things. That
+   * is worth fixing and it is not this commit's to fix; recording it here is what stops
+   * the migration from quietly losing the difference.
+   */
+  it("says_which_triggers_could_not_be_read_rather_than_reporting_none", async () => {
+    vi.mocked(api.triggersList).mockResolvedValue(
+      emptySet({ unreadable: "triggers.toml is not valid TOML at line 4." }),
+    );
+
+    const view = await triggerSection();
+
+    expect(view.getByTestId("trigger-unreadable").textContent).toContain(
+      "triggers.toml is not valid TOML at line 4.",
+    );
   });
 
   it("says_an_approval_that_no_longer_covers_the_files_apart_from_one_never_given", async () => {

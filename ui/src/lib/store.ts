@@ -72,7 +72,7 @@ import {
 } from "./layouts";
 // The direction is one-way and stays that way: `threadstate` imports `api` and nothing
 // else, so the store may read it and it may never read the store.
-import { deckGroup } from "./threadstate";
+import { deckGroup, threadStatus } from "./threadstate";
 // The only sentences this file says that a reader is meant to read. Every other notice
 // here is a literal at its call site, which is where the tree still keeps its copy —
 // these two are in the catalogue because they are the reports the honesty rule requires
@@ -95,26 +95,39 @@ import {
   withRunRecord,
   type LastRun,
 } from "./runrecord";
+// The toast list and its clock, written as a slice so the behaviour could be tested
+// without the workspace behind it. It is spread into `create` below rather than restated
+// here: what a toast is and how long it stays belongs in one module, and this file is the
+// place it becomes part of the store the shell reads.
+import { createToastSlice, type ToastSlice } from "./toasts";
 
 /**
- * The surfaces the top bar switches between, in the order it shows them.
+ * The surfaces the shell switches between, in the order the rail shows them.
  *
- * Seven, in the v3 build's order. History stays last for the reason `App.tsx`'s
- * `SURFACES` writes beside it — it is the one you go to deliberately rather than watch
- * — so Debug and Tasks went in before it rather than after, and `⌘5` and `⌘6` are what
- * moved. Nothing keys on the number: the actions are `surface.debug` and `surface.tasks`
- * and `keymap.ts` binds ids, which is what lets a user who has already rebound History
- * keep their chord while the default moves.
+ * Twelve, in the v3 build's rail order, and `App.tsx`'s `SURFACES` is the one list that
+ * carries their labels, their order and which five the tab row draws. Four of them are
+ * not written yet and say so on their own faces rather than being absent from the
+ * switcher: a surface missing from it is the defect CLAUDE.md records History causing.
+ *
+ * `"plan"` and `"tasks"` left this union in phase 2b. Plan's component renders under
+ * `specs` until phase 3 folds it into the Specs surface; Tasks is retired, its background
+ * work already being drawn by the Deck. Nothing keys on a surface's position: the actions
+ * are `surface.<id>` and `keymap.ts` binds ids, which is what lets a user who has already
+ * rebound one keep their chord while the default moves.
  */
 export type Surface =
+  | "overview"
   | "terminal"
-  | "plan"
+  | "board"
   | "agents"
+  | "specs"
+  | "runs"
+  | "insights"
   | "review"
-  | "debug"
-  | "tasks"
   | "ledger"
-  | "history";
+  | "history"
+  | "debug"
+  | "settings";
 
 /**
  * A layout mode: a surface, and what zone 4 does on it.
@@ -1482,31 +1495,41 @@ export function inspectorBlockId(state: WorkspaceState): string | null {
  * it at z-index 100 every time it was not. A queue nobody can reach is not a queue, and
  * a request with no Thread had no hand-off anywhere in the product.
  *
- * `inspectorForceClosed` guards both arms, and for the queue it is a **proxy** rather
- * than the real question. What it records is that the window is too narrow for the well
- * plus zone 4; what matters to the queue is `App`'s `NARROW`, below which a two-column
- * surface collapses and the Agents list column goes behind a button. At every ordinary
- * terminal font size `inspectorMinWidth` is the larger by hundreds of pixels, which is
- * the safe direction — it refuses the move on windows that would still have drawn the
- * queue. The two cross at the smallest font, where it falls about ten pixels below
- * `NARROW`, and in that band the move would leave the queue one press away rather than
- * on screen. Named here rather than papered over: the alternative is putting the window
- * width into the store for a ten-pixel band at a nine-pixel font.
+ * **`inspectorForceClosed` guarded both arms and now guards one, because the basis the
+ * queue's half rested on is gone.** It was a *proxy*: what the flag records is that the
+ * window is too narrow for the well plus the inspector, and what mattered to the queue was
+ * `App`'s `NARROW`, below which a two-column surface collapsed and the Agents list column
+ * went behind a button. The proxy erred safe, refusing the move on some windows that would
+ * still have drawn the queue, and it was written down here rather than papered over.
+ *
+ * `NARROW` is deleted. The window minimum is 1280 by 760, so the width it named cannot be
+ * reached, and the Agents surface has been one full-width column since the redesign in any
+ * case: there is no width at which the queue is not drawn. A width gate on that arm is
+ * therefore a refusal with nothing behind it, which is the shape this file refuses
+ * everywhere else, so it is gone rather than kept as a conservative guess.
+ *
+ * The basis the queue's arm has instead is the one it always really had: **the queue is
+ * mounted on Agents and nowhere else**, so the surface is the whole condition. The
+ * inspector's arm keeps the flag, where it is not a proxy for anything: below that width no
+ * second column is drawn whatever the preference says.
  */
 export function deferralTarget(
   state: WorkspaceState,
   request: api.ApprovalRequest,
 ): "inspector" | "queue" | null {
-  // The condition pressing the button cannot fix. The move may open a *closed*
-  // inspector, which is why this does not simply ask `inspectorVisible` — but below the
-  // width threshold no second surface is drawn whatever the preference says, so the
-  // move would close the sheet, place the request nowhere, and `approvalSheetOpen`
-  // would put the sheet straight back. A button that flickers a dialog is worse than
-  // one that was never offered.
-  if (state.inspectorForceClosed) return null;
   // Before the Thread conditions rather than after them: the queue takes a request that
-  // belongs to no Thread, which is exactly the request the inspector cannot show.
+  // belongs to no Thread, which is exactly the request the inspector cannot show. And
+  // before the width condition, which is the inspector's alone: the Agents surface is one
+  // full-width column at every width the window config permits, so the queue is drawn
+  // whenever this surface is.
   if (state.surface === "agents") return "queue";
+  // The condition pressing the button cannot fix, for the inspector's arm. The move may
+  // open a *closed* inspector, which is why this does not simply ask `inspectorVisible`;
+  // below the width threshold no second column is drawn whatever the preference says, so
+  // the move would close the sheet, place the request nowhere, and `approvalSheetOpen`
+  // would put the sheet straight back. A button that flickers a dialog is worse than one
+  // that was never offered.
+  if (state.inspectorForceClosed) return null;
   if (request.thread_id === null || !state.threads[request.thread_id]) return null;
   return state.pendingApprovals.find((r) => r.thread_id === request.thread_id)?.id === request.id
     ? "inspector"
@@ -1534,8 +1557,11 @@ export function approvalSheetOpen(state: WorkspaceState): boolean {
   if (!request) return false;
   if (state.deferredApprovalId !== request.id) return true;
   // The queue lists every pending request, so it is holding this one by construction.
-  // `deferralTarget` is asked rather than the surface, because a window narrowed after
-  // the move collapses that column behind a button and the sheet has to come back.
+  // `deferralTarget` is asked rather than the surface read directly, because that function
+  // is where the conditions live and a second copy of them here is the divergence this
+  // store keeps refusing. It used to also cover a window narrowed after the move, which
+  // collapsed the column behind a button; nothing collapses now, so what is left is the
+  // surface, asked through the one function that answers it.
   if (deferralTarget(state, request) === "queue") return false;
   return inspectorRequest(state)?.id !== request.id;
 }
@@ -1556,7 +1582,9 @@ export function overlayOpen(state: WorkspaceState): boolean {
     // field with a list under it, so a pane still holding the keyboard would send what
     // was typed into the box to the shell instead of to the box.
     state.universalSearchOpen ||
-    state.settingsOpen ||
+    // Settings is deliberately absent, and its absence is the phase 2b decision rather
+    // than an omission: it is a surface now, so the terminal is already off screen when
+    // it is on and there is no layer for a keystroke to fall through.
     state.connectionsOpen ||
     state.savedCommandsOpen ||
     state.workspaceDirOpen ||
@@ -1661,6 +1689,19 @@ interface WorkspaceState {
    */
   inspectorOpen: boolean;
   /**
+   * Whether the surface rail draws its labels. Persisted.
+   *
+   * Two widths and no third: 64 with the icons alone, 220 with the labels and the badges.
+   * The preference is its own settings row rather than a field on `Appearance`, which is
+   * the pattern `listColumnWidth` and `inspectorOpen` already follow: `Appearance` is the
+   * blob a terminal profile can overwrite, and how wide the workspace's navigation is drawn
+   * is not something a profile has any business changing.
+   *
+   * Collapsed on a fresh workspace, because the icon rail is what the design opens on and
+   * because the labels are the part somebody asks for rather than the part they start with.
+   */
+  railExpanded: boolean;
+  /**
    * Whether the window is too narrow to hold zone 4 beside the well. Not persisted.
    *
    * A second field rather than a mutation of the first, and that is the whole of what
@@ -1750,7 +1791,6 @@ interface WorkspaceState {
    * panes that are closed and days that are over.
    */
   universalSearchOpen: boolean;
-  settingsOpen: boolean;
   /** The Connections overlay: SSH hosts and tmux sessions. */
   connectionsOpen: boolean;
   /** The saved-commands overlay. */
@@ -2149,6 +2189,24 @@ interface WorkspaceState {
    * not a Thread the workspace has: nothing else reads this map.
    */
   heldThreadEvents: Record<string, HeldThreadEvents>;
+  /**
+   * How many tokens each `cost.updated` added, per Thread, oldest first.
+   *
+   * Deltas rather than totals, because the shape a sparkline draws is the *rate*: a
+   * running total only ever climbs, so a line through it is the same line for an agent
+   * that has stopped and one that is halfway through a large file.
+   *
+   * A Thread appears here only once a runtime has reported tokens. That is the whole of
+   * the honesty claim the top bar's sparkline rests on: a Claude Code hook reports none, a
+   * runtime may report money without tokens, and neither of those is a series of zeroes.
+   * An absent key is *nothing was reported*, and the interface draws no line for it.
+   *
+   * Written by {@link WorkspaceState.appendThreadEvent} and read by the top bar. Not
+   * derived from `threads[id].events` at render time, although it could be: the events are
+   * appended to on every message, so a reader deriving the series would walk a Thread's
+   * whole timeline on each frame of output.
+   */
+  costSeries: Record<string, number[]>;
   activeThreadId: string | null;
   /**
    * Prompts Tervin is holding, per Thread, because the runtime would refuse them.
@@ -2626,6 +2684,8 @@ interface WorkspaceActions {
   setDiffSideBySide: (side: boolean) => void;
   /** Show or hide zone 4, the context inspector. Persisted. */
   setInspectorOpen: (open: boolean) => void;
+  /** Draw the surface rail at 220 with its labels, or at 64 with its icons. Persisted. */
+  setRailExpanded: (expanded: boolean) => void;
   /**
    * Tell the store the window is, or is no longer, too narrow to draw zone 4.
    *
@@ -2680,7 +2740,6 @@ interface WorkspaceActions {
   setRenamingPane: (paneId: string | null) => void;
   setSearch: (open: boolean) => void;
   setUniversalSearch: (open: boolean) => void;
-  setSettings: (open: boolean) => void;
   setConnections: (open: boolean) => void;
   setSavedCommands: (open: boolean) => void;
   setWorkspaceDirOpen: (open: boolean) => void;
@@ -3794,6 +3853,15 @@ const DIFF_SIDE_BY_SIDE_KEY = "diffSideBySide";
 const INSPECTOR_OPEN_KEY = "inspectorOpen";
 
 /**
+ * Settings key holding whether the surface rail draws its labels.
+ *
+ * Written as `"true"`/`"false"` and read back the same way, for the reason the two rows
+ * above are: a rail that expanded because a row edited by hand happened to be non-empty is
+ * 156 pixels the user never asked for.
+ */
+const RAIL_EXPANDED_KEY = "railExpanded";
+
+/**
  * Settings key holding how each `.tervin/` sequence last went when Tervin ran it.
  *
  * JSON, keyed by {@link originKey}, and it is a record of Tervin's own runs rather than
@@ -4217,6 +4285,85 @@ function putHeld(
   };
 }
 
+/**
+ * How many points of a Thread's token series are kept.
+ *
+ * The design draws this line 40px wide and the Glow stat chip draws its own at 60, so 60
+ * points is one point per pixel at the widest a sparkline is ever painted in this product.
+ * Past that the shape stops changing, since two samples land on one column, and what grows
+ * instead is an array that lives as long as the window: an agent left running overnight
+ * emits a `cost.updated` per turn, and nothing else would ever drop them.
+ *
+ * The oldest go, because a sparkline is the recent shape by definition.
+ */
+const COST_SERIES_POINTS = 60;
+
+/**
+ * Every token field a `cost.updated` snapshot carried, added up, or null where it carried
+ * none.
+ *
+ * The four field names and the argument for summing them are `App.tsx`'s `railCost`, which
+ * is where they are explained: the four are disjoint by contract, and the contract lives on
+ * `CostSnapshot` in `tervin-core` rather than on either reader. This is a second reader and
+ * not a second decision: it is here rather than imported because `App.tsx` imports this
+ * module, so the arrow only goes one way.
+ *
+ * Null rather than zero when the snapshot has no token field at all. A runtime that priced
+ * the work without counting tokens has reported money, not a zero token count, and a series
+ * of zeroes drawn from that would be a measurement nobody took.
+ */
+function tokensInSnapshot(payload: Record<string, unknown>): number | null {
+  const value = (payload as { snapshot?: unknown }).snapshot;
+  if (!value || typeof value !== "object") return null;
+  const snapshot = value as Record<string, unknown>;
+  let total: number | null = null;
+  for (const key of ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"]) {
+    const field = snapshot[key];
+    if (typeof field !== "number" || !Number.isFinite(field)) continue;
+    total = (total ?? 0) + field;
+  }
+  return total;
+}
+
+/**
+ * The token total of the newest `cost.updated` already on a Thread, or null where it has
+ * none.
+ *
+ * Backwards and stopping at the first one, because a snapshot is cumulative: what the next
+ * one adds is the difference against the one before it, and the one before it is the last
+ * event of this kind rather than the last event.
+ */
+function previousTokens(events: api.TervinEvent[]): number | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event?.payload.type !== "cost.updated") continue;
+    return tokensInSnapshot(event.payload);
+  }
+  return null;
+}
+
+/**
+ * The Thread's series with this snapshot's contribution on the end.
+ *
+ * Returns the map unchanged when the snapshot reported no tokens, which is what keeps an
+ * absent key meaning *nothing was reported*. Clamped at zero: a runtime that reports the
+ * turn's usage rather than the session's makes the difference negative, and a negative
+ * point in a series drawn as a rate is a picture of tokens being given back.
+ */
+function withCostPoint(
+  series: Record<string, number[]>,
+  threadId: string,
+  events: api.TervinEvent[],
+  payload: Record<string, unknown>,
+): Record<string, number[]> {
+  const total = tokensInSnapshot(payload);
+  if (total === null) return series;
+  const before = previousTokens(events);
+  const delta = Math.max(0, total - (before ?? 0));
+  const kept = [...(series[threadId] ?? []), delta].slice(-COST_SERIES_POINTS);
+  return { ...series, [threadId]: kept };
+}
+
 /** Hold an event for a Thread the window has not been told about yet. */
 function holdThreadEvent(
   s: WorkspaceState,
@@ -4281,18 +4428,36 @@ function reportHeld(
  * Built here rather than written out where it is pushed, because it names a chord and
  * a chord in a string literal is a claim nothing checks. This one was wrong: it said
  * `⌘2`, which opens Agents, for the whole of the surface's life. `keysFor` reads the
- * binding in force, so a rebound `surface.plan` moves the notice with it and an unbound
+ * binding in force, so a rebound `surface.specs` moves the notice with it and an unbound
  * one drops the parenthesis rather than naming a key that does nothing.
+ *
+ * The surface it names is Specs, which is where the plan is drawn from phase 2b on. The
+ * sentence names the surface a reader will find on the rail rather than the component
+ * still rendering there.
  */
 export function planReadyNotice(state: WorkspaceState): string {
-  const chord = keymapFor(state.keybindings, state.customKeybindings).keysFor("surface.plan");
+  const chord = keymapFor(state.keybindings, state.customKeybindings).keysFor("surface.specs");
   return chord === null
-    ? "A plan is ready for your decision. Open the Plan surface."
-    : `A plan is ready for your decision. Open the Plan surface (${chord}).`;
+    ? "A plan is ready for your decision. Open the Specs surface."
+    : `A plan is ready for your decision. Open the Specs surface (${chord}).`;
 }
 
-export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get) => ({
-  surface: "terminal",
+export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>((set, get) => ({
+  // The toast list, its clock and the two pointer controls, spread in rather than written
+  // out. `lib/toasts.ts` owns them, and it is deliberately not the same list as `notices`
+  // below: a notice is a *condition* and de-duplicates on its text, a toast is an *event*
+  // and two identical ones are two things that happened. `ToastHost` draws both, which is
+  // why there is one live region and not two.
+  ...createToastSlice(set, get),
+  // Board, not Terminal: the v3 build's home is the work in flight rather than the well.
+  //
+  // **This is every launch, not only a first one.** No surface is persisted: `session.ts`'s
+  // `SnapshotSource` has no `surface` field, and `restoreSession` writes `tabs`, `panes`,
+  // `activeTabId` and `broadcast` and nothing else. So a window that reopens six panes
+  // still opens on Board, and somebody who spent yesterday in the Ledger starts here
+  // tomorrow. Whether the surface should be remembered is a decision phase 2b has not
+  // taken; what this comment must not do is describe a restore that no code performs.
+  surface: "board",
   listColumnWidth: 320,
   // Unified until the user says otherwise, and unified is also what an unreadable
   // stored value falls back to: it is the rendering that fits a narrow column, so a
@@ -4304,6 +4469,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   // for. A column that arrives before there is a Thread to put in it would be 330px of
   // empty state beside the only thing on screen that does anything.
   inspectorOpen: false,
+  // Collapsed on a fresh workspace: the icon rail is what the design opens on, and the
+  // labels are what somebody asks for rather than what they start with.
+  railExpanded: false,
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
   // startup already knows whether the column fits.
@@ -4316,7 +4484,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   renamingPaneId: null,
   searchOpen: false,
   universalSearchOpen: false,
-  settingsOpen: false,
   connectionsOpen: false,
   tmuxConnections: {},
   savedCommandsOpen: false,
@@ -4378,6 +4545,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   threads: {},
   heldThreadEvents: {},
+  costSeries: {},
   activeThreadId: null,
   queuedPrompts: {},
   composerDrafts: {},
@@ -4443,6 +4611,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       .catch(() => {});
   },
 
+  setRailExpanded: (railExpanded) => {
+    set({ railExpanded });
+    // Swallowed for the reason the inspector's is: the rail on screen has already moved,
+    // and a failed write costs only the memory of it after a restart.
+    void api.settingsSet(RAIL_EXPANDED_KEY, railExpanded ? "true" : "false").catch(() => {});
+  },
+
   toggleInspector: () => {
     const state = get();
     // Said rather than done, which is the half of spec 15.4 the v3 build gets wrong:
@@ -4506,7 +4681,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   setSearch: (searchOpen) => set({ searchOpen }),
   setUniversalSearch: (universalSearchOpen) => set({ universalSearchOpen }),
-  setSettings: (settingsOpen) => set({ settingsOpen }),
   setConnections: (connectionsOpen) => set({ connectionsOpen }),
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
   setWorkspaceDirOpen: (workspaceDirOpen) => set({ workspaceDirOpen }),
@@ -4673,18 +4847,38 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // it going is the answer to the press; a failed delete puts it back and says why,
     // which is a smaller lie than a row that lingers with no account of itself.
     const kept = get().threads[threadId];
+    // The token series goes with the row, and it is worth saying why it was not going
+    // before: every reader of `costSeries` starts from `threads` and looks the series up
+    // by id, so an orphaned key draws nothing, changes nothing and shows up nowhere. It is
+    // a leak that is invisible by construction, which is the kind that survives a review,
+    // and a window left open for a day forgetting Threads as it goes keeps every one of
+    // their series.
+    const keptSeries = get().costSeries[threadId];
     set((s) => {
       const next = { ...s.threads };
       delete next[threadId];
+      const series = { ...s.costSeries };
+      delete series[threadId];
       return {
         threads: next,
+        costSeries: series,
         activeThreadId: s.activeThreadId === threadId ? null : s.activeThreadId,
       };
     });
     try {
       await api.threadForget(threadId);
     } catch (e) {
-      if (kept) set((s) => ({ threads: { ...s.threads, [threadId]: kept } }));
+      // Both halves come back, because the row coming back with no series would be a
+      // Thread whose history had silently been dropped by a delete that failed.
+      if (kept) {
+        set((s) => ({
+          threads: { ...s.threads, [threadId]: kept },
+          costSeries:
+            keptSeries === undefined
+              ? s.costSeries
+              : { ...s.costSeries, [threadId]: keptSeries },
+        }));
+      }
       get().pushNotice(describeError(e));
     }
   },
@@ -4699,7 +4893,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       get().pushNotice(describeError(e));
       return;
     }
-    set({ threads: {}, activeThreadId: null, threadsLoaded: "loaded" });
+    set({ threads: {}, costSeries: {}, activeThreadId: null, threadsLoaded: "loaded" });
   },
 
   loadRecentThreads: async () => {
@@ -5773,6 +5967,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         set({ inspectorOpen: inspector === "true" });
       }
 
+      // Matched against the two values it writes, for the reason above it.
+      const rail = await api.settingsGet(RAIL_EXPANDED_KEY);
+      if (rail === "true" || rail === "false") {
+        set({ railExpanded: rail === "true" });
+      }
+
       const hosts = await api.settingsGet(CLIPBOARD_HOSTS_KEY);
       if (hosts) {
         const parsedHosts: unknown = JSON.parse(hosts);
@@ -6781,8 +6981,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           ? [...s.notices, planReadyNotice(s)]
           : s.notices;
 
+      // The token series, appended before the event joins the timeline: what this
+      // snapshot adds is measured against the newest one already there, and adding the
+      // event first would measure it against itself.
+      const costSeries =
+        event.payload.type === "cost.updated"
+          ? withCostPoint(s.costSeries, event.thread_id, existing.events, event.payload)
+          : s.costSeries;
+
       return {
         notices,
+        costSeries,
         threads: {
           ...s.threads,
           [event.thread_id]: { ...existing, events: [...existing.events, event] },
@@ -7635,7 +7844,7 @@ export function runningTasks(state: WorkspaceState): api.Task[] {
 }
 
 /**
- * Threads blocked on the user, which the top bar's waiting chip surfaces.
+ * Threads blocked on the user, which the top bar's bell and its live region surface.
  *
  * Same derivation as the Deck's "Waiting on you" group, so the chip's count and the
  * heading's count are the same number rather than two numbers that agree today.
@@ -7714,6 +7923,125 @@ export function answerStillReaches(request: api.ApprovalRequest, now: number): b
   // telling somebody their answer arrived too late when it did not is the one that stops
   // them answering at all.
   return !Number.isFinite(until) || now <= until;
+}
+
+/**
+ * One line in the bell's list: what happened, and where to go about it.
+ *
+ * `tone` is the state's colour and never the only statement of it, since every row says the
+ * same thing in words, and `surface` is where the row goes, which is always somewhere the
+ * evidence actually is rather than a surface that merely mentions it.
+ */
+export interface BellItem {
+  id: string;
+  /** What happened, in one line. */
+  text: string;
+  /** The second line: which deadline this is under, or where it happened. */
+  detail: string;
+  tone: "amber" | "red" | "green";
+  surface: Surface;
+}
+
+/**
+ * Which deadline a waiting decision is under, in the words of the thing that is waiting.
+ *
+ * The two are a fact about the runtime and not a preference: an ACP agent and the
+ * `can_use_tool` bridge block on the answer for as long as it takes, and Claude Code's
+ * `PreToolUse` hook does not: `HOOK_TIMEOUT_SECS` gives the client five seconds and
+ * `HOLD_BUDGET` holds the call for three and a half of them, after which the tool call
+ * proceeds. `holds_until` is present on exactly the second kind, which is why it is what
+ * this reads: the request carries no runtime name, and the deadline is the distinction.
+ *
+ * **Never a countdown and never an average.** "About 3.5 seconds" is what the hook does
+ * every time; a number counting down would be Tervin narrating a race it has already lost
+ * in most cases, and an average across the two kinds would describe neither.
+ */
+function deadlineSentence(request: api.ApprovalRequest, now: number): string {
+  if (!request.holds_until) {
+    return "The agent waits for as long as you take.";
+  }
+  return answerStillReaches(request, now)
+    ? "A Claude Code hook: held about 3.5 seconds, then the tool call proceeds."
+    : t("inbox.tooLate");
+}
+
+/**
+ * What the bell has to show, newest concern first.
+ *
+ * **Derived on every read and stored nowhere.** A notification list kept in the store is a
+ * second copy of facts the store already holds, and the copy is what goes stale: a decision
+ * answered in the approval sheet would leave a row in a list nothing told about it.
+ *
+ * The four sources are the ones the shell already announces out loud, gathered into a place
+ * a sighted reader can find them: the top bar has one live region for agents waiting on
+ * you and one for commands that finished out of sight, and neither has ever had a visible
+ * form.
+ *
+ * - **Every decision waiting**, with the deadline it is under. These are questions rather
+ *   than agents, which is the distinction {@link pendingDecisions} draws.
+ * - **Every agent waiting on you that has asked no question.** A Thread holding a request
+ *   is already a row above, so counting it again would report one wait twice; a Thread
+ *   `awaiting_input` or `review_required` has no request at all and would otherwise be
+ *   reported nowhere.
+ * - **Errors logged since Debug was last looked at.** One row and not one per error: the
+ *   count is the fact, and `unseenLogErrors` is cleared by opening the surface, which is
+ *   what makes "since you last looked" true of it. A Thread that failed is what puts most
+ *   of them there.
+ * - **Commands that finished in panes you are not looking at**, which is the second live
+ *   region, one row each.
+ *
+ * `now` is passed rather than read for {@link answerStillReaches}'s reason: the claim is
+ * testable without waiting.
+ */
+export function bellItems(state: WorkspaceState, now: number): BellItem[] {
+  const items: BellItem[] = [];
+
+  for (const request of state.pendingApprovals) {
+    items.push({
+      id: `approval:${request.id}`,
+      text: request.action,
+      detail: deadlineSentence(request, now),
+      tone: "amber",
+      surface: "agents",
+    });
+  }
+
+  const asked = new Set(state.pendingApprovals.map((request) => request.thread_id));
+  for (const thread of threadsNeedingUser(state)) {
+    if (asked.has(thread.id)) continue;
+    items.push({
+      id: `thread:${thread.id}`,
+      text: thread.title,
+      detail: threadStatus(thread, state.pendingApprovals).label,
+      tone: "amber",
+      surface: "agents",
+    });
+  }
+
+  if (state.unseenLogErrors > 0) {
+    const n = state.unseenLogErrors;
+    items.push({
+      id: "log",
+      text: `${n} error${n === 1 ? "" : "s"} logged since you last opened Debug`,
+      detail: "A Thread that failed, or a pane whose supervisor went away.",
+      tone: "red",
+      surface: "debug",
+    });
+  }
+
+  for (const [paneId, finished] of Object.entries(state.finishedBlocks)) {
+    items.push({
+      id: `block:${paneId}`,
+      text: `${finished.command} finished (${finished.status})`,
+      detail: "In a pane you are not looking at.",
+      // Green is the tone of something that is over. `status` is the command's own word
+      // for how it ended and is in the text, so the colour is not carrying the outcome.
+      tone: "green",
+      surface: "terminal",
+    });
+  }
+
+  return items;
 }
 
 /**

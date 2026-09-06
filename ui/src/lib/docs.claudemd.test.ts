@@ -264,7 +264,21 @@ describe("the load-bearing invariants", () => {
     expect(block, "App.tsx declares no SURFACES list").not.toBeNull();
     const declared = [...block![0].matchAll(/id:\s*"/g)].length;
 
-    const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight"];
+    const words = [
+      "zero",
+      "one",
+      "two",
+      "three",
+      "four",
+      "five",
+      "six",
+      "seven",
+      "eight",
+      "nine",
+      "ten",
+      "eleven",
+      "twelve",
+    ];
     const written = /There are (\w+) surfaces and exactly one list of them/.exec(CLAUDE)?.[1];
     expect(written, "CLAUDE.md no longer states the surface invariant").toBeDefined();
     expect(words[declared], `the list declares ${declared}`).toBe(written);

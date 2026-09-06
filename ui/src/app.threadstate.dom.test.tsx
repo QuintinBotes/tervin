@@ -35,7 +35,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
 import * as api from "./lib/api";
 import { useWorkspace, type ThreadView } from "./lib/store";
-import { StatusRail } from "./App";
+import { StatusBar } from "./shell/StatusBar";
 import { AgentDeck } from "./components/AgentDeck";
 import { ContextInspector } from "./components/ContextInspector";
 import { PlanSurface } from "./components/PlanSurface";
@@ -110,10 +110,10 @@ function AllFive() {
   return (
     <>
       <AgentDeck />
-      <PlanSurface narrow={false} />
+      <PlanSurface />
       <ThreadPanel />
       <ContextInspector />
-      <StatusRail />
+      <StatusBar />
     </>
   );
 }
@@ -130,7 +130,7 @@ function drawn(container: HTMLElement): Record<string, string> {
     plan: at("plan-thread-state"),
     header: at("thread-header-state"),
     inspector: at("inspector-thread-state"),
-    rail: at("rail-thread-state"),
+    bar: at("bar-thread-state"),
   };
 }
 
@@ -157,6 +157,10 @@ beforeEach(() => {
     tabs: [],
     panes: {},
     activeTabId: null,
+    // The status bar draws under the Terminal well and nowhere else, so the surface is
+    // part of the fixture rather than a default: on any other surface it renders nothing
+    // and the fifth rendering would be absent rather than wrong.
+    surface: "terminal",
   });
 });
 
@@ -171,7 +175,7 @@ describe("a Thread's state, on every surface that draws it", () => {
       plan: "waiting for permission",
       header: "waiting for permission",
       inspector: "waiting for permission",
-      rail: "waiting for permission",
+      bar: "waiting for permission",
     });
 
     // The one update. Approving the migration is what produces it in the product; the
@@ -183,7 +187,7 @@ describe("a Thread's state, on every surface that draws it", () => {
       plan: "executing",
       header: "executing",
       inspector: "executing",
-      rail: "executing",
+      bar: "executing",
     });
   });
 
@@ -214,7 +218,7 @@ describe("a Thread's state, on every surface that draws it", () => {
     // `pendingApprovals`, and every surface has to follow without being told again.
     useWorkspace.setState({ pendingApprovals: [request({ interceptable: false })] });
     const { container } = render(<AllFive />);
-    expect(drawn(container).rail).toBe("waiting for permission · observed");
+    expect(drawn(container).bar).toBe("waiting for permission · observed");
 
     act(() => {
       useWorkspace.setState({ pendingApprovals: [] });
@@ -226,7 +230,7 @@ describe("a Thread's state, on every surface that draws it", () => {
       plan: "executing",
       header: "executing",
       inspector: "executing",
-      rail: "executing",
+      bar: "executing",
     });
   });
 
@@ -294,7 +298,7 @@ describe("a Thread's state, on every surface that draws it", () => {
       "plan-thread-state",
       "thread-header-state",
       "inspector-thread-state",
-      "rail-thread-state",
+      "bar-thread-state",
     ]) {
       const node = container.querySelector(`[data-testid="${testid}"]`);
       expect(node?.textContent).toBe("executing · observed");

@@ -183,7 +183,7 @@ function Workspace() {
   const visible = useWorkspace(inspectorVisible);
   return (
     <>
-      <HistorySurface narrow={false} />
+      <HistorySurface />
       {visible && <ContextInspector />}
     </>
   );

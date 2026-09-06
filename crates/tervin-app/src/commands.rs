@@ -56,6 +56,9 @@
 //!   directory is confined. The repository git then finds by walking up from it may
 //!   still enclose the project, because that is also true of the default, and a
 //!   project opened at `repo/crates` has to keep reporting `repo`'s status.
+//! - [`git_identity`]: the same argument confined the same way, for the same reason:
+//!   `git config --get user.name` resolves against the repository it is run in, so a
+//!   directory outside the project would answer with a different checkout's identity.
 //! - [`git_diff`], [`git_apply_hunks`] and [`review_attribution`] — each takes an
 //!   optional `root`, which is the working tree the question is about rather than a
 //!   file inside it. Review reads a Thread's own checkout through it, which is the
@@ -1995,6 +1998,30 @@ pub fn status_of(
         return Ok(None);
     };
     git.status(&repo).map(Some).map_err(CommandError::from)
+}
+
+/// Who git would attribute a commit in this directory to.
+///
+/// Confined the way [`git_status`]'s directory is, and by the same call: `path` is the one
+/// argument git itself does not bound, so a request naming somewhere outside the open
+/// project is refused here rather than answered about a repository that has nothing to do
+/// with the window. Absent `path` means the project root, which is what every caller asks
+/// for today.
+///
+/// Never an error for a directory with no identity in it: [`git_service::identity`] answers
+/// `None` for both fields, and the interface draws nothing rather than a name it invented.
+#[tauri::command]
+pub async fn git_identity(
+    state: State<'_, Arc<AppState>>,
+    path: Option<String>,
+) -> Result<git_service::Identity> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || {
+        let dir = confined_to_project(path, &root, &worktrees)?;
+        Ok(git_service::identity::identity(&dir))
+    })
+    .await
 }
 
 /// How many untracked files [`git_diff`] reads before it stops.

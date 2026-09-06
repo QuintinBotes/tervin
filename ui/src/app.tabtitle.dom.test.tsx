@@ -106,14 +106,14 @@ async function panesReady(count: number): Promise<void> {
 
 /** What each tab in the strip reads, left to right. */
 function stripTitles(container: HTMLElement): string[] {
-  return [...container.querySelectorAll('[role="tab"] .truncate')].map(
+  return [...container.querySelectorAll('[data-testid="surface-area"] [role="tab"] .truncate')].map(
     (el) => el.textContent ?? "",
   );
 }
 
 /** The nth tab's button. */
 function tabAt(container: HTMLElement, index: number): HTMLElement {
-  const tabs = [...container.querySelectorAll<HTMLElement>('[role="tab"]')];
+  const tabs = [...container.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]')];
   const tab = tabs[index];
   if (!tab) throw new Error(`no tab at index ${index}; the strip has ${tabs.length}`);
   return tab;

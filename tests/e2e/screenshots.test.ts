@@ -55,15 +55,20 @@ describe("The screenshot directory", () => {
     expect(text).toContain("no frame in this directory decides whether a run is green");
   });
 
-  it("sends_a_reader_to_the_baselines_rather_than_telling_them_there_are_none", () => {
-    // The correction spec 23.7.4 forced, and the one this note was always going to have
-    // to survive. It said "There are no baselines" as its second sentence; six committed
-    // pictures later that is false, and a reader who has just watched
-    // `every_baselined_surface_matches_the_picture_committed_beside_it` go red would be
-    // holding an artefact of that run denying the run happened.
+  it("sends_a_reader_to_the_baselines_rather_than_leaving_them_looking_here", () => {
+    // The correction spec 23.7.4 forced, and the one this note was always going to have to
+    // survive. It said "There are no baselines" as its second sentence; six committed
+    // pictures later that was false, and a reader who had just watched
+    // `every_baselined_surface_matches_the_picture_committed_beside_it` go red would have
+    // been holding an artefact of that run denying the run happened.
+    //
+    // The pictures are gone again, the v3 shell replaced the bands they were of, and the
+    // sentence is not the old one coming back. What a reader needs is the *place*, whether
+    // or not there is anything in it: the run that goes red now says there is nothing to
+    // compare against, and the note has to send them to the directory that explains why.
     const text = flowed(tempDir("elsewhere"));
 
-    expect(text).toContain("There are baselines, and they are somewhere else");
+    expect(text).toContain("There is a place for baselines and there are none in it");
     expect(text).toContain("tests/e2e/baselines/");
     // Where the diff for a visual failure actually lands, which is the thing a reader in
     // this directory after a red run is looking for and will not find here.
@@ -76,18 +81,18 @@ describe("The screenshot directory", () => {
     expect(text).toContain("refuses to touch a picture nobody named");
   });
 
-  it("counts_the_committed_pictures_and_says_one_of_them_is_of_a_defect", () => {
-    // Two things a reader in this directory acts on. The count and the widths, because
-    // "six … at 1440" would send somebody looking for half of what is there once spec
-    // 23.7.6 added the collapsed shell. And the clause about a known defect, because the
-    // sentence a baseline directory implies — "the committed picture is what it should
-    // look like" — is not true of `top-bar@720`, where the nav is drawn under the agent
-    // profile button.
+  it("says_the_directory_is_empty_and_at_which_widths_it_would_not_be", () => {
+    // Two things a reader in this directory acts on: whether there is anything to compare
+    // against, and the widths a picture would be stored at. The count was "six", then
+    // "twelve", and it is none: the v3 shell replaced both bands the pictures were of and
+    // the window minimum moved past the narrow one, so all twelve were deleted rather than
+    // left failing. A note saying "twelve committed pictures" beside an empty directory is
+    // the same species of wrong as the "there are no baselines" it replaced.
     const text = flowed(tempDir("counts"));
 
-    expect(text).toContain("twelve committed pictures");
-    expect(text).toContain("720 and 1440 CSS pixels");
-    expect(text).toContain("which of those pictures is a picture of a known defect");
+    expect(text).toContain("It is empty");
+    expect(text).toContain("1280 and 1440 CSS pixels");
+    expect(text).toContain("says why the directory is empty");
   });
 
   it("names_what_is_compared_and_what_beside_it_is_only_photographed", () => {

@@ -29,7 +29,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { SettingsPanel, TOUCH_ID_KEY } from "./SettingsPanel";
+import { SettingsSurface, TOUCH_ID_KEY } from "./SettingsPanel";
 
 /** The row as the host sends it from a Mac that reports it could ask. */
 const READY: api.MacosRow = {
@@ -80,7 +80,7 @@ afterEach(() => {
 
 async function openMacos(row: api.MacosRow) {
   vi.spyOn(api, "macosStatus").mockResolvedValue(status(row));
-  const view = render(<SettingsPanel />);
+  const view = render(<SettingsSurface />);
   // Two presses: macOS is filed under About since the rail became five pages.
   fireEvent.click(view.getByTestId("settings-nav-about"));
   fireEvent.click(view.getByTestId("settings-nav-macos"));

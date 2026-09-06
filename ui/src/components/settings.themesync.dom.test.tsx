@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, activeChromeId, useWorkspace } from "../lib/store";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import {
   CHROMES,
   DEFAULT_CHROME_ID,
@@ -53,7 +53,7 @@ function inForce(): string {
 describe("choosing the chrome", () => {
   it("pressing_a_chrome_repaints_the_workspace_rather_than_filing_a_preference", () => {
     // Appearance is the section Settings opens on, so no navigation.
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     expect(inForce()).toBe(DEFAULT_CHROME_ID);
 
     fireEvent.click(view.getByTestId(`chrome-${PAPER_CHROME_ID}`));
@@ -66,7 +66,7 @@ describe("choosing the chrome", () => {
   });
 
   it("exactly_three_chromes_are_offered_and_none_is_a_theme_picker", () => {
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
 
     // Every chrome that ships, read off `CHROMES` rather than named, so a fourth arrives
     // in this panel or fails here. Three today: Glow, Graphite, Paper.
@@ -87,7 +87,7 @@ describe("choosing the chrome", () => {
       appearance: { ...DEFAULT_APPEARANCE, themeSync: true },
       systemAppearance: "light",
     });
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
 
     // Disabled, because with sync on they cannot act — and said out loud in the same
     // breath, because a silently disabled control is an instant reject in this product.
@@ -102,7 +102,7 @@ describe("choosing the chrome", () => {
 
   it("what_the_system_was_observed_to_be_is_named_beside_the_switch", () => {
     useWorkspace.setState({ systemAppearance: "light" });
-    const light = render(<SettingsPanel />);
+    const light = render(<SettingsSurface />);
     // "Follow the system" is a promise about something the user cannot watch Tervin
     // doing. Naming the observation is what makes it checkable at a glance — and it is
     // how someone whose machine is on Auto can tell sync from a theme they mis-clicked.
@@ -110,14 +110,14 @@ describe("choosing the chrome", () => {
     cleanup();
 
     useWorkspace.setState({ systemAppearance: "dark" });
-    expect(render(<SettingsPanel />).container.textContent).toContain(
+    expect(render(<SettingsSurface />).container.textContent).toContain(
       "The system is currently dark",
     );
   });
 
   it("a_host_that_cannot_be_asked_gets_a_sentence_and_no_switch", () => {
     useWorkspace.setState({ systemAppearance: "unreadable" });
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
 
     const row = view.getByTestId("theme-sync-unavailable");
     expect(row.textContent).toContain("not available");
@@ -142,7 +142,7 @@ describe("choosing the chrome", () => {
       appearance: { ...DEFAULT_APPEARANCE, themeSync: true },
       systemAppearance: "dark",
     });
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
 
     // The sentence that used to be here — "sync is on, so the theme in use comes from
     // the pair above" — described a picker whose selection was not what was on screen.

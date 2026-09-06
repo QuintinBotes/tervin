@@ -420,7 +420,7 @@ describe("a tab whose shell Tervin has no hook for", () => {
     await settle();
     expect(spawnedIn).not.toContain("/unopened");
 
-    const strip = [...container.querySelectorAll<HTMLElement>('[role="tab"]')];
+    const strip = [...container.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]')];
     await act(async () => {
       fireEvent.click(strip[1]!.querySelector("[data-tab-close]")!);
     });
@@ -442,7 +442,7 @@ describe("the ✕ in the tab strip", () => {
       useWorkspace.getState().setActiveTab(useWorkspace.getState().tabs[0]!.id);
     });
 
-    const tabs = [...container.querySelectorAll<HTMLElement>('[role="tab"]')];
+    const tabs = [...container.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]')];
     const background = tabs[1]!;
     const cross = background.querySelector<HTMLElement>("[data-tab-close]")!;
     expect(cross.style.visibility).toBe("hidden");
@@ -474,7 +474,7 @@ describe("the ✕ in the tab strip", () => {
       useWorkspace.getState().setActiveTab(first);
     });
 
-    const background = [...container.querySelectorAll<HTMLElement>('[role="tab"]')][1]!;
+    const background = [...container.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]')][1]!;
     await act(async () => {
       fireEvent.click(background.querySelector("[data-tab-close]")!);
     });

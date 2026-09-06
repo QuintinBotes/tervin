@@ -59,9 +59,22 @@ function cell(row: HTMLElement, testid: string): string | null {
   return row.querySelector(`[data-testid="${testid}"]`)?.textContent ?? null;
 }
 
-/** What the rail's task slot says, or null while it is absent. */
-function railTasks(): string | null {
-  return document.querySelector('[data-testid="rail-tasks"]')?.textContent ?? null;
+/**
+ * What the status bar's task field says, or null while it is absent.
+ *
+ * The band is drawn under the terminal well and nowhere else, so a test that has walked to
+ * the Agents surface to read the Deck has to come back before reading this. That is the
+ * shape of the change rather than an inconvenience: the field used to be on a rail along
+ * the bottom of the window and was on screen from everywhere, which is what made three of
+ * its neighbours claims about a pane nobody was looking at.
+ */
+function barTasks(): string | null {
+  return document.querySelector('[data-testid="bar-tasks"]')?.textContent ?? null;
+}
+
+/** Put the terminal in front, which is where the status bar is drawn. */
+function onTerminal(): void {
+  act(() => useWorkspace.getState().setSurface("terminal"));
 }
 
 beforeAll(() => {
@@ -243,7 +256,7 @@ describe("the rail's task slot", () => {
     // rail is what is happening now, and a record of what happened belongs in the Deck,
     // which keeps it.
     await mountApp();
-    expect(railTasks()).toBeNull();
+    expect(barTasks()).toBeNull();
 
     act(() =>
       useWorkspace.setState({
@@ -256,7 +269,7 @@ describe("the rail's task slot", () => {
         ],
       }),
     );
-    expect(railTasks()).toBeNull();
+    expect(barTasks()).toBeNull();
   });
 
   it("names_the_running_task_when_there_is_one_and_counts_them_when_there_are_more", async () => {
@@ -266,7 +279,7 @@ describe("the rail's task slot", () => {
     );
     // Named, not counted: "1 task" says only that something is happening, where the
     // title says what.
-    expect(railTasks()).toBe("Index /Users/dev/proj");
+    expect(barTasks()).toBe("Index /Users/dev/proj");
 
     act(() =>
       useWorkspace.setState({
@@ -278,9 +291,9 @@ describe("the rail's task slot", () => {
     );
     // Two titles would push the agent counts off the end of a one-line rail, so the
     // count is what is drawn and the tooltip carries both names.
-    expect(railTasks()).toBe("2 background tasks");
+    expect(barTasks()).toBe("2 background tasks");
     expect(
-      document.querySelector('[data-testid="rail-tasks"]')?.getAttribute("title"),
+      document.querySelector('[data-testid="bar-tasks"]')?.getAttribute("title"),
     ).toContain("Prune agent history older than 30 days");
   });
 
@@ -297,8 +310,14 @@ describe("the rail's task slot", () => {
       useWorkspace.getState().noteTaskChanged(started);
     });
 
-    expect(railTasks()).toBe("Index /Users/dev/proj");
+    // The Deck's row, on the surface that draws it, and the band's field, on the surface
+    // that draws that. Two surfaces for one claim is what the band moving under the
+    // terminal well costs, and it is the honest reading of "together": one store update,
+    // two renderings, neither of them cached.
     expect(taskRows()).toHaveLength(1);
+    onTerminal();
+    expect(barTasks()).toBe("Index /Users/dev/proj");
+    act(() => useWorkspace.getState().setSurface("agents"));
     expect(cell(rowTitled("Index /Users/dev/proj"), "deck-task-progress")).toBeNull();
 
     act(() =>
@@ -310,7 +329,7 @@ describe("the rail's task slot", () => {
       }),
     );
 
-    expect(railTasks()).toBeNull();
+    expect(barTasks()).toBeNull();
     expect(taskRows()).toHaveLength(1);
     const row = rowTitled("Index /Users/dev/proj");
     expect(cell(row, "deck-task-state")).toBe("succeeded");
@@ -331,16 +350,19 @@ describe("the rail's task slot", () => {
       }),
     );
 
-    expect(railTasks()).toBe(`Index /Users/dev/proj · ${(812).toLocaleString()} files`);
+    expect(barTasks()).toBe(`Index /Users/dev/proj · ${(812).toLocaleString()} files`);
   });
 
-  it("holds_the_counting_slot_still_while_the_number_in_it_climbs", async () => {
-    // The one number in the status rail that changes while it is being read: an index
-    // walk redraws this several times a second. Proportional figures are different
-    // widths, so without tabular the phrase shifts sideways on every tick and the
-    // slots beside it move with it — which reads as the rail being unstable rather
-    // than as a count going up. docs/DESIGN.md asks for tabular figures on any number
-    // that updates in place, and this slot was the one that did not have them.
+  it("holds_the_counting_field_still_while_the_number_in_it_climbs", async () => {
+    // The one number in this band that changes while it is being read: an index walk
+    // redraws it several times a second. Proportional figures are different widths, so
+    // without tabular the phrase shifts sideways on every tick and the fields beside it
+    // move with it, which reads as the band being unstable rather than as a count going
+    // up. docs/DESIGN.md asks for tabular figures on any number that updates in place.
+    //
+    // Declared once for the whole band rather than per field, which is where it moved when
+    // the rail became the status bar: three fields here count upward, and a `.tabular`
+    // class on each was three chances to forget one.
     await mountApp();
     act(() =>
       useWorkspace.setState({
@@ -348,8 +370,9 @@ describe("the rail's task slot", () => {
       }),
     );
 
-    const slot = document.querySelector('[data-testid="rail-tasks"]')!;
-    expect(slot.className.split(/\s+/)).toContain("tabular");
+    expect(document.querySelector('[data-testid="bar-tasks"]')).not.toBeNull();
+    const band = document.querySelector<HTMLElement>('[data-testid="statusbar"]')!;
+    expect(band.style.fontVariantNumeric).toBe("tabular-nums");
   });
 });
 
@@ -400,16 +423,20 @@ describe("where the workspace gets its tasks from", () => {
     const row = rowTitled("Index /Users/dev/proj");
     expect(cell(row, "deck-task-state")).toBe("succeeded");
     expect(cell(row, "deck-task-progress")).toBe(`${(1204).toLocaleString()} files`);
-    // Finished before anyone could see it start, so the rail says nothing: it is not
-    // happening now.
-    expect(railTasks()).toBeNull();
+    // Finished before anyone could see it start, so the band says nothing: it is not
+    // happening now. Read on the terminal, which is where the band is drawn, and then back
+    // to the Deck.
+    onTerminal();
+    expect(barTasks()).toBeNull();
+    act(() => useWorkspace.getState().setSurface("agents"));
 
     // And work started afterwards — a Rebuild in Settings — arrives on the feed rather
     // than waiting for another read.
     await emit(api.TASK_EVENT, task({ title: "Index /Users/dev/proj again" }));
 
     expect(taskRows()).toHaveLength(2);
-    expect(railTasks()).toBe("Index /Users/dev/proj again");
+    onTerminal();
+    expect(barTasks()).toBe("Index /Users/dev/proj again");
   });
 
   it("listens_on_the_event_name_the_host_actually_emits", async () => {

@@ -159,3 +159,168 @@ describe("the Glow kebab", () => {
     expect(container.querySelector(".glow-kebab")).toBeNull();
   });
 });
+
+describe("the same sheet behind something other than the glyph", () => {
+  it("draws_the_callers_trigger_and_names_it_rather_than_calling_it_more_actions", () => {
+    // The shell's identity is this menu opened from an avatar and a name. The alternative
+    // was a second menu: two implementations of rows, chords, Escape and focus return, one
+    // of which would get the next fix.
+    const { container, getByText } = render(
+      <Kebab items={ITEMS} trigger={<span>Quintin Botes</span>} triggerLabel="Tervin" />,
+    );
+
+    const trigger = container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!;
+    expect(getByText("Quintin Botes")).toBeTruthy();
+    expect(trigger.getAttribute("aria-label")).toBe("Tervin");
+    // The 24px square is undone rather than overridden piecemeal: a trigger holding an
+    // avatar, a name and a chevron is a control with a shape of its own.
+    expect(trigger.className).toContain("is-custom");
+  });
+
+  it("keeps_the_glyph_and_its_own_name_when_no_trigger_is_given", () => {
+    const { container } = render(<Kebab items={ITEMS} />);
+    const trigger = container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!;
+    expect(trigger.getAttribute("aria-label")).toBe("More actions");
+    expect(trigger.className).not.toContain("is-custom");
+    // The kebab glyph is a character in a fixed slot rather than a path: `⋮` is in
+    // neither bundled subset, so the platform supplies it.
+    expect(trigger.querySelector(".glow-glyph-kebab")).toBeTruthy();
+  });
+
+  it("draws_a_footer_that_is_about_the_menu_under_the_reason_that_is_about_a_row", () => {
+    // Two kinds of sentence, and the order is the argument: a reason is joined to the row
+    // it explains by `aria-describedby`, so it stays next to the rows; a fact about the
+    // application has no row and goes last.
+    const { container } = render(
+      <Kebab
+        items={ITEMS}
+        disabledReason="Resolve open questions in this spec first"
+        footer={<span>Version 2.2.0</span>}
+      />,
+    );
+    fireEvent.click(container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!);
+
+    const sheet = container.querySelector(".glow-kebab")!;
+    const reason = sheet.querySelector(".glow-kebab-reason")!;
+    const footer = sheet.querySelector(".glow-kebab-footer")!;
+    expect(footer.textContent).toBe("Version 2.2.0");
+    expect(
+      reason.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING,
+      "the application's own line was drawn above a row's reason",
+    ).toBeTruthy();
+  });
+
+  it("draws_no_footer_when_the_caller_passes_none", () => {
+    const { container } = render(<Kebab items={ITEMS} />);
+    fireEvent.click(container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!);
+    expect(container.querySelector(".glow-kebab-footer")).toBeNull();
+  });
+});
+
+describe("the keyboard the menu role promises", () => {
+  /** The sheet's rows, in document order. */
+  function rows(container: HTMLElement): HTMLButtonElement[] {
+    return [...container.querySelectorAll<HTMLButtonElement>(".glow-kebab-row")];
+  }
+
+  /**
+   * The rows a walk can land on.
+   *
+   * `ITEMS` opens with a disabled row, which is the design file's own state and is what
+   * makes these assertions worth writing against it rather than against a tidy list: the
+   * first row of the sheet and the first row of the walk are different rows.
+   */
+  function walkable(container: HTMLElement): HTMLButtonElement[] {
+    return rows(container).filter((row) => !row.disabled);
+  }
+
+  /** A menu open with the keyboard already inside it. */
+  function opened(items = ITEMS) {
+    const view = render(<Kebab items={items} />);
+    const trigger = view.container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!;
+    // `detail: 0` is what a click produced by Enter or Space on a button carries: there is
+    // no pointer, so there is no click count. It is how the component tells the two apart.
+    fireEvent.click(trigger, { detail: 0 });
+    return { ...view, trigger };
+  }
+
+  it("lands_on_the_first_row_when_the_menu_is_opened_from_the_keyboard", () => {
+    const view = opened();
+    expect(document.activeElement).toBe(walkable(view.container)[0]);
+    // And exactly one row is in the tab order, which is the other half of the roving
+    // pattern: six rows that each stopped Tab would make the menu a corridor.
+    const stops = rows(view.container).filter((row) => row.tabIndex === 0);
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toBe(document.activeElement);
+  });
+
+  it("leaves_the_keyboard_where_it_was_when_the_menu_is_opened_with_a_pointer", () => {
+    // The platform's behaviour, and the reason the focused row is a state rather than a
+    // constant: moving the keyboard into a sheet somebody opened with the mouse takes it
+    // away from wherever they were typing.
+    const { container } = render(<Kebab items={ITEMS} />);
+    const trigger = container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!;
+    trigger.focus();
+    fireEvent.click(trigger, { detail: 1 });
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("opens_on_arrow_down_from_a_closed_trigger_and_lands_on_the_first_row", () => {
+    const { container } = render(<Kebab items={ITEMS} />);
+    const trigger = container.querySelector<HTMLButtonElement>(".glow-kebab-trigger")!;
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(container.querySelector(".glow-kebab")).toBeTruthy();
+    expect(document.activeElement).toBe(walkable(container)[0]);
+  });
+
+  it("walks_down_the_rows_and_wraps_at_the_bottom", () => {
+    const view = opened();
+    const all = walkable(view.container);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(all[1]);
+    for (let i = 1; i < all.length; i++) {
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    }
+    // Round to the top rather than stopping: a walk that stops at the end makes the last
+    // row a dead end, and the reader cannot tell a menu that ended from a key that failed.
+    expect(document.activeElement).toBe(all[0]);
+  });
+
+  it("walks_up_the_rows_and_wraps_at_the_top", () => {
+    const view = opened();
+    const all = walkable(view.container);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(all[all.length - 1]);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(all[all.length - 2]);
+  });
+
+  it("reaches_the_ends_with_home_and_end", () => {
+    const view = opened();
+    const all = walkable(view.container);
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(document.activeElement).toBe(all[all.length - 1]);
+    fireEvent.keyDown(document.activeElement!, { key: "Home" });
+    expect(document.activeElement).toBe(all[0]);
+  });
+
+  it("steps_over_a_disabled_row_because_a_disabled_row_cannot_take_focus_at_all", () => {
+    // The refusal is the native `disabled` attribute, which is what makes the browser
+    // decline the press rather than a promise this component keeps itself; a disabled
+    // button is not focusable, so the walk has no choice. What that costs is that a reader
+    // never lands on the dimmed row and so never hears its `aria-describedby` - and what
+    // pays for it is that the reason is the sheet's own footer, on screen the whole time.
+    const view = opened([
+      { label: "Edit spec", onSelect: () => {} },
+      { label: "Start agent run", disabled: true, onSelect: () => {} },
+      { label: "Duplicate", onSelect: () => {} },
+    ]);
+    const all = rows(view.container);
+    expect(document.activeElement).toBe(all[0]);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(all[2]);
+    // And the row it stepped over is not a tab stop either, so Tab cannot reach what the
+    // arrows will not.
+    expect(all[1]!.tabIndex).toBe(-1);
+  });
+});

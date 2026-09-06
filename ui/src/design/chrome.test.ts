@@ -99,6 +99,11 @@ const NOT_A_COLOUR = new Map<string, string>([
   ["--tervin-glow-cyan", "a box-shadow"],
   ["--tervin-glow-violet", "a box-shadow"],
   ["--tervin-glow-amber", "a box-shadow"],
+  // An opacity, because the mark's glow is a blurred copy of the mark's own shape rather
+  // than a shadow cast by its box. `0` is how the flat chromes say they do not glow, and
+  // it is the same answer the three box-shadows above give in the form a `<g>` can take.
+  ["--tervin-mark-glow", "an opacity on the mark's blurred copy of itself"],
+  ["--tervin-mark-glow-hover", "the same opacity while the pointer is on the mark"],
   ["--tervin-elevation-1", "a box-shadow"],
   ["--tervin-elevation-2", "a box-shadow"],
   ["--tervin-elevation-3", "a box-shadow"],

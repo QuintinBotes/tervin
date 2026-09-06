@@ -30,7 +30,7 @@ import { cleanup, render } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 
 afterEach(cleanup);
 
@@ -48,7 +48,7 @@ describe("window opacity and background blur", () => {
   it("are_refused_in_writing_where_the_slider_would_be", () => {
     // Appearance is the section Settings opens on, so no navigation: this is what a
     // user comparing Tervin to Warp sees.
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     const row = view.getByTestId("window-translucency");
 
     // The verdict in the label, in the shape the dimming control above it uses — a
@@ -80,7 +80,7 @@ describe("window opacity and background blur", () => {
   });
 
   it("leave_nothing_to_press_rather_than_a_control_that_does_nothing", () => {
-    const row = render(<SettingsPanel />).getByTestId("window-translucency");
+    const row = render(<SettingsSurface />).getByTestId("window-translucency");
 
     // A greyed slider would be the silent disabled control DESIGN.md rejects, and a
     // live one would be worse. The row is the whole statement.

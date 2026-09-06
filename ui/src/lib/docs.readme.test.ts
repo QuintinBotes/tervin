@@ -96,7 +96,17 @@ const ACCOUNTED_FOR: Record<string, RegExp> = {
  * carry. A heading that says seven while the source builds eight is a wrong number in
  * the first sentence of the section that lists them.
  */
-const COUNT_WORDS = ["Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+const COUNT_WORDS = [
+  "Four",
+  "Five",
+  "Six",
+  "Seven",
+  "Eight",
+  "Nine",
+  "Ten",
+  "Eleven",
+  "Twelve",
+];
 
 
 

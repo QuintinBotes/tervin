@@ -236,7 +236,11 @@ describe("the fixed dimensions docs/DESIGN.md publishes", () => {
     ["top bar", "--topbar-h"],
     ["tab strip", "--tabstrip-h"],
     ["panel header", "--panelheader-h"],
-    ["status rail", "--statusrail-h"],
+    // The band under the terminal well, which reads the control rung directly rather than
+    // carrying a chrome token of its own. It is the one band in this list that is exactly a
+    // rung: 28 is the filter chip's height, and the band is the control inside it plus
+    // nothing, which is why there is no `--statusbar-h` to name here.
+    ["status bar", "--h-28"],
     // Joined the list with spec 20.15, which is what `--keyhint-h`'s own comment
     // asked the design pass to decide: it was argued in the stylesheet and absent
     // from the document, which is the arrangement this whole file exists against.
@@ -252,9 +256,40 @@ describe("the fixed dimensions docs/DESIGN.md publishes", () => {
     expect(
       measured,
       `A chrome height in docs/DESIGN.md is not the height its token holds. These ` +
-        `are the five bands every surface is drawn between, so one of them being ` +
-        `wrong in the document is wrong on every screen somebody builds from it.`,
+        `are the bands every surface is drawn between, so one of them being wrong in ` +
+        `the document is wrong on every screen somebody builds from it. The status ` +
+        `rail's 42 left this list with the rail: what replaced it is the 28px status ` +
+        `bar under the well, which reads \`--h-28\` directly and is pinned by ` +
+        `\`shell/statusbar.dom.test.tsx\` rather than by a chrome token of its own.`,
     ).toEqual(CHROME_HEIGHTS.map(([label, token]) => `${label} ${resolve(token).replace("px", "")}/${resolve(token)}`));
+  });
+
+  it("names_the_surface_rails_two_widths_at_the_values_glow_css_declares", () => {
+    // The rail is a width rather than a height, so it is not in the list above, and the two
+    // numbers live in `glow.css` rather than in `base.css`: the rail is a Glow primitive and
+    // its own rule is the single declaration of each. Read from there for the reason every
+    // other claim in this file is read from the code: a number in this document that the
+    // product does not hold is worse than no number at all.
+    const glow = readFileSync(join(DESIGN_DIR, "glow", "glow.css"), "utf8").replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    const width = (selector: string): number => {
+      const found = new RegExp(
+        `\\n${selector.replace(/[.]/g, "\\.")}\\s*\\{[^}]*?width:\\s*(\\d+)px`,
+      ).exec(glow);
+      if (!found) throw new Error(`glow.css declares no width for ${selector}`);
+      return Number(found[1]);
+    };
+
+    const stated = claim(
+      /rail is a width rather than a height\*\*, at \*\*(\d+)\*\* collapsed and \*\*(\d+)\*\* expanded/,
+      "the surface rail's two widths",
+    );
+    expect([Number(stated[1]), Number(stated[2])]).toEqual([
+      width(".glow-rail"),
+      width(".glow-rail.is-expanded"),
+    ]);
   });
 
   it("names_the_pane_header_at_the_tab_strips_own_height", () => {
@@ -307,15 +342,34 @@ describe("the fixed dimensions docs/DESIGN.md publishes", () => {
 });
 
 describe("the layout thresholds docs/DESIGN.md publishes", () => {
-  it("names_the_collapse_threshold_App_tsx_actually_holds", () => {
-    // The one layout number that is not a token: `NARROW` decides when a supporting
-    // column goes and when the top bar drops what it says twice, so it is a single
-    // number governing five surfaces and both shell bars.
-    const stated = claim(/Under \*\*(\d+)px\*\* the supporting column hides/, "the collapse threshold");
-    const app = readFileSync(join(REPO, "ui", "src", "App.tsx"), "utf8");
-    const narrow = claim(/const NARROW = (\d+);/, "NARROW in App.tsx", app);
+  it("names_the_window_minimum_the_config_actually_holds_and_no_collapse_under_it", () => {
+    // The one layout number that is not a token. It was `NARROW`, which decided when a
+    // supporting column went, and the document and `App.tsx` were held to one figure. Both
+    // are gone: the window config refuses anything under 1280 by 760, so a threshold at 860
+    // is unreachable, and the number this document has to agree with is the config's.
+    const stated = claim(
+      /the minimum window is \*\*(\d+) by (\d+)\*\*/,
+      "the window minimum",
+    );
+    const conf = readFileSync(
+      join(REPO, "crates", "tervin-app", "tauri.conf.json"),
+      "utf8",
+    );
+    const width = /"minWidth"\s*:\s*(\d+)/.exec(conf);
+    const height = /"minHeight"\s*:\s*(\d+)/.exec(conf);
+    expect([Number(stated[1]), Number(stated[2])]).toEqual([
+      Number(width![1]),
+      Number(height![1]),
+    ]);
 
-    expect(Number(stated[1])).toBe(Number(narrow[1]));
+    // And the threshold is not back in the tree under its old name, which is the half a
+    // document cannot say: a constant re-added would make the sentence above false without
+    // touching the sentence.
+    const app = readFileSync(join(REPO, "ui", "src", "App.tsx"), "utf8");
+    expect(
+      /const NARROW = \d+;/.test(app),
+      "App.tsx declares a collapse threshold again, and no window can reach it",
+    ).toBe(false);
   });
 
   it("offers_no_collapse_mechanism_the_product_does_not_have", () => {
@@ -712,6 +766,116 @@ describe("the colour table docs/DESIGN.md publishes", () => {
       );
       expect(stated[1]!.toLowerCase()).toBe(written.toLowerCase());
     }
+  });
+});
+
+describe("the mark docs/DESIGN.md publishes", () => {
+  /**
+   * The mark's own section, from its heading to the next one at that level.
+   *
+   * Sliced rather than searched over the whole document because the geometry table is six
+   * numbers per row with no property name in it, and a pattern that loose would find the
+   * first table in the file that happened to look like it.
+   */
+  function markSection(): string {
+    const start = DESIGN_MD.indexOf("\n## The mark\n");
+    const end = DESIGN_MD.indexOf("\n## ", start + 1);
+    if (start < 0 || end < 0) throw new Error("docs/DESIGN.md has no section headed The mark");
+    return DESIGN_MD.slice(start, end);
+  }
+
+  const MARK_MD = markSection();
+  const MARK_TSX = readFileSync(join(DESIGN_DIR, "..", "components", "Mark.tsx"), "utf8");
+
+  /**
+   * Every `<rect>` in the mark, as its attributes, in source order.
+   *
+   * Attribute by attribute rather than as one pattern over the whole element, because the
+   * element is JSX that a formatter breaks across seven lines: a pattern that assumed an
+   * order or a spacing would stop matching the next time `prettier` reflowed the file,
+   * which is the silent failure this whole test file is written against.
+   */
+  function bars(): Array<Record<string, string>> {
+    return [...MARK_TSX.matchAll(/<rect\b([^>]*)\/>/g)].map(([, attributes]) => {
+      const out: Record<string, string> = {};
+      for (const [, name, value] of attributes!.matchAll(/([a-zA-Z-]+)="([^"]*)"/g)) {
+        out[name!] = value!;
+      }
+      return out;
+    });
+  }
+
+  /** The geometry table's rows: the label, then x, y, width, height, rx and the rotation. */
+  function tableRows(): Array<Record<string, string>> {
+    return [
+      ...MARK_MD.matchAll(
+        /^\| ([^|]+?) \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(rotate\([^`]+\))` \|$/gm,
+      ),
+    ].map(([, , x, y, width, height, rx, transform]) => ({
+      x: x!,
+      y: y!,
+      width: width!,
+      height: height!,
+      rx: rx!,
+      transform: transform!,
+    }));
+  }
+
+  it("prints_the_two_bars_at_the_numbers_the_mark_is_actually_drawn_from", () => {
+    const drawn = bars();
+    const printed = tableRows();
+
+    // Non-vacuity in both directions: a JSX reflow that broke the attribute scan and a
+    // reworded table both leave two empty lists agreeing with each other, and the mark
+    // would then be free to move with the specification saying otherwise.
+    expect(drawn.length, "the mark's rectangles are unreadable in Mark.tsx").toBe(2);
+    expect(printed.length, "the mark's geometry table in docs/DESIGN.md is unreadable").toBe(2);
+
+    expect(
+      drawn.map((bar) => ({
+        x: bar.x,
+        y: bar.y,
+        width: bar.width,
+        height: bar.height,
+        rx: bar.rx,
+        transform: bar.transform,
+      })),
+      `The mark's geometry and docs/DESIGN.md's table for it have parted. The numbers are ` +
+        `the brand asset's, at docs/superpowers/specs/assets/tervin-mark.svg, and the ` +
+        `order matters: the stem is drawn first because the crossing bar has to be on top ` +
+        `where they meet, which is what makes two rectangles read as one letter.`,
+    ).toEqual(printed);
+  });
+
+  it("draws_the_mark_in_the_box_the_document_says_the_geometry_is_in", () => {
+    // The box is what makes the twelve numbers above mean anything: the same rectangles in
+    // a 128-unit box are a mark half the size in the corner of an empty square.
+    const units = claim(/inline SVG in a \*\*(\d+)-unit\*\* box/, "the mark's viewBox", MARK_MD);
+    expect(MARK_TSX).toContain(`viewBox="0 0 ${units[1]} ${units[1]}"`);
+  });
+
+  it("names_the_two_tokens_the_marks_glow_reads_and_the_values_each_chrome_writes", () => {
+    // The document prints both in the non-colour table, which
+    // `holds_the_three_values_applyChrome_writes_for_every_row` already compares with
+    // `applyChrome`. What is checked here is the other half: that the section arguing the
+    // mark names them at all, so a reader who comes to this section is not left to find
+    // out from the table that the flat chromes answer zero.
+    for (const token of ["--tervin-mark-glow", "--tervin-mark-glow-hover"]) {
+      expect(MARK_MD, `the mark's section does not name ${token}`).toContain(token);
+    }
+    expect(MARK_MD).toMatch(/`0\.9` under Glow, `0` under the flat chromes/);
+  });
+
+  it("records_a_rendering_command_for_the_icons_that_names_the_tool_and_the_size", () => {
+    // The icons are regenerated by hand, so the command is the whole of what makes that
+    // repeatable. It is checked for the three things a reader needs and cannot guess: the
+    // rasteriser, the pixel size, and the tauri command that consumes the result. Whether
+    // the command still *works* is not a claim this file can make.
+    expect(MARK_MD).toContain("qlmanage -t -s 1024");
+    expect(MARK_MD).toContain("pnpm tauri icon");
+    expect(MARK_MD, "the mark's section no longer says the tooling is macOS only").toMatch(
+      /\*\*macOS only\*\*/,
+    );
   });
 });
 

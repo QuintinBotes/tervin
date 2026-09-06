@@ -45,7 +45,7 @@ export const SEVERITY_TONE: Record<EventSeverity, string> = {
   refusal: "var(--tervin-red)",
   error: "var(--tervin-red)",
   // Amber is the tone the product already spends on "a person may need to look at
-  // this" — the Partly chips, the waiting chip — and a warning is that and not more.
+  // this": the Partly chips, the bell's badge, and a warning is that and not more.
   warning: "var(--tervin-amber)",
 };
 

@@ -1821,6 +1821,29 @@ export const FILE_CHANGED_EVENT = "file://changed";
 export const gitStatus = (path?: string) =>
   invoke<RepoStatus | null>("git_status", { path: path ?? null });
 
+/**
+ * Who git would put on a commit made here. Mirrors `git_service::Identity`.
+ *
+ * Both fields are null far more often than they look: a clone on a machine with no global
+ * identity has neither, and a directory that is not a repository has neither. Null is
+ * therefore drawn as *no name*, never as an empty one: a blank where a person's name goes
+ * reads as a person whose name is nothing.
+ */
+export interface GitIdentity {
+  name: string | null;
+  email: string | null;
+}
+
+/**
+ * The identity git would commit with in the open project.
+ *
+ * One `git config` subprocess per field, so this is read when the project changes rather
+ * than on a keystroke, which is the rule {@link gitBranches} states. The host confines `path`
+ * to the project the way {@link gitStatus} is confined.
+ */
+export const gitIdentity = (path?: string) =>
+  invoke<GitIdentity>("git_identity", { path: path ?? null });
+
 /** One local branch. Mirrors `git_service::Branch`. */
 export interface Branch {
   name: string;
@@ -2643,8 +2666,8 @@ export const macosStatus = () => invoke<MacosStatus>("macos_status");
 /**
  * Put the number of agents waiting on you on the Dock icon.
  *
- * The count is sent rather than asked for, and that is what makes the badge and the
- * waiting chip one number instead of two that agree: `threadsNeedingUser` is the single
+ * The count is sent rather than asked for, and that is what makes the Dock's badge and
+ * the bar's one number instead of two that agree: `threadsNeedingUser` is the single
  * derivation, and the host decides only what the platform is handed — zero clears the
  * badge rather than drawing a zero on the icon.
  */

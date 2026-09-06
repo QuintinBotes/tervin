@@ -71,20 +71,38 @@ describe("the two numbers Paper Chrome pins for Review", () => {
     expect(token("--review-tree-w")).toBe(236);
     expect(token("--review-dock-h")).toBe(172);
 
-    // Each placement reads its own token and neither reads the other's. A dock that
-    // also reserved 236px of width would be a column lying on its side, which is the
-    // shape this pair of assertions exists to refuse.
+    // Each placement reads its own token and neither reads the other's. A tree that also
+    // reserved a height would be a dock standing up, which is the shape this pair of
+    // assertions exists to refuse.
     expect(declaration(rule(".review-tree"), "width")).toBe("var(--review-tree-w)");
     expect(declaration(rule(".review-tree"), "height")).toBeNull();
-    expect(declaration(rule(".review-dock"), "height")).toBe("var(--review-dock-h)");
-    expect(declaration(rule(".review-dock"), "width")).toBeNull();
+
+    // **`.review-dock` was the other half of that pair and it is gone.** It was the same
+    // list docked above the diff, drawn when the Review surface had collapsed to one
+    // column, which happened below `NARROW` in `App.tsx`. The v3 window minimum is 1280 by
+    // 760, so 860 cannot be reached and nothing could ask for the placement; a rule with no
+    // wearer is worse than no rule, which is the call `.zone-bar` got in the same commit.
+    // The absence is asserted rather than left as a deletion, because a rule that came back
+    // without a width to choose it is the thing this file would otherwise be blessing.
+    expect(
+      /\n\.review-dock\s*\{/.test(CSS),
+      "`.review-dock` is back and no width the window permits can reach it",
+    ).toBe(false);
+
+    // The *token* outlives the rule, and its one wearer is what makes that honest: see the
+    // next case. A number kept for nothing would be the other half of the same defect.
+    expect(declaration(rule(".diagnostics-dock"), "height")).toBe("var(--review-dock-h)");
   });
 
   it("gives_the_diagnostics_dock_the_same_height_out_of_the_same_token", () => {
     // Spec 21.3's rule, and the reason it is stated as a rule: two layout modes must not
-    // each invent a dock geometry. A second number here — even one that happened to be
-    // 172 — is two decisions where there is one, and the second is the one nobody
-    // updates. The literal is refused separately by the scan below.
+    // each invent a dock geometry. A second number here, even one that happened to be 172,
+    // is two decisions where there is one, and the second is the one nobody updates. The
+    // literal is refused separately by the scan below.
+    //
+    // It is the token's only wearer now that Review's dock has gone, which changes what
+    // this case is for rather than whether it holds: it was "the two agree" and it is "the
+    // one that is left still reads the shared number rather than inlining it".
     expect(declaration(rule(".diagnostics-dock"), "height")).toBe("var(--review-dock-h)");
     expect(declaration(rule(".diagnostics-dock"), "width")).toBeNull();
 
@@ -95,17 +113,19 @@ describe("the two numbers Paper Chrome pins for Review", () => {
     expect(declaration(rule(".diagnostics-dock"), "border-bottom")).toBeNull();
   });
 
-  it("divides_a_column_from_the_diff_on_its_right_and_a_dock_on_its_bottom", () => {
-    // `--tervin-line` on both: this is a rule between two regions of the surface, not
-    // the hairline between two rows of one list.
+  it("divides_a_column_from_the_diff_on_its_right_and_on_no_other_side", () => {
+    // `--tervin-line`: this is a rule between two regions of the surface, not the hairline
+    // between two rows of one list. The edge faces the diff and nothing else does, which is
+    // what says the tree is beside the diff rather than a band it is wedged under.
+    //
+    // The docked placement made the same claim on its own bottom edge and is deleted with
+    // the width that chose it; the argument survives at `.review-tree` in `base.css`.
     expect(declaration(rule(".review-tree"), "border-right")).toBe(
       "1px solid var(--tervin-line)",
     );
     expect(declaration(rule(".review-tree"), "border-bottom")).toBeNull();
-    expect(declaration(rule(".review-dock"), "border-bottom")).toBe(
-      "1px solid var(--tervin-line)",
-    );
-    expect(declaration(rule(".review-dock"), "border-right")).toBeNull();
+    expect(declaration(rule(".review-tree"), "border-left")).toBeNull();
+    expect(declaration(rule(".review-tree"), "border-top")).toBeNull();
   });
 
   it("gives_the_dock_four_rows_of_the_list_it_holds_and_part_of_a_fifth", () => {

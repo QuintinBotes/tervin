@@ -1,27 +1,24 @@
 /**
  * @vitest-environment jsdom
  *
- * Collapse, never squeeze.
+ * One threshold, and it is a measurement.
  *
- * The supporting column of a two-column surface hides entirely below a threshold
- * and comes back through a button, rather than shrinking — because a two-column
- * compromise at 700px produces two columns that are both too narrow to use. The
- * threshold is one bare constant in `App.tsx`:
+ * This file held two. `NARROW = 860` was the width below which a two-column surface hid
+ * its supporting column entirely and offered a button to bring it back: collapse, never
+ * squeeze, because a two-column compromise at 700px produces two columns that are both too
+ * narrow to use. That argument was right and the threshold is gone: the v3 window config
+ * refuses anything under 1280, so `window.innerWidth < 860` is false for the life of every
+ * process, and a branch nothing can enter is a rendering nobody sees and every reader has
+ * to reason about. The tests either side of it went with it, and what stands in their place
+ * is one claim that the collapse is not back.
  *
- * > `const NARROW = 860;`
- *
- * Nothing tested it. A number with no test is a number anyone can round, and the
- * failure it produces is not a crash: it is a workspace that looks fine in a
- * screenshot and is unusable on the laptop it was widened for. So these assert
- * either side of it — 861 keeps both columns, 859 keeps one — which is what makes
- * moving the constant in either direction a red suite rather than a silent change.
- *
- * There are two thresholds now. `INSPECTOR_MIN = 1048` is above `NARROW` and closes
- * zone 4, and the second half of this file is about it. Its number is a measurement
- * rather than a choice — the comment on the constant records the cell width, the engine
- * and the machine — so the same argument applies twice over: the one thing a reader
- * cannot tell from a screenshot is whether anybody measured, and a test either side of
- * it is what stops the number drifting once nobody remembers.
+ * What is left is the inspector's, which was never a breakpoint at all: it is arithmetic
+ * against the well's eighty columns, and the surface rail is a new term in it. Its number
+ * is a measurement rather than a choice: the comment on `CELL_W_PER_FONT_PX` records the
+ * cell width, the engine and the machine, so the argument that made this file worth
+ * writing still applies: the one thing a reader cannot tell from a screenshot is whether
+ * anybody measured, and a test either side of the number is what stops it drifting once
+ * nobody remembers.
  *
  * The whole application is mounted, so what is measured is the real chain: the
  * window width `App` reads at startup, the `resize` listener that follows it, and
@@ -34,7 +31,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup } from "@testing-library/react";
 import {
   installBrowserGaps,
   mountApp,
@@ -45,23 +42,28 @@ import {
 import * as api from "./lib/api";
 import { LAYOUT_MODES, useWorkspace, type ThreadView } from "./lib/store";
 
-/** One pixel either side of `NARROW`, named so a failure says which side it is. */
-const JUST_WIDE_ENOUGH = 861;
-const JUST_TOO_NARROW = 859;
-
 /**
- * One pixel either side of `INSPECTOR_MIN`, named the same way.
+ * One pixel either side of the width the inspector needs, named so a failure says which
+ * side it is.
  *
- * 1048 is the measured width at which the well still holds 80 columns with zone 4
- * beside it; 1047 is the width at which it holds 79. Both are above `NARROW`, which is
- * what makes the two thresholds separately observable in the walk below.
+ * 1112 is the measured width at which the well still holds 80 columns with the inspector
+ * beside it; 1111 is the width at which it holds 79. It was 1048 and the difference is the
+ * surface rail: 64px of collapsed rail stands between the window edge and every surface, so
+ * the inspector has to close 64px sooner than it did.
+ *
+ * Both are *below* the 1280 the window config permits, and that is deliberate rather than
+ * an oversight. `app.harness` sets `window.innerWidth` directly, which is what a test can
+ * do and a user cannot; what is being measured is the threshold itself, and measuring it
+ * either side is the only way to say a computation still agrees with the number somebody
+ * took. The user-visible consequence is the opposite one and `design/columns.test.ts` holds
+ * it: at every width the product actually permits, the inspector fits.
  */
-const INSPECTOR_FITS = 1048;
-const INSPECTOR_DOES_NOT_FIT = 1047;
+const INSPECTOR_FITS = 1112;
+const INSPECTOR_DOES_NOT_FIT = 1111;
 
 /** The two ends of the resize the spec's exit criterion names. */
 const WIDE = 1920;
-const NARROWEST = 720;
+const NARROWEST = 1280;
 
 /**
  * A Thread with a request against it, and the request.
@@ -128,8 +130,8 @@ beforeEach(() => {
   // example until the redesign made it one full-width column of zones — the header, the
   // decisions held, the agents, the composer — with a Thread's timeline drawn in the
   // agents' place rather than beside them. Plan and Tasks went the same way. Review's
-  // supporting column draws a sentence with nothing behind it, which is what this
-  // harness has, so the threshold either side of `NARROW` is still observable here.
+  // supporting column draws a sentence with nothing behind it, which is what this harness
+  // has, so a column that stopped being drawn is still observable here.
   useWorkspace.setState({ surface: "review" });
 });
 
@@ -140,65 +142,30 @@ function dividers(container: HTMLElement): number {
   return container.querySelectorAll('[role="separator"][aria-label="Resize columns"]').length;
 }
 
-describe("a two-column surface at width", () => {
-  it("keeps both columns one pixel above the threshold", async () => {
-    setWindowWidth(JUST_WIDE_ENOUGH);
+describe("the two-column collapse, which is gone with the width that reached it", () => {
+  it("keeps both columns at every width the window config permits", async () => {
+    // The narrowest the product allows, which is what the collapse would have had to fire
+    // under. Both columns and the divider between them, at the width somebody can actually
+    // make the window.
+    setWindowWidth(NARROWEST);
     const { container, queryByRole } = await mountApp();
 
     expect(container.textContent).toContain(IN_THE_LIST_COLUMN);
     expect(dividers(container)).toBe(1);
-    // No toggle, because there is nothing hidden to toggle back.
+    // And no toggle, because there is nothing hidden to toggle back. This is the assertion
+    // that would fail if the collapse came back with a threshold somebody could reach.
     expect(queryByRole("button", { name: "Repository" })).toBeNull();
   });
 
-  it("hides the supporting column one pixel below it, rather than shrinking it", async () => {
-    setWindowWidth(JUST_TOO_NARROW);
-    const { container, getByRole } = await mountApp();
-
-    expect(container.textContent).not.toContain(IN_THE_LIST_COLUMN);
-    // Gone from the tree, not squeezed: a divider with nothing to divide would
-    // mean the column was still on screen at some unusable width.
-    expect(dividers(container)).toBe(0);
-    expect(getByRole("button", { name: "Repository" })).toBeTruthy();
-  });
-
-  it("brings the hidden column back on demand, so collapsing is not a one-way door", async () => {
-    // A control that hides something and cannot show it again has taken a feature
-    // away rather than made room.
-    setWindowWidth(JUST_TOO_NARROW);
-    const { container, getByRole } = await mountApp();
-
-    fireEvent.click(getByRole("button", { name: "Repository" }));
-
-    expect(container.textContent).toContain(IN_THE_LIST_COLUMN);
-    expect(getByRole("button", { name: "Back" })).toBeTruthy();
-  });
-
-  it("collapses when the window is resized, not only when it opens narrow", async () => {
-    // Two separate mechanisms: the width read once for the initial state, and the
-    // `resize` listener. The tests above only exercise the first, and a dropped
-    // listener would leave a window that has to be reopened to lay itself out.
-    setWindowWidth(JUST_WIDE_ENOUGH);
+  it("does not collapse when the window is dragged to its own floor", async () => {
+    // Two separate mechanisms: the width read once for the initial state, and the `resize`
+    // listener. A collapse re-added to only one of them would pass the test above.
+    setWindowWidth(WIDE);
     const { container } = await mountApp();
-    expect(container.textContent).toContain(IN_THE_LIST_COLUMN);
+    expect(dividers(container)).toBe(1);
 
     await act(async () => {
-      setWindowWidth(JUST_TOO_NARROW);
-      window.dispatchEvent(new Event("resize"));
-    });
-
-    expect(container.textContent).not.toContain(IN_THE_LIST_COLUMN);
-    expect(dividers(container)).toBe(0);
-  });
-
-  it("widens back out again", async () => {
-    // The other direction, because a one-way collapse would pass the test above
-    // and leave a maximised window still showing one column.
-    setWindowWidth(JUST_TOO_NARROW);
-    const { container } = await mountApp();
-
-    await act(async () => {
-      setWindowWidth(JUST_WIDE_ENOUGH);
+      setWindowWidth(NARROWEST);
       window.dispatchEvent(new Event("resize"));
     });
 
@@ -211,7 +178,7 @@ describe("a terminal surface with nothing in it", () => {
   it("names the key that opens a shell rather than showing an empty rectangle", async () => {
     // Reached by closing the last pane, which is a state the app spends real time
     // in and the one place a terminal workspace has nothing to show.
-    setWindowWidth(JUST_WIDE_ENOUGH);
+    setWindowWidth(NARROWEST);
     useWorkspace.setState({ surface: "terminal" });
     const { container } = await mountApp();
 
@@ -266,8 +233,9 @@ describe("the context inspector at width", () => {
     const { container } = await mountApp();
 
     expect(inspector(container)).toBeNull();
-    // The supporting column is untouched, which is what makes this a second threshold
-    // rather than `NARROW` fired early: 1047 is well above 860.
+    // The supporting column is untouched, which is the half that says the inspector's
+    // threshold is about the well rather than about the window: it takes a column away
+    // and leaves the surface's own two alone.
     expect(dividers(container)).toBe(1);
   });
 
@@ -309,30 +277,32 @@ describe("the context inspector at width", () => {
     expect(useWorkspace.getState().inspectorOpen).toBe(false);
   });
 
-  it("collapses at both thresholds on the way from 1920 to 720 and squeezes at neither", async () => {
+  it("collapses one column on the way from 1920 to 1280 and squeezes neither", async () => {
+    // **This walked two thresholds and now walks one.** The second was `NARROW`, and the
+    // surface's own columns stayed side by side the whole way down because nothing can
+    // reach it. What the walk still proves is the thing it was written for: the inspector
+    // is taken away and given back without the preference behind it moving, and no column
+    // is ever drawn at a width it cannot be used at.
     setWindowWidth(WIDE);
     useWorkspace.setState({ inspectorOpen: true });
     const { container } = await mountApp();
 
-    // 1920: three columns — the repository list, the diff, and zone 4.
+    // 1920: three columns, the repository list, the diff, and the inspector.
     expect(dividers(container)).toBe(1);
     expect(inspector(container)).not.toBeNull();
 
-    // 1000: past `INSPECTOR_MIN` only. Zone 4 is gone; the list column is not.
-    await resizeTo(1000);
+    // 1080: past the width the well needs beside the inspector. The inspector is gone; the
+    // list column is not.
+    await resizeTo(1080);
     expect(dividers(container)).toBe(1);
     expect(inspector(container)).toBeNull();
 
-    // 720: past `NARROW` as well. One column, and a button to reach the other.
+    // 1280, the narrowest window the config permits: the inspector is back, because the
+    // whole point of the design's minimum is that the well and the inspector both fit in
+    // it. Two columns throughout.
     await resizeTo(NARROWEST);
-    expect(dividers(container)).toBe(0);
-    expect(inspector(container)).toBeNull();
-    expect(container.textContent).toContain("Repository");
-
-    // And back up, in the same order. Both come back, neither having been forgotten.
-    await resizeTo(1000);
     expect(dividers(container)).toBe(1);
-    expect(inspector(container)).toBeNull();
+    expect(inspector(container)).not.toBeNull();
 
     await resizeTo(WIDE);
     expect(dividers(container)).toBe(1);
@@ -408,16 +378,17 @@ describe("the context inspector at width", () => {
 /**
  * The three axes the threshold used to ignore, each of them a control the user has.
  *
- * 1048 was a bare constant, correct at `fontSize: 13` with the explorer hidden and the
- * tabs on top, and its comment argued the error could only ever run towards closing
- * early. That argument was about the font *family*. Font size, the file explorer and a
- * vertical tab strip all take width from the same place the inspector does, and every one
- * of them runs the other way: at a width the constant called wide enough, the inspector
- * stayed open beside a well of 45 to 64 columns and nothing said so.
+ * It was a bare constant, 1048, correct at `fontSize: 13` with the explorer hidden and the
+ * tabs on top, and its comment argued the error could only ever run towards closing early.
+ * That argument was about the font *family*. Font size, the file explorer and a vertical tab
+ * strip all take width from the same place the inspector does, and every one of them runs
+ * the other way: at a width the constant called wide enough, the inspector stayed open
+ * beside a well of 45 to 64 columns and nothing said so. The surface rail is the fourth and
+ * it is the one that is always there.
  *
- * Each is asserted on its own, at a width that is comfortably past 1048 — so a threshold
- * that had gone back to being a constant would fail here rather than passing by accident
- * at some width where two effects cancelled.
+ * Each is asserted on its own, at a width that is comfortably past the bare threshold, so
+ * one that had gone back to being a constant would fail here rather than passing by
+ * accident at some width where two effects cancelled.
  */
 describe("the width the inspector needs, against the controls that change it", () => {
   beforeEach(() => {
@@ -449,9 +420,9 @@ describe("the width the inspector needs, against the controls that change it", (
   });
 
   it("closes the inspector when the file explorer takes the width from the well", async () => {
-    // 1100 with a 320px explorer leaves the well 369px — about 45 columns, where
+    // 1200 with a 320px explorer leaves the well about 43 columns, where
     // `git log --oneline` wraps every line.
-    setWindowWidth(1100);
+    setWindowWidth(1200);
     const { container } = await mountApp();
     expect(inspector(container)).not.toBeNull();
 
@@ -465,7 +436,7 @@ describe("the width the inspector needs, against the controls that change it", (
   it("closes the inspector when the tab strip moves to the side of the window", async () => {
     // 168px in the same place, and the position is a dropdown rather than a drag: this is
     // the axis a tester watching the window's edge would never see move.
-    setWindowWidth(1100);
+    setWindowWidth(1200);
     const { container } = await mountApp();
     expect(inspector(container)).not.toBeNull();
 
@@ -476,10 +447,11 @@ describe("the width the inspector needs, against the controls that change it", (
     expect(inspector(container)).not.toBeNull();
   });
 
-  it("still answers 1048 at the appearance the measurement was taken at", async () => {
+  it("still answers 1112 at the appearance the measurement was taken at", async () => {
     // The regression that matters in the other direction. The threshold moved from a
     // constant to a computation, and a computation that quietly disagreed with the
-    // measurement would be a number nobody took.
+    // measurement would be a number nobody took. 1112 is 1048 plus the collapsed rail,
+    // which is the one term the v3 shell added to it.
     setWindowWidth(INSPECTOR_FITS);
     const { container } = await mountApp();
     expect(inspector(container)).not.toBeNull();

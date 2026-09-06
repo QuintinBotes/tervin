@@ -28,10 +28,21 @@ import { IconChevron } from "./icons";
 export interface RailItem {
   id: string;
   label: string;
-  /** The surface's glyph, drawn at 18 in a 24px box. `RAIL_ICONS` holds the ten. */
+  /** The surface's glyph, drawn at 18 in a 24px box. `RAIL_ICONS` holds the twelve. */
   icon: ReactNode;
   /** How many things on this surface are waiting on you. Absent means none. */
   badge?: number;
+  /**
+   * What a screen reader announces, where the label and the badge are not the whole fact.
+   *
+   * A badge is a bare number and a number beside a word could be anything: "Review 3" is
+   * what an item with a count announces as, and "Review, 3 changed files" is what it means.
+   * The caller writes the sentence because only the caller knows what its own badge counts,
+   * and the visible label stays the label: an `aria-label` beside visible words replaces
+   * what the reader sees with what the author wrote, so this is for the case where the two
+   * genuinely differ.
+   */
+  name?: string;
 }
 
 export interface RailProps {
@@ -56,8 +67,9 @@ export function Rail({ items, value, onChange, expanded, onToggle }: RailProps) 
             // announces as "current page" rather than as "true".
             aria-current={item.id === value ? "page" : undefined}
             // The label is the accessible name in both widths, because the visible text is
-            // not there in one of them.
-            aria-label={item.label}
+            // not there in one of them. `name` overrides it where the badge beside the
+            // label is part of the fact and a bare count would not say what it counts.
+            aria-label={item.name ?? item.label}
             onClick={() => onChange(item.id)}
           >
             <span className="glow-rail-bar" aria-hidden="true" />

@@ -59,7 +59,7 @@
  * the machine taking the picture is not the machine the picture was taken on.
  *
  * **A width is one of those conditions**, and there are two of them: `BASELINE_WIDTHS`,
- * 720 and 1440, one on each side of the `NARROW` threshold the shell collapses at. There
+ * 1280 and 1440, the narrowest window the config permits and the one it opens at. There
  * is a third width the design pass names and this suite does not photograph, for a reason
  * about the hardware rather than about the product — `WIDEST_WIDTH_THE_DESIGN_PASS_NAMES`
  * — and a window that failed to become the size it was told to is refused rather than
@@ -229,41 +229,43 @@ export interface BaselineWidth {
 }
 
 /**
- * The widths a picture is stored at: two, one on each side of the threshold the shell
- * collapses at.
+ * The widths a picture is stored at: the narrowest window the config permits, and the one
+ * it opens at.
  *
- * §23.7 asks for baselines "at the widths spec 09 defines", and there is no such set
- * under that name — spec 09 is terminal profiles and appearance, and defines no window
- * width at all. The widths the product genuinely has come from two different files, which
- * is why both are named here rather than one being derived from the other.
- * `tauri.conf.json` defines the *window*: `minWidth` 720 and an opening `width` of 1440.
- * `App.tsx` defines the *layout*: `NARROW`, 860, below which every two-column surface
- * drops its supporting column and the top bar drops its second route to the palette.
+ * §23.7 asks for baselines "at the widths spec 09 defines", and there is no such set under
+ * that name: spec 09 is terminal profiles and appearance, and defines no window width at
+ * all. Both of these come from `tauri.conf.json`, which defines the *window*: `minWidth`
+ * 1280 and an opening `width` of 1440.
  *
- * So 720 is a picture of the collapsed shell and 1440 is a picture of the whole one, and
- * between them they are the two arrangements this interface has. A third picture between
- * 860 and 1440 would be the same arrangement at another size, which is what a stored
- * frame is worst at saying anything about.
+ * **They were 720 and 1440, one on each side of a threshold, and the threshold is gone.**
+ * `NARROW` in `App.tsx` was 860, below which every two-column surface dropped its
+ * supporting column and the top bar dropped its second route to the palette, so the pair
+ * was two *arrangements* of the shell rather than two sizes of one. The v3 window minimum
+ * is the design's 1280 by 760, which put 860 out of reach, and the branch went with it. So
+ * the second width is now the narrowest a person can actually make the window, and what it
+ * photographs is the same arrangement with less room in it.
  *
- * Twelve committed pictures is twice what §23.7.4 stored, and it is a ceiling rather than
- * a step towards more: every baseline is a picture somebody has to look at when it
- * changes, and a suite of thirty is one whose diffs get approved by reflex. The second
- * width earns its six because the collapsed shell is a *different arrangement* — a bar
- * with a control removed, surfaces with a column gone, an overlay card sized off `vw`
- * rather than off its own preferred width — and nothing else in this repository
- * photographs it.
+ * That is a weaker reason for a second six pictures than the one it replaces, and it is
+ * still the right pair: the bar is the one band whose contents are measured to the pixel
+ * against the minimum (`ui/src/design/columns.test.ts`), and the picture at 1280 is the
+ * only thing in this repository that would show the palette pill having given way further
+ * than the measurement allows.
+ *
+ * Twelve committed pictures is a ceiling rather than a step towards more: every baseline is
+ * a picture somebody has to look at when it changes, and a suite of thirty is one whose
+ * diffs get approved by reflex.
  *
  * **The width that is missing is 2560**, and it is missing because it was looked at
  * rather than because it could not be. See `WIDEST_WIDTH_THE_DESIGN_PASS_NAMES`.
  */
 export const BASELINE_WIDTHS: readonly BaselineWidth[] = [
   {
-    cssWidth: 720,
-    what: "minWidth in tauri.conf.json, below NARROW: the shell with its columns collapsed",
+    cssWidth: 1280,
+    what: "minWidth in tauri.conf.json: the narrowest window a person can make",
   },
   {
     cssWidth: BASELINE_CSS_WIDTH,
-    what: "the width the window opens at, above NARROW: the shell whole",
+    what: "the width in tauri.conf.json: the size the window opens at",
   },
 ];
 
@@ -282,8 +284,8 @@ export const BASELINE_WIDTHS: readonly BaselineWidth[] = [
  * picture at this width is not that one cannot be taken.
  *
  * **The reason is that it was taken once and said nothing.** Both bands at 2560 are the
- * 1440 arrangement with a wider gap in the middle: nothing in this shell branches above
- * `NARROW`, no control stretches, nothing bands, and the one overlay card is
+ * 1440 arrangement with a wider gap in the middle: nothing in this shell branches on width
+ * at all, no control stretches, nothing bands, and the one overlay card is
  * `min(720px, 96vw)` and therefore the same 720 CSS pixels it is at 1440. Six more
  * committed pictures would restate the 1440 pair at a different size, and a stored frame
  * is worst at saying anything about exactly that. The claim `app.density.dom.test.tsx`
@@ -356,13 +358,18 @@ export async function settle(): Promise<void> {
 }
 
 /**
- * How many notices a pin will dismiss before it decides the rail is refilling.
+ * How many notices a pin will dismiss before it decides the stack is refilling.
  *
- * The rail scrolls rather than growing past a quarter of the window, which is about six
- * rows at its own line height (`NOTICE_RAIL_MAX_HEIGHT` in `App.tsx`), and `pushNotice`
- * drops a repeat. Twelve is double the number the rail will show at once, so reaching it
- * means something is raising notices faster than this can dismiss them — which is a
- * finding rather than a reason to keep pressing a button.
+ * The toast host scrolls rather than growing past a quarter of the window, which is about
+ * six rows at its own line height (`.toast-host`'s `max-height` in `base.css`), and
+ * `pushNotice` drops a repeat. Twelve is double the number the host will show at once, so
+ * reaching it means something is raising sentences faster than this can dismiss them, which
+ * is a finding rather than a reason to keep pressing a button.
+ *
+ * The bound is the notice rail's own, moved: the rail was a band above the surface at the
+ * same `25vh`, and the host is anchored on the bottom edge instead, which is what makes the
+ * bound load-bearing rather than tidy. Unbounded it grows upward and the oldest rows leave
+ * the top of the window where nothing can reach them.
  */
 const MAX_NOTICES_TO_DISMISS = 12;
 
@@ -842,10 +849,10 @@ async function photograph(
   }
   if (!probe.railPresent) {
     throw new Error(
-      `[data-testid="notice-rail"] is not in the document, so this capture cannot tell ` +
-        `whether anything was raised over the window it is about to photograph. The rail ` +
-        `is mounted whether or not it has a row in it (see App.tsx), so its absence is a ` +
-        `change to the shell rather than an empty rail.`,
+      `[data-testid="toast-host"] is not in the document, so this capture cannot tell ` +
+        `whether anything was raised over the window it is about to photograph. The host ` +
+        `is mounted whether or not it has a sentence in it (see shell/ToastHost.tsx), so ` +
+        `its absence is a change to the shell rather than an empty host.`,
     );
   }
   if (probe.railHeight > 0 || probe.railRows.length > 0) {
@@ -888,8 +895,8 @@ async function photograph(
  * window never advances and never ends. It is *still*, which is what `waitUntilStill`
  * asks, and it is still at the value it started from rather than the one it settles on.
  *
- * Nothing found that until a picture was taken at 720 and then at 1440. `App.tsx` mounts
- * the bar's `Search` button when the window widens past `NARROW`, `.btn` transitions
+ * Nothing found that until a picture was taken at the narrow width and then at 1440. The
+ * bar mounted its `Search` button when the window widened past a threshold, `.btn` transitions
  * `color` and `border-color`, and the frame showed the button drawn in the faded colour it
  * begins the fade at — a control that looks disabled, in a committed picture, for ever.
  * 919 of the top bar's 253440 pixels, under both chromes, and every one of them a
@@ -1235,7 +1242,7 @@ function probeForCapture(selector: string, card: boolean, locate: string[]) {
   const host = document.querySelector(selector);
   const el = host === null ? null : card ? host.firstElementChild : host;
   const box = el?.getBoundingClientRect();
-  const rail = document.querySelector('[data-testid="notice-rail"]');
+  const rail = document.querySelector('[data-testid="toast-host"]');
   return {
     found: el !== null,
     // Located in the same round trip as the crop, and against the same layout. An
@@ -1379,23 +1386,24 @@ export async function pinTheWindow(): Promise<{
 /** ⌘, and the Appearance section, which is where the chrome pin is set. */
 async function openSettingsAppearance(): Promise<void> {
   await browser.keys([Key.Command, ","]);
-  await $('[data-testid="settings-dialog"]').waitForDisplayed({
-    timeoutMsg: "⌘, did not open the Settings panel",
+  await $('[data-testid="settings-surface"]').waitForDisplayed({
+    timeoutMsg: "⌘, did not open the Settings surface",
   });
   await $('[data-testid="settings-nav-appearance"]').click();
 }
 
 /**
- * Close Settings and wait for it to be gone.
+ * Leave Settings and wait for it to be gone.
  *
  * Waited for rather than fired and forgotten, because the next thing a caller does is
- * photograph the window this panel is covering.
+ * photograph the window this surface is filling. ⌘1 rather than a Close button: Settings
+ * is a surface since phase 2b and the way out of one is another one.
  */
 async function closeSettings(): Promise<void> {
-  await $('[data-testid="settings-close-button"]').click();
-  await $('[data-testid="settings-dialog"]').waitForDisplayed({
+  await browser.keys([Key.Command, "1"]);
+  await $('[data-testid="settings-surface"]').waitForDisplayed({
     reverse: true,
-    timeoutMsg: "the Settings panel stayed open after Close",
+    timeoutMsg: "the Settings surface stayed on screen after ⌘1",
   });
 }
 
@@ -1417,7 +1425,7 @@ export interface SurfaceRef {
    * Measure the one element the match *wraps* rather than the match itself.
    *
    * Every dialog in the product is a card inside a full-window scrim, and it is the
-   * scrim that carries the testid — so `[data-testid="settings-dialog"]` is the whole
+   * scrim that carries the testid, so `[data-testid="palette-dialog"]` is the whole
    * viewport and the thing worth measuring is its only child. This is the same walk
    * `components/overlays.dom.test.tsx` makes for the same reason, and it is why a card
    * needs no testid of its own: it is found through the dialog that owns it.
@@ -2746,8 +2754,14 @@ const OVERLAY_SHADOW_PAD = 60;
  * What is not here and will not be: the terminal well. See `NEVER_IN_A_BASELINE`.
  */
 export const BASELINED_SURFACES: readonly BaselineSubject[] = [
-  { name: "top-bar", what: "the top bar", selector: '[data-testid="zone-topbar"]' },
-  { name: "status-rail", what: "the status rail", selector: '[data-testid="zone-rail"]' },
+  // The band is a Glow primitive and carries no test id of its own. `role="banner"` is a
+  // better handle than the class it wears: it is the landmark the rotor lists, so a
+  // selector written against it cannot be broken by a rename that leaves the shell working.
+  { name: "top-bar", what: "the top bar", selector: 'header[role="banner"]' },
+  // The band under the terminal well, which replaced the status rail along the bottom of
+  // the window. It is drawn on the Terminal surface only, which is the surface every
+  // picture in this file is taken over.
+  { name: "status-bar", what: "the status bar", selector: '[data-testid="statusbar"]' },
   {
     name: "key-reference",
     what: "the keyboard reference's card and the shadow it casts",

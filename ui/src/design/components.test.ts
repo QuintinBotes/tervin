@@ -182,6 +182,84 @@ describe("the control heights, which is one closed set and not an open one", () 
     ).toEqual([]);
   });
 
+  it("names_every_chrome_height_in_base_css_that_is_arithmetic_rather_than_a_rung", () => {
+    // **The hole the scan above cannot see, closed the way `glow.css`'s already is.** That
+    // scan reads the `height` *property*, and a chrome band declares its own custom property
+    // instead: `--keyhint-h: 32px` contains no `height:` at all, so five numbers between 20
+    // and 56 crossed the whole census in silence. The Glow sheet's half of this test has
+    // read `--glow-*-h` by name since the composites landed, for exactly this reason; this
+    // is the same reader pointed at the sheet those five live in.
+    //
+    // A band is not a control and none of these is asking to be a rung. What each one has to
+    // do is say why it is a number, which is the same bar the nine exempted heights in
+    // `glow.css` clear:
+    //
+    // - **`--pane-head-h`, 29px**, and **`--tabstrip-h`, 29px.** The two ends of one shape:
+    //   the active tab is painted in the well's own fill and the header is the first line
+    //   drawn inside the well, so a pixel between them puts a step in the side of it at
+    //   exactly the place a person looks to see which pane has the keyboard. Two names for
+    //   one number because a strip that grows a control the header does not have must be
+    //   able to leave the header where it is; `design/terminal-surfaces.test.ts` holds them
+    //   equal meanwhile.
+    // - **`--panelheader-h`, 38px.** A panel's own header band, between the form rung and
+    //   the search pill and neither of them: it holds a label and, sometimes, one `.btn-xs`.
+    // - **`--keyhint-h`, 32px.** The one that *coincides* with a rung and is a literal
+    //   anyway. It is the 28px control inside it plus two pixels of air at each edge, so a
+    //   band that read `--h-32` would be claiming to be the inline button's height rather
+    //   than to be derived from `--h-28`. `--topbar-h` reads `--h-56` for the opposite
+    //   reason: the design draws the bar at the top rung.
+    // - **`--review-dock-h`, 172px.** Above the scale, like the stat chip and the chart in
+    //   the Glow sheet, and for the same kind of reason: four `.list-row`s and part of a
+    //   fifth, where the part of the fifth is what tells a reader the band scrolls.
+    // - **`--wordmark-h`, 34px.** The one entry here that is not a band at all: it is the
+    //   height an *image* is drawn at, the design's own figure for the logotype in the top
+    //   bar. It falls between the form rung and the search pill and is neither, and a
+    //   seventh rung carrying it would put a logotype's dimension in the set every button
+    //   in the product chooses from. It is a token rather than a literal at `.wordmark` for
+    //   the reason `--topbar-h` is one: the number is argued in `:root` and read once.
+    //
+    // `--review-tree-w`, `--inspector-w` and `--handle-w` are widths and are not in the
+    // range this is about; `--topbar-h` is absent because it reads a rung and so is not a
+    // literal to explain.
+    const NOT_A_RUNG: Record<string, number> = {
+      "--pane-head-h": 29,
+      "--tabstrip-h": 29,
+      "--panelheader-h": 38,
+      "--keyhint-h": 32,
+      "--review-dock-h": 172,
+      "--wordmark-h": 34,
+    };
+
+    const declared: Array<{ name: string; px: number }> = [];
+    for (const found of CSS.matchAll(/^\s*(--[a-z0-9-]+-h)\s*:\s*(\d+)px;/gm)) {
+      declared.push({ name: found[1]!, px: Number(found[2]) });
+    }
+    // Non-vacuity: a pattern that stopped matching would agree with an empty table.
+    expect(declared.length, "base.css declares no chrome height as a literal").toBeGreaterThan(
+      3,
+    );
+
+    expect(
+      declared
+        .filter(({ name, px }) => NOT_A_RUNG[name] !== px)
+        .map(({ name, px }) => `${name}: ${px}px`),
+      `A chrome height in base.css is a number and nothing says why. Either point it at a ` +
+        `rung, the way --topbar-h reads --h-56, or add it to NOT_A_RUNG with the argument ` +
+        `for why the band is not a control: the four already there are two ends of one ` +
+        `shape, a panel header between two rungs, a band derived from the control inside ` +
+        `it, and one above the scale entirely.`,
+    ).toEqual([]);
+
+    // And an exemption that stopped being drawn is deleted rather than left as permission
+    // nothing uses, which is the rule the Glow half of this test already keeps.
+    expect(
+      Object.entries(NOT_A_RUNG).filter(
+        ([name, px]) => !declared.some((d) => d.name === name && d.px === px),
+      ),
+      `An exempted chrome height is no longer declared. Delete the entry.`,
+    ).toEqual([]);
+  });
+
   it("holds_the_fatal_overlays_two_buttons_at_the_default_rung_it_cannot_read", () => {
     // `main.tsx`'s failure overlay is deliberately plain DOM with inline styles, because
     // it exists for the case where the stylesheet, the theme or React is the thing that
@@ -564,54 +642,47 @@ describe("the button, pinned by role", () => {
 
 /* ----------------------------------------------------------------- the chips */
 
-describe("the two chips, which are two controls", () => {
-  it("keeps_the_state_chip_and_the_waiting_chip_a_rung_apart_in_every_dimension", () => {
-    // The gap widened rather than closed. The waiting chip was 26 to the state chip's
-    // 20; it lives in the command bar and nowhere else, the redesign made that band a
-    // 52px zone of 32px controls, and a 26px pill among them read as a badge stuck to
-    // the chrome rather than as one of the instruments. So it takes the bar's chrome
-    // height and the claim this test makes is unchanged: whatever the two are, they may
-    // not be within a rung of each other in height, corner or size, because six pixels
-    // and one pixel of corner is the difference between a label you glance past and a
-    // button you are meant to press.
+describe("the state chip, and the chip that asked for something", () => {
+  it("keeps_the_state_chip_at_the_rung_the_waiting_chip_had_to_stay_clear_of", () => {
+    // **One of the two is gone, and what it was pinned against is not.** `.chip-waiting`
+    // was the top bar's pending pill and the v3 cluster replaced it with the bell's badge,
+    // so the rule left the sheet the way `.zone-bar` and `.zone-rail` did. The claim it
+    // was half of was that a chip you glance past and a button you are meant to press may
+    // not be within a rung of each other in height, corner or size, and the half that can
+    // still be asserted is the state chip's own rung: 20 tall, a chip's corner, the chip
+    // type rung. A pending chip written from memory at those three values is the collapse
+    // this pair existed to refuse, and it fails the assertion below rather than this one.
     const state = rule(".chip");
-    const waiting = rule(".chip-waiting");
     expect(declaration(state, "height")).toBe("var(--h-20)");
     expect(declaration(state, "border-radius")).toBe("var(--radius-chip)");
     expect(declaration(state, "font-size")).toBe("var(--text-chip)");
-    expect(declaration(waiting, "height")).toBe("var(--h-32)");
-    expect(declaration(waiting, "border-radius")).toBe("var(--radius-panel)");
-    expect(declaration(waiting, "font-size")).toBe("var(--text-secondary)");
   });
 
-  it("never_lets_the_waiting_chip_be_worn_as_a_modifier_of_the_state_chip", () => {
+  it("has_no_waiting_chip_rule_left_for_a_new_control_to_wear_without_re_deciding_it", () => {
+    // The absence, asserted rather than left to the sheet's prose. A rule with nothing
+    // wearing it is worse than no rule: the next person who needs a chip that *asks* for
+    // something finds a ready-made one and takes none of the decisions inside it, and two
+    // of those decisions cost something to get right: that such a chip is its own control
+    // and never a `.chip` modifier, and that its amber is Paper Chrome's block rather than
+    // the dot colour, which `contrast.test.ts` caught at 2.70 under Paper.
+    expect(
+      rules().filter((r) => /(^|[\s,]).chip-waiting\b/.test(r.selector)).map((r) => r.selector),
+      "a `.chip-waiting` rule is back; base.css keeps the argument and not the rule",
+    ).toEqual([]);
+    expect(CSS).not.toMatch(/\.chip-waiting-/);
+  });
+
+  it("never_lets_a_chip_that_asks_be_worn_as_a_modifier_of_the_state_chip", () => {
     // Six pixels of height and one pixel of corner is the difference between a label you
     // glance past and a button you are meant to press. A class string carrying both would
-    // be a control that is neither.
-    // The class attribute alone. `data-testid="waiting-chip"` is a handle for a test to
-    // find the control by, not a second class on it.
+    // be a control that is neither. Kept pointed at the old name because that is the
+    // spelling a revert would reach for, and it costs one regex to keep the trap set.
     const both = SOURCES.flatMap((s) =>
-      [...s.text.matchAll(/className="([^"]*chip-waiting[^"]*)"/g)]
-        .filter((m) => /(^|\s)chip(\s|$)/.test(m[1]!))
-        .map((m) => at(s.name, s.text, m.index)),
+      [...s.text.matchAll(/className="([^"]*chip-waiting[^"]*)"/g)].map((m) =>
+        at(s.name, s.text, m.index),
+      ),
     );
     expect(both).toEqual([]);
-  });
-
-  it("builds_the_waiting_chip_in_amber_with_no_variant_in_any_other_colour", () => {
-    // It exists only while something is waiting, so a green or red form of it would
-    // describe a state it is never in.
-    //
-    // Three amber tokens now rather than one, and that is the same claim rather than a
-    // looser one: the pill draws Paper Chrome's amber *block* — fill, outline and ink —
-    // where it used to draw one dot colour three ways. `contrast.test.ts` has why: the
-    // one amber on the block's own fill measures 2.70 under Paper.
-    expect(declaration(rule(".chip-waiting"), "border")).toBe(
-      "1px solid var(--tervin-amber-line)",
-    );
-    expect(declaration(rule(".chip-waiting"), "background")).toBe("var(--tervin-amber-bg)");
-    expect(declaration(rule(".chip-waiting"), "color")).toBe("var(--tervin-amber-ink)");
-    expect(CSS).not.toMatch(/\.chip-waiting-/);
   });
 });
 
@@ -838,27 +909,26 @@ describe("teal as text", () => {
       .map((r) => r.selector);
     expect(
       asText.sort(),
-      `A rule paints text in the accent. The product sanctions two components for that — ` +
+      `A rule paints text in the accent. The product sanctions one component for that: ` +
         `the changed-file link, which is the only row that leaves the surface it is drawn ` +
-        `on, and the identity lockup, which is a logotype and not information — plus the ` +
-        `anchor default and the tone utility. An exception nobody can find is an exception ` +
-        `everybody copies; see docs/COMPONENTS.md.`,
-      // `.lockup` is the second, and it is the one entry here that is not a link. Every
-      // other accent-as-text site is something you can go to: an anchor, the tone
-      // utility on a selection mark, the changed-file row. The lockup is the product's
-      // own name — the single place on screen where the accent is an identity rather
-      // than a state or a destination — and it is a `<button>`, so it colours its own
-      // text rather than borrowing `a`'s. What keeps this from being the exception that
-      // opens the list is that there is exactly one application name.
+        `on, plus the prompt glyph, the anchor default and the tone utility. An exception ` +
+        `nobody can find is an exception everybody copies; see docs/COMPONENTS.md.`,
+      // **`.lockup` was the second and has left.** It was the product's own name set in
+      // the accent, the single place on screen where the colour was an identity rather
+      // than a state or a destination, and what it coloured was the word `tervin` beside
+      // the mark. The wordmark is the design's own image now, so the declaration painted
+      // nothing that renders and went with the text. The identity reading did not go with
+      // it: the accent is the far stop of the mark's own gradient, which
+      // `design/accent.test.ts` holds.
       //
-      // `.run-glyph` is the third and it is the only one of the four that the discipline
+      // `.run-glyph` is the second and it is the only one of the four that the discipline
       // names outright: **a prompt glyph** is one of the six entries on spec 20.8's own
       // list, and it was drawn inline at its call sites until the run row made it a
       // component. It is a character rather than a word — `❯`, standing in for the prompt
       // a shell drew — so it is text to this scan and a mark to a reader, which is why it
       // needs the entry here and does not need an argument of its own beyond the one the
       // discipline already carries.
-    ).toEqual([".file-link", ".lockup", ".run-glyph", ".tone-teal", "a"]);
+    ).toEqual([".file-link", ".run-glyph", ".tone-teal", "a"]);
   });
 
   it("accounts_for_every_place_the_tone_utility_is_worn", () => {
@@ -867,10 +937,11 @@ describe("teal as text", () => {
     );
     // Four, and they are two different jobs rather than one worn four times.
     //
-    // `App.tsx` is the original and it is a selection marker rather than a sentence: the
-    // ✓ against the agent profile in force. Same role as `.dot-teal` one class up, drawn
-    // as a glyph because it sits in a list where the other rows have nothing in that
-    // column.
+    // `shell/TopBar.tsx` is the original and it is a selection marker rather than a
+    // sentence: the ✓ against the agent profile in force. Same role as `.dot-teal` one
+    // class up, drawn as a glyph because it sits in a list where the other rows have
+    // nothing in that column. It was in `App.tsx` until the v3 shell took the bar out of
+    // there; the profile menu moved with it and the role did not change.
     //
     // The other three are the redesign's one meaning for this colour — *this needs you* —
     // and each is the same fact said in the same words, which is what keeps them from
@@ -894,10 +965,10 @@ describe("teal as text", () => {
     // which the gate word should be a component that owns both arms and both tooltips,
     // the way `FilterChip` took the chips.
     expect(uses.map((u) => u.split(":")[0]).sort()).toEqual([
-      "App.tsx",
       "components/AgentDeck.tsx",
       "components/ApprovalInbox.tsx",
       "components/ApprovalInbox.tsx",
+      "shell/DefaultAgentChip.tsx",
     ]);
   });
 
@@ -929,18 +1000,21 @@ describe("the chrome swatch, the nav badge and the tab label", () => {
     expect(settings.text).toMatch(/linear-gradient\(135deg, \$\{c\.tokens\.bg\}/);
   });
 
-  it("draws_the_nav_badge_as_a_bare_count_with_no_border_and_no_fill", () => {
-    const badge = rule(".nav-badge");
-    expect(declaration(badge, "font-size")).toBe("var(--text-tag)");
-    expect(declaration(badge, "color")).toBe("var(--tervin-dim)");
-    expect(declaration(badge, "border")).toBeNull();
-    expect(declaration(badge, "background")).toBeNull();
-    // Tabular figures, because 1 and 2 must not move the label beside them as the count
-    // changes — the badge sits inside the button, before nothing and after the label.
-    expect(declaration(badge, "font-variant-numeric")).toBe("tabular-nums");
-    const app = SOURCES.find((s) => s.name === "App.tsx")!;
-    const badgeTag = openingTag(app.text, app.text.indexOf('className="nav-badge"'));
-    expect(badgeTag).not.toMatch(/chip/);
+  it("keeps_no_nav_badge_rule_in_the_sheet_now_that_nothing_wears_one", () => {
+    // This test used to read the rule and then check the call site in `App.tsx` for a
+    // chip. The dock that drew the badge went with phase 2b, `indexOf` returned -1, and
+    // `openingTag` was handed the whole file from position 0: the last assertion passed on
+    // text that had nothing to do with a badge. So the claim is inverted rather than
+    // repaired. An orphaned rule is worse than an absent one, because the next person to
+    // want a count beside a label finds a ready-made treatment and wears it without
+    // re-taking any of the decisions in it, and the argument survives as prose in the sheet
+    // where a reader looking for the rule will find it.
+    expect(rules().filter((r) => r.selector.includes(".nav-badge"))).toEqual([]);
+
+    // Both halves, because deleting the rule while a call site kept the class would be the
+    // same defect the other way up: an element asking for a treatment nothing declares.
+    const wearing = SOURCES.filter((s) => s.text.includes("nav-badge")).map((s) => s.name);
+    expect(wearing).toEqual([]);
   });
 
   it("gives_the_tab_chrome_only_while_it_is_the_near_end_of_the_well", () => {
@@ -1223,13 +1297,21 @@ describe("the event feed's row, and the dock under it", () => {
     expect(declaration(rule(".diagnostics-dock"), "border-top")).toBeNull();
     expect(declaration(rule(".diagnostics-dock.is-framed"), "border-top"))
       .toBe("1px solid var(--tervin-hairline)");
-    // `--hairline` and not `--line`: this divides two parts of one framed region. Review's
-    // dock separates two regions and takes the louder rule, which is the pair that says
-    // the two docks are one geometry with two boundaries rather than two components.
-    expect(declaration(rule(".review-dock"), "border-bottom"))
-      .toBe("1px solid var(--tervin-line)");
-    expect(declaration(rule(".diagnostics-dock"), "height"))
-      .toBe(declaration(rule(".review-dock"), "height"));
+    // `--hairline` and not `--line`: this divides two parts of one framed region, where
+    // Review's dock separated two regions and took the louder rule. That pair said the two
+    // docks were one geometry with two boundaries rather than two components, and half of it
+    // is gone: `.review-dock` was deleted with the width that chose it, because the v3
+    // window minimum puts `NARROW` out of reach and a rule nothing wears is worse than no
+    // rule. So what is asserted is the half that is still drawn, plus the absence of the
+    // half that is not, because a rule coming back without a wearer is exactly what this
+    // census is for.
+    expect(
+      /\n\.review-dock\s*\{/.test(CSS),
+      "`.review-dock` is back and no width the window permits can reach it",
+    ).toBe(false);
+    // The token survives its rule, and this is what makes that honest rather than dead: the
+    // diagnostics dock is its one wearer and reads it at the value the argument gives.
+    expect(declaration(rule(".diagnostics-dock"), "height")).toBe("var(--review-dock-h)");
   });
 });
 
@@ -1363,7 +1445,7 @@ describe("two things this pass found and did not build, recorded so they are not
     expect(checkboxes.length, "the native checkboxes this would replace").toBeGreaterThan(10);
   });
 
-  it("records_the_nine_call_sites_that_draw_a_pressed_control_inline", () => {
+  it("records_the_eight_call_sites_that_draw_a_pressed_control_inline", () => {
     // The pair `Choice` replaced inside Settings — an accent border and an accent label
     // on a `.btn` that is one of several — is written inline at nine more call sites in
     // seven other files. A `.btn[aria-pressed="true"]` rule would collapse all ten and
@@ -1393,7 +1475,10 @@ describe("two things this pass found and did not build, recorded so they are not
         `here that is a component rather than a copy — a new name beside it is a surface ` +
         `that reached for the pattern instead.`,
     ).toEqual([
-      "App.tsx",
+      // `App.tsx` left this list in phase 2b, and it is the direction the list wants to
+      // be read in: its one entry was the dock's Settings button, drawn with the accent
+      // pair because Settings was a dialog rather than a place to be. Settings is a
+      // surface now and its row in the switcher is marked the way the other eleven are.
       "components/CommandHistory.tsx",
       // History's two went the other way, which is the direction this list wants to be
       // read in: its filter buttons and its tag chips are `FilterChip` now, and that
@@ -1455,21 +1540,25 @@ describe("two things this pass found and did not build, recorded so they are not
     ).toEqual([]);
 
     // And the ones that carry `aria-pressed` and draw no accent outline, named so the
-    // distinction is on the record rather than inferred from an absence. Three of the
-    // four are deliberate and the fourth is a finding this describe block exists to hold.
+    // distinction is on the record rather than inferred from an absence. All but one are
+    // deliberate and that one is a finding this describe block exists to hold.
     //
     // Deliberate, because the label is the state and a second copy of it in colour would
     // be saying the same thing twice:
     //
     // - `ContextInspector.tsx` — "Pin" / "Unpin".
-    // - `App.tsx`, the status rail's inspector toggle — "show inspector" / "hide
-    //   inspector".
+    // - The status bar's inspector toggle, "show inspector" / "hide inspector", which
+    //   is not on this list at all any more, and that is the one departure worth naming.
+    //   It was `.btn btn-xs` in the status rail and then in the band that replaced it; it
+    //   is the Glow ghost button at the `band` rung now, so it is outside a census of
+    //   `.btn`. The argument did not change with the class: the label is the state, and
+    //   `glow.css` draws the same pressed lift the base sheet draws.
     // - `ReviewPanel.tsx` — "Mark reviewed" / "Reviewed ✓", the redesign's, and it draws
     //   a `--tervin-green` outline as well. Green is what green means everywhere here,
     //   and it is reinforcement: the word already changed.
     //
-    // **The fourth is `App.tsx`'s second entry — the tab strip's `files` toggle — and it
-    // is the reason `base.css` now has a `[aria-pressed="true"]` rule for `.btn`.** Its
+    // **The third is `App.tsx`'s only entry now, the tab strip's `files` toggle, and it
+    // is the reason `base.css` has a `[aria-pressed="true"]` rule for `.btn`.** Its
     // label is the noun `files` in both states and the only other copy of the state was
     // the `title`, so a sighted reader was told which way the explorer is set by nothing
     // at all: not by the word, not by a fill, and not by an outline. That is one step
@@ -1493,14 +1582,13 @@ describe("two things this pass found and did not build, recorded so they are not
     );
     expect(
       wordy.sort(),
-      `A pressed \`.btn\` draws no accent outline. Three do, on purpose — their label is ` +
-        `the state ("Pin"/"Unpin", "show inspector"/"hide inspector", "Mark ` +
-        `reviewed"/"Reviewed") — and the fourth, the tab strip's \`files\`, is the ` +
+      `A pressed \`.btn\` draws no accent outline. Three do, on purpose, because their ` +
+        `label is the state ("Pin"/"Unpin", "Compare"/"Back to the file", "Mark ` +
+        `reviewed"/"Reviewed"), and the fourth, the tab strip's \`files\`, is the ` +
         `control that says what it is doing once for a screen reader and not at all for ` +
         `anybody looking at it. A new name here needs the label to carry the state or ` +
         `the state to be drawn.`,
     ).toEqual([
-      "App.tsx",
       "App.tsx",
       "components/ContextInspector.tsx",
       // The file panel's Compare toggle, and it is the deliberate kind: "Compare" against

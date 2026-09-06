@@ -323,12 +323,14 @@ const FILTERS: readonly {
  * `docs/COMPONENTS.md`'s rule about fixed widths satisfied: no fixed track here holds
  * text in a face or a language Tervin does not choose.
  *
- * Narrow drops `When` rather than squeezing all five, and the stamp moves into the
- * tooltip on `What happened` in the same breath. A column that survived by becoming
- * unreadable would be worse than one that moved.
+ * **There was a second track list for a narrow window and it is gone.** `COLUMNS_NARROW`
+ * dropped `When` rather than squeezing all five, and moved the stamp into the tooltip on
+ * `What happened` in the same breath, which was the right trade at the width it was written
+ * for: a column that survived by becoming unreadable would be worse than one that moved. It
+ * was chosen by `window.innerWidth < 860`, and the window config refuses anything under
+ * 1280, so nothing could reach it.
  */
 const COLUMNS = "158px minmax(0, 1fr) 132px 132px 66px";
-const COLUMNS_NARROW = "158px minmax(0, 1fr) 132px 132px";
 
 /**
  * The two controls beside the seal, at the height of the field under them.
@@ -364,7 +366,7 @@ const LABELS = [
   { label: "When" },
 ] as const;
 
-export function LedgerSurface({ narrow }: { narrow?: boolean }) {
+export function LedgerSurface() {
   const s = useWorkspace();
   const [runs, setRuns] = useState<SealedRun[] | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
@@ -734,10 +736,7 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
             minWidth: 0,
           }}
         >
-          <DataTable
-            columns={narrow ? COLUMNS_NARROW : COLUMNS}
-            labels={narrow ? LABELS.slice(0, 4) : LABELS}
-          >
+          <DataTable columns={COLUMNS} labels={LABELS}>
             {shown.map((run) => {
               const who = whoRan(run.actor);
               const gate = stoppable(run);
@@ -819,12 +818,12 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
                     // `exit 101` half a character left of the 0 above it and the column
                     // stops being one.
                     numeric
-                    // The host's own phrase for the outcome, the duration, and — where the
-                    // column holding it has been dropped — when it started. The short form
-                    // in the cell is a summary and this is what it summarised.
-                    why={[OUTCOME_LABEL[run.outcome], took, narrow ? at.full : null]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    // The host's own phrase for the outcome and the duration. The short
+                    // form in the cell is a summary and this is what it summarised. It also
+                    // carried the start time while a narrow window dropped the column
+                    // holding it; the column is always drawn now, so a second copy of the
+                    // stamp here would be one fact in two tooltips on one row.
+                    why={[OUTCOME_LABEL[run.outcome], took].filter(Boolean).join(" · ")}
                   />
                   {/* The quietest column in the table, and the redesign draws it that way
                       on purpose: a clock is what a row is found by rather than what it is
@@ -832,9 +831,7 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
                       row's own 12.5px chrome sans — the redesign's 11 is between two rungs
                       on this type scale and `.chip`'s note in `base.css` refuses a sixth
                       size half a pixel from two others, so it rounds to 11.5. */}
-                  {!narrow && (
-                    <Cell text={at.short} why={at.full} numeric className="mono meta dim" />
-                  )}
+                  <Cell text={at.short} why={at.full} numeric className="mono meta dim" />
                 </DataRow>
               );
             })}

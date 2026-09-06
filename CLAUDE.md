@@ -10,6 +10,21 @@ and Tervin Rules (risk classification and permission gating) on top.
 It explains why the boundaries are where they are, which will stop a well-intentioned
 refactor from removing a constraint that exists on purpose.
 
+# Repository-specific agent policy
+
+This repository is built from source by its owner and holds no customer data. The boundaries
+that matter are the honesty rule below, the consent rule for anything sent to a pane, and
+SECURITY.md's rule that nothing leaves this machine without the user attaching it.
+
+- Claude must retain all architecture, security, and migration decisions.
+- Before modifying the rules engine's policy, approvals or audit, the ledger's seal, the
+  SQLite schema in `block-engine`, the IPC command surface in `tervin-app`, or the
+  shell-integration hooks, write a plan and request an adversarial Codex review.
+- Run `pnpm exec vitest run --maxWorkers=4`, `cargo test --workspace --no-fail-fast`,
+  `pnpm lint` and `pnpm typecheck` before calling work done.
+- Codex may modify only isolated implementation and test files unless Claude
+  explicitly expands its scope.
+
 ## Local-model delegation
 
 Use the houtini-lm MCP server to delegate self-contained, low-risk tasks to
@@ -51,7 +66,12 @@ tervin daemon start      # also: status, stop
 # Rust tests, including real PTYs and real subprocesses. `--no-fail-fast` because
 # without it one failing binary stops the run and understates the total.
 cargo test --workspace --no-fail-fast
-pnpm exec vitest run     # UI tests
+
+# UI tests. `--maxWorkers=4` because an uncapped run starved on a loaded machine on
+# 2026-09-03: workers timed out at 416 to 921 seconds against a load average of 51 and 70,
+# with no assertion failure anywhere, and every file named in the timeout passed in
+# milliseconds when run alone. The cap is a bound on how many the run competes with.
+pnpm exec vitest run --maxWorkers=4
 pnpm typecheck           # both projects: tsconfig.json, then tests/e2e/tsconfig.json
 cargo fmt && cargo clippy
 ```
@@ -160,11 +180,21 @@ crates/rules-engine       risk classification, policy, approvals, audit, the Gui
 crates/agent-runtime      the AgentRuntime interface and every adapter
 crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
 ui/                       React 19 + xterm.js workspace
+ui/src/shell              the frame: the top bar, the surface rail, the status bar, the toast host
+ui/src/design/glow        the component library every surface is composed from
 ```
 
 `tervin-core` depends on none of the others by design. Everything shared — the event
 names, `Tier`, `CapabilityLevel`, `RiskAssessment` — lives there, so a change to the
 vocabulary is a compile error everywhere it matters rather than a runtime mismatch.
+
+`ui/src/shell` is the furniture the window draws around a surface and `ui/src/components`
+is the surfaces themselves, which is why the frame has a row of its own: a change to the
+bar and a change to a surface land in different directories. `ui/src/design/glow` is the
+vocabulary both are built out of. `docs.cratemap.test.ts` holds the crate rows against
+`docs/ARCHITECTURE.md` and reads none of the `ui` ones, which its own header says is
+deliberate: they are not crates, and the two documents describe the UI at different
+resolutions.
 
 `.tervin/` is the project's own committed directory of workflows, notebooks, saved
 commands and launch configurations. `block-engine` parses it and can do nothing else
@@ -229,12 +259,35 @@ Breaking one of these looks harmless and is not.
   an `ArrayBuffer`.
 - **Panes are a tree, not a list.** Splitting one half of an existing split is the
   second thing anyone does in a terminal, and a list cannot express it.
-- **There are seven surfaces and exactly one list of them.** `SURFACES` is exported from
-  `App.tsx` and the command palette reads it rather than declaring its own. This is a
-  defect that already happened: the palette built its Surface rows from a literal of its
-  own, the copy fell a member behind, and History — bound to a chord, drawn in the nav,
-  named in the keymap's action table — was the one surface a search could not find. Two
-  lists cannot disagree if there is one.
+- **There are twelve surfaces and exactly one list of them.** `SURFACES` is exported from
+  `App.tsx`, and the surface rail, the tab row, the command palette, the keymap's dispatch
+  and every test that enumerates surfaces read it rather than declaring their own. This is
+  a defect that already happened: the palette built its Surface rows from a literal of its
+  own, the copy fell a member behind, and History was the one surface a search could not
+  find, while being bound to a chord, drawn in the nav and named in the keymap's action
+  table. Two lists cannot disagree if there is one.
+
+  **Five carry `tab: true`, which is a second rendering rather than a second list.**
+  Terminal, Board, Agents, Specs and Settings; `TAB_SURFACES` is that filter, and
+  `shell/TopBar.tsx`'s tab row is what reads it. The rail draws all twelve and the row
+  draws those five, and `marks_the_surface_you_are_on_exactly_once_in_each_rendering` in
+  `shell/shell.dom.test.tsx` walks every surface through both so the two renderings cannot
+  disagree about where you are.
+  **Three files write surface ids a second time, and each of the three is bound back to
+  the one list.** `lib/keymap.ts`'s action table writes all twelve and cannot avoid it,
+  because `App.tsx` imports that module and the reverse would be a cycle;
+  `every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does` in
+  `app.keybindings.dom.test.tsx` sees both files and fails when they disagree.
+  `design/glow/icons.tsx`'s `RAIL_ICONS` writes all twelve as the keys of the glyph table,
+  and what binds it is a type rather than a test: `RailIconName` is `keyof typeof
+  RAIL_ICONS`, `SurfaceRail.tsx`'s `RailGlyph` takes that parameter, and a surface with no
+  glyph fails to compile. `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the four that
+  have nothing behind them, and `empty.dom.test.tsx` fails both ways on it: on an id
+  `SURFACES` does not hold, which nothing would ever reach, and on one `App.tsx` renders a
+  surface for anyway, which would draw the absence over something built. **Four are
+  not built yet**, Overview, Board, Runs and Insights, and each says so on its own face
+  and names the specification, because a surface missing from the rail is this defect and
+  one that switches to a blank rectangle is a silent disabled control.
 - **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
   created and cleared only after a frame paints; a surviving marker steps down
   `webgl → canvas → dom` on next launch.
@@ -356,7 +409,7 @@ DESIGN.md argues it where the table is.
 
 **Gradient and glow encode state and focus only.** An idle, unselected, not-running element
 carries neither, and glass is honest about where it shows: blur over a flat background is
-invisible, so the material reads on overlays, modals, the palette, the dock and anything
+invisible, so the material reads on overlays, modals, the palette, the toasts and anything
 over the terminal well.
 `a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` in `chrome.test.ts`
 holds it over the stylesheets as text, by selector rather than by whether the value exists.

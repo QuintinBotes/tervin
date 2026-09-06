@@ -94,6 +94,10 @@ import { PlanSurface } from "./PlanSurface";
 import { PromptHistory } from "./PromptHistory";
 import { SavedCommands } from "./SavedCommands";
 import { ThreadPanel } from "./ThreadPanel";
+import { UNBUILT, UnbuiltSurface } from "./UnbuiltSurface";
+// Aliased, because this file already has a `SURFACES` of its own: the accounting table
+// below, which is a component census rather than the shell's list of places.
+import { SURFACES as SHELL_SURFACES } from "../App";
 
 // ------------------------------------------------------------------ the source scan
 
@@ -721,49 +725,11 @@ const SITES: Site[] = [
       "read as one: the sentence says what writes an entry.",
   },
 
-  {
-    file: "components/TasksSurface.tsx",
-    says: "This project has no runnable sequences.",
-    kind: "list",
-    routes: [{ path: ".tervin/workflows/" }],
-    because:
-      "The same answer the Workflows panel gives, for the same reason: Tervin reads " +
-      "`.tervin/` and never writes it, so there is no control here that would create a " +
-      "sequence and there must not be one. The sentence names the directory and the " +
-      "format, which is what a reader can act on.",
-  },
-  {
-    file: "components/TasksSurface.tsx",
-    says: "No triggers.",
-    kind: "list",
-    routes: [{ path: "Settings → Triggers" }],
-    because:
-      "The chord that opens the editor is already on screen, two lines above this " +
-      "sentence, in the line stating that Settings → Triggers is the editor and this " +
-      "column is where a trigger is watched. A key cap here would be the second cap for " +
-      "one action on one screen, which is the failure the `derived` kind exists to name. " +
-      "So the sentence names the screen in prose and the file a project commits its own " +
-      "to — and that half is a genuine refusal: Tervin reads `.tervin/` and never writes " +
-      "it, so no control here could create one.",
-  },
-  {
-    file: "components/TasksSurface.tsx",
-    says: "No background work this session.",
-    kind: "list",
-    // A control rather than a chord, because there is no chord: the index walk is the
-    // one piece of background work the interface can ask for, and the button that asks
-    // for it is in the header above the sentence.
-    routes: [{ control: "Rebuild the file index" }],
-  },
-  // Gone with the column it lived in, and recorded here rather than silently dropped.
-  // The surface was a list on the left and a detail pane on the right, and the pane said
-  // "Choose a sequence to see the exact command lines it would submit. Nothing is
-  // submitted from this column until they have been read and Run is pressed." — a
-  // `prompt`, because nothing was missing and nothing had been chosen yet. The redesign
-  // opens every sequence at once, so there is no selection to prompt for; the half of
-  // that sentence which was a promise rather than an instruction is still on the
-  // surface, in the group's own line: Tervin reads `.tervin/` and runs none of it, and a
-  // sequence lists every line before it submits one.
+  // The Tasks surface had three sites here, its sequences list, its triggers column and
+  // its background-work list, and they went with the surface in phase 2b. The background
+  // work is drawn by the Deck, whose own empty state is recorded above; the other two were
+  // second readings of `.tervin/` that the Workflows panel and Settings → Triggers each
+  // already draw, and both of those are still here with their `path` routes intact.
 
   {
     file: "components/ThreadPanel.tsx",
@@ -913,14 +879,6 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   // way — the reasoning is at the top of its `return` — and the sentence it draws at zero
   // is enumerated above like every other one.
   "components/ApprovalInbox.tsx": { lists: true },
-  "components/AppMenu.tsx": {
-    lists: false,
-    because:
-      "Six rows written out at the call site, three of them links. Nothing in the card " +
-      "is gathered from anywhere, so there is no count that can come back zero: the one " +
-      "state a row has beyond being pressable is the build having no opener, and that " +
-      "is a refusal with its own sentence rather than an absence.",
-  },
   "components/ApprovalSheet.tsx": {
     lists: false,
     because:
@@ -957,7 +915,7 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/HistorySurface.tsx": { lists: true },
   "components/LedgerSurface.tsx": { lists: true },
   "components/KeyReference.tsx": { lists: true },
-  "components/Mark.tsx": { lists: false, because: "The wordmark: one inline SVG and no data." },
+  "components/Mark.tsx": { lists: false, because: "The mark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { lists: true },
   "components/Notebook.tsx": { lists: true },
   "components/PaneTree.tsx": {
@@ -1001,7 +959,17 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
     lists: false,
     because: "One key cap. It is what the empty states in this table are drawn with.",
   },
-  "components/TasksSurface.tsx": { lists: true },
+  "components/UnbuiltSurface.tsx": {
+    lists: false,
+    because:
+      "The four surfaces the v3 build has not written yet, each drawing the Glow " +
+      "library's `Empty` rather than a `.empty` of its own, so the sentence is a prop " +
+      "and the block the scan above reads is `design/glow/Empty.tsx`'s, recorded there. " +
+      "What holds the words is the mounted claim below, " +
+      "`every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification`, " +
+      "which reads each absence and its route off the rendered surface. That is stronger " +
+      "than a recorded fragment, because it is what a reader sees.",
+  },
   "components/TerminalPane.tsx": {
     lists: false,
     because:
@@ -1220,26 +1188,22 @@ describe("an empty state names one action and the route to it", () => {
     // the list, and it is also the easiest route to reach for when writing a sentence is
     // hard. Pinned at nine so a tenth is a decision made here rather than a drift.
     //
-    // The Tasks surface's sequences list was added deliberately: it lists the same
-    // `.tervin/` workflows the Workflows panel does, so an empty Tasks list has the same
-    // refusal behind it, since Tervin reads that directory and never writes it. Giving
-    // that one a control would mean inventing a writer for `.tervin/`, which is the
-    // thing the rule exists to stop.
+    // Seven since phase 2b, and the two that left were the Tasks surface's: its
+    // sequences list, which was the same `.tervin/` refusal the Workflows panel still
+    // carries, and its triggers group, whose route was a chord already drawn two lines
+    // above it. Both went with the surface rather than being argued away.
     //
-    // The triggers group is the only one of them whose route is a *chord that is already
-    // drawn*. It states the division, Settings is the editor and this column watches, and
-    // prints the binding for `settings.open` in that line, which is on screen whether the
-    // list is empty or not. A cap in the empty state under it would be two caps for one
-    // action on one screen, and the `derived` kind exists precisely to name that as a
-    // failure one level up from the element.
+    // The four surfaces the build has not written yet are deliberately not in this
+    // count. They route by `path` too, at the Glow `Empty` rather than at a site of
+    // their own, and the reason is the same refusal one level up: nothing a reader can
+    // press builds a surface, so the sentence names the specification. They are counted
+    // by `UNBUILT` and asserted in the mounted half.
     const paths = SITES.filter((s) => (s.routes ?? []).some((r) => "path" in r));
     expect(paths.map((s) => `${s.file} — ${s.says ?? "(computed)"}`)).toEqual([
       "components/ConnectionsPanel.tsx — An arrangement is the tabs and panes you are in",
       "components/ProjectInstructions.tsx — No instruction files here.",
       "components/ReviewPanel.tsx — (computed)",
       "components/SettingsPanel.tsx — Nothing recorded yet.",
-      "components/TasksSurface.tsx — This project has no runnable sequences.",
-      "components/TasksSurface.tsx — No triggers.",
       "components/Workflows.tsx — This project has no workflows.",
       "components/WorkspaceDirectory.tsx — This project has no .tervin/ directory.",
       "components/WorkspaceDirectory.tsx — and nothing in it yet.",
@@ -1338,7 +1302,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
   });
 
   it("the_plan_surface_offers_the_chord_that_reaches_agents", () => {
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const { text, caps } = routeOf(container);
     expect(text).toContain("No Thread selected");
     expect(caps).toEqual([chordFor("surface.agents")]);
@@ -1393,7 +1357,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     // else would produce a plan; a runtime that reports none is `unavailable` and gets no
     // offer at all, which the source scan records and this proves is not a chord.
     planThread({ level: "supported" }, "claude-code", [PLAN_MODE]);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const { text, caps } = routeOf(container);
     expect(text).toContain("has not proposed a plan");
     expect(caps).toEqual([chordFor("thread.new")]);
@@ -1409,7 +1373,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
       "Two routes, each with a condition. `ExitPlanMode` is only offered to a session " +
       "started in plan mode; otherwise a file written into the plans directory is the plan.";
     planThread({ level: "partial", note }, "claude-code", [PLAN_MODE]);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const { text, caps } = routeOf(container);
     expect(text).toContain(note);
     expect(text).not.toContain("does not report plans");
@@ -1428,7 +1392,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
       "Codex reports a plan when it makes one, but `codex exec` has no way to ask for " +
       "plan mode.";
     planThread({ level: "partial", note }, "codex", []);
-    const { container } = render(<PlanSurface narrow={false} />);
+    const { container } = render(<PlanSurface />);
     const { text, caps } = routeOf(container);
     expect(text).toContain(note);
     expect(text).not.toContain("Start mode");
@@ -1451,7 +1415,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     // shell" — the same offer twice, six inches apart, which reads as two things to do.
     vi.spyOn(api, "blockTagsAll").mockResolvedValue([]);
     vi.spyOn(api, "blockHostsAll").mockResolvedValue([]);
-    const { container } = render(<HistorySurface narrow={false} />);
+    const { container } = render(<HistorySurface />);
     await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
 
     const caps = [...container.querySelectorAll(".empty kbd, .empty-row kbd")].map(
@@ -1680,5 +1644,124 @@ describe("a workspace with nothing in it lands somewhere legible", () => {
     expect([...empty.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual([
       chordFor("pane.new"),
     ]);
+  });
+});
+
+describe("a surface the v3 build has not written yet", () => {
+  /**
+   * Every id `SURFACES` holds, and the four `UNBUILT` claims are not written.
+   *
+   * Aliased to `SHELL_SURFACES` on the import, because this file's own `SURFACES` is the
+   * component census further up. Read through a function rather than once at the top of
+   * the `describe` for a second reason: `UnbuiltSurface.tsx` imports `App.tsx` and
+   * `App.tsx` imports it back, and the component reads the list at render time for that
+   * same reason, which its own comment gives.
+   */
+  const lists = () => ({
+    all: SHELL_SURFACES.map((surface) => surface.id),
+    absent: UNBUILT.map((entry) => entry.surface),
+  });
+
+  /**
+   * Every `s.surface === "id"` comparison `App.tsx` writes, which is how the surface area
+   * decides what to render.
+   *
+   * Read as source rather than by mounting, because the claim is about the *set* of
+   * surfaces the switch has a case for, and mounting answers one surface at a time. A
+   * couple of these comparisons are outside the switch, which makes this a superset of
+   * the switch's own ids and so makes the assertion below stronger rather than weaker: an
+   * id in `UNBUILT` must not be compared against anywhere in that file.
+   */
+  function comparedInApp(): Set<string> {
+    const source = read("App.tsx");
+    const found = [...source.matchAll(/s\.surface === "([a-z]+)"/g)].map(([, id]) => id!);
+    // A regex that had stopped matching would make the emptiness assertion below pass
+    // against nothing at all, which is the one way this guard can go quiet.
+    expect(found.length, "no surface comparison was found in App.tsx").toBeGreaterThan(5);
+    return new Set(found);
+  }
+
+  /**
+   * The list and the one list agree.
+   *
+   * `App.tsx` mounts `UnbuiltSurface` unconditionally, on every surface, and the component
+   * decides for itself whether to draw. That is deliberate, so the set of unwritten
+   * surfaces lives in one place; the cost is that an entry left behind when its surface is
+   * built would paint "not built in this tree yet" over the thing that was built. Nothing
+   * about that would look wrong in a diff, so it is a test.
+   */
+  it("names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for", () => {
+    const { all, absent } = lists();
+    expect(
+      absent.filter((id) => !all.includes(id)),
+      "UNBUILT names a surface that is not in SURFACES, so nothing would ever reach it",
+    ).toEqual([]);
+
+    const rendered = comparedInApp();
+    expect(
+      absent.filter((id) => rendered.has(id)),
+      "a surface is both in UNBUILT and rendered by App.tsx, so the absence is drawn " +
+        "over whatever was built. Delete the UNBUILT entry in the commit that builds it.",
+    ).toEqual([]);
+
+    // And the four are still four, in rail order, so the set moving is a decision made
+    // here rather than a line that drifted.
+    expect(absent).toEqual(["overview", "board", "runs", "insights"]);
+  });
+
+  /**
+   * Each of the four, mounted, read for the two things it is allowed to say.
+   *
+   * The source scan cannot reach these: they draw the Glow library's `Empty`, so the
+   * `.empty` block on disk is that component's and the words arrive as props. What is
+   * asserted instead is what a reader sees: the absence names the surface, the route
+   * names the specification, and the phase says when it arrives.
+   *
+   * **The label is the one list's**, looked up here the way the component looks it up, so
+   * a surface renamed on the rail is renamed in the sentence on its face.
+   *
+   * **And that nothing else is on them.** The honesty rule's failure mode here is not a
+   * missing sentence; it is a surface that looks built. A chip, a count or a control on
+   * one of these would be a picture of a feature the tree does not have, so the claim is
+   * that the whole surface is the sentence.
+   */
+  it("every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification", () => {
+    for (const entry of UNBUILT) {
+      const label = SHELL_SURFACES.find((surface) => surface.id === entry.surface)!.label;
+      const { container } = render(<UnbuiltSurface surface={entry.surface} />);
+      const empty = container.querySelector(".empty") as HTMLElement;
+      expect(empty, `${entry.surface} drew no empty state`).toBeTruthy();
+      const text = empty.textContent ?? "";
+      expect(text).toContain(`The ${label} surface is not built in this tree yet`);
+      // The route: the specification, its section, and which phase writes the surface.
+      expect(text).toContain(
+        "docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md section 6",
+      );
+      expect(text).toContain(`${entry.phase} of the v3 build adds it`);
+      // No key cap, because there is no key: nothing a reader presses builds a surface.
+      expect([...empty.querySelectorAll("kbd")]).toHaveLength(0);
+      // And nothing anywhere on the surface that could be read as a capability.
+      expect(container.querySelectorAll("button")).toHaveLength(0);
+      expect(container.querySelectorAll("input")).toHaveLength(0);
+      cleanup();
+    }
+  });
+
+  it("draws_nothing_at_all_on_a_surface_the_tree_does_have", () => {
+    // The other direction, and the one that would be invisible: a component that drew its
+    // absence over a built surface would put "not built yet" on top of the Ledger. The
+    // eight are the complement rather than a list written here, so a surface built later
+    // is covered by this the moment its `UNBUILT` entry goes.
+    const { all, absent } = lists();
+    const built = all.filter((id) => !absent.includes(id));
+    // A floor rather than the arithmetic identity: `built` is derived as the complement, so
+    // asserting it equals `all` minus `absent` is true by construction and would let an
+    // absence list that grew to cover every surface pass this test over a zero-iteration loop.
+    expect(built.length, "the complement is empty, so this test asserts nothing").toBeGreaterThan(0);
+    for (const surface of built) {
+      const { container } = render(<UnbuiltSurface surface={surface} />);
+      expect(container.textContent, `${surface} was drawn as unbuilt`).toBe("");
+      cleanup();
+    }
   });
 });

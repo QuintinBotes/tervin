@@ -1,7 +1,14 @@
 /**
  * @vitest-environment jsdom
  *
- * What the Tasks surface says about triggers, and what a trigger firing actually does.
+ * What a trigger firing actually does.
+ *
+ * This file was `tasks.triggers.dom.test.tsx` and made these claims by reading the Tasks
+ * surface's trigger rows. That surface is retired; the claims are not, because none of
+ * them was ever about the rows: every one is about `runTriggerCommands`, the gate it
+ * goes through and the Thread it can start. So the readouts moved to the facts they were
+ * a proxy for: the engine's pending set, what reached `pty_write`, and what `thread_start`
+ * was asked for. Reading them there is stronger than reading a row that restated them.
  *
  * **A trigger is an execution path from a non-user event, and that is the whole security
  * question.** Spec 21.5 asks for it to be designed in rather than audited on, so the
@@ -294,14 +301,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function text(testid: string): string | null {
-  return document.querySelector(`[data-testid="${testid}"]`)?.textContent ?? null;
-}
-
-function all(testid: string): Element[] {
-  return [...document.querySelectorAll(`[data-testid="${testid}"]`)];
-}
-
 /** The pane every trigger command would go to, once it can report what one did. */
 function activePaneId(): string {
   const s = useWorkspace.getState();
@@ -315,12 +314,15 @@ async function settle(): Promise<void> {
   });
 }
 
-async function openTasks(): Promise<void> {
+/**
+ * The workspace, mounted, on the surface a trigger's command is submitted at.
+ *
+ * The Terminal surface rather than any other: what these tests exercise is a command
+ * reaching a real pane's prompt, and a pane only draws where the well is.
+ */
+async function openWorkspace(): Promise<void> {
   await mountApp();
-  await act(async () => {
-    useWorkspace.getState().setSurface("tasks");
-  });
-  // Both lists are read on mount; every claim about the column waits on the answer.
+  // Everything the app reads on mount; every claim below waits on those answers.
   await settle();
 }
 
@@ -338,127 +340,10 @@ async function fire(over: Partial<api.TriggerFired> = {}): Promise<void> {
   await settle();
 }
 
-describe("the Tasks surface: what a trigger is and when it last matched", () => {
-  it("reads_a_trigger_as_the_condition_this_build_has_and_what_a_match_does", async () => {
-    vi.spyOn(api, "triggersList").mockResolvedValue(
-      triggerSet({
-        triggers: [
-          trigger({
-            actions: [
-              { action: "capture" },
-              { action: "start_thread", prompt: "Find the cause.", attach_output: true },
-            ],
-          }),
-        ],
-      }),
-    );
-    await openTasks();
-
-    expect(text("tasks-trigger-name")).toBe("Rust error");
-    // The pattern exactly as stored, and the actions in the words the editor uses,
-    // because both halves come from `lib/triggers.ts` and neither screen writes its own.
-    expect(text("tasks-trigger-sentence")).toBe(
-      "when output matches /^error(\\[E\\d+\\])?:/ · note the match on the Block · " +
-        "start a Thread with the output attached",
-    );
-    // Nothing about a push and nothing about a schedule. Spec 21.5's example sentence
-    // names three conditions and this build evaluates one; a column standing empty for
-    // the other two would be the interface implying it can evaluate them.
-    expect(text("tasks-trigger-sentence")).not.toMatch(/push|schedule|09:00/);
-    expect(text("tasks-trigger-state")).toBe("in force");
-    expect(text("tasks-triggers-count")).toBe("1 in force");
-  });
-
-  it("says_it_has_not_matched_since_this_window_opened_rather_than_never", async () => {
-    await openTasks();
-
-    // The narrow claim, and it is narrow because nothing on disk carries a timestamp:
-    // `trigger.rs` counts matches to rate-limit them and keeps no clock. "Never fired"
-    // would be a claim about history this build does not hold.
-    expect(text("tasks-trigger-lastfired")).toBe("Has not matched since this window opened");
-    // And the column says so once, at the top, rather than qualifying every row.
-    expect(text("tasks-triggers-division")).toContain("Times below are this window's");
-  });
-
-  it("draws_the_time_of_a_match_this_window_actually_saw", async () => {
-    await openTasks();
-    await emit(api.TRIGGER_FIRED_EVENT, fired());
-    await settle();
-
-    // Recorded from the event the product handles, not from a call this surface makes:
-    // nothing here polls for a trigger's history, because there is nothing to poll.
-    const at = useWorkspace.getState().triggerFires["t_rust_error"];
-    expect(at, "the match was not recorded").toBeTypeOf("number");
-    expect(text("tasks-trigger-lastfired")).toBe(
-      `Last matched ${new Date(at!).toLocaleTimeString([], { hour12: false })}`,
-    );
-  });
-
-  it("states_that_settings_is_the_editor_and_offers_no_second_one", async () => {
-    await openTasks();
-
-    // The division spec 21.8 draws for Hosts, in the same words and in both files. Two
-    // ways to reach one list is how one of them goes stale, so this column watches and
-    // does not edit.
-    expect(text("tasks-triggers-division")).toContain(
-      "Settings → Triggers is the editor; this is where a trigger is watched",
-    );
-    // No field, no tick box and no Remove: every control that changes a trigger is in
-    // Settings, and a second set of them here would be a second thing to keep in step.
-    const group = document.querySelector('[data-testid="tasks-trigger-row"]')!;
-    expect(group.querySelectorAll("input, textarea, button")).toHaveLength(0);
-  });
-
-  it("tells_a_set_that_could_not_be_read_apart_from_a_set_that_is_empty", async () => {
-    vi.spyOn(api, "triggersList").mockResolvedValue(
-      triggerSet({
-        triggers: [],
-        in_force: 0,
-        unreadable:
-          "Your saved triggers could not be read, so none are running: expected value at line 1. " +
-          "Saving in Settings replaces the stored set.",
-      }),
-    );
-    await openTasks();
-
-    // The host's own sentence, and no empty state under it: "you have written none" and
-    // "the ones you wrote are not running" are different claims, and the second one is
-    // the reason `unreadable` crosses the boundary at all.
-    expect(text("tasks-triggers-unreadable")).toContain("could not be read");
-    expect(all("tasks-triggers-empty")).toHaveLength(0);
-  });
-
-  it("says_which_of_a_committed_triggers_actions_the_project_answer_is_holding", async () => {
-    vi.spyOn(api, "triggersList").mockResolvedValue(
-      triggerSet({
-        triggers: [],
-        project: [
-          trigger({
-            id: "t_committed",
-            name: "Build failed",
-            source: "project",
-            actions: [{ action: "run", command: "make clean" }],
-          }),
-        ],
-        project_consent: { state: "unasked" },
-        in_force: 1,
-      }),
-    );
-    await openTasks();
-
-    // In force, because it is: matching runs nothing, and the pattern is being matched
-    // against every line arriving in every pane. What is held is the action that leaves
-    // the pane, named and counted.
-    expect(text("tasks-trigger-state")).toBe("in force");
-    expect(text("tasks-trigger-note")).toContain("1 command it runs");
-    expect(text("tasks-trigger-note")).toContain("The pattern is matching now");
-  });
-});
-
 describe("a command a trigger asked for goes through the gate a typed one goes through", () => {
   it("a_triggered_high_risk_command_is_not_auto_approved", async () => {
     pendingFor.set("rm -rf /", askAbout("rm -rf /", "req_rm"));
-    await openTasks();
+    await openWorkspace();
     await waitFor(() => expect(paneObservability(activePaneId())).toEqual({ kind: "observed" }));
 
     await fire({ run: ["rm -rf /"] });
@@ -484,33 +369,39 @@ describe("a command a trigger asked for goes through the gate a typed one goes t
     expect(useWorkspace.getState().pendingApprovals[0]!.interceptable).toBe(true);
   });
 
-  it("shows_the_trigger_as_waiting_while_its_question_is_unanswered_and_does_not_answer_it", async () => {
+  it("a_question_a_trigger_raised_stays_unanswered_until_somebody_answers_it", async () => {
     pendingFor.set("rm -rf /", askAbout("rm -rf /", "req_rm"));
-    await openTasks();
+    await openWorkspace();
     await waitFor(() => expect(paneObservability(activePaneId())).toEqual({ kind: "observed" }));
 
     await fire({ run: ["rm -rf /"] });
 
     // Spec 21.5: *a trigger that would run something the current mode cannot approve
     // unattended is shown as waiting and stays waiting. It does not escalate itself.*
-    await waitFor(() => expect(text("tasks-trigger-state")).toBe("waiting"));
-    expect(text("tasks-trigger-note")).toContain("waiting for a decision");
-    // Nothing on the row answers it. The one control in this product that decides a
-    // permission is the approval sheet, and it is not in this column.
-    const row = document.querySelector('[data-testid="tasks-trigger-row"]')!;
-    expect(row.querySelectorAll("button")).toHaveLength(0);
+    //
+    // Read out of the engine's pending set rather than off a row, which is where the
+    // claim actually lives: the Tasks surface drew a "waiting" word from exactly this,
+    // and the surface is gone while the rule is not.
+    await waitFor(() =>
+      expect(useWorkspace.getState().pendingApprovals.map((r) => r.id)).toEqual(["req_rm"]),
+    );
 
-    // It stays waiting for as long as the question does. Time passing is not consent.
+    // It stays waiting for as long as the question does. Time passing is not consent,
+    // and nothing reaches the pane while the question stands.
     await settle();
-    expect(text("tasks-trigger-state")).toBe("waiting");
+    expect(useWorkspace.getState().pendingApprovals.map((r) => r.id)).toEqual(["req_rm"]);
+    expect(written).toEqual([]);
+    expect(api.rulesResolve).not.toHaveBeenCalled();
   });
 
-  it("a_denied_command_is_never_written_and_the_row_stops_waiting", async () => {
+  it("a_denied_command_is_never_written_and_the_question_stops_standing", async () => {
     pendingFor.set("rm -rf /", askAbout("rm -rf /", "req_rm"));
-    await openTasks();
+    await openWorkspace();
     await waitFor(() => expect(paneObservability(activePaneId())).toEqual({ kind: "observed" }));
     await fire({ run: ["rm -rf /"] });
-    await waitFor(() => expect(text("tasks-trigger-state")).toBe("waiting"));
+    await waitFor(() =>
+      expect(useWorkspace.getState().pendingApprovals.map((r) => r.id)).toEqual(["req_rm"]),
+    );
 
     // Answered the way the approval sheet's buttons answer it — the store's own action,
     // with the same payload — rather than by reaching into the runner.
@@ -520,17 +411,19 @@ describe("a command a trigger asked for goes through the gate a typed one goes t
     await settle();
 
     expect(written).toEqual([]);
-    await waitFor(() => expect(text("tasks-trigger-state")).toBe("in force"));
+    await waitFor(() => expect(useWorkspace.getState().pendingApprovals).toEqual([]));
     // Said once, in the rail: a command ran, or did not, in a pane nobody was watching.
     expect(useWorkspace.getState().notices.join("\n")).toContain("Trigger “Rust error”");
   });
 
   it("an_approved_command_is_submitted_once_at_the_pane_s_prompt", async () => {
     pendingFor.set("cargo check", askAbout("cargo check", "req_check"));
-    await openTasks();
+    await openWorkspace();
     await waitFor(() => expect(paneObservability(activePaneId())).toEqual({ kind: "observed" }));
     await fire({ run: ["cargo check"] });
-    await waitFor(() => expect(text("tasks-trigger-state")).toBe("waiting"));
+    await waitFor(() =>
+      expect(useWorkspace.getState().pendingApprovals.map((r) => r.id)).toEqual(["req_check"]),
+    );
 
     await act(async () => {
       await useWorkspace.getState().resolveApproval("req_check", {
@@ -547,7 +440,7 @@ describe("a command a trigger asked for goes through the gate a typed one goes t
 
 describe("a Thread a trigger started is findable in the Deck as the trigger's", () => {
   it("names_the_trigger_that_caused_it_and_attaches_the_block_it_matched_in", async () => {
-    await openTasks();
+    await openWorkspace();
     await fire({
       startThread: [{ prompt: "This build failed. Find the cause.", attachOutput: true }],
     });
@@ -576,7 +469,7 @@ describe("a Thread a trigger started is findable in the Deck as the trigger's", 
   });
 
   it("starts_nothing_and_sends_nothing_for_an_action_that_did_not_ask_to_attach", async () => {
-    await openTasks();
+    await openWorkspace();
     await fire({
       startThread: [{ prompt: "This build failed. Find the cause.", attachOutput: false }],
     });

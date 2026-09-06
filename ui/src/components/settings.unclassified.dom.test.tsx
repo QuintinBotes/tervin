@@ -29,7 +29,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 
@@ -52,7 +52,7 @@ function row(over: Partial<api.UnclassifiedRuntime> = {}): api.UnclassifiedRunti
 beforeEach(() => {
   // A count left behind by one test would decide what the next one draws, and the
   // second test's whole claim is that nothing is drawn.
-  useWorkspace.setState({ agentsUnclassified: null, notices: [], settingsOpen: true });
+  useWorkspace.setState({ agentsUnclassified: null, notices: [] });
   vi.spyOn(api, "agentsUnclassified").mockResolvedValue([]);
   vi.spyOn(api, "eventRawPayload").mockResolvedValue(null);
 });
@@ -68,7 +68,7 @@ afterEach(cleanup);
  * gone from Agents — so what these keep asserting is what the field itself does.
  */
 async function bridgeSection() {
-  const view = render(<SettingsPanel />);
+  const view = render(<SettingsSurface />);
   fireEvent.click(view.getByTestId("settings-nav-bridge"));
   await act(async () => {});
   return view;

@@ -43,7 +43,7 @@ import { CHROMES, applyChrome } from "../design/themes";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { ContextInspector } from "./ContextInspector";
 import { CommandPalette } from "./CommandPalette";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 
 /**
  * A command naming a secret rather than carrying one.
@@ -127,7 +127,6 @@ function seed(): void {
     inspectorForceClosed: false,
     inspectorPin: null,
     paletteOpen: true,
-    settingsOpen: true,
     gitStatus: {
       branch: "main",
       upstream: null,
@@ -185,7 +184,7 @@ function renderAll(chromeId: string) {
           draws, not about opening a pane. A callback rather than a stub of the thing
           under test — the palette itself is the shipped module. */}
       <CommandPalette onNewPane={() => {}} />
-      <SettingsPanel />
+      <SettingsSurface />
     </>,
   );
 }
@@ -422,7 +421,10 @@ describe("state reads as a word", () => {
   for (const chrome of CHROMES) {
     it(`puts_a_word_in_every_state_chip_under_${chrome.id}`, () => {
       const { container } = renderAll(chrome.id);
-      const chips = [...container.querySelectorAll(".chip, .chip-waiting")];
+      // `.chip` alone: `.chip-waiting` was the second wearer of this claim and left the
+      // tree with the v3 cluster, and a selector for a class nothing draws is a selector
+      // that quietly matches nothing.
+      const chips = [...container.querySelectorAll(".chip")];
       expect(chips.length, "no chip was rendered to check").toBeGreaterThan(0);
 
       // A chip whose whole content is a glyph is an icon standing in for a state, which

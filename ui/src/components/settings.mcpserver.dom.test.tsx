@@ -19,7 +19,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
-import { MCP_SERVER_KEY, SettingsPanel } from "./SettingsPanel";
+import { MCP_SERVER_KEY, SettingsSurface } from "./SettingsPanel";
 import { useWorkspace } from "../lib/store";
 
 /** The Bridge tab, with the host answering `stored` for the MCP key. */
@@ -29,7 +29,7 @@ async function bridge(stored: string | null): Promise<HTMLElement> {
   );
   let container!: HTMLElement;
   await act(async () => {
-    container = render(<SettingsPanel />).container;
+    container = render(<SettingsSurface />).container;
   });
   const tab = [...container.querySelectorAll("button")].find((b) => b.textContent === "Bridge");
   if (tab) await act(async () => tab.click());
@@ -39,7 +39,7 @@ async function bridge(stored: string | null): Promise<HTMLElement> {
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined as never);
-  useWorkspace.setState({ notices: [], settingsOpen: true });
+  useWorkspace.setState({ notices: [] });
 });
 afterEach(cleanup);
 
@@ -100,7 +100,7 @@ describe("Serving the Ledger over MCP", () => {
     vi.spyOn(api, "settingsGet").mockImplementation(() => new Promise(() => {}));
     let container!: HTMLElement;
     await act(async () => {
-      container = render(<SettingsPanel />).container;
+      container = render(<SettingsSurface />).container;
     });
     const tab = [...container.querySelectorAll("button")].find((b) => b.textContent === "Bridge");
     if (tab) await act(async () => tab.click());

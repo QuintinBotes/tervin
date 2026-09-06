@@ -77,12 +77,16 @@
  * Without a real face at that weight the WebView draws them in the 600 file, which
  * is a visible difference with nothing anywhere to say it happened.
  *
- * 500 is bundled now, and by exactly one request: `.wordmark`. It went in with the
- * redesign's identity lockup and it is the only call site — a logotype is set at the
- * weight it was drawn at, and 400 beside a 20px mark reads as thin while 600 reads as
- * a heading. The rule this comment used to state has not changed, only its answer: a
- * weight nothing reads is bytes shipped for a claim that is not true, and
- * `fonts.test.ts` is what keeps the two lists equal in both directions.
+ * 500 is bundled now, and by more requests than it went in for. It arrived for one,
+ * `.wordmark`, the redesign's identity lockup, where a logotype is set at the weight it
+ * was drawn at; that call site is gone, because the wordmark is the design's own image
+ * rather than six letters set to look like one. What reads the weight now is the Glow
+ * library's control label, wherever `glow.css` draws one, plus the keyboard reference's
+ * own heading. **No count of those is written here**, because a count in a comment is a
+ * number nothing checks: `fonts.test.ts` derives the rendered set from the sources and
+ * the bundled set from this file and compares them both ways. The rule this comment
+ * states has not changed, only who answers it: a weight nothing reads is bytes shipped
+ * for a claim that is not true.
  */
 @font-face {
   font-family: "Geist";

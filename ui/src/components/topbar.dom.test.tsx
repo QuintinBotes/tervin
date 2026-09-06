@@ -31,6 +31,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import type * as api from "../lib/api";
+import { SURFACES, TAB_SURFACES } from "../App";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
 
 /**
@@ -47,6 +48,21 @@ function baseCss(): string {
     if (existsSync(path)) return readFileSync(path, "utf8");
   }
   throw new Error(`base.css was not found from ${process.cwd()}`);
+}
+
+/**
+ * The Glow stylesheet, installed beside the base one.
+ *
+ * The bar is `.glow-topbar` now, so its height is declared there. A test that read only
+ * `base.css` would find an element with no height at all and report `auto`, which is
+ * indistinguishable from a bar that lost its rung.
+ */
+function glowCss(): string {
+  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`glow.css was not found from ${process.cwd()}`);
 }
 
 /**
@@ -151,30 +167,21 @@ function repo(branch: string, changed: number): api.RepoStatus {
 }
 
 /**
- * Every surface the bar switches between.
+ * Every surface the switcher switches between, read from the one list.
  *
- * `tasks` is deliberately not here. The surface still exists and still renders when
- * something sets it, but it is out of the dock, so the claim below — that exactly one
- * dock item is marked and it is the one on screen — has nothing to find for it. A
- * surface with no dock row is not an unmarked dock; it is a surface this list is not
- * about.
+ * This was a literal of seven, which is the shape CLAUDE.md's one-list rule names: it had
+ * to leave Tasks out by hand because Tasks was built and not in the dock, and the note
+ * saying so was the copy explaining why it had fallen behind. Twelve arrive here now by
+ * reading `SURFACES` itself, so a thirteenth is covered without an edit.
  */
-const SURFACES: Surface[] = [
-  "terminal",
-  "plan",
-  "agents",
-  "review",
-  "debug",
-  "ledger",
-  "history",
-];
+const SWITCHER: Surface[] = SURFACES.map((surface) => surface.id);
 
 beforeAll(() => {
   installBrowserGaps();
   // Wide enough that nothing collapses; width is 15.8's question, not this one.
   setWindowWidth(1400);
   const sheet = document.createElement("style");
-  sheet.textContent = baseCss();
+  sheet.textContent = `${baseCss()}\n${glowCss()}`;
   document.head.append(sheet);
 });
 
@@ -188,45 +195,40 @@ describe("the top command bar", () => {
   it("measures 56px on every surface, and on none of them measures anything else", async () => {
     await mountApp();
 
-    for (const surface of SURFACES) {
+    for (const surface of SWITCHER) {
       act(() => useWorkspace.getState().setSurface(surface));
       expect({ surface, height: declaredHeight(topBar()) }).toEqual({
         surface,
         height: "56px",
       });
     }
-
-    // Settings is a dialog over the surface rather than a sixth surface, and it is the
-    // one control in the bar that changes appearance while it is open — the height is
-    // asserted with it open because that is the change that could have moved it.
-    act(() => useWorkspace.getState().setSettings(true));
-    expect(declaredHeight(topBar())).toBe("56px");
   });
 
-  it("leaves no waiting chip in the bar while nothing is waiting", async () => {
+  it("leaves no badge on the bell while nothing is waiting", async () => {
     const { queryByTestId, findByTestId } = await mountApp();
 
-    // Absent, not present and empty, and not a greyed control: a chip that is always
-    // there teaches the eye to stop reading it, which is the whole of its job.
-    expect(queryByTestId("waiting-chip")).toBeNull();
+    // Absent, not a zero and not a greyed control: a badge that is always there teaches
+    // the eye to stop reading it, which is the whole of its job. This was the waiting
+    // chip's claim and it moved to the bell with the v3 cluster.
+    expect(queryByTestId("bell-badge")).toBeNull();
 
     act(() =>
       useWorkspace.setState({ threads: { thr_waiting: waitingThread() } }),
     );
 
-    const chip = await findByTestId("waiting-chip");
-    // A count and a noun, derived from the Thread's state rather than stored beside it —
-    // and the chord for where it takes you, which is the redesign's. `textContent`
-    // includes the key cap because it is a `<kbd>` inside the button; the sentence is
-    // still the whole of what the control says, and `waitingPhrase` is still the one
-    // derivation the chip, the live region and the tooltip all read.
-    expect(chip.textContent).toBe("1 agent waiting on you⌘2");
+    // A count, derived from the Thread's state rather than stored beside it. The sentence
+    // is the live region's, since `waitingPhrase` is still the one derivation, and the badge
+    // is the number, which is what fits beside a 28px control.
+    expect((await findByTestId("bell-badge")).textContent).toBe("1");
+    expect((await findByTestId("waiting-announcement")).textContent).toBe(
+      "1 agent waiting on you",
+    );
 
     act(() => useWorkspace.setState({ threads: {} }));
-    await waitFor(() => expect(queryByTestId("waiting-chip")).toBeNull());
+    await waitFor(() => expect(queryByTestId("bell-badge")).toBeNull());
   });
 
-  it("says how many agents are waiting when more than one is", async () => {
+  it("counts every agent waiting when more than one is", async () => {
     const { findByTestId } = await mountApp();
     act(() =>
       useWorkspace.setState({
@@ -236,7 +238,7 @@ describe("the top command bar", () => {
         },
       }),
     );
-    expect((await findByTestId("waiting-chip")).textContent).toBe("2 agents waiting on you⌘2");
+    expect((await findByTestId("bell-badge")).textContent).toBe("2");
   });
 
   it("opens the palette from the identity button", async () => {
@@ -247,7 +249,7 @@ describe("the top command bar", () => {
       }),
     );
 
-    (await findByTestId("identity")).click();
+    (await findByTestId("lockup")).click();
 
     expect(useWorkspace.getState().paletteOpen).toBe(true);
   });
@@ -269,7 +271,7 @@ function panePointedAt(cwd: string): void {
   });
 }
 
-  it("names the project inside the git chip, where it cannot outlive what makes it true", async () => {
+  it("names the project in the identity and the branch in the git chip", async () => {
     const { findByTestId } = await mountApp();
     act(() => {
       useWorkspace.setState({
@@ -279,30 +281,32 @@ function panePointedAt(cwd: string): void {
       panePointedAt("/Users/dev/Projects/tervin");
     });
 
-    // **The project's name is back in the bar, and where it is now is the whole of why
-    // that is not a revert.** It was beside the mark, drawn unconditionally, and was
-    // asked to be only the logo twice — the second time because the tag held a project
-    // the pane had left. So it went, and the identity became the mark alone.
+    // **The lockup is the mark and the application's name, and nothing else.** The
+    // project's name lived beside it once, drawn unconditionally, and was asked to be
+    // only the logo twice, the second time because the tag held a project the pane had
+    // left. So it went, and the mark cannot go stale because it names the product.
     //
-    // The redesign's lockup is the mark and the *application's* name, which cannot go
-    // stale; the project's name is inside the repo chip, under `paneInProject`. That
-    // guard is what the old placement lacked: the chip is drawn only while the focused
-    // pane is inside the repository it describes, so the name is true exactly when the
-    // branch beside it is — and the test below is the one that proves it, by walking the
-    // pane out and finding the whole control gone.
-    const identity = await findByTestId("identity");
-    expect(identity.textContent).toContain("tervin");
-    expect(identity.textContent, "the lockup names a project rather than the product").toBe(
-      "tervin",
-    );
-    expect(identity.title).toContain("/Users/dev/Projects/tervin");
+    // Where the project's name is now is the identity, at the other end of the bar, under
+    // the project root itself rather than under anything a pane can walk out of.
+    // The product's name is the wordmark's `alt` now, where it used to be the word set
+    // beside the mark, so both halves are asserted: the name is there, and there is no
+    // text in the button that could name anything else.
+    const lockup = await findByTestId("lockup");
+    expect(
+      lockup.querySelector("img")?.getAttribute("alt"),
+      "the lockup names a project rather than the product",
+    ).toBe("Tervin");
+    expect(lockup.textContent, "the lockup has text in it again").toBe("");
+    expect((await findByTestId("identity-project")).textContent).toBe("tervin");
 
-    // Git state is its own target, because the mark opens the palette and this opens
-    // Review — different questions, so they cannot share a press.
-    const branch = await findByTestId("identity-branch");
-    expect(branch.textContent).toContain("tervin");
+    // The branch is its own control, because the mark opens the palette and this opens
+    // Review: different questions, so they cannot share a press. It says the branch and
+    // whether the tree is dirty, and no longer a count of changed files: that number is
+    // the rail's badge and the status bar's, and three renderings of one number in one
+    // window is two too many.
+    const branch = await findByTestId("git-chip");
     expect(branch.textContent).toContain("v1");
-    expect(branch.textContent).toContain("3");
+    expect(branch.textContent).toContain("[!?]");
   });
 
   it("draws no branch at all when the focused pane has left the repository", async () => {
@@ -311,9 +315,6 @@ function panePointedAt(cwd: string): void {
     // branch over a shell in a directory git has never heard of. Saying nothing is the
     // answer rather than reaching outside the project to find out.
     //
-    // This guard is now carrying the project's name as well as the branch, which is what
-    // let the name come back into the bar at all: the chip goes, and both facts go with
-    // it. A name outside this control would be the exact defect that removed it.
     const { findByTestId, queryByTestId } = await mountApp();
     act(() => {
       useWorkspace.setState({
@@ -322,12 +323,12 @@ function panePointedAt(cwd: string): void {
       });
       panePointedAt("/Users/dev/Projects/tervin");
     });
-    expect(await findByTestId("identity-branch")).toBeTruthy();
+    expect(await findByTestId("git-chip")).toBeTruthy();
 
     act(() => panePointedAt("/Users/dev"));
 
     expect(
-      queryByTestId("identity-branch"),
+      queryByTestId("git-chip"),
       "the bar named a branch over a pane outside the repository it describes",
     ).toBeNull();
   });
@@ -338,7 +339,7 @@ function panePointedAt(cwd: string): void {
     // without failing a type check, a reachability test or a lint.
     const { findByTestId, findByText } = await mountApp();
 
-    (await findByTestId("identity")).click();
+    (await findByTestId("lockup")).click();
 
     const entry = await findByText("Open a different project");
     entry.click();
@@ -349,42 +350,60 @@ function panePointedAt(cwd: string): void {
     await waitFor(() => expect(useWorkspace.getState().notices.length).toBeGreaterThan(0));
   });
 
-  it("marks exactly one surface in the dock, and marks the one on screen", async () => {
-    // The dock, not the bar: the redesign moved the navigation to zone 4. This file is
-    // about the command bar and this claim stayed here rather than moving with it,
-    // because what it asserts is that `setSurface` and the drawn selection are one
-    // answer — and that is a claim about the shell rather than about either zone.
+  it("marks exactly one surface in the switcher, and marks the one on screen", async () => {
+    // The rail, not the bar: the v3 shell draws all twelve surfaces down the left edge, and
+    // this claim stayed in this file rather than moving with them because what it asserts
+    // is that `setSurface` and the drawn selection are one answer: a claim about the shell
+    // rather than about either region.
     await mountApp();
 
     for (const surface of SURFACES) {
-      act(() => useWorkspace.getState().setSurface(surface));
+      act(() => useWorkspace.getState().setSurface(surface.id));
       const marked = Array.from(
-        document.querySelectorAll<HTMLElement>('.dock-item[aria-selected="true"]'),
+        document.querySelectorAll<HTMLElement>('.glow-rail-item[aria-current="page"]'),
       );
       expect(marked).toHaveLength(1);
-      expect(marked[0]!.textContent).toContain(
-        surface === "terminal"
-          ? "Terminal"
-          : surface[0]!.toUpperCase() + surface.slice(1),
-      );
+      // The label from the one list, so a renamed surface is a renamed row rather than a
+      // capitalised id that happens to match. Read off the accessible name, because the
+      // rail draws its labels only when it is expanded and the name is there either way.
+      expect(marked[0]!.getAttribute("aria-label")).toContain(surface.label);
     }
   });
 
-  it("says on the Settings button that Settings is open", async () => {
-    // It is not one of the nav labels, so the underline cannot say it. A control that
-    // opens something and then looks exactly as it did is the failure spec 20.1 audits
-    // for, one click earlier.
-    const { findByTestId } = await mountApp();
-    const settings = await findByTestId("settings-button");
-    expect(settings.getAttribute("aria-pressed")).toBe("false");
+  it("draws_the_five_of_the_twelve_the_tab_row_takes_and_draws_them_in_tab_order", () => {
+    // `TAB_SURFACES` is the second rendering of the one list rather than a list of its
+    // own, and phase 2b's whole claim is that the two cannot disagree. Asserted on the
+    // derivation because the row that draws it arrives in Task 2: what has to be true
+    // first is that there is one filter and it answers the specification's five.
+    expect(TAB_SURFACES.map((surface) => surface.id)).toEqual([
+      "terminal",
+      "board",
+      "agents",
+      "specs",
+      "settings",
+    ]);
+    // A subset of the same objects, not copies of them.
+    for (const surface of TAB_SURFACES) expect(SURFACES).toContain(surface);
+  });
 
-    settings.click();
+  it("marks_settings_in_the_switcher_like_every_other_surface", async () => {
+    // Settings was a dialog with its own button in the footer dock, drawn with an accent
+    // border because it was not a place to be. It is a place now, so the claim is the
+    // ordinary one: the rail marks it the way it marks the other eleven, and there is no
+    // second control beside the list that opens it.
+    await mountApp();
+    expect(document.querySelector('[data-testid="settings-button"]')).toBeNull();
 
-    expect(useWorkspace.getState().settingsOpen).toBe(true);
-    await waitFor(() =>
-      expect(
-        document.querySelector('[data-testid="settings-button"]')!.getAttribute("aria-pressed"),
-      ).toBe("true"),
-    );
+    const item = () =>
+      [...document.querySelectorAll<HTMLElement>(".glow-rail-item")].find(
+        (el) => el.getAttribute("aria-label") === "Settings",
+      )!;
+    expect(item()).toBeTruthy();
+    expect(item().hasAttribute("aria-current")).toBe(false);
+
+    act(() => item().click());
+
+    expect(useWorkspace.getState().surface).toBe("settings");
+    await waitFor(() => expect(item().getAttribute("aria-current")).toBe("page"));
   });
 });

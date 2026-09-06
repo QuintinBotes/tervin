@@ -347,9 +347,9 @@ export function Triggers() {
         problemFor={(id) => problemFor(set, id)}
         onOpenDirectory={() => {
           // The one control that changes the answer is in that panel, and it is a panel
-          // rather than a dialog for the reason its own header gives. Settings closes
-          // because the two are both overlays and the keyboard belongs to one of them.
-          s.setSettings(false);
+          // rather than a dialog for the reason its own header gives. Nothing closes:
+          // Settings is a surface, so the panel is an overlay over it the way it is an
+          // overlay over any other, and dismissing it leaves this section on screen.
           s.setWorkspaceDirOpen(true);
         }}
       />

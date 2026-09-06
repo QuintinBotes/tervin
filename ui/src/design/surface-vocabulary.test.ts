@@ -86,8 +86,10 @@ describe("the surface header, which is identical on all eight", () => {
     expect(declaration(".surface-title", "font-size")).toBe("var(--text-surface)");
     // 600 with the Glow scale, from the 500 it shipped at: the largest text on the page
     // was no heavier than the body under it, which reads as a caption that happens to be
-    // big. Weight 500 keeps its bundled face: `.wordmark` and the keyboard reference's
-    // cap row are both set at it, so `fonts.test.ts` is unmoved by this.
+    // big. Weight 500 keeps its bundled face: the Glow library's control labels are set at
+    // it and so is the keyboard reference's own heading, so `fonts.test.ts` is unmoved by
+    // this, and that file derives both sets rather than counting readers here.
+    // `.wordmark` was the third reader and has left, because the wordmark is an image now.
     expect(declaration(".surface-title", "font-weight")).toBe("600");
     // No tracking, unlike `.title`: at 22px the size is already doing the work -0.01em
     // does at 16, and a second adjustment would be a value nobody could see chosen.

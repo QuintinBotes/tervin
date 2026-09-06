@@ -169,8 +169,16 @@ a tag rendered as a button is a focus stop that does nothing. Chosen is the grad
 
 ### Button: `.glow-button`
 
-`Button({ variant, size?, disabled?, disabledReason?, label?, onClick, children })`. Three rungs by
-role: inline **32** at 11px padding, form **36** at 16, modal **44** at 22, all radius **8**.
+`Button({ variant, size?, disabled?, disabledReason?, label?, title?, pressed?, describedBy?,
+shrink?, testId?, onClick, children })`. Four rungs by role: band **28** at `--sp-3` and the metadata
+type rung, inline **32** at 11px padding, form **36** at 16, modal **44** at 22, all radius
+**8**. **Band exists because two chrome bands in this product are 28 tall**: the status bar
+under the terminal well and the keyboard hint bar, and 32 is clipped by the `overflow:
+hidden` that keeps such a band off the terminal; the alternative was the filter chip, which is
+a chip, takes no pressed state, and would read as a filter. `aria-pressed` takes the same lift
+`base.css` gives `.btn`, and never the accent: every toggle here carries the state in its own
+label. `title`, `pressed`, `describedBy` and `testId` pass straight through, each because the
+shell needed it and none of them a style decision.
 12.5px at 500, and 600 on the primary. Primary is the gradient fill with the violet glow at
 rest (`.is-primary` is one of the three at-rest gradient carriers), hovering to
 `brightness(1.08)` and pressing to `scale(0.98)`; disabled it goes to a grey fill at full
@@ -179,8 +187,13 @@ opacity rather than dimming, because a gradient at 40% is still a gradient. Ghos
 the control with `aria-describedby` and its id is per instance. `label` is the accessible name
 for a button whose child is a glyph, which the run timeline's transport is the library's
 first of; it is optional and must stay so, because an `aria-label` beside visible words
-replaces what the reader sees with what the author wrote.
-`button.dom.test.tsx`: 13 tests.
+replaces what the reader sees with what the author wrote. **`shrink` is the one exception to
+`flex: 0 0 auto`**, off by default and adding `is-shrinkable` with `min-width: 0`: a label
+that wrapped inside a 28px control would be worse than a row that overflows, and what earns
+the exception is a control whose content is a *name* (a branch, a profile, a model) where
+an ellipsis is honest and the alternative is the top bar drawn past the window's right edge.
+`design/columns.test.ts` measures the bar's floor on exactly that distinction.
+`button.dom.test.tsx`: 17 tests.
 
 ### Segmented: `.glow-segmented`
 
@@ -214,13 +227,33 @@ stays in the interface face, because mono is what says *a program will look this
 
 ### Kebab: `.glow-kebab`
 
-`Kebab({ items, disabledReason? })`. A **24px** hit target opening a **240px** sheet at
-radius **10** with elevation 3, glass, and `fade-in` over 120ms. Rows are **32**
-(`--h-32`) at 12.5px with a hairline between them, a chord at the right in mono 10.5, and a
-destructive row in red. **The first disabled row's reason is in the menu's footer**, not
-beside the row, because a row is 32px of a 240px sheet with nowhere beside it, and
-`aria-describedby` joins the two. Escape closes it from the menu as well as from the
-trigger, and puts the keyboard back on the trigger. `kebab.dom.test.tsx`: 11 tests.
+`Kebab({ items, disabledReason?, trigger?, triggerLabel?, footer? })`. A **24px** hit
+target opening a **240px** sheet at radius **10** with elevation 3, glass, and `fade-in`
+over 120ms. Rows are **32** (`--h-32`) at 12.5px with a hairline between them, a chord at
+the right in mono 10.5, and a destructive row in red. **The first disabled row's reason is
+in the menu's footer**, not beside the row, because a row is 32px of a 240px sheet with
+nowhere beside it, and `aria-describedby` joins the two. Escape closes it from the menu as
+well as from the trigger, and puts the keyboard back on the trigger.
+
+**The sheet is out of flow, against a `.glow-kebab-wrap` that paints nothing.** In flow it
+was a 240px block that pushed a table row apart and would have made the command bar taller
+than the one height no surface may change. `trigger` puts something other than the glyph in
+the button, since the shell's identity is this menu behind an avatar and a name, and it gives
+way, `flex: 0 1 auto`, because a person's name is a string nobody can bound; `triggerLabel`
+names it. `footer` is a line at the foot about the *menu* rather than about a row, which is
+where a build that ships through no installer says which build it is, and it is drawn under
+the disabled row's reason rather than above it.
+
+**`role="menu"` is a promise about the keyboard, and the sheet keeps it.** A roving tabindex:
+exactly one row in the tab order, ArrowDown and ArrowUp between rows wrapping at both ends,
+Home and End to the first and last, Escape closing and putting the keyboard back on the
+trigger. Opening from the keyboard lands on the first row, which is Enter, Space or ArrowDown
+on the trigger; opening with a pointer moves nothing, which is the platform's behaviour. The
+walk **skips disabled rows and has no choice**: the refusal is the native `disabled`
+attribute, so the browser will not focus them. What that costs is that a reader walking with
+the arrows never hears a dimmed row's `aria-describedby`, and what pays for it is that the
+reason for those rows is the sheet's own footer, on screen the whole time the rows are.
+`kebab.dom.test.tsx`: 22 tests.
 
 ### Empty: `.empty` plus `.glow-empty-absent` / `.glow-empty-route`
 
@@ -248,19 +281,25 @@ not 100. `bar.dom.test.tsx`: 8 tests.
 
 ### Sparkline: `.glow-sparkline`
 
-`Sparkline({ series, width, height, colour, filled? })`. An SVG path built by
+`Sparkline({ series, width, height, colour, gradient?, filled? })`. An SVG path built by
 `sparkline-path.ts`, which is `Components.dc.html` line 302 ported verbatim and checked
 against the design file's own twelve-point sample at 88 by 26. `filled` adds the closed area
 under it at `fill-opacity: 0.28`. **A `null` series, or one shorter than two, renders the
 words "no tokens reported"** rather than a flat line: an absent series and a series of
-zeroes are different facts. `colour` is a token reference, never a literal.
+zeroes are different facts. `colour` is a token reference, never a literal, and `gradient`
+is two of them: an SVG stroke cannot take a CSS gradient string, so a caller that wants a
+blend gets a `<linearGradient>` declared in the element, with an id per instance because a
+paint server is addressed across the whole document. The area keeps the flat `colour` even
+then, since a fill and a stroke from one paint server are the same colour at the same x.
 `sparkline.dom.test.tsx`: 8 tests, four of them about the ported path.
 
 ### Icons: `icons.tsx`
 
-Twenty-four inline SVG glyphs and one character, taken from `Tervin.dc.html`'s `RAIL` and
-`ROLES` tables and the header's own glyphs. Ten surface icons, five role icons and the
-warning triangle sit in a 24-unit box at a 1.6 stroke; the eight chrome glyphs (bell,
+Twenty-six inline SVG glyphs and one character, taken from `Tervin.dc.html`'s `RAIL` and
+`ROLES` tables and the header's own glyphs. Twelve surface icons, five role icons and the
+warning triangle sit in a 24-unit box at a 1.6 stroke; **two of the twelve are Tervin's own**,
+the design's `RAIL` table has ten and its `DEEP` list names History and Debug with no glyph
+beside them, and the shell's rail draws all twelve rather than ten and a footnote; the eight chrome glyphs (bell,
 branch, plus, close, chevron, search, play, pause) sit in a 16-unit box at the weight the
 design gives each. Every one is `aria-hidden`,
 because an icon never stands in for a word, and every one draws in `currentColor`, because a
@@ -362,6 +401,8 @@ collapsed** rather than being hidden by width, because a zero-width span is stil
 and the row would read its name twice; the button's `aria-label` carries it either way. The
 badge is amber at 40% on its edge, because it counts what is waiting on you. The foot is one
 32px control turning the icon set's single chevron a quarter each way.
+`name` overrides the accessible name where the badge beside the label is part of the fact:
+a bare count next to a word could be anything, and "Review, 3 changed files" is what it means.
 `rail.dom.test.tsx`: 9 tests.
 
 ### TopBar: `.glow-topbar`
@@ -372,7 +413,12 @@ and a bar that reached for those would make the one piece of chrome under every 
 impossible to render in a test. The centre is `margin: 0 auto` on a fixed-width child rather
 than `justify-content: center` on the row, because the two clusters are different widths and
 a centred row would move the search pill whenever the branch name changed. `role="banner"`
-is written rather than inherited. `topbar.dom.test.tsx`: 4 tests.
+is written rather than inherited, and `label` names it: a rotor lists landmarks out of
+position, so "banner" alone is the least useful entry in that list and the word that fixes it
+is the product's copy rather than the library's. The centre slot is `flex: 0 1 480px` with
+`min-width: 0`, which is the design's own pill width as a *basis*: the bar draws it whole
+wherever there is room and takes the difference out of it where there is not.
+`topbar.dom.test.tsx`: 4 tests.
 
 ### StatChip: `.glow-stat`
 
@@ -483,10 +529,216 @@ one 180ms in `base.css` that is not a token. `exit-timing.test.ts`: 3 tests.
 
 ---
 
+## The shell
+
+The furniture the window draws around whatever surface is up, under `ui/src/shell/`. It is
+not the Glow library and it is not a surface: a Glow component is a primitive with no store
+behind it, a surface is what the tab row switches between, and these are the bands that stay
+on screen while it does. `shell/reachable.test.ts` holds the rule that separates the
+directory from `design/glow/`: a primitive may be reached by its own test while its readers
+are still being written, and a band nothing mounts is a band nobody will ever see.
+
+### StatusBar: the band under the terminal well
+
+`StatusBar()`, no props: every field is derived from the store on render. **28** (`--h-28`),
+`--text-meta` at **11.5** in the chrome's mono, tabular throughout, `--tervin-muted` on
+`--tervin-raised` with a 1px `--tervin-line` rule along the top, 12px of side padding and a
+**16** gap. Drawn under the Terminal surface's centre column and returning null everywhere
+else, because every field on it is a fact about the pane in front of you or the session
+driving it, and a band hidden by its parent is still in the accessibility tree.
+
+Left of the spacer: the shell and the focused pane's directory, the remote host, the
+no-Blocks reason, broadcast, a held key prefix, the branch where it has news the top bar's
+repository chip cannot carry, and the isolation tier. Right of it: the agent counts,
+background work, the session's mode and model, the Thread's state, what it has cost, the
+disclosure level, and the one control. **A field with nothing behind it draws no element**,
+which is `docs/DESIGN.md`'s Layout rule and the claim most of the test is about: no `$0.00`
+for a runtime that priced nothing, no `0 running` in a workspace with no agents, no
+`Worktree` over a Thread whose runtime reports working somewhere else. The isolation tier is
+a Glow key chip and reads `Worktree` or nothing until phase 4 builds the other two; CPU and
+RAM are phase 5's `system_load` and are not drawn, and neither are the design's runtime and
+package-manager versions, which nothing in this tree reads.
+
+The controls are two, and both are the Glow ghost button at the `band` rung: the library's
+28px control, which arrived for this band. The context inspector's toggle is one; the way back
+from a reveal is the other, drawn only while `returnPlace` says there is somewhere to go.
+
+**The thread-state field is a third control and is not drawn as one.** Where the focused pane
+is running a Thread, the word saying what that Thread is doing *is* the route into Tervin's
+record of it: a `.bar-link`, which is the words and no box, underlined on hover and focus.
+That replaced a button beside the state saying "Open the Thread", which was one fact and one
+control with nothing joining them. Where the pane runs nothing the field is a `<span>`, and
+the difference between the two forms is exactly whether there is anywhere to go.
+
+`statusbar.dom.test.tsx`: 34 tests.
+
+### Shell: the grid the window is
+
+`Shell({ keymap, waitingCount, children })`. A CSS grid, `var(--topbar-h) 1fr`, and a second
+grid under it at `auto 1fr` holding the rail and the surface's own column. The rail's column
+is `auto` because `.glow-rail` declares 64 and 220 and a second copy here would be the number
+that stops agreeing. What is inside the surface area is `children`, so the frame can be
+mounted with a sentence in it and none of the twelve surfaces.
+
+It replaced a flex column of five full-bleed bands: the top bar, the surface, the notice
+rail, the keyboard hint bar and a status rail at the foot. The change of shape is the surface
+rail, because a column is the wrong thing to stack when something stands beside the surface
+for the whole height of the window. The toast host and the app's overlays are `position: fixed` and
+take no track, which is what keeps `1fr` meaning *everything the bar does not*.
+`shell.dom.test.tsx`: 8 tests.
+
+### TopBar: the composition, not the band
+
+`TopBar({ keymap, waitingCount })`, filling the Glow band's three slots. Left: a **68**px
+spacer for the macOS traffic lights past the band's own 16px inset, carrying
+`data-tauri-drag-region`: the webview covers the title bar, so this is what makes the window
+draggable at all, then the lockup, then the tab row over
+`TAB_SURFACES`. Centre: the palette pill at the design's **480** as a flex basis, `--h-44`.
+Right: the design's own cluster, six components under this directory, in the design's order: the
+default agent and model chip, the git chip, the token sparkline, the health dot, the bell and the
+identity. Each draws nothing when it has nothing to say, so the cluster is shorter in a fresh
+window than in a working one, and each is its own file because each answers a different question.
+
+The waiting chip left with the controls this replaced. It counted agents in a waiting state; the
+bell's badge is a longer list, and two amber counts in one bar would be two answers to one question.
+The bar's two live regions stay exactly where they were: they are what a screen reader hears, and a
+popover nobody has opened announces nothing.
+
+### Mark and wordmark: the identity menu's glyph, and the lockup
+
+`Mark({ size })`, `ui/src/components/Mark.tsx`, inline SVG in a **64**-unit box: two rounded
+rectangles, the stem first and the crossing bar over it, at the numbers
+[`DESIGN.md`](./DESIGN.md)'s mark section prints, which `design-doc.test.ts` reads back out of the
+file and `mark.dom.test.tsx` holds against the brand asset both were drawn from. It lives under
+`components/` rather than under `shell/` because it is a glyph rather than furniture: nothing about
+it is the window's frame, and a surface that ever needs the product's own mark reaches for it there.
+
+**One call site, and it is the identity menu's footer**, at **16**, beside the version readout, so a
+person building from source finds the glyph and the number on one line. It is `aria-hidden`, because
+the sentence beside it says the product's name already. The top bar's lockup draws the wordmark
+image alone, as the design's own header does, because that image already has the T in it.
+
+The fill is a two-stop `<linearGradient>` of `--tervin-role-coder` and `--tervin-accent`, because
+an SVG fill takes a paint server rather than a CSS gradient string and `--tervin-gradient` is a
+string. No colour literal is in the file. The blurred copy of the same two bars underneath is
+declared once and drawn twice through `<use>`, and its opacity is `--tervin-mark-glow`, `0.9` under
+Glow and `0` under the flat chromes, with `--tervin-mark-glow-hover` when the element the mark sits
+in is hovered, which is what the rule reads rather than the glyph's own 16px box. This is one of
+the three elements `design/live.ts` allows to carry the accent at rest.
+
+The wordmark is `ui/src/assets/tervin-logo.png`, the design's own export with its near-black ground
+keyed out, at `--wordmark-h` and with no blend mode: the design's header hides that ground with
+`mix-blend-mode: lighten`, which keeps the page instead of the art under Paper and lost the whole
+wordmark there. **Under Paper it draws pale**, because the art is light-on-dark, and the section in
+[`DESIGN.md`](./DESIGN.md) carries the keying rule and says what would fix the paleness, which is a
+Paper export this tree does not have. The image's `alt` is the lockup's whole accessible name.
+`mark.dom.test.tsx`: 8 tests.
+
+### DefaultAgentChip: what a launch will use
+
+`DefaultAgentChip({ keymap })`. The Glow ghost `Button` at the **band** rung, holding a sensitive
+marker, the runtime's own id in mono, the profile's name and, only where the profile names one,
+the model, each `.truncate` capped and the control itself `shrink`, so the names elide before the
+bar overflows. "No agent profile" where none is selected, which is not "no agent": there may be
+several on the machine, and what is absent is a profile saying which one to use.
+
+**No model is drawn for a profile that names none.** The choice is then the runtime's own default,
+and Tervin does not know what that is until a session reports one: the status bar draws *that*,
+from `thread_info`. The menu under it is the agent profile picker moved rather than rebuilt: the
+same rows, the same duplicate-id refusal, the same ⇧⌘P. `agentchip.dom.test.tsx`: 6 tests.
+
+### GitChip: the branch, and whether the tree is dirty
+
+`GitChip()`, no props. The band button again, with the 12px branch glyph, the branch in mono and
+`[!?]` in amber when the working tree is dirty, the porcelain's own two marks, as text, because
+colour is never the only statement of a state. Two facts and no more: ahead, behind and a
+half-finished rebase are the status bar's branch slot, and the count of changed files is Review's
+rail badge. Drawn only while the focused pane is inside the repository the project's status
+describes, and it opens Review. `gitchip.dom.test.tsx`: 5 tests.
+
+### TokenSparkline: the shape of what is being spent, where a runtime said
+
+`TokenSparkline()`, no props. The Glow `Sparkline` at the design's **40 by 20**, over the sum of the
+running Threads' `costSeries` normalised against its own peak. **It draws no element at all** when
+nothing is running, when nothing running reported tokens, or when one reading has arrived: the
+library's "no tokens reported" sentence is right inside a chart and wrong in a band, where a field
+with nothing behind it draws nothing.
+
+**Stroked with the design's two-stop gradient**, `--tervin-role-coder` to `--tervin-accent`, which
+is the same pair and the same shape the mark uses: a `<linearGradient>` inside the SVG, because no
+chrome writes a gradient in a form a stroke can read. It was drawn in the flat accent for one task
+on the argument that no such token exists, and that was the wrong end of it. A blend here is a
+state and not decoration, which is what lets it past decision 1: the element exists only while a
+running Thread is reporting tokens, so nothing idle can carry it. `design/live.ts` says why it is
+therefore absent from `GRADIENT_AT_REST_SELECTORS` even though the stylesheet census cannot see it.
+
+Its two forgetting tests are here too, because the series is the sparkline's input and nothing on
+screen could ever have said it had leaked. `tokensparkline.dom.test.tsx`: 10 tests.
+
+### HealthDot: who owns the panes
+
+`HealthDot()`, no props. A 6px `.dot` with three tones and three sentences, in its `aria-label` and
+its `title` alike: green "Daemon connected", red "Daemon lost: <reason>", muted "This window owns
+its panes". There is no fourth state: the design's amber *reconnecting* is not drawn, because
+nothing observes one, and nothing is drawn before the environment has answered.
+`healthdot.dom.test.tsx`: 4 tests.
+
+### Bell: what is waiting, what failed, what finished out of sight
+
+`Bell()`, no props. The band button with a 16px glyph, the Glow chip badge hung off its corner at
+`top: -3, right: -4`, and a **340px** `.overlay-surface` under it. The list is `bellItems`, derived
+on every render and stored nowhere: a decision waiting with the deadline it is under, an agent
+waiting that has asked nothing, one row for the errors logged since Debug was looked at, and a row
+per command that finished in a pane you are not looking at. The badge is the length of that list and
+glows only while something is waiting on a person. `bell.dom.test.tsx`: 10 tests.
+
+### Identity: who git would commit as, and the menu about Tervin
+
+`Identity({ keymap })`. A 28px disc with an initial, the name `git config --get user.name` answers
+in the open project, the project's leaf name under it in mono with the whole path in its `title`,
+and the Glow `Kebab`'s sheet behind it. **No name is drawn where git has none**, for a clone with no
+global identity or a directory that is not a repository, and the initial then comes from the project.
+The menu is the former application menu: Settings, Keyboard shortcuts, Debug log, and the three rows
+that leave the window, dimmed together with the reason at the foot when the build has no opener. The
+build's version is the menu's footer, with the mark beside it at 16, which with Settings → About is
+the only place a tree built from source says which build it is, and the arrow-key walk over the rows
+stops at the last one rather than treating that footer as a seventh. `identity.dom.test.tsx`: 9
+tests, and `identity.noopener.dom.test.tsx`: 2.
+
+### SurfaceRail: the twelve, at 64 or 220
+
+`SurfaceRail()`, no props. The Glow `Rail` over `SURFACES`, with `badgeFor`'s counts and the
+sentence each one reads as, and `railExpanded`, a settings row of its own following the
+pattern `inspectorOpen` and `listColumnWidth` set, behind the chevron at the foot. It replaced a
+footer dock that drew the same list as a row of labels, which twelve of them do not fit:
+`design/columns.test.ts` measured the row past the window's right edge. A column has as much
+room as the window is tall. It has no test file of its own: its claims are the frame's, in
+`shell.dom.test.tsx`, which reads the twelve items, the mark on the current surface, the two
+widths off `glow.css` and the chevron writing the setting in both directions.
+
+### ToastHost: everything Tervin says without being asked
+
+`ToastHost()`, no props. `position: fixed` at the bottom centre, `pointer-events: none` with
+each toast `auto`, above the scrim because a toast reports something that has already
+happened, including something a dialog started. **Two lists feed it and neither is converted
+into the other**: `notices` are *conditions*, de-duplicated on their exact text and remembered
+when dismissed, and `toasts` are *events*, two identical ones being two things that happened.
+Both are drawn in the design's toast, both inside one `log` live region named "Notices", and
+the clipboard's questions sit above them in a `.toast-question` card because each is a program
+waiting on an answer and nothing here may take one away.
+
+It replaced the notice rail, a band between the surface and the footer, and what that band
+cost is the whole argument: it was `flex: none` above the only region that grows, so every row
+it gained came out of the terminal, and the rows that caused it are the ones nobody has read
+yet. `app.notices.dom.test.tsx`: 11 tests, two of them the 25vh cap and the arrival order,
+which is the growth bound the notice rail had and the host at first did not.
+
+---
+
 ## Controls
 
 Six heights exist for a control and there is no seventh: **20** (state chip), **28**
-(filter chip), **32** (inline button, tab, dock item, bar chip), **36** (form control),
+(filter chip, band button), **32** (inline button, tab, bar chip), **36** (form control),
 **44** (search pill, primary action), **56** (the command bar). They are `--h-20`,
 `--h-28`, `--h-32`, `--h-36`, `--h-44` and `--h-56`, and a literal in that range anywhere in
 `ui/src` fails the test. A rung arrives with a role attached or it does not arrive: a height
@@ -497,8 +749,8 @@ One set, shared by the three chromes, because the geometry is global. It was two
 surface rungs beside two chrome heights, on the argument that a control inside a surface is
 chosen for how it reads while a control inside a band is the band's height less the air the
 band leaves. That was true of those bands, whose 52 and 54 no surface rung could reach; the
-bar is 56 now and the dock item is 32, which is a rung, so the split has nothing left to
-hold.
+bar is 56 now and the band under the terminal well is 28, both of them rungs, so the split
+has nothing left to hold.
 
 `--h-56` has no reader in the stylesheet yet. The command bar carries `--topbar-h` under its
 own name, a band's height and a control's are two decisions that happen to agree, and the
@@ -528,9 +780,9 @@ and nothing else and take `.btn`'s 8: keeping the pair through the remap would h
 the largest button in the product with a corner *tighter* than the default's, which is the
 inversion the pair existed to prevent.
 
-The bands follow the rung rather than the other way round now. The inline button's homes are
-the status rail and the keyboard hint bar, each carrying a 1px rule along one edge, and the
-hint bar is 32 because it is a 28px control with 2px above and below.
+The bands follow the rung rather than the other way round now. The inline button's home is
+the keyboard hint bar, which carries a 1px rule along its top edge and is 32 because it is a
+28px control with 2px above and below.
 
 Four fill recipes, one more than the three Paper Chrome names, and the fourth is named
 rather than smuggled in:
@@ -569,22 +821,26 @@ type scale has no 11px rung and must not grow one:
 `--text-meta` is 11.5 and `--text-chip` is 10.5, one rung covering section labels, chips,
 event tags and keyboard hints.
 
-### Waiting chip — `.chip-waiting`
+### The chip that asked for something, and is not here
 
-32 tall, radius 12, 12px sans, 1px amber border and amber text. **A different control from
-the state chip**, not a modifier of it: a state chip is a label you glance past, and this is
-the only thing in the top bar that wants a decision — it is a button. Amber is built in,
-because it exists only while something is waiting and a variant in any other colour would
-describe a state it is never in. It renders only while a count is above zero; there is no
-empty and no disabled form of it.
+`.chip-waiting` was the top bar's pending pill: 32 tall, radius 12, 12px sans, Paper Chrome's
+amber block for its fill, outline and ink, drawn only while a count was above zero. The v3
+cluster replaced it with the bell's badge and the rule left `base.css`, the way `.zone-bar`
+and `.zone-rail` did: a rule with nothing wearing it is worse than no rule, because the next
+person who needs a chip that *asks* for something finds a ready-made one and re-takes none of
+the decisions inside it.
 
-**The label shortens below ~860px and the count never does.** `N agents waiting on you` is
-149px of a bar that has 626px at the narrowest window the config permits, and the chip is
-`flex: 0 0 auto` with `white-space: nowrap` — eliding the product's most consequential
-number to `3 agents waiting o…` would be worse than any layout. So the drawn form becomes
-`3 waiting`, 72px, and the half that is said twice gives way: the live region beside the
-chip and the chip's own `title` both carry the sentence whole, from the same
-`waitingPhrase`.
+Two of those are worth carrying. Such a chip is its own control and never a `.chip` modifier,
+because six pixels of height and one pixel of corner is the difference between a label you
+glance past and a button you are meant to press. And its amber is the block rather than the
+dot colour: the pill went in as `--tervin-amber` on `--tervin-amber-bg` and `contrast.test.ts`
+measured that pair at 2.70 under Paper. The argument sits in `base.css` where the rule was,
+`has_no_waiting_chip_rule_left_for_a_new_control_to_wear_without_re_deciding_it` holds the
+absence, and the block's own numbers are still measured by `contrast.test.ts`.
+
+The label that shortened below ~860px is gone with it, and so is the width that forced it:
+the window minimum is the design's 1280 and the sentence lives in the top bar's live region,
+which is out of flow and has no width to run out of.
 
 ### Toggle — `.toggle`
 
@@ -755,7 +1011,7 @@ Transparent, zero padding, no border, **mono text in the accent**, hovering to
 **This is the one sanctioned use of the accent as text in the product.** The accent
 discipline in `docs/DESIGN.md` lists where it may appear — a 2px nav underline, a 2px left
 border on a selected row, a 1px button outline, a prompt glyph, a fill on a button no taller
-than the 44 pill rung, and the caret in the mark, and every one of those is a line or a fill. The
+than the 44 pill rung, and the far stop of the mark's gradient, and every one of those is a line or a fill. The
 exception is written down here because an exception nobody can find is an exception
 everybody copies.
 
@@ -843,14 +1099,29 @@ across the 32 square's diagonal is 1.4px, the weight `line` carries wherever els
 the next begins, so no seam is a blend; and under each chrome every seam measures at least
 as far apart as `bg` against `line`.
 
-### Nav badge — `.nav-badge`
+### Nav badge: the rule that went with the dock
 
-A bare count beside a surface label in the top bar: 10.5px mono, tabular figures, `--dim`,
-**no chip**. A chip around one digit is a control-shaped thing that cannot be pressed,
-inside a button that can. Tabular figures because 1 and 2 must not move the label beside
-them as the count changes. `--dim` rather than a state colour: three surfaces carry one of
-these and they count three different things, so a colour would be three meanings on one hue
-— what the number counts is the button's accessible name and its tooltip, derived together.
+**There is no `.nav-badge` rule any more, and this entry is what it decided.** It was the
+footer dock's count beside a surface label: 10.5px mono, tabular figures, `--dim`, **no
+chip**. The dock went with phase 2b and the surface rail draws the Glow `Rail`'s own
+`.glow-rail-badge` instead, which is amber and counts one thing, what is waiting on you.
+Both read the same `badgeFor`, so nothing about the derivation moved.
+
+Two decisions are worth keeping and are kept in `base.css`, as prose where the rule was.
+A count beside a label is a bare number and never a chip: a chip around one digit is a
+control-shaped thing that cannot be pressed, inside a button that can. Tabular figures
+belong to that, because 1 and 2 must not move the label beside them as the count changes.
+And the ink was `--dim` rather than a state colour, because the surfaces that carried one
+counted different things and a colour would have been several meanings on one hue; the
+rail's badge can be amber precisely because it counts only the one.
+
+Deleting it was the `.chip-waiting` treatment: an orphaned rule is worse than an absent one,
+because the next person to want a count beside a label finds a ready-made treatment and
+wears it without re-taking any of the decisions in it.
+`keeps_no_nav_badge_rule_in_the_sheet_now_that_nothing_wears_one` in `components.test.ts`
+now holds both directions, the sheet declaring no such rule and no source wearing the class.
+It replaced a test whose last assertion had gone vacuous: the call site in `App.tsx` was
+gone, `indexOf` returned -1, and the check ran against the whole file from position 0.
 
 ### Tab label
 
@@ -887,9 +1158,13 @@ ruled sides would be asserted against nothing and would pass however they were d
 
 32 tall, label in `--muted` at 400, active is `--ink` at 600 over a 2px accent bottom
 border. The border is reserved on every item rather than added to the selected one, so the
-label does not shift 2px as the selection walks the row. The top bar is the only place
-surfaces are switched, and a pill per surface would read as a row of buttons rather than as
-a statement of where you are.
+label does not shift 2px as the selection walks the row. A pill per item would read as a row
+of buttons rather than as a statement of where you are.
+
+**No surface is switched with this any more.** It was the top bar's own row of surfaces and
+then the footer dock's; the twelve are the surface rail and the five are the Glow `Tabs` in
+the bar, and neither is this rule. Two readers are left, one of each form: `MarkdownView`'s
+file strip across, and Settings' section rail down.
 
 **Stacked — `.nav-col > .nav-item`.** Settings' section rail is the same component read down
 instead of across. **36** tall, radius **12**, full width, and the selected row is the accent
@@ -978,10 +1253,11 @@ the same line.
 
 ## The surface vocabulary
 
-Six components the surfaces are built out of. Eight places draw them, which is not the
-surface count and never was: the seven in `SURFACES` less Terminal, which is a pane canvas
-rather than a surface, plus Settings, which is a dialog, and Tasks, which is built and out
-of the dock. Five are drawn by
+Six components the surfaces are built out of. Seven places draw them, which is not the
+surface count and never was: the ones in `SURFACES` that draw a header at all. Terminal is
+a pane canvas rather than a surface; four are not written in this tree yet and draw an
+`Empty` naming the specification instead; Tasks drew one until phase 2b retired it. Five
+are drawn by
 [`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx); the sixth, the empty
 state, is two class names for the reason given under its own entry.
 
@@ -997,7 +1273,7 @@ draw one.**
 ### Surface header — `.surface-head` / `.surface-title` / `.surface-line`
 
 A mono uppercase kicker, a **22px / 600** title, and **one** 12.5px `--muted` line on a 76ch
-measure. Identical in all eight places that draw one, with 4px between each of the three.
+measure. Identical in every place that draws one, with 4px between each of the three.
 
 **The one line is the component.** The rule is one sentence of explanation per surface, on
 the ground that a surface needing two is a surface that is not clear, and the way that rule
@@ -1017,8 +1293,9 @@ drawn on the terminal grid. Selected is the accent as a
 fill with the label in `--accent-ink`; idle is a 1px `--line` outline with `--ink-2` text.
 `aria-pressed` carries the state as well as the fill, so a row of chips whose chosen one is
 known only by colour is not reachable through this component — a toggle rather than the
-`aria-selected` the nav, the dock and three row geometries use, because those mark where you
-are among places and a chip changes what the list beside it shows.
+`aria-selected` the tab row and three row geometries use, or the `aria-current` the surface
+rail uses, because those mark where you are among places and a chip changes what the list
+beside it shows.
 
 A panel's corner and not a button's: the one place a control in this product takes a
 container's, and the same corner the command bar's own `.ctl` chips take: a chip is a rounded
@@ -1238,15 +1515,18 @@ reading as three more items in the row.
 
 **Bars outside the well** — `.pane-bar`: the `remote` label above a pane and the exit notice
 below it. `--h-20` as a `min-height` so a wrapped sentence still fits, inset `--sp-3`, filled
-`--tervin-raised` for the reason `.zone-rail` gives — a floor is not the brightest thing in a
-room. The edge stays at the call site, because that is the half the two differ in.
+`--tervin-raised` for the reason the status bar gives: a floor is not the brightest thing in
+a room. The edge stays at the call site, because that is the half the two differ in.
 
-**Review's changed-file list** — `.review-tree` / `.review-dock`: one list in two placements,
-236 wide beside the diff and 172 tall above it when the surface has collapsed to one column,
-each with the attribution at its foot and a `--line` rule on the edge it meets the diff on. A
-180px band above the diff in both cases spends the axis a diff is read down to show seven rows
-of the axis it could have spared. 172 is what a dock takes if diagnostics, tests and command
-output are ever built into one.
+**Review's changed-file list**, `.review-tree`: **236** wide beside the diff, the attribution
+at its foot, and a `--line` rule on the edge it meets the diff on. It had a second placement,
+`.review-dock`, the same list **172** tall above the diff, chosen when the surface had
+collapsed to one column below 860px; the 1280 window minimum puts that width out of reach, so
+the rule is deleted rather than kept as one nothing wears, which is the call `.zone-bar` got.
+**The token outlives it**: `--review-dock-h` is what `.diagnostics-dock` reads, so 172 is still
+a decision one component makes rather than a number nobody uses. What it buys is four
+`.list-row`s and part of a fifth, and the part of the fifth is what tells a reader the band
+scrolls rather than ends.
 
 **Empty state** — `.empty`: 26px inset, 12px muted, `max-width: 62ch`. It says what would
 appear here and how to make it appear. An empty state naming a key that would do nothing is a

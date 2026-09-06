@@ -657,7 +657,7 @@ function BlockRow({
         // an `option` may hold no interactive content, and this one holds a Bookmark
         // button. `aria-current="true"` is defined on any element and says the one thing
         // that is true — this is the row the panel beside the list is describing. It is
-        // the same refusal `AppMenu` writes for `role="menu"`: a role claiming semantics
+        // the same refusal `shell/Bell.tsx` writes for `role="menu"`: a role claiming semantics
         // nothing honours is a capability claimed from markup.
         aria-current={selected ? "true" : undefined}
         tabIndex={tabIndex}

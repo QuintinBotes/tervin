@@ -64,7 +64,7 @@ afterEach(cleanup);
 async function keyboardSection(): Promise<RenderResult> {
   const view = await mountApp();
   act(() => {
-    useWorkspace.getState().setSettings(true);
+    useWorkspace.getState().setSurface("settings");
   });
   fireEvent.click(view.getByTestId("settings-nav-keys"));
   // The status is asked on mount; without settling it the first assertion would be
@@ -110,11 +110,17 @@ describe("the global hotkey", () => {
   it("recording_the_hotkey_does_not_run_the_binding_the_chord_names", async () => {
     const view = await keyboardSection();
 
-    // The control: ⌘T opens a pane even with Settings up, because `resolve` falls back
-    // to the global bindings from any context. That is the situation to survive.
+    // The control: ⌘T opens a pane from Settings, because `resolve` falls back to the
+    // global bindings from any context. That is the situation to survive, and the
+    // action takes the workspace to the Terminal surface with it, which is why the
+    // section has to be reopened before the half this test is about.
     const before = Object.keys(useWorkspace.getState().panes).length;
     pressKey(document.body, "t", { meta: true });
     expect(Object.keys(useWorkspace.getState().panes).length).toBe(before + 1);
+    expect(useWorkspace.getState().surface).toBe("terminal");
+
+    act(() => useWorkspace.getState().setSurface("settings"));
+    fireEvent.click(view.getByTestId("settings-nav-keys"));
 
     const opened = Object.keys(useWorkspace.getState().panes).length;
     fireEvent.click(view.getByTestId("hotkey-record"));
@@ -122,6 +128,9 @@ describe("the global hotkey", () => {
     await act(async () => {});
 
     expect(Object.keys(useWorkspace.getState().panes).length).toBe(opened);
+    // The whole action, not just its pane: a handler that ran `pane.new` and swallowed
+    // only the count would have moved the workspace off the section being read.
+    expect(useWorkspace.getState().surface).toBe("settings");
     // And it was read as a name rather than merely swallowed: a handler that dropped
     // every key while recording would pass the count above and store nothing.
     expect(requested).toEqual(["CommandOrControl+KeyT"]);

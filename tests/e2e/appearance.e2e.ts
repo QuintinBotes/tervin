@@ -107,15 +107,15 @@ import {
 /**
  * The two zones a frame at this size is pinned to.
  *
- * Both are full-bleed bands with nothing time-dependent in them: the top bar holds the
- * project, the branch and the surface nav, and the status rail holds counts that only
- * move when something happens. The terminal well is deliberately not here — a caret has a
+ * Neither has anything time-dependent in it: the top bar holds the mark, the tab row, the
+ * palette pill and the cluster on its right, and the status bar under the terminal well
+ * holds facts that only move when something happens. The terminal well is deliberately not here: a caret has a
  * blink phase, and a region whose correct appearance depends on when you looked at it
  * belongs in an ignore rect with a written reason rather than in the first crop this
  * harness ever takes.
  */
-const TOP_BAR = '[data-testid="zone-topbar"]';
-const STATUS_RAIL = '[data-testid="zone-rail"]';
+const TOP_BAR = 'header[role="banner"]';
+const STATUS_RAIL = '[data-testid="statusbar"]';
 
 /**
  * "Tervin baseline", base64-encoded, as a program would send it through OSC 52.
@@ -216,7 +216,7 @@ describe("A frame a baseline could be taken from", () => {
     });
     console.log(`[e2e] graphite against paper across ${TOP_BAR}: ${describeDifference(difference)}`);
 
-    // Nine tenths, because `--tervin-bg` is behind the whole band: `.zone-bar` is a rule
+    // Nine tenths, because `--tervin-bg` is behind the whole band: `.glow-topbar` is a rule
     // along its bottom edge and no fill of its own, so a chrome change repaints every
     // pixel of this crop that is not already ink. A comparison that could only see a
     // tenth of that would still pass a much smaller change than the radius token spec
@@ -338,14 +338,14 @@ const OVERLAYS: readonly OverlayRoute[] = [
   {
     what: "the command palette",
     how: "the identity button in the top bar",
-    click: '[data-testid="identity"]',
+    click: '[data-testid="lockup"]',
     selector: '[data-testid="palette-dialog"]',
   },
   {
     what: "Settings",
     how: "⌘,",
     keys: [Key.Command, ","],
-    selector: '[data-testid="settings-dialog"]',
+    selector: '[data-testid="settings-surface"]',
   },
   {
     what: "the keyboard reference",

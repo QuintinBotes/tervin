@@ -77,7 +77,7 @@ afterEach(cleanup);
 async function keyboardSection(): Promise<RenderResult> {
   const view = await mountApp();
   act(() => {
-    useWorkspace.getState().setSettings(true);
+    useWorkspace.getState().setSurface("settings");
   });
   fireEvent.click(view.getByTestId("settings-nav-keys"));
   return view;
@@ -111,7 +111,7 @@ describe("recording a chord in Settings", () => {
       formatChord("mod+shift+k"),
     );
 
-    fireEvent.click(view.getByTestId("settings-close-button"));
+    act(() => useWorkspace.getState().setSurface("terminal"));
 
     // The chord it used to answer now reaches nothing: no global binding matches it
     // outside a pane, which is what "moved" has to mean for the move to be real.
@@ -125,18 +125,29 @@ describe("recording a chord in Settings", () => {
   it("recording_a_chord_does_not_run_the_action_it_is_recording", async () => {
     const view = await keyboardSection();
 
-    // The control, and the reason it is pressed with Settings already open: this is
-    // the exact situation the recording has to survive. An overlay is up, and the
-    // window handler answers the chord from the global bindings anyway.
+    // The control, and the reason it is pressed from Settings: this is the exact
+    // situation the recording has to survive. The editor is on screen and the window
+    // handler answers the chord from the global bindings anyway. ⌘T takes the workspace
+    // to the Terminal surface as well as opening a pane, which is what a live chord
+    // doing its whole job looks like, and is why the editor has to be reopened before
+    // the half this test is about.
     const before = Object.keys(useWorkspace.getState().panes).length;
     pressKey(document.body, "t", { meta: true });
     expect(Object.keys(useWorkspace.getState().panes).length).toBe(before + 1);
+    expect(useWorkspace.getState().surface).toBe("terminal");
+
+    act(() => useWorkspace.getState().setSurface("settings"));
+    fireEvent.click(view.getByTestId("settings-nav-keys"));
 
     const opened = Object.keys(useWorkspace.getState().panes).length;
     record(view, "pane.new");
     pressKey(document.body, "t", { meta: true });
 
     expect(Object.keys(useWorkspace.getState().panes).length).toBe(opened);
+    // The whole action, not just its pane: a handler that ran `pane.new` and swallowed
+    // only the count would have moved the workspace off Settings, which is where the
+    // editor being read is.
+    expect(useWorkspace.getState().surface).toBe("settings");
     // And it was read as a name rather than merely swallowed, which is the other half:
     // a handler that dropped every key while recording would pass the count above.
     expect(overrides()["pane.new"]).toBe("mod+t");
@@ -161,7 +172,7 @@ describe("recording a chord in Settings", () => {
     // had. A conflict resolved by writing it anyway would be the silent one.
     expect("palette.open" in overrides()).toBe(false);
     expect(view.getByTestId("keybinding-chord-palette.open").textContent).toBe(
-      formatChord("mod+p"),
+      formatChord("mod+k"),
     );
 
     const writesBefore = saved.length;
@@ -220,7 +231,7 @@ describe("recording a chord in Settings", () => {
 
     expect("palette.open" in overrides()).toBe(false);
     expect(view.getByTestId("keybinding-chord-palette.open").textContent).toBe(
-      formatChord("mod+p"),
+      formatChord("mod+k"),
     );
 
     // The refusal is a sentence and not a dead control: the button that was just
@@ -285,7 +296,7 @@ describe("resetting a binding", () => {
     expect(overrides()["pane.new"]).toBe("mod+shift+y");
 
     expect(view.getByTestId("keybinding-chord-palette.open").textContent).toBe(
-      formatChord("mod+p"),
+      formatChord("mod+k"),
     );
     // Nothing left to undo, so no control offering to: the row reads exactly like the
     // thirty-nine nobody has touched.
@@ -297,7 +308,7 @@ describe("resetting a binding", () => {
 
     // And the default is in force, not merely printed. A reset that updated the list
     // and left the keymap holding the old chord would pass every assertion above.
-    fireEvent.click(view.getByTestId("settings-close-button"));
+    act(() => useWorkspace.getState().setSurface("terminal"));
     pressKey(document.body, "p", { meta: true });
     expect(useWorkspace.getState().paletteOpen).toBe(true);
   });
@@ -328,7 +339,7 @@ describe("resetting a binding", () => {
 
     // Every shape went, including the one no row in the four groups could show.
     expect(view.getByTestId("keybinding-chord-palette.open").textContent).toBe(
-      formatChord("mod+p"),
+      formatChord("mod+k"),
     );
     expect(view.getByTestId("keybinding-chord-search.open").textContent).toBe(
       formatChord("mod+f"),
@@ -338,7 +349,7 @@ describe("resetting a binding", () => {
     // would write the empty set it just wrote.
     expect(view.queryByTestId("keybindings-reset-all")).toBeNull();
 
-    fireEvent.click(view.getByTestId("settings-close-button"));
+    act(() => useWorkspace.getState().setSurface("terminal"));
     pressKey(document.body, "p", { meta: true });
     expect(useWorkspace.getState().paletteOpen).toBe(true);
   });
@@ -374,7 +385,7 @@ describe("resetting a binding", () => {
     stored.keybindings = '{"inspector.toggle":"mod+shift+j"}';
     const view = await mountApp();
     act(() => {
-      useWorkspace.getState().setSettings(true);
+      useWorkspace.getState().setSurface("settings");
     });
     fireEvent.click(view.getByTestId("settings-nav-about"));
 
@@ -451,7 +462,7 @@ describe("bindings the user authors whole", () => {
     expect(written("keybindings")).toBeUndefined();
 
     // And in force: the first chord alone opens nothing, the pair opens the palette.
-    fireEvent.click(view.getByTestId("settings-close-button"));
+    act(() => useWorkspace.getState().setSurface("terminal"));
     pressKey(document.body, "y", { meta: true });
     expect(useWorkspace.getState().paletteOpen).toBe(false);
     pressKey(document.body, "p", { meta: true });
@@ -490,7 +501,7 @@ describe("bindings the user authors whole", () => {
       "Go to tab 2",
     );
 
-    fireEvent.click(view.getByTestId("settings-close-button"));
+    act(() => useWorkspace.getState().setSurface("terminal"));
     pressKey(document.body, "g", { meta: true, alt: true });
     const s = useWorkspace.getState();
     expect(s.activeTabId).toBe(s.tabs[1]!.id);
@@ -537,17 +548,17 @@ describe("bindings the user authors whole", () => {
       target: { value: "explorer.toggle" },
     });
     fireEvent.click(view.getByTestId("keybinding-custom-record"));
-    // ⌘P, which the palette holds globally. This was ⌘K, and ⌘K stopped being a
-    // collision when the palette moved off it: its only holder is now `terminal.clear`
-    // in a pane, and a global binding on the same chord as a pane-scoped one is
-    // shadowing rather than a clash. The custom binding was simply accepted, so the
-    // note this test reads did not exist. A collision is the same keys in the same
-    // scope, and the chord has to be one to ask the question.
+    // ⌘P, which `palette.open.previous` holds globally. It has been ⌘K and it is not
+    // again: ⌘K is `palette.open` globally *and* `terminal.clear` in a pane, and a
+    // global binding on the same chord as a pane-scoped one is shadowing rather than a
+    // clash, so a custom binding on ⌘K would collide with the palette and the question
+    // would be about the wrong one of the two. A collision is the same keys in the same
+    // scope, and ⌘P is a chord with exactly one holder in that scope.
     pressKey(document.body, "p", { meta: true });
     fireEvent.click(view.getByTestId("keybinding-custom-add"));
 
     const note = view.getByTestId("keybinding-custom-note");
-    expect(note.textContent).toContain("Command palette");
+    expect(note.textContent).toContain("Palette, previous chord");
     expect(note.textContent).toContain("nothing was stored");
     expect(written("keybindings.custom")).toBeUndefined();
   });
@@ -557,10 +568,11 @@ describe("bindings the user authors whole", () => {
     // there: the lone chord answers first. Storing it anyway would be a binding that
     // silently never fires, decided by resolution order.
     //
-    // The named rival used to be Command palette, which held ⌘K globally until it moved
-    // to ⌘P. That it is now Clear terminal is the more interesting case rather than a
-    // weaker one: the shadowing chord is scoped to a pane and the sequence is global, so
-    // this asserts the check reaches across scopes rather than only within one.
+    // The named rival is Clear terminal rather than Command palette, and that is the more
+    // interesting case rather than a weaker one: the shadowing chord is scoped to a pane
+    // and the sequence is global, so this asserts the check reaches across scopes rather
+    // than only within one. ⌘K is bound in both, and the pane's is the one that answers
+    // first.
     const view = await keyboardSection();
 
     fireEvent.change(view.getByTestId("keybinding-custom-action"), {
@@ -630,7 +642,7 @@ describe("bindings the user authors whole", () => {
 
     // The keys are dead, not merely unlisted: the first chord is no longer a prefix,
     // so it is not consumed while it waits for a second key that means nothing now.
-    fireEvent.click(view.getByTestId("settings-close-button"));
+    act(() => useWorkspace.getState().setSurface("terminal"));
     const press = pressKey(document.body, "y", { meta: true });
     expect(press.reachedTarget).toBe(true);
     expect(useWorkspace.getState().pendingKeyPrefix).toBeNull();

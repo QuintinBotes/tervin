@@ -15,9 +15,9 @@
  * different property from two surfaces that agree because they read one derivation, and
  * only the second survives someone editing one of them.
  *
- * The whole app is mounted rather than the Deck on its own — the waiting chip lives in
- * `App`'s top bar and takes its count from `App` — so this is the real Deck inside the
- * real Agents surface, with the real chip above it. `app.harness` explains what stands
+ * The whole app is mounted rather than the Deck on its own, because the count the bar
+ * draws lives in the top bar and comes from `App`, so this is the real Deck inside the
+ * real Agents surface with the real bar above it. `app.harness` explains what stands
  * behind the IPC boundary here, which is nothing; none of these claims cross it.
  */
 
@@ -68,23 +68,17 @@ function deck(): string[] {
   return Array.from(nodes, (n) => n.textContent ?? "");
 }
 
-/** What the top bar's waiting chip says, or null while it is absent. */
 /**
- * The waiting chip's sentence, without the chord cap beside it.
+ * What the bar says about agents waiting on you, or null while it says nothing.
  *
- * The redesign put a `<kbd>` inside this control — where the chip takes you, on the
- * control that says you need to go — so `textContent` is the sentence plus "⌘2". The cap
- * is read off `keysFor`, so pinning it here would make this file fail when somebody
- * rebinds a key, which is a fact about the keymap and not about the count. The `<kbd>`
- * is excluded by node type instead.
+ * The top bar's live region since the v3 cluster replaced the waiting chip with the
+ * bell's badge. The badge is a count of a longer list; the sentence is still one
+ * derivation, `waitingPhrase`, and it is the claim this file is about.
  */
-function chip(): string | null {
-  const el = document.querySelector('[data-testid="waiting-chip"]');
-  if (!el) return null;
-  return [...el.childNodes]
-    .filter((n) => !(n instanceof HTMLElement && n.tagName === "KBD"))
-    .map((n) => n.textContent ?? "")
-    .join("");
+function waitingSentence(): string | null {
+  const el = document.querySelector('[data-testid="waiting-announcement"]');
+  const said = el?.textContent ?? "";
+  return said === "" ? null : said;
 }
 
 beforeAll(() => {
@@ -128,8 +122,8 @@ describe("the Deck", () => {
 
   it("draws_no_heading_for_a_group_with_nothing_in_it", async () => {
     // A heading that is always present and sometimes says nothing teaches the eye to
-    // stop reading it — the same reasoning that keeps the waiting chip absent rather
-    // than zeroed, applied one surface down.
+    // stop reading it, which is the same reasoning that keeps the bell's badge absent
+    // rather than zeroed, applied one surface down.
     await mountApp();
 
     act(() => {
@@ -154,7 +148,7 @@ describe("the Deck", () => {
     expect(document.querySelector('[data-testid="deck-group-waiting"]')?.textContent).toBe(
       "Waiting on you · 1",
     );
-    expect(chip()).toBe("1 agent waiting on you");
+    expect(waitingSentence()).toBe("1 agent waiting on you");
 
     // One update, of the kind a runtime actually sends: the working Thread stops and
     // asks for permission.
@@ -165,7 +159,7 @@ describe("the Deck", () => {
     expect(document.querySelector('[data-testid="deck-group-waiting"]')?.textContent).toBe(
       "Waiting on you · 2",
     );
-    expect(chip()).toBe("2 agents waiting on you");
+    expect(waitingSentence()).toBe("2 agents waiting on you");
     // And the group it left is gone rather than left behind saying nothing.
     expect(document.querySelector('[data-testid="deck-group-working"]')).toBeNull();
   });
@@ -182,7 +176,7 @@ describe("the Deck", () => {
     act(() => useWorkspace.getState().setThreadState("thr_waiting", "executing"));
 
     expect(document.querySelector('[data-testid="deck-group-waiting"]')).toBeNull();
-    expect(chip()).toBeNull();
+    expect(waitingSentence()).toBeNull();
   });
 });
 
@@ -265,7 +259,7 @@ describe("what the Deck counts, and how long a row has been in its state", () =>
 
   it("says_nothing_about_decisions_where_there_are_none", async () => {
     // A badge that is always present and sometimes says nothing teaches the eye to stop
-    // reading it, which is the same argument the waiting chip is absent under.
+    // reading it, which is the same argument the bell's badge is absent under.
     await mountApp();
     act(() =>
       useWorkspace.setState({

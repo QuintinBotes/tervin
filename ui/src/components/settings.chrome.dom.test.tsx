@@ -28,7 +28,7 @@ import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { CHROMES, PALETTES, applyChrome } from "../design/themes";
 import { DISCLOSURE_LEVELS } from "../lib/disclosure";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 
 /** The shipped stylesheet, found from either working directory vitest may run in. */
 function baseCss(): string {
@@ -165,7 +165,7 @@ afterEach(() => {
 function open(chromeId = "graphite") {
   applyChrome(CHROMES.find((c) => c.id === chromeId)!);
   useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, chromeId } });
-  return render(<SettingsPanel />);
+  return render(<SettingsSurface />);
 }
 
 describe("the section rail", () => {
@@ -229,7 +229,7 @@ describe("a choice among alternatives", () => {
     // seven more rows did not, and each of those marked its current option with an
     // inline accent border and nothing else. `Choice` is what makes that impossible to
     // forget — the state and the outline are one component now.
-    const dialog = view.getByTestId("settings-dialog");
+    const dialog = view.getByTestId("settings-surface");
     const pressed = [...dialog.querySelectorAll("[aria-pressed]")];
     // Derived rather than written, so a sixteenth palette or a fourth disclosure level
     // is not a failure here: the chromes, the disclosure levels, the palettes, four tab
@@ -271,7 +271,7 @@ describe("a field's list", () => {
     const view = open();
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
-    const lists = [...view.getByTestId("settings-dialog").querySelectorAll(".field-list")];
+    const lists = [...view.getByTestId("settings-surface").querySelectorAll(".field-list")];
     expect(lists.length, "the keybinding editor draws no framed list").toBeGreaterThan(0);
 
     // Read through the selector engine rather than through `getComputedStyle`: the rule
@@ -303,7 +303,7 @@ describe("a field's list", () => {
   it("is_an_inner_card_rather_than_a_control", () => {
     const view = open();
     fireEvent.click(view.getByTestId("settings-nav-keys"));
-    const list = view.getByTestId("settings-dialog").querySelector(".field-list")!;
+    const list = view.getByTestId("settings-surface").querySelector(".field-list")!;
     // All six framed lists were written at a button's corner. This is a card of rows
     // inside a dialog's card rather than a box you press. Same rung-by-proximity
     // correction spec 20.10.3 made on `.permission-card`.
@@ -317,7 +317,7 @@ describe("the terminal font picker", () => {
     // Spec 20.6 forbids reducing this list to four Plex names, which would delete both
     // Nerd Fonts — and the specimen under it makes a claim that only a Nerd Font can
     // answer: four private-use glyphs that draw as boxes without one.
-    const labels = [...view.getByTestId("settings-dialog").querySelectorAll("button")].map(
+    const labels = [...view.getByTestId("settings-surface").querySelectorAll("button")].map(
       (b) => b.textContent ?? "",
     );
     expect(labels).toContain("MesloLGS NF");
@@ -373,7 +373,7 @@ describe("the whole panel under every chrome", () => {
     for (const chrome of CHROMES) {
       drawn[chrome.id] = [];
       const view = open(chrome.id);
-      const dialog = view.getByTestId("settings-dialog");
+      const dialog = view.getByTestId("settings-surface");
 
       /**
        * Let a section's own reads land, by rendering until the shape stops changing.
@@ -484,7 +484,7 @@ describe("a section's own heading", () => {
   it("is_not_drawn_smaller_than_the_groups_underneath_it", async () => {
     const view = open();
     fireEvent.click(view.getByTestId("settings-nav-about"));
-    const dialog = view.getByTestId("settings-dialog");
+    const dialog = view.getByTestId("settings-surface");
     // The page asks the host what this build is before it draws anything.
     await waitFor(() => expect(dialog.querySelector(".surface-title")).not.toBeNull());
 
@@ -536,7 +536,7 @@ describe("a section's own heading", () => {
 
   it("opens_every_section_with_the_same_kicker_title_and_one_line", () => {
     const view = open();
-    const dialog = view.getByTestId("settings-dialog");
+    const dialog = view.getByTestId("settings-surface");
 
     // Every page the rail offers, by the id its button carries. The rail is the list —
     // a second copy here would fall behind it, which is the defect the panel's own

@@ -26,7 +26,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "./SettingsPanel";
 import { TerminalPane, writeToPane } from "./TerminalPane";
 
 const PANE = "pane_local";
@@ -342,7 +342,7 @@ describe("A pane whose supervisor went away", () => {
     render(
       <>
         <TerminalPane paneId={PANE} active onFocus={() => {}} />
-        <SettingsPanel />
+        <SettingsSurface />
       </>,
     );
     await waitFor(() => expect(useWorkspace.getState().panes[PANE]?.backendId).toBe(BACKEND));
