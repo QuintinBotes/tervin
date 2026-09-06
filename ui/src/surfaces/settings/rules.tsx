@@ -16,6 +16,7 @@ import {
   DISCLOSURE_READS_TODAY,
 } from "../../lib/disclosure";
 import { t } from "../../lib/strings";
+import { Button } from "../../design/glow/Button";
 import {
   AUDIT_ACTOR_COLUMN,
   AUDIT_DECISION_COLUMN,
@@ -138,9 +139,9 @@ export function RulesSection() {
                 <span className="dot dot-amber" aria-hidden="true" />
                 <code className="mono grow truncate selectable">{describeHost(host)}</code>
                 <span className="meta">writes without asking</span>
-                <button className="btn btn-xs" onClick={() => s.forgetClipboardHost(host)}>
+                <Button variant="ghost" size="band" onClick={() => s.forgetClipboardHost(host)}>
                   Forget
-                </button>
+                </Button>
               </div>
             ))
           )}

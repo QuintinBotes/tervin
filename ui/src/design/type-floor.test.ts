@@ -119,9 +119,12 @@ const TERMINAL_TEXT = new Set([
   // both are required to match, so a stale pair fails rather than covering what moves in.
   "surfaces/settings/appearance.tsx: fontSize: a.fontSize,",
   "surfaces/settings/appearance.tsx: onChange={(e) => s.setAppearance({ fontSize: Number(e.target.value) })}",
-  "surfaces/settings/terminal.tsx: fontSize: string;",
-  'surfaces/settings/terminal.tsx: fontSize: "",',
-  'surfaces/settings/terminal.tsx: fontSize: profile.font_size ? String(profile.font_size) : "",',
+  // The profile form's three, which moved out of the section that draws them and into
+  // `useSettings.ts` with the rest of the derivations the surfaces template keeps out of a
+  // component. Each is still the *string* a form holds while a size is being typed.
+  "surfaces/settings/useSettings.ts: fontSize: string;",
+  'surfaces/settings/useSettings.ts: fontSize: "",',
+  'surfaces/settings/useSettings.ts: fontSize: profile.font_size ? String(profile.font_size) : "",',
   "surfaces/settings/terminal.tsx: onChange={(e) => setDraft({ ...draft, fontSize: e.target.value })}",
 ]);
 

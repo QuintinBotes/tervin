@@ -50,6 +50,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { t, type StringKey } from "../lib/strings";
 import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -1156,16 +1157,26 @@ function where(text: string, index: number): string {
 
 describe("Settings' section rail", () => {
   it("holds the longest section name in the box the rail leaves a label", () => {
-    const source = settings();
-    const rail = constant("components/SettingsPanel.tsx", "NAV_COLUMN");
-    const table = /const SECTIONS: \[Section, string\]\[\] = \[([\s\S]*?)\n\];/.exec(source);
-    expect(table, "SettingsPanel no longer declares a SECTIONS table").not.toBeNull();
-    const labels = [...table![1]!.matchAll(/"[a-z]+", "([^"]+)"/g)].map(([, l]) => l!);
-    // Twelve since the rail became five pages and gained a Ledger section. Five of these
-    // names are drawn in the rail and seven on the row that opens a section inside its
-    // page — a wider column — so measuring all twelve against the rail is a bound that
-    // holds for both, and the count is what says the table was read rather than missed.
-    expect(labels.length, "SettingsPanel's SECTIONS table was not readable").toBe(12);
+    // The surface Settings is since phase 2c, rather than the component it replaced.
+    // `SettingsPanel.tsx` is on disk and read by nothing until 2c's retirement task takes
+    // it, so measuring its rail would be measuring a nav nobody can reach.
+    const rail = constant("surfaces/settings/controls.tsx", "NAV_COLUMN");
+    const model = readFileSync(join(SRC, "surfaces/settings/useSettings.ts"), "utf8");
+    const table = /export const SETTINGS_SECTIONS: SettingsSection\[\] = \[([\s\S]*?)\n\];/.exec(
+      model,
+    );
+    expect(table, "useSettings.ts no longer declares a SETTINGS_SECTIONS table").not.toBeNull();
+    // The names arrive as catalogue keys, so the key is read out of the table and
+    // resolved through `t` before it is measured. `prose.test.ts` does the same, for the
+    // same reason: a twenty-character key measured where a sentence should have been is a
+    // measurement of nothing.
+    const labels = [...table![1]!.matchAll(/name: t\("(settings\.nav\.[a-z]+)"\)/g)].map(
+      ([, key]) => t(key as StringKey),
+    );
+    // Nine: the design's eight sections and Advanced beside them. Every one of them is
+    // drawn in the rail, and the count is what says the table was read rather than
+    // missed.
+    expect(labels.length, "the section table was not readable").toBe(9);
 
     // The rail's own `--sp-2` on each side, the item's `--sp-2` on each side (`.nav-item`
     // sets `padding: 0 var(--sp-2)`), and the 2px selection edge `.nav-col > .nav-item`
@@ -1174,6 +1185,11 @@ describe("Settings' section rail", () => {
     const inset = rung("--sp-2");
     const box = rail - inset * 2 - inset * 2 - 2;
     const longest = widest(SANS, labels, rung("--text-secondary"));
+
+    // Non-vacuity, and the one name that decides this: "Isolation defaults" is the
+    // longest of the nine, so a table read as empty or as one row would pass the bound
+    // below on a measurement of nothing.
+    expect(labels).toContain("Isolation defaults");
 
     expect(
       longest.px,

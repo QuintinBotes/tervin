@@ -404,6 +404,10 @@ export const STRINGS = {
 
   "ledger.seal.check": "Check the seal",
   "ledger.seal.checking": "Checking…",
+  // Why the control cannot be pressed again while it is running. Glow's `Button` demands
+  // a reason for every disabled control and this is the one: the walk is the thing the
+  // reader is waiting for, so saying so is the whole answer.
+  "ledger.seal.checkRunning": "the walk is running",
   "ledger.seal.export": "Export the ledger",
   "ledger.seal.exportRefused":
     "Tervin has no route that writes the ledger out, so this would produce nothing.",
@@ -1476,6 +1480,51 @@ export const STRINGS = {
   "settings.field.cursorStyle": "Cursor style",
   "settings.field.dimInactivePanes": "Dim inactive panes",
   "settings.field.keyVariable": "Key variable name (optional)",
+  // The two names that were placeholders until Settings was composed from Glow. A
+  // placeholder disappears the moment somebody types, so a field whose only name is its
+  // placeholder is a field with no name at all once it has a value in it.
+  "settings.field.name": "Name",
+  "settings.field.endpointUrl": "Address",
+  "settings.field.acpCommand": "Command",
+  // What a profile that names no palette follows. It was the first `<option>` of a native
+  // select and is a row of Glow's `Select` now, so it needs a name of its own.
+  "settings.placeholder.workspacePalette": "Workspace palette",
+
+  // The settings sub-nav: the design's eight sections and the ninth beside them, each
+  // with the one line under its title. Here rather than as literals in the section model
+  // for the reason this catalogue exists: a name and a sentence a reader sees are copy,
+  // and the group lines beside them were already keys, so one convention rather than two.
+  //
+  // The five that are not built read as what the phase will bring rather than as a
+  // description of a live section, so the line and the `Empty` under it agree instead of
+  // the line promising a section the surface then says is absent.
+  "settings.nav.appearance": "Appearance",
+  "settings.nav.appearance.line":
+    "The chrome, the terminal palette, the fonts, the renderer, and the profiles a pane opens with.",
+  "settings.nav.providers": "Model providers",
+  "settings.nav.providers.line":
+    "Phase 4 brings providers: Anthropic, OpenAI, Google and the local endpoints, each with a key and what it answered.",
+  "settings.nav.isolation": "Isolation defaults",
+  "settings.nav.isolation.line":
+    "Phase 4 brings isolation: the default tier, the image, what is mounted, and whether docker and runsc were found.",
+  "settings.nav.integrations": "Integrations",
+  "settings.nav.integrations.line":
+    "Phase 8 brings integrations: GitHub, Slack, the trackers a board syncs with, and the MCP connectors.",
+  "settings.nav.policy": "Policy",
+  "settings.nav.policy.line":
+    "What an agent may run, what it may reach, how much Tervin explains, and what starts without being typed.",
+  "settings.nav.team": "Team",
+  "settings.nav.team.line":
+    "Phase 8 brings Team: single sign-on, provisioning, and what each role may do in Tervin Rules terms.",
+  "settings.nav.notifications": "Notifications",
+  "settings.nav.notifications.line":
+    "What Tervin posts to Notification Center, and what this unsigned build cannot post at all.",
+  "settings.nav.board": "Board rules",
+  "settings.nav.board.line":
+    "Phase 6 brings board rules: what moves a card, what a column admits, and what a transition starts.",
+  "settings.nav.advanced": "Advanced",
+  "settings.nav.advanced.line":
+    "The keyboard, the shell hook, the terminal profiles, the agents, the bridge, the hosts, the Ledger, macOS, and what this build is.",
   "settings.field.scope": "Scope",
   "settings.field.scrollbackLinesPerPane": "Scrollback lines per pane",
   "settings.field.settings": "Settings",

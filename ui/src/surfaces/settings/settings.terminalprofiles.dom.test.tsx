@@ -17,7 +17,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
 import { SettingsSurface } from "./SettingsSurface";
@@ -90,9 +90,15 @@ describe("the terminal profiles section", () => {
     fireEvent.change(view.getByTestId("terminal-profile-env"), {
       target: { value: "PAGER=less -R\nEDITOR=nvim" },
     });
-    fireEvent.change(view.getByTestId("terminal-profile-theme"), {
-      target: { value: "parchment" },
-    });
+    // The palette picker is Glow's `Select` rather than a native one, so the claim is
+    // made the way a reader makes it: open the list, press the row. The id under it is
+    // unchanged and is what the assertion below still reads.
+    fireEvent.click(
+      within(view.getByTestId("terminal-profile-theme")).getByRole("button", {
+        expanded: false,
+      }),
+    );
+    fireEvent.click(view.getByRole("option", { name: "Parchment" }));
     fireEvent.change(view.getByTestId("terminal-profile-size"), {
       target: { value: "15" },
     });

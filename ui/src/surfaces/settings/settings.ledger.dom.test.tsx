@@ -174,13 +174,21 @@ describe("the export that does not exist", () => {
     // there, and somebody who came looking for an export would read the absence as an
     // oversight rather than as a route nobody has built.
     expect(control.disabled).toBe(true);
-    expect(control.getAttribute("title")).toBe(
+
+    // The reason is text beside the control and not a tooltip on it, which is Glow's rule
+    // for every disabled control and is this product's own reason for having one: a
+    // browser dispatches no pointer events to a disabled control, so a `title` alone is no
+    // indication at all to touch, to keyboard, or to anyone not hovering. The claim is
+    // unchanged and the element it is read off has moved.
+    expect(control.getAttribute("title")).toBeNull();
+    const reason = view.getByTestId("ledger-export").querySelector(".glow-reason")!;
+    expect(reason.textContent).toBe(
       "Tervin has no route that writes the ledger out, so this would produce nothing.",
     );
+    expect(control.getAttribute("aria-describedby")).toBe(reason.id);
 
-    // And the reason is on screen as well as in the tooltip, for this product's own
-    // reason: a browser dispatches no pointer events to a disabled control, so a `title`
-    // alone is no indication at all to touch, to keyboard, or to anyone not hovering.
+    // And the row says the same fact in its own clause, which is what a reader who never
+    // reaches the control still gets.
     expect(view.getByTestId("ledger-export").textContent).toContain(
       "Nothing here writes the ledger out",
     );

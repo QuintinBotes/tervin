@@ -27,44 +27,16 @@ import {
   parseSequence,
   refusedAsGlobalHotkey,
   reservedByTerminal,
-  sameChord,
   toAccelerator,
   type BindingOverrides,
   type CustomBinding,
   type KeyContext,
 } from "../../lib/keymap";
-import { ACTION_COLUMN, Group } from "./controls";
-
-/** The action that would collide with `keys`, or nothing. */
-function collidingWith(
-  id: string,
-  keys: string,
-  overrides: BindingOverrides,
-  custom: CustomBinding[],
-): string[] {
-  const next: BindingOverrides = { ...overrides, [id]: keys };
-  // The whole map audited, rather than a lookup written here. `Keymap.conflicts()`
-  // already knows that a collision is per context and per *parsed* chord, that
-  // `mod+k` and `cmd+K` are one chord, and that a lone chord equal to a sequence's
-  // first chord starves the sequence, and a second answer to that question would be
-  // free to disagree with the one `resolve` actually uses.
-  //
-  // Built directly rather than through `keymapFor`, whose one-entry cache holds the
-  // keymap the application is running on; a prospective set is not that.
-  const groups = new Keymap(mergeBindings(next, custom).bindings)
-    .conflicts()
-    .filter((conflict) => conflict.ids.includes(id));
-  return [...new Set(groups.flatMap((group) => group.ids.filter((other) => other !== id)))];
-}
-
-/** An action's label, for a sentence about a binding the user did not go looking for. */
-function labelFor(id: string): string {
-  const stock = DEFAULT_BINDINGS.find((b) => b.id === id)?.label;
-  if (stock) return stock;
-  // A rival can be user-authored now, and its generated id says nothing to anyone.
-  const custom = useWorkspace.getState().customKeybindings.find((b) => b.id === id);
-  return custom ? customBindingLabel(custom) : id;
-}
+import { Button } from "../../design/glow/Button";
+import { Field } from "../../design/glow/Field";
+import { Select } from "../../design/glow/Select";
+import { ACTION_COLUMN, Group, SwitchRow } from "./controls";
+import { collidingWith, labelFor, shadowedByGlobalHotkey } from "./useSettings";
 
 /**
  * What `recordingBinding` holds while the global hotkey is being recorded.
@@ -176,7 +148,7 @@ function GlobalHotkeyField() {
               : {
                   tone: "taken",
                   text:
-                    `${formatChord(chord)} is also ${shadowed.map(labelFor).join(" and ")} ` +
+                    `${formatChord(chord)} is also ${shadowed.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)).join(" and ")} ` +
                     `here. A chord the operating system holds is delivered to Tervin as the ` +
                     `hotkey wherever it is pressed, so that binding stops answering it.`,
                 },
@@ -236,9 +208,11 @@ function GlobalHotkeyField() {
         </span>
 
         {unreadable === null && (
-          <button
-            className="btn"
-            data-testid="hotkey-record"
+          <Button
+            variant="ghost"
+
+            size="inline"
+            testId="hotkey-record"
             onClick={() => {
               const store = useWorkspace.getState();
               if (recording) {
@@ -250,15 +224,17 @@ function GlobalHotkeyField() {
             }}
           >
             {recording ? "Cancel" : "Record"}
-          </button>
+          </Button>
         )}
 
         {/* Only when there is something to clear. A greyed button beside "Not set"
             would be an invitation to press something that cannot do anything. */}
         {accelerator !== null && (
-          <button
-            className="btn"
-            data-testid="hotkey-clear"
+          <Button
+            variant="ghost"
+
+            size="inline"
+            testId="hotkey-clear"
             onClick={() => {
               setNote(null);
               void api
@@ -268,7 +244,7 @@ function GlobalHotkeyField() {
             }}
           >
             Clear
-          </button>
+          </Button>
         )}
       </div>
 
@@ -303,33 +279,6 @@ function GlobalHotkeyField() {
   );
 }
 
-/**
- * The bindings a system-wide chord would take the chord away from.
- *
- * Not `collidingWith` above: that answers a question about two *bindings*, through
- * `mergeBindings`, which only knows action ids, and the global hotkey is not an action.
- * The comparison is still `keymap.ts`'s own, through `sameChord`, so this cannot decide
- * two chords are different when `resolve` would treat them as one.
- */
-function shadowedByGlobalHotkey(
-  chord: string,
-  overrides: BindingOverrides,
-  custom: CustomBinding[],
-): string[] {
-  const parsed = parseChord(chord);
-  if (!parsed) return [];
-  return mergeBindings(overrides, custom)
-    .bindings.filter((binding) => {
-      // The first chord is the one the operating system would swallow. For a sequence
-      // that is its prefix, and a sequence whose prefix never arrives is dead whole,
-      // so it belongs in this list as much as a plain chord does.
-      const bound = parseSequence(binding.keys);
-      return bound !== null && sameChord(bound[0]!, parsed);
-    })
-    .map((binding) => binding.id);
-}
-
-/** What a row is currently saying about the last chord that was pressed at it. */
 interface RecorderNote {
   id: string;
   tone: "refused" | "taken";
@@ -496,7 +445,7 @@ function CustomBindingsField() {
     if (conflicts.length > 0) {
       const rivals = [
         ...new Set(conflicts.flatMap((g) => g.ids.filter((other) => other !== candidate.id))),
-      ].map(labelFor);
+      ].map((id) => labelFor(id, useWorkspace.getState().customKeybindings));
       const prefixKind = conflicts.some((g) => g.kind === "prefix");
       setNote({
         tone: "refused",
@@ -561,13 +510,15 @@ function CustomBindingsField() {
                 </div>
               )}
             </div>
-            <button
-              className="btn"
-              data-testid={`keybinding-custom-remove-${binding.id}`}
+            <Button
+              variant="ghost"
+
+              size="inline"
+              testId={`keybinding-custom-remove-${binding.id}`}
               onClick={() => useWorkspace.getState().removeCustomKeybinding(binding.id)}
             >
               Remove
-            </button>
+            </Button>
           </div>
         ))}
 
@@ -577,87 +528,108 @@ function CustomBindingsField() {
           style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}
         >
           <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
-            <select
-              data-testid="keybinding-custom-action"
-              aria-label={t("settings.field.action")}
-              value={action}
-              onChange={(e) => {
-                setAction(e.target.value);
-                // The flag belongs to the action that was showing when it was ticked;
-                // carrying it to one that cannot answer it would store a decoration.
-                setPerformable(false);
-                setNote(null);
-              }}
-            >
-              {PARAMETERIZED_ACTIONS.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name}
-                </option>
-              ))}
-              {AUTHORABLE_STOCK.map((binding) => (
-                <option key={binding.id} value={binding.id}>
-                  {binding.label}
-                </option>
-              ))}
-            </select>
-            {parameterized && (
-              <input
-                data-testid="keybinding-custom-arg"
-                aria-label={t("settings.field.argument")}
-                value={arg}
-                onChange={(e) => setArg(e.target.value)}
-                spellCheck={false}
-                style={{ width: "8ch" }}
+            {/* Two groups, which is what the native select drew as two runs of options
+                with nothing between them: an action that takes an argument, and an action
+                that does not. Glow's `Select` gives the division a heading, so the reader
+                is told what the argument field beside it is for before they have to
+                discover it by picking a row. */}
+            <div data-testid="keybinding-custom-action">
+              <Select
+                placeholder={t("settings.field.action")}
+                value={action}
+                onChange={(id) => {
+                  setAction(id);
+                  // The flag belongs to the action that was showing when it was ticked;
+                  // carrying it to one that cannot answer it would store a decoration.
+                  setPerformable(false);
+                  setNote(null);
+                }}
+                groups={[
+                  {
+                    label: "Takes an argument",
+                    rows: PARAMETERIZED_ACTIONS.map((entry) => ({
+                      id: entry.id,
+                      label: entry.name,
+                      initial: entry.name.slice(0, 1),
+                      colour: "var(--tervin-line)",
+                    })),
+                  },
+                  {
+                    label: "Stock actions",
+                    rows: AUTHORABLE_STOCK.map((binding) => ({
+                      id: binding.id,
+                      label: binding.label,
+                      initial: binding.label.slice(0, 1),
+                      colour: "var(--tervin-line)",
+                    })),
+                  },
+                ]}
               />
+            </div>
+            {parameterized && (
+              <div className="col" style={{ gap: "var(--sp-0)", width: "16ch" }}>
+                <Field
+                  label={t("settings.field.argument")}
+                  kind="text"
+                  testId="keybinding-custom-arg"
+                  value={arg}
+                  onChange={setArg}
+                />
+              </div>
             )}
-            <select
-              data-testid="keybinding-custom-when"
-              aria-label={t("settings.field.scope")}
-              value={when}
-              onChange={(e) => {
-                setWhen(e.target.value as KeyContext);
-                setNote(null);
-              }}
-            >
-              {KEY_CONTEXTS.map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
+            <div data-testid="keybinding-custom-when">
+              <Select
+                placeholder={t("settings.field.scope")}
+                value={when}
+                onChange={(id) => {
+                  setWhen(id as KeyContext);
+                  setNote(null);
+                }}
+                groups={[
+                  {
+                    label: "Scope",
+                    rows: KEY_CONTEXTS.map(([id, name]) => ({
+                      id,
+                      label: name,
+                      initial: name.slice(0, 1),
+                      colour: "var(--tervin-line)",
+                    })),
+                  },
+                ]}
+              />
+            </div>
           </div>
           {parameterized && <div className="meta">{parameterized.argHint}</div>}
 
           <div className="row" style={{ gap: "var(--sp-3)", flexWrap: "wrap", alignItems: "center" }}>
-            <label className="row" style={{ gap: "var(--sp-1)", alignItems: "center" }}>
-              <input
-                type="checkbox"
-                data-testid="keybinding-custom-two"
-                checked={twoChord}
-                onChange={(e) => {
-                  setTwoChord(e.target.checked);
-                  // Recorded keys are one shape or the other; a chord kept across the
-                  // switch would be stored as the sequence it is not.
-                  setKeys(null);
-                  setFirstChord(null);
-                }}
-              />
-              Two-chord sequence
-            </label>
+            {/* Both are switches rather than form checkboxes: each is a two-position
+                answer that takes effect on the composer as it is pressed, which is what
+                Glow's `Toggle` is, and the row beside it draws the name. */}
+            <SwitchRow
+              on={twoChord}
+              label="Two-chord sequence"
+              testId="keybinding-custom-two"
+              onChange={(next) => {
+                setTwoChord(next);
+                // Recorded keys are one shape or the other; a chord kept across the
+                // switch would be stored as the sequence it is not.
+                setKeys(null);
+                setFirstChord(null);
+              }}
+            />
             {canFallThrough && (
-              <label className="row" style={{ gap: "var(--sp-1)", alignItems: "center" }}>
-                <input
-                  type="checkbox"
-                  data-testid="keybinding-custom-performable"
-                  checked={performable}
-                  onChange={(e) => setPerformable(e.target.checked)}
-                />
-                Fall through when there is nothing to do
-              </label>
+              <SwitchRow
+                on={performable}
+                label="Fall through when there is nothing to do"
+                testId="keybinding-custom-performable"
+                onChange={setPerformable}
+              />
             )}
-            <button
-              className="btn"
-              data-testid="keybinding-custom-record"
+            <Button
+              variant="ghost"
+
+              size="inline"
+              testId="keybinding-custom-record"
               onClick={() => {
                 const store = useWorkspace.getState();
                 if (recording) {
@@ -672,11 +644,11 @@ function CustomBindingsField() {
               }}
             >
               {recording ? "Cancel" : twoChord ? "Record sequence" : "Record chord"}
-            </button>
+            </Button>
             {keys !== null && <kbd data-testid="keybinding-custom-keys">{formatChord(keys)}</kbd>}
-            <button className="btn btn-primary" data-testid="keybinding-custom-add" onClick={add}>
+            <Button variant="primary" size="form" testId="keybinding-custom-add" onClick={add}>
               Add binding
-            </button>
+            </Button>
           </div>
 
           {recording && (
@@ -912,24 +884,28 @@ export function KeysSection() {
                       >
                         <span style={{ textWrap: "pretty" }}>
                           {formatChord(pending.keys)} is{" "}
-                          {pending.rivals.map(labelFor).join(" and ")}. Two actions on one
+                          {pending.rivals.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)).join(" and ")}. Two actions on one
                           chord in the same scope resolve by list order, which is not
                           something you can see, so this is not stored until you answer.
                         </span>
                         <div className="row" style={{ gap: "var(--sp-2)" }}>
-                          <button
-                            className="btn"
-                            data-testid="keybinding-conflict-retry"
+                          <Button
+                            variant="ghost"
+
+                            size="inline"
+                            testId="keybinding-conflict-retry"
                             onClick={() => {
                               setPending(null);
                               useWorkspace.getState().setRecordingBinding(binding.id);
                             }}
                           >
                             Record a different chord
-                          </button>
-                          <button
-                            className="btn btn-primary"
-                            data-testid="keybinding-conflict-take"
+                          </Button>
+                          <Button
+                            variant="primary"
+
+                            size="form"
+                            testId="keybinding-conflict-take"
                             onClick={() => {
                               // The loser is unbound rather than left alone, so the
                               // collision is resolved instead of stored: with both
@@ -944,7 +920,7 @@ export function KeysSection() {
                               const patch: BindingOverrides = { [pending.id]: pending.keys };
                               for (const rival of pending.rivals) patch[rival] = null;
                               useWorkspace.getState().setKeybindings(patch);
-                              const names = pending.rivals.map(labelFor).join(" and ");
+                              const names = pending.rivals.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)).join(" and ");
                               const lost = `${names} ${pending.rivals.length === 1 ? "is" : "are"} now unbound.`;
                               setNote({
                                 id: pending.id,
@@ -955,7 +931,7 @@ export function KeysSection() {
                             }}
                           >
                             Take it
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     )}
@@ -968,9 +944,11 @@ export function KeysSection() {
                       keeps its absence from being silent is the sentence at the foot
                       of the section, which says once what the missing button means. */}
                   {binding.id in s.keybindings && (
-                    <button
-                      className="btn"
-                      data-testid={`keybinding-reset-${binding.id}`}
+                    <Button
+                      variant="ghost"
+
+                      size="inline"
+                      testId={`keybinding-reset-${binding.id}`}
                       onClick={() => {
                         // The row's own note describes a chord that is about to stop
                         // being in force; a neighbour's is left alone.
@@ -980,12 +958,14 @@ export function KeysSection() {
                       }}
                     >
                       Reset
-                    </button>
+                    </Button>
                   )}
 
-                  <button
-                    className="btn"
-                    data-testid={`keybinding-record-${binding.id}`}
+                  <Button
+                    variant="ghost"
+
+                    size="inline"
+                    testId={`keybinding-record-${binding.id}`}
                     onClick={() => {
                       const store = useWorkspace.getState();
                       if (recording === binding.id) {
@@ -998,7 +978,7 @@ export function KeysSection() {
                     }}
                   >
                     {recording === binding.id ? "Cancel" : "Record"}
-                  </button>
+                  </Button>
                 </div>
               );
             })}
@@ -1036,13 +1016,15 @@ export function KeysSection() {
                     {id}
                   </span>
                   {keys ? <kbd>{formatChord(keys)}</kbd> : <span className="meta">Not bound</span>}
-                  <button
-                    className="btn"
-                    data-testid={`keybinding-orphan-remove-${id}`}
+                  <Button
+                    variant="ghost"
+
+                    size="inline"
+                    testId={`keybinding-orphan-remove-${id}`}
                     onClick={() => useWorkspace.getState().resetKeybinding(id)}
                   >
                     Remove
-                  </button>
+                  </Button>
                 </div>
               );
             })}
@@ -1071,9 +1053,11 @@ export function KeysSection() {
               defaults? There is no undo.
             </span>
             <div className="row" style={{ gap: "var(--sp-2)" }}>
-              <button
-                className="btn"
-                data-testid="keybindings-reset-all-confirm"
+              <Button
+                variant="ghost"
+
+                size="inline"
+                testId="keybindings-reset-all-confirm"
                 onClick={() => {
                   setNote(null);
                   setPending(null);
@@ -1082,14 +1066,16 @@ export function KeysSection() {
                 }}
               >
                 Reset everything
-              </button>
-              <button
-                className="btn"
-                data-testid="keybindings-reset-all-cancel"
+              </Button>
+              <Button
+                variant="ghost"
+
+                size="inline"
+                testId="keybindings-reset-all-cancel"
                 onClick={() => setConfirmingResetAll(false)}
               >
                 Keep them
-              </button>
+              </Button>
             </div>
           </div>
         ) : (
@@ -1098,13 +1084,15 @@ export function KeysSection() {
                 this is not it: the frequent thing here is recording a chord, not
                 discarding every chord at once. The confirmation is for the same reason:
                 a row can be recorded again in seconds and a whole table cannot. */}
-            <button
-              className="btn"
-              data-testid="keybindings-reset-all"
+            <Button
+              variant="ghost"
+
+              size="inline"
+              testId="keybindings-reset-all"
               onClick={() => setConfirmingResetAll(true)}
             >
               Reset all keybindings
-            </button>
+            </Button>
             <span className="meta">
               {stored.length} stored {stored.length === 1 ? "change" : "changes"}.
             </span>

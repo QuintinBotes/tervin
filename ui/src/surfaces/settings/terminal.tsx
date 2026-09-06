@@ -1,4 +1,25 @@
 /**
+ * Why the Install and Remove controls cannot be pressed while one of them is running.
+ *
+ * One sentence for both, because it is one fact about one operation: the hook is a file in
+ * the user's home directory and a write to it is a subprocess and two round trips. Glow's
+ * `Button` demands the reason for every disabled control, so this is what it says.
+ */
+/**
+ * The id the palette picker uses for "follow the workspace".
+ *
+ * The stored value is the empty string, which is what the host reads as "this profile
+ * names no palette". A `Select` addresses a row by an id and the empty string is not one:
+ * a row with no id is a row the keyboard cannot land on and the component cannot mark as
+ * chosen. So the control spells it, and the two are turned into each other in one place,
+ * on the way in and on the way out, rather than everything downstream learning that the
+ * picker says something different.
+ */
+const WORKSPACE_PALETTE = "workspace";
+
+const WRITING_THE_HOOK = "the hook is being written";
+
+/**
  * The shell integration hook and the terminal profiles: what happens in a pane before
  * anything you type reaches a program, and the saved ways of opening one.
  *
@@ -12,7 +33,18 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { PALETTES, paletteExists } from "../../design/themes";
+import { Button } from "../../design/glow/Button";
+import { Field } from "../../design/glow/Field";
+import { Select } from "../../design/glow/Select";
 import {
+  EMPTY_DRAFT,
+  describeProfile,
+  draftOf,
+  profileFromDraft,
+  type ProfileDraft,
+} from "./useSettings";
+import {
+  BusyButton,
   Group,
   NAME_COLUMN,
   RADIO_DETAIL_INDENT,
@@ -124,10 +156,12 @@ export function ShellSection() {
                     that only went dim read as a click that had not registered, and long
                     enough for a second click at a half-written rc file. */}
                 {status.installed ? (
-                  <button
-                    className="btn"
-                    data-testid={`shell-remove-${status.shell}`}
-                    disabled={busy === status.shell}
+                  <BusyButton
+                    variant="ghost"
+                    size="band"
+                    testId={`shell-remove-${status.shell}`}
+                    busy={busy === status.shell}
+                    busyReason={WRITING_THE_HOOK}
                     onClick={() => {
                       setBusy(status.shell);
                       void api
@@ -138,16 +172,18 @@ export function ShellSection() {
                     }}
                   >
                     {busy === status.shell ? "Removing…" : "Remove"}
-                  </button>
+                  </BusyButton>
                 ) : (
-                  <button
-                    className="btn btn-primary"
-                    data-testid={`shell-install-${status.shell}`}
-                    disabled={busy === status.shell}
+                  <BusyButton
+                    variant="primary"
+                    size="band"
+                    testId={`shell-install-${status.shell}`}
+                    busy={busy === status.shell}
+                    busyReason={WRITING_THE_HOOK}
                     onClick={() => void install(status.shell)}
                   >
                     {busy === status.shell ? "Installing…" : "Install"}
-                  </button>
+                  </BusyButton>
                 )}
               </div>
             ))}
@@ -247,13 +283,15 @@ export function ShellSection() {
             {(env?.aliases.functions ?? []).length} functions
           </span>
           <div className="grow" />
-          <button
-            className="btn"
-            disabled={reloading}
+          <BusyButton
+            variant="ghost"
+            size="inline"
             // A subprocess and two round trips, the same cost the Install and Remove
             // buttons above carry a changing label for. And no `.catch` at all until now:
             // a refused `aliases_reload` became an unhandled rejection, the counts line
             // beside it did not move, and the button read as dead.
+            busy={reloading}
+            busyReason="the login shell is answering"
             onClick={() => {
               setReloading(true);
               void api
@@ -264,7 +302,7 @@ export function ShellSection() {
             }}
           >
             {reloading ? "Reading your shell…" : "Reload from shell"}
-          </button>
+          </BusyButton>
         </div>
         {(env?.aliases.notes ?? []).map((note) => (
           <div key={note} className="meta tone-amber" style={{ marginBottom: "var(--sp-1)" }}>
@@ -333,125 +371,6 @@ export function ShellSection() {
       </Group>
     </div>
   );
-}
-
-/** A draft of one terminal profile, as the form holds it: every field a string. */
-interface ProfileDraft {
-  /** The id being edited, or null while adding a new one. */
-  editing: string | null;
-  name: string;
-  program: string;
-  /** One per line, so nothing here has to guess at shell quoting. */
-  args: string;
-  cwd: string;
-  /** `KEY=value` per line. */
-  env: string;
-  themeId: string;
-  fontFamily: string;
-  /** Empty means "the workspace size"; a number is the override. */
-  fontSize: string;
-}
-
-const EMPTY_DRAFT: ProfileDraft = {
-  editing: null,
-  name: "",
-  program: "",
-  args: "",
-  cwd: "",
-  env: "",
-  themeId: "",
-  fontFamily: "",
-  fontSize: "",
-};
-
-/** A stored profile as the form shows it. */
-function draftOf(profile: api.TerminalProfile): ProfileDraft {
-  return {
-    editing: profile.id,
-    name: profile.name,
-    program: profile.program ?? "",
-    args: (profile.args ?? []).join("\n"),
-    cwd: profile.cwd ?? "",
-    env: Object.entries(profile.env ?? {})
-      .map(([k, v]) => `${k}=${v}`)
-      .join("\n"),
-    themeId: profile.theme_id ?? "",
-    fontFamily: profile.font_family ?? "",
-    fontSize: profile.font_size ? String(profile.font_size) : "",
-  };
-}
-
-/**
- * An id from a name: `Work · zsh` becomes `work-zsh`.
- *
- * Generated once, when a profile is first saved, and never again: the id is what a
- * saved session and the config file refer to a profile by, so a rename that changed it
- * would orphan every pane opened from it. A name with nothing id-shaped in it (all
- * punctuation, or another script) falls back to a timestamp rather than to an empty
- * string, which the host would refuse.
- */
-function idFromName(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return slug || `profile-${Date.now()}`;
-}
-
-/**
- * The form's fields as a profile, or the reason it is not one yet.
- *
- * Only what the form itself can see is checked here: an empty name, an environment
- * line with no `=`. Everything else is the host's call, because the host is what
- * writes the file and what a hand-edited file is checked against; duplicating those
- * rules here would leave two answers to disagree.
- */
-function profileFromDraft(draft: ProfileDraft): { profile: api.TerminalProfile } | { problem: string } {
-  const name = draft.name.trim();
-  if (!name) return { problem: t("settings.profile.needsName") };
-
-  const env: Record<string, string> = {};
-  for (const line of draft.env.split("\n")) {
-    const text = line.trim();
-    if (!text || text.startsWith("#")) continue;
-    const at = text.indexOf("=");
-    if (at <= 0) {
-      return {
-        problem: `\`${text}\` is not an environment variable. Each line is NAME=value.`,
-      };
-    }
-    env[text.slice(0, at).trim()] = text.slice(at + 1);
-  }
-
-  const size = draft.fontSize.trim() ? Number(draft.fontSize) : null;
-  return {
-    profile: {
-      id: draft.editing ?? idFromName(name),
-      name,
-      program: draft.program.trim() || null,
-      args: draft.args
-        .split("\n")
-        .map((a) => a.trim())
-        .filter(Boolean),
-      cwd: draft.cwd.trim() || null,
-      env,
-      theme_id: draft.themeId || null,
-      font_family: draft.fontFamily.trim() || null,
-      font_size: size,
-    },
-  };
-}
-
-/** What a profile opens, in one line, for a row that has no room for a form. */
-function describeProfile(profile: api.TerminalProfile): string {
-  const command = profile.program
-    ? [profile.program, ...(profile.args ?? [])].join(" ")
-    : t("settings.profile.loginShell");
-  const parts = [command];
-  if (profile.cwd) parts.push(`in ${profile.cwd}`);
-  const vars = Object.keys(profile.env ?? {});
-  if (vars.length > 0) parts.push(vars.join(" "));
-  return parts.join(" · ");
 }
 
 /**
@@ -583,9 +502,10 @@ export function TerminalProfilesSection() {
                   />
                   <span style={{ width: NAME_COLUMN }} className="truncate">{p.name}</span>
                   <code className="mono meta truncate grow">{describeProfile(p)}</code>
-                  <button
-                    className="btn btn-xs"
-                    data-testid={`terminal-profile-open-${p.id}`}
+                  <Button
+                    variant="ghost"
+                    size="band"
+                    testId={`terminal-profile-open-${p.id}`}
                     onClick={() => {
                       // The Terminal surface, because the pane this just opened is on it
                       // and Settings is a surface rather than a layer over one.
@@ -594,13 +514,13 @@ export function TerminalProfilesSection() {
                     }}
                   >
                     Open
-                  </button>
-                  <button className="btn btn-xs" onClick={() => setDraft(draftOf(p))}>
+                  </Button>
+                  <Button variant="ghost" size="band" onClick={() => setDraft(draftOf(p))}>
                     Edit
-                  </button>
-                  <button className="btn btn-xs" onClick={() => void remove(p.id)}>
+                  </Button>
+                  <Button variant="ghost" size="band" onClick={() => void remove(p.id)}>
                     Delete
-                  </button>
+                  </Button>
                 </div>
                 {/* The one indent in this panel that is not a sum, and the reason is that
                     nothing here can compute it: this row is led by a native radio, whose box
@@ -634,16 +554,17 @@ export function TerminalProfilesSection() {
         )}
 
         <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
-          <button
-            className="btn"
-            data-testid="terminal-profile-new"
+          <Button
+            variant="ghost"
+            size="inline"
+            testId="terminal-profile-new"
             onClick={() => {
               setProblem(null);
               setDraft({ ...EMPTY_DRAFT });
             }}
           >
             New profile
-          </button>
+          </Button>
           <span className="meta">
             Kept in <code className="mono">{config?.path ?? "terminals.toml"}</code>. Edits to
             that file are picked up while Tervin runs; one that does not parse is reported and
@@ -661,26 +582,31 @@ export function TerminalProfilesSection() {
           hint={t("settings.terminalProfileForm.hint")}
         >
           <div className="col" style={{ gap: "var(--sp-3)", maxWidth: "68ch" }}>
-            <label className="col" style={{ gap: "var(--sp-0)" }}>
-              <span className="meta">Name</span>
-              <input
+            {/* Each field is Glow's, so the name above it is the `<label for>` the
+                component draws rather than a `<span>` a wrapper happened to enclose. What
+                that costs is the mono face on the program, the directory and the font: a
+                `text` field stays in the interface face by the component's own rule, and
+                the argument for it is that an ordinary input set in mono looks like a
+                terminal. What it buys is one name per control, associated. */}
+            <div className="col" style={{ gap: "var(--sp-0)" }}>
+              <Field
+                label="Name"
+                kind="text"
+                testId="terminal-profile-name"
                 value={draft.name}
-                data-testid="terminal-profile-name"
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                spellCheck={false}
+                onChange={(name) => setDraft({ ...draft, name })}
               />
-            </label>
-            <label className="col" style={{ gap: "var(--sp-0)" }}>
-              <span className="meta">Program</span>
-              <input
+            </div>
+            <div className="col" style={{ gap: "var(--sp-0)" }}>
+              <Field
+                label="Program"
+                kind="text"
+                testId="terminal-profile-program"
                 value={draft.program}
-                data-testid="terminal-profile-program"
                 placeholder={t("settings.placeholder.yourLoginShell")}
-                onChange={(e) => setDraft({ ...draft, program: e.target.value })}
-                spellCheck={false}
-                className="mono"
+                onChange={(program) => setDraft({ ...draft, program })}
               />
-            </label>
+            </div>
             <label className="col" style={{ gap: "var(--sp-0)" }}>
               <span className="meta">Arguments · one per line, so quoting never comes into it</span>
               <textarea
@@ -692,17 +618,16 @@ export function TerminalProfilesSection() {
                 className="mono"
               />
             </label>
-            <label className="col" style={{ gap: "var(--sp-0)" }}>
-              <span className="meta">Directory · where the pane starts, unless it was opened from somewhere</span>
-              <input
+            <div className="col" style={{ gap: "var(--sp-0)" }}>
+              <Field
+                label="Directory · where the pane starts, unless it was opened from somewhere"
+                kind="text"
+                testId="terminal-profile-cwd"
                 value={draft.cwd}
-                data-testid="terminal-profile-cwd"
                 placeholder={t("settings.placeholder.work")}
-                onChange={(e) => setDraft({ ...draft, cwd: e.target.value })}
-                spellCheck={false}
-                className="mono"
+                onChange={(cwd) => setDraft({ ...draft, cwd })}
               />
-            </label>
+            </div>
             <label className="col" style={{ gap: "var(--sp-0)" }}>
               <span className="meta">
                 Environment · NAME=value per line, added to what Tervin inherited. Nothing here
@@ -718,36 +643,53 @@ export function TerminalProfilesSection() {
               />
             </label>
             <div className="row" style={{ gap: "var(--sp-4)", flexWrap: "wrap", alignItems: "flex-end" }}>
-              <label className="col" style={{ gap: "var(--sp-0)" }}>
+              <div className="col" style={{ gap: "var(--sp-0)" }} data-testid="terminal-profile-theme">
                 <span className="meta">Terminal palette</span>
-                <select
-                  value={draft.themeId}
-                  data-testid="terminal-profile-theme"
-                  onChange={(e) => setDraft({ ...draft, themeId: e.target.value })}
-                >
-                  <option value="">Workspace palette</option>
-                  {choices.map((p) => (
-                    // The background each was drawn for, in the label rather than the
-                    // list being filtered by it. A palette inked for a light page is a
-                    // legitimate thing to want on the well, because quiet output is
-                    // somebody's preference, and a filter would make that impossible while a tag
-                    // only makes it visible.
-                    <option key={p.id} value={p.id}>
-                      {p.name} · drawn for {p.drawnFor}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="col" style={{ gap: "var(--sp-0)" }}>
-                <span className="meta">Font</span>
-                <input
-                  value={draft.fontFamily}
-                  data-testid="terminal-profile-font"
-                  placeholder={t("settings.placeholder.workspaceFont")}
-                  onChange={(e) => setDraft({ ...draft, fontFamily: e.target.value })}
-                  spellCheck={false}
+                {/* The tile is each palette's own foreground, which is the nearest thing a
+                    palette has to a brand hue and is what the row is about; the note is the
+                    background it was drawn for, in the row rather than the list being
+                    filtered by it. A palette inked for a light page is a legitimate thing
+                    to want on the well, because quiet output is somebody's preference, and
+                    a filter would make that impossible while a note only makes it
+                    visible. */}
+                <Select
+                  placeholder={t("settings.placeholder.workspacePalette")}
+                  value={draft.themeId === "" ? WORKSPACE_PALETTE : draft.themeId}
+                  onChange={(id) =>
+                    setDraft({ ...draft, themeId: id === WORKSPACE_PALETTE ? "" : id })
+                  }
+                  groups={[
+                    {
+                      label: "Palette",
+                      rows: [
+                        {
+                          id: WORKSPACE_PALETTE,
+                          label: t("settings.placeholder.workspacePalette"),
+                          initial: "W",
+                          colour: "var(--tervin-line)",
+                        },
+                        ...choices.map((p) => ({
+                          id: p.id,
+                          label: p.name,
+                          initial: p.name.slice(0, 1),
+                          colour: p.foreground,
+                          note: `drawn for ${p.drawnFor}`,
+                        })),
+                      ],
+                    },
+                  ]}
                 />
-              </label>
+              </div>
+              <div className="col" style={{ gap: "var(--sp-0)" }}>
+                <Field
+                  label="Font"
+                  kind="text"
+                  testId="terminal-profile-font"
+                  value={draft.fontFamily}
+                  placeholder={t("settings.placeholder.workspaceFont")}
+                  onChange={(fontFamily) => setDraft({ ...draft, fontFamily })}
+                />
+              </div>
               <label className="col" style={{ gap: "var(--sp-0)" }}>
                 <span className="meta">Size</span>
                 <input
@@ -772,12 +714,17 @@ export function TerminalProfilesSection() {
               </div>
             )}
             <div className="row" style={{ gap: "var(--sp-2)" }}>
-              <button className="btn btn-primary" data-testid="terminal-profile-save" onClick={() => void save()}>
+              <Button
+                variant="primary"
+                size="form"
+                testId="terminal-profile-save"
+                onClick={() => void save()}
+              >
                 Save profile
-              </button>
-              <button className="btn" onClick={() => setDraft(null)}>
+              </Button>
+              <Button variant="ghost" size="form" onClick={() => setDraft(null)}>
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         </Group>
@@ -800,10 +747,12 @@ export function LookAgain() {
 
   return (
     <SettingRow label={t("settings.label.lookAgain")} why={t("settings.lookAgain.why")}>
-      <button
-        className="btn btn-xs"
-        data-testid="agents-look-again"
-        disabled={busy}
+      <BusyButton
+        variant="ghost"
+        size="band"
+        testId="agents-look-again"
+        busy={busy}
+        busyReason="the walk is running"
         onClick={() => {
           setBusy(true);
           void s
@@ -827,7 +776,7 @@ export function LookAgain() {
         }}
       >
         {busy ? t("settings.lookAgain.busy") : t("settings.label.lookAgain")}
-      </button>
+      </BusyButton>
     </SettingRow>
   );
 }

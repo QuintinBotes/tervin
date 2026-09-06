@@ -18,7 +18,7 @@
  */
 
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, waitFor, type RenderResult } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within, type RenderResult } from "@testing-library/react";
 import {
   installBrowserGaps,
   mountApp,
@@ -29,7 +29,7 @@ import {
 import * as api from "./lib/api";
 import { useWorkspace } from "./lib/store";
 import { paneObservability } from "./components/TerminalPane";
-import { formatChord, type CustomBinding } from "./lib/keymap";
+import { PARAMETERIZED_ACTIONS, formatChord, type CustomBinding } from "./lib/keymap";
 
 /** The id the stubbed `ptySpawn` hands back, which is what `ptyWrite` must name. */
 const BACKEND_PANE = "backend-pane-1";
@@ -193,9 +193,19 @@ describe("a chord bound to bytes", () => {
     fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
-    fireEvent.change(view.getByTestId("keybinding-custom-action"), {
-      target: { value: "terminal.sendText" },
-    });
+    // The picker is Glow's `Select` since phase 2c, so the action is chosen the way a
+    // reader chooses it: the field opens a listbox and a row is pressed. The name is
+    // looked up in the table the composer builds its list from.
+    fireEvent.click(
+      within(view.getByTestId("keybinding-custom-action")).getByRole("button", {
+        expanded: false,
+      }),
+    );
+    fireEvent.click(
+      view.getByRole("option", {
+        name: PARAMETERIZED_ACTIONS.find((a) => a.id === "terminal.sendText")!.name,
+      }),
+    );
     fireEvent.change(view.getByTestId("keybinding-custom-arg"), {
       target: { value: "date\\r" },
     });

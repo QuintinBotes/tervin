@@ -29,7 +29,15 @@ import type { TerminalPalette } from "../../design/themes";
 import { weakestPair } from "../../design/contrast";
 import { PaletteEditor } from "../../components/ThemeEditor";
 import { Button } from "../../design/glow/Button";
+import { Field } from "../../design/glow/Field";
+import { Select } from "../../design/glow/Select";
 import { ChoiceRow, Group, ROW_LABEL_COLUMN, SettingRow, SwitchRow } from "./controls";
+import {
+  RENDERER_NAMES,
+  rendererFellBackNote,
+  rendererInUse,
+  systemAppearanceNote,
+} from "./useSettings";
 
 /**
  * The chrome: Paper or Graphite, chosen or followed from the operating system.
@@ -163,11 +171,7 @@ function ChromeChoice() {
             testId="theme-sync"
             // What was actually observed, named. `null` is startup and nothing else: the
             // system is read once before the first paint, so this settles immediately.
-            hint={
-              system === null
-                ? "The system setting has not been read yet."
-                : `The system is currently ${system}.`
-            }
+            hint={systemAppearanceNote(system)}
           />
           {a.themeSync && (
             // The DEC mode 2031 clause is a comment now rather than a third line here.
@@ -346,25 +350,27 @@ export function AppearanceSection() {
           })}
         </div>
         <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
-          <button
-            className="btn"
-            data-testid="theme-new"
+          <Button
+            variant="ghost"
+            size="inline"
+            testId="theme-new"
             onClick={() => setEditor({ base: applied, editing: false })}
           >
             New palette
-          </button>
+          </Button>
           {/* Edits the palette in use, and only that one. The editor previews on a panel
               rather than on the workspace, so editing a palette you cannot see beside it
               would be judging colours against the wrong background. Apply a palette to
               edit it. */}
           {appliedIsCustom && (
-            <button
-              className="btn"
-              data-testid="theme-edit"
+            <Button
+              variant="ghost"
+              size="inline"
+              testId="theme-edit"
               onClick={() => setEditor({ base: applied, editing: true })}
             >
               Edit {applied.name}
-            </button>
+            </Button>
           )}
           {/* One copy of the shared sentence and one condition for the clause that is
               not always true. The two branches this replaces opened with the same
@@ -388,20 +394,20 @@ export function AppearanceSection() {
         // boxes there mean, which is the same diagnosis made checkable instead of stated.
         hint={t("settings.terminalFont.hint")}
       >
-        <input
-          value={a.fontFamily}
-          data-testid="terminal-font-input"
-          // `Field` draws its label as a `<div class="title">`, not a `<label for>`, so
-          // nothing associates the words above with the control below them. Four
-          // controls in this panel were announced as "edit text", "slider", "slider"
-          // and "combobox" with no name at all. Each now carries the visible word plus
-          // the noun it belongs to, which is WCAG 2.5.3 satisfied and a rotor entry a
-          // person can act on.
-          aria-label={t("settings.field.terminalFont")}
-          onChange={(e) => s.setAppearance({ fontFamily: e.target.value })}
-          style={{ width: "100%" }}
-          spellCheck={false}
-        />
+        {/* The name is the `<label for>` Glow's `Field` draws, which is what the
+            `aria-label` here stood in for: the group's own heading is a `<div>` and
+            associates with nothing, so this control was announced as "edit text" with no
+            name at all. The field draws its own now, and the group's heading is the
+            heading of the group. */}
+        <div className="col" style={{ gap: "var(--sp-0)" }}>
+          <Field
+            label={t("settings.field.terminalFont")}
+            kind="text"
+            testId="terminal-font-input"
+            value={a.fontFamily}
+            onChange={(fontFamily) => s.setAppearance({ fontFamily })}
+          />
+        </div>
         <div className="row" style={{ marginTop: "var(--sp-2)", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           {[
             "MesloLGS NF",
@@ -413,14 +419,18 @@ export function AppearanceSection() {
             "SF Mono",
             "Menlo",
           ].map((font) => (
-            <button
+            <Button
               key={font}
-              className="btn"
+              variant="ghost"
+              size="inline"
               onClick={() => s.setAppearance({ fontFamily: `"${font}", ui-monospace, monospace` })}
-              style={{ fontFamily: `"${font}", monospace` }}
             >
-              {font}
-            </button>
+              {/* The face is on the label rather than on the control, which is the only
+                  place it can be now and is the better place anyway: a chip that names a
+                  font and is not set in it is a chip a reader cannot judge, and the button
+                  around it is chrome and belongs in the chrome's own face. */}
+              <span style={{ fontFamily: `"${font}", monospace` }}>{font}</span>
+            </Button>
           ))}
         </div>
         <div
@@ -494,15 +504,28 @@ export function AppearanceSection() {
           />
         </Group>
         <Group label={t("settings.label.cursor")}>
-          <select
+          <Select
+            placeholder={t("settings.field.cursorStyle")}
             value={a.cursorStyle}
-            aria-label={t("settings.field.cursorStyle")}
-            onChange={(e) => s.setAppearance({ cursorStyle: e.target.value as typeof a.cursorStyle })}
-          >
-            <option value="block">Block</option>
-            <option value="underline">Underline</option>
-            <option value="bar">Bar</option>
-          </select>
+            onChange={(id) =>
+              s.setAppearance({ cursorStyle: id as typeof a.cursorStyle })
+            }
+            groups={[
+              {
+                label: "Cursor",
+                rows: [
+                  { id: "block", label: "Block", initial: "B", colour: "var(--tervin-line)" },
+                  {
+                    id: "underline",
+                    label: "Underline",
+                    initial: "U",
+                    colour: "var(--tervin-line)",
+                  },
+                  { id: "bar", label: "Bar", initial: "I", colour: "var(--tervin-line)" },
+                ],
+              },
+            ]}
+          />
         </Group>
       </div>
 
@@ -885,13 +908,6 @@ export function AppearanceSection() {
   );
 }
 
-/** How a renderer mode is written in prose, since "webgl" is a key and not a name. */
-const RENDERER_NAMES: Record<RendererMode, string> = {
-  webgl: "WebGL",
-  canvas: "canvas",
-  dom: "DOM",
-};
-
 /**
  * Which renderer is drawing, and the way back up the fallback ladder.
  *
@@ -928,13 +944,7 @@ function RendererField() {
       hint={t("settings.renderer.hint")}
     >
       <div className="meta" data-testid="renderer-in-use" style={{ textWrap: "pretty" }}>
-        {inUse.length === 0
-          ? t("settings.renderer.none")
-          : inUse.length === 1
-            ? `Drawing with ${RENDERER_NAMES[inUse[0]!]}.`
-            : // Not a defensive branch: a pane whose WebGL context is lost drops to the
-              // DOM renderer on its own while its siblings carry on.
-              `Panes are drawing with ${inUse.map((m) => RENDERER_NAMES[m]).join(" and ")}. A pane falls to the DOM renderer on its own when its WebGL context is lost.`}
+        {rendererInUse(inUse)}
       </div>
 
       {fellBack && (
@@ -949,16 +959,13 @@ function RendererField() {
           }}
         >
           <span style={{ textWrap: "pretty" }}>
-            {fellBack.from
-              ? `A previous run stopped responding while using ${RENDERER_NAMES[fellBack.from]}, so Tervin stepped down to ${RENDERER_NAMES[fellBack.to]} and has stayed there since.`
-              : // No origin recorded: an install carried across an update, before the
-                // step's starting rung was written down. Naming a guess would be worse.
-                `A previous run stopped responding, so Tervin stepped down to ${RENDERER_NAMES[fellBack.to]} and has stayed there since. Which renderer it stepped down from was not recorded.`}
+            {rendererFellBackNote(fellBack.from, fellBack.to)}
           </span>
           <div className="row" style={{ gap: "var(--sp-2)" }}>
-            <button
-              className="btn"
-              data-testid="renderer-retry-fast"
+            <Button
+              variant="ghost"
+              size="inline"
+              testId="renderer-retry-fast"
               onClick={() => {
                 resetRendererFallback();
                 setFellBack(rendererFellBack());
@@ -977,7 +984,7 @@ function RendererField() {
               }}
             >
               Try the fast renderer again
-            </button>
+            </Button>
           </div>
         </div>
       )}

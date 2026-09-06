@@ -26,7 +26,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
 import { SettingsSurface } from "./SettingsSurface";
@@ -89,15 +89,31 @@ async function openMacos(row: api.MacosRow) {
   return view;
 }
 
+/**
+ * The switch itself, and the position it is in.
+ *
+ * The row carries the test id and Glow's `Toggle` is the control inside it: a
+ * `role="switch"` button with `aria-checked`, which is what `checked` on a replaced
+ * element used to be. Every claim below is the claim it was; the element it is read off
+ * has moved one level in.
+ */
+function box(view: ReturnType<typeof render>): HTMLButtonElement {
+  return within(view.getByTestId("macos-touch-id")).getByRole("switch") as HTMLButtonElement;
+}
+
+/** Whether that switch is on. */
+function on(view: ReturnType<typeof render>): boolean {
+  return box(view).getAttribute("aria-checked") === "true";
+}
+
 describe("requiring Touch ID for high-risk approvals", () => {
   it("is_off_before_anybody_has_asked_for_it", async () => {
     const view = await openMacos(READY);
-    const box = view.getByTestId("macos-touch-id") as HTMLInputElement;
-
+    
     // Nothing stored, so nothing is required. The mockup draws this row on by default and
     // that is the part of it this slice declines to build: the first high-risk approval
     // after installing Tervin must not open a biometric prompt.
-    expect(box.checked).toBe(false);
+    expect(on(view)).toBe(false);
     // And arriving at the section wrote nothing. A default row written on first read would
     // make "never asked" indistinguishable from "chose off" in the database.
     await waitFor(() => expect(api.settingsGet).toHaveBeenCalledWith(TOUCH_ID_KEY));
@@ -107,13 +123,13 @@ describe("requiring Touch ID for high-risk approvals", () => {
   it("stores_the_answer_under_the_key_the_host_reads", async () => {
     const view = await openMacos(READY);
 
-    fireEvent.click(view.getByTestId("macos-touch-id"));
+    fireEvent.click(box(view));
     await waitFor(() => expect(saved).toEqual([[TOUCH_ID_KEY, "true"]]));
     // The literal, not only the constant: this is the half of the cross-language pair that
     // lives here, and `touch_id::SETTING_KEY` is the half that lives in Rust.
     expect(TOUCH_ID_KEY).toBe("security.touch_id_high_risk");
 
-    fireEvent.click(view.getByTestId("macos-touch-id"));
+    fireEvent.click(box(view));
     await waitFor(() => expect(saved.at(-1)).toEqual([TOUCH_ID_KEY, "false"]));
   });
 
@@ -121,21 +137,19 @@ describe("requiring Touch ID for high-risk approvals", () => {
     vi.spyOn(api, "settingsGet").mockResolvedValue("true");
     const view = await openMacos(READY);
 
-    const box = (await view.findByTestId("macos-touch-id")) as HTMLInputElement;
-    await waitFor(() => expect(box.checked).toBe(true));
+        await waitFor(() => expect(on(view)).toBe(true));
   });
 
   it("goes_back_to_what_it_was_when_the_answer_could_not_be_stored", async () => {
     vi.spyOn(api, "settingsSet").mockRejectedValue(new Error("database is locked"));
     const view = await openMacos(READY);
-    const box = view.getByTestId("macos-touch-id") as HTMLInputElement;
-
-    fireEvent.click(box);
+    
+    fireEvent.click(box(view));
 
     // A switch left showing "on" after the write failed would be claiming a gate that is
     // not there — which is the one direction this setting must never be wrong in. The
     // failure is said out loud rather than swallowed.
-    await waitFor(() => expect(box.checked).toBe(false));
+    await waitFor(() => expect(on(view)).toBe(false));
     await waitFor(() =>
       expect(
         useWorkspace.getState().notices.some((n) => n.includes("database is locked")),
@@ -145,12 +159,11 @@ describe("requiring Touch ID for high-risk approvals", () => {
 
   it("cannot_be_turned_on_where_the_machine_says_it_cannot_ask", async () => {
     const view = await openMacos(CANNOT_ASK);
-    const box = view.getByTestId("macos-touch-id") as HTMLInputElement;
-
+    
     // Disabled, and never silently: the host's reason is on screen underneath, saying what
     // this Mac reported and what to do about it. Turning the gate on here would not gate a
     // High or Critical approval — it would refuse every one of them.
-    expect(box.disabled).toBe(true);
+    expect(box(view).disabled).toBe(true);
     expect(view.getByTestId("macos-reason-touch_id").textContent).toContain(
       "No identities are enrolled",
     );
@@ -160,18 +173,17 @@ describe("requiring Touch ID for high-risk approvals", () => {
   it("can_always_be_turned_off_even_where_the_machine_can_no_longer_ask", async () => {
     vi.spyOn(api, "settingsGet").mockResolvedValue("true");
     const view = await openMacos(CANNOT_ASK);
-    const box = (await view.findByTestId("macos-touch-id")) as HTMLInputElement;
-    await waitFor(() => expect(box.checked).toBe(true));
+        await waitFor(() => expect(on(view)).toBe(true));
 
     // The trap this avoids: biometrics that stop working — locked out, or a failed sensor
     // — with the setting on and the switch taken away would leave somebody unable to
     // approve anything high-risk and unable to do anything about it.
-    expect(box.disabled).toBe(false);
+    expect(box(view).disabled).toBe(false);
     expect(view.getByTestId("macos-touch-id-stranded").textContent).toContain(
       "refused, not confirmed",
     );
 
-    fireEvent.click(box);
+    fireEvent.click(box(view));
     await waitFor(() => expect(saved).toEqual([[TOUCH_ID_KEY, "false"]]));
   });
 });

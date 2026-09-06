@@ -59,6 +59,20 @@ export type ButtonProps = {
   title?: string;
   /** `aria-pressed`, for a toggle. Absent on a button that is not one. */
   pressed?: boolean;
+  /**
+   * `aria-expanded` and `aria-controls`, for a button that discloses a region.
+   *
+   * A disclosure is not a toggle and the difference is what a screen reader is told: a
+   * toggle is a control with two positions, `aria-pressed`, and a disclosure is a control
+   * that reveals something, `aria-expanded` with `aria-controls` naming what. Settings
+   * files eight sections under Advanced behind one of these each, and spelling them as
+   * `pressed` would announce eight two-position switches over regions that are not states.
+   *
+   * They arrive together or not at all: `aria-expanded` without the id of what it expands
+   * is a claim a reader cannot follow.
+   */
+  expanded?: boolean;
+  controls?: string;
   /** The element a screen reader should read as this control's description. */
   describedBy?: string;
   /**
@@ -90,6 +104,8 @@ export function Button({
   label,
   title,
   pressed,
+  expanded,
+  controls,
   describedBy,
   shrink,
   testId,
@@ -109,6 +125,8 @@ export function Button({
         disabled={disabled}
         aria-label={label}
         aria-pressed={pressed}
+        aria-expanded={expanded}
+        aria-controls={expanded === undefined ? undefined : controls}
         title={title}
         data-testid={testId}
         // The reason wins when there is one: a disabled control's own explanation is the

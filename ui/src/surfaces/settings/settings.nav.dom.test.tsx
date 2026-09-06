@@ -141,6 +141,16 @@ describe("the settings sub-nav, the design's eight and the ninth beside them", (
     fireEvent.click(document.activeElement!);
     expect(row("providers").getAttribute("aria-current")).toBe("page");
 
+    // The horizontal pair move the same way as the vertical one, which is the ARIA
+    // practice for a list a reader can reach either way and is behaviour that was
+    // written and asserted by nothing: Left and Right are the arrows a screen reader in
+    // its own browse mode sends, so a nav that answered only Up and Down would be one
+    // half of its readers cannot walk.
+    fireEvent.keyDown(nav, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(row("isolation"));
+    fireEvent.keyDown(nav, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(row("providers"));
+
     // The ends, and no wrapping. A nav that wrapped would make the last row and the first
     // neighbours, which is true of a menu you cycle and false of a list you read down.
     fireEvent.keyDown(nav, { key: "End" });

@@ -9,7 +9,9 @@
 import { useEffect, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
-import { Group } from "./controls";
+import { Button } from "../../design/glow/Button";
+import { Group, SwitchRow } from "./controls";
+import { isNotification, notifyKey, type MacosRows } from "./useSettings";
 
 /**
  * How a capability level reads in this section.
@@ -57,25 +59,6 @@ const MACOS_LEVELS: Record<string, { word: string; chip: string }> = {
  * identically while staying distinguishable in the database.
  */
 export const TOUCH_ID_KEY = "security.touch_id_high_risk";
-/**
- * Which half of the macOS table this drawing is.
- *
- * The host groups its rows already, and Notification Center is one of those groups. The
- * design gives notifications a section of their own and leaves the rest under Advanced,
- * so the split is a filter over the host's own grouping rather than a second table: a row
- * appears in exactly one of the two, and neither can gain a row the host stopped sending.
- *
- * Filtered on the row id and not on the group's title, for the reason `notifyKey` below
- * gives about the same choice: `macos.rs` calls the id stable across releases and the
- * title not, so a reworded heading must not move five rows into the wrong section.
- */
-export type MacosRows = "notifications" | "capabilities";
-
-/** Whether a row belongs to the notifications half. */
-function isNotification(row: api.MacosRow): boolean {
-  return row.id.startsWith("notify_");
-}
-
 export function MacosSection({
   onOpenAppearance,
   only,
@@ -126,27 +109,6 @@ export function MacosSection({
     // themselves still list what Tervin posts, which is the part that is true either way.
     void api.notificationSettings().then(setNotifications, () => setNotifications(null));
   }, []);
-
-  /**
-   * Which notification each row's switch belongs to.
-   *
-   * Keyed on the row id rather than on its label, for the reason the id exists at all:
-   * `macos.rs` calls the id stable across releases and the label not, so a reworded row
-   * must not silently lose its control.
-   */
-  function notifyKey(rowId: string): keyof api.NotificationPrefs | null {
-    switch (rowId) {
-      case "notify_long_command":
-        return "longCommand";
-      case "notify_approval":
-        return "approval";
-      case "notify_thread_end":
-        return "threadEnd";
-      // Every other row, including the two notification rows that are stated absences.
-      default:
-        return null;
-    }
-  }
 
   async function setNotifyTo(key: keyof api.NotificationPrefs, on: boolean) {
     if (!notifications) return;
@@ -335,41 +297,55 @@ function MacosCapabilityRow({
             Absent on a row that reports an absence, because a control on a row that says
             "not here" is the silent dead end this product refuses. */}
         {onOpenAppearance && usable && (
-          <button className="btn btn-xs" data-testid="macos-open-appearance" onClick={onOpenAppearance}>
+          <Button
+            variant="ghost"
+            size="band"
+            testId="macos-open-appearance"
+            onClick={onOpenAppearance}
+          >
             Open Appearance
-          </button>
+          </Button>
         )}
         {/* The one row in the section with a setting of its own, and it only has one
             because the thing behind it is built: the gate runs inside the host's single
             decision path, so the sheet, the notification banner and the menu bar extra
             all ask. Off by default, because a biometric prompt nobody asked for is hostile. */}
-        {touchId && (
-          <label className="row" style={{ gap: "var(--sp-2)", cursor: cannotTurnOn ? "default" : "pointer" }}>
-            <input
-              type="checkbox"
-              checked={touchId.on}
-              disabled={cannotTurnOn}
-              data-testid="macos-touch-id"
-              onChange={(e) => touchId.set(e.target.checked)}
+        {touchId &&
+          (cannotTurnOn ? (
+            <SwitchRow
+              on={touchId.on}
+              label="Require a fingerprint"
+              testId="macos-touch-id"
+              disabled
+              // The host's own sentence, which is already drawn under the row: Glow's
+              // rule is that a disabled control carries its reason itself, and this row
+              // most needs it, because a switch greyed with nothing said would read as
+              // Tervin's refusal rather than as the machine's. The fallback is for a
+              // level that arrives with no reason at all, which the capability surface
+              // forbids and this must not turn into a silent control if it ever happens.
+              disabledReason={reason ?? "this Mac reports it cannot ask for a fingerprint"}
+              onChange={touchId.set}
             />
-            <span className="meta">Require a fingerprint</span>
-          </label>
-        )}
+          ) : (
+            <SwitchRow
+              on={touchId.on}
+              label="Require a fingerprint"
+              testId="macos-touch-id"
+              onChange={touchId.set}
+            />
+          ))}
         {/* Never disabled, even where macOS has refused delivery. The switch records what
             the user wants and the host honours it the moment the system does: disabling
             it would throw away an answer the product can still keep, and would leave the
             control looking like Tervin's refusal rather than the system's. What says the
             banner is not arriving is the notice above the section. */}
         {notify && (
-          <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              checked={notify.on}
-              data-testid={`macos-notify-${row.id}`}
-              onChange={(e) => notify.set(e.target.checked)}
-            />
-            <span className={notify.honoured ? "meta" : "meta tone-amber"}>Notify me</span>
-          </label>
+          <SwitchRow
+            on={notify.on}
+            label="Notify me"
+            testId={`macos-notify-${row.id}`}
+            onChange={notify.set}
+          />
         )}
       </div>
       <div className="meta" style={{ maxWidth: "76ch" }}>

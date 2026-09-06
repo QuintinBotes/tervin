@@ -12,6 +12,7 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { sealState } from "../../components/LedgerSurface";
 import { t } from "../../lib/strings";
+import { Button } from "../../design/glow/Button";
 import { SettingRow } from "./controls";
 
 /**
@@ -103,16 +104,17 @@ export function LedgerSection() {
                   : t("settings.retention.days", { n: retention!.days })}
             </span>
           )}
-          <button
-            className="btn"
-            data-testid="ledger-open-history"
+          <Button
+            variant="ghost"
+            size="band"
+            testId="ledger-open-history"
             title={t("settings.retention.route")}
             onClick={() => {
               s.setSurface("history");
             }}
           >
             {t("settings.retention.open")}
-          </button>
+          </Button>
         </div>
       </SettingRow>
 
@@ -143,14 +145,26 @@ export function LedgerSection() {
               {t("settings.seal.unread", { reason: checkError })}
             </span>
           )}
-          <button
-            className="btn"
-            data-testid="ledger-check"
-            disabled={checking}
-            onClick={check}
-          >
-            {checking ? t("ledger.seal.checking") : t("ledger.seal.check")}
-          </button>
+          {/* Two spellings of one control, because Glow's `Button` will not let a
+              disabled one be silent: its type demands the reason, so the branch is the
+              rule showing through rather than a duplication. While the walk is running
+              the reason is what the reader is waiting for. */}
+          {checking ? (
+            <Button
+              variant="ghost"
+              size="band"
+              testId="ledger-check"
+              disabled={true}
+              disabledReason={t("ledger.seal.checkRunning")}
+              onClick={check}
+            >
+              {t("ledger.seal.checking")}
+            </Button>
+          ) : (
+            <Button variant="ghost" size="band" testId="ledger-check" onClick={check}>
+              {t("ledger.seal.check")}
+            </Button>
+          )}
         </div>
       </SettingRow>
 
@@ -171,15 +185,23 @@ export function LedgerSection() {
             document's inventory of dim controls is built by grepping the sources for the
             expression form, and a control written as a bare attribute is one the inventory
             cannot see. Said in words here rather than quoted, because a comment quoting the
-            pattern is a line the same grep counts as a control. */}
-        <button
-          className="btn"
-          data-testid="ledger-export-refused"
+            pattern is a line the same grep counts as a control.
+
+            The reason is text beside the control rather than a tooltip on it. It was a
+            `title` and the row's own clause carried the same fact, which is two places for
+            one sentence and neither of them reachable by touch or by keyboard: a browser
+            dispatches no pointer events to a disabled control at all. Glow's `Button` makes
+            that the type's problem rather than the author's. */}
+        <Button
+          variant="ghost"
+          size="band"
+          testId="ledger-export-refused"
           disabled={true}
-          title={t("ledger.seal.exportRefused")}
+          disabledReason={t("ledger.seal.exportRefused")}
+          onClick={() => {}}
         >
           {t("settings.export.control")}
-        </button>
+        </Button>
       </SettingRow>
     </div>
   );

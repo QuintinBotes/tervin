@@ -28,7 +28,7 @@
  * for yet, which is neither of those and must not be drawn as either.
  */
 
-import { useId } from "react";
+import { useId, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 /** What the field holds: ordinary text, or the name of an environment variable. */
 export type FieldKind = "text" | "secret-name";
@@ -51,6 +51,31 @@ export interface FieldProps {
    * not write twenty versions of it.
    */
   note?: string;
+  /**
+   * The grey text in an empty field: what a value looks like, or what happens if it is
+   * left empty.
+   *
+   * Never the label. A placeholder disappears the moment somebody types, so a field whose
+   * only name is its placeholder is a field with no name at all once it has a value in it,
+   * which is why `label` is required and this is not.
+   */
+  placeholder?: string;
+  /**
+   * A `data-testid`, for a field a test has to find among several.
+   *
+   * `Button`'s prop of the same name, for the reason that one gives: a label is copy and a
+   * test id is an address, and deriving one from the other makes rewording a field a
+   * change to every file that looks for it.
+   */
+  testId?: string;
+  /**
+   * A key handler, for the one form whose submit is bound to Return inside the field.
+   *
+   * The narrow case rather than a general escape hatch: a form with one text field and one
+   * button, where Return in the field is what everybody expects to submit it. Anything
+   * that needs more than that is a form, and a form is the call site's.
+   */
+  onKeyDown?: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
 }
 
 /**
@@ -62,7 +87,17 @@ export interface FieldProps {
  */
 const UNSET = "not set in your environment";
 
-export function Field({ label, value, onChange, kind, state = "idle", note }: FieldProps) {
+export function Field({
+  label,
+  value,
+  onChange,
+  kind,
+  state = "idle",
+  note,
+  placeholder,
+  testId,
+  onKeyDown,
+}: FieldProps) {
   // Per instance: a fixed id would put a duplicate in the document and point every label
   // at the first field, which nothing reports.
   const fieldId = useId();
@@ -86,8 +121,11 @@ export function Field({ label, value, onChange, kind, state = "idle", note }: Fi
         type="text"
         className={classes.join(" ")}
         value={value}
+        placeholder={placeholder}
+        data-testid={testId}
         aria-describedby={text ? noteId : undefined}
         onChange={(event) => onChange(event.target.value)}
+        onKeyDown={onKeyDown}
       />
       {text ? (
         <span className={`glow-field-note is-${state}`} id={noteId}>

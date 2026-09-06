@@ -950,6 +950,23 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/HistorySurface.tsx": { lists: true },
   "components/LedgerSurface.tsx": { lists: true },
   "surfaces/ledger/LedgerSurface.tsx": { lists: true },
+  "surfaces/settings/SettingsSurface.tsx": {
+    lists: false,
+    because:
+      "Its two Glow Empty call sites (the unbuilt sections, and the phase 8 notice beside the " +
+      "notification rows) are registered by the settings folder's own census, " +
+      "says_what_is_absent_and_which_phase_brings_it_on_every_unbuilt_section, which reads " +
+      "them off the section module; SELF_CENSUSED below names the file for the walk.",
+  },
+  "surfaces/settings/rules.tsx": { lists: true },
+  "surfaces/settings/about.tsx": { lists: false, because: "A version readout and links; no list." },
+  "surfaces/settings/agents.tsx": { lists: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
+  "surfaces/settings/appearance.tsx": { lists: false, because: "Pickers and switches; the palette cards are a fixed set." },
+  "surfaces/settings/controls.tsx": { lists: false, because: "The folder's row primitives; it draws no list of its own." },
+  "surfaces/settings/keyboard.tsx": { lists: false, because: "The bindings table is never empty: every action has a row." },
+  "surfaces/settings/ledger.tsx": { lists: false, because: "The seal's controls; the runs live on the Ledger surface." },
+  "surfaces/settings/macos.tsx": { lists: false, because: "A fixed set of notification switches." },
+  "surfaces/settings/terminal.tsx": { lists: false, because: "Shell and profile forms; the profile list always has the default row." },
   "components/KeyReference.tsx": { lists: true },
   "components/Mark.tsx": { lists: false, because: "The mark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { lists: true },
@@ -1087,7 +1104,10 @@ describe("every empty state in the product is enumerated", () => {
 // `registers_every_Glow_Empty_call_in_the_review_surface` walks them by name. Two
 // conventions for one census is a debt the retirement task settles; until then each file is
 // counted once, here or there, and never nowhere.
-const SELF_CENSUSED = new Set(["surfaces/review/ReviewSurface.tsx"]);
+const SELF_CENSUSED = new Set([
+  "surfaces/review/ReviewSurface.tsx",
+  "surfaces/settings/SettingsSurface.tsx",
+]);
 
 describe("composed surfaces keep their Empty sites in the census", () => {
   it("records_every_composed_empty_and_no_site_that_is_gone", () => {

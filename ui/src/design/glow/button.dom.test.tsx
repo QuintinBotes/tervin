@@ -263,6 +263,36 @@ describe("the Glow button", () => {
     expect(band).not.toContain("border-radius");
   });
 
+  it("announces_a_disclosure_as_one_rather_than_as_a_two_position_switch", () => {
+    // A disclosure is not a toggle, and the difference is what a screen reader is told:
+    // `aria-pressed` announces a control with two positions and `aria-expanded` announces
+    // a control that reveals something, with `aria-controls` naming what. Settings files
+    // eight sections behind one of these each.
+    const { container } = render(
+      <Button variant="ghost" size="band" expanded={false} controls="body-keys" onClick={() => {}}>
+        Show
+      </Button>,
+    );
+    const button = container.querySelector("button")!;
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.getAttribute("aria-controls")).toBe("body-keys");
+    // Not a toggle as well: two announcements of one state is one of them being wrong.
+    expect(button.getAttribute("aria-pressed")).toBeNull();
+  });
+
+  it("writes_neither_half_of_a_disclosure_on_a_button_that_is_not_one", () => {
+    // `aria-controls` without `aria-expanded` is a claim a reader cannot follow, so an
+    // ordinary button carries neither even if a caller passes the id alone.
+    const { container } = render(
+      <Button variant="ghost" controls="body-keys" onClick={() => {}}>
+        Reload
+      </Button>,
+    );
+    const button = container.querySelector("button")!;
+    expect(button.getAttribute("aria-expanded")).toBeNull();
+    expect(button.getAttribute("aria-controls")).toBeNull();
+  });
+
   it("passes_a_title_a_pressed_state_a_description_and_a_test_id_straight_through", () => {
     // Four attributes the shell needs and none of them a style decision. The status bar's
     // inspector toggle is the control they arrived for: it is found by a test id in four

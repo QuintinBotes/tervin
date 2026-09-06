@@ -17,7 +17,7 @@
  */
 
 import type { ReactNode } from "react";
-import * as api from "../../lib/api";
+import { Button, type ButtonProps } from "../../design/glow/Button";
 import { Segmented } from "../../design/glow/Segmented";
 import { Toggle } from "../../design/glow/Toggle";
 
@@ -98,25 +98,6 @@ export const AUDIT_TIME_COLUMN = 140;
 export const AUDIT_ACTOR_COLUMN = 94;
 export const AUDIT_PHASE_COLUMN = 68;
 export const AUDIT_DECISION_COLUMN = 62;
-
-/**
- * The React key for one discovered-runtime row, in the two lists that draw them.
- *
- * `runtime_id` looks like the identifier here and is the one thing this may not be. The
- * list arrives from `agents_discovery` as an array, and an array cannot promise that a
- * value inside it appears once: the walk probes every adapter and then every generic
- * agent, and for a release both passes answered to `codex`. React reported it before
- * anyone else did, and the visible half of that is worse than the console line. **React
- * reconciles by key, so of two rows sharing one it draws one and drops the other with
- * nothing said**, which is the silent drop this codebase refuses everywhere else.
- *
- * So: the id with its position appended, unique whatever the array holds. Nothing else may
- * use this as an identifier. `data-runtime-id` stays the bare id, because that one *is*
- * the runtime's name and tests and the ledger read it as such.
- */
-export function discoveryKey(d: api.Discovery, index: number): string {
-  return `${d.runtime_id}#${index}`;
-}
 
 /**
  * One settings row: a label, one clause saying why, and one control on the trailing edge.
@@ -295,6 +276,35 @@ export function SwitchRow({
         </span>
       )}
     </div>
+  );
+}
+
+/**
+ * A Glow `Button` that is disabled while something it started is running.
+ *
+ * Six controls in Settings have this shape: press it, a subprocess or a round trip
+ * begins, and the control cannot be pressed again until it ends. Glow's `Button` takes
+ * `disabled` and `disabledReason` as a union, so a caller writing `disabled={busy}` does
+ * not compile, which is the type doing its job: a disabled control that says nothing is
+ * the instant reject and the union is what makes it unwritable.
+ *
+ * What the union costs at a call site is the same eight-line ternary six times, so it is
+ * written once here. This adds no treatment and no state of its own: it chooses which of
+ * the two spellings of `Button` to render and nothing else.
+ */
+export function BusyButton({
+  busy,
+  busyReason,
+  ...rest
+}: {
+  busy: boolean;
+  /** What is happening, in the words the reader sees: "the walk is running". */
+  busyReason: string;
+} & Omit<ButtonProps, "disabled" | "disabledReason">) {
+  return busy ? (
+    <Button {...rest} disabled={true} disabledReason={busyReason} />
+  ) : (
+    <Button {...rest} />
   );
 }
 

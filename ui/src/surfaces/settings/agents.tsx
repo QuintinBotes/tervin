@@ -10,6 +10,8 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
+import { Button } from "../../design/glow/Button";
+import { Field } from "../../design/glow/Field";
 import { ProjectInstructions } from "../../components/ProjectInstructions";
 import { t } from "../../lib/strings";
 import { tierLabel, tierRung } from "../../lib/threadstate";
@@ -20,9 +22,9 @@ import {
   SHELL_COLUMN,
   SettingRow,
   SwitchRow,
-  discoveryKey,
 } from "./controls";
 import { LookAgain } from "./terminal";
+import { capabilityNote, discoveryKey } from "./useSettings";
 
 export function AgentsSection() {
   const s = useWorkspace();
@@ -87,6 +89,7 @@ export function AgentsSection() {
                       .then(() => s.refreshAgents())
                       .catch((e) => s.pushNotice(describeError(e)))
                   }
+                  aria-describedby={shadowed ? `shadowed-${key}` : undefined}
                   title={
                     shadowed
                       ? shadowedProfileNote(p.id, agents?.profiles_path)
@@ -115,14 +118,24 @@ export function AgentsSection() {
                     {tierRung(agents.tiers[p.runtime_id]!)}
                   </span>
                 )}
-                {/* The word, because the `title` on the refused radio is the weakest of
-                    the three indications `docs/INDICATION.md` §5 allows and on a disabled
-                    control may be none at all: a browser does not dispatch pointer events
-                    to one, so the reader who needs the sentence is the reader who cannot
-                    open it. Two words in the quiet ink and not a chip, because a config problem
-                    is not a state colour, and this is the same treatment the top bar's
-                    menu gives the same row. */}
-                {shadowed && <span className="meta">duplicate id</span>}
+                {/* The reason as text, because the `title` on the refused radio is the
+                    weakest of the three indications `docs/INDICATION.md` §5 allows and on
+                    a disabled control may be none at all: a browser does not dispatch
+                    pointer events to one, so the reader who needs the sentence is the
+                    reader who cannot open it. A radio has no Glow counterpart, so the row
+                    writes what Glow's `Button` would have written for it: the component's
+                    own `.glow-reason`, joined to the control by `aria-describedby`.
+
+                    "duplicate id" leads it and the sentence follows, which is one element
+                    rather than two saying the same thing: the two words are what a reader
+                    scanning the list stops on, and the rest is what they need once they
+                    have. Not a chip, because a config problem is not a state colour, and
+                    this is the same treatment the top bar's menu gives the same row. */}
+                {shadowed && (
+                  <span className="glow-reason" id={`shadowed-${key}`}>
+                    duplicate id: {shadowedProfileNote(p.id, agents?.profiles_path)}
+                  </span>
+                )}
                 {p.sensitive && <span className="chip tone-amber">shared account</span>}
               </div>
             ))}
@@ -168,8 +181,9 @@ export function AgentsSection() {
                   {c.profile.name}
                 </span>
                 <span className="meta truncate grow">{c.source}</span>
-                <button
-                  className="btn btn-primary"
+                <Button
+                  variant="primary"
+                  size="band"
                   onClick={() =>
                     void api
                       .agentsSaveProfiles(
@@ -181,7 +195,7 @@ export function AgentsSection() {
                   }
                 >
                   Add profile
-                </button>
+                </Button>
               </div>
             ))}
           </div>
@@ -754,20 +768,6 @@ function ExternalControl() {
 }
 
 /**
- * The sentence an adapter attached to a capability, or nothing.
- *
- * `partial` carries a note and `unsupported` a reason (`CONTRIBUTING.md` requires both
- * and the type enforces it) while `supported` and `unknown` carry neither. Returning
- * an empty string for those two is deliberate: a column filled with "no note" would be
- * this file writing a sentence the adapter did not.
- */
-function capabilityNote(level: api.CapabilityLevel): string {
-  if (level.level === "partial") return level.note;
-  if (level.level === "unsupported") return level.reason;
-  return "";
-}
-
-/**
  * What each runtime has sent that no adapter could read, counted.
  *
  * `CONTRIBUTING.md` requires an adapter to keep what it cannot classify rather than
@@ -868,9 +868,9 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
           {row.newest_summary}
         </span>
         {row.raw_pointer ? (
-          <button className="btn btn-xs" onClick={() => void toggle()}>
+          <Button variant="ghost" size="band" onClick={() => void toggle()}>
             {shown ? "Hide message" : "Show message"}
-          </button>
+          </Button>
         ) : (
           // No control, because there is nothing behind one. A disabled button here
           // would be the silent dead end DESIGN.md rejects.
@@ -988,36 +988,64 @@ function AddLocalModel() {
       // here is what put this row on the exemption list.
       hint={t("settings.modelEndpoint.hint")}
     >
-      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        <input
-          style={{ width: NAME_COLUMN }}
-          placeholder={t("settings.placeholder.name")}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <input
-          className="mono grow"
-          style={{ minWidth: 200 }}
-          placeholder={t("settings.placeholder.endpointUrl")}
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          spellCheck={false}
-        />
-        {/* Not a password field. This asks for the name of an environment variable,
-            and a masked box would say the opposite: that a secret is being typed and
-            kept somewhere. Nothing typed here is a credential, so it is shown. */}
-        <input
-          className="mono"
-          style={{ width: 180 }}
-          placeholder={t("settings.placeholder.keyVariable")}
-          aria-label={t("settings.field.keyVariable")}
-          value={keyEnv}
-          onChange={(e) => setKeyEnv(e.target.value)}
-          spellCheck={false}
-        />
-        <button className="btn btn-primary" disabled={!canAdd} onClick={() => void add()}>
-          {busy ? "Checking…" : "Add"}
-        </button>
+      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "flex-end" }}>
+        {/* Each field's name is a `<label for>` now rather than a placeholder. A
+            placeholder disappears the moment somebody types, so a form whose only names
+            are placeholders is a form with no names at all once it has been filled in,
+            which is the rule Glow's `Field` is written around. */}
+        <div className="col" style={{ gap: "var(--sp-0)", width: NAME_COLUMN }}>
+          <Field
+            label={t("settings.field.name")}
+            kind="text"
+            value={name}
+            placeholder={t("settings.placeholder.name")}
+            onChange={setName}
+          />
+        </div>
+        <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 200 }}>
+          <Field
+            label={t("settings.field.endpointUrl")}
+            kind="text"
+            value={url}
+            placeholder={t("settings.placeholder.endpointUrl")}
+            onChange={setUrl}
+          />
+        </div>
+        {/* Not a password field, and `secret-name` is the type saying so. This asks for
+            the name of an environment variable, and a masked box would say the opposite:
+            that a secret is being typed and kept somewhere. Nothing typed here is a
+            credential, so it is shown, and there is no code path in the component that
+            could resolve one.
+
+            `idle` rather than `resolved` or `unset`, which is the honest third state: the
+            endpoint has not been saved, so nothing has looked the variable up, and drawing
+            either of the other two would be reporting an observation nobody made. */}
+        <div className="col" style={{ gap: "var(--sp-0)", width: 180 }}>
+          <Field
+            label={t("settings.field.keyVariable")}
+            kind="secret-name"
+            value={keyEnv}
+            placeholder={t("settings.placeholder.keyVariable")}
+            onChange={setKeyEnv}
+          />
+        </div>
+        {canAdd ? (
+          <Button variant="primary" size="form" onClick={() => void add()}>
+            Add
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            size="form"
+            disabled={true}
+            disabledReason={
+              busy ? "the endpoint is being checked" : "a name and an address are needed"
+            }
+            onClick={() => void add()}
+          >
+            {busy ? "Checking…" : "Add"}
+          </Button>
+        )}
       </div>
       {/* The name and address are configuration and are written down; the key is a
           credential and is not. Saying which of the three fields reaches disk is what
@@ -1097,33 +1125,46 @@ function AddAcpAgent() {
       // the list above went because this form's existence beneath it says the same thing.
       hint={t("settings.acpAgent.hint")}
     >
-      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        <input
-          style={{ width: NAME_COLUMN }}
-          data-testid="add-acp-name"
-          placeholder={t("settings.placeholder.name")}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <input
-          className="mono grow"
-          data-testid="add-acp-command"
-          style={{ minWidth: 220 }}
-          placeholder={t("settings.placeholder.acpCommand")}
-          value={command}
-          onChange={(e) => setCommand(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && canAdd) void add();
-          }}
-        />
-        <button
-          className="btn btn-primary"
-          data-testid="add-acp-submit"
-          disabled={!canAdd}
-          onClick={() => void add()}
-        >
-          {busy ? "Adding…" : "Add"}
-        </button>
+      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "flex-end" }}>
+        <div className="col" style={{ gap: "var(--sp-0)", width: NAME_COLUMN }}>
+          <Field
+            label={t("settings.field.name")}
+            kind="text"
+            testId="add-acp-name"
+            value={name}
+            placeholder={t("settings.placeholder.name")}
+            onChange={setName}
+          />
+        </div>
+        <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 220 }}>
+          <Field
+            label={t("settings.field.acpCommand")}
+            kind="text"
+            testId="add-acp-command"
+            value={command}
+            placeholder={t("settings.placeholder.acpCommand")}
+            onChange={setCommand}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && canAdd) void add();
+            }}
+          />
+        </div>
+        {canAdd ? (
+          <Button variant="primary" size="form" testId="add-acp-submit" onClick={() => void add()}>
+            Add
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            size="form"
+            testId="add-acp-submit"
+            disabled={true}
+            disabledReason={busy ? "the agent is being added" : "a name and a command are needed"}
+            onClick={() => void add()}
+          >
+            {busy ? "Adding…" : "Add"}
+          </Button>
+        )}
       </div>
       {result && (
         <div

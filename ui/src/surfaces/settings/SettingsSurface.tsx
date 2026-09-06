@@ -36,12 +36,13 @@
 import { useRef, useState } from "react";
 import { ConnectionsPanel } from "../../components/ConnectionsPanel";
 import { Triggers } from "../../components/Triggers";
+import { Button } from "../../design/glow/Button";
 import { Empty } from "../../design/glow/Empty";
 import { t } from "../../lib/strings";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
 import { AppearanceSection } from "./appearance";
-import { SettingRow } from "./controls";
+import { NAV_COLUMN, SettingRow } from "./controls";
 import { KeysSection } from "./keyboard";
 import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
@@ -49,56 +50,11 @@ import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
 import {
   SETTINGS_SECTIONS,
+  groupsOf,
   useSettings,
+  type SettingsGroup,
   type SettingsSectionId,
 } from "./useSettings";
-
-/**
- * The sections that open inside a section rather than being one.
- *
- * Ids and lines, given here rather than in `useSettings.ts`, because these are not the
- * design's sections: they are what today's Settings holds that the design's eight do not
- * name, kept because nothing Settings can do is allowed to be lost. When a phase builds
- * the section that supersedes one of them, the group goes and the section arrives.
- */
-interface Group {
-  id: string;
-  name: string;
-  line: string;
-}
-
-const APPEARANCE_GROUPS: Group[] = [
-  {
-    id: "terminals",
-    // Never "Profiles". The agents have profiles of their own that mean something else
-    // entirely, and one word for both is how a user ends up editing the wrong file.
-    name: "Terminal profiles",
-    line: t("settings.section.terminals"),
-  },
-];
-
-const POLICY_GROUPS: Group[] = [
-  { id: "triggers", name: "Triggers", line: t("settings.section.triggers") },
-];
-
-const ADVANCED_GROUPS: Group[] = [
-  { id: "keys", name: "Keyboard", line: t("settings.section.keys") },
-  { id: "shell", name: "Shell integration", line: t("settings.section.shell") },
-  { id: "agents", name: "Agents", line: t("settings.section.agents") },
-  { id: "bridge", name: "Bridge", line: t("settings.section.bridge") },
-  { id: "hosts", name: "Hosts", line: t("settings.section.hosts") },
-  { id: "ledger", name: "Ledger", line: t("settings.section.ledger") },
-  { id: "macos", name: "macOS", line: t("settings.section.macos") },
-  { id: "about", name: "About", line: t("settings.section.about") },
-];
-
-/** Which groups a section files under it. Empty for the six that file none. */
-function groupsOf(id: SettingsSectionId): Group[] {
-  if (id === "appearance") return APPEARANCE_GROUPS;
-  if (id === "policy") return POLICY_GROUPS;
-  if (id === "advanced") return ADVANCED_GROUPS;
-  return [];
-}
 
 /** What a group draws once it is open. */
 function GroupBody({ id, onShowAppearance }: { id: string; onShowAppearance: () => void }) {
@@ -148,7 +104,7 @@ function SectionGroup({
   onToggle,
   onShowAppearance,
 }: {
-  group: Group;
+  group: SettingsGroup;
   open: boolean;
   onToggle: () => void;
   onShowAppearance: () => void;
@@ -160,18 +116,19 @@ function SectionGroup({
   return (
     <>
       <SettingRow label={group.name} why={group.line} testId={`settings-group-${group.id}`}>
-        <button
-          className="btn"
-          data-testid={`settings-nav-${group.id}`}
-          aria-expanded={open}
-          aria-controls={bodyId}
-          aria-label={t(open ? "settings.group.hide" : "settings.group.show", {
+        <Button
+          variant="ghost"
+          size="band"
+          testId={`settings-nav-${group.id}`}
+          expanded={open}
+          controls={bodyId}
+          label={t(open ? "settings.group.hide" : "settings.group.show", {
             name: group.name,
           })}
           onClick={onToggle}
         >
           {open ? t("settings.group.hideLabel") : t("settings.group.showLabel")}
-        </button>
+        </Button>
       </SettingRow>
       {open && (
         <div
@@ -263,10 +220,11 @@ export function SettingsSurface() {
       <nav
         ref={nav}
         className="col nav-col"
-        // `--sp-2` on all four sides, and `design/columns.test.ts` reads that number out
-        // of here when it works out how much of the rail a section name has to fit in.
+        // `--sp-2` on all four sides, and `design/columns.test.ts` reads that inset out of
+        // here, and `NAV_COLUMN` out of `controls.tsx`, when it works out how much of the
+        // rail a section name has to fit in. One declaration, two readers.
         style={{
-          width: 186,
+          width: NAV_COLUMN,
           padding: "var(--sp-2)",
           flex: "none",
           // Nine rows do not overflow the column at any window height the product

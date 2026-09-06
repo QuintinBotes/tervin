@@ -199,6 +199,35 @@ describe("the Glow field", () => {
     expect(rule(".glow-field.is-secret-name")).toContain("font-family: var(--font-meta)");
   });
 
+  it("passes_a_placeholder_a_test_id_and_a_key_handler_straight_through", () => {
+    // Three attributes a settings form needs and this component does not decide. The
+    // placeholder is never the name, which is why `label` stays required: a placeholder
+    // disappears the moment somebody types, so a field named only by one has no name at
+    // all once it has a value in it.
+    const submitted: string[] = [];
+    const { container } = render(
+      <Field
+        label="Command"
+        value=""
+        onChange={() => {}}
+        kind="text"
+        placeholder="gemini --experimental-acp"
+        testId="add-acp-command"
+        onKeyDown={(event) => submitted.push(event.key)}
+      />,
+    );
+    const input = container.querySelector("input")!;
+    expect(input.getAttribute("placeholder")).toBe("gemini --experimental-acp");
+    expect(input.getAttribute("data-testid")).toBe("add-acp-command");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(submitted).toEqual(["Enter"]);
+
+    // And the name is still the label rather than the placeholder, which is the half the
+    // three of them must not quietly take over.
+    expect(container.querySelector("label")!.textContent).toBe("Command");
+    expect(container.querySelector("label")!.getAttribute("for")).toBe(input.id);
+  });
+
   it("points_the_field_at_its_note_so_the_two_are_announced_together", () => {
     const { container } = render(
       <Field

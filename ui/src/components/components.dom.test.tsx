@@ -233,7 +233,31 @@ function comparable(container: HTMLElement): string {
   const clone = container.cloneNode(true) as HTMLElement;
   for (const el of clone.querySelectorAll('[data-testid^="chrome-"]')) el.remove();
   for (const el of palettePreviews(clone)) el.remove();
-  return clone.innerHTML;
+  return canonicalIds(clone.innerHTML);
+}
+
+/**
+ * React's generated ids, renumbered from zero, so two renderings can be compared at all.
+ *
+ * `useId` counts up across every root in the process rather than restarting per render,
+ * so the second mounting of an identical tree gets `_r_45_` where the first got `_r_35_`.
+ * Nothing about that is a component branching on the chrome, which is what this file
+ * exists to catch, and leaving it in makes every comparison here fail the moment any
+ * component in the vocabulary renders an id at all. Glow's `Field` is the first that
+ * does: its `<label for>` is the whole reason it exists, and `Button` and `Toggle` only
+ * ever put theirs in the markup while they are disabled, which is why this went unnoticed
+ * until Settings was composed from the library.
+ *
+ * Renumbered rather than stripped, and in order of first appearance: a rendering with a
+ * *different number* of generated ids, or with the same ids in a different order, still
+ * differs here. What is thrown away is the offset and nothing else.
+ */
+function canonicalIds(html: string): string {
+  const seen = new Map<string, string>();
+  return html.replace(/_r_[0-9a-z]+_/g, (id) => {
+    if (!seen.has(id)) seen.set(id, `_id_${seen.size}_`);
+    return seen.get(id)!;
+  });
 }
 
 /**

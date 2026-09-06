@@ -193,7 +193,10 @@ that wrapped inside a 28px control would be worse than a row that overflows, and
 the exception is a control whose content is a *name* (a branch, a profile, a model) where
 an ellipsis is honest and the alternative is the top bar drawn past the window's right edge.
 `design/columns.test.ts` measures the bar's floor on exactly that distinction.
-`button.dom.test.tsx`: 17 tests.
+`expanded` with `controls` is the disclosure pair, and it is deliberately not `pressed`: a
+toggle is a control with two positions and a disclosure is a control that reveals
+something, and Settings files eight sections behind one of these each.
+`button.dom.test.tsx`: 19 tests.
 
 ### Segmented: `.glow-segmented`
 
@@ -226,7 +229,9 @@ green mono; `unset` shows "not set in your environment" in red with a red edge a
 no code path here that could resolve one. `type` stays `text` even for a secret name: the
 name is not the secret. The mono face is the secret name's alone: an ordinary `text` field
 stays in the interface face, because mono is what says *a program will look this up*.
-`field.dom.test.tsx`: 11 tests.
+`placeholder`, `testId` and `onKeyDown` pass through, and the first of them is never the
+name: a placeholder disappears the moment somebody types, so `label` stays required.
+`field.dom.test.tsx`: 12 tests.
 
 ### Kebab: `.glow-kebab`
 
@@ -623,21 +628,45 @@ is a `SettingRow` that discloses its section. One open at a time, and a group's 
 not rendered until it is opened, which is a claim about cost: each of these reads from the
 host on mount.
 
-The controls are Glow's. The chrome picker is three `Button`s at the `inline` rung carrying
-`.theme-swatch`, because the design draws a preview of each chrome and a `Segmented`
-segment holds only a string; the seven rows that choose between fixed labels are
-`Segmented`, each with the sentence for the option in force under it rather than a `title`;
-the fifteen switches are `Toggle` inside a row that draws the name and the sentence and
-joins them with `describedBy`. `useSettings.ts` owns the section model and the keyboard
-walk; the sections keep their own reads, which is argued in that file.
+**The controls are Glow's.** Thirty-seven buttons are `Button` at three rungs: `band` for a
+row's trailing control, `inline` for a control in a row of content, `form` for the action
+that ends a form. Four native selects are `Select`, with today's option runs as its groups.
+Eleven text inputs are `Field`, one of them `kind: "secret-name"` because it takes the name
+of an environment variable and no value; each draws the `<label for>` a placeholder used to
+stand in for. Nineteen switches are `Toggle` inside a row that draws the name and the
+sentence and joins them with `describedBy`. The chrome picker is three `Button`s at the
+`inline` rung carrying `.theme-swatch`, because the design draws a preview of each chrome
+and a `Segmented` segment holds only a string; the seven rows that choose between fixed
+labels are `Segmented`, each with the sentence for the option in force under it rather than
+a `title`.
 
-`settings.nav` 10, `settings.chrome` 10, `settings.themes` 19, `settings.themesync` 6,
-`settings.keybindings` 19, `settings.hotkey` 10, `settings.bridge` 18, `settings.triggers`
-16, `settings.ledger` 10, `settings.refusals` 9, `settings.supervisor` 9,
-`settings.completion` 8, `settings.terminalprofiles` 8, `settings.macos` 7,
-`settings.agentprofiles` 6, `settings.touchid` 6, `settings.unclassified` 6,
-`settings.mcpserver` 5, `settings.addacp` 4, `settings.disclosure` 3,
-`settings.translucency` 3, `settings.lookagain` 2, `settings.scrollback` 2: **196 tests**.
+**Ten controls have no Glow counterpart and are kept as the elements they are**, each
+because the library draws no such thing and inventing one for a single reader would be a
+component nothing else could use: four `input[type=range]` (the font size, the line height,
+inactive-pane dimming, scrollback), three `input[type=radio]` (the default agent profile
+and the two default-terminal-profile rows, which are a radio *group*, a shape `Segmented`
+cannot take because its options are user-written and its count is unbounded), two
+`textarea` (a profile's arguments and its environment, one per line), one
+`input[type=number]` (a profile's font size, which is a stepper). The fifteen palette cards
+are the eleventh: a 196px preview with a well, six swatches and a prompt in it is a picker
+card rather than a button, and it keeps `aria-pressed` and its own accent edge. Every one
+of them that can be disabled says why in `.glow-reason` beside itself, which is the rule
+`Button` enforces with a type and these have to keep by hand.
+
+`useSettings.ts` owns the section model, the group tables, the keyboard walk and every
+derivation the sections draw but do not decide: the capability note, the macOS split, the
+profile form's four functions, the three keymap questions, the renderer's names and its two
+sentences, and the discovered-runtime key. `usesettings.test.ts` holds them against real
+values. The sections keep their own reads, which is argued in that file.
+
+`usesettings` 20, `settings.nav` 10, `settings.chrome` 10, `settings.themes` 19,
+`settings.themesync` 6, `settings.keybindings` 19, `settings.hotkey` 10, `settings.bridge`
+18, `settings.triggers` 16, `settings.ledger` 10, `settings.refusals` 9,
+`settings.supervisor` 9, `settings.completion` 8, `settings.terminalprofiles` 8,
+`settings.macos` 7, `settings.agentprofiles` 6, `settings.touchid` 6,
+`settings.unclassified` 6, `settings.mcpserver` 5, `settings.addacp` 4,
+`settings.disclosure` 3, `settings.translucency` 3, `settings.lookagain` 2,
+`settings.scrollback` 2: **216 tests**.
 
 ---
 
