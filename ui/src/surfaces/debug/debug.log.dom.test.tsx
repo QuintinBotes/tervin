@@ -4,9 +4,9 @@
  * What the Debug surface has in it, and what its filter says it took out.
  *
  * The lines are not put into the store by hand. Both producers are driven through the
- * subscriptions the app actually registers : `thread://event`, which `App` subscribes at
+ * subscriptions the app actually registers, `thread://event`, which `App` subscribes at
  * startup, and `pane://exited`, which `TerminalPane` subscribes with the backend pane id
- * it was given : so what is exercised here is `App`'s wiring, `TerminalPane`'s wiring,
+ * it was given, so what is exercised here is `App`'s wiring, `TerminalPane`'s wiring,
  * `logfeed`'s classification and the surface's rendering, in the order a real event
  * travels through them. A test that called `noteLogLine` directly would have proved the
  * renderer works and left the two call sites unmeasured, which is where the bug would be.
@@ -55,7 +55,7 @@ async function emit(event: string, payload: unknown): Promise<void> {
  * One event in the shape `events.rs` serialises.
  *
  * Written out rather than partially cast, because the classification under test reads
- * three of these fields : `ts`, `summary` and `payload.type` : and a fixture missing one
+ * three of these fields, `ts`, `summary` and `payload.type`; a fixture missing one
  * would be measuring a shape the backend does not send.
  */
 function event(over: Partial<api.TervinEvent> = {}): api.TervinEvent {
@@ -162,7 +162,7 @@ function field(): HTMLInputElement {
  * A pane with a session behind it, which is what `pane://exited` is matched against.
  *
  * The guard in `TerminalPane` compares the event's id to the one `pty_spawn` answered
- * with, so an exit delivered before that answer lands is correctly ignored : waiting on
+ * with, so an exit delivered before that answer lands is correctly ignored; waiting on
  * the store's copy of it is waiting for the pane to actually have a session.
  */
 async function aPaneWithASession(): Promise<void> {
@@ -199,8 +199,8 @@ describe("the log the Debug surface draws", () => {
 
     act(() => useWorkspace.getState().setSurface("debug"));
 
-    // Two facts that live in two different places in the product : an event on a
-    // Thread's timeline, and a grey line inside one xterm buffer : read here in one
+    // Two facts that live in two different places in the product, an event on a
+    // Thread's timeline, and a grey line inside one xterm buffer, are read here in one
     // list, which is the whole reason this surface exists.
     //
     // The agent event is named by the kind the runtime sent; the pane exit is named by
@@ -218,7 +218,7 @@ describe("the log the Debug surface draws", () => {
     // The column is the vocabulary `events.rs` defines, uppercased by CSS and not by
     // this app: what is in the DOM is the kind, so a runtime that adds one appears here
     // under its own name instead of under whatever this file would have mapped it to.
-    // `runtime.unclassified` is the case that matters : twenty characters, the longest
+    // `runtime.unclassified` is the case that matters, at twenty characters the longest
     // the runtime can send, and the row this surface exists for.
     await mountApp();
     await emit("thread://event", event({ payload: { type: "runtime.unclassified" } }));
@@ -237,7 +237,7 @@ describe("the log the Debug surface draws", () => {
 
   it("says_on_the_row_that_an_event_it_could_not_read_was_kept_rather_than_guessed_at", async () => {
     // The philosophy row. `runtime.unclassified` is an event Tervin recorded and could
-    // not classify, and `LogLine.raw` is the pointer to the body it kept : a feed that
+    // not classify, and `LogLine.raw` is the pointer to the body it kept; a feed that
     // showed the summary and said nothing about the body reads exactly like a runtime
     // that threw it away. The mark is deliberately not a control: opening a payload is
     // the Bridge's, and the title says so rather than offering a press that does nothing.
@@ -271,7 +271,7 @@ describe("the log the Debug surface draws", () => {
 
   it("shows_a_programs_own_percentage_as_a_number_with_no_track_behind_it", async () => {
     // The second philosophy row, and the hardest case for the no-bar rule: OSC 9;4
-    // carries a denominator, so a filled track is drawable : and it would turn the
+    // carries a denominator, so a filled track is drawable, and it would turn the
     // program's claim into Tervin's picture of it. The number comes from the store field
     // `TerminalPane` writes from `pane://progress`, so this is the app's own reading and
     // not a fixture in the feed.
@@ -333,7 +333,7 @@ describe("the log the Debug surface draws", () => {
     expect(word("pty")).not.toBeNull();
     // And the source nothing has fed is not offered. `adapter` has no call site yet :
     // `ThreadInfo.diagnostics` is re-sent on every poll and turning it into lines that
-    // arrive once needs a record of what has been noted : so offering it would be the
+    // arrive once needs a record of what has been noted, so offering it would be the
     // app claiming to read something it is not.
     expect(
       word("adapter"),
@@ -342,7 +342,7 @@ describe("the log the Debug surface draws", () => {
   });
 
   it("labels_a_source_chip_with_the_word_the_rows_it_selects_are_marked_with", async () => {
-    // The chips read "Agent events", "Adapter diagnostics" and "Shell lifecycle" : prose
+    // The chips read "Agent events", "Adapter diagnostics" and "Shell lifecycle", prose
     // labels, on the argument that a chip is the one copy of its meaning visible without
     // a pointer. The half that argument missed is that a filter has to name itself in the
     // vocabulary of the list it filters: two of the three sources carry no event kind, so
@@ -487,7 +487,7 @@ describe("the log the Debug surface draws", () => {
     vi.useFakeTimers();
 
     // Two keystrokes, each landing before the wait from the one before it elapses. The
-    // list must not have refiltered at either of them : a wait that did not restart
+    // list must not have refiltered at either of them; a wait that did not restart
     // would have fired somewhere in the middle of this.
     for (const value of ["z", "zz"]) {
       await act(async () => {
@@ -532,7 +532,7 @@ describe("the log the Debug surface draws", () => {
     expect(counts()).toBe("1 line · 1 hidden by filter");
 
     // Past the bound, with the other source. The ring is memory rather than the record,
-    // so the pane's line ages out : and with it the second source, which takes the chip
+    // so the pane's line ages out, and with it the second source, which takes the chip
     // that set this filter off the row.
     await act(async () => {
       const deliver = handlers.get("thread://event")![0]!;
@@ -634,7 +634,7 @@ describe("the header the Debug surface opens with", () => {
   it("says_the_bound_on_the_feed_in_one_sentence_rather_than_leaving_it_to_be_discovered", async () => {
     // The redesign's surface header: a kicker, a title, and exactly one line. The number
     // in that line is `MAX_LOG_LINES` and not a literal, because it is the one fact a
-    // reader needs to trust what is *missing* : past it the oldest line is gone from this
+    // reader needs to trust what is *missing*; past it the oldest line is gone from this
     // list and still on disk, and a sentence naming a different bound from the ring's
     // would be the surface guessing at its own model.
     await mountApp();
@@ -658,7 +658,7 @@ describe("the tab strip the Debug surface used to share with the panes", () => {
    * The strip's `+`, which is labelled by what the appearance setting makes it do.
    *
    * Scoped to a region rather than to the document, because the Terminal surface is
-   * hidden and never unmounted : its `+` is in the DOM from every surface, and a search
+   * hidden and never unmounted; its `+` is in the DOM from every surface, and a search
    * of the whole document would find it and prove nothing about where it is drawn.
    */
   function plus(within: string): HTMLButtonElement | undefined {
@@ -673,7 +673,7 @@ describe("the tab strip the Debug surface used to share with the panes", () => {
     // The defect this replaces: the strip was drawn on Debug so the log could be a tab in
     // it, and the same strip draws the `+`. The terminal canvas is `display: none` on
     // every other surface, so `+` pressed from Debug started a real shell on a region the
-    // user cannot see : under one appearance setting a tab appeared behind the surface,
+    // user cannot see; under one appearance setting a tab appeared behind the surface,
     // and under the other nothing whatever changed on screen. Both were answered by
     // moving the surface with the creation, and the redesign answers them by taking the
     // control off a surface that has no panes on it. Tabs belong to the panes.

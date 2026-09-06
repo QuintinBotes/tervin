@@ -6,11 +6,11 @@
  * **The fixture is the real parser's output, not a hand-written shape.** Every field of
  * `PARSED` below was produced by `block_engine::parse::extract` over four lines of `tsc`
  * and `gcc` output, run against a real temporary directory holding a real `src/lib/api.ts`
- * and no `src/lib/gone.ts` : which is why one path arrives `exists: true` and the other
+ * and no `src/lib/gone.ts`, which is why one path arrives `exists: true` and the other
  * `exists: false`, and why the counts are 2 and 1 rather than numbers chosen to make an
  * assertion come out. A fixture invented here would have proved this dock renders a shape
  * this file believes in; the shape it has to render belongs to `parse.rs`, and the two
- * severities it can produce beside `error` are `warning` and `info` : never `hint`, which
+ * severities it can produce beside `error` are `warning` and `info`, never `hint`, which
  * `severity_from` has no arm for.
  *
  * One row below is *not* out of that run and says so where it is used: a diagnostic with
@@ -21,7 +21,7 @@
  *
  * What is stubbed is the transport and nothing above it: `blocksQuery` answers with
  * summaries and `blockGet` with whole Blocks, which is the boundary `app.harness.tsx`
- * describes. Above it everything is real : `refreshBlocks`, `readBlockDiagnostics` and its
+ * describes. Above it everything is real, `refreshBlocks`, `readBlockDiagnostics` and its
  * cache, the grouping, the routes, and the store field the inspector reads. The desktop
  * lane under `tests/e2e` is where the Blocks come from a real SQLite file.
  *
@@ -309,8 +309,8 @@ describe("the diagnostics dock", () => {
     await openTheDock();
     await waitFor(() => expect(group("2 errors")).not.toBeNull());
 
-    // The path is still on screen : dropping it would lose the only thing that says
-    // where the error is : and it cannot be pressed. `disabled` is the browser's own
+    // The path is still on screen. Dropping it would lose the only thing that says
+    // where the error is; it cannot be pressed, and `disabled` is the browser's own
     // statement that the press will not happen, which is a stronger answer than a
     // look-alike that swallows a click: what the rule against dead controls is against
     // is a control that looks live and does nothing.
@@ -344,8 +344,8 @@ describe("the diagnostics dock", () => {
   });
 
   it("keeps_a_resolving_route_a_dead_one_and_a_missing_path_three_separate_facts", async () => {
-    // The third arm is not in `PARSED` : the output it came from has no diagnostic
-    // without a file : so this row is written here, and it is written from
+    // The third arm is not in `PARSED`; the output it came from has no diagnostic
+    // without a file, so this row is written here, and it is written from
     // `ParsedDiagnostic`'s own nullable `path` rather than invented. A macro expansion is
     // the case: nowhere to go *and* nowhere it is, which is not the same fact as a
     // path the parser looked for and did not find.
@@ -378,7 +378,7 @@ describe("the diagnostics dock", () => {
     // the second would have the row claim a location the parser never reported.
     expect(routeWords()).toEqual(["opens in Review", "no route", "no path reported"]);
 
-    // And the row with no path draws no path control at all : there is nothing to draw :
+    // And the row with no path draws no path control at all, since there is nothing to draw,
     // while the row with an unresolvable one still shows where the error is.
     expect(rows()[2]).toContain("macro expansion, no file on disk");
     expect(rows()[2]).not.toContain("src/lib/");
@@ -448,7 +448,7 @@ describe("the diagnostics dock", () => {
 
   it("reports_a_failing_build_while_history_is_filtered_to_bookmarked_commands", async () => {
     // `s.blocks` is one shared query result and `HistorySurface` is its only filter
-    // writer, so a dock reading it inherits whatever was last ticked over there : and
+    // writer, so a dock reading it inherits whatever was last ticked over there, and
     // `block://finished` refreshes with no argument, which reuses it. The failure this
     // pins is not a missing row: it is the dock stating "No command in this list reported
     // an error or a warning" about a build that had just failed, on a surface that draws
@@ -487,7 +487,7 @@ describe("the diagnostics dock", () => {
 
     // The cut is on screen. A dock that quietly showed twelve commands' worth of a
     // seventeen-command listing would be the same failure as a filter that drops lines
-    // without saying so : which is the rule the feed one zone up already follows.
+    // without saying so, which is the rule the feed one zone up already follows.
     await waitFor(() =>
       expect(document.querySelector('[data-testid="diagnostics-scope"]')?.textContent).toBe(
         `read from ${MAX_DIAGNOSTIC_BLOCKS} of ${many.length} commands that reported one`,
@@ -514,7 +514,7 @@ describe("the diagnostics dock", () => {
 
     await openTheDock();
 
-    // `readBlockDiagnostics` swallows the failure on purpose : it runs on opening a
+    // `readBlockDiagnostics` swallows the failure on purpose; it runs on opening a
     // surface rather than on a press, and a notice per unreadable row would be the app
     // shouting about something nobody asked for. This sentence is where that silence
     // stops being invisible, and it is a different fact from "nothing reported one".
@@ -541,8 +541,8 @@ describe("the diagnostics dock", () => {
     await openTheDock();
 
     // The redesign draws Debug as one framed region with a rule across it: the feed
-    // above, the dock below. It was two : the frame, then the surface's own gap, then a
-    // band floating on the page ground with no edge above it at all : which read as a
+    // above, the dock below. There were two pieces, the frame, then the surface's own gap, then a
+    // band floating on the page ground with no edge above it at all, which read as a
     // detached strip rather than as the bottom of the thing it is about.
     const frame = document.querySelector('[data-testid="debug-log"]')!;
     expect(
