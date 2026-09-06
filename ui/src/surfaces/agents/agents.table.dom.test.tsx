@@ -23,6 +23,11 @@
  *
  * The band claim these two used to sit beside moved with the Thread list into
  * `surfaces/terminal/threads.chrome.dom.test.tsx`, where that list is drawn now.
+ *
+ * The three claims under it are the narrowing bar, which nothing had driven: a filter with
+ * no test is a control that can stop filtering without anything saying so, and the empty
+ * state it produces is the one place in this surface where a reader can be left with a
+ * blank table and no way back.
  */
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -139,5 +144,109 @@ describe("the controls a row of the agents table carries", () => {
     expect(
       [...withPlan.container.querySelectorAll(".glow-kebab-row")].map((row) => row.textContent),
     ).toContain("Plan");
+  });
+});
+
+describe("narrowing the table, and the way back out of an empty one", () => {
+  /** Every row's agent cell, which is what a filter or a query is judged on. */
+  function shown(container: HTMLElement): string[] {
+    return [...container.querySelectorAll('[data-testid="agents-title"]')].map(
+      (cell) => cell.textContent ?? "",
+    );
+  }
+
+  /** Three Threads across three states, so a chip and a query each have something to cut. */
+  function mixed(): Record<string, ThreadView> {
+    return {
+      thr_run: thread({ id: "thr_run", title: "apply the migration", state: "executing" }),
+      thr_ask: thread({
+        id: "thr_ask",
+        title: "delete the vendor tree",
+        state: "waiting_for_permission",
+      }),
+      thr_done: thread({ id: "thr_done", title: "rename the columns", state: "completed" }),
+    };
+  }
+
+  it("narrows_the_table_to_what_the_query_matches_and_leaves_the_rest_out", () => {
+    // Case-insensitive substring over the title, the runtime and the directory, which are
+    // the three things a row is actually scanned for. Not fuzzy: a list of a dozen rows
+    // wants a query that either matches or plainly does not.
+    useWorkspace.setState({ threads: mixed() });
+    const view = render(<AgentsSurface />);
+    expect(shown(view.container)).toHaveLength(3);
+
+    act(() => {
+      fireEvent.change(view.container.querySelector('[data-testid="agents-search"]')!, {
+        target: { value: "MIGRATION" },
+      });
+    });
+    expect(shown(view.container)).toEqual(["apply the migration"]);
+    // And the count beside the box says what was cut, so a short table is a fact rather
+    // than a surface that looks broken.
+    expect(view.container.querySelector('[data-testid="agents-count"]')?.textContent).toBe(
+      "1 of 3",
+    );
+  });
+
+  it("filters_to_one_group_when_a_chip_is_pressed_and_says_which", () => {
+    useWorkspace.setState({ threads: mixed() });
+    const view = render(<AgentsSurface />);
+
+    const chip = [...view.container.querySelectorAll<HTMLButtonElement>(".glow-chip")].find(
+      (c) => c.textContent === "Waiting on you",
+    );
+    expect(chip, "the filter bar drew no Waiting on you chip").toBeDefined();
+    act(() => fireEvent.click(chip!));
+
+    expect(shown(view.container)).toEqual(["delete the vendor tree"]);
+    // Pressed rather than merely selected in this component's own head: the chip says so
+    // to anything that cannot see the fill.
+    expect(chip!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("names_a_way_out_of_an_empty_table_and_the_control_performs_it", () => {
+    // The claim the Deck's own empty state made and the one a filter bar can lose: a query
+    // that matches nothing is said out loud rather than left as a blank table, which reads
+    // identically to a workspace that has no agents, and the sentence names a control that
+    // is on screen and works.
+    useWorkspace.setState({ threads: mixed() });
+    const view = render(<AgentsSurface />);
+    act(() => {
+      fireEvent.change(view.container.querySelector('[data-testid="agents-search"]')!, {
+        target: { value: "nothing matches this" },
+      });
+    });
+
+    const empty = view.container.querySelector('[data-testid="agents-nomatch"] .empty');
+    expect(empty, "an empty table said nothing at all").not.toBeNull();
+    expect(empty!.textContent).toContain("No Thread matches that.");
+    expect(view.container.querySelector('[data-testid="agents-table"]')).toBeNull();
+
+    const clear = empty!.querySelector("button")!;
+    expect(clear.textContent).toBe("Clear");
+    act(() => fireEvent.click(clear));
+
+    expect(view.container.querySelector('[data-testid="agents-nomatch"]')).toBeNull();
+    expect(shown(view.container)).toHaveLength(3);
+  });
+
+  it("clears_the_chip_as_well_as_the_query_because_either_can_have_emptied_it", () => {
+    // The way out has to undo whatever emptied the table. A Clear that dropped the query
+    // and left the chip in force would take a reader from one empty table to another,
+    // which is a control that appears to do nothing.
+    useWorkspace.setState({ threads: mixed() });
+    const view = render(<AgentsSurface />);
+    const chip = [...view.container.querySelectorAll<HTMLButtonElement>(".glow-chip")].find(
+      (c) => c.textContent === "Failed",
+    )!;
+    act(() => fireEvent.click(chip));
+
+    const empty = view.container.querySelector('[data-testid="agents-nomatch"] .empty');
+    expect(empty, "a filter that matched nothing said nothing at all").not.toBeNull();
+    act(() => fireEvent.click(empty!.querySelector("button")!));
+
+    expect(shown(view.container)).toHaveLength(3);
+    expect(chip.getAttribute("aria-pressed")).toBe("false");
   });
 });

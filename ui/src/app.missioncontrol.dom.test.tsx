@@ -194,7 +194,12 @@ function navBadge(reads: string): string | null {
   const item = [...document.querySelectorAll<HTMLElement>(".glow-rail-item")].find((el) =>
     el.getAttribute("aria-label")?.endsWith(reads),
   );
-  return item?.querySelector(".glow-rail-badge")?.textContent ?? null;
+  if (!item) return null;
+  // Out of the accessible name, which is what the paragraph above always said was being
+  // read and what the code did not do. `.glow-rail-badge` is drawn only at 220, and the
+  // rail is collapsed by default, so reading that element made a collapsed rail and an
+  // absent badge the same answer. The name carries the count at both widths.
+  return /^\D*(\d+)/.exec(item.getAttribute("aria-label") ?? "")?.[1] ?? null;
 }
 
 /**
@@ -282,13 +287,13 @@ describe("Mission Control", () => {
 
     expect(markedSurface()).toBe("Agents");
 
-    // The waiting one, counted in the top bar where it is visible from every other
-    // surface. The nav badge beside it is deliberately *not* drawn here: it counts
-    // decisions rather than Threads, and three running agents with nothing to answer is
-    // exactly the state a badge must stay dark for — a badge lit by ordinary activity is
-    // one people stop reading. The chip still carries the agent count, which is the
-    // Deck's own heading arriving in zone 1 rather than a second tally of the same rows.
-    expect(navBadge("decisions waiting on you")).toBeNull();
+    // The waiting one, counted in three places at once and by one derivation. The badge on
+    // the rail counts the rows of the table it sits beside, so a Thread holding three
+    // requests is one; the chip and the live region in the top bar count the same thing and
+    // write it with the same `waitingPhrase`. Two of the three agents here are running and
+    // neither is counted, which is the state the badge must stay dark for: a badge lit by
+    // ordinary activity is one people stop reading.
+    expect(navBadge("agent waiting on you")).toBe("1");
     expect(waitingSentence()).toBe("1 agent waiting on you");
 
     // Every Thread on the surface with its own state, in the table's default order, and

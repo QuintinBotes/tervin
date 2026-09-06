@@ -28,8 +28,10 @@ import {
   pendingDecisions,
   useKeymap,
   useWorkspace,
+  waitingOnYou,
   type ThreadView,
 } from "../../lib/store";
+import { deadlineFor, deadlineKind, type Deadline } from "../../lib/deadline";
 import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
 import { placementNote } from "../../lib/placement";
 import { t } from "../../lib/strings";
@@ -122,45 +124,6 @@ function whoAsked(actor: string, profiles: { name: string; runtime_id: string }[
 }
 
 /**
- * Which deadline the answer to this request is under.
- *
- * Three kinds and no fourth, read off `holds_until` because that is the only thing on a
- * request that separates them. Never a countdown and never an average: a number counting
- * down would be Tervin narrating a race it has already lost in most cases, and one figure
- * across the two kinds would describe neither.
- */
-function deadlineKind(
-  request: api.ApprovalRequest,
-  now: number,
-): { word: string; why: string } {
-  if (!request.holds_until) {
-    return { word: t("threads.deadline.open"), why: t("threads.deadline.open.why") };
-  }
-  return answerStillReaches(request, now)
-    ? { word: t("threads.deadline.hook"), why: t("threads.deadline.hook.why") }
-    : { word: t("threads.deadline.passed"), why: t("inbox.tooLate") };
-}
-
-/**
- * The deadline a whole row is under, where that row is a Thread rather than a request.
- *
- * The weakest of the things waiting decides, the way `threadStatus` picks enforceability:
- * one request already past its deadline is what the row has to say, because that is the one
- * whose answer no longer stops anything. Null on a Thread with nothing waiting, which is
- * most of them, so the column stays empty rather than saying "no deadline" on every row.
- */
-function rowDeadline(
-  requests: readonly api.ApprovalRequest[],
-  now: number,
-): { word: string; why: string } | null {
-  if (requests.length === 0) return null;
-  const passed = requests.find((request) => !answerStillReaches(request, now));
-  if (passed) return deadlineKind(passed, now);
-  const held = requests.find((request) => Boolean(request.holds_until));
-  return deadlineKind(held ?? requests[0]!, now);
-}
-
-/**
  * What this Thread has been observed costing, and null where nothing has said.
  *
  * Evidence and never configuration: nothing here consults `capabilities.cost_reporting`,
@@ -199,6 +162,12 @@ function observedCost(thread: ThreadView): string | null {
  * rather than an edge, and the column then says so rather than drawing `0s`.
  */
 function spanOf(thread: ThreadView, now: number, live: boolean): number | null {
+  // **One observed event is not an interval.** A Thread that has stopped after saying one
+  // thing has a first event and a last event that are the same event, and measuring between
+  // them produced `0.0s`, which reads as a run that took no time rather than as a run
+  // nobody timed. A live Thread is the exception and not an inconsistency: its second end
+  // is the clock, which is observed, so one event is enough there.
+  if (!live && thread.events.length < 2) return null;
   const first = thread.events[0]?.ts;
   const last = thread.events[thread.events.length - 1]?.ts;
   if (!first || !last) return null;
@@ -283,19 +252,34 @@ export interface AgentRow {
   /** Absent until phase 3 writes specs, and the cell says so rather than sitting blank. */
   spec: string;
   specWhy: string;
+  /**
+   * The state's colour and the whole word beside it, `· observed` suffix included.
+   *
+   * The suffix is part of the label rather than something the surface appends, because it
+   * is a claim about what Tervin can do and not a decoration: a call site that composes it
+   * is a call site that can forget it. Five surfaces draw this marker and
+   * `app.threadstate.dom.test.tsx` holds them to it character for character.
+   */
   pill: { state: PillState; label: string };
-  /** `observed` where Tervin can see the Thread and not stop it. Never dropped. */
-  observed: boolean;
   gate: { word: string; why: string; enforceable: boolean };
-  deadline: { word: string; why: string } | null;
-  /** The observed span, or null where nobody saw both ends of one. */
-  duration: string | null;
+  deadline: Deadline | null;
+  /**
+   * The observed span, or the word for a row nobody timed.
+   *
+   * A phrase and never null, because deciding what an absence says is the hook's: a call
+   * site choosing the words is a call site that could choose `0s`, and a duration of zero
+   * is a claim that the work took no time rather than that nobody watched it.
+   */
+  duration: string;
   durationWhy: string;
-  cost: string | null;
+  /** What a runtime priced, or the word for a turn nothing priced. Never `$0.00`. */
+  cost: string;
   costWhy: string;
-  /** Worktree or Shared, and null for a Thread this Tervin did not place. */
-  isolation: string | null;
+  /** Worktree or Shared, or the word for a Thread this Tervin did not place. */
+  isolation: string;
   isolationWhy: string;
+  /** What the isolation cell is drawn in, so an unobserved one is dimmed rather than said twice. */
+  isolationClass: string;
   /** Whether the row wears the table's amber tint. The word in the pill carries the state. */
   waiting: boolean;
   selected: boolean;
@@ -315,12 +299,20 @@ export interface InboxRow {
   action: string;
   /** The widest place it names, and whether that is outside the copy of the repo. */
   reach: { text: string; leaves: boolean } | null;
+  /**
+   * What the row says where the reach is not known, which is a sentence rather than a gap.
+   *
+   * From the catalogue and never written at the call site: `inbox.reach.none` is on
+   * `UNSHORTENABLE`, because the short form of it ("no paths") is a claim that the command
+   * touches nothing, and the true claim is that nothing looked.
+   */
+  reachNone: string;
   reachWhy: string;
   /** What Tervin could not do, where it could not. */
   observed: string | null;
   /** Whether an answer still reaches the thing that asked. */
   tooLate: string | null;
-  deadline: { word: string; why: string };
+  deadline: Deadline;
   detail: ButtonProps;
   approve: ButtonProps;
   deny: ButtonProps;
@@ -370,7 +362,7 @@ export function agentsHeading(
   threads: ThreadView[],
   threadsLoaded: "pending" | "loaded" | "failed",
 ): string {
-  const waiting = threads.filter((th) => deckGroup(th.state) === "waiting").length;
+  const waiting = waitingOnYou(threads).length;
   if (threads.length === 0) {
     if (threadsLoaded === "pending") return t("deck.heading.reading");
     if (threadsLoaded === "failed") return t("deck.heading.unread");
@@ -539,24 +531,31 @@ export function useAgents() {
         roleWhy: profile ? t("agents.role.why") : t("agents.role.none.why"),
         spec: t("agents.spec.none"),
         specWhy: t("agents.spec.none.why"),
-        pill: { state: PILL_FOR[group], label: status.label },
-        observed: !status.enforceable,
+        pill: {
+          state: PILL_FOR[group],
+          // The suffix is decided here and never at the call site, for the reason on the
+          // field: it is the honesty rule's own marker, and a component that composes it is
+          // a component that can leave it off.
+          label: status.enforceable ? status.label : `${status.label} · observed`,
+        },
         gate: {
           word: status.enforceable ? t("gate.stoppable") : t("gate.unstoppable"),
           why: status.note ?? t("deck.gate.why"),
           enforceable: status.enforceable,
         },
-        deadline: rowDeadline(mine, now),
-        duration: span === null ? null : running ? formatElapsed(span) : formatDuration(span),
+        deadline: deadlineFor(mine, now),
+        duration:
+          span === null ? t("agents.absent") : running ? formatElapsed(span) : formatDuration(span),
         durationWhy: span === null ? t("agents.duration.none.why") : t("agents.duration.why"),
-        cost,
+        cost: cost ?? t("deck.cost.none"),
         costWhy: cost ? t("deck.cost.why") : t("deck.cost.none.why"),
         isolation: placement
           ? placement.marker === "shared tree"
             ? t("agents.isolation.shared")
             : t("agents.isolation.worktree")
-          : null,
+          : t("agents.absent"),
         isolationWhy: placement?.claim ?? t("agents.isolation.none.why"),
+        isolationClass: placement ? "meta" : "meta dim",
         waiting: group === "waiting",
         selected: view.id === s.activeThreadId,
         onOpen: () => open(view),
@@ -596,6 +595,7 @@ export function useAgents() {
                 text: `${t("inbox.reach.named", { n: (request.blast?.named ?? []).length })} ${reach}`,
                 leaves: leavesTheWorktree(request.blast),
               },
+        reachNone: t("inbox.reach.none"),
         reachWhy:
           reach === null
             ? t("inbox.reach.none.why")
@@ -697,6 +697,11 @@ export function useAgents() {
   return {
     kicker: "agents",
     title: agentsHeading(threads, s.threadsLoaded),
+    // The number the rail's badge is lit by, out of the same predicate the title counts
+    // with. `badgeFor` reads it through `threadsNeedingUser`, which is `waitingOnYou` over
+    // the whole state, so the badge and this surface cannot disagree about the one number
+    // in the product with a clock on it.
+    waitingCount: waitingOnYou(threads).length,
     line: t("agents.line"),
     newThread,
 

@@ -151,7 +151,7 @@ export function AgentsSurface() {
                         </span>
                       ) : (
                         <span data-testid="approval-inbox-reach-unknown">
-                          Tervin found no paths here, so where it reaches is not known.
+                          {request.reachNone}
                         </span>
                       )}
                     </div>
@@ -318,15 +318,11 @@ export function AgentsSurface() {
                             style={{ gap: "var(--sp-0)", alignItems: "flex-start" }}
                           >
                             {/* The word is always drawn and the colour only reinforces it.
-                                The observed suffix stays on the state, where the surfaces
-                                that draw it agree character for character. */}
+                                The `observed` suffix arrives inside the label, because the
+                                surfaces that draw it agree character for character and a
+                                call site that composed it is one that could leave it off. */}
                             <span data-testid="agents-status" title={row.gate.why}>
-                              <Pill
-                                state={row.pill.state}
-                                label={
-                                  row.observed ? `${row.pill.label} · observed` : row.pill.label
-                                }
-                              />
+                              <Pill state={row.pill.state} label={row.pill.label} />
                             </span>
                             {/* Whether an answer here would actually stop anything, on
                                 every row rather than only where the answer is no: a marker
@@ -351,8 +347,11 @@ export function AgentsSurface() {
                           </span>
                         </Cell>
                         <Cell numeric>
+                          {/* A measured span, or the hook's word for a row nobody timed.
+                              What an absence says is decided there and not here, because a
+                              call site that chose the words could choose `0s`. */}
                           <span data-testid="agents-duration" title={row.durationWhy}>
-                            {row.duration ?? "not recorded"}
+                            {row.duration}
                           </span>
                         </Cell>
                         <Cell numeric>
@@ -360,16 +359,16 @@ export function AgentsSurface() {
                               work; a phrase, and never `$0.00`, where none has arrived.
                               Absent is not free. */}
                           <span data-testid="agents-cost" title={row.costWhy}>
-                            {row.cost ?? "not reported"}
+                            {row.cost}
                           </span>
                         </Cell>
                         <Cell>
                           <span
-                            className={row.isolation ? "meta" : "meta dim"}
+                            className={row.isolationClass}
                             data-testid="agents-isolation"
                             title={row.isolationWhy}
                           >
-                            {row.isolation ?? "not recorded"}
+                            {row.isolation}
                           </span>
                         </Cell>
                         <Cell>

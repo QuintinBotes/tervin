@@ -841,26 +841,46 @@ the existing **48** `--glow-row-h` with hairline separators and no zebra. Three 
 an absence first and each says so in words: **Cost** reads `not reported` where no runtime
 sent a `cost.updated` snapshot that priced the work, **Duration** reads `not recorded` where
 nothing was observed to measure between, and **Isolation** reads `not recorded` where Tervin
-did not place the Thread. **Role** reads `no role` where no profile answers for a Thread, and
-never borrows the runtime id, which names a program rather than a job. **Spec** reads
-`no spec` on every row, because nothing in this build writes one. Status is a `Pill` with the
-word, the `· observed` suffix where Tervin cannot hold the Thread, the stoppable word under
-it and the deadline kind where something is waiting. Actions is one `Kebab`, which is the
-whole of what a row draws in the lane the eye runs down: Open in Terminal, Plan where there
-is a plan, and Forget on a row that is only a record. The default sort is Waiting on you,
-Running, Done, Failed, then Idle or unknown, and longest first inside each group; a row
-nobody timed sorts under every row that has a duration, because an absent one is not a short
-one. Above the table is a search box at the **32** rung using Glow's field class and six
-`Chip` filters.
+did not place the Thread. **Every one of those phrases is the hook's and comes out of the
+catalogue**, `deck.cost.none` and `agents.absent`; a call site that chose the words is a call
+site that could choose `$0.00` or `0s`, and a cost of zero is a claim that the turn was free.
+**Role** reads `no role` where no profile answers for a Thread, and never borrows the runtime
+id, which names a program rather than a job. **Spec** reads `no spec` on every row, because
+nothing in this build writes one. Status is a `Pill` whose label already carries the
+`· observed` suffix where Tervin cannot hold the Thread, with the stoppable word under it and
+the deadline kind where something is waiting; the suffix is part of the word rather than
+something the surface appends, for the same reason the three phrases are. Actions is one
+`Kebab`, which is the whole of what a row draws in the lane the eye runs down: Open in
+Terminal, Plan where there is a plan, and Forget on a row that is only a record. The default
+sort is Waiting on you, Running, Done, Failed, then Idle or unknown, and longest first inside
+each group; a row nobody timed sorts under every row that has a duration, because an absent
+one is not a short one, and **one observed event is not an interval**, so a Thread that
+stopped after saying one thing reads `not recorded` rather than `0.0s`. Above the table is a
+search box at the **32** rung using Glow's field class and six `Chip` filters; Clear drops
+the query and the chip together, because either can have emptied the table.
 
-`useAgents()` owns the sort, the deadline kinds, the cost walk, the isolation word, the
-filter, the search, `agentsHeading`, the timeline's open and close, and every action. **A
-deadline is a kind and never an average**: `answerStillReaches` and `holds_until` are the
-only two facts a request carries about how long it waits, and they separate an ACP agent,
-which blocks for as long as the person takes, from Claude Code's hook, which holds the call
-about three and a half seconds and then lets it through. A row holding two requests takes the
-deadline of the one already past, because that is the answer that no longer stops anything.
-Nothing counts down.
+`useAgents()` owns the sort, the cost walk, the isolation word, the filter, the search,
+`agentsHeading`, the timeline's open and close, and every action, and it decides every word a
+row draws including the ones an absence is drawn as.
+
+**A deadline is a kind and never an average**, and the derivation is `lib/deadline.ts` rather
+than the surface's: `answerStillReaches` and `holds_until` are the only two facts a request
+carries about how long it waits, and they separate an ACP agent, which blocks for as long as
+the person takes, from Claude Code's hook, which holds the call about three and a half
+seconds and then lets it through. `deadlineFor` gives a row the kind of the weakest of the
+things waiting on it, because that is the answer that no longer stops anything. Nothing
+counts down, which `lib/deadline.test.ts` asserts as a claim rather than leaving to
+inspection: the word is the same at every moment inside the hook's window. The Threads column
+has its own copy until the Terminal surface's own task switches it over, and the two are one
+derivation the moment it does.
+
+**The rail's badge counts waiting rows.** `badgeFor` reads `waitingAgents`, which is
+`threadsNeedingUser`, which is `waitingOnYou` over the whole state, and it is the same
+predicate this surface's title counts with and the same one the top bar's chip and its live
+region are drawn from; the sentence is `waitingPhrase`, so all four say one number in one
+form. The other number on the surface is the inbox's own heading, which counts questions
+rather than agents and says so, because a Thread holding three requests is one row and three
+decisions.
 
 Five `Empty` sites are registered in `components/empty.dom.test.tsx`'s `COMPOSED_SITES`:
 three at zero, because a project that has run nothing, a read that has not come back and a
@@ -869,10 +889,11 @@ whose way out is the Clear control beside the sentence; and one over an empty qu
 the only empty state in the product that deliberately points at nothing that would fill it,
 because nothing a person presses puts a request there.
 
-`surfaces/agents/inbox.dom.test.tsx`: **17 tests**; `useagents.test.ts`: **16**;
+`surfaces/agents/useagents.test.ts`: **22 tests**; `inbox.dom.test.tsx`: **17**;
 `background.dom.test.tsx`: **13**; `agents.dom.test.tsx`: **10**;
-`agents.header.dom.test.tsx`: **5**; `agents.table.dom.test.tsx`: **2**;
-`agents.approvals.dom.test.tsx`: **1**. **64 in the folder.** `AgentDeck.tsx` and
+`agents.table.dom.test.tsx`: **6**; `agents.header.dom.test.tsx`: **5**;
+`agents.approvals.dom.test.tsx`: **1**. **74 in the folder**, and `lib/deadline.test.ts`:
+**8** beside it. `AgentDeck.tsx` and
 `ApprovalInbox.tsx` stay on disk for 2c's final retirement and neither is drawn by the
 running app; `ThreadPanel.tsx` is still drawn here, for the Thread's timeline and for the
 composer under the table, until it is retired with them.

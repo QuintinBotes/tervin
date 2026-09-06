@@ -147,7 +147,7 @@ describe("the order the table opens in", () => {
     ]);
     const { result } = renderHook(() => useAgents());
     expect(result.current.rows.map((row) => row.id)).toEqual(["timed", "untimed"]);
-    expect(result.current.rows[1]!.duration).toBeNull();
+    expect(result.current.rows[1]!.duration).toBe("not recorded");
   });
 });
 
@@ -229,14 +229,14 @@ describe("the cost walk", () => {
     // omits it, and `$0.00` would be Tervin saying the turn was free.
     seed([thread({ events: [costEvent(at(MINUTE), { input_tokens: 4200 })] })]);
     const { result } = renderHook(() => useAgents());
-    expect(result.current.rows[0]!.cost).toBeNull();
+    expect(result.current.rows[0]!.cost).toBe("not reported");
     expect(result.current.rows[0]!.costWhy).toContain("does not price its turns");
   });
 
   it("says_nothing_for_a_thread_whose_events_are_still_on_disk", () => {
     seed([thread({ storedOnly: true, events: [] })]);
     const { result } = renderHook(() => useAgents());
-    expect(result.current.rows[0]!.cost).toBeNull();
+    expect(result.current.rows[0]!.cost).toBe("not reported");
   });
 });
 
@@ -266,7 +266,8 @@ describe("the three columns that are an absence first", () => {
     expect(by.get("shared")!.isolation).toBe("Shared");
     // Null rather than "Worktree": Tervin did not place this Thread, so where its edits
     // land is not something it watched being decided.
-    expect(by.get("unplaced")!.isolation).toBeNull();
+    expect(by.get("unplaced")!.isolation).toBe("not recorded");
+    expect(by.get("unplaced")!.isolationClass).toBe("meta dim");
   });
 
   it("says_no_role_where_no_profile_answers_and_never_borrows_the_runtime_id", () => {
@@ -294,6 +295,74 @@ describe("the three columns that are an absence first", () => {
   });
 });
 
+describe("the words an absence is drawn as", () => {
+  it("draws_a_phrase_in_every_unobserved_cell_and_never_a_zero_or_a_dash", () => {
+    // The three phrases, asserted where they are decided, so `$0.00` or `0s` could not
+    // arrive at a call site unnoticed: a cost of zero is a claim that the turn was free and
+    // a duration of zero is a claim that the work took no time, and neither is what an
+    // absence means. A dash would be worse than either, because it reads as a value
+    // somebody chose.
+    seed([thread({ id: "bare", state: "idle", events: [] })]);
+    const { result } = renderHook(() => useAgents());
+    const row = result.current.rows[0]!;
+    expect(row.duration).toBe("not recorded");
+    expect(row.cost).toBe("not reported");
+    expect(row.isolation).toBe("not recorded");
+    for (const cell of [row.duration, row.cost, row.isolation]) {
+      expect(cell, "an unobserved cell was drawn as a number").not.toMatch(/\d/);
+      expect(cell, "an unobserved cell was drawn as a dash").not.toMatch(/^[-\u2013]$/);
+    }
+    // And each says why, because a phrase with no reason behind it is a shrug.
+    expect(row.durationWhy).toContain("no two ends");
+    expect(row.costWhy).toContain("does not price its turns");
+    expect(row.isolationWhy).toContain("did not place");
+  });
+
+  it("counts_one_observed_event_as_no_interval_rather_than_as_no_time", () => {
+    // A Thread that stopped after saying one thing has a first event and a last event that
+    // are the same event. Measuring between them gave `0.0s`, which reads as a run that
+    // took no time rather than as a run nobody timed.
+    seed([
+      thread({ id: "once", state: "completed", events: [event(at(MINUTE))] }),
+      thread({ id: "twice", state: "completed", events: [event(at(MINUTE)), event(at(0))] }),
+    ]);
+    const { result } = renderHook(() => useAgents());
+    const by = new Map(result.current.rows.map((row) => [row.id, row]));
+    expect(by.get("once")!.duration).toBe("not recorded");
+    // The other one is a real interval and is drawn as one, so the claim above is about the
+    // single event rather than about the column having stopped working.
+    expect(by.get("twice")!.duration).toBe("1m 00s");
+  });
+
+  it("keeps_a_live_thread_measurable_from_one_event_because_the_other_end_is_the_clock", () => {
+    // The exception, and it is not an inconsistency: a running Thread's last thing has not
+    // finished, so the second end of the interval is now, which is observed.
+    seed([thread({ id: "live", state: "executing", events: [event(at(90_000))] })]);
+    const { result } = renderHook(() => useAgents());
+    expect(result.current.rows[0]!.duration).toMatch(/^1m \d\ds$/);
+  });
+});
+
+describe("the state word and its suffix", () => {
+  it("writes_the_observed_suffix_into_the_label_rather_than_leaving_it_to_a_call_site", () => {
+    // The honesty rule's own marker, and it is part of the word rather than a decoration a
+    // component adds: a call site that composes it is a call site that can leave it off.
+    // A request Tervin watched go past rather than held, which is `enforceableFor`'s first
+    // arm: the weakest of the things waiting is what the word has to describe.
+    seed([thread({ id: "seen", state: "waiting_for_permission" })], {
+      pendingApprovals: [request({ thread_id: "seen", interceptable: false })],
+    });
+    const { result } = renderHook(() => useAgents());
+    expect(result.current.rows[0]!.pill.label).toBe("waiting for permission · observed");
+  });
+
+  it("leaves_the_suffix_off_a_thread_tervin_actually_holds", () => {
+    seed([thread({ id: "held", state: "executing" })]);
+    const { result } = renderHook(() => useAgents());
+    expect(result.current.rows[0]!.pill.label).toBe("executing");
+  });
+});
+
 describe("what the heading counts", () => {
   it("counts_agents_rather_than_decisions_and_says_which_at_zero", () => {
     // Three sentences at zero rather than one: "none", "not read yet" and "could not be
@@ -304,6 +373,22 @@ describe("what the heading counts", () => {
     expect(
       agentsHeading([thread({ id: "a", state: "waiting_for_permission" }), thread({ id: "b" })], "loaded"),
     ).toBe("1 of 2 agents needs you");
+  });
+});
+
+describe("the sentence for a reach nobody worked out", () => {
+  it("takes_the_unknown_reach_sentence_from_the_catalogue_rather_than_from_a_call_site", () => {
+    // `inbox.reach.none` is on `UNSHORTENABLE`, because the short form of it ("no paths")
+    // is a claim that the command touches nothing and the true claim is that nothing
+    // looked. A literal at a call site is outside that guard.
+    seed([thread({ state: "waiting_for_permission" })], {
+      pendingApprovals: [request({ blast: undefined })],
+    });
+    const { result } = renderHook(() => useAgents());
+    expect(result.current.decisions[0]!.reach).toBeNull();
+    expect(result.current.decisions[0]!.reachNone).toBe(
+      "Tervin found no paths here, so where it reaches is not known.",
+    );
   });
 });
 

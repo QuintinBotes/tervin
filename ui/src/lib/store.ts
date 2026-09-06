@@ -7856,13 +7856,26 @@ export function runningTasks(state: WorkspaceState): api.Task[] {
 }
 
 /**
+ * Threads blocked on the user, out of a list somebody already has.
+ *
+ * The predicate rather than the lookup, because the two callers hold different things: the
+ * shell has the whole state and the Agents surface has an array it has already taken out of
+ * it. Two copies of `deckGroup(t.state) === "waiting"` would be two claims about the one
+ * number in this product with a clock on it, and the surface's heading, the rail's badge,
+ * the top bar's chip and its live region are all drawn from it at once.
+ */
+export function waitingOnYou(threads: readonly ThreadView[]): ThreadView[] {
+  return threads.filter((t) => deckGroup(t.state) === "waiting");
+}
+
+/**
  * Threads blocked on the user, which the top bar's bell and its live region surface.
  *
- * Same derivation as the Deck's "Waiting on you" group, so the chip's count and the
- * heading's count are the same number rather than two numbers that agree today.
+ * Same derivation as the Agents surface's waiting rows, so the chip's count and the
+ * surface's count are the same number rather than two numbers that agree today.
  */
 export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
-  return Object.values(state.threads).filter((t) => deckGroup(t.state) === "waiting");
+  return waitingOnYou(Object.values(state.threads));
 }
 
 /**

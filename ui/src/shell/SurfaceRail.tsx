@@ -27,7 +27,7 @@
 
 import { Rail, RAIL_ICONS, type RailItem } from "../design/glow";
 import { badgeFor, SURFACES } from "../App";
-import { pendingDecisions, threadsAwaitingPlan, useWorkspace } from "../lib/store";
+import { threadsAwaitingPlan, threadsNeedingUser, useWorkspace } from "../lib/store";
 
 export function SurfaceRail() {
   const s = useWorkspace();
@@ -35,7 +35,10 @@ export function SurfaceRail() {
   // is one answer; a prop threaded down from `Shell` would be one answer and a copy.
   const counts = {
     awaitingPlan: threadsAwaitingPlan(s).length,
-    decisions: pendingDecisions(s).length,
+    // Agents rather than questions, because the badge sits beside the surface's name and
+    // that surface's table has one row per agent. The same derivation the top bar's chip
+    // and its live region read, so the three cannot disagree.
+    waitingAgents: threadsNeedingUser(s).length,
     changed: s.gitStatus?.files.filter((f) => f.stage !== "untracked").length ?? 0,
     logErrors: s.unseenLogErrors,
   };

@@ -1653,7 +1653,7 @@ export function badgeFor(
   surface: Surface,
   counts: {
     awaitingPlan: number;
-    decisions: number;
+    waitingAgents: number;
     changed: number;
     logErrors: number;
   },
@@ -1666,22 +1666,27 @@ export function badgeFor(
       reads: `${counts.awaitingPlan} waiting for your decision`,
     };
   }
-  // Decisions, not Threads, and the swap is the same argument the Debug badge makes one
-  // arm down. A count of what is *running* is lit for most of a working session — an
-  // agent running is the ordinary state, not a call for attention — and a badge that is
-  // usually lit is one people stop reading. A decision waiting is the opposite: it is the
-  // one number in the bar with a clock on it, because an ACP agent waits as long as you
-  // take and a Claude Code hook waits about three and a half seconds.
+  // Agents waiting on you, not agents running, which is the same argument the Debug badge
+  // makes one arm down. A count of what is running is lit for most of a working session,
+  // because an agent running is the ordinary state rather than a call for attention, and a
+  // badge that is usually lit is one people stop reading. An agent that has stopped to ask
+  // is the opposite: it is the one number in the bar with a clock on it, because an ACP
+  // agent waits as long as you take and a Claude Code hook waits about three and a half
+  // seconds.
   //
-  // `decisions` rather than Threads-in-a-waiting-state, because those are two different
-  // numbers and this is the one a person can act on: a Thread holding three requests is
-  // one agent and three questions, and a request with no Thread at all — a command you
-  // typed that a rule held — belongs to no Thread's count.
-  if (surface === "agents" && counts.decisions > 0) {
+  // **Rows and not decisions, and the pair the badge names is what settles it.** The badge
+  // sits on the rail beside the surface's name, so what it counts has to be what that
+  // surface's list holds: the Agents table has one row per agent, and a Thread holding
+  // three requests is one row. The other number is on the surface and says so, in the
+  // inbox's own heading, which counts questions rather than agents. `waitingAgents` is
+  // `threadsNeedingUser`, which is `waitingOnYou` over the whole state, and it is what the
+  // surface's title, the top bar's chip and its live region are all drawn from, so the four
+  // cannot disagree. `waitingPhrase` writes the sentence for the same reason.
+  if (surface === "agents" && counts.waitingAgents > 0) {
     return {
-      count: counts.decisions,
-      title: "Decisions waiting on you",
-      reads: `${counts.decisions} decision${counts.decisions === 1 ? "" : "s"} waiting on you`,
+      count: counts.waitingAgents,
+      title: "Agents waiting on you",
+      reads: waitingPhrase(counts.waitingAgents),
     };
   }
   if (surface === "review" && counts.changed > 0) {

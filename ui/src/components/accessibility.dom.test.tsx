@@ -749,7 +749,11 @@ describe("what a screen reader can reach in the workspace", () => {
     // word and could be anything. The tooltip and the name come from one derivation,
     // so a pointer and a screen reader are told the same thing.
     expect(named("Review, 3 changed files")).toHaveLength(1);
-    expect(named("Agents, 1 decision waiting on you")).toHaveLength(1);
+    // Agents rather than questions, because the badge sits beside the surface's name and
+    // that surface's table has one row per agent. One of the two Threads here is waiting
+    // and one is working, and the one decision they hold between them is counted in the
+    // inbox's own heading instead, which says decisions in as many words.
+    expect(named("Agents, 1 agent waiting on you")).toHaveLength(1);
     // And a surface with nothing to count is named by its label alone: no Thread here
     // has proposed a plan, so the Specs button carries no number to explain.
     expect(named("Specs")).toHaveLength(1);

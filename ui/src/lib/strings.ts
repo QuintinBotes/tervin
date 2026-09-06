@@ -775,6 +775,11 @@ export const STRINGS = {
     "Nothing was observed on this Thread, so there are no two ends to measure between. A Thread read back from the database has no events until it is opened.",
   "agents.isolation.worktree": "Worktree",
   "agents.isolation.shared": "Shared",
+  // The word for a column whose value nobody observed. One key for the two columns that
+  // can be unobserved, because they are the same claim about two different facts, and a
+  // second spelling of it is how "not recorded" and "unknown" come to sit side by side in
+  // one table. Never a zero and never a dash: a dash reads as a value somebody chose.
+  "agents.absent": "not recorded",
   "agents.isolation.none.why":
     "Tervin did not place this Thread, so where its edits land is not something Tervin watched being decided.",
   "agents.kebab.terminal": "Open in Terminal",
