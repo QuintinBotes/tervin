@@ -9,7 +9,7 @@
  * promising that agent edits would appear there, on the one surface whose job is showing
  * what the agent changed, with nothing on screen saying the edits were somewhere else.
  *
- * Four claims. The checkout can be chosen and every call follows it — including the hunk
+ * Four claims. The checkout can be chosen and every call follows it : including the hunk
  * that gets staged, because two checkouts of one repository hold the same relative paths
  * and a hunk applied to the wrong one is a change git will happily accept. What Review
  * cannot read it names rather than offers. And the empty state says which one is empty.
@@ -17,7 +17,7 @@
  * **"worktree" is git's word and it stays in the code.** The redesign's copy rules say
  * the reader is told *its own copy of the repo* and never "worktree", so every assertion
  * below that reads a string off the screen reads the new wording, and the ones that name
- * `api.KeptWorktree` or `git worktree remove` are unchanged — the first is a type and the
+ * `api.KeptWorktree` or `git worktree remove` are unchanged : the first is a type and the
  * second is a command somebody types. The claims themselves did not move.
  *
  * The backend is exercised against real repositories in
@@ -27,9 +27,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor, type RenderResult } from "@testing-library/react";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
-import { ReviewPanel } from "./ReviewPanel";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { ReviewSurface } from "./ReviewSurface";
 
 const WORKTREE = "/Users/x/Library/Application Support/tervin/worktrees/thr_c0ffee";
 
@@ -85,15 +85,18 @@ afterEach(cleanup);
 
 /** Mount Review and wait for the first load to settle. */
 async function mounted(): Promise<RenderResult> {
-  const view = render(<ReviewPanel />);
+  const view = render(<ReviewSurface />);
   await waitFor(() => expect(api.threadWorktrees).toHaveBeenCalled());
   return view;
 }
 
 /** Choose a checkout in the picker and let the reload settle. */
 async function chooseTree(view: RenderResult, value: string) {
+  fireEvent.click(view.getByLabelText("Which copy of the repo"));
   await act(async () => {
-    fireEvent.change(view.getByLabelText("Which copy of the repo"), { target: { value } });
+    const option = view.getAllByRole("option").find((row) => row.textContent?.includes(value));
+    expect(option, `No checkout option for ${value}`).toBeTruthy();
+    fireEvent.click(option!);
   });
 }
 
@@ -139,7 +142,7 @@ describe("choosing which tree Review is showing", () => {
     fireEvent.click(view.getByTitle("Stage only this hunk"));
 
     // The last argument is the whole claim. Without it this stages the project
-    // directory's copy of `src/lib.rs` — a file the agent never touched — and git
+    // directory's copy of `src/lib.rs` : a file the agent never touched : and git
     // accepts it.
     await waitFor(() =>
       expect(apply).toHaveBeenCalledWith("src/lib.rs", "working_tree", [0], false, true, WORKTREE),
@@ -148,7 +151,7 @@ describe("choosing which tree Review is showing", () => {
 
   it("steps back to the project directory when the agent it was showing ends", async () => {
     // An agent that ends clean takes its checkout with it, and the registry stops holding
-    // it — so every call about that directory would now be refused. Saying so beats
+    // it : so every call about that directory would now be refused. Saying so beats
     // leaving the picker pointing at a copy that answers with an error.
     const worktrees = vi.spyOn(api, "threadWorktrees").mockResolvedValue([readable()]);
     vi.spyOn(api, "gitDiff").mockResolvedValue([]);
@@ -172,7 +175,7 @@ describe("choosing which tree Review is showing", () => {
 
   it("names a copy of the repo it cannot read instead of offering it", async () => {
     // A checkout kept from an earlier session: on disk, listed by git, and in no
-    // registry — so the git commands refuse it. Offering it in the picker would be a
+    // registry : so the git commands refuse it. Offering it in the picker would be a
     // control that errors on click.
     vi.spyOn(api, "threadWorktrees").mockResolvedValue([
       readable({ path: "/tmp/wt/thr_old", branch: "tervin/00ffee22", in_use: false }),
@@ -209,7 +212,7 @@ describe("what an empty Review says", () => {
     expect(said).not.toContain("When an agent edits files");
     // And the word the reader never sees. It is git's name for the mechanism and it is
     // in the code, in `api.KeptWorktree` and in the one command the leftovers line tells
-    // you to type — not in a sentence about what an agent did.
+    // you to type : not in a sentence about what an agent did.
     expect(said).not.toContain("worktree");
   });
 

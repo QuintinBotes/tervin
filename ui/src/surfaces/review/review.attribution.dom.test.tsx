@@ -6,7 +6,7 @@
  * Three claims, and two of them are about what is *not* said.
  *
  * A file one Thread changed names that Thread. A file two Threads changed names both
- * and says Tervin does not merge them — and nowhere in the surface is there a control
+ * and says Tervin does not merge them : and nowhere in the surface is there a control
  * that would, because §4.1 asks for the overlap to be surfaced and explicitly not
  * resolved. A file no Thread claimed gets neither sentence: an agent that edited
  * through a shell command leaves no attribution event, and the Thread that happened to
@@ -19,9 +19,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor, type RenderResult } from "@testing-library/react";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
-import { ReviewPanel } from "./ReviewPanel";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { ReviewSurface } from "./ReviewSurface";
 
 /** A file diff with one trivial hunk: this file is about the sentence above the diff. */
 function fileDiff(path: string): api.FileDiff {
@@ -71,7 +71,7 @@ afterEach(cleanup);
 
 /** Mount Review and wait for the diff to arrive. */
 async function reviewPanel(): Promise<RenderResult> {
-  const view = render(<ReviewPanel />);
+  const view = render(<ReviewSurface />);
   await waitFor(() => expect(view.queryByText(/@@/)).toBeTruthy());
   // The attribution call settles after the diff does, and it is what this file reads.
   await waitFor(() => expect(view.queryByTestId("review-attribution")).toBeTruthy());
@@ -110,6 +110,7 @@ describe("who changed the file on screen", () => {
     // fact rather than two facts: the header is the glance, and the sentence above is
     // what that glance does and does not cover.
     expect(view.queryByText("changed by Claude Code")).toBeTruthy();
+    expect(view.container.querySelectorAll(".glow-diff-agent")).toHaveLength(0);
   });
 
   it("the_scope_the_reader_chose_is_what_the_sentence_says", async () => {
@@ -117,7 +118,7 @@ describe("who changed the file on screen", () => {
     // scope, where the change is uncommitted *and* staged.
     //
     // The scope is chosen with a chip now rather than a `<select>`, and the chip's label
-    // is one word — "Staged" — because three of them have to sit across a 236px column.
+    // is one word : "Staged" : because three of them have to sit across a 236px column.
     // That is why this claim matters more than it did: the chip is the short form and
     // this sentence is the only place the scope is written out in full.
     vi.spyOn(api, "gitDiff").mockResolvedValue([fileDiff("src/lib.rs")]);
@@ -178,7 +179,7 @@ describe("who changed the file on screen", () => {
     expect(text).not.toContain("Authored by");
     expect(text).not.toContain("Also changed by");
     // "agent" rather than "Thread": the redesign's copy rules put plain nouns in front of
-    // the reader and keep Tervin's own vocabulary in the code. The claim is unchanged —
+    // the reader and keep Tervin's own vocabulary in the code. The claim is unchanged :
     // nothing reported changing it, and Tervin does not fill that in from what was
     // running.
     expect(text).toContain("No agent reported changing this file.");
@@ -191,7 +192,7 @@ describe("who changed the file on screen", () => {
     vi.spyOn(api, "gitDiff").mockResolvedValue([fileDiff("src/lib.rs")]);
     vi.spyOn(api, "reviewAttribution").mockRejectedValue(new Error("no such command"));
 
-    const view = render(<ReviewPanel />);
+    const view = render(<ReviewSurface />);
     await waitFor(() => expect(view.queryByText(/@@/)).toBeTruthy());
     await waitFor(() => expect(useWorkspace.getState().notices.length).toBe(1));
 
@@ -199,7 +200,7 @@ describe("who changed the file on screen", () => {
     expect(view.queryByText(/No agent reported changing this file/)).toBeNull();
     expect(view.queryByText(/Authored by/)).toBeNull();
     // And the header over the diff says nothing either. It carries a four-word version of
-    // the same claim — "changed by Claude Code" — and the redesign gave it a third state
+    // the same claim : "changed by Claude Code" : and the redesign gave it a third state
     // that is the one this test is about: absent, because a slot where a name goes reads
     // as "nobody" and nobody is a finding.
     expect(view.queryByText(/no agent reported changing it/)).toBeNull();

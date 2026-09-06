@@ -794,6 +794,7 @@ describe("the Glow components' accent and state colours, enumerated", () => {
     // this is the full width of a panel, where the same alpha reads as a highlight somebody
     // applied. The word is still in the row, in the pill at its right.
     ".glow-row.is-waiting": "state tint on a row waiting on you",
+    '.glow-row[aria-selected="true"]': "selection edge on the file the reader chose",
     // The tab strip's underline, which is the gradient and is read only from the selected
     // tab's own sibling selector. `[aria-selected="true"]` is one of `design/live.ts`'s
     // eight, so this is allowed by the rule rather than by an exception.

@@ -62,14 +62,20 @@ export interface RowProps {
    * of the table; what a reader is scanning for is the row that has stopped and wants them.
    */
   state?: "idle" | "waiting";
+  /** Selection is a fact separate from the row's activity state. */
+  selected?: boolean;
+  /** The full path when the cells have to truncate it. */
+  title?: string;
   onClick?: () => void;
   children: ReactNode;
 }
 
-export function Row({ state = "idle", onClick, children }: RowProps) {
+export function Row({ state = "idle", selected, title, onClick, children }: RowProps) {
   return (
     <tr
       className={`glow-row${state === "idle" ? "" : ` is-${state}`}`}
+      aria-selected={selected}
+      title={title}
       // Only where the caller gave it something to do. A `tabindex` on every row of a
       // hundred-row table is ninety-nine stops between the reader and the next control.
       tabIndex={onClick ? 0 : undefined}

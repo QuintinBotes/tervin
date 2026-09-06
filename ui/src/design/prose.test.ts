@@ -315,10 +315,6 @@ const CLAUSE_BUDGET = 204;
  * than a skip — see the first test below.
  */
 const COMPUTED: Record<string, { from: RegExp; why: string }> = {
-  "components/ReviewPanel.tsx": {
-    from: /function surfaceLine\([\s\S]*?\n\}/,
-    why: "Two lines, chosen on whether the diff is in your project directory or in the copy of the repo an agent was given. Both are measured.",
-  },
   "components/SettingsPanel.tsx": {
     from: /const SECTION_LINES: Record<Section, string> = \{[\s\S]*?\n\};/,
     why: "One line per section in one table. Settings is one surface however many sections it holds, so all twelve are surface lines and all twelve are measured — the five a rail row opens on, and the seven that open inside a page and use the same line as the clause on the row that opens them.",
@@ -337,7 +333,6 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
     "components/HistorySurface.tsx",
     "components/LedgerSurface.tsx",
     "components/PlanSurface.tsx",
-    "components/ReviewPanel.tsx",
     "components/SettingsPanel.tsx",
   ];
 
@@ -386,6 +381,13 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
       }
     }
   }
+  const reviewFile = "surfaces/review/useChanges.ts";
+  const reviewText = source(reviewFile);
+  const reviewLine = /function surfaceLine\([\s\S]*?\n\}/.exec(reviewText);
+  if (!reviewLine) throw new Error("Review's checkout sentence is no longer measured");
+  for (const line of spoken(reviewLine[0]).map(resolved).filter((line) => line.includes(" "))) {
+    out.push({ file: reviewFile, at: at(reviewFile, reviewText, reviewLine.index), line });
+  }
   return out;
 }
 
@@ -425,8 +427,8 @@ describe("what a surface may say under its title", () => {
       "components/HistorySurface.tsx",
       "components/LedgerSurface.tsx",
       "components/PlanSurface.tsx",
-      "components/ReviewPanel.tsx",
       "components/SettingsPanel.tsx",
+      "surfaces/review/useChanges.ts",
     ]);
   });
 

@@ -73,7 +73,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
@@ -94,6 +94,7 @@ import { PlanSurface } from "./PlanSurface";
 import { PromptHistory } from "./PromptHistory";
 import { SavedCommands } from "./SavedCommands";
 import { ThreadPanel } from "./ThreadPanel";
+import { ReviewSurface } from "../surfaces/review/ReviewSurface";
 import { UNBUILT, UnbuiltSurface } from "./UnbuiltSurface";
 // Aliased, because this file already has a `SURFACES` of its own: the accounting table
 // below, which is a component census rather than the shell's list of places.
@@ -931,6 +932,14 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/ProjectInstructions.tsx": { lists: true },
   "components/PromptHistory.tsx": { lists: true },
   "components/ReviewPanel.tsx": { lists: true },
+  "surfaces/review/ReviewSurface.tsx": {
+    lists: false,
+    because:
+      "The two Glow Empty call sites delegate their box to design/glow/Empty.tsx. " +
+      "REVIEW_EMPTY_SITES records both hook values; the mounted tests below exercise " +
+      "the Changes routes and every phase 7 tab. The retired ReviewPanel's static " +
+      "sites remain in the census until the file is removed in the retirement task.",
+  },
   "components/SavedCommands.tsx": { lists: true },
   "components/SearchOverlay.tsx": {
     lists: false,
@@ -1022,7 +1031,9 @@ describe("every empty state in the product is enumerated", () => {
   });
 
   it("accounts_for_every_component_and_not_for_a_component_that_is_gone", () => {
-    const onDisk = shippedSources().filter((f) => f === "App.tsx" || f.startsWith("components/"));
+    const onDisk = shippedSources().filter((f) =>
+      f === "App.tsx" || f.startsWith("components/") || f.startsWith("surfaces/"),
+    );
     expect(Object.keys(SURFACES).sort()).toEqual(onDisk.sort());
 
     // The two halves have to agree: a file that owns sites is a file that renders lists,
@@ -1763,5 +1774,52 @@ describe("a surface the v3 build has not written yet", () => {
       expect(container.textContent, `${surface} was drawn as unbuilt`).toBe("");
       cleanup();
     }
+  });
+});
+
+/** Both Glow call sites are recorded even though their words live in useChanges. */
+const REVIEW_EMPTY_SITES = ["review.unavailable", "review.empty"];
+
+describe("Review's Glow Empty sites", () => {
+  beforeEach(() => {
+    vi.spyOn(api, "gitDiff").mockResolvedValue([]);
+    vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
+    vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
+    useWorkspace.setState({ reviewFile: null, diffSideBySide: false });
+  });
+
+  it("registers_every_Glow_Empty_call_in_the_review_surface", () => {
+    const calls = [...read("surfaces/review/ReviewSurface.tsx").matchAll(/<Empty\s+\{\.\.\.([^}]+)\}/g)]
+      .map((match) => match[1]);
+    expect(calls).toEqual(REVIEW_EMPTY_SITES);
+  });
+
+  it("gives_an_empty_checkout_its_absence_and_the_path_that_fills_it", async () => {
+    const view = render(<ReviewSurface />);
+    await waitFor(() => expect(view.getByTestId("review-empty").textContent).toContain("No uncommitted changes"));
+    const empty = view.getByTestId("review-empty");
+    expect(empty.querySelectorAll(".empty")).toHaveLength(1);
+    expect(empty.querySelector(".glow-empty-route")!.textContent).toContain("Your project directory");
+    expect(empty.textContent).toContain("Tervin never commits on your behalf.");
+  });
+
+  it("each_unbuilt_review_tab_names_phase_7_and_section_10_without_offering_an_action", async () => {
+    const view = render(<ReviewSurface />);
+    const tabs = view.getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Changes", "Graph", "Conflicts", "Rebase", "Blame", "Stashes", "Pull requests", "Launchpad",
+    ]);
+    for (const tab of tabs.slice(1)) {
+      fireEvent.click(tab);
+      const empty = view.container.querySelector(".empty")!;
+      expect(empty.textContent).toContain(`The ${tab.textContent} tab is not built in this tree yet`);
+      expect(empty.textContent).toContain("docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md section 10");
+      expect(empty.textContent).toContain("phase 7 of the v3 build adds it");
+      expect(empty.querySelectorAll("button, input, select")).toHaveLength(0);
+      expect(view.queryByTestId("review-files")).toBeNull();
+      expect(view.container.textContent).not.toContain("Sends to github.com");
+    }
+    fireEvent.click(tabs[0]!);
+    await waitFor(() => expect(view.queryByTestId("review-files")).not.toBeNull());
   });
 });

@@ -2480,6 +2480,123 @@ select:focus {
   border-right: 1px solid var(--tervin-line);
 }
 
+/* Review keeps the controls beside every diff state, including an empty checkout. */
+.review-surface {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  gap: var(--sp-4);
+}
+
+.review-tabs {
+  flex: none;
+  overflow-x: auto;
+  padding-bottom: var(--sp-2);
+}
+
+.review-regions {
+  min-height: 0;
+  gap: var(--sp-6);
+}
+
+.review-head {
+  flex: none;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-4) var(--sp-5);
+}
+
+.review-title {
+  margin: 0;
+  font-size: var(--text-subsection);
+  font-weight: 600;
+}
+
+.review-line {
+  margin: 0;
+  font-size: var(--text-body);
+  color: var(--tervin-ink-2);
+}
+
+.review-scopes,
+.review-controls {
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.review-file-scroll,
+.review-diff-scroll {
+  min-height: 0;
+  overflow: auto;
+}
+
+.review-file-scroll .glow-table {
+  table-layout: fixed;
+}
+
+.review-file-content {
+  gap: var(--sp-2);
+}
+
+.review-seam {
+  width: 2px;
+  flex: none;
+}
+
+.review-file-line {
+  gap: var(--sp-2);
+}
+
+.review-file-name {
+  font-size: var(--text-control);
+}
+
+.review-file-directory {
+  font-size: var(--text-meta);
+  color: var(--tervin-dim);
+}
+
+.review-diff-panel {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.review-diff-head {
+  flex: none;
+  min-height: var(--h-44);
+  gap: var(--sp-4);
+  padding: var(--sp-1) var(--sp-7);
+  border-bottom: 1px solid var(--tervin-hairline);
+}
+
+.review-file-heading {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
+  gap: var(--sp-4);
+}
+
+.review-hunk-head {
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-7);
+}
+
+.review-attribution {
+  flex: none;
+  gap: var(--sp-1);
+  padding: var(--sp-3) var(--sp-6);
+  border-top: 1px solid var(--tervin-line);
+}
+
+.review-band {
+  flex: none;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-3);
+  border-bottom: 1px solid var(--tervin-line);
+}
+
 /*
  * The Debug surface's diagnostics dock, under the well.
  *

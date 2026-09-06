@@ -104,7 +104,7 @@ import {
 // about what `indeterminate` may be shown as.
 import { progressLabel, progressTitle } from "./BlocksPanel";
 import { t } from "../lib/strings";
-import { PathLabel } from "./ReviewPanel";
+import { PathLabel } from "../lib/pathlabel";
 import { Shortcut } from "./Shortcut";
 import { FilterChip, SurfaceHeader } from "./Surface";
 

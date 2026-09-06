@@ -160,7 +160,7 @@ and a non-vacuity check against the union.
 
 ### Chip: `.glow-chip`
 
-`Chip({ kind, label, selected?, badge?, live?, sparkline?, onPress? })`. Filter and stat at
+`Chip({ kind, label, title?, selected?, badge?, live?, sparkline?, onPress? })`. Filter and stat at
 **28** (`--h-28`), 11.5px; runtime and key tags at **20** (`--h-20`) in the chrome's mono at
 10.5px, uppercase, 0.06em. Filter and stat are `<button>`; the two tags are `<span>`, because
 a tag rendered as a button is a focus stop that does nothing. Chosen is the gradient fill with
@@ -311,7 +311,7 @@ No icon package is added. `lucide-react` is permitted and nothing here needs it.
 
 ### Select: `.glow-select`
 
-`Select({ groups, value, onChange, placeholder, searchable? })`. A **44** field
+`Select({ groups, value, onChange, placeholder, label?, searchable? })`. A **44** field
 (`--h-44`) with a 22px provider tile and the icon set's chevron, turned 180 while open over
 `--motion-fast`; the open list is radius 8 (`--radius-button`), elevation 3, glass, with the
 accent at **35%** on its edge and at **50%** on the field's while it is open. Group headings
@@ -364,7 +364,7 @@ and hovering stops the clock. `toast.dom.test.tsx`: 8 tests; `lib/toasts.test.ts
 
 ### Table: `.glow-table` / `.glow-row` / `.glow-cell`
 
-`Table({ columns, children, label })`, `Row({ state?, onClick?, children })`,
+`Table({ columns, children, label })`, `Row({ state?, selected?, title?, onClick?, children })`,
 `Cell({ numeric?, children })`. Real `<table>` elements with `scope="col"` headings, not a
 grid of `<div>`s with roles written on it. Rows are `--glow-row-h` (**48**) with a
 `--tervin-hairline` separator and **no zebra**: alternating fills cost a second background
@@ -373,6 +373,9 @@ under the pill's 7.8%, because the same alpha across a whole row reads as a high
 somebody applied. A numeric cell is the chrome's mono at 11.5px with `tabular-nums`. A row
 with an `onClick` gains `tabindex` and answers Return and Space; one without gains neither.
 `table.dom.test.tsx`: 8 tests.
+
+`selected` writes `aria-selected` and the shared selection edge; `title` keeps a truncated
+path available in full. Review's mounted layout tests hold both on real table rows.
 
 ### Tabs: `.glow-tabs`
 
@@ -516,6 +519,34 @@ with a pure deletion has no right-hand line and lost its badge entirely. The lin
 `.glow-field` makes about a variable's name and right for the same reason turned around.
 Side by side is one grid of `1fr 1px 1fr` rather than two panes, so the halves cannot scroll
 apart, and the tint is per half rather than per row. `diffview.dom.test.tsx`: 12 tests.
+
+Review supplies `oldN` beside `n` for the two unified numberings and a separate `sign`
+beside raw source. Gutters are **50px** including **11px** right padding, signs **13px**,
+both at the meta rung; `design/columns.test.ts` measures them. Source wraps with
+`overflow-wrap: anywhere`, preserving long lines in both modes. Grid rows keep wrapped
+halves opposite each other. The hook pairs removed and added runs before rendering.
+
+### ReviewSurface: `surfaces/review/`
+
+`ReviewSurface()` composes `Tabs`, `Chip`, `Select`, `Table`, `Panel`, `Pill`, ghost
+`Button`s, `DiffView` and `Empty` over `useChanges()`. The **236px** changed-file rail keeps
+scope, checkout, view and refresh controls reachable on an empty result. File rows use
+**48px** `--glow-row-h`, and the diff header uses **44px** `--h-44`. Reviewed marks have a
+word and a seam, last for the visit, and clear when the checkout changes.
+
+The hook owns checkout reads, selection fallback, stage/unstage/revert, confirmation,
+diff pairing, scope words and attribution. It rejects responses from superseded reads.
+Attribution remains file-level because the current API provides no hunk ranges; hunk
+badges are absent until a hunk has evidence. Binary files state that their contents cannot
+be shown. The other seven tabs each name their absence, section 10 of the Glow spec and
+phase 7. No GitHub sending capability is drawn.
+
+`review.dom.test.tsx`: 10 tests; `review.attribution.dom.test.tsx`: 5;
+`review.layout.dom.test.tsx`: 16; `review.worktree.dom.test.tsx`: 7;
+`usechanges.test.ts`: 18. All 38 pre-existing claims retain their names in this folder.
+`components/empty.dom.test.tsx` records both Glow Empty call sites and mounts the project
+route and all seven deferred tabs. `lib/pathlabel.tsx` supplies the shared path label and
+marker width to Review, GitPanel and Debug's existing path rows.
 
 ### The two exit durations: `exit-timing.ts`
 

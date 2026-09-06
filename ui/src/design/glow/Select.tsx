@@ -76,6 +76,8 @@ export interface SelectGroup {
 }
 
 export interface SelectProps {
+  /** The question this picker answers, distinct from the selected row's name. */
+  label?: string;
   groups: SelectGroup[];
   /** The chosen row's id, or null before anything is chosen. */
   value: string | null;
@@ -93,6 +95,7 @@ export interface SelectProps {
 }
 
 export function Select({
+  label,
   groups,
   value,
   onChange,
@@ -208,6 +211,7 @@ export function Select({
     >
       <button
         ref={field}
+        aria-label={label}
         type="button"
         className={`glow-select-field${open ? " is-open" : ""}${chosen ? "" : " is-placeholder"}`}
         aria-haspopup="listbox"

@@ -94,7 +94,7 @@ import { Shell } from "./shell/Shell";
 import { StatusBar } from "./shell/StatusBar";
 import { SearchOverlay } from "./components/SearchOverlay";
 import { ThreadPanel } from "./components/ThreadPanel";
-import { ReviewPanel } from "./components/ReviewPanel";
+import { ReviewSurface as ReviewChangesSurface } from "./surfaces/review/ReviewSurface";
 import { ApprovalSheet } from "./components/ApprovalSheet";
 import { ContextInspector } from "./components/ContextInspector";
 import { CommandPalette } from "./components/CommandPalette";
@@ -1529,7 +1529,7 @@ function ReviewSurface() {
           </div>
         </div>
       }
-      right={<ReviewPanel />}
+      right={<ReviewChangesSurface />}
     />
   );
 }

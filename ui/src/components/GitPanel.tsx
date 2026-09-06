@@ -10,7 +10,7 @@ import { useEffect } from "react";
 import * as api from "../lib/api";
 import { markerFor } from "../lib/changekind";
 import { describeError, useWorkspace } from "../lib/store";
-import { MARKER_COLUMN, PathLabel } from "./ReviewPanel";
+import { MARKER_COLUMN, PathLabel } from "../lib/pathlabel";
 
 export function GitPanel() {
   const s = useWorkspace();

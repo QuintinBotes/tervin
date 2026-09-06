@@ -1607,6 +1607,18 @@
   border-bottom: 1px solid var(--tervin-hairline);
 }
 
+/* Selection follows the list convention; the attribute also names it to assistive tools. */
+.glow-row[aria-selected="true"] {
+  border-left: 2px solid;
+  border-left-color: var(--tervin-accent);
+  background: var(--tervin-panel);
+}
+
+.glow-row[tabindex]:hover {
+  background: var(--tervin-panel);
+  cursor: pointer;
+}
+
 /*
  * A row waiting on you, tinted at 4%.
  *
@@ -2629,7 +2641,7 @@
 .glow-diff-row {
   display: flex;
   gap: var(--sp-5);
-  align-items: center;
+  align-items: baseline;
   padding: 3px var(--sp-4);
 }
 
@@ -2646,7 +2658,15 @@
   width: 28px;
   text-align: right;
   font-family: var(--font-mono);
-  font-size: var(--text-control);
+  font-size: var(--text-meta);
+  color: var(--tervin-muted);
+}
+
+.glow-diff-sign {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  white-space: pre;
   color: var(--tervin-muted);
 }
 
@@ -2663,9 +2683,8 @@
   flex: 1;
   font-family: var(--font-mono);
   font-size: var(--text-control);
-  white-space: pre;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   color: var(--tervin-ink-2);
 }
 
@@ -2713,12 +2732,13 @@
   grid-template-columns: 1fr 1px 1fr;
   gap: 0;
   padding: 0;
+  align-items: stretch;
 }
 
 .glow-diff-side {
   display: flex;
   gap: var(--sp-5);
-  align-items: center;
+  align-items: baseline;
   min-width: 0;
   padding: 3px var(--sp-4);
 }

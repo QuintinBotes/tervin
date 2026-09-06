@@ -46,6 +46,10 @@ export type HunkKind = "context" | "add" | "del";
 export interface DiffLine {
   /** The line number in the file this side of the diff belongs to. */
   n: string;
+  /** Unified git diffs retain both numberings; other callers can supply just n. */
+  oldN?: string;
+  /** A separate sign column when text is raw source without a leading marker. */
+  sign?: string;
   /** The text, including its leading marker: `+ const sanitized = …`. */
   text: string;
   kind: HunkKind;
@@ -79,10 +83,20 @@ export interface DiffViewProps {
 }
 
 /** One line, in the shape both modes share. */
+// Fifty pixels with eleven of padding holds five digits at the meta rung.
+// design/columns.test.ts measures this bound against the bundled mono face.
+const GUTTER = 50;
+const GUTTER_PADDING = 11;
+// Thirteen leaves a mono sign clear of the first source character at the meta rung.
+const SIGN_COLUMN = 13;
+const NUMBER_STYLE = { width: GUTTER, paddingRight: GUTTER_PADDING };
+
 function Line({ line, badge }: { line: DiffLine; badge?: ReactNode }) {
   return (
     <>
-      <span className="glow-diff-gutter">{line.n}</span>
+      {line.oldN !== undefined && <span className="glow-diff-gutter" style={NUMBER_STYLE}>{line.oldN}</span>}
+      <span className="glow-diff-gutter" style={NUMBER_STYLE}>{line.n}</span>
+      {line.sign !== undefined && <span className="glow-diff-sign" style={{ width: SIGN_COLUMN }}>{line.sign}</span>}
       <span className="glow-diff-line">{line.text}</span>
       {badge}
     </>

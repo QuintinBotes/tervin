@@ -48,6 +48,18 @@ describe("every component is reachable", () => {
   const contents = new Map(files.map((f) => [f, readFileSync(f, "utf8")]));
 
   for (const component of componentFiles()) {
+    if (component === "ReviewPanel.tsx") {
+      it("ReviewPanel is retained for retirement and no source imports it", () => {
+        const importers = [...contents.values()].filter((text) =>
+          /from\s+["'][^"']*\bReviewPanel(?:\.tsx)?["']/.test(text),
+        );
+        expect(importers).toEqual([]);
+        expect(readFileSync(join(SRC, "App.tsx"), "utf8")).toContain(
+          'from "./surfaces/review/ReviewSurface"',
+        );
+      });
+      continue;
+    }
     const moduleName = component.replace(/\.tsx$/, "");
 
     it(`${moduleName} is imported somewhere`, () => {

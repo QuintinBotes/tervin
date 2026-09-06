@@ -3,7 +3,7 @@
  *
  * The two diff renderings, and the fact that choosing one is remembered.
  *
- * `ReviewPanel` unmounts every time the user leaves the Review surface, so the choice
+ * `ReviewSurface` unmounts every time the user leaves the Review surface, so the choice
  * between unified and side-by-side used to survive exactly as long as the visit that
  * made it. These assert the whole round trip: the choice reaches the settings database,
  * a store that has never seen it comes back with it, and a stored value that is not one
@@ -18,11 +18,13 @@
  * which has no backend in this lane.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor, type RenderResult } from "@testing-library/react";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
-import { ReviewPanel } from "./ReviewPanel";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { ReviewSurface } from "./ReviewSurface";
 
 /**
  * One real hunk, from `git diff -- ui/src/components/TerminalPane.tsx`:
@@ -30,7 +32,7 @@ import { ReviewPanel } from "./ReviewPanel";
  *   @@ -3339,7 +3339,9 @@ function ContextMenu({
  *
  * Three context lines, one removal, three additions, three context lines. The counts
- * are uneven on purpose — that is what makes the positional pairing assertable, and a
+ * are uneven on purpose : that is what makes the positional pairing assertable, and a
  * one-for-one hunk would pass whether or not the pairing worked.
  */
 function hunk(): api.Hunk {
@@ -98,6 +100,12 @@ function written(key: string): string | undefined {
   return saved.filter(([k]) => k === key).at(-1)?.[1];
 }
 
+beforeAll(() => {
+  const sheet = document.createElement("style");
+  sheet.textContent = readFileSync(resolve(process.cwd(), existsSync("ui/src") ? "ui/src" : "src", "design/glow/glow.css"), "utf8");
+  document.head.append(sheet);
+});
+
 beforeEach(() => {
   saved = [];
   stored = {};
@@ -109,11 +117,11 @@ beforeEach(() => {
   vi.spyOn(api, "colorSchemeSet").mockResolvedValue(0);
   vi.spyOn(api, "gitDiff").mockResolvedValue([fileDiff()]);
   // Review asks who changed the file it is showing. Nothing here is a claim about
-  // attribution — `review.attribution.dom.test.tsx` makes those — but an unstubbed call
+  // attribution : `review.attribution.dom.test.tsx` makes those : but an unstubbed call
   // would reject against no host and put a notice in the store the silence test counts.
   vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
-  // And which trees it could be pointed at. Empty is the ordinary case — no Thread has a
-  // worktree here — and it is stubbed for the same reason as above rather than left to
+  // And which trees it could be pointed at. Empty is the ordinary case : no Thread has a
+  // worktree here : and it is stubbed for the same reason as above rather than left to
   // reject and leave a notice behind.
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
   freshStore();
@@ -132,14 +140,14 @@ function freshStore(): void {
 
 /** Mount Review and wait for the diff to arrive. */
 async function reviewPanel(): Promise<RenderResult> {
-  const view = render(<ReviewPanel />);
+  const view = render(<ReviewSurface />);
   await waitFor(() => expect(view.queryByText(/@@/)).toBeTruthy());
   return view;
 }
 
 /** The four columns of every unified row: old number, new number, sign, content. */
 function unifiedRows(view: RenderResult) {
-  return Array.from(view.getByTestId("diff-unified").children).map((row) => ({
+  return Array.from(view.getByTestId("diff-unified").querySelectorAll(".glow-diff-row")).map((row) => ({
     oldNo: row.children[0]?.textContent ?? "",
     newNo: row.children[1]?.textContent ?? "",
     sign: row.children[2]?.textContent ?? "",
@@ -152,7 +160,7 @@ function unifiedRows(view: RenderResult) {
  *
  * The sign is read here because the side-by-side view now draws one, and it draws one
  * because without it a removed line and a context line differed by a 14% tint and by
- * nothing else — a colour-only distinction, and nothing at all to a screen reader. This
+ * nothing else : a colour-only distinction, and nothing at all to a screen reader. This
  * helper knew about two of the three columns while the sign lived only in the unified
  * view, and sliced off the number alone; asserted rather than merely skipped, so the
  * column cannot quietly go away again.
@@ -168,18 +176,18 @@ function cell(el: Element | undefined) {
  * Every side-by-side row as a left/right pair.
  *
  * Zipped from the two columns rather than read off one `diff-pair` element. The
- * rendering is column-major now — a flex row of two independently scrolling halves,
- * because a scroller per *cell* drew a macOS scrollbar inside every overflowing line —
+ * rendering is column-major now : a flex row of two independently scrolling halves,
+ * because a scroller per *cell* drew a macOS scrollbar inside every overflowing line :
  * so the pairing is by index, which is also what keeps the two halves opposite each
  * other on screen. The claim asserted is unchanged: row *n* of the left is the removal
  * that row *n* of the right replaces.
  */
 function pairedRows(view: RenderResult) {
-  const left = [...view.getByTestId("diff-left").children];
-  const right = [...view.getByTestId("diff-right").children];
-  // A mismatch would silently shorten every assertion below rather than failing here.
-  expect(left.length).toBe(right.length);
-  return left.map((el, i) => ({ left: cell(el), right: cell(right[i]) }));
+  return [...view.getByTestId("diff-side-by-side").querySelectorAll(".glow-diff-row")].map((row) => {
+    const sides = row.querySelectorAll(".glow-diff-side");
+    expect(sides).toHaveLength(2);
+    return { left: cell(sides[0]), right: cell(sides[1]) };
+  });
 }
 
 describe("choosing a diff rendering", () => {
@@ -239,7 +247,7 @@ describe("the choice at the next startup", () => {
     // A relaunch, as far as this lane can stage one: the store is back to what the
     // module defines, and the only thing carried across is the settings row. Whether
     // that row survives the process ending is a claim about SQLite, which has no
-    // backend here — `tests/e2e` is where a real relaunch happens.
+    // backend here : `tests/e2e` is where a real relaunch happens.
     freshStore();
     expect(useWorkspace.getState().diffSideBySide).toBe(false);
     await act(async () => {
@@ -333,29 +341,20 @@ describe("the two renderings of one hunk", () => {
   });
 
   it("tints_a_changed_line_out_of_the_two_colours_the_palette_rations", async () => {
-    // Green for added and the accent for removed, which is the redesign's pair. Red is
-    // what removed used to be and losing it is the point: this product has two colours
-    // that mean something, and a red on every removed line of every diff is a red that
-    // has stopped meaning "failed" by the time it reaches a test result.
-    //
-    // The tint is never the only copy of the fact. Every row draws its sign in a fixed
-    // column beside the numbers, which is what a reader who cannot see the tint has —
-    // and it is asserted a describe up, in both renderings.
+    // The Glow diff tokens replace the former green/accent recipe. Signs still carry
+    // the same fact for a reader who cannot distinguish the tints.
     const view = await reviewPanel();
-    const rows = [...view.getByTestId("diff-unified").children] as HTMLElement[];
-
-    // Row 3 is the removal, row 6 an addition, rows 0–2 the leading context.
-    expect(rows[3]!.style.background).toContain("var(--tervin-accent)");
-    expect(rows[6]!.style.background).toContain("var(--tervin-green)");
-    expect(rows[0]!.style.background).toBe("transparent");
-    for (const row of rows) expect(row.style.background).not.toContain("--tervin-red");
+    const rows = [...view.getByTestId("diff-unified").querySelectorAll(".glow-diff-row")];
+    expect(getComputedStyle(rows[3]!).background).toBe("var(--tervin-diff-del)");
+    expect(getComputedStyle(rows[6]!).background).toBe("var(--tervin-diff-add)");
+    expect(rows[0]!.className).toBe("glow-diff-row");
   });
 
   it("wraps_a_long_line_rather_than_asking_the_reader_to_scroll_sideways", async () => {
     // The unified view is `white-space: pre-wrap`, which is the redesign's answer to a
     // defect this surface has now had three shapes of: a scroller per line drew a macOS
     // scrollbar inside every overflowing row on a machine set to *Show scroll bars:
-    // Always* — reported as "diffs and reviews are fucked up in the display" — and one
+    // Always* : reported as "diffs and reviews are fucked up in the display" : and one
     // scroller around the hunk replaced it with a horizontal axis nobody wanted. A
     // wrapped line has no overflow to scroll.
     //
@@ -363,10 +362,10 @@ describe("the two renderings of one hunk", () => {
     // bundle or a base64 blob has no space to break at, and `pre-wrap` alone leaves one
     // of those painting out of a panel that no longer scrolls sideways.
     const view = await reviewPanel();
-    const content = view.getByTestId("diff-unified").children[0]!.children[3] as HTMLElement;
+    const content = view.getByTestId("diff-unified").querySelector(".glow-diff-line") as HTMLElement;
 
-    expect(content.style.whiteSpace).toBe("pre-wrap");
-    expect(content.style.overflowWrap).toBe("anywhere");
+    expect(getComputedStyle(content).whiteSpace).toBe("pre-wrap");
+    expect(getComputedStyle(content).overflowWrap).toBe("anywhere");
     expect((view.getByTestId("diff-unified") as HTMLElement).style.overflowX).toBe("");
   });
 });
@@ -388,7 +387,7 @@ describe("reverting a hunk", () => {
     // Nothing has happened yet: the first press arms, and only the second acts.
     expect(apply).not.toHaveBeenCalled();
 
-    // And Cancel is a way out that leaves the tree alone — the arm is not a trap.
+    // And Cancel is a way out that leaves the tree alone : the arm is not a trap.
     fireEvent.click(view.getByText("Cancel"));
     expect(view.queryByText(/Discard these lines/)).toBeNull();
     expect(apply).not.toHaveBeenCalled();
@@ -415,7 +414,7 @@ describe("where one hunk ends and the next begins", () => {
     // The reference build's diff body is one uninterrupted listing: the panel header,
     // then code, with no `@@` row and nothing between one hunk and the next. Tervin's
     // has a row there because that row is where a hunk is staged and reverted, and a
-    // control that is not drawn is a capability that is not there — so what is asserted
+    // control that is not drawn is a capability that is not there : so what is asserted
     // is the next-best thing, which is that the row costs as little as a boundary can.
     //
     // It used to cost more than that in two ways at once. The `@@` row carried a
@@ -426,10 +425,10 @@ describe("where one hunk ends and the next begins", () => {
       { ...fileDiff(), hunks: [hunk(), { ...hunk(), old_start: 4001, new_start: 4003 }] },
     ]);
     // Mounted here rather than through `reviewPanel`, whose wait is `queryByText(/@@/)`
-    // — a single-element query, which throws the moment there are two ranges on screen,
+    // : a single-element query, which throws the moment there are two ranges on screen,
     // and two is the whole point of this fixture. `diff-unified` is per hunk for the
     // same reason, so the wait counts them.
-    const view = render(<ReviewPanel />);
+    const view = render(<ReviewSurface />);
     await waitFor(() => expect(view.queryAllByTestId("diff-unified")).toHaveLength(2));
 
     const bands = [...view.container.querySelectorAll(".row.meta")].filter((el) =>

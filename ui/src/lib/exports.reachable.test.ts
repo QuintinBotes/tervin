@@ -82,10 +82,10 @@ function sourceFiles(dir: string): string[] {
   return out;
 }
 
-/** The modules under test: every non-test `.ts` directly in `lib/`. */
+/** The modules under test: every non-test `.ts` or `.tsx` directly in `lib/`. */
 function libModules(): string[] {
   return readdirSync(LIB)
-    .filter((name) => name.endsWith(".ts"))
+    .filter((name) => /\.tsx?$/.test(name))
     .filter((name) => !name.includes(".test."))
     .sort();
 }
@@ -101,7 +101,7 @@ const contents = new Map(files.map((f) => [f, readFileSync(f, "utf8")]));
  * and a basename match would also catch a different `api.ts` added elsewhere later.
  */
 function importersOf(modulePath: string): string[] {
-  const target = modulePath.replace(/\.ts$/, "");
+  const target = modulePath.replace(/\.tsx?$/, "");
   const out: string[] = [];
   for (const [file, text] of contents) {
     if (file === modulePath) continue;

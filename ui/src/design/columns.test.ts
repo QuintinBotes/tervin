@@ -819,8 +819,8 @@ describe("the fact list's key column", () => {
 
 describe("the unified diff's line-number gutter", () => {
   it("holds a five-digit line number in the one mono face this repository ships", () => {
-    const gutter = constant("components/ReviewPanel.tsx", "GUTTER");
-    const padding = constant("components/ReviewPanel.tsx", "GUTTER_PADDING");
+    const gutter = constant("design/glow/DiffView.tsx", "GUTTER");
+    const padding = constant("design/glow/DiffView.tsx", "GUTTER_PADDING");
 
     // The gutter is drawn in `--font-mono`, which is the user's terminal face and not
     // Tervin's to bundle — so this is a measurement of Plex Mono standing in for that
@@ -839,9 +839,9 @@ describe("the unified diff's line-number gutter", () => {
   });
 
   it("states the widest advance either mono column can take, since the face is the user's", () => {
-    const gutter = constant("components/ReviewPanel.tsx", "GUTTER");
-    const padding = constant("components/ReviewPanel.tsx", "GUTTER_PADDING");
-    const sign = constant("components/ReviewPanel.tsx", "SIGN_COLUMN");
+    const gutter = constant("design/glow/DiffView.tsx", "GUTTER");
+    const padding = constant("design/glow/DiffView.tsx", "GUTTER_PADDING");
+    const sign = constant("design/glow/DiffView.tsx", "SIGN_COLUMN");
 
     // The exit criterion for spec 20.10.4 is that a unified diff clips no column under
     // each mono face the picker offers, and eight of the nine are faces this repository
@@ -871,8 +871,8 @@ describe("the unified diff's line-number gutter", () => {
 
 describe("the unified diff's sign column", () => {
   it("holds every sign the diff can draw beside the numbers it is measured with", () => {
-    const column = constant("components/ReviewPanel.tsx", "SIGN_COLUMN");
-    const source = readFileSync(join(SRC, "components/ReviewPanel.tsx"), "utf8");
+    const column = constant("design/glow/DiffView.tsx", "SIGN_COLUMN");
+    const source = readFileSync(join(SRC, "surfaces/review/useChanges.ts"), "utf8");
     const body = /function signFor\(kind: api\.DiffLineKind\): string \{([\s\S]*?)\n\}/.exec(
       source,
     )![1]!;
@@ -908,7 +908,7 @@ describe("the change marker, which three surfaces draw", () => {
     // Two widths would be two lists that do not line up when a reader looks from one to
     // the other, and the repository panel is beside the tree on the same surface.
     const inspector = constant("components/ContextInspector.tsx", "MARKER_COLUMN");
-    const review = constant("components/ReviewPanel.tsx", "MARKER_COLUMN");
+    const review = constant("lib/pathlabel.tsx", "MARKER_COLUMN");
     expect(review).toBe(inspector);
 
     // The eight markers `markerFor` maps to, read out of the shared module that owns the

@@ -9,7 +9,7 @@
  * either number at a call site, or a dock height that no longer holds the rows it is
  * described as holding.
  *
- * The edges are asserted here rather than in `components/review.layout.dom.test.tsx`
+ * The edges are asserted here rather than in `surfaces/review/review.layout.dom.test.tsx`
  * for the reason that file records at the same assertion: `border-right: 1px solid
  * var(--tervin-line)` is a shorthand jsdom expands, the `var()` in the colour position
  * invalidates the expansion, and the longhand then reads `16px` whether the rule
@@ -242,6 +242,7 @@ describe("the path label", () => {
       "components/DebugSurface.tsx",
       "components/GitPanel.tsx",
       "components/ReviewPanel.tsx",
+      "surfaces/review/ReviewSurface.tsx",
     ]);
   });
 });
