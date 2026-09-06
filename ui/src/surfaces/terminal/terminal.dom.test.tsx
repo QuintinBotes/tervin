@@ -109,4 +109,27 @@ describe("the surface's three columns", () => {
     act(() => useWorkspace.getState().setSurface("ledger"));
     expect(container.querySelector('[data-testid="terminal-stack"]')).not.toBeNull();
   });
+
+  it("draws_no_pane_for_a_tab_that_has_never_been_on_screen_and_draws_one_the_moment_it_is", async () => {
+    // The other half of the rule above, and the half that misled a reader of the real
+    // window. Mounting a `TerminalPane` opens a PTY, so a tab nobody has looked at has no
+    // pane in the document at all: `everShown` in `TerminalSurface` is what holds that.
+    //
+    // It matters because of where a launch lands. Every window opens on Board, restore or
+    // not, which `lib/store.ts` decided and says beside the field; so after a restart the
+    // panes are in the store and none of them is in the document until somebody presses
+    // ⌘1. `persistence.e2e.ts` counted panes before it did, read zero, and reported "the
+    // restored session opened no panes" about a restore that had worked.
+    //
+    // Board rather than the harness's terminal default, because the shipped default is the
+    // whole of what this is about.
+    act(() => useWorkspace.setState({ surface: "board" }));
+    const { container } = await mountApp();
+    expect(useWorkspace.getState().tabs.length).toBeGreaterThan(0);
+    expect(container.querySelector("[data-pane]")).toBeNull();
+
+    act(() => useWorkspace.getState().setSurface("terminal"));
+    await act(async () => {});
+    expect(container.querySelector("[data-pane]")).not.toBeNull();
+  });
 });

@@ -263,11 +263,19 @@ describe("A restart", () => {
   });
 
   it("brings the panes back where they were, and says nothing above them is running", async () => {
+    // The surface first, and then the count. A window opens on Board on every launch,
+    // which `lib/store.ts` chose deliberately and says is not a restore of anything, and
+    // `TerminalSurface` mounts a tab's panes only once that tab has been on screen: an
+    // unvisited tab has no `TerminalPane` in the document at all, because mounting one is
+    // what opens a PTY. So a pane count taken while Board is up is a count of what has
+    // been drawn rather than of what came back, and it was zero for a restore that had
+    // worked. The daemon scenario below makes the same claim in this order and passed
+    // through the run this was found in.
+    await openTerminalSurface();
     await browser.waitUntil(async () => (await paneCount()) > 0, {
       timeout: 30_000,
-      timeoutMsg: "the restored session opened no panes",
+      timeoutMsg: "the restored session opened no panes on the terminal surface",
     });
-    await openTerminalSurface();
 
     // The restored pane's shell is in the directory the pane was left in, which is the
     // shell's own answer rather than a label: a Block records where it ran. Compared
