@@ -242,6 +242,7 @@ describe("the path label", () => {
       "components/DebugSurface.tsx",
       "components/GitPanel.tsx",
       "components/ReviewPanel.tsx",
+      "surfaces/debug/DebugSurface.tsx",
       "surfaces/review/ReviewSurface.tsx",
     ]);
   });

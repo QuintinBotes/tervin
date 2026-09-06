@@ -58,6 +58,15 @@ export function formatClock(iso: string): string {
 }
 
 /**
+ * Debug preserves the host's clock instead of applying this machine's zone or locale.
+ * An unreadable timestamp stays verbatim, so a record never becomes `Invalid Date`.
+ */
+export function timeOf(at: string): string {
+  const found = /T(\d{2}:\d{2}:\d{2})/.exec(at);
+  return found ? found[1]! : at;
+}
+
+/**
  * History names Today and Yesterday because those are the days people scan for by name.
  * Older dates carry the year only when it differs; an explicit now makes midnight testable.
  */

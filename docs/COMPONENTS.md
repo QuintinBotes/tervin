@@ -695,6 +695,38 @@ values. The sections keep their own reads, which is argued in that file.
 
 ---
 
+### DebugSurface: the feed and diagnostics dock
+
+`DebugSurface()` in `ui/src/surfaces/debug/`, mounted by App's Debug case. Severity
+and source filters are Glow `Chip`s at **28**, with counts of retained lines before the
+other filters apply. The text filter is a Glow `Field` at **36**. The log is a Glow
+`Table` with **48** rows, a clock in mono metadata, the event name, a severity `Pill`
+with its word including `info`, the message, and `raw kept` only where a payload was
+retained. A recorded warning uses the still amber `clarifying` treatment; no log Pill
+claims that a recorded event is live.
+
+The behind strip counts matching arrivals observed through the append clock, including
+a saturated ring, and its Jump is a ghost `Button` at **28**. `StatedProgress` still
+reports each program's own standing number without a track and withdraws it when the
+program does. The dock is a Glow `Panel` at the shared `--review-dock-h`, with band
+`Button`s opening severity groups and a `Table` for diagnostic paths, messages, sources,
+and route words. A path not observed on disk remains disabled with its reason on screen;
+a resolving path selects its file in Review. Selecting a diagnostic moves the Thread
+subject only while the inspector is visible.
+
+`useDebug.ts` owns filters, their **140ms** typing pause, append observations, the dock's
+own **200**-command query and bounded body read, grouping, scope and route words, and
+all actions. `timeOf` in `lib/time.ts` preserves the host's clock and unreadable stamps.
+Severity comes from the existing structured log and parser fields, never from prose.
+Five Glow `Empty` sites retain the Thread and Terminal chords, describe a filter miss,
+and distinguish the two unavailable reads. All clears a miss; Terminal provides the
+leave-and-return route for an unavailable dock.
+
+`debug.log.dom.test.tsx`: 21 tests, including all 20 moved claims.
+`debug.diagnostics.dom.test.tsx`: 15 tests, including all 14 moved claims.
+`usedebug.test.ts`: 15 tests. `components/empty.dom.test.tsx` registers every hook-fed
+Empty binding and checks the routes the hook supplies.
+
 ## The shell
 
 The furniture the window draws around whatever surface is up, under `ui/src/shell/`. It is

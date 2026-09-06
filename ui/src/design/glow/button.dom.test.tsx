@@ -324,9 +324,18 @@ describe("the Glow button", () => {
         Cancel
       </Button>,
     ).container.querySelector("button")!;
-    for (const attribute of ["title", "aria-pressed", "aria-describedby", "data-testid"]) {
+    for (const attribute of ["title", "aria-pressed", "aria-expanded", "aria-describedby", "data-testid"]) {
       expect(plain.hasAttribute(attribute), `a plain button carries ${attribute}`).toBe(false);
     }
+  });
+
+  it("announces_whether_a_disclosures_content_is_expanded", () => {
+    const { getByRole, rerender } = render(
+      <Button variant="ghost" expanded={false} onClick={() => {}}>Diagnostics</Button>,
+    );
+    expect(getByRole("button").getAttribute("aria-expanded")).toBe("false");
+    rerender(<Button variant="ghost" expanded={true} onClick={() => {}}>Diagnostics</Button>);
+    expect(getByRole("button").getAttribute("aria-expanded")).toBe("true");
   });
 
   it("gives_way_only_where_a_caller_asks_and_refuses_to_by_default", () => {

@@ -4,9 +4,9 @@
  * What the Debug surface has in it, and what its filter says it took out.
  *
  * The lines are not put into the store by hand. Both producers are driven through the
- * subscriptions the app actually registers — `thread://event`, which `App` subscribes at
+ * subscriptions the app actually registers : `thread://event`, which `App` subscribes at
  * startup, and `pane://exited`, which `TerminalPane` subscribes with the backend pane id
- * it was given — so what is exercised here is `App`'s wiring, `TerminalPane`'s wiring,
+ * it was given : so what is exercised here is `App`'s wiring, `TerminalPane`'s wiring,
  * `logfeed`'s classification and the surface's rendering, in the order a real event
  * travels through them. A test that called `noteLogLine` directly would have proved the
  * renderer works and left the two call sites unmeasured, which is where the bug would be.
@@ -34,12 +34,12 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
-import * as api from "../lib/api";
-import { MAX_LOG_LINES } from "../lib/logfeed";
-import { useWorkspace } from "../lib/store";
-import { TEXT_FILTER_WAIT_MS } from "./DebugSurface";
+import { act, cleanup, fireEvent, getByLabelText, waitFor } from "@testing-library/react";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../../app.harness";
+import * as api from "../../lib/api";
+import { MAX_LOG_LINES } from "../../lib/logfeed";
+import { useWorkspace } from "../../lib/store";
+import { TEXT_FILTER_WAIT_MS } from "./useDebug";
 
 /** Every handler the app registered, by the event it registered for. */
 let handlers: Map<string, ((payload: unknown) => void)[]>;
@@ -55,7 +55,7 @@ async function emit(event: string, payload: unknown): Promise<void> {
  * One event in the shape `events.rs` serialises.
  *
  * Written out rather than partially cast, because the classification under test reads
- * three of these fields — `ts`, `summary` and `payload.type` — and a fixture missing one
+ * three of these fields : `ts`, `summary` and `payload.type` : and a fixture missing one
  * would be measuring a shape the backend does not send.
  */
 function event(over: Partial<api.TervinEvent> = {}): api.TervinEvent {
@@ -140,7 +140,7 @@ function counts(): string {
  */
 function word(label: string): HTMLButtonElement | null {
   const bar = document.querySelector('[data-testid="debug-filters"]');
-  const found = [...(bar?.querySelectorAll("button") ?? [])].find((b) => b.textContent === label);
+  const found = [...(bar?.querySelectorAll("button") ?? [])].find((b) => b.firstChild?.textContent === label);
   return (found as HTMLButtonElement | undefined) ?? null;
 }
 
@@ -155,14 +155,14 @@ async function press(label: string): Promise<void> {
 
 /** The text in the match field. */
 function field(): HTMLInputElement {
-  return document.querySelector<HTMLInputElement>('input[aria-label="Match text"]')!;
+  return getByLabelText(document.body, "Match text") as HTMLInputElement;
 }
 
 /**
  * A pane with a session behind it, which is what `pane://exited` is matched against.
  *
  * The guard in `TerminalPane` compares the event's id to the one `pty_spawn` answered
- * with, so an exit delivered before that answer lands is correctly ignored — waiting on
+ * with, so an exit delivered before that answer lands is correctly ignored : waiting on
  * the store's copy of it is waiting for the pane to actually have a session.
  */
 async function aPaneWithASession(): Promise<void> {
@@ -174,6 +174,22 @@ async function aPaneWithASession(): Promise<void> {
 }
 
 describe("the log the Debug surface draws", () => {
+  it("composes_counted_filters_and_the_log_from_glow_controls_and_a_real_table", async () => {
+    await mountApp();
+    await emit("thread://event", event({ payload: { type: "thread.failed" } }));
+    act(() => useWorkspace.getState().setSurface("debug"));
+    const surface = document.querySelector('[data-testid="debug-surface"]')!;
+    expect(word("All")!.className).toContain("glow-chip is-filter");
+    expect(word("All")!.querySelector(".glow-chip-badge")!.textContent).toBe("1");
+    expect(word("error")!.querySelector(".glow-chip-badge")!.textContent).toBe("1");
+    expect(word("warning")!.querySelector(".glow-chip-badge")!.textContent).toBe("0");
+    expect(field().className).toBe("glow-field");
+    expect(surface.querySelectorAll('[data-testid="debug-lines"] table.glow-table')).toHaveLength(1);
+    expect(surface.querySelectorAll('[data-testid="debug-lines"] th[scope="col"]')).toHaveLength(5);
+    expect(surface.querySelectorAll('[data-testid="debug-lines"] tbody tr.glow-row')).toHaveLength(1);
+    expect(surface.querySelector(".btn, select, input:not(.glow-field)")).toBeNull();
+  });
+
   it("shows_an_agent_event_and_a_pane_exit_side_by_side_which_is_the_point_of_the_feed", async () => {
     await mountApp();
     await aPaneWithASession();
@@ -183,8 +199,8 @@ describe("the log the Debug surface draws", () => {
 
     act(() => useWorkspace.getState().setSurface("debug"));
 
-    // Two facts that live in two different places in the product — an event on a
-    // Thread's timeline, and a grey line inside one xterm buffer — read here in one
+    // Two facts that live in two different places in the product : an event on a
+    // Thread's timeline, and a grey line inside one xterm buffer : read here in one
     // list, which is the whole reason this surface exists.
     //
     // The agent event is named by the kind the runtime sent; the pane exit is named by
@@ -202,7 +218,7 @@ describe("the log the Debug surface draws", () => {
     // The column is the vocabulary `events.rs` defines, uppercased by CSS and not by
     // this app: what is in the DOM is the kind, so a runtime that adds one appears here
     // under its own name instead of under whatever this file would have mapped it to.
-    // `runtime.unclassified` is the case that matters — twenty characters, the longest
+    // `runtime.unclassified` is the case that matters : twenty characters, the longest
     // the runtime can send, and the row this surface exists for.
     await mountApp();
     await emit("thread://event", event({ payload: { type: "runtime.unclassified" } }));
@@ -215,13 +231,13 @@ describe("the log the Debug surface draws", () => {
     expect(cell.style.textTransform).toBe("uppercase");
     // And the whole line is on the row, because the column clips: an event name ending
     // in an ellipsis with nowhere to read the rest is a name the surface did not give.
-    const row = document.querySelector('[data-testid="debug-row"]')!;
-    expect(row.getAttribute("title")).toContain("runtime.unclassified");
+    const row = document.querySelector('[data-testid="debug-lines"] tbody .glow-row')!;
+    expect(row.querySelector("[title]")!.getAttribute("title")).toContain("runtime.unclassified");
   });
 
   it("says_on_the_row_that_an_event_it_could_not_read_was_kept_rather_than_guessed_at", async () => {
     // The philosophy row. `runtime.unclassified` is an event Tervin recorded and could
-    // not classify, and `LogLine.raw` is the pointer to the body it kept — a feed that
+    // not classify, and `LogLine.raw` is the pointer to the body it kept : a feed that
     // showed the summary and said nothing about the body reads exactly like a runtime
     // that threw it away. The mark is deliberately not a control: opening a payload is
     // the Bridge's, and the title says so rather than offering a press that does nothing.
@@ -255,7 +271,7 @@ describe("the log the Debug surface draws", () => {
 
   it("shows_a_programs_own_percentage_as_a_number_with_no_track_behind_it", async () => {
     // The second philosophy row, and the hardest case for the no-bar rule: OSC 9;4
-    // carries a denominator, so a filled track is drawable — and it would turn the
+    // carries a denominator, so a filled track is drawable : and it would turn the
     // program's claim into Tervin's picture of it. The number comes from the store field
     // `TerminalPane` writes from `pane://progress`, so this is the app's own reading and
     // not a fixture in the feed.
@@ -315,9 +331,9 @@ describe("the log the Debug surface draws", () => {
 
     expect(word("Thread")).not.toBeNull();
     expect(word("pty")).not.toBeNull();
-    // And the source nothing has fed is not offered. `adapter` has no call site yet —
+    // And the source nothing has fed is not offered. `adapter` has no call site yet :
     // `ThreadInfo.diagnostics` is re-sent on every poll and turning it into lines that
-    // arrive once needs a record of what has been noted — so offering it would be the
+    // arrive once needs a record of what has been noted : so offering it would be the
     // app claiming to read something it is not.
     expect(
       word("adapter"),
@@ -326,7 +342,7 @@ describe("the log the Debug surface draws", () => {
   });
 
   it("labels_a_source_chip_with_the_word_the_rows_it_selects_are_marked_with", async () => {
-    // The chips read "Agent events", "Adapter diagnostics" and "Shell lifecycle" — prose
+    // The chips read "Agent events", "Adapter diagnostics" and "Shell lifecycle" : prose
     // labels, on the argument that a chip is the one copy of its meaning visible without
     // a pointer. The half that argument missed is that a filter has to name itself in the
     // vocabulary of the list it filters: two of the three sources carry no event kind, so
@@ -344,7 +360,7 @@ describe("the log the Debug surface draws", () => {
 
     const chip = word("pty");
     expect(chip, "the source chip no longer reads as the source").not.toBeNull();
-    expect(chip!.title).toContain("Only panes starting and stopping");
+    expect(chip!.parentElement!.title).toContain("Only panes starting and stopping");
 
     await press("pty");
     expect(names(), "the rows a `pty` chip selects are not marked `pty`").toEqual(["pty"]);
@@ -422,28 +438,25 @@ describe("the log the Debug surface draws", () => {
   });
 
   it("draws_a_severity_as_a_word_and_never_only_as_the_colour_of_the_event_name", async () => {
-    // The event name is tinted by severity, which is the redesign's "coloured only when
-    // it matters". `info` is the unmarked default — `logfeed` calls it "the event was
-    // recorded and nothing about it says it is a problem" — so it draws no word and no
-    // colour, and every state that is not that one carries the word beside the name.
+    // Glow gives every severity its word, including the informational default.
     await mountApp();
     await emit("thread://event", event({ id: "e1", payload: { type: "thread.failed" } }));
     await emit("thread://event", event({ id: "e2", payload: { type: "runtime.unclassified" } }));
     await emit("thread://event", event({ id: "e3", payload: { type: "command.started" } }));
     act(() => useWorkspace.getState().setSurface("debug"));
 
-    const rows = [...document.querySelectorAll('[data-testid="debug-row"]')];
+    const rows = [...document.querySelectorAll('[data-testid="debug-lines"] tbody .glow-row')];
     const said = rows.map(
-      (row) => row.querySelector('[data-testid="debug-severity"]')?.textContent ?? null,
+      (row) => row.querySelector('.glow-pill')?.textContent ?? null,
     );
-    expect(said).toEqual(["error", "warning", null]);
+    expect(said).toEqual(["error", "warning", "info"]);
 
-    // The tint is a class on the same cell rather than the only copy of the state, and
-    // the unmarked row wears no tone at all.
-    const tones = rows.map(
-      (row) => row.querySelector('[data-testid="debug-event"]')!.className || null,
-    );
-    expect(tones).toEqual(["tone-red", "tone-amber", null]);
+    // Recorded severities carry words, including info, and never acquire live motion.
+    const pills = rows.map((row) => row.querySelector(".glow-pill")!);
+    expect(pills.map((pill) => pill.className)).toEqual([
+      "glow-pill is-failed", "glow-pill is-clarifying", "glow-pill is-draft",
+    ]);
+    expect(pills.every((pill) => !pill.hasAttribute("data-live"))).toBe(true);
   });
 
   it("says_what_it_matches_on_when_a_filter_matches_nothing_at_all", async () => {
@@ -472,7 +485,7 @@ describe("the log the Debug surface draws", () => {
     vi.useFakeTimers();
 
     // Two keystrokes, each landing before the wait from the one before it elapses. The
-    // list must not have refiltered at either of them — a wait that did not restart
+    // list must not have refiltered at either of them : a wait that did not restart
     // would have fired somewhere in the middle of this.
     for (const value of ["z", "zz"]) {
       await act(async () => {
@@ -517,7 +530,7 @@ describe("the log the Debug surface draws", () => {
     expect(counts()).toBe("1 line · 1 hidden by filter");
 
     // Past the bound, with the other source. The ring is memory rather than the record,
-    // so the pane's line ages out — and with it the second source, which takes the chip
+    // so the pane's line ages out : and with it the second source, which takes the chip
     // that set this filter off the row.
     await act(async () => {
       const deliver = handlers.get("thread://event")![0]!;
@@ -568,7 +581,7 @@ describe("the log the Debug surface draws", () => {
     // `appendLogLine` evicts as it appends, so from `MAX_LOG_LINES` on, the number of
     // lines is a constant. Everything the feed decided from that number went quiet at
     // exactly that point: a reader pinned to the bottom stopped being taken to the newest
-    // line, and a reader holding their place stopped being told anything had arrived —
+    // line, and a reader holding their place stopped being told anything had arrived :
     // no strip, no way back, on the long sessions this surface exists for.
     await mountApp();
     act(() => useWorkspace.getState().setSurface("debug"));
@@ -619,17 +632,17 @@ describe("the header the Debug surface opens with", () => {
   it("says_the_bound_on_the_feed_in_one_sentence_rather_than_leaving_it_to_be_discovered", async () => {
     // The redesign's surface header: a kicker, a title, and exactly one line. The number
     // in that line is `MAX_LOG_LINES` and not a literal, because it is the one fact a
-    // reader needs to trust what is *missing* — past it the oldest line is gone from this
+    // reader needs to trust what is *missing* : past it the oldest line is gone from this
     // list and still on disk, and a sentence naming a different bound from the ring's
     // would be the surface guessing at its own model.
     await mountApp();
     act(() => useWorkspace.getState().setSurface("debug"));
 
-    const head = document.querySelector(".surface-head")!;
+    const head = document.querySelector('[data-testid="debug-header"]')!;
     expect(head.querySelector(".label")?.textContent).toBe("debug");
-    expect(head.querySelector(".surface-title")?.textContent).toBe("Live event feed");
+    expect(head.querySelector("h2")?.textContent).toBe("Live event feed");
 
-    const line = head.querySelector(".surface-line")!.textContent!;
+    const line = head.querySelector("p")!.textContent!;
     expect(line).toContain(MAX_LOG_LINES.toLocaleString());
     expect(line).toContain("the events are on disk");
     // One sentence. Two is the tell that the surface is not clear, and the header is
@@ -643,7 +656,7 @@ describe("the tab strip the Debug surface used to share with the panes", () => {
    * The strip's `+`, which is labelled by what the appearance setting makes it do.
    *
    * Scoped to a region rather than to the document, because the Terminal surface is
-   * hidden and never unmounted — its `+` is in the DOM from every surface, and a search
+   * hidden and never unmounted : its `+` is in the DOM from every surface, and a search
    * of the whole document would find it and prove nothing about where it is drawn.
    */
   function plus(within: string): HTMLButtonElement | undefined {
@@ -658,7 +671,7 @@ describe("the tab strip the Debug surface used to share with the panes", () => {
     // The defect this replaces: the strip was drawn on Debug so the log could be a tab in
     // it, and the same strip draws the `+`. The terminal canvas is `display: none` on
     // every other surface, so `+` pressed from Debug started a real shell on a region the
-    // user cannot see — under one appearance setting a tab appeared behind the surface,
+    // user cannot see : under one appearance setting a tab appeared behind the surface,
     // and under the other nothing whatever changed on screen. Both were answered by
     // moving the surface with the creation, and the redesign answers them by taking the
     // control off a surface that has no panes on it. Tabs belong to the panes.

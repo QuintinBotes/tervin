@@ -73,7 +73,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
@@ -97,6 +97,7 @@ import { SavedCommands } from "./SavedCommands";
 import { ThreadPanel } from "./ThreadPanel";
 import { ReviewSurface } from "../surfaces/review/ReviewSurface";
 import { UNBUILT, UnbuiltSurface } from "./UnbuiltSurface";
+import { useDebug } from "../surfaces/debug/useDebug";
 // Aliased, because this file already has a `SURFACES` of its own: the accounting table
 // below, which is a component census rather than the shell's list of places.
 import { SURFACES as SHELL_SURFACES } from "../App";
@@ -169,6 +170,11 @@ function emptyBlocks(source: string): { line: number; block: string }[] {
       line: source.slice(0, m.index).split("\n").length,
       block: source.slice(m.index, j),
     });
+  }
+  // A hook supplies the prose at a spread site. Keep each binding in the census;
+  // the mounted check below verifies its words and routes against the hook's real data.
+  for (const match of source.matchAll(/<Empty\s+\{\.\.\.[\w.]+\}\s*\/>/g)) {
+    out.push({ line: source.slice(0, match.index).split("\n").length, block: match[0] });
   }
   return out;
 }
@@ -277,6 +283,8 @@ type Route =
 interface Site {
   /** Relative to `ui/src`. */
   file: string;
+  /** The hook property passed to a Glow Empty whose prose is derived outside the JSX. */
+  binding?: string;
   /**
    * A fragment of the sentence, unique in its file: the key, and the record of what the
    * sentence says. Null where the whole sentence arrives from elsewhere at runtime, in
@@ -304,6 +312,41 @@ interface Site {
  * teaching in another.
  */
 const SITES: Site[] = [
+  {
+    file: "surfaces/review/ReviewSurface.tsx", binding: "review.unavailable", says: null,
+    kind: "unavailable",
+    because: "useChanges supplies the seven unbuilt tabs' absence and their spec route; the review census below reads both off the hook.",
+  },
+  {
+    file: "surfaces/review/ReviewSurface.tsx", binding: "review.empty", says: null,
+    kind: "unavailable",
+    because: "useChanges supplies the changed-files empty state and its route; the review census below reads it off the hook.",
+  },
+  {
+    file: "surfaces/debug/DebugSurface.tsx", binding: "debug.empty.feed", says: null,
+    kind: "list", routes: [{ chord: "thread.new" }],
+    because: "useDebug supplies the empty feed's Thread route; the mounted census checks it.",
+  },
+  {
+    file: "surfaces/debug/DebugSurface.tsx", binding: "debug.empty.noMatch", says: null,
+    kind: "no-match",
+    because: "useDebug names the exact severity and source match and offers All to clear it.",
+  },
+  {
+    file: "surfaces/debug/DebugSurface.tsx", binding: "debug.empty.query", says: null,
+    kind: "unavailable",
+    because: "useDebug keeps the query refusal and offers Terminal as the way off the surface.",
+  },
+  {
+    file: "surfaces/debug/DebugSurface.tsx", binding: "debug.empty.unread", says: null,
+    kind: "unavailable",
+    because: "useDebug counts unanswered bodies and keeps the leave-and-return retry route.",
+  },
+  {
+    file: "surfaces/debug/DebugSurface.tsx", binding: "debug.empty.dock", says: null,
+    kind: "list", routes: [{ chord: "surface.terminal" }],
+    because: "useDebug supplies the empty dock's Terminal chord; the mounted census checks it.",
+  },
   {
     file: "App.tsx",
     says: "No panes open.",
@@ -913,6 +956,7 @@ const COMPOSED_SITES = [
 ];
 
 const SURFACES: Record<string, { lists: boolean; because?: string }> = {
+  "surfaces/debug/DebugSurface.tsx": { lists: true },
   "App.tsx": { lists: true },
   "components/AgentDeck.tsx": { lists: true },
   // Was `lists: false` on the argument that the queue is absent entirely when nothing is
@@ -994,14 +1038,7 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/ProjectInstructions.tsx": { lists: true },
   "components/PromptHistory.tsx": { lists: true },
   "components/ReviewPanel.tsx": { lists: true },
-  "surfaces/review/ReviewSurface.tsx": {
-    lists: false,
-    because:
-      "The two Glow Empty call sites delegate their box to design/glow/Empty.tsx. " +
-      "REVIEW_EMPTY_SITES records both hook values; the mounted tests below exercise " +
-      "the Changes routes and every phase 7 tab. The retired ReviewPanel's static " +
-      "sites remain in the census until the file is removed in the retirement task.",
-  },
+  "surfaces/review/ReviewSurface.tsx": { lists: true },
   "components/SavedCommands.tsx": { lists: true },
   "components/SearchOverlay.tsx": {
     lists: false,
@@ -1074,7 +1111,8 @@ describe("every empty state in the product is enumerated", () => {
           (site, i) =>
             !used.has(i) &&
             site.file === file &&
-            (site.says === null ? text.replace(/\{[^}]*\}/g, "").trim() === "" : text.includes(site.says)),
+            (site.binding ? block.includes(`{...${site.binding}}`)
+              : site.says === null ? text.replace(/\{[^}]*\}/g, "").trim() === "" : text.includes(site.says)),
         );
         if (index === -1) unmatched.push(`${file}:${line} — ${text.slice(0, 120)}`);
         else used.add(index);
@@ -1129,6 +1167,9 @@ const SELF_CENSUSED = new Set([
   // History registers its two Glow Empty sites in SITES above and reads them off the surface
   // in its own case below; counted there, not here.
   "surfaces/history/HistorySurface.tsx",
+  // Debug registers its five spread sites in SITES above with their bindings and checks
+  // them mounted below.
+  "surfaces/debug/DebugSurface.tsx",
 ]);
 
 describe("composed surfaces keep their Empty sites in the census", () => {
@@ -1237,7 +1278,7 @@ describe("an empty state names one action and the route to it", () => {
   const sites = SITES.map((site) => {
     const source = read(site.file);
     const block = emptyBlocks(source).find((b) =>
-      site.says === null
+      site.binding ? b.block.includes(`{...${site.binding}}`) : site.says === null
         ? plain(b.block).replace(/\{[^}]*\}/g, "").trim() === ""
         : plain(b.block).includes(site.says),
     );
@@ -1250,6 +1291,9 @@ describe("an empty state names one action and the route to it", () => {
       const where = `${site.file}:${line}`;
       expect(site.routes, `${where}: a list with no route`).toBeTruthy();
       expect(site.routes!.length, `${where}: a list with no route`).toBeGreaterThan(0);
+      // Spread sites are checked against the hook's rendered result below, since their
+      // JSX deliberately carries no route literals for a static scan to read.
+      if (site.binding) continue;
 
       const chords = site.routes!.flatMap((r) => ("chord" in r ? [r.chord] : []));
       const controls = site.routes!.flatMap((r) => ("control" in r ? [r.control] : []));
@@ -1428,6 +1472,30 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("a surface with nothing in it offers the chord that fills it", () => {
+  it("registers_each_debug_empty_binding_with_the_words_and_routes_the_hook_returns", async () => {
+    vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
+    vi.spyOn(api, "on").mockResolvedValue(() => {});
+    const { result } = renderHook(() => useDebug());
+    await act(async () => {});
+    const registered = SITES.filter((site) => site.file === "surfaces/debug/DebugSurface.tsx");
+    expect(registered.map((site) => site.binding).sort()).toEqual(
+      Object.keys(result.current.empty).map((key) => `debug.empty.${key}`).sort(),
+    );
+    for (const site of registered) {
+      const key = site.binding!.split(".").at(-1)! as keyof typeof result.current.empty;
+      const empty = result.current.empty[key];
+      expect(empty.absent.length).toBeGreaterThan(15);
+      if (site.kind === "list") {
+        expect(empty.route.kind).toBe("chord");
+        if (empty.route.kind === "chord") {
+          expect(site.routes).toEqual([{ chord: empty.route.action }]);
+        }
+      } else {
+        expect(empty.route.kind).toBe("control");
+      }
+    }
+  });
+
   it("the_deck_offers_the_chord_that_starts_a_thread", () => {
     // The history read has to have answered. "None", "not read yet" and "could not be
     // read" are three sentences now and only the first is the one this is about.

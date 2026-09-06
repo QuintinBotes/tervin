@@ -108,7 +108,7 @@ import { ApprovalInbox } from "./components/ApprovalInbox";
 // same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
 import { progressLabel, progressTitle, toneForStatus } from "./components/BlocksPanel";
 import { PlanSurface } from "./components/PlanSurface";
-import { DebugSurface } from "./components/DebugSurface";
+import { DebugSurface } from "./surfaces/debug/DebugSurface";
 import { UnbuiltSurface } from "./components/UnbuiltSurface";
 import { HistorySurface } from "./surfaces/history/HistorySurface";
 import { LedgerSurface } from "./surfaces/ledger/LedgerSurface";
