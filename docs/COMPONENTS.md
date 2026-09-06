@@ -421,14 +421,18 @@ a bare count next to a word could be anything, and "Review, 3 changed files" is 
 `TopBar({ left, centre, right })`. The **56** band (`--h-56`) and three slots, and nothing
 else: every instrument the design draws in it needs a store, a keymap lookup or a git poll,
 and a bar that reached for those would make the one piece of chrome under every surface
-impossible to render in a test. The centre is `margin: 0 auto` on a fixed-width child rather
-than `justify-content: center` on the row, because the two clusters are different widths and
-a centred row would move the search pill whenever the branch name changed. `role="banner"`
+impossible to render in a test. `role="banner"`
 is written rather than inherited, and `label` names it: a rotor lists landmarks out of
 position, so "banner" alone is the least useful entry in that list and the word that fixes it
-is the product's copy rather than the library's. The centre slot is `flex: 0 1 480px` with
-`min-width: 0`, which is the design's own pill width as a *basis*: the bar draws it whole
-wherever there is room and takes the difference out of it where there is not.
+is the product's copy rather than the library's. The band is a grid and its three tracks are
+what gives way, in order: `max-content` for the left slot, `minmax(min-content, 1fr)` for the
+centre, `minmax(0, max-content)` for the cluster. The centre fills its track with
+`min-width: 0` and centres the pill inside it with `justify-content: center`, which is
+centred between the two clusters rather than on the window; `margin: 0 auto` on the slot
+draws the same picture and is a different layout, since an auto margin makes a grid item
+shrink-to-fit and pinned the pill at its 172px min-content at every width. The cluster is
+`justify-content: flex-end` with `min-width: 0` for the same reason: `justify-self: end`
+would size it to its own content, and a cluster sized to its content squeezes nothing.
 `topbar.dom.test.tsx`: 4 tests.
 
 ### StatChip: `.glow-stat`
@@ -943,10 +947,14 @@ the difference between the two forms is exactly whether there is anywhere to go.
 
 ### Shell: the grid the window is
 
-`Shell({ keymap, waitingCount, children })`. A CSS grid, `var(--topbar-h) 1fr`, and a second
-grid under it at `auto 1fr` holding the rail and the surface's own column. The rail's column
+`Shell({ keymap, waitingCount, children })`. A CSS grid, `var(--topbar-h) 1fr` over one
+`minmax(0, 1fr)` column, and a second grid under it at `auto minmax(0, 1fr)` holding the rail
+and the surface's own column. The rail's column
 is `auto` because `.glow-rail` declares 64 and 220 and a second copy here would be the number
-that stops agreeing. What is inside the surface area is `children`, so the frame can be
+that stops agreeing. The other two are written the long way because `1fr` is
+`minmax(auto, 1fr)`, which cannot go below its items' min-content: with the implicit `auto`
+track this grid had, the top bar's 1620px min-content made the shell 1620 wide in a 1280
+window. What is inside the surface area is `children`, so the frame can be
 mounted with a sentence in it and none of the twelve surfaces.
 
 It replaced a flex column of five full-bleed bands: the top bar, the surface, the notice
@@ -962,7 +970,9 @@ take no track, which is what keeps `1fr` meaning *everything the bar does not*.
 spacer for the macOS traffic lights past the band's own 16px inset, carrying
 `data-tauri-drag-region`: the webview covers the title bar, so this is what makes the window
 draggable at all, then the lockup, then the tab row over
-`TAB_SURFACES`. Centre: the palette pill at the design's **480** as a flex basis, `--h-44`.
+`TAB_SURFACES`. Centre: the palette pill filling the centre track, `--h-44`, capped at the
+design's **480** and floored by its own min-content, which is about **172** and is the width
+at which it still says its name and shows its chord.
 Right: the design's own cluster, six components under this directory, in the design's order: the
 default agent and model chip, the git chip, the token sparkline, the health dot, the bell and the
 identity. Each draws nothing when it has nothing to say, so the cluster is shorter in a fresh

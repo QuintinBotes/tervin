@@ -1464,19 +1464,26 @@ const SHELL_SPARKLINE = readFileSync(join(SRC, "shell", "TokenSparkline.tsx"), "
 const SHELL_BELL = readFileSync(join(SRC, "shell", "Bell.tsx"), "utf8");
 
 /**
- * One rule's declarations out of `glow.css`, by exact selector.
+ * Everything `glow.css` declares for one selector, as text.
  *
- * The selector is matched literally, grouped ones included: `.glow-topbar-left` and
- * `.glow-topbar-right` share a rule, and asking for either half alone would find nothing.
+ * Every rule and not the first, and the whole of a grouped prelude is read rather than its
+ * first name: `.glow-topbar-left` and `.glow-topbar-right` share a rule for what they have in
+ * common and the cluster has a second rule of its own. A reader that stopped at the first
+ * match answered a question about the wrong rule while looking exactly like it had worked,
+ * which is how `min-width: 0` on the cluster came back as "the cluster cannot be squeezed"
+ * against the shared rule's `flex: none`.
+ *
  * Failing by name is the point: a silently empty body would make every box below zero and
  * every "it fits" claim pass.
  */
 function glowRule(selector: string): string {
-  const found = new RegExp(
-    `\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`,
-  ).exec(GLOW_CSS);
-  if (!found) throw new Error(`glow.css declares no ${selector}`);
-  return found[1]!;
+  const bodies: string[] = [];
+  for (const [, prelude, body] of GLOW_CSS.matchAll(/(?:^|\n)([^{}@\n][^{}]*)\{([^}]*)\}/g)) {
+    const names = prelude!.split(",").map((name) => name.trim());
+    if (names.includes(selector)) bodies.push(body!);
+  }
+  if (bodies.length === 0) throw new Error(`glow.css declares no ${selector}`);
+  return bodies.join("");
 }
 
 /** A custom property declared in `glow.css`'s own `:root` block. */
@@ -1569,7 +1576,8 @@ function tabbedSurfaceLabels(): string[] {
 }
 
 /**
- * Everything in the top bar that cannot give way, at the narrowest window.
+ * The top bar with every label in the right-hand cluster elided, which is the bar at its
+ * last resort rather than the bar anybody sees.
  *
  * **The bar this measures has changed shape three times and the measurement is what allowed
  * each.** It held the surface navigation once, and this function is where the arithmetic
@@ -1579,22 +1587,26 @@ function tabbedSurfaceLabels(): string[] {
  * v3 rail, and the cluster of pre-v3 controls that followed it into the bar has now been
  * replaced by the design's own six.
  *
- * **One thing gives way and it is the pill.** `.lockup` is `flex: 0 0 auto` and so is
- * every Glow band control, each for a reason written beside its rule, and the tab row is
- * labels that must not elide, because a tab reading `Setti…` is a place nobody can find.
- * So this sum is what the bar costs after the branch and the profile name have elided to
- * their caps, and what the assertions below ask is how much of the design's 480px pill is
- * left over.
+ * **Two things give way, in an order, and this is the state after both.** The pill gives
+ * way first, down to its own min-content, which is the width at which it still says its
+ * name and shows its chord; then the cluster's labels elide, because the centre track's
+ * min-content base is what the grid honours before the cluster's `max-content` limit. The
+ * tab row never gives way, since a tab reading `Setti…` is a place nobody can find, and
+ * `.lockup` and every Glow band control are `flex: 0 0 auto` for reasons written beside
+ * their own rules. So this sum is the bar with the branch, the profile and the person's
+ * name gone, and it is a floor rather than a width: the product at 1440 draws the whole
+ * cluster and a 300px pill, which `tests/e2e/shell-width.e2e.ts` measures in a real window
+ * because nothing in this file can know how long somebody's branch name is.
  *
  * Every control in the cluster draws nothing when it has nothing to say: no git status, no
- * profile, no tokens reported, no environment yet. So this is the *widest* the bar gets
- * rather than what it usually is. A floor has to be measured against the worst case.
+ * profile, no tokens reported, no environment yet. So this is the *widest* that last resort
+ * gets rather than what it usually is. A floor has to be measured against the worst case.
  */
-function narrowTopBarFloor(): number {
+function topBarWithEveryLabelElided(): number {
   const control = rung("--text-control");
   // The band's own gap between its three slots, and the gap inside each cluster.
   const slotGap = glowGap(".glow-topbar");
-  const clusterGap = glowGap(".glow-topbar-left,\n.glow-topbar-right");
+  const clusterGap = glowGap(".glow-topbar-left");
 
   // The lockup, which is one image and nothing else. No border and no padding, it is a mark
   // rather than a control, which is `.lockup`'s whole argument.
@@ -1619,7 +1631,7 @@ function narrowTopBarFloor(): number {
   // **The two chips that hold names give way, and that is what makes this a floor.** Each
   // declares `shrink`, so its `.truncate` spans count as zero here and what is left is the
   // part that cannot elide: the box, the hairlines between facts, a glyph, and the dirty
-  // mark. `is_a_shrinkable_control_among_rigid_ones` asserts the `shrink` is really there,
+  // mark. "gives way in the design's order" below asserts the `shrink` is really there,
   // because without it every cap below would be a width rather than a ceiling.
   const shrinks = (source: string) => /\n\s*shrink\n/.test(source);
   expect(shrinks(SHELL_AGENT_CHIP), "the agent chip no longer gives way").toBe(true);
@@ -1681,7 +1693,7 @@ function narrowTopBarFloor(): number {
 describe("the top bar, at the narrowest window the config permits", () => {
   it("leaves the palette pill enough room to say its own name and show its chord", () => {
     const usable = MIN_WINDOW - topBarOuterPadding();
-    const rigid = narrowTopBarFloor();
+    const rigid = topBarWithEveryLabelElided();
     const forThePill = usable - rigid;
 
     // What the pill has to hold: the search glyph, the placeholder, the chord cap, the
@@ -1694,23 +1706,25 @@ describe("the top bar, at the narrowest window the config permits", () => {
 
     expect(
       forThePill,
-      `the top bar's rigid content is ${rigid.toFixed(2)}px and a ${MIN_WINDOW}px window ` +
-        `leaves it ${usable}px, so the palette pill has ${forThePill.toFixed(2)}px and ` +
-        `needs ${contents.toFixed(2)}px to say "Search commands" with its chord beside ` +
-        `it. Nothing else in this bar can give way, so a shortfall here is drawn past the ` +
-        `window's right edge.`,
+      `the top bar's content with every label elided is ${rigid.toFixed(2)}px and a ` +
+        `${MIN_WINDOW}px window leaves it ${usable}px, so the palette pill has ` +
+        `${forThePill.toFixed(2)}px and needs ${contents.toFixed(2)}px to say "Search ` +
+        `commands" with its chord beside it. The pill's floor is the last thing this bar ` +
+        `gives up, so a shortfall here is a bar that cannot be drawn inside the window at ` +
+        `all rather than one that elides something else first.`,
     ).toBeGreaterThanOrEqual(contents);
   });
 
-  it("draws the design's whole 480 pill at the standard width", () => {
-    // **The reversal the previous version of this assertion asked for, in the direction it
-    // named.** It read "does not reach the design's 480 pill" and said: *if this now fits,
-    // the right cluster was rebuilt: reverse the assertion rather than deleting it.* The
-    // cluster it blamed was the bar's pre-v3 controls moved rather than rebuilt: a
-    // repository chip carrying the project's name and a changed count, a waiting chip
-    // spelling out a whole sentence with a key cap beside it, an agent profile picker at
-    // the 32px rung and the application menu as a labelled button. The design's six are
-    // narrower than those four, and the pill fits at the design's own primary target.
+  it("has room for the design's whole 480 pill once the cluster's labels have gone", () => {
+    // **The claim this used to make was about a bar the product never draws.** It read
+    // "draws the design's whole 480 pill at the standard width" and took the room left
+    // over from `topBarWithEveryLabelElided`, which is the cluster with every name gone.
+    // At 1440 the product draws the cluster *whole*, so what the pill actually gets is the
+    // difference the whole cluster leaves, and it is 300 rather than 480:
+    // `tests/e2e/shell-width.e2e.ts` measures 300.11 in a real window at 1440 and 172.02 at
+    // 1280. A file that cannot see a branch name cannot compute that number, so what is
+    // asserted here is the half that is knowable, and it is still the half that catches a
+    // control being added to the cluster.
     //
     // Written as a measurement rather than a bound, so a control added to the cluster
     // tomorrow fails here with the arithmetic rather than silently taking the pill apart.
@@ -1718,22 +1732,21 @@ describe("the top bar, at the narrowest window the config permits", () => {
     expect(declared).toBe(480);
 
     const standard = 1440;
-    const room = standard - topBarOuterPadding() - narrowTopBarFloor();
+    const room = standard - topBarOuterPadding() - topBarWithEveryLabelElided();
     expect(
       room,
-      `the design's primary target is ${standard}px and the bar's rigid content leaves ` +
-        `${room.toFixed(2)}px for a pill the design draws at ${declared}px. A shortfall ` +
-        `here means the cluster grew: the pill is the one thing in this bar that gives ` +
-        `way, so what it gives up is the design's own width at the width the design was ` +
-        `drawn at.`,
+      `the design's primary target is ${standard}px and the bar with every label elided ` +
+        `leaves ${room.toFixed(2)}px for a pill the design caps at ${declared}px. A ` +
+        `shortfall here means the cluster grew past the point where eliding its labels can ` +
+        `pay for the design's own pill at the width the design was drawn at.`,
     ).toBeGreaterThanOrEqual(declared);
   });
 
-  it("is one shrinkable control among rigid ones, which is what makes the floor a floor", () => {
-    // The claim the measurement above rests on. `.lockup` is `flex: 0 0 auto` and so is
-    // every Glow band control: a label that wrapped inside a 28px control would be worse
-    // than a bar that overflows, so a `minWidth: 0` on one of them does nothing on its
-    // own, which is what the identity carried for thirteen specs.
+  it("gives way in the design's order, which is what the bar's three tracks say", () => {
+    // The claim the measurements above rest on, as the rules that produce it. `.lockup` is
+    // `flex: 0 0 auto` and so is every Glow band control: a label that wrapped inside a
+    // 28px control would be worse than a bar that overflows, so a `minWidth: 0` on one of
+    // them does nothing on its own, which is what the identity carried for thirteen specs.
     expect(ruleOf(".lockup"), ".lockup no longer refuses to shrink").toMatch(
       /flex:\s*0 0 auto/,
     );
@@ -1741,14 +1754,71 @@ describe("the top bar, at the narrowest window the config permits", () => {
       glowRule(".glow-button"),
       "a band control no longer refuses to shrink",
     ).toMatch(/flex:\s*0 0 auto/);
-    // And the pill, which is the other half: it may shrink and it may not grow, so the
-    // centre slot's basis is where it starts and `max-width: 100%` is what makes the
-    // shrink reach the button rather than overflowing it.
-    expect(glowRule(".glow-topbar-centre"), "the centre slot cannot give way").toMatch(
-      /flex:\s*0 1 480px/,
+
+    // The band is a grid, and the three tracks are the order. The left slot is rigid at
+    // `max-content`; the centre takes what the two clusters leave and cannot go below its
+    // own min-content, which is the pill saying its name with its chord; the right slot's
+    // `max-content` limit is fed by grid's maximise step *before* the flexible centre is
+    // expanded, so the cluster keeps its labels until the pill is at that floor and gives
+    // them up afterwards. A flex row with shrink factors can only approximate that order,
+    // which is why this is a grid.
+    expect(glowRule(".glow-topbar"), "the band is no longer a grid").toMatch(
+      /display:\s*grid/,
     );
-    expect(SHELL_TOPBAR, "the pill no longer follows the slot it is in").toMatch(
-      /maxWidth: "100%"/,
+    expect(
+      glowRule(".glow-topbar"),
+      "the band's three tracks are no longer the design's order",
+    ).toMatch(
+      /grid-template-columns:\s*max-content minmax\(min-content, 1fr\) minmax\(0, max-content\)/,
+    );
+
+    // The centre slot fills its track and centres the pill in it. `margin: 0 auto` here is
+    // what it used to be and is now wrong in a way nothing would have said: an auto margin
+    // on a grid item makes the item shrink-to-fit, which drew the pill at its 172px floor
+    // at every width including 1800. Measured through the e2e harness before the rule was
+    // written.
+    expect(glowRule(".glow-topbar-centre"), "the centre slot cannot give way").toMatch(
+      /min-width:\s*0/,
+    );
+    expect(
+      glowRule(".glow-topbar-centre"),
+      "the centre slot no longer centres the pill in its track",
+    ).toMatch(/justify-content:\s*center/);
+    expect(
+      /margin:\s*0 auto/.test(glowRule(".glow-topbar-centre")),
+      "the centre slot is a shrink-to-fit grid item again, which pins the pill at its floor",
+    ).toBe(false);
+
+    // The right slot fills its track too, so the chips that carry `shrink` are squeezed by
+    // it. `justify-self: end` and `margin-left: auto` both size the item to fit-content
+    // instead, and a cluster sized to its own content does not squeeze anything: it
+    // overflows its track leftwards and paints across the pill. Measured at 1280: a 507.88
+    // cluster in a 451.96 track, over the pill's last 20px.
+    expect(glowRule(".glow-topbar-right"), "the cluster cannot be squeezed").toMatch(
+      /min-width:\s*0/,
+    );
+    expect(
+      glowRule(".glow-topbar-right"),
+      "the cluster no longer sits at the end of its track",
+    ).toMatch(/justify-content:\s*flex-end/);
+    expect(
+      /margin-left:\s*auto|justify-self:\s*end/.test(glowRule(".glow-topbar-right")),
+      "the cluster is sized to its own content again, so nothing in it gives way",
+    ).toBe(false);
+
+    // And the pill: the design's 480 is a cap and not a width, and its floor is its own
+    // min-content rather than a number. `min-width` on `.searchfield` would be that number,
+    // and the one it carried was 140, which is under the 172 the placeholder and the chord
+    // need between them.
+    expect(SHELL_TOPBAR, "the pill no longer fills the track it is in").toMatch(
+      /width: "100%", maxWidth: PALETTE_PILL/,
+    );
+    expect(
+      /min-width:/.test(ruleOf(".searchfield")),
+      "the pill has a floor of its own again, which is a number the placeholder cannot argue with",
+    ).toBe(false);
+    expect(ruleOf(".searchfield"), "the pill no longer follows its slot").toMatch(
+      /flex:\s*1 1 auto/,
     );
   });
 
@@ -1815,12 +1885,12 @@ describe("the top bar, at the narrowest window the config permits", () => {
     // no width to run out of, so nothing can shorten it again.
     //
     // The measurement is kept because the arithmetic behind it is what stops the bar
-    // overflowing at all: the rigid content still has to fit the narrowest window the config
-    // permits, before the pill takes anything.
+    // overflowing at all: the content left after every label has elided still has to fit
+    // the narrowest window the config permits, with the pill at its own floor beside it.
     const usable = MIN_WINDOW - topBarOuterPadding();
     expect(
-      narrowTopBarFloor(),
-      `the bar's rigid content has to fit ${usable}px before the pill takes any of it`,
+      topBarWithEveryLabelElided(),
+      `the bar with every label elided has to fit ${usable}px with the pill's floor beside it`,
     ).toBeLessThanOrEqual(usable);
     expect(SHELL_TOPBAR, "a count stands in for the sentence again").not.toMatch(
       /`\$\{waitingCount\} waiting`/,

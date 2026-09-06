@@ -55,6 +55,15 @@ export function Shell({ keymap, waitingCount, children }: ShellProps) {
         // bar that changed height between surfaces would reflow the terminal underneath
         // every time you switched.
         gridTemplateRows: "var(--topbar-h) 1fr",
+        // One column, and `minmax(0, 1fr)` rather than the implicit `auto` it was. An
+        // implicit track is `auto`, which cannot go below its items' min-content, and the
+        // bar's min-content was 1620: the shell was 1620 wide in a 1440 window and in a
+        // 1280 one alike, measured through the e2e harness. `1fr` alone is not enough
+        // either, since `1fr` is `minmax(auto, 1fr)` and inherits the same floor. What that
+        // cost was not an overflow anybody could see, because `#root` is `overflow: hidden`:
+        // it was a programmatic scroll of 153px the moment focus moved to the right-hand
+        // pane of a split, which took the wordmark and the rail off the left of the window.
+        gridTemplateColumns: "minmax(0, 1fr)",
         height: "100%",
         // `min-height: 0` on the grid itself as well as on the row below it. A grid item
         // defaults to `min-height: auto`, which refuses to shrink below its content, so
@@ -69,8 +78,12 @@ export function Shell({ keymap, waitingCount, children }: ShellProps) {
       <div
         data-testid="shell-body"
         style={{
+          // The rail's `auto`, then the surface's `minmax(0, 1fr)` for the reason the row
+          // above carries: `1fr` is `minmax(auto, 1fr)`, so a surface whose content is wider
+          // than the window would widen this column and the shell with it. A surface that
+          // overflows overflows inside its own box; it never widens the shell.
           display: "grid",
-          gridTemplateColumns: "auto 1fr",
+          gridTemplateColumns: "auto minmax(0, 1fr)",
           minHeight: 0,
           minWidth: 0,
         }}

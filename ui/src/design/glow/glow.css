@@ -1900,15 +1900,29 @@
 /* -------------------------------------------------------------- the top bar */
 
 /*
- * The 56px band, and three slots.
+ * The 56px band, and three slots, as a grid whose tracks are the order things give way in.
  *
  * This rule is layout and nothing else: what goes in the clusters is the surface's, which is
- * phase 2b's. The centre is `margin: 0 auto` on a fixed-width child rather than
- * `justify-content: center` on the row, because the two clusters are different widths and a
- * centred row would put the search pill wherever their difference left it.
+ * phase 2b's.
+ *
+ * **A grid rather than a flex row, and the tracks are the argument.** The left slot is rigid
+ * at `max-content`: the tab labels must not elide, since a tab reading `Setti…` is a place
+ * nobody can find, and the lockup is a mark rather than a control. The centre takes what the
+ * two clusters leave and cannot go below its own `min-content`, which is the pill still
+ * saying its name with its chord beside it. The right slot's `max-content` limit is fed by
+ * grid's maximise step *before* the flexible centre is expanded, so the cluster keeps its
+ * labels while there is room and gives them up only once the centre is at that floor. That
+ * is the design's own order, and a flex row with shrink factors can only approximate it: a
+ * shrink factor takes from everything at once, in proportion, rather than from one thing
+ * until it has nothing left to give.
+ *
+ * The row this replaced was `display: flex` with `flex: 0 1 480px` on the centre, and its
+ * one column was an implicit `auto` track in the shell above it, whose min-content was 1620.
+ * A 1280 window drew this bar 1620 wide with the cluster past the right edge.
  */
 .glow-topbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: max-content minmax(min-content, 1fr) minmax(0, max-content);
   align-items: center;
   gap: var(--sp-5);
   height: var(--h-56);
@@ -1924,28 +1938,42 @@
   flex: none;
 }
 
+/*
+ * The cluster: at the end of its track, and squeezed by it.
+ *
+ * `min-width: 0` is what lets the chips that declare `shrink` actually be squeezed when the
+ * track is, and it only means anything because this slot *fills* its track. `margin-left:
+ * auto`, which is what centred it in the flex row, and `justify-self: end`, which is the
+ * obvious grid spelling of the same picture, both size a grid item to fit-content instead:
+ * the cluster then keeps its natural width and overflows its track leftwards, painting over
+ * the pill. Measured at 1280 before this rule was written: a 507.88px cluster in a 451.96px
+ * track, across the last 20px of the pill including its key cap.
+ */
 .glow-topbar-right {
-  margin-left: auto;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 /*
- * The centre slot: the design's 480 as a basis, and the one thing in this bar that shrinks.
+ * The centre slot: the track the two clusters leave, with the pill centred in it.
  *
- * `margin: 0 auto` is what centres it on the *window* rather than between two clusters of
- * different widths, and it keeps working here: auto margins absorb positive free space, and
- * when the free space is negative they collapse to zero and the flex shrink takes over. So
- * at 1440 the pill is 480 and centred, and at the 1280 minimum the tab row and the cluster
- * take the difference out of it.
+ * `justify-content: center` on a slot that fills its track, rather than `margin: 0 auto` on
+ * the slot. The two draw the same picture and are not the same layout: an auto margin makes
+ * a grid item shrink-to-fit, and measured through the e2e harness that drew the pill at its
+ * 172px min-content at every width, including 1800 where there was room for the design's
+ * whole 480.
  *
- * A basis and not a width, because everything else in the bar is rigid on purpose: the tab
- * labels must not elide, since a tab reading `Setti…` is a place nobody can find, and the
- * chips are `flex: 0 0 auto` each for a reason written beside its own rule. `columns.test.ts`
- * measures what is left for the pill at the narrowest window and fails if it is less than
- * the pill needs to say its own name.
+ * Centred between the two clusters rather than on the window, which is what the design's own
+ * header does. The clusters are different widths, so the track between them has its own
+ * middle; the flex row this replaced claimed the window's and did not deliver it either,
+ * since its three competing auto margins split the slack three ways.
+ *
+ * `min-width: 0` for the shell's own reason: without it this slot could not be narrower than
+ * its content, and the track's min-content floor is the pill's job rather than the slot's.
  */
 .glow-topbar-centre {
-  margin: 0 auto;
-  flex: 0 1 480px;
+  display: flex;
+  justify-content: center;
   min-width: 0;
 }
 

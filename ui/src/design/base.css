@@ -1496,18 +1496,20 @@ select:focus {
  * whole interaction to the palette, so the first character you typed would land in a box
  * that is about to be replaced. The palette is the thing with the results in it.
  *
- * 224 is the design's width and it is a basis rather than a fixed size. It may not
- * *grow*: a field that took the slack would be the widest thing in the bar on a large
- * display and would put the placeholder a long way from the magnifier that explains it.
- * It may shrink, and it is the only control here that may, because it is the only one
- * whose content is a placeholder — everything else in this bar is a fact, and a fact
- * elided to make room for a route is the wrong trade. `columns.test.ts` measures the
- * bar's floor at 720 and it is this give that keeps it under the line.
+ * **It fills the slot it is in, up to the cap the caller passes.** `flex: 1 1 auto` against
+ * the top bar's centre slot, whose track is what the two clusters leave: the width is the
+ * track's, `shell/TopBar.tsx` caps it at the design's own 480, and it is the only control in
+ * that bar that may give way at all, because it is the only one whose content is a
+ * placeholder. Everything else there is a fact, and a fact elided to make room for a route
+ * is the wrong trade.
  *
- * 140 is where it stops. Below that the placeholder has elided past "Search or run" and
- * the control is a magnifier next to a key cap — which is still legible as a search, but
- * is no longer a field, and a control that changes category with the window is the thing
- * the collapse rules exist to avoid.
+ * **Its floor is its own min-content and not a number.** That is the width at which it still
+ * says "Search commands" with its chord beside it, about 172px, and it is what the centre
+ * track's `min-content` base holds it to. This rule carried `min-width: 140px` from a design
+ * whose placeholder was "Search or run" and whose basis was 224: 140 is *under* the floor, so
+ * a bar narrow enough to reach it would have drawn a field that had elided its own name.
+ * `columns.test.ts` measures the floor against the narrowest window the config permits and
+ * `tests/e2e/shell-width.e2e.ts` measures the drawn field at 1280.
  */
 .searchfield {
   display: inline-flex;
@@ -1527,8 +1529,7 @@ select:focus {
   color: var(--tervin-muted);
   font-size: var(--text-control);
   cursor: pointer;
-  flex: 0 1 224px;
-  min-width: 140px;
+  flex: 1 1 auto;
 }
 
 .searchfield:hover {

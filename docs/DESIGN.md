@@ -847,11 +847,23 @@ rather than restating it, and measures the bar, the rail and the well against it
   for the top bar and the status bar: both have a fixed height, so a second line is drawn over the
   surface between them, and a bar that changed height as its contents changed would push the terminal
   around while somebody was reading it. They give way by eliding text and by nothing else. Every field
-  in the status bar is `.truncate`; in the top bar the palette pill is the one thing that gives way,
-  at `flex: 0 1 480px` from the design's own 480, and everything else is rigid on purpose.
+  in the status bar is `.truncate`; in the top bar two things give way and they do it in an order. The
+  palette pill goes first, from the design's own 480 as a *cap* down to its own min-content, which is
+  the width at which it still says its name and shows its chord; the right-hand cluster's labels elide
+  after that; and the tab row never does, because a tab reading `Setti…` is a place nobody can find.
+  `.glow-topbar` is a grid and the order is its three tracks: `max-content` for the lockup and the
+  tabs, `minmax(min-content, 1fr)` for the pill, `minmax(0, max-content)` for the cluster. Grid feeds
+  the cluster's `max-content` limit before it expands the flexible centre, which is what makes the
+  order an order rather than a proportion.
+  **The shell's own tracks are `minmax(0, 1fr)`, so no surface can widen the shell.** `1fr` is
+  `minmax(auto, 1fr)` and inherits its items' min-content floor: with the implicit `auto` track the
+  shell had, the bar's 1620px min-content made the whole shell 1620 wide in a 1280 window, invisible
+  behind `overflow: hidden` and reachable by a programmatic scroll. A surface that overflows now
+  overflows inside its own box.
   **Neither bar collapses anything.** Both did below 860px, and moving the navigation out of the bar
   onto the rail is what paid for it. `columns.test.ts` measures the bar at the narrowest window the config permits
-  and fails if a `surface-collapsed` button returns.
+  and fails if a `surface-collapsed` button returns, and `tests/e2e/shell-width.e2e.ts` measures the
+  drawn bar and the shell in a real window at both widths.
 - Panes, drawers and bottom panels are user-resizable by dragging their divider, and those sizes persist.
 - **Nothing is fixed-position over terminal output, and the toast host is the one exception.** A notice
   is an interruption rather than a zone, and it used to be drawn as one: a full-bleed rail between the

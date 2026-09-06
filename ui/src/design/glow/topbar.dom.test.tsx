@@ -10,8 +10,8 @@
  * under impossible to render without the whole workspace behind it. Phase 2b fills the
  * slots.
  *
- * What is worth asserting is that the three slots stay three, in order, with the centre
- * centred on the *window* rather than between the two clusters.
+ * What is worth asserting is that the three slots stay three, in order, and that the band
+ * is the grid whose tracks decide what gives way first.
  */
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -81,14 +81,21 @@ describe("the Glow top bar", () => {
     expect(container.querySelectorAll(".glow-topbar > *")).toHaveLength(3);
   });
 
-  it("draws_the_band_at_the_top_rung_and_centres_the_middle_on_the_window", () => {
+  it("draws_the_band_at_the_top_rung_and_centres_the_middle_in_the_track_the_clusters_leave", () => {
     // 56 is `--h-56`, which `base.css` describes as the command bar's own rung and which
-    // nothing else in the product was tall enough to read. The centring is `margin: 0 auto`
-    // on the middle child rather than `justify-content: center` on the row: the two clusters
-    // are different widths, and a centred row would put the search pill wherever their
-    // difference left it, which is to say it would move when the branch name changed.
+    // nothing else in the product was tall enough to read.
+    //
+    // The centring is `justify-content: center` inside the middle slot rather than
+    // `margin: 0 auto` on it. The two are the same picture and not the same layout: an auto
+    // margin on a grid item makes the item shrink-to-fit, which drew the pill at its
+    // 172px min-content at every width including 1800. The middle slot fills its own track
+    // and the pill is centred inside it, which is centred between the two clusters. Not
+    // centred on the *window*: the clusters are different widths, and a track between them
+    // has its own middle. The row this replaced claimed the window and did not deliver it
+    // either, since three competing auto margins split the slack three ways.
     expect(rule(".glow-topbar")).toContain("height: var(--h-56)");
-    expect(rule(".glow-topbar-centre")).toContain("margin: 0 auto");
+    expect(rule(".glow-topbar-centre")).toContain("justify-content: center");
+    expect(rule(".glow-topbar-centre")).not.toContain("margin: 0 auto");
     expect(rule(".glow-topbar")).not.toContain("justify-content");
   });
 });
