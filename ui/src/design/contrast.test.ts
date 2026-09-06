@@ -1010,8 +1010,8 @@ describe("the chrome's text at the size it is drawn", () => {
     "--text-meta": 11.5,
     "--text-chip": 10.5,
     // An alias of `--text-chip`, and in the table under its own name because it is the
-    // rung `.tag` and `.nav-badge` read: the smallest type the product draws, which is
-    // the rung the exit criterion is pointed at.
+    // rung `.tag` reads: the smallest type the product draws, which is the rung the exit
+    // criterion is pointed at. `.nav-badge` read it too until the rule went with the dock.
     "--text-tag": 10.5,
   };
 
@@ -1405,9 +1405,10 @@ describe("the chrome's text at the size it is drawn", () => {
    * list on its own.
    *
    * **`--tervin-dim`, five entries, Glow only, 3.55 to 3.83.** The ink every timestamp,
-   * key cap, placeholder and directory prefix is drawn in, at 10.5px in `kbd` and
-   * `.nav-badge`, which is the worst combination of a low ratio and a small size the
-   * product has under any chrome. The design gives three inks and the product needs four,
+   * key cap, placeholder and directory prefix is drawn in, at 10.5px in `kbd`, which is the
+   * worst combination of a low ratio and a small size the product has under any chrome.
+   * `.nav-badge` was the second rule at that size and went with the footer dock, which
+   * moves nothing here: `kbd` still draws this ink at the floor. The design gives three inks and the product needs four,
    * so Glow's `dim` is a grey chosen in `themes.ts` a step below the design's `muted` and
    * it recedes further than WCAG allows text to. The flat chromes are **not** here: their
    * `dim` was `#5E5E6A` and `#93939F` and sat under AA until both moved to `#80808B` and

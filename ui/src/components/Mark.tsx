@@ -50,9 +50,12 @@ export function Mark({ size = 20 }: { size?: number }) {
       height={size}
       viewBox="0 0 64 64"
       // Decorative, where this used to name itself "Tervin". The one place it is drawn is
-      // beside the wordmark, and the wordmark's `alt` is the product's name: two graphics
-      // of the same word inside one button announce it twice. A call site that ever draws
-      // the mark on its own has to give it a name, because this does not.
+      // the identity menu's footer in `shell/Identity.tsx`, beside the build version, and
+      // the sentence on that line already says the product's name: a screen reader
+      // announcing a logo before a version number reads a picture as a fact. The top bar's
+      // lockup is the wordmark image alone, which carries the same glyph inside it, so the
+      // mark is not drawn there at all. A call site that ever draws the mark on its own has
+      // to give it a name, because this does not.
       aria-hidden="true"
       className="tervin-mark"
       style={{ flex: "none", display: "block" }}

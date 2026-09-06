@@ -266,10 +266,18 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // the tab row draws, in tab order, because those are the moves a working session makes
   // and a hand should not have to know where Overview sits on the rail to reach Agents.
   // ⌘6 to ⌘0 are the rest in rail order. `SURFACES` in `App.tsx` is the list; this table
-  // is the one place its ids are written a second time, because `App.tsx` imports this
-  // module and the reverse would be a cycle. So
+  // writes its ids a second time, because `App.tsx` imports this module and the reverse
+  // would be a cycle. So
   // `every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does` in
   // `app.keybindings.dom.test.tsx` holds the two together from a file that can see both.
+  //
+  // **Two other files write surface ids too, and both are bound.** This used to say the
+  // table was the only second writing, and it was not: `design/glow/icons.tsx`'s
+  // `RAIL_ICONS` writes all twelve as the keys of the glyph table, held by a type rather
+  // than a test, since `RailIconName` is `keyof typeof RAIL_ICONS` and `SurfaceRail.tsx`'s
+  // `RailGlyph` takes it; and `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the four
+  // with nothing behind them, held by `empty.dom.test.tsx` against `SURFACES` and against
+  // what `App.tsx` renders. A second writing is allowed here; an unbound one is not.
   //
   // **A user who had already rebound one keeps their chord** through every one of those
   // moves. Overrides are stored against the action id — `surface.history`, never `mod+8`

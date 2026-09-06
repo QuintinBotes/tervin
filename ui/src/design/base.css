@@ -2616,26 +2616,28 @@ select:focus {
 }
 
 /*
- * The nav badge: a bare count, and deliberately not a chip.
+ * The nav badge: a bare count, and why its rule is not here.
  *
- * A number beside a surface label in the top bar. No border, no fill, no dot — a chip
- * around a single digit is a control-shaped thing that cannot be pressed, and the
- * button it sits inside is already the target. 10.5px is the floor and `--text-tag` is
- * the rung; tabular figures because 1 and 2 must not move the label beside them as the
- * count changes.
+ * `.nav-badge` was a number beside a surface label in the footer dock's rows. The dock went
+ * with phase 2b and the surface rail draws the Glow `Rail`'s own `.glow-rail-badge`
+ * instead, so no element in `ui/src` wore this rule any more. It went the way `.zone-bar`,
+ * `.zone-rail` and `.chip-waiting` went: a rule with nothing wearing it is worse than no
+ * rule at all, because the next person to need a count beside a label finds a ready-made
+ * one and wears it without re-taking any of the decisions in it.
  *
- * `--tervin-dim` rather than a state colour: three surfaces carry one of these and they
- * count three different things, so a colour here would be three meanings on one hue.
- * What the number counts is the button's accessible name and its tooltip, which are
- * derived together in `badgeFor`.
+ * **Two of those decisions are worth keeping, and this is where they are kept.** The first
+ * is that a count beside a label is a bare number and never a chip: no border, no fill, no
+ * dot, because a chip around a single digit is a control-shaped thing that cannot be
+ * pressed, inside a button that already is the target. Tabular figures belong to the same
+ * decision, since 1 and 2 moving the label beside them is what a count drawn as text costs
+ * if nothing holds the advance.
+ *
+ * The second is the ink. This rule read `--tervin-dim` rather than a state colour, because
+ * the surfaces that carry a count count different things and a colour there would be
+ * several meanings on one hue. The rail's badge answers that differently and honestly: it
+ * is amber because it counts exactly one thing, what is waiting on you. Both derive the
+ * number and the sentence naming it from `badgeFor`, so nothing about the derivation moved.
  */
-.nav-badge {
-  font-family: var(--font-mono);
-  font-size: var(--text-tag);
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-  color: var(--tervin-dim);
-}
 
 /*
  * A field's list: the framed box a Settings field puts its rows in.

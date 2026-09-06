@@ -574,11 +574,18 @@ function ReturnLink() {
 }
 
 /**
- * The band's one button, and the context inspector's only on-screen affordance.
+ * The band's third control, and the context inspector's only on-screen affordance.
  *
- * Everything else in this line is text, on purpose. The inspector shipped reachable by
- * `⌘B` and by one row of the palette: a chord a first-run user has not been told, and a
- * list they have to know to open.
+ * **The band draws up to three controls and every other field in it is text.** This one is
+ * always there; `ThreadState` above becomes a button exactly while the focused pane is
+ * running a Thread the window still holds, and `ReturnLink` is drawn exactly while a reveal
+ * left somewhere to return to. All three are conditions about what the store has, so the
+ * ordinary band under a shell pane is this button and a line of facts. A field that is a
+ * fact stays a `<span>`, because a fact you can press is a fact that looks like it does
+ * something.
+ *
+ * The inspector shipped reachable by `⌘B` and by one row of the palette: a chord a
+ * first-run user has not been told, and a list they have to know to open.
  *
  * **Labelled with what pressing it does, never with the state it is in.** A control
  * reading `inspector` beside an inspector that is already open reads as a label for the

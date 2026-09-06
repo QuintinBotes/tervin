@@ -281,12 +281,16 @@ not 100. `bar.dom.test.tsx`: 8 tests.
 
 ### Sparkline: `.glow-sparkline`
 
-`Sparkline({ series, width, height, colour, filled? })`. An SVG path built by
+`Sparkline({ series, width, height, colour, gradient?, filled? })`. An SVG path built by
 `sparkline-path.ts`, which is `Components.dc.html` line 302 ported verbatim and checked
 against the design file's own twelve-point sample at 88 by 26. `filled` adds the closed area
 under it at `fill-opacity: 0.28`. **A `null` series, or one shorter than two, renders the
 words "no tokens reported"** rather than a flat line: an absent series and a series of
-zeroes are different facts. `colour` is a token reference, never a literal.
+zeroes are different facts. `colour` is a token reference, never a literal, and `gradient`
+is two of them: an SVG stroke cannot take a CSS gradient string, so a caller that wants a
+blend gets a `<linearGradient>` declared in the element, with an id per instance because a
+paint server is addressed across the whole document. The area keeps the flat `colour` even
+then, since a fill and a stroke from one paint server are the same colour at the same x.
 `sparkline.dom.test.tsx`: 8 tests, four of them about the ported path.
 
 ### Icons: `icons.tsx`
@@ -654,13 +658,22 @@ describes, and it opens Review. `gitchip.dom.test.tsx`: 5 tests.
 
 ### TokenSparkline: the shape of what is being spent, where a runtime said
 
-`TokenSparkline()`, no props. The Glow `Sparkline` at the design's **40 by 20**, stroked in the
-accent, over the sum of the running Threads' `costSeries` normalised against its own peak. **It
-draws no element at all** when nothing is running, when nothing running reported tokens, or when one
-reading has arrived: the library's "no tokens reported" sentence is right inside a chart and wrong
-in a band, where a field with nothing behind it draws nothing. Its two forgetting tests are
-here too, because the series is the sparkline's input and nothing on screen could ever have
-said it had leaked. `tokensparkline.dom.test.tsx`: 8 tests.
+`TokenSparkline()`, no props. The Glow `Sparkline` at the design's **40 by 20**, over the sum of the
+running Threads' `costSeries` normalised against its own peak. **It draws no element at all** when
+nothing is running, when nothing running reported tokens, or when one reading has arrived: the
+library's "no tokens reported" sentence is right inside a chart and wrong in a band, where a field
+with nothing behind it draws nothing.
+
+**Stroked with the design's two-stop gradient**, `--tervin-role-coder` to `--tervin-accent`, which
+is the same pair and the same shape the mark uses: a `<linearGradient>` inside the SVG, because no
+chrome writes a gradient in a form a stroke can read. It was drawn in the flat accent for one task
+on the argument that no such token exists, and that was the wrong end of it. A blend here is a
+state and not decoration, which is what lets it past decision 1: the element exists only while a
+running Thread is reporting tokens, so nothing idle can carry it. `design/live.ts` says why it is
+therefore absent from `GRADIENT_AT_REST_SELECTORS` even though the stylesheet census cannot see it.
+
+Its two forgetting tests are here too, because the series is the sparkline's input and nothing on
+screen could ever have said it had leaked. `tokensparkline.dom.test.tsx`: 10 tests.
 
 ### HealthDot: who owns the panes
 
@@ -1086,24 +1099,29 @@ across the 32 square's diagonal is 1.4px, the weight `line` carries wherever els
 the next begins, so no seam is a blend; and under each chrome every seam measures at least
 as far apart as `bg` against `line`.
 
-### Nav badge — `.nav-badge`
+### Nav badge: the rule that went with the dock
 
-A bare count beside a surface label: 10.5px mono, tabular figures, `--dim`, **no chip**. A
-chip around one digit is a control-shaped thing that cannot be pressed, inside a button
-that can. Tabular figures because 1 and 2 must not move the label beside them as the count
-changes. `--dim` rather than a state colour: the surfaces that carry one count different
-things, so a colour would be several meanings on one hue, and what the number counts is the
-button's accessible name and its tooltip, derived together.
+**There is no `.nav-badge` rule any more, and this entry is what it decided.** It was the
+footer dock's count beside a surface label: 10.5px mono, tabular figures, `--dim`, **no
+chip**. The dock went with phase 2b and the surface rail draws the Glow `Rail`'s own
+`.glow-rail-badge` instead, which is amber and counts one thing, what is waiting on you.
+Both read the same `badgeFor`, so nothing about the derivation moved.
 
-**The rule has no wearer, and that is a leftover of the shell rather than a decision.** It
-was the footer dock's badge; the dock went with phase 2b and the surface rail draws the
-Glow `Rail`'s own `.glow-rail-badge` instead, which is amber and is a count of what is
-waiting on you. Both read the same `badgeFor`, so nothing about the derivation moved. The
-rule and its two censuses in `contrast.test.ts` are still in the tree, and
-`draws_the_nav_badge_as_a_bare_count_with_no_border_and_no_fill` in `components.test.ts`
-now reads a call site in `App.tsx` that is not there, which makes its last assertion
-vacuous. Deleting the rule is the `.chip-waiting` treatment and is a change to the
-stylesheet rather than to this document.
+Two decisions are worth keeping and are kept in `base.css`, as prose where the rule was.
+A count beside a label is a bare number and never a chip: a chip around one digit is a
+control-shaped thing that cannot be pressed, inside a button that can. Tabular figures
+belong to that, because 1 and 2 must not move the label beside them as the count changes.
+And the ink was `--dim` rather than a state colour, because the surfaces that carried one
+counted different things and a colour would have been several meanings on one hue; the
+rail's badge can be amber precisely because it counts only the one.
+
+Deleting it was the `.chip-waiting` treatment: an orphaned rule is worse than an absent one,
+because the next person to want a count beside a label finds a ready-made treatment and
+wears it without re-taking any of the decisions in it.
+`keeps_no_nav_badge_rule_in_the_sheet_now_that_nothing_wears_one` in `components.test.ts`
+now holds both directions, the sheet declaring no such rule and no source wearing the class.
+It replaced a test whose last assertion had gone vacuous: the call site in `App.tsx` was
+gone, `indexOf` returned -1, and the check ran against the whole file from position 0.
 
 ### Tab label
 

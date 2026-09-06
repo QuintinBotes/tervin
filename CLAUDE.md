@@ -51,7 +51,12 @@ tervin daemon start      # also: status, stop
 # Rust tests, including real PTYs and real subprocesses. `--no-fail-fast` because
 # without it one failing binary stops the run and understates the total.
 cargo test --workspace --no-fail-fast
-pnpm exec vitest run     # UI tests
+
+# UI tests. `--maxWorkers=4` because an uncapped run starved on a loaded machine on
+# 2026-09-03: workers timed out at 416 to 921 seconds against a load average of 51 and 70,
+# with no assertion failure anywhere, and every file named in the timeout passed in
+# milliseconds when run alone. The cap is a bound on how many the run competes with.
+pnpm exec vitest run --maxWorkers=4
 pnpm typecheck           # both projects: tsconfig.json, then tests/e2e/tsconfig.json
 cargo fmt && cargo clippy
 ```
@@ -253,10 +258,18 @@ Breaking one of these looks harmless and is not.
   draws those five, and `marks_the_surface_you_are_on_exactly_once_in_each_rendering` in
   `shell/shell.dom.test.tsx` walks every surface through both so the two renderings cannot
   disagree about where you are.
-  **`lib/keymap.ts` writes the twelve ids a second time** and cannot avoid it, because
-  `App.tsx` imports that module and the reverse would be a cycle;
+  **Three files write surface ids a second time, and each of the three is bound back to
+  the one list.** `lib/keymap.ts`'s action table writes all twelve and cannot avoid it,
+  because `App.tsx` imports that module and the reverse would be a cycle;
   `every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does` in
-  `app.keybindings.dom.test.tsx` sees both files and fails when they disagree. **Four are
+  `app.keybindings.dom.test.tsx` sees both files and fails when they disagree.
+  `design/glow/icons.tsx`'s `RAIL_ICONS` writes all twelve as the keys of the glyph table,
+  and what binds it is a type rather than a test: `RailIconName` is `keyof typeof
+  RAIL_ICONS`, `SurfaceRail.tsx`'s `RailGlyph` takes that parameter, and a surface with no
+  glyph fails to compile. `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the four that
+  have nothing behind them, and `empty.dom.test.tsx` fails both ways on it: on an id
+  `SURFACES` does not hold, which nothing would ever reach, and on one `App.tsx` renders a
+  surface for anyway, which would draw the absence over something built. **Four are
   not built yet**, Overview, Board, Runs and Insights, and each says so on its own face
   and names the specification, because a surface missing from the rail is this defect and
   one that switches to a blank rectangle is a silent disabled control.

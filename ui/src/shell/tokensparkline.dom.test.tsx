@@ -93,6 +93,53 @@ describe("the token sparkline", () => {
     expect(svg.querySelector("path")?.getAttribute("d")).toMatch(/^M[\d. ]+L/);
   });
 
+  it("strokes_the_line_with_the_designs_two_stop_gradient_rather_than_a_flat_accent", () => {
+    // The design strokes this line cyan to violet, and the product drew it flat because no
+    // chrome writes a gradient a stroke can read. The mark had already answered that: a
+    // `<linearGradient>` of two token stops declared inside the SVG. A blend on an idle
+    // element would be the decoration decision 1 refuses, and this element is not idle:
+    // there is no sparkline at all unless a running Thread is reporting tokens, which every
+    // other test in this file is about.
+    useWorkspace.setState({ threads: { thr_1: thread() } });
+    report("thr_1", [100, 260, 400]);
+
+    const svg = line()!;
+    const stops = [...svg.querySelectorAll("linearGradient stop")];
+    // Token references at both ends. A literal here would be a colour written into a
+    // component, which is the one thing the design directory refuses outright.
+    expect(stops.map((stop) => stop.getAttribute("stop-color"))).toEqual([
+      "var(--tervin-role-coder)",
+      "var(--tervin-accent)",
+    ]);
+
+    // And the line reads that definition rather than a colour of its own, matched against
+    // the id the gradient actually declares: a stroke pointing at a paint server that is
+    // not there paints nothing, and the line would simply vanish.
+    const id = svg.querySelector("linearGradient")!.getAttribute("id");
+    expect(id).toBeTruthy();
+    expect(svg.querySelector("path")!.getAttribute("stroke")).toBe(`url(#${id})`);
+  });
+
+  it("gives_two_sparklines_on_one_page_a_paint_server_each", () => {
+    // The id is per instance for a reason a single mounted component cannot show: a paint
+    // server is addressed across the whole document, so two lines sharing one id means the
+    // second definition answers for both.
+    useWorkspace.setState({ threads: { thr_1: thread() } });
+    report("thr_1", [100, 260, 400]);
+
+    const { container } = render(
+      <>
+        <TokenSparkline />
+        <TokenSparkline />
+      </>,
+    );
+    const ids = [...container.querySelectorAll("linearGradient")].map((node) =>
+      node.getAttribute("id"),
+    );
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+  });
+
   it("draws_nothing_at_all_when_no_runtime_has_reported_tokens", () => {
     useWorkspace.setState({ threads: { thr_1: thread() } });
 

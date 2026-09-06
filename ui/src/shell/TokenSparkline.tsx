@@ -82,9 +82,19 @@ export function TokenSparkline() {
         series={series}
         width={WIDTH}
         height={HEIGHT}
-        // The accent, which is what the design strokes it with: the design's own stroke is
-        // the cyan-to-violet gradient and no chrome writes a gradient a stroke can read, so
-        // this is the flat end of it. A colour reference and never a literal.
+        // The design's own stroke, which is the cyan-to-violet gradient. No chrome token
+        // carries it in a form a stroke can read, so it is declared inside the SVG as a
+        // paint server, the way `components/Mark.tsx` declares the mark's fill, and the two
+        // stops are the colours the design's gradient runs between: `--tervin-role-coder`,
+        // the design's cyan under every chrome, read through the Coder role because no
+        // chrome token carries that hue alone, and `--tervin-accent`, Glow's violet and each
+        // flat chrome's own accent. Colour references and never literals.
+        //
+        // **A gradient here is a state and not decoration**, which is what lets it past
+        // decision 1. This element exists only while a running Thread is reporting tokens,
+        // so what carries the blend is a live readout by construction; `colour` below is the
+        // fallback the library uses when no stops are passed, and nothing here passes none.
+        gradient={["var(--tervin-role-coder)", "var(--tervin-accent)"]}
         colour="var(--tervin-accent)"
       />
     </span>

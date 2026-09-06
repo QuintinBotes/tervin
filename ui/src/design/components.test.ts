@@ -1000,18 +1000,21 @@ describe("the chrome swatch, the nav badge and the tab label", () => {
     expect(settings.text).toMatch(/linear-gradient\(135deg, \$\{c\.tokens\.bg\}/);
   });
 
-  it("draws_the_nav_badge_as_a_bare_count_with_no_border_and_no_fill", () => {
-    const badge = rule(".nav-badge");
-    expect(declaration(badge, "font-size")).toBe("var(--text-tag)");
-    expect(declaration(badge, "color")).toBe("var(--tervin-dim)");
-    expect(declaration(badge, "border")).toBeNull();
-    expect(declaration(badge, "background")).toBeNull();
-    // Tabular figures, because 1 and 2 must not move the label beside them as the count
-    // changes — the badge sits inside the button, before nothing and after the label.
-    expect(declaration(badge, "font-variant-numeric")).toBe("tabular-nums");
-    const app = SOURCES.find((s) => s.name === "App.tsx")!;
-    const badgeTag = openingTag(app.text, app.text.indexOf('className="nav-badge"'));
-    expect(badgeTag).not.toMatch(/chip/);
+  it("keeps_no_nav_badge_rule_in_the_sheet_now_that_nothing_wears_one", () => {
+    // This test used to read the rule and then check the call site in `App.tsx` for a
+    // chip. The dock that drew the badge went with phase 2b, `indexOf` returned -1, and
+    // `openingTag` was handed the whole file from position 0: the last assertion passed on
+    // text that had nothing to do with a badge. So the claim is inverted rather than
+    // repaired. An orphaned rule is worse than an absent one, because the next person to
+    // want a count beside a label finds a ready-made treatment and wears it without
+    // re-taking any of the decisions in it, and the argument survives as prose in the sheet
+    // where a reader looking for the rule will find it.
+    expect(rules().filter((r) => r.selector.includes(".nav-badge"))).toEqual([]);
+
+    // Both halves, because deleting the rule while a call site kept the class would be the
+    // same defect the other way up: an element asking for a treatment nothing declares.
+    const wearing = SOURCES.filter((s) => s.text.includes("nav-badge")).map((s) => s.name);
+    expect(wearing).toEqual([]);
   });
 
   it("gives_the_tab_chrome_only_while_it_is_the_near_end_of_the_well", () => {

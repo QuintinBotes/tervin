@@ -245,9 +245,12 @@ const triggerFirePorts: TriggerFirePorts = {
  *
  * **`tab` is a second rendering, not a second list.** The v3 shell draws the whole
  * twelve on a rail and the five most-used of them as a tab row over the surface, so the
- * flag says which member appears twice. `TAB_SURFACES` below is that filter, and the
- * shell's tab row reads it when the shell task lands; nothing in this tree reads it yet,
- * and a literal of five ids anywhere would be the same defect one list higher up.
+ * flag says which member appears twice. `TAB_SURFACES` below is that filter, and
+ * `shell/TopBar.tsx`'s tab row is what reads it; a literal of five ids there would be the
+ * same defect one list higher up. The rail draws all twelve and the row draws those five,
+ * and `marks_the_surface_you_are_on_exactly_once_in_each_rendering` in
+ * `shell/shell.dom.test.tsx` walks every surface through both renderings, so they cannot
+ * disagree about where you are.
  *
  * **Four of these are not built in this tree yet**, Overview, Board, Runs and Insights,
  * and each draws an `Empty` naming the specification. Specs is not among them: it draws

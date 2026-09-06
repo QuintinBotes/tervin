@@ -1334,14 +1334,27 @@ this tree and say so on their own faces. Plan's component draws Specs until phas
 plan review into it; Tasks was retired in phase 2b, its background work now drawn by the Deck.
 
 **Chrome and palette are two types, and the well belongs to the chrome.** A `ChromeTheme` is the
-workspace furniture and there are exactly two, Paper and Graphite; a `TerminalPalette` is the
-sixteen ANSI colours, the foreground and the cursor, and fifteen ship. A palette carries **no
-background at all**, because the terminal well is `ChromeTheme.tokens.well`, and `tokens.wellAlt`
-replaces it while a program owns the alternate screen; that second well, not the ordinary one, is
-the darkest colour either chrome writes. The two are chosen independently and "follow the system
-light/dark setting" moves the chrome alone, because a user whose room gets dark must not watch
-powerlevel10k change colour. A component never branches on which chrome is active, only tokens do,
-and `app.chromeswitch.dom.test.tsx` walks the mounted workspace under both.
+workspace furniture and there are exactly three, Glow, Graphite and Paper, with Glow the one a new
+workspace starts on; a `TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor,
+and fifteen ship. A palette carries **no background at all**, because the terminal well is
+`ChromeTheme.tokens.well`, and `tokens.wellAlt` replaces it the moment a program claims the
+alternate screen.
+
+**That second well is the floor, and the ordinary one is not.** `wellAlt` is `#050506` under all
+three chromes and is the darkest colour any of them writes, strictly and with no exceptions, which
+`design/chrome.test.ts` measures against every property `applyChrome` writes, compositing a
+translucent value over its own chrome's page first. The ordinary well is free to sit above the
+chrome around it and does: Glow's `#0D0E14` is lighter than that chrome's own page, and under
+Graphite four of the chrome's colours are darker than the well. A well is identified by being a
+bounded surface with its own edge, corner and interior palette rather than by being the darkest
+thing in the room, and the rule had to move down a surface to say so, because one making the
+ordinary well the floor forbids the second well outright. `docs/DESIGN.md`'s well section carries
+the argument and the table.
+
+The two are chosen independently and "follow the system light/dark setting" moves the chrome alone,
+because a user whose room gets dark must not watch powerlevel10k change colour. A component never
+branches on which chrome is active, only tokens do, and `app.chromeswitch.dom.test.tsx` walks the
+mounted workspace under all three.
 
 **The palette registry is module state, and its load order is load-bearing.** One function resolves the
 fifteen and any a user registered, and it is called from `TerminalPane` and from the store, neither

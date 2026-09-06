@@ -79,12 +79,16 @@ written out in [`ui/src/design/themes.ts`](../ui/src/design/themes.ts) rather th
 anchors by `color-mix`, which is what makes each of them measurable: a mixed value cannot be held
 above a contrast floor or below the well's luminance by a test.
 
-**Fifteen of the tokens are not colours**, and they sit in the second table below rather than this
-one: a filter function, a gradient, three glows and three elevations written as box-shadows, the
-mark's two glow opacities, and five corners written as lengths. They are chrome tokens anyway,
-because the set `applyChrome` writes is the set `chrome.test.ts` measures and `design-doc.test.ts`
-reads back, and a value defined outside it is one nothing is asked to hold. `chrome.test.ts` names
-each of them as `NOT_A_COLOUR` and skips it; a token in neither the colour scan nor that list fails.
+**Seventeen properties are skipped by the colour scan, and fifteen of them are the second table
+below**: a filter function, a gradient, three glows and three elevations written as box-shadows, the
+mark's two glow opacities, and five corners written as lengths. The other two are the diff tints,
+`--tervin-diff-add` and `--tervin-diff-del`, which stay in *this* table beside the colours they are
+mixed from: each is a `color-mix` over whatever surface the row sits on, so it has no resolved value
+to measure until something is behind it, and moving it away from the greens and reds it blends would
+hide where its colour comes from. They are chrome tokens either way, because the set `applyChrome`
+writes is the set `chrome.test.ts` measures and `design-doc.test.ts` reads back, and a value defined
+outside it is one nothing is asked to hold. `chrome.test.ts` names all seventeen as `NOT_A_COLOUR`
+and skips them; a token in neither the colour scan nor that list fails.
 
 The property names are what a call site writes. Where Paper Chrome's own name differs it is in
 brackets: the brief's `raised`, `hairline` and `accent` are 167 call sites' `--tervin-raised`,
@@ -128,8 +132,9 @@ is not this one.
 | `--tervin-role-reviewer` | `#8B5CF6` | `#8B5CF6` | `#8B5CF6` | The Reviewer role |
 | `--tervin-role-custom` | `#B8BAC6` | `#B8BAC6` | `#B8BAC6` | A role the product did not name |
 
-And the fifteen that are not colours. They are in the same set, written by the same function, and
-`chrome.test.ts` skips each by name rather than by pattern.
+And the fifteen materials, which are the rest of what the colour scan skips: the two it skips and
+does not print here are the diff tints in the table above. They are in the same set, written by the
+same function, and `chrome.test.ts` skips each by name rather than by pattern.
 
 | Property | Glow | Graphite | Paper | Use |
 |---|---|---|---|---|
@@ -438,8 +443,9 @@ itself, so this paragraph cannot drift from it the way it did for a release:
 - `--tervin-well-accent` at 3.93 to 4.36:1, **nine** pairs, three under each chrome. One finding
   rather than three: the well's interior is one pinned set for every chrome, so the accent inside
   the well produces the same three misses three times over.
-- `--tervin-dim` at 3.55 to 3.83:1, **five** pairs, **Glow** only, drawn at the 10.5px floor by `kbd`
-  and `.nav-badge`. It is a third grey chosen to recede, and it recedes further than the rule allows.
+- `--tervin-dim` at 3.55 to 3.83:1, **five** pairs, **Glow** only, drawn at the 10.5px floor by `kbd`,
+  which is the last rule in the sheet that draws it there now that `.nav-badge` has gone with the
+  dock. It is a third grey chosen to recede, and it recedes further than the rule allows.
   The flat chromes are no longer here: theirs sat under AA until they moved to `#80808B` and
   `#6E6E79`, and the two now measure 4.71 under Graphite and 4.59 under Paper on their worst
   surface, both of which `contrast.test.ts`'s `WORST` table asserts.

@@ -255,6 +255,9 @@ beforeEach(() => {
     activeMode: "",
     broadcast: null,
     inspectorForceClosed: false,
+    // Reset for the same reason as the rest: a reveal left behind by one test draws a
+    // `Back to …` in the next test's band, which is a control that test never asked for.
+    returnPlace: null,
     // A level left behind by one test would name itself in the next one's bar, from a
     // settings row that test never wrote.
     disclosure: DEFAULT_DISCLOSURE,
@@ -754,13 +757,18 @@ describe("the bar's place", () => {
 });
 
 /**
- * The bar's one control.
+ * The bar's inspector toggle, and the two controls it shares the band with.
  *
  * Spec 15.5 asks for it and it was not built: on Terminal, Plan, Review and History there
  * was nothing to press, and the context inspector could only be reached by `⌘B`, a chord
- * a first-run user has not been told, or by finding a row in the palette. Everything else
- * in this line is text on purpose, so the assertions below are as much about the count of
- * buttons as about the one that is there.
+ * a first-run user has not been told, or by finding a row in the palette.
+ *
+ * **The claim below used to be that this is the band's only control, and it was passing
+ * vacuously.** The fixture had no Thread and no `returnPlace`, so the two conditional
+ * controls were not drawn and the count of one was a count of the fixture. The band draws
+ * three, each on its own condition, and what is worth holding is the shape rather than the
+ * number: every control in it is at the band's own rung, and every field beside them is a
+ * fact drawn as text. So the fixture now has all three on screen.
  */
 describe("the bar's inspector toggle", () => {
   /**
@@ -777,18 +785,32 @@ describe("the bar's inspector toggle", () => {
     return button as HTMLButtonElement;
   }
 
-  it("is the only control in the band, and every field beside it is text", () => {
+  it("every_control_in_the_band_is_a_band_button_and_every_field_beside_them_is_text", () => {
+    // All three conditions satisfied at once, so the claim is about the band the product
+    // draws at its fullest rather than about the one the fixture happened to leave.
     useWorkspace.setState({
-      panes: { pane_1: pane() },
+      panes: { pane_1: pane({ threadId: THREAD }) },
       tabs: [tab()],
       activeTabId: "tab_1",
+      threads: { [THREAD]: thread() },
+      activeThreadId: THREAD,
+      returnPlace: {
+        label: "Back to the pane",
+        surface: "terminal",
+        tabId: "tab_1",
+        paneId: "pane_1",
+        threadId: null,
+      },
+      // Two ahead, because the branch slot is drawn only where it has news: a repository
+      // level with the focused pane inside it and nothing to say draws no element, which
+      // would leave this fixture without a field to make the second half of the claim on.
       gitStatus: {
         root: "/Users/dev/proj",
         branch: "v1",
         head_sha: null,
         detached: false,
         upstream: null,
-        ahead: 0,
+        ahead: 2,
         behind: 0,
         files: [],
         dirty: false,
@@ -797,11 +819,35 @@ describe("the bar's inspector toggle", () => {
     });
     // The whole band rather than the band minus a landmark, which is what the rail's
     // form of this claim had to say: the surface dock lived in that zone and was nine
-    // buttons. The dock is not here. The slots are facts, and a fact you can press is a
-    // fact that looks like it does something.
-    const buttons = [...bar().querySelectorAll("button")];
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0]!.getAttribute("data-testid")).toBe("bar-inspector");
+    // buttons. The dock is not here.
+    const el = bar();
+    const controls = ["bar-inspector", "bar-return", "bar-thread-state"];
+    const buttons = [...el.querySelectorAll("button")];
+    expect(buttons.map((button) => button.getAttribute("data-testid")).sort()).toEqual(controls);
+    // Each at the band's own rung, which is the whole of why the Glow button gained one:
+    // this band is 28 with `overflow: hidden`, and a 32px control in it is clipped.
+    for (const button of buttons) {
+      expect(
+        button.classList.contains("is-band") || button.classList.contains("bar-link"),
+        `${button.getAttribute("data-testid")} is not at the band's rung`,
+      ).toBe(true);
+    }
+
+    // And the other direction, which is the half that decays: every remaining slot is a
+    // fact, and a fact you can press is a fact that looks like it does something. Read off
+    // the slots the band actually drew rather than off a list restated here, so a field
+    // that becomes a control fails this without anyone remembering to add it.
+    const fields = [...el.querySelectorAll("[data-testid]")].filter(
+      (node) => !controls.includes(node.getAttribute("data-testid") ?? ""),
+    );
+    expect(fields.map((node) => node.getAttribute("data-testid")).sort()).toEqual([
+      "bar-agents",
+      "bar-disclosure",
+      "bar-git",
+      "bar-shell",
+    ]);
+    expect(new Set(fields.map((node) => node.tagName))).toEqual(new Set(["SPAN"]));
+    expect(fields.filter((node) => node.querySelector("button") !== null)).toEqual([]);
   });
 
   it("names what pressing it does rather than the state it is in", () => {
