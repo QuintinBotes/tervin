@@ -34,6 +34,9 @@ import { borderForKind, deckGroup, threadStatus } from "../lib/threadstate";
 import { SEVERITY_TONE, severityLabel, severityOf } from "../lib/severity";
 import { placementNote } from "../lib/placement";
 import { t } from "../lib/strings";
+// The profile list is `lib/profiles.ts` now: four places draw it, and three of them were
+// importing a component module to reach a pure function.
+import { profileRows, shadowedProfileNote } from "../lib/profiles";
 import { PathComplete } from "./PathComplete";
 import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
@@ -73,61 +76,6 @@ const THREAD_HEADING_LEVEL = 2;
  */
 export type ThreadZone = "all" | "timeline" | "composer";
 
-/**
- * One profile list row, with the two facts a list of profiles cannot get from `id` alone.
- *
- * **`agents.toml` can hold two profiles under one id.** Nothing on the Rust side prevents
- * it — every writer there de-duplicates, but the file is hand-editable and watched, and a
- * file written by two Tervins or edited by a person can arrive with `[[profile]]` twice
- * under `codex`. React reported it before anybody else did: *"Encountered two children
- * with the same key, `codex`"*, from the profile menu in the top bar. A duplicate key is
- * not a warning about tidiness — React reconciles by key, so one of the two rows is the
- * one it draws and the other is a row the user can see in their file and not on screen.
- *
- * So the list keeps **both** rows and this says which is which:
- *
- * - `key` is the id with its position appended, which is unique whatever the file holds.
- *   Nothing else in the product may use it as an identifier — it is a React key and
- *   nothing more.
- * - `shadowed` is true for the second and later rows sharing an id. Every lookup that
- *   resolves a profile — `ProfileConfig::profile`, `setActiveProfile`, `thread_start` —
- *   takes the *first* match, so a shadowed row names a profile that cannot be selected,
- *   started, or told apart from the one above it. The caller draws it disabled with the
- *   reason, because a control that cannot act is disabled and says why rather than being
- *   hidden: the row is the only evidence on screen that the file has a problem in it.
- */
-export interface ProfileRow {
-  profile: api.AgentProfile;
-  key: string;
-  shadowed: boolean;
-}
-
-export function profileRows(profiles: readonly api.AgentProfile[]): ProfileRow[] {
-  const seen = new Set<string>();
-  return profiles.map((profile, index) => {
-    const shadowed = seen.has(profile.id);
-    seen.add(profile.id);
-    // The index and not a counter of duplicates: two rows at the same position is the one
-    // thing a list cannot have, so position alone makes the key unique without having to
-    // be right about anything else.
-    return { profile, key: `${profile.id}#${index}`, shadowed };
-  });
-}
-
-/**
- * What a shadowed row says when the pointer rests on it.
- *
- * One sentence, written once, because it is drawn in two places — the composer's picker
- * and the top bar's menu — and two copies of an explanation of a config problem is how
- * one of them ends up naming the wrong file.
- */
-export function shadowedProfileNote(id: string, path: string | undefined): string {
-  // Two whole sentences in the catalogue rather than a stem and two endings. A
-  // translation that has to reorder the clause naming the file cannot do it to a
-  // concatenation, and the difference between the two is one word of English.
-  return path ? t("thread.profile.shadowedIn", { id, path }) : t("thread.profile.shadowed", { id });
-}
-
 export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   // Read once and named, because both halves of the return consult them and a bare
   // `zone !== "composer"` inside the markup reads as a negation of a negation.
@@ -146,11 +94,16 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    * anywhere. Keyed per Thread so two agents do not share one box.
    */
   const prompt = s.composerDrafts[threadId ?? NEW_THREAD_DRAFT] ?? "";
+  // Read out of `s` here rather than called as `s.setComposerDraft(...)` inside the
+  // callback below: a call through the member expression reads as using the whole
+  // store object for its receiver, which would make the callback depend on every
+  // store write instead of only on the action and the Thread's identity.
+  const { setComposerDraft } = s;
   const setPrompt = useCallback(
-    (text: string) => s.setComposerDraft(threadId, text),
+    (text: string) => setComposerDraft(threadId, text),
     // The store's actions are created once, so this is the Thread's identity and
     // nothing else — it does not churn on every store write.
-    [s.setComposerDraft, threadId],
+    [setComposerDraft, threadId],
   );
   const [busy, setBusy] = useState(false);
   const [showReasoning, setShowReasoning] = useState(false);

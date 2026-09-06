@@ -829,7 +829,9 @@ describe("a published toolchain version says which of the two claims it is", () 
 
 describe("the completions bullet and the code that ships it", () => {
   const STATE = "crates/tervin-app/src/state.rs";
-  const SETTINGS = "ui/src/components/SettingsPanel.tsx";
+  // The section table is the Settings surface's hook since phase 2c, where it was
+  // `components/SettingsPanel.tsx` until 2c's retirement task deleted that file.
+  const SETTINGS = "ui/src/surfaces/settings/useSettings.ts";
 
   it("the_undrivable_shell_notice_has_callers_outside_its_own_test", () => {
     // A handoff note since deleted recorded this as the completions work's unmet half: the
@@ -849,7 +851,7 @@ describe("the completions bullet and the code that ships it", () => {
       read(SETTINGS),
       `Settings has no Bridge section, which is where that notice is drawn and where ` +
         `README.md says it appears.`,
-    ).toContain(`["bridge", "Bridge"]`);
+    ).toContain(`id: "bridge", name: "Bridge"`);
   });
 
   it("the_readme_stops_calling_the_completion_design_question_open", () => {

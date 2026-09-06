@@ -43,7 +43,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STRINGS } from "../lib/strings";
@@ -53,6 +53,29 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** One source file, by its path under `ui/src`. */
 function source(name: string): string {
   return readFileSync(join(SRC, name), "utf8");
+}
+
+/**
+ * Every shipped `.tsx` under `ui/src`, relative and sorted. Tests are not shipped.
+ *
+ * The surface-header scan walks these rather than reading a list of file names, which is
+ * what phase 2c's retirement task changed: a list had to be edited every time a surface
+ * moved directory, and the four times it was not, the surfaces it named had been deleted
+ * and the scan was measuring nothing while reporting a pass.
+ */
+function shippedSources(): string[] {
+  const out: string[] = [];
+  const walk = (dir: string, prefix: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(join(dir, entry.name), rel);
+      else if (entry.name.endsWith(".tsx") && !entry.name.includes(".test.")) out.push(rel);
+    }
+  };
+  walk(SRC, "");
+  return out;
 }
 
 const BASE_CSS = source("design/base.css");
@@ -259,11 +282,14 @@ function measure(selector: string): number {
  * own copy of the same row. It is read from `SettingRow` because that is the one whose
  * type already says "One clause", so if the two ever diverge this budget follows the
  * declaration rather than a call site.
+ *
+ * `surfaces/settings/controls.tsx` since phase 2c, where it was
+ * `components/SettingsPanel.tsx` until 2c's retirement task deleted that file.
  */
 function clauseMeasure(): number {
-  const panel = source("components/SettingsPanel.tsx");
-  const start = panel.indexOf("function SettingRow(");
-  if (start < 0) throw new Error("SettingsPanel.tsx no longer declares SettingRow");
+  const panel = source("surfaces/settings/controls.tsx");
+  const start = panel.indexOf("export function SettingRow(");
+  if (start < 0) throw new Error("controls.tsx no longer declares SettingRow");
   const width = /maxWidth:\s*"(\d+)ch"/.exec(panel.slice(start));
   if (!width) throw new Error("SettingRow no longer caps its clause at a measure in ch");
   return Number(width[1]);
@@ -307,43 +333,106 @@ const CLAUSE_BUDGET = 204;
 /* ------------------------------------------------------------------ surfaces */
 
 /**
- * Where a surface's line comes from when the call site does not hold the string.
+ * Where a surface's line comes from, for every surface whose call site does not hold it.
  *
- * Three do not, and none of the three is avoidable: Review's line depends on what the
- * surface is pointed at, Settings has one line per section in a table, and Plan's names
- * the agent that proposed the plan. A `line=` this file cannot follow is a failure rather
- * than a skip — see the first test below.
+ * **Almost all of them, which is what phase 2c changed.** A v2 surface drew a
+ * `<SurfaceHeader line="…">` with its sentence written at the call site, and this table was
+ * the three exceptions. A re-composed surface has no derivation in its JSX at all: the line
+ * arrives from its hook like every other word, which is the rule those surfaces are built
+ * to, so the sentence is one `t(…)` in a `use<Name>.ts` and the JSX is `{agents.line}`.
+ * Following the binding is not something a regular expression can do, so the table names
+ * the module and the pattern instead, per surface, and the first test below fails on a
+ * surface that draws a line and has no entry here.
+ *
+ * `in` is the module the strings live in when it is not the file that draws them.
+ * `components/PlanSurface.tsx` is the one entry with no `in`, because Specs is phase 3's to
+ * re-compose and still writes `<SurfaceHeader>` with its provenance built beside it.
  */
-const COMPUTED: Record<string, { from: RegExp; why: string }> = {
-  "components/ReviewPanel.tsx": {
-    from: /function surfaceLine\([\s\S]*?\n\}/,
-    why: "Two lines, chosen on whether the diff is in your project directory or in the copy of the repo an agent was given. Both are measured.",
-  },
-  "components/SettingsPanel.tsx": {
-    from: /const SECTION_LINES: Record<Section, string> = \{[\s\S]*?\n\};/,
-    why: "One line per section in one table. Settings is one surface however many sections it holds, so all twelve are surface lines and all twelve are measured — the five a rail row opens on, and the seven that open inside a page and use the same line as the clause on the row that opens them.",
-  },
+const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
   "components/PlanSurface.tsx": {
     from: /const provenance = \[[\s\S]*?\]\.join/,
     why: "The agent's own name for itself, then where its edits land. Only the second half is this repository's to write, and it is the half measured.",
   },
+  "surfaces/agents/AgentsSurface.tsx": {
+    in: "surfaces/agents/useAgents.ts",
+    from: /\n {4}line: (t\("agents\.line"\)),/,
+    why: "One line, from the hook, through the catalogue. The surface's title changes with what the history read answered and its line does not: the sentence is about what the table holds rather than about how many rows are in it.",
+  },
+  "surfaces/debug/DebugSurface.tsx": {
+    in: "surfaces/debug/useDebug.ts",
+    from: /\n {4}subtitle: `[^`]*`,/,
+    why: "A template literal, because the cap is a constant this repository sets and writing it twice is how the sentence and the buffer come apart. The interpolation is a number, so what is measured is the words around it.",
+  },
+  "surfaces/history/HistorySurface.tsx": {
+    in: "surfaces/history/useHistory.ts",
+    from: /\n {4}title: t\("history\.title"\), line: (t\("history\.line"\)),/,
+    why: "One line, from the hook, through the catalogue.",
+  },
+  "surfaces/ledger/LedgerSurface.tsx": {
+    in: "surfaces/ledger/useLedger.ts",
+    from: /\n {4}line: "[^"]*",/,
+    why: "One line, from the hook. It is a literal rather than a catalogue key because nothing else says it.",
+  },
+  "surfaces/review/ReviewSurface.tsx": {
+    in: "surfaces/review/useChanges.ts",
+    from: /function surfaceLine\([\s\S]*?\n\}/,
+    why: "Two sentences, chosen by what the surface is pointed at: an agent's own copy of the repository, or the project directory. Both are measured, because a reader sees one or the other.",
+  },
+  "surfaces/settings/SettingsSurface.tsx": {
+    in: "surfaces/settings/useSettings.ts",
+    from: /export const SETTINGS_SECTIONS: SettingsSection\[\] = \[[\s\S]*?\n\];/,
+    why: "One line per section in one table. Settings is one surface however many sections it holds, so every section's line is a surface line and every one of them is measured.",
+  },
 };
 
-/** Every `line=` a `<SurfaceHeader>` is given, with the file it is written in. */
+/**
+ * Every sentence drawn under a surface title, with the file that draws it.
+ *
+ * Two shapes, because the product has both while Specs waits for phase 3: a
+ * `<SurfaceHeader line=…>`, which is the v2 vocabulary's, and a `<p className="surface-line">`
+ * written by a re-composed surface. Neither list is written here. The files are found by
+ * scanning for the two shapes, so a surface that arrives with a header of its own is
+ * measured without anybody remembering to add it, and one that stops drawing a line fails
+ * the set equality below rather than going quiet.
+ */
 function surfaceLines(): { file: string; at: string; line: string }[] {
-  const files = [
-    "components/AgentDeck.tsx",
-    "components/DebugSurface.tsx",
-    "components/HistorySurface.tsx",
-    "components/LedgerSurface.tsx",
-    "components/PlanSurface.tsx",
-    "components/ReviewPanel.tsx",
-    "components/SettingsPanel.tsx",
-  ];
-
   const out: { file: string; at: string; line: string }[] = [];
-  for (const file of files) {
+
+  /** The strings `COMPUTED` says a file's line is built from. */
+  const fromTable = (file: string, where: string) => {
+    const computed = COMPUTED[file];
+    if (!computed) {
+      throw new Error(
+        `${where} builds its surface line from an expression this file cannot read, and ` +
+          `COMPUTED has no entry saying where the strings are. Add one with the reason the ` +
+          `line is computed, or the surface goes unmeasured.`,
+      );
+    }
+    const holder = computed.in ?? file;
+    const text = source(holder);
+    const block = computed.from.exec(text);
+    if (!block) {
+      throw new Error(
+        `COMPUTED's pattern for ${file} no longer matches anything in ${holder}. The line ` +
+          `moved or was renamed; move the pattern with it rather than leaving the surface ` +
+          `measured against nothing.`,
+      );
+    }
+    // A block holds the strings the line is built from and, in Plan's case, the two
+    // words its ternary compares `placement.kind` against. A discriminant is one word and
+    // every line the interface draws is a phrase, so the filter is on the space, and it can
+    // hide nothing, because a single word is inside both budgets by definition. Tightening
+    // the pattern instead would mean a regex per call site that has to be re-derived every
+    // time the expression is reformatted.
+    const found = spoken(block[0]).map(resolved).filter((line) => line.includes(" "));
+    expect(found.length, `${file}: COMPUTED found a block with no lines in it`).toBeGreaterThan(0);
+    for (const line of found) out.push({ file, at: at(holder, text, block.index), line });
+  };
+
+  for (const file of shippedSources()) {
     const text = source(file);
+
+    // The v2 vocabulary's header, which one surface still draws.
     for (const opening of text.matchAll(/<SurfaceHeader\b/g)) {
       const equals = /\bline=/.exec(text.slice(opening.index));
       if (!equals) throw new Error(`${file} draws a SurfaceHeader with no line`);
@@ -354,36 +443,21 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
         for (const line of said) out.push({ file, at: at(file, text, start), line });
         continue;
       }
-      // Not a literal at the call site: the string is built somewhere else in the file,
-      // and `COMPUTED` says where. No entry is a failure and not a pass — a surface whose
-      // line this file cannot find is a surface with no budget on it.
-      const computed = COMPUTED[file];
-      if (!computed) {
-        throw new Error(
-          `${at(file, text, start)} builds its surface line from an expression this file ` +
-            `cannot read, and COMPUTED has no entry saying where the strings are. Add one ` +
-            `with the reason the line is computed, or the surface goes unmeasured.`,
-        );
-      }
-      const block = computed.from.exec(text);
-      if (!block) {
-        throw new Error(
-          `COMPUTED's pattern for ${file} no longer matches anything. The line moved or ` +
-            `was renamed; move the pattern with it rather than leaving the surface ` +
-            `measured against nothing.`,
-        );
-      }
-      // A block holds the strings the line is built from and, in Plan's case, the two
-      // words its ternary compares `placement.kind` against. A discriminant is one word
-      // and every line the interface draws is a phrase, so the filter is on the space —
-      // and it can hide nothing, because a single word is inside both budgets by
-      // definition. Tightening the pattern instead would mean a regex per call site that
-      // has to be re-derived every time the expression is reformatted.
-      const found = spoken(block[0]).map(resolved).filter((line) => line.includes(" "));
-      expect(found.length, `${file}: COMPUTED found a block with no lines in it`).toBeGreaterThan(0);
-      for (const line of found) {
-        out.push({ file, at: at(file, text, block.index), line });
-      }
+      fromTable(file, at(file, text, start));
+    }
+
+    // A re-composed surface's own header markup. `Surface.tsx` is the component the shape
+    // above draws and is skipped here: its `<p>` holds the prop rather than a sentence.
+    //
+    // `.review-line` is the third shape and is one surface's. Review's heading is a column
+    // heading inside the surface rather than the window's own, so it takes a role of its
+    // own in `base.css` at the body rung instead of `.surface-line`'s. It is still the one
+    // sentence under the one title a reader arrives at, so it is budgeted with the rest;
+    // measuring it against `.surface-line`'s 76ch is an approximation in Review's favour,
+    // because `.review-line` caps no measure at all and its column is narrower than that.
+    if (file === "components/Surface.tsx") continue;
+    for (const opening of text.matchAll(/<p className="(?:surface|review)-line">/g)) {
+      fromTable(file, at(file, text, opening.index));
     }
   }
   return out;
@@ -420,13 +494,21 @@ describe("what a surface may say under its title", () => {
         "on the list has stopped drawing one. Two lists cannot disagree if there is one, " +
         "and this is the second copy of a set the components hold.",
     ).toEqual([
-      "components/AgentDeck.tsx",
-      "components/DebugSurface.tsx",
-      "components/HistorySurface.tsx",
-      "components/LedgerSurface.tsx",
+      // Specs, which still draws the v2 `<SurfaceHeader>` because phase 3 re-composes it.
       "components/PlanSurface.tsx",
-      "components/ReviewPanel.tsx",
-      "components/SettingsPanel.tsx",
+      // Six of the seven phase 2c re-composed, each drawing its own header markup over a
+      // line its hook returns. Terminal is the seventh and is absent on purpose: it is a
+      // pane canvas rather than a titled surface and draws no line at all, which is the same
+      // reason the section in `docs/COMPONENTS.md` gives for the count never having been the
+      // surface count. Four `components/` names used to be on this list, and they were
+      // `AgentDeck.tsx`, `DebugSurface.tsx`, `LedgerSurface.tsx` and `SettingsPanel.tsx`;
+      // 2c's retirement task deleted all four, and the surfaces that replaced them are here.
+      "surfaces/agents/AgentsSurface.tsx",
+      "surfaces/debug/DebugSurface.tsx",
+      "surfaces/history/HistorySurface.tsx",
+      "surfaces/ledger/LedgerSurface.tsx",
+      "surfaces/review/ReviewSurface.tsx",
+      "surfaces/settings/SettingsSurface.tsx",
     ]);
   });
 
@@ -490,22 +572,27 @@ describe("what a surface may say under its title", () => {
 /* ------------------------------------------------------------------ settings rows */
 
 /**
- * The four files that draw a settings row, each with its own copy of the shape.
+ * Every file that draws a settings row, each with its own copy of the shape.
  *
- * Four copies is a real duplication and it is not this file's to fix — `Field`, `Group`
- * and `ColourGroup` are declared separately in each. It is exactly why all four are
- * measured: a paragraph that could escape the budget by moving one file sideways is not
- * a budget.
+ * The duplication is real and it is not this file's to fix: `Field`, `Group` and
+ * `ColourGroup` are declared separately in the three panels that open beside Settings. It
+ * is exactly why all of them are measured: a paragraph that could escape the budget by
+ * moving one file sideways is not a budget.
  *
- * Not covered, and said here rather than discovered: `why` on `FilterChip` and on `Cell`
- * is a different prop on a different component — a tooltip on a chip and the whole of a
- * cell the column clipped — and the surfaces that pass those are not in this list.
+ * The Settings surface's own modules are found by walking its folder rather than named,
+ * which is the shape phase 2c left: `components/SettingsPanel.tsx` was one file with every
+ * row in it and 2c's retirement task deleted it, and a hand-written list of the sections
+ * that replaced it would be a second list to keep in step with the folder.
+ *
+ * Not covered, and said here rather than discovered: `title` on a Glow `Chip` and on a Glow
+ * `Row` is a different prop on a different component, a tooltip on a chip against the whole
+ * of a cell the column clipped, and the surfaces that pass those are not in this list.
  */
 const ROW_FILES = [
   "components/ConnectionsPanel.tsx",
-  "components/SettingsPanel.tsx",
   "components/ThemeEditor.tsx",
   "components/Triggers.tsx",
+  ...shippedSources().filter((file) => file.startsWith("surfaces/settings/")),
 ];
 
 /** Every clause a settings row carries, with the row it belongs to. */
@@ -571,31 +658,31 @@ const LONG_ON_PURPOSE: {
   why: string;
 }[] = [
   {
-    file: "components/SettingsPanel.tsx",
+    file: "surfaces/settings/agents.tsx",
     label: "External control",
     category: "safety",
     why: "The longest string in the product, and it is the sentence somebody reads before ticking a box that opens a local socket. Every clause is a bound on what the socket exposes — the verbs, the read-only properties, that text put at a prompt does not run, that a --submit passes Tervin Rules, and that anything running as your user can reach it. A disclosure is not an explanation and a trim cannot take facts out of one.",
   },
   {
-    file: "components/SettingsPanel.tsx",
+    file: "surfaces/settings/rules.tsx",
     label: "Clipboard writes from programs",
     category: "refusal",
     why: "Four sentences and three of them cannot be touched: that there is deliberately no Allow, the narrower answer offered instead, and the caveat that the host is whatever the shell reported through OSC 7 — so an ssh session with no integration on the far side is remembered as this machine. A blanket answer refused, and why, is a refusal's reason.",
   },
   {
-    file: "components/SettingsPanel.tsx",
+    file: "surfaces/settings/agents.tsx",
     label: "MCP server",
     category: "safety",
     why: "A consent surface. What is left after its own trim is entirely bounds on what turning it on gives away: read-only, no route from a client to a shell, no command output, no file contents, no environment, and every answer recorded as an external tool rather than as you.",
   },
   {
-    file: "components/SettingsPanel.tsx",
+    file: "surfaces/settings/terminal.tsx",
     label: "Pane supervisor",
     category: "caveat",
     why: "Three invariants that the panes cannot state for themselves at the moment they matter: that Tervin never starts a daemon, that a restore is decided per pane on that pane's own evidence, and that a pane whose supervisor went is never reported as exited. The last is the one a trim takes first and the one a pane saying a build ended when it did not is the cost of losing.",
   },
   {
-    file: "components/SettingsPanel.tsx",
+    file: "surfaces/settings/appearance.tsx",
     label: "Window opacity and background blur · not offered",
     category: "refusal",
     why: "Three facts and every one of them is the refusal rather than an explanation of it: what the feature needs, why this build cannot carry it, and why the easy stand-in is not offered instead. A refusal that stated only the first would read as a gap.",
@@ -619,6 +706,27 @@ function rowKey(file: string, label: string): string {
   return file + " " + label;
 }
 
+/**
+ * The row files that carry no clause of their own, each with the reason.
+ *
+ * The set equality below is what makes the scan an enumeration rather than a sample, and
+ * `ROW_FILES` walks the Settings folder rather than naming its members, so three modules
+ * arrive in it that write no `hint`, `why` or `refused` at all. Each is named here because
+ * "this file explains nothing" is a claim: a section that stops explaining its rows would
+ * otherwise land in this list and be read as one that never did.
+ */
+const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
+  "surfaces/settings/SettingsSurface.tsx":
+    "The frame: the rail, the section switch and the header. Its rows are the sections' " +
+    "own and each section module carries its own clauses.",
+  "surfaces/settings/controls.tsx":
+    "The folder's row primitives. `SettingRow` is where the clause's measure is declared " +
+    "and it renders whatever its caller passes; the sentences are the call sites'.",
+  "surfaces/settings/macos.tsx":
+    "A fixed set of notification switches whose labels are the whole fact. A clause under " +
+    "\"Bell\" would be the label written twice.",
+};
+
 describe("what a settings row may say beside its control", () => {
   it("reads a clause for every row, so a panel cannot go quiet by being unreadable", () => {
     const found = clauses();
@@ -627,7 +735,23 @@ describe("what a settings row may say beside its control", () => {
       "The settings-clause scan found almost nothing, which means the scan broke rather " +
         "than that the panel lost its explanations.",
     ).toBeGreaterThan(40);
-    expect([...new Set(found.map((c) => c.file))].sort()).toEqual([...ROW_FILES].sort());
+    // Both directions. A file drawing a clause that is not in `ROW_FILES` is a panel the
+    // budget cannot see; a file in `ROW_FILES` drawing none is either the frame around the
+    // rows or a section that went quiet, and `NO_CLAUSE_OF_ITS_OWN` is where the difference
+    // is written down.
+    const drawing = new Set(found.map((c) => c.file));
+    expect([...drawing].sort()).toEqual(
+      ROW_FILES.filter((file) => !NO_CLAUSE_OF_ITS_OWN[file]).sort(),
+    );
+    expect(
+      Object.keys(NO_CLAUSE_OF_ITS_OWN).filter((file) => !ROW_FILES.includes(file)),
+      "A file is excused from carrying a clause and is not a row file any more. Delete " +
+        "the entry: an exemption is only honest while it is still doing work.",
+    ).toEqual([]);
+    expect(
+      Object.keys(NO_CLAUSE_OF_ITS_OWN).filter((file) => drawing.has(file)),
+      "A file excused from carrying a clause has started carrying one. Delete the entry.",
+    ).toEqual([]);
   });
 
   it("a_key_at_a_call_site_is_measured_as_its_sentence", () => {
@@ -760,14 +884,14 @@ const NOT_TO_BE_TRIMMED: { file: string; find: RegExp; why: string }[] = [
     why: "A refusal's authority, and the one arm that must never shorten to 'stopped'. Saying it without saying by whom would present an observation as a gate.",
   },
   {
-    file: "components/LedgerSurface.tsx",
+    file: "surfaces/ledger/useLedger.ts",
     find: /Tamper-evident, not signed\. Anything that can write this database can also\s+reseal every row in it\./,
-    why: "The Ledger's caveat, and the one claim the surface may not make is that the ledger is proof. Two sentences because the second is what makes the first mean anything.",
+    why: "The Ledger's caveat, and the one claim the surface may not make is that the ledger is proof. Two sentences because the second is what makes the first mean anything. It is the hook's since phase 2c, because the surface holds no words of its own.",
   },
   {
-    file: "components/SettingsPanel.tsx",
+    file: "surfaces/settings/agents.tsx",
     find: /Deliberately absent\. A one-click way to disable every check cannot be reconciled/,
-    why: "A refusal that has to read as a decision rather than as a gap. A greyed control beside bypassPermissions would say Tervin could not; this says Tervin will not.",
+    why: "A refusal that has to read as a decision rather than as a gap. A greyed control beside bypassPermissions would say Tervin could not; this says Tervin will not. It is `settings.bypass.refused` in the catalogue now, which `spokenSource` follows from the section that names the key.",
   },
 ];
 

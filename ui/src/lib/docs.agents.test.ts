@@ -25,6 +25,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+// The section names are catalogue keys, so a name read out of the table is resolved
+// through `t` before it is compared with what the document writes. `prose.test.ts` and
+// `columns.test.ts` both do the same, for the same reason: a key compared against a
+// sentence matches nothing and reports every reference as broken.
+import { t, type StringKey } from "./strings";
 
 const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 const AGENTS = readFileSync(join(REPO, "docs/AGENTS.md"), "utf8");
@@ -246,10 +251,31 @@ describe("docs/AGENTS.md describes the runtimes the source describes", () => {
   });
 
   it("every Settings reference in the document names a section Settings has", () => {
-    const panel = source("ui/src/components/SettingsPanel.tsx");
-    const block = /const SECTIONS: \[Section, string\]\[\] = \[([\s\S]*?)\n\];/.exec(panel);
-    expect(block, "SettingsPanel.tsx no longer declares SECTIONS").toBeTruthy();
-    const labels = [...block![1]!.matchAll(/\["[^"]+", "([^"]+)"\]/g)].map((m) => m[1]!);
+    // The section table is the Settings surface's hook since phase 2c, where it was
+    // `components/SettingsPanel.tsx`'s `SECTIONS` until 2c's retirement task deleted that
+    // file.
+    //
+    // Two shapes rather than one, because Settings has two levels and the document writes
+    // both the same way. `SettingsSection` is a rail row; `SettingsGroup` is a page inside
+    // one, and Bridge is a group under Advanced rather than a rail row of its own. A reader
+    // sent to "Settings > Bridge" gets there either way, so both are names Settings has.
+    //
+    // The names arrive as catalogue keys or as literals, so both spellings are read: a scan
+    // that took only the literals would find a third of them and pass, with every reference
+    // to the rest reported as pointing at nothing.
+    const panel = source("ui/src/surfaces/settings/useSettings.ts");
+    const tables = [
+      ...panel.matchAll(/const \w+: Settings(?:Section|Group)\[\] = \[([\s\S]*?)\n\];/g),
+    ];
+    expect(
+      tables.length,
+      "useSettings.ts no longer declares the section and group tables",
+    ).toBeGreaterThan(3);
+    const labels = tables.flatMap((table) =>
+      [...table[1]!.matchAll(/name: (?:t\("([^"]+)"\)|"([^"]+)")/g)].map((m) =>
+        m[1] !== undefined ? t(m[1] as StringKey) : m[2]!,
+      ),
+    );
     expect(labels).toContain("Bridge");
 
     // Both separators are in use in this document, and both mean the same walk through
@@ -271,7 +297,9 @@ describe("docs/AGENTS.md describes the runtimes the source describes", () => {
     // nobody had built. It is built now, and this is what keeps the reference resolving.
     const table = section("Which runtime to pick");
     expect(flat(table)).toMatch(/Bridge panel says so/);
-    expect(source("ui/src/components/SettingsPanel.tsx")).toMatch(/function BridgeSection\(\)/);
+    expect(source("ui/src/surfaces/settings/agents.tsx")).toMatch(
+      /export function BridgeSection\(\)/,
+    );
   });
 
   it("each subject this document was missing now has more than a mention", () => {

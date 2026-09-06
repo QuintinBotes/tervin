@@ -191,4 +191,73 @@ describe("the Glow table", () => {
     // waiting row would be two different colours depending on its index.
     expect(glowCss()).not.toMatch(/nth-child\s*\(\s*(even|odd|2n)/);
   });
+
+  it("says_which_row_is_chosen_and_keeps_that_apart_from_what_the_row_is_doing", () => {
+    // Two facts about one row and they must not collapse into each other. `state` is what
+    // the row is doing and `selected` is where the reader is, so a waiting row that is also
+    // the chosen one has to say both: a table that marked selection by reusing the waiting
+    // tint would tell a reader an agent wants them every time they arrowed down it.
+    const { container } = render(
+      <Table columns={["Agent"]} label="Agents">
+        <Row selected state="waiting">
+          <Cell>Claude Code</Cell>
+        </Row>
+        <Row>
+          <Cell>Codex</Cell>
+        </Row>
+      </Table>,
+    );
+    const rows = [...container.querySelectorAll("tbody tr")];
+    expect(rows[0]!.getAttribute("aria-selected")).toBe("true");
+    expect(rows[0]!.className).toContain("is-waiting");
+    // Absent rather than "false" on a table where selection is not a thing rows carry: an
+    // `aria-selected="false"` on every row of a list nobody selects from announces a
+    // selection the reader was never offered.
+    expect(rows[1]!.getAttribute("aria-selected")).toBeNull();
+    expect(rows[1]!.className).not.toContain("is-waiting");
+  });
+
+  it("keeps_the_whole_of_a_path_the_cells_had_to_clip_within_reach_of_the_row", () => {
+    // The claim `Surface.tsx`'s `Cell` used to make, in the place the Glow table puts it.
+    // A cell's width is the browser's here rather than a number this library chose, so no
+    // call site can know whether its content clips, and the answer is a `title` on the row
+    // written from the same string the cells were given. On the row and not per cell,
+    // because what a reader wants back is the whole line rather than one column of it.
+    const { container } = render(
+      <Table columns={["File", "Change"]} label="Changed files">
+        <Row title="crates/rules-engine/src/classify/inspect.rs">
+          <Cell>inspect.rs</Cell>
+          <Cell>modified</Cell>
+        </Row>
+      </Table>,
+    );
+    expect(container.querySelector("tbody tr")!.getAttribute("title")).toBe(
+      "crates/rules-engine/src/classify/inspect.rs",
+    );
+  });
+
+  it("takes_a_fixed_layout_only_where_the_caller_asks_for_one", () => {
+    // The default is the browser's, which sizes a column to its widest cell and is right
+    // for a table read once. A list whose rows arrive over time wants the other, because
+    // automatic layout moves every column the moment a longer value lands in one of them.
+    //
+    // Asserted as a class rather than as a computed style, because jsdom resolves neither
+    // `table-layout` nor the `var()` around it; the rule is `.glow-table.is-fixed` in
+    // `glow.css` and `components.test.ts` is where the sheet is read. What this holds is
+    // the half a stylesheet cannot: that the class arrives only when it was asked for.
+    const asked = render(
+      <Table columns={["File"]} label="Changed files" layout="fixed">
+        <Row><Cell>a.rs</Cell></Row>
+      </Table>,
+    );
+    expect(asked.container.querySelector("table")!.className).toContain("is-fixed");
+    cleanup();
+
+    const plain = render(
+      <Table columns={["File"]} label="Changed files">
+        <Row><Cell>a.rs</Cell></Row>
+      </Table>,
+    );
+    expect(plain.container.querySelector("table")!.className).not.toContain("is-fixed");
+  });
 });

@@ -425,9 +425,10 @@
 /*
  * Chosen: the accent as a fill and the label as the hole it leaves.
  *
- * The same recipe the primary button uses, for the same reason `base.css` gives at
- * `.filter-chip[aria-pressed="true"]`, a chip that is chosen and a button that is the one
- * action are the same claim about a control in a row of them. `.is-selected` is one of
+ * The same recipe the primary button uses, and for the same reason `base.css` gave at
+ * `.filter-chip[aria-pressed="true"]` before 2c's retirement task deleted that rule with
+ * the v2 surface vocabulary: a chip that is chosen and a button that is the one action are
+ * the same claim about a control in a row of them. `.is-selected` is one of
  * `design/live.ts`'s eight, so the gradient is allowed here by the rule rather than by an
  * exception.
  */
@@ -464,6 +465,37 @@
 
 .glow-chip-badge[data-live] {
   box-shadow: var(--tervin-glow-amber);
+}
+
+/*
+ * A filter's count is a number beside a word, not a badge.
+ *
+ * The tinted disc above is the stat chip's, where the count *is* the content and amber is
+ * saying it wants an answer. A filter chip's count says how many rows the filter would
+ * leave, which is neither a state nor a thing waiting on anybody, and a row of five filters
+ * each carrying an amber disc reads as five alerts. So the treatment is stripped back to
+ * the chip's own ink and the numeral is the whole of it.
+ *
+ * Here rather than in a surface stylesheet, which is where it was: `history.css` wrote
+ * `.history-controls .glow-chip-badge` and undid five of this rule's declarations from
+ * outside the library. That is a decision about the chip made where no reader of the chip
+ * would find it, and the next surface to draw a filter chip with a count would have got
+ * the disc. `.is-filter` is the kind the decision belongs to.
+ *
+ * The corner is not reset, and that is deliberate rather than an omission: with no fill and
+ * no padding there is no box to round, and a `border-radius: 0` here would be a number in
+ * this sheet that `components.test.ts` would rightly ask for a role token for. The tabular
+ * figures stay a `tabular` class on the element for a reason of the same shape: jsdom
+ * computes no `font-variant-numeric` from a stylesheet, so the product's claim that a
+ * numeric cell lines up is checked by walking for that class, and a declaration here would
+ * be correct and invisible to it.
+ */
+.glow-chip.is-filter .glow-chip-badge {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  color: inherit;
 }
 
 /* --------------------------------------------------------------- the button */
@@ -1590,6 +1622,19 @@
   border-collapse: collapse;
 }
 
+/*
+ * The fixed layout, for a table whose rows arrive over time.
+ *
+ * Automatic layout sizes each column to its widest cell, so a list that gains a row gains a
+ * new set of column widths and every row above it moves. `Table`'s `layout` prop is what
+ * asks for this and its note has the argument; the rule is here rather than in a surface
+ * stylesheet, where it was, because a surface reaching into a library class is a decision
+ * about the library written where nobody reading the library would find it.
+ */
+.glow-table.is-fixed {
+  table-layout: fixed;
+}
+
 .glow-table-head {
   height: var(--h-32);
   padding: 0 var(--sp-4);
@@ -1605,6 +1650,18 @@
 .glow-row {
   height: var(--glow-row-h);
   border-bottom: 1px solid var(--tervin-hairline);
+}
+
+/* Selection follows the list convention; the attribute also names it to assistive tools. */
+.glow-row[aria-selected="true"] {
+  border-left: 2px solid;
+  border-left-color: var(--tervin-accent);
+  background: var(--tervin-panel);
+}
+
+.glow-row[tabindex]:hover {
+  background: var(--tervin-panel);
+  cursor: pointer;
 }
 
 /*
@@ -1888,15 +1945,29 @@
 /* -------------------------------------------------------------- the top bar */
 
 /*
- * The 56px band, and three slots.
+ * The 56px band, and three slots, as a grid whose tracks are the order things give way in.
  *
  * This rule is layout and nothing else: what goes in the clusters is the surface's, which is
- * phase 2b's. The centre is `margin: 0 auto` on a fixed-width child rather than
- * `justify-content: center` on the row, because the two clusters are different widths and a
- * centred row would put the search pill wherever their difference left it.
+ * phase 2b's.
+ *
+ * **A grid rather than a flex row, and the tracks are the argument.** The left slot is rigid
+ * at `max-content`: the tab labels must not elide, since a tab reading `Setti…` is a place
+ * nobody can find, and the lockup is a mark rather than a control. The centre takes what the
+ * two clusters leave and cannot go below its own `min-content`, which is the pill still
+ * saying its name with its chord beside it. The right slot's `max-content` limit is fed by
+ * grid's maximise step *before* the flexible centre is expanded, so the cluster keeps its
+ * labels while there is room and gives them up only once the centre is at that floor. That
+ * is the design's own order, and a flex row with shrink factors can only approximate it: a
+ * shrink factor takes from everything at once, in proportion, rather than from one thing
+ * until it has nothing left to give.
+ *
+ * The row this replaced was `display: flex` with `flex: 0 1 480px` on the centre, and its
+ * one column was an implicit `auto` track in the shell above it, whose min-content was 1620.
+ * A 1280 window drew this bar 1620 wide with the cluster past the right edge.
  */
 .glow-topbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: max-content minmax(min-content, 1fr) minmax(0, max-content);
   align-items: center;
   gap: var(--sp-5);
   height: var(--h-56);
@@ -1904,36 +1975,58 @@
   border-bottom: 1px solid var(--tervin-line);
 }
 
+/*
+ * What the two clusters share: a row of controls, centred, at the band's own inner gap.
+ *
+ * They carried `flex: none` while the band was a flex row, and it went with the row: both
+ * are grid items now, and a flex property on a grid item does nothing at all. What refuses
+ * to give way is the *track* each sits in, `max-content` for the left and `max-content` as a
+ * ceiling for the right, which is `.glow-topbar`'s rule and the one place that decision
+ * should be readable.
+ */
 .glow-topbar-left,
 .glow-topbar-right {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
-  flex: none;
-}
-
-.glow-topbar-right {
-  margin-left: auto;
 }
 
 /*
- * The centre slot: the design's 480 as a basis, and the one thing in this bar that shrinks.
+ * The cluster: at the end of its track, and squeezed by it.
  *
- * `margin: 0 auto` is what centres it on the *window* rather than between two clusters of
- * different widths, and it keeps working here: auto margins absorb positive free space, and
- * when the free space is negative they collapse to zero and the flex shrink takes over. So
- * at 1440 the pill is 480 and centred, and at the 1280 minimum the tab row and the cluster
- * take the difference out of it.
+ * `min-width: 0` is what lets the chips that declare `shrink` actually be squeezed when the
+ * track is, and it only means anything because this slot *fills* its track. `margin-left:
+ * auto`, which is what centred it in the flex row, and `justify-self: end`, which is the
+ * obvious grid spelling of the same picture, both size a grid item to fit-content instead:
+ * the cluster then keeps its natural width and overflows its track leftwards, painting over
+ * the pill. Measured at 1280 before this rule was written: a 507.88px cluster in a 451.96px
+ * track, across the last 20px of the pill including its key cap.
+ */
+.glow-topbar-right {
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+/*
+ * The centre slot: the track the two clusters leave, with the pill centred in it.
  *
- * A basis and not a width, because everything else in the bar is rigid on purpose: the tab
- * labels must not elide, since a tab reading `Setti…` is a place nobody can find, and the
- * chips are `flex: 0 0 auto` each for a reason written beside its own rule. `columns.test.ts`
- * measures what is left for the pill at the narrowest window and fails if it is less than
- * the pill needs to say its own name.
+ * `justify-content: center` on a slot that fills its track, rather than `margin: 0 auto` on
+ * the slot. The two draw the same picture and are not the same layout: an auto margin makes
+ * a grid item shrink-to-fit, and measured through the e2e harness that drew the pill at its
+ * 172px min-content at every width, including 1800 where there was room for the design's
+ * whole 480.
+ *
+ * Centred between the two clusters rather than on the window, which is what the design's own
+ * header does. The clusters are different widths, so the track between them has its own
+ * middle; the flex row this replaced claimed the window's and did not deliver it either,
+ * since its three competing auto margins split the slack three ways.
+ *
+ * `min-width: 0` for the shell's own reason: without it this slot could not be narrower than
+ * its content, and the track's min-content floor is the pill's job rather than the slot's.
  */
 .glow-topbar-centre {
-  margin: 0 auto;
-  flex: 0 1 480px;
+  display: flex;
+  justify-content: center;
   min-width: 0;
 }
 
@@ -2319,11 +2412,30 @@
   gap: var(--sp-3);
 }
 
+/*
+ * The track clips, and `clip` rather than `hidden` is the whole of the difference.
+ *
+ * The playhead's carriage spans the track and is translated by up to a whole track width, so
+ * at Live it sits entirely to the right of it: measured in a 326px track, a 326px layer and
+ * 652px of scrolling area, which propagated upward until the shell's own scrolling area was
+ * 289px wider than the window. Nothing is drawn out there, which is what kept it invisible
+ * until a `scrollIntoView` from anything in that row moved the whole shell sideways.
+ *
+ * `overflow: hidden` paints the same picture and keeps the problem: a hidden box is a scroll
+ * container, so the carriage stays inside its scrolling area and a focus in the track can
+ * still scroll to it. `clip` has no scrollable overflow region at all, which is the property
+ * being asked for. Measured in this window: with the clip the dock's scrolling area is its
+ * own 346px again, where it was 662.
+ *
+ * Every mark on the track is inset by its own width at the ends, so the clip cuts nothing
+ * that is drawn. `Timeline.tsx` writes that law and argues it.
+ */
 .glow-timeline {
   position: relative;
   display: flex;
   align-items: center;
   height: var(--glow-row-h);
+  overflow: clip;
   cursor: ew-resize;
 }
 
@@ -2359,10 +2471,15 @@
  * The ring is the page colour rather than a shade of it, so a dot that lands on top of
  * another is still two dots. Dots that the playhead has passed are drawn larger, which is
  * the design's way of saying *this already happened* without a second colour.
+ *
+ * The inset that centres it on its moment is written by `Timeline.tsx` rather than here,
+ * because it is the same percentage the dot is positioned by: a dot at the start of a run is
+ * inset by none of its width and one at the end by all of it, which is what keeps both
+ * inside a track that clips. `useFleet` maps the first stored event to 0 and the last to 1,
+ * so both of those are the ordinary case rather than an edge.
  */
 .glow-timeline-dot {
   position: absolute;
-  transform: translateX(-50%);
   border: 2px solid var(--tervin-bg);
   background: var(--event-ink);
 }
@@ -2403,6 +2520,11 @@
  * width is the track's, 62% of it is 62% of the run, and the 2px rule rides at its left
  * edge.
  *
+ * That is also why this layer leaves the track, and why `.glow-timeline` clips: a layer as
+ * wide as the track, moved by up to a track width, ends up a track width past the right
+ * edge. Making it as wide as the playhead instead would mean positioning it by `left`, which
+ * is the relayout this shape exists to avoid.
+ *
  * `pointer-events: none` on the carriage, because it covers the whole track and would
  * otherwise swallow the press that jumps the playhead; the rule itself takes them back.
  */
@@ -2415,6 +2537,15 @@
   pointer-events: none;
 }
 
+/*
+ * The rule and its handle, both inset by `Timeline.tsx` rather than here.
+ *
+ * Their transform is the same percentage the carriage carries, negated: at the start of a
+ * run the rule's left edge is the track's, at the end its right edge is, and in the middle
+ * it is the `translateX(-50%)` this rule used to declare. One law rather than a centring
+ * with two exceptions, and what it buys is a handle that is whole at both ends of a track
+ * that clips.
+ */
 .glow-timeline-playhead {
   position: absolute;
   left: 0;
@@ -2423,7 +2554,6 @@
   width: 2px;
   border-radius: 2px;
   background: var(--tervin-ink);
-  transform: translateX(-50%);
   pointer-events: auto;
 }
 
@@ -2431,7 +2561,6 @@
   position: absolute;
   top: -4px;
   left: 50%;
-  transform: translateX(-50%);
   width: 9px;
   height: 9px;
   border-radius: 2px;
@@ -2629,7 +2758,7 @@
 .glow-diff-row {
   display: flex;
   gap: var(--sp-5);
-  align-items: center;
+  align-items: baseline;
   padding: 3px var(--sp-4);
 }
 
@@ -2641,12 +2770,43 @@
   background: var(--tervin-diff-del);
 }
 
+/*
+ * The line-number gutter, and both of its numbers are here.
+ *
+ * 50 with 11 of padding holds five digits of the terminal's face at the metadata rung, and
+ * `design/columns.test.ts` measures exactly that against the one mono face this repository
+ * bundles. The face is `--font-mono`, which is the user's own setting rather than something
+ * Tervin picks, so the measurement is a ceiling on the advance a monospaced face may have
+ * rather than a claim about any particular one; the test states it in `em`.
+ *
+ * **It said 28 here and 50 at the call site, and the call site won.** `DiffView.tsx` wrote
+ * the width inline, so this rule was a number nobody drew and nothing measured, sitting
+ * where a reader would go to find out how wide the column is. Phase 2c's retirement task
+ * moved the pair into the sheet and took the inline style out: one number, in the place
+ * that draws it.
+ */
 .glow-diff-gutter {
   flex: none;
-  width: 28px;
+  width: 50px;
+  padding-right: 11px;
   text-align: right;
   font-family: var(--font-mono);
-  font-size: var(--text-control);
+  font-size: var(--text-meta);
+  color: var(--tervin-muted);
+}
+
+/*
+ * The sign column, for a caller whose text is raw source with no leading marker.
+ *
+ * Thirteen leaves a mono sign clear of the first source character at the metadata rung,
+ * and it is measured beside the gutter for the same reason and against the same ceiling.
+ */
+.glow-diff-sign {
+  flex: none;
+  width: 13px;
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  white-space: pre;
   color: var(--tervin-muted);
 }
 
@@ -2663,9 +2823,8 @@
   flex: 1;
   font-family: var(--font-mono);
   font-size: var(--text-control);
-  white-space: pre;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   color: var(--tervin-ink-2);
 }
 
@@ -2713,12 +2872,13 @@
   grid-template-columns: 1fr 1px 1fr;
   gap: 0;
   padding: 0;
+  align-items: stretch;
 }
 
 .glow-diff-side {
   display: flex;
   gap: var(--sp-5);
-  align-items: center;
+  align-items: baseline;
   min-width: 0;
   padding: 3px var(--sp-4);
 }

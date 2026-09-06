@@ -76,12 +76,16 @@ export interface SelectGroup {
 }
 
 export interface SelectProps {
+  /** The question this picker answers, distinct from the selected row's name. */
+  label?: string;
   groups: SelectGroup[];
   /** The chosen row's id, or null before anything is chosen. */
   value: string | null;
   onChange: (id: string) => void;
   /** What the closed field says with nothing chosen: "Select a model". */
   placeholder: string;
+  /** The scope's full meaning when the field's own words abbreviate it. */
+  title?: string;
   /**
    * Whether a filter box appears at the head of the open list.
    *
@@ -93,11 +97,13 @@ export interface SelectProps {
 }
 
 export function Select({
+  label,
   groups,
   value,
   onChange,
   placeholder,
   searchable,
+  title,
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -208,8 +214,10 @@ export function Select({
     >
       <button
         ref={field}
+        aria-label={label}
         type="button"
         className={`glow-select-field${open ? " is-open" : ""}${chosen ? "" : " is-placeholder"}`}
+        title={title}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}

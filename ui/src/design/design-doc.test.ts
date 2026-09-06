@@ -995,9 +995,14 @@ describe("the prose budgets docs/DESIGN.md publishes", () => {
     // Read from the component rather than from the stylesheet: the clause's measure is an
     // inline `maxWidth` on `SettingRow`, which is the row whose type already says "One
     // clause", so it is the declaration this budget follows.
-    const panel = readFileSync(join(REPO, "ui", "src", "components", "SettingsPanel.tsx"), "utf8");
-    const row = panel.indexOf("function SettingRow(");
-    if (row < 0) throw new Error("SettingsPanel.tsx no longer declares SettingRow");
+    // `surfaces/settings/controls.tsx` since phase 2c, where it was
+    // `components/SettingsPanel.tsx` until 2c's retirement task deleted that file.
+    const panel = readFileSync(
+      join(REPO, "ui", "src", "surfaces", "settings", "controls.tsx"),
+      "utf8",
+    );
+    const row = panel.indexOf("export function SettingRow(");
+    if (row < 0) throw new Error("controls.tsx no longer declares SettingRow");
     const width = claim(/maxWidth:\s*"(\d+)ch"/, "SettingRow's measure", panel.slice(row));
 
     expect(Number(clause[1])).toBe(Number(width[1]));

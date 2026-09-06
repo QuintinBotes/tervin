@@ -3,9 +3,18 @@
 One page, as spec 32.4 asked: what a merged input box would claim, what a wrong guess
 costs in this product specifically, and the form that ships instead. The competitive
 review listed Universal Input as a real gap with no refusal on record; this is the
-record. Decided 2026-08-20. The built form is `ThreadPanel.tsx`'s composer, and
-`ui/src/components/universal-input.dom.test.tsx` asserts the clauses below that can be
-asserted.
+record. Decided 2026-08-20. The built form is `ui/src/surfaces/terminal/Composer.tsx`
+over `useComposer.ts`, and `ui/src/surfaces/terminal/composer.route.dom.test.tsx` asserts
+the clauses below that can be asserted.
+
+**Where the box is moved in phase 2c, and one clause moved with it.** The composer was
+`ThreadPanel.tsx`'s and stood at the foot of the Agents surface; it is now under the
+terminal well, between the panes and the status bar, which is the v3 design's Terminal
+surface. Every clause below is the one it was except the last sentence of the Terminal
+route: there is no surface to switch to any more, because the pane a fill lands in is
+directly above the box it was typed in. `ThreadPanel.tsx` keeps its own copy of the
+composer until phase 2c retires it, so both are drawn until the Agents surface is
+re-composed.
 
 ## What auto-routing would claim
 
@@ -40,31 +49,44 @@ rate, so the accuracy argument never gets started.
 
 One composer, two routes, and the user holds the switch.
 
-- **The route is a visible control on the composer** — Agent | Terminal, a pressed pair
-  beside the other composer controls — and the placeholder, the send button's own label
-  and the line beside it all restate the route in force. No send happens whose
-  destination was not on screen.
+- **The route is a visible control on the composer**: Agent | Terminal, drawn as a Glow
+  `Segmented` beside the other composer controls, and the placeholder, the send button's
+  own label and the line beside it all restate the route in force. No send happens whose
+  destination was not on screen. It was a pressed pair of buttons, so the state a screen
+  reader hears is `aria-selected` on a tab rather than `aria-pressed`; the control is one
+  choice with two options either way.
 - **⌘I flips the route, read by the composer itself** the way ⌘⏎ already is, so the
   keystroke works exactly where the control is visible and nowhere else. The binding is
   keymap data (`composer.route`, scoped `composer`) and `ACTION_STATUS` says
   `component`, which is the table's honest word for "rebinding this row does not move
   the key".
-- **The route rests at Agent, every time the composer is built** — at launch and on
-  returning to the Agents surface — and is deliberately not persisted: a remembered
-  route is a claim about intent the user stated some other day, and the failure it
-  invites is muscle-memory ⌘⏎ against a destination chosen last week.
+- **The route rests at Agent at launch, and is not reset again while the window is open.**
+  It is deliberately not persisted, because a remembered route is a claim about intent the
+  user stated some other day. The earlier clause said "every time the composer is built",
+  which was true of the panel and is not true here: the composer sits in the Terminal
+  surface's unconditional centre column, collapsing the Threads column does not rebuild it,
+  and the surface itself is never unmounted. **So the reset on returning to the Agents
+  surface is gone, and the cost is named rather than left to be found: a route switched to
+  Terminal an hour ago still holds, and a ⌘⏎ fired from muscle memory sends where the reader
+  last chose rather than where they usually go.** What stands against that is the clause
+  above, which this composition strengthens: the pair is on screen with the box at all
+  times, the button's own label says the destination, and the pane a fill lands in is now
+  directly above the box rather than on another surface.
 - **Routed at the Agent, nothing changes.** The existing prompt path — gate,
   attachments, held prompts — is untouched by this decision.
 - **Routed at the Terminal, the picker rule holds.** The text fills the focused pane's
   prompt through `writeToPane`, the same single door every picker submits through, with
-  nothing appended — no carriage return, ever. The Return is the user's, pressed at a
+  nothing appended: no carriage return, ever. The Return is the user's, pressed at a
   prompt where the line can be read, which is the safeguard the picker rule is made of.
-  The workspace switches to the Terminal surface so the filled prompt is in front of
-  the person who has to read it. Nothing goes to any agent; staged attachments stay
-  staged.
+  **The new composer switches no surface**, and that is not a clause dropped: the whole
+  point of the switch was to put the filled prompt in front of the person who has to read
+  it, and the pane is now directly above the box. `ThreadPanel.tsx`'s copy, still drawn on
+  the Agents surface until the retirement task, still switches to Terminal, because from
+  there the pane is on another surface and the reason for the switch still holds. Nothing
+  goes to any agent; staged attachments stay staged.
 - **Several lines are refused whole, never trimmed to fit.** A newline written to a
-  pane runs the line before it, so a multi-line fill would be a run — the exact thing
-  this route promises not to do. The refusal says so; `tervin ctl send-text` refuses
+  pane runs the line before it, so a multi-line fill would be a run, which is the exact
+  thing this route promises not to do. The refusal says so; `tervin ctl send-text` refuses
   the same bytes for the same reason.
 - **A pane the window cannot reach is a stated refusal**, not a fill that silently went
   nowhere.

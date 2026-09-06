@@ -273,7 +273,7 @@ describe("a dirty buffer", () => {
 
     fireEvent.click(screen.getByTestId("file-take-theirs"));
     // Armed, not done. The edit is still there and the sentence says what pressing
-    // through costs — the shape `ReviewPanel`'s revert and the panel's own Discard use.
+    // through costs, which is the shape Review's revert and the panel's own Discard use.
     expect(editorText()).toBe("mine\n");
     expect(screen.getByTestId("file-take-ask").textContent).toContain("Tervin cannot bring it back");
 

@@ -23,6 +23,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_BINDINGS } from "../../ui/src/lib/keymap";
 import {
   DEFAULT_COLOUR_THRESHOLD,
   compare,
@@ -40,6 +41,7 @@ import {
   BASELINE_WIDTHS,
   IGNORED_REGIONS,
   NEVER_IN_A_BASELINE,
+  SURFACES_THE_PICTURES_ARE_TAKEN_ON,
   WIDEST_WIDTH_THE_DESIGN_PASS_NAMES,
   baselineFiles,
   describeWidthAttempt,
@@ -48,6 +50,7 @@ import {
   observedConditions,
   rectWithin,
   refuseUnlessComparable,
+  surfaceRoute,
   verifyAgainstBaseline,
   visualArtefactFiles,
   whyTheWindowIsNotThatSize,
@@ -792,5 +795,42 @@ describe("Where a baseline is filed", () => {
     // apart: chrome and width are both conditions, and a suite that filed them together
     // would compare a light window against a dark one and call it a regression.
     expect(new Set([graphite.png, paper.png, narrow.png]).size).toBe(3);
+  });
+});
+
+describe("The surfaces the pictures are taken on", () => {
+  it("still_name_actions_the_keymap_defines", () => {
+    // The claim derivation cannot make for itself, and the reason `agents.test.ts` has
+    // one of these: `surfaceRoute` throws on an id that was renamed away, correctly, but
+    // it throws inside a desktop run that has already built the UI, built the binary and
+    // opened a window. This is the same question asked in milliseconds.
+    for (const action of SURFACES_THE_PICTURES_ARE_TAKEN_ON) {
+      expect(
+        DEFAULT_BINDINGS.some((b) => b.id === action),
+        `\`${action}\` is pressed by tests/e2e/visual.e2e.ts and is not in DEFAULT_BINDINGS`,
+      ).toBe(true);
+    }
+  });
+
+  it("resolve_to_a_rail_name_and_a_chord_that_can_be_pressed", () => {
+    for (const action of SURFACES_THE_PICTURES_ARE_TAKEN_ON) {
+      const route = surfaceRoute(action);
+      // The name the rail draws rather than the keymap's own row. `goToSurface` matches
+      // an item's `aria-label` with `startsWith`, so a label still carrying " surface"
+      // would match nothing and wait its whole timeout out.
+      expect(route.label.length, `${action} produced no label`).toBeGreaterThan(0);
+      expect(route.label.endsWith(" surface")).toBe(false);
+      // At least the key itself. A modifier-only chord cannot fire and `parseChord`
+      // refuses one, so this stands for that refusal having held as well.
+      expect(route.chord.length, `${action} produced no keys`).toBeGreaterThan(0);
+    }
+  });
+
+  it("say_which_binding_they_mean_when_the_action_is_gone", () => {
+    // The message a red run prints. It names the id, so a reader greps the keymap for it
+    // rather than counting surfaces in a screenshot.
+    expect(() => surfaceRoute("surface.nothing.is.bound.to.this")).toThrow(
+      /is not in DEFAULT_BINDINGS/,
+    );
   });
 });

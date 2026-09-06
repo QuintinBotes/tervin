@@ -319,7 +319,7 @@ const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   "“": { bundled: true, note: "Opening quote around a user's search term in six empty states, and around an invalid chord in the keymap's own error." },
   "”": { bundled: true, note: "Closing quote, the same seven." },
   "…": { bundled: true, note: "Ellipsis for truncation and for in-progress labels." },
-  "−": { bundled: true, note: "Minus sign, not a hyphen, on removed-line counts in ReviewPanel so it aligns with the plus beside it." },
+  "−": { bundled: true, note: "Minus sign, not a hyphen, on removed-line counts in the Review surface so it aligns with the plus beside it." },
   "•": { bundled: true, note: "Bullet, and it is a mask rather than a list marker: the Glow Field's resolved note reads `resolves to sk-ant-••••4f2a`, which is the design's own way of showing which key is in play without showing the key. The string arrives already masked from the call site, so this character is what a reader sees and not what the component computes; Field.tsx writes it only in the example in its own docblock." },
   "§": { bundled: true, note: "Section sign. Drawn never: every one of them is a comment citing a section of a document, and there are over a hundred. The note used to say \"written once\" and name the single comment it came from, which stopped being true long before anyone looked. Listed because the scan does not read comments out, and because it is bundled either way." },
   "↑": { bundled: true, note: "Ahead-of-upstream count and a keyboard hint. One of only two arrows Plex has." },
@@ -336,7 +336,7 @@ const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   "⌦": { bundled: false, note: "Forward delete, from formatChord." },
   "←": { bundled: false, note: "Left arrow, from formatChord. Plex has up and down but neither horizontal arrow." },
   "→": { bundled: false, note: "Right arrow: formatChord, and the `old → new` in rename and diff summaries." },
-  "⏎": { bundled: false, note: "Return again, written as a literal in hint strings in SearchOverlay, SettingsPanel and ThreadPanel rather than coming from formatChord, which spells the same key ↵. Two glyphs for one key is a real inconsistency; it is a copy decision rather than a font one, so it is recorded here instead of being settled quietly. A fourth site was declined on that ground: CommandPalette quotes the mockup's ⌘⏎ empty-state line in a comment, and the empty state it actually draws says Return as a word." },
+  "⏎": { bundled: false, note: "Return again, written as a literal in hint strings in SearchOverlay, the Settings surface and ThreadPanel rather than coming from formatChord, which spells the same key ↵. Two glyphs for one key is a real inconsistency; it is a copy decision rather than a font one, so it is recorded here instead of being settled quietly. A fourth site was declined on that ground: CommandPalette quotes the mockup's ⌘⏎ empty-state line in a comment, and the empty state it actually draws says Return as a word." },
 
   // ---- marks and rules the chrome draws itself
   "▾": { bundled: false, note: "Disclosure triangle, open. Falls to the system face, where it measures 5.05px against a reserved 10px column — the column is reserved precisely so the fallback's advance cannot move anything." },
@@ -564,7 +564,16 @@ describe("the key caps", () => {
     // keymap question — only that the symbols do, because those are what the face
     // has to cover and Settings' caps take the same rule.
     const caps = keyCapCharacters();
-    const settings = readFileSync(join(SRC, "components", "SettingsPanel.tsx"), "utf8");
+    // The Settings folder since phase 2c, where it was `components/SettingsPanel.tsx` until
+    // 2c's retirement task deleted that file. Every module, concatenated: the table moved
+    // into `keyboard.tsx` and the specimen into `appearance.tsx`, and a scan of one of them
+    // would report the other's symbols as gone.
+    const dir = join(SRC, "surfaces", "settings");
+    const settings = readdirSync(dir)
+      .filter((name) => name.endsWith(".tsx") && !name.includes(".test."))
+      .sort()
+      .map((name) => readFileSync(join(dir, name), "utf8"))
+      .join("\n");
     const stray = new Set<string>();
 
     // U+2190 to U+23FF: arrows, and the technical block the modifier symbols live

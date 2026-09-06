@@ -160,17 +160,26 @@ and a non-vacuity check against the union.
 
 ### Chip: `.glow-chip`
 
-`Chip({ kind, label, selected?, badge?, live?, sparkline?, onPress? })`. Filter and stat at
+`Chip({ kind, label, title?, selected?, badge?, live?, sparkline?, onPress? })`. `title` is
+drawn only on the two pressable kinds, because a tooltip on a label nobody can reach is a
+sentence with no reader. A filter's `badge` is a number beside a word rather than the stat
+chip's amber disc, which is `.glow-chip.is-filter .glow-chip-badge`. Filter and stat at
 **28** (`--h-28`), 11.5px; runtime and key tags at **20** (`--h-20`) in the chrome's mono at
 10.5px, uppercase, 0.06em. Filter and stat are `<button>`; the two tags are `<span>`, because
 a tag rendered as a button is a focus stop that does nothing. Chosen is the gradient fill with
 `--tervin-accent-ink` as the label. A stat chip's badge is tinted amber and glows only while
-`live`. `chip.dom.test.tsx`: 9 tests.
+`live`. `chip.dom.test.tsx`: 10 tests.
 
 ### Button: `.glow-button`
 
-`Button({ variant, size?, disabled?, disabledReason?, label?, title?, pressed?, describedBy?,
-shrink?, testId?, onClick, children })`. Four rungs by role: band **28** at `--sp-3` and the metadata
+`Button({ variant, size?, disabled?, disabledReason?, label?, title?, pressed?, expanded?,
+controls?, describedBy?, shrink?, testId?, onClick, children })`. `expanded` and `controls`
+are a union and not two optional props, so one without the other does not compile: an
+`aria-expanded` with no id naming what it expands is a claim a reader cannot follow. The
+runtime keeps its guard beside the type, because a caller who casts to `ButtonProps` is past
+the union and still may not put an `aria-controls` on a button that discloses nothing;
+`button.dom.test.tsx` holds both halves, the type refusal with a `@ts-expect-error` and the
+guard with a render. Four rungs by role: band **28** at `--sp-3` and the metadata
 type rung, inline **32** at 11px padding, form **36** at 16, modal **44** at 22, all radius
 **8**. **Band exists because two chrome bands in this product are 28 tall**: the status bar
 under the terminal well and the keyboard hint bar, and 32 is clipped by the `overflow:
@@ -193,7 +202,10 @@ that wrapped inside a 28px control would be worse than a row that overflows, and
 the exception is a control whose content is a *name* (a branch, a profile, a model) where
 an ellipsis is honest and the alternative is the top bar drawn past the window's right edge.
 `design/columns.test.ts` measures the bar's floor on exactly that distinction.
-`button.dom.test.tsx`: 17 tests.
+`expanded` with `controls` is the disclosure pair, and it is deliberately not `pressed`: a
+toggle is a control with two positions and a disclosure is a control that reveals
+something, and Settings files eight sections behind one of these each.
+`button.dom.test.tsx`: 20 tests.
 
 ### Segmented: `.glow-segmented`
 
@@ -206,24 +218,34 @@ name in `aria-label`, and is not selectable. `tablist` / `tab`, not a radio grou
 
 ### Toggle: `.glow-toggle`
 
-`Toggle({ on, onChange, disabled?, disabledReason?, label })`. A **40 by 22** track with a
+`Toggle({ on, onChange, label, describedBy?, disabled?, disabledReason? })`. `describedBy`
+points at the sentence a settings row draws beside the switch, because an explanation
+belongs in a description rather than in the name a rotor lists. A **40 by 22** track with a
 **16px** thumb at `top: 3px; left: 3px`, moved by `transform: translateX(18px)` over
 `--motion-modal-in` (180ms). On is the gradient track with the violet glow on the thumb.
 `role="switch"` with `aria-checked`; the class is `.is-selected` rather than `.is-on`,
 because the live-state vocabulary is closed at three and on is the chosen one of two
-positions. A `<button>` and not a checkbox, so the thumb can be `::after`.
-`toggle.dom.test.tsx`: 8 tests.
+positions. A `<button>` and not a checkbox, so the thumb can be `::after`. `describedBy` is
+`Button`'s prop of the same name and is here for the same reason: a settings row draws the
+sentence saying what a switch costs, and an explanation belongs in a description rather
+than in the name a rotor lists. A disabled switch's own reason outranks it.
+`toggle.dom.test.tsx`: 10 tests.
 
 ### Field: `.glow-field`
 
-`Field({ label, value, onChange, kind, state?, note? })`. Height **36**, radius **8**, 11px
+`Field({ label, value, onChange, kind, state?, note?, placeholder?, spellCheck?,
+autoComplete?, testId?, onKeyDown? })`. `spellCheck` and `autoComplete` are the browser's
+own helpers turned off where the content is not prose, and both are off by the call site
+asking rather than by this component deciding for every caller. Height **36**, radius **8**, 11px
 padding, the chrome's mono at 12.5. `resolved` shows the caller's already-masked note in
 green mono; `unset` shows "not set in your environment" in red with a red edge at 40%.
 **A secret field holds the name of an environment variable and never a value**, and there is
 no code path here that could resolve one. `type` stays `text` even for a secret name: the
 name is not the secret. The mono face is the secret name's alone: an ordinary `text` field
 stays in the interface face, because mono is what says *a program will look this up*.
-`field.dom.test.tsx`: 11 tests.
+`placeholder`, `testId` and `onKeyDown` pass through, and the first of them is never the
+name: a placeholder disappears the moment somebody types, so `label` stays required.
+`field.dom.test.tsx`: 14 tests.
 
 ### Kebab: `.glow-kebab`
 
@@ -311,7 +333,10 @@ No icon package is added. `lucide-react` is permitted and nothing here needs it.
 
 ### Select: `.glow-select`
 
-`Select({ groups, value, onChange, placeholder, searchable? })`. A **44** field
+`Select({ groups, value, onChange, placeholder, searchable?, label?, title? })`. `label`
+names the question the picker answers and `title` carries the scope's full meaning where the
+closed field abbreviates it; they are different strings on purpose, because writing one into
+the other announces the control as its own current value. A **44** field
 (`--h-44`) with a 22px provider tile and the icon set's chevron, turned 180 while open over
 `--motion-fast`; the open list is radius 8 (`--radius-button`), elevation 3, glass, with the
 accent at **35%** on its edge and at **50%** on the field's while it is open. Group headings
@@ -333,7 +358,7 @@ the start of what they typed. The arrows are the other way round, because enteri
 from the search box is what a reader expects of every combobox. The runtime line under the
 field is the caller's, because a resolved path is a fact only the surface has. `colour` is the one colour value in the library and it is the provider's brand
 hue, written to a `background` and never composited: a chrome may not restyle somebody
-else's mark. `select.dom.test.tsx`: 19 tests.
+else's mark. `select.dom.test.tsx`: 20 tests.
 
 ### Modal: `.glow-modal`
 
@@ -360,19 +385,29 @@ itself away. Enter `glow-toast-in` over `--motion-toast-in` (**240**), a rise of
 opacity; exit `glow-toast-out` over `--motion-toast-out` (**200**). `role="status"` and not
 `alert`, which interrupts. The list lives in the store: `ui/src/lib/toasts.ts` holds the
 slice, the dwell is `lib/dwell.ts`'s one rule for every sentence Tervin raises by itself,
-and hovering stops the clock. `toast.dom.test.tsx`: 8 tests; `lib/toasts.test.ts`: 11.
+and hovering stops the clock. An action may carry a `testId`, which is the one stable name
+a harness can dismiss a standing notice by: the e2e helpers read `notice-dismiss` rather than
+the label, and the name went missing when the notice became a `Toast`.
+`toast.dom.test.tsx`: 9 tests; `lib/toasts.test.ts`: 11.
 
 ### Table: `.glow-table` / `.glow-row` / `.glow-cell`
 
-`Table({ columns, children, label })`, `Row({ state?, onClick?, children })`,
-`Cell({ numeric?, children })`. Real `<table>` elements with `scope="col"` headings, not a
+`Table({ columns, children, label, layout?, id? })`,
+`Row({ state?, selected?, title?, onClick?, children })`, `Cell({ numeric?, children })`.
+`layout="fixed"` is for a table whose rows arrive over time, where automatic layout moves
+every column the moment a longer value lands; `id` is for a table a disclosure names in its
+`aria-controls`. A `Row`'s `selected` is a fact separate from its `state`, and its `title` is
+where the whole of a path the cells clipped stays in reach. Real `<table>` elements with `scope="col"` headings, not a
 grid of `<div>`s with roles written on it. Rows are `--glow-row-h` (**48**) with a
 `--tervin-hairline` separator and **no zebra**: alternating fills cost a second background
 that every state tint then has to sit on. `.glow-row.is-waiting` is amber at **4%**, far
 under the pill's 7.8%, because the same alpha across a whole row reads as a highlight
 somebody applied. A numeric cell is the chrome's mono at 11.5px with `tabular-nums`. A row
 with an `onClick` gains `tabindex` and answers Return and Space; one without gains neither.
-`table.dom.test.tsx`: 8 tests.
+`table.dom.test.tsx`: 11 tests.
+
+`selected` writes `aria-selected` and the shared selection edge; `title` keeps a truncated
+path available in full. Review's mounted layout tests hold both on real table rows.
 
 ### Tabs: `.glow-tabs`
 
@@ -410,14 +445,18 @@ a bare count next to a word could be anything, and "Review, 3 changed files" is 
 `TopBar({ left, centre, right })`. The **56** band (`--h-56`) and three slots, and nothing
 else: every instrument the design draws in it needs a store, a keymap lookup or a git poll,
 and a bar that reached for those would make the one piece of chrome under every surface
-impossible to render in a test. The centre is `margin: 0 auto` on a fixed-width child rather
-than `justify-content: center` on the row, because the two clusters are different widths and
-a centred row would move the search pill whenever the branch name changed. `role="banner"`
+impossible to render in a test. `role="banner"`
 is written rather than inherited, and `label` names it: a rotor lists landmarks out of
 position, so "banner" alone is the least useful entry in that list and the word that fixes it
-is the product's copy rather than the library's. The centre slot is `flex: 0 1 480px` with
-`min-width: 0`, which is the design's own pill width as a *basis*: the bar draws it whole
-wherever there is room and takes the difference out of it where there is not.
+is the product's copy rather than the library's. The band is a grid and its three tracks are
+what gives way, in order: `max-content` for the left slot, `minmax(min-content, 1fr)` for the
+centre, `minmax(0, max-content)` for the cluster. The centre fills its track with
+`min-width: 0` and centres the pill inside it with `justify-content: center`, which is
+centred between the two clusters rather than on the window; `margin: 0 auto` on the slot
+draws the same picture and is a different layout, since an auto margin makes a grid item
+shrink-to-fit and pinned the pill at its 172px min-content at every width. The cluster is
+`justify-content: flex-end` with `min-width: 0` for the same reason: `justify-self: end`
+would size it to its own content, and a cluster sized to its content squeezes nothing.
 `topbar.dom.test.tsx`: 4 tests.
 
 ### StatChip: `.glow-stat`
@@ -483,8 +522,11 @@ wide. It is a `role="slider"`, which is why `Timeline.tsx` is the second named e
 `no_component_outside_the_criteria_meter_renders_a_bar_element`, for the current-value
 attribute alone. **Every dot is `role="img"` with a name**, the rarer of the two answers
 `design/dots.test.ts` accepts, because an event on a 48px track has no word beside it.
-Transport is two 32px ghost buttons and a Live-or-Scrubbed status pill.
-`timeline.dom.test.tsx`: 14 tests.
+Transport is two 32px ghost buttons and a Live-or-Scrubbed status pill. **The track clips**
+(`overflow: clip`, which is not a scroll container), because that carriage is as wide as the
+track and is translated by up to a track width; every mark on it is inset by the same
+percentage of its own width that positions it, so nothing is drawn outside the box the clip
+cuts at. `timeline.dom.test.tsx`: 15 tests.
 
 ### Chart: `.glow-chart`
 
@@ -501,7 +543,12 @@ by `n - 1`. This is not the bar `docs/INDICATION.md` refuses and carries none of
 
 ### DiffView: `.glow-diff`
 
-`DiffView({ hunks, mode, attribution })`. Rows tinted from `--tervin-diff-add` and
+`DiffView({ hunks, mode, attribution })`, over
+`DiffLine({ n, oldN?, sign?, text, kind })`. `oldN` is the other side's numbering, absent
+where a caller has only one and an invented line number would look like a fact; `sign` is a
+column of its own for a caller whose text is raw source with no leading marker, so the marker
+appears exactly once. The gutter's three widths are `glow.css`'s and `columns.test.ts` reads
+them from there. Rows tinted from `--tervin-diff-add` and
 `--tervin-diff-del`, the two tokens `applyChrome` writes for this and nothing else, with the
 line in green or red. **The container sits on `--tervin-well-alt`**, the darkest value any
 chrome writes and otherwise the ground a full-screen program takes: `Components.dc.html` draws
@@ -515,7 +562,45 @@ it sat on the right alone until a review found what that costs, which is that a 
 with a pure deletion has no right-hand line and lost its badge entirely. The line is set in `--font-mono`, the *terminal's* face, which is the opposite call
 `.glow-field` makes about a variable's name and right for the same reason turned around.
 Side by side is one grid of `1fr 1px 1fr` rather than two panes, so the halves cannot scroll
-apart, and the tint is per half rather than per row. `diffview.dom.test.tsx`: 12 tests.
+apart, and the tint is per half rather than per row. `diffview.dom.test.tsx`: 14 tests.
+
+Review supplies `oldN` beside `n` for the two unified numberings and a separate `sign`
+beside raw source. Gutters are **50px** including **11px** right padding, signs **13px**,
+both at the meta rung; `design/columns.test.ts` measures them. Source wraps with
+`overflow-wrap: anywhere`, preserving long lines in both modes. Grid rows keep wrapped
+halves opposite each other. The hook pairs removed and added runs before rendering.
+
+## Composed surfaces
+
+A surface re-composed on to the Glow library lives in `ui/src/surfaces/<name>/`, and this
+is where each one's arrangement is written down. The rule the folder is under is the one
+`ui/src/design/glow/` states from the other side: a `*Surface.tsx` is JSX over a hook, the
+controls in it are Glow's, and a sentence composed inside one would be a sentence no test
+about that surface's behaviour could find.
+
+### ReviewSurface: `surfaces/review/`
+
+`ReviewSurface()` composes `Tabs`, `Chip`, `Select`, `Table`, `Panel`, `Pill`, ghost
+`Button`s, `DiffView` and `Empty` over `useChanges()`. The **236px** changed-file rail keeps
+scope, checkout, view and refresh controls reachable on an empty result. File rows use
+**48px** `--glow-row-h`, and the diff header uses **44px** `--h-44`. Reviewed marks have a
+word and a seam, last for the visit, and clear when the checkout changes.
+
+The hook owns checkout reads, selection fallback, stage/unstage/revert, confirmation,
+diff pairing, scope words and attribution. It rejects responses from superseded reads.
+Attribution remains file-level because the current API provides no hunk ranges; hunk
+badges are absent until a hunk has evidence. Binary files state that their contents cannot
+be shown. The other seven tabs each name their absence, section 10 of the Glow spec and
+phase 7. No GitHub sending capability is drawn.
+
+`review.dom.test.tsx`: 10 tests; `review.attribution.dom.test.tsx`: 5;
+`review.layout.dom.test.tsx`: 16; `review.worktree.dom.test.tsx`: 7;
+`usechanges.test.ts`: 21. All 38 pre-existing claims retain their names in this folder,
+and the three added by 2c's retirement task are the leftover cap at both ends of its
+boundary and `paneElsewhere` over its four cases.
+`components/empty.dom.test.tsx` records both Glow Empty call sites and mounts the project
+route and all seven deferred tabs. `lib/pathlabel.tsx` supplies the shared path label and
+marker width to Review, GitPanel and Debug's existing path rows.
 
 ### The two exit durations: `exit-timing.ts`
 
@@ -527,7 +612,341 @@ returns `""` under jsdom. So the numbers are mirrored and `exit-timing.test.ts` 
 them against the stylesheet, which is what `design/bell-pulse.test.ts` already does for the
 one 180ms in `base.css` that is not a token. `exit-timing.test.ts`: 3 tests.
 
+### HistorySurface: `surfaces/history/`
+
+`HistorySurface()`, no props, with `useHistory()` owning the store, query and display rules.
+`Segmented` switches Commands and Prompts at **36**; the search is a `Field` at **36**,
+the filter `Chip`s are **28**, and the host `Select` is **44**. Counted filters carry a
+mono, tabular badge; SQL filters carry no speculative count. The **12** radius `Panel`s
+hold each contiguous session's day, time range, project, branch and unchanged Block rows.
+`BlocksPanel`'s `renderRows` and `empty` slots change its container only: one instance still
+owns the running group, cross-session keyboard cursor, output cache and inline disclosure.
+The prompts `Panel` contains the unchanged `PromptHistory` and extracted `PromptsAbout`.
+
+The summary uses a Glow `Button` disclosure and `Pill`s with the recorded status word.
+Its existing definition list keeps each value attached to its label. The summary's derived
+empty sentence keeps no route, since the list owns the one `pane.new` chord. The no-match
+`Empty` retains the filter guidance and adds a `Clear filters` control that resets every
+narrowing. All words, counts, groups and actions come from `useHistory`; `currentProject`
+also supplies Universal Search's project filter.
+
+Measured by Vitest in this worktree: `history.dom.test.tsx` **6**,
+`usehistory.test.ts` **16**, `blocks-note.dom.test.tsx` **9**,
+`history.detail.dom.test.tsx` **20**, `history.host.dom.test.tsx` **8**,
+`connections.forwards.dom.test.tsx` **6**, `history.groups.dom.test.tsx` **9**,
+`plan-history.dom.test.tsx` **16**, `history.chips.dom.test.tsx` **11**.
+The seven moved files retain all **79** claims; the folder has **101** tests, the four
+added by 2c's retirement task being History's two caps and its About disclosure's region.
+
 ---
+
+### Ledger surface: `surfaces/ledger/`
+
+`LedgerSurface()` composes the seal header from `Panel`, `Pill` and ghost `Button`s,
+the seven filters from `Chip`, and runs from `Table`, `Row`, `Cell` and outcome `Pill`s.
+The columns are Who, What they ran, When, Duration, What happened and Stoppable.
+Rows use the existing **48** `--glow-row-h`, hairline separators and no zebra; controls
+use the **28** and **32** rungs. The search input keeps its placeholder and accessible
+name, using Glow's field class at **32**. Export's refusal is text beside its disabled
+button, joined by `aria-describedby`. Completed outcome pills carry words and no live
+state; an active seal check alone can animate.
+
+`useLedger()` owns the page read, requested verification, filters, count, actor names,
+gate words, outcome words, dates, measured durations and the prompt and Thread actions.
+`lib/time.ts` supplies duration and clock formatting. Refusals, unobserved outcomes and
+invalid or nonpositive timestamp pairs have no duration. `lib/seal.ts` exports the plain
+`sealState` function shared with Settings, so both places make the same claim about a
+verification. The surface derives none of those readings.
+
+Two `Empty` sites are registered in `components/empty.dom.test.tsx`: nothing has run yet
+with the `pane.new` chord, and no filter match with the clear-search-and-filters control.
+A row activates by click, Return or Space only when its intent can be typed as one line;
+its Thread button stops both click and key propagation. The whole command and timestamp
+remain in tooltips; Stoppable's explanation is visible beneath the table.
+`surfaces/ledger/ledger.dom.test.tsx`: **38 tests**, including all 36 moved claims.
+`surfaces/ledger/useledger.test.ts`: **18 tests** through the fake Tauri IPC boundary and
+real store. `lib/seal.test.ts`: **4 tests**; Settings' existing Ledger tests also read
+this function. The old component stays on disk for phase 2c's final retirement and is
+not imported by the running app.
+### Settings: `ui/src/surfaces/settings/`
+
+A sub-nav of **186**, the design's eight sections in the design's order with a ninth beside
+them, and one content column. Appearance, Model providers, Isolation defaults,
+Integrations, Policy, Team, Notifications, Board rules, Advanced. The rows are `.nav-item`
+at `--h-36` with `aria-current="page"` and `aria-selected`; the arrows move the focus
+without selecting and a press selects, because half of these sections ask the host a
+question when they mount and a nav that selected on focus would ask eight of them on the
+way past.
+
+**Five of the nine draw Glow's `Empty` and nothing else.** Model providers and Isolation
+defaults name phase 4, Integrations and Team phase 8, Board rules phase 6, and each routes
+by `path` at the specification rather than at a control, because nothing a reader can press
+builds a settings section. Notifications is the half-built case and is drawn as one: the
+Notification Center rows the host reports are real controls, and the events-by-channel
+matrix is an `Empty` *beside* them.
+
+**Advanced is an honest remainder rather than a category.** The keyboard, the shell hook,
+the terminal profiles' machinery, the agents, the bridge, the hosts, the Ledger's two rows,
+macOS and About are none of the design's eight and not one of them may go missing, so each
+is a `SettingRow` that discloses its section. One open at a time, and a group's content is
+not rendered until it is opened, which is a claim about cost: each of these reads from the
+host on mount.
+
+**The controls are Glow's.** Thirty-seven buttons are `Button` at three rungs: `band` for a
+row's trailing control, `inline` for a control in a row of content, `form` for the action
+that ends a form. Four native selects are `Select`, with today's option runs as its groups.
+Eleven text inputs are `Field`, one of them `kind: "secret-name"` because it takes the name
+of an environment variable and no value; each draws the `<label for>` a placeholder used to
+stand in for. Nineteen switches are `Toggle` inside a row that draws the name and the
+sentence and joins them with `describedBy`. The chrome picker is three `Button`s at the
+`inline` rung carrying `.theme-swatch`, because the design draws a preview of each chrome
+and a `Segmented` segment holds only a string; the seven rows that choose between fixed
+labels are `Segmented`, each with the sentence for the option in force under it rather than
+a `title`.
+
+**Ten controls have no Glow counterpart and are kept as the elements they are**, each
+because the library draws no such thing and inventing one for a single reader would be a
+component nothing else could use: four `input[type=range]` (the font size, the line height,
+inactive-pane dimming, scrollback), three `input[type=radio]` (the default agent profile
+and the two default-terminal-profile rows, which are a radio *group*, a shape `Segmented`
+cannot take because its options are user-written and its count is unbounded), two
+`textarea` (a profile's arguments and its environment, one per line), one
+`input[type=number]` (a profile's font size, which is a stepper). The fifteen palette cards
+are the eleventh: a 196px preview with a well, six swatches and a prompt in it is a picker
+card rather than a button, and it keeps `aria-pressed` and its own accent edge. Every one
+of them that can be disabled says why in `.glow-reason` beside itself, which is the rule
+`Button` enforces with a type and these have to keep by hand.
+
+`useSettings.ts` owns the section model, the group tables, the keyboard walk and every
+derivation the sections draw but do not decide: the capability note, the macOS split, the
+profile form's four functions, the three keymap questions, the renderer's names and its two
+sentences, and the discovered-runtime key. `usesettings.test.ts` holds them against real
+values. The sections keep their own reads, which is argued in that file.
+
+**Settings is the one surface that does not put everything in its hook, and 2c's Task 5
+review accepted the deviation rather than overlooking it.** `SettingsSurface.tsx` keeps a
+`useState` for which group stands open and a `useRef` on the nav, both of which are about
+the arrangement on screen rather than about a reading; six of the nine section files import
+`api`, read on mount and derive from what came back. The alternative is a hook holding a
+dozen unrelated loading states, where every section re-reads on every other section's
+answer, and that is a second store rather than a surface's rules.
+
+`usesettings` 20, `settings.nav` 10, `settings.chrome` 10, `settings.themes` 19,
+`settings.themesync` 6, `settings.keybindings` 19, `settings.hotkey` 10, `settings.bridge`
+18, `settings.triggers` 16, `settings.ledger` 10, `settings.refusals` 9,
+`settings.supervisor` 9, `settings.completion` 8, `settings.terminalprofiles` 8,
+`settings.macos` 7, `settings.agentprofiles` 6, `settings.touchid` 6,
+`settings.unclassified` 6, `settings.mcpserver` 5, `settings.addacp` 4,
+`settings.disclosure` 3, `settings.translucency` 3, `settings.lookagain` 2,
+`settings.scrollback` 2: **216 tests**.
+
+---
+
+### DebugSurface: the feed and diagnostics dock
+
+`DebugSurface()` in `ui/src/surfaces/debug/`, mounted by App's Debug case. Severity
+and source filters are Glow `Chip`s at **28**, with counts of retained lines before the
+other filters apply. The text filter is a Glow `Field` at **36**. The log is a Glow
+`Table` with **48** rows, a clock in mono metadata, the event name, a severity `Pill`
+with its word including `info`, the message, and `raw kept` only where a payload was
+retained. A recorded warning uses the still amber `clarifying` treatment; no log Pill
+claims that a recorded event is live.
+
+The behind strip counts matching arrivals observed through the append clock, including
+a saturated ring, and its Jump is a ghost `Button` at **28**. `StatedProgress` still
+reports each program's own standing number without a track and withdraws it when the
+program does. The dock is a Glow `Panel` at the shared `--review-dock-h`, with band
+`Button`s opening severity groups and a `Table` for diagnostic paths, messages, sources,
+and route words. A path not observed on disk remains disabled with its reason on screen;
+a resolving path selects its file in Review. Selecting a diagnostic moves the Thread
+subject only while the inspector is visible.
+
+`useDebug.ts` owns filters, their **140ms** typing pause, append observations, the dock's
+own **200**-command query and bounded body read, grouping, scope and route words, and
+all actions. `timeOf` in `lib/time.ts` preserves the host's clock and unreadable stamps.
+Severity comes from the existing structured log and parser fields, never from prose.
+Five Glow `Empty` sites retain the Thread and Terminal chords, describe a filter miss,
+and distinguish the two unavailable reads. All clears a miss; Terminal provides the
+leave-and-return route for an unavailable dock.
+
+`debug.log.dom.test.tsx`: 21 tests, including all 20 moved claims.
+`debug.diagnostics.dom.test.tsx`: 15 tests, including all 14 moved claims.
+`usedebug.test.ts`: 15 tests, and `timeOf`'s own two are in `lib/time.test.ts` beside the
+rest of the clock. `components/empty.dom.test.tsx` registers every hook-fed
+Empty binding and checks the routes the hook supplies.
+
+---
+
+### Terminal surface: `surfaces/terminal/`
+
+`TerminalSurface()` is three columns. Threads at **280** on the leading edge, the pane
+tree with its tab strip and the composer under it, and the dock at **360** on the trailing
+edge. Both side columns collapse; the centre does not, because a surface whose centre can
+be closed is not this surface. The two widths are fixed rather than draggable in this
+phase: a drag needs a persisted width, and a width persisted before the columns have been
+used is a setting nobody chose. The well's interior is untouched here and is phase 2d's.
+
+The surface is hidden and never unmounted, which is what makes a background command
+possible: `TerminalPane`'s cleanup closes its PTY. `ExplorerColumn` and `FrameHint` are
+exported from `App.tsx` because the Agents surface still draws the first and the well draws
+the second. The pane tab strip gained `data-testid="pane-tab-strip"`, because `role=
+"tablist"` no longer identifies it inside the surface area: the composer's route pair and
+the dock's view choice are both a Glow `Segmented`, which is a tablist too.
+
+`ThreadsColumn()` composes `Card`, `Pill`, `Kebab`, `Sparkline`, `Empty`, ghost `Button`s
+and `RoleIcon` over `useThreads()`. A card carries the avatar, the title, who is running it
+and where, the state `Pill` with the `observed` suffix where Tervin cannot hold the Thread,
+the stoppable word, the deadline kind on a card with a request waiting, the current action
+line, the token sparkline, the elapsed time, the rate and the cost. Its kebab is Pause,
+Kill, Rename, Copy context bundle and Open in new window, with the reason at the foot for
+the disabled rows. The testids are `threads-` rather than `deck-` for the reason
+`ExplorerColumn` states: both lists are in the document at once until the Deck is retired,
+and one testid answering for two components is a query that silently picks the hidden one.
+
+`useThreads()` owns the group partition, the filter and its threshold, the rename, the Kill
+confirmation, the elapsed clock, the pill state, the token shape, the rate and the deadline
+kinds. Three readings are absences first: no sparkline without reported tokens, no rate
+without two snapshots that both arrived, and no deadline on a card with nothing waiting.
+Pause is offered only where the runtime declared `interrupt` at `supported`, because a
+capability is upgraded by evidence and never by silence. Open in new window is disabled
+with its reason, because Tervin has no command that opens one.
+
+`Composer()` composes `Segmented` for the Agent or Terminal route, `Select` for the profile
+and the model, `Toggle` for the shared worktree, `Chip` per staged attachment, ghost
+`Button`s for the held prompts and the attachment removals, and a primary `Button` whose
+label is a claim about what the press does. **Its text entry is a raw `<textarea>`, and
+that is the one shell primitive this surface keeps**: Glow's `Field` is a single-line
+`<input>` and a prompt is routinely a paragraph, so the box opens at six lines and grows to
+twenty-four. `PathComplete` is mounted above it unchanged. The staged attachments are drawn
+above the box with a count and a removal each, because `attachmentsFor` sends every one of
+them with the next prompt and a staging area the reader cannot see is the honesty rule's
+last clause failing one step back.
+
+`useComposer()` owns the route, the at-sign completion, the send-label machine, the held
+prompts, the staged attachments, the destination sentence and `abbreviatePath`, `describe`,
+`describeAttachment`, `REFUSED_BY`, `describeOutcome`, `sendDestination` and
+`composerRows`. **The route is Agent at launch and is not reset again while the window is
+open**, because the composer sits in the surface's unconditional centre column and the
+surface is never unmounted; `docs/UNIVERSAL-INPUT.md` names what that costs. The route moves
+only by the user,
+the terminal route fills through `writeToPane` and appends nothing, and Stop replaces Send
+only where the runtime declared `interrupt` at `supported`; anywhere else a disabled Send
+carries the runtime's own reason. The model picker is drawn only where the adapter offers
+models and the runtime has not said the model cannot be changed. There is **no at-sign
+completion over Threads**: the at sign resolves to a file attachment, and a Thread
+completed there would be sent as a path that does not exist.
+
+`Dock()` composes `Toggle` for Auto-follow, `Segmented` for Threads or Roles, `Graph` and
+`Timeline` over `useFleet()`. Play advances the playhead on a timer at a twentieth of the
+trace per second at 1x, so a whole run replays in twenty seconds and the speed is a
+multiplier on that; it stops at the end and turns itself off, and pressing Play from the end
+starts again. The duration is chosen rather than the trace's own wall clock, because a
+forty-minute session would take forty minutes to watch. **`edges` is empty in phase 2 and
+the dock says so**: an edge
+is a handoff a runtime reported, nothing in the event vocabulary carries one yet, and two
+Threads are never joined because they share a project. The track carries only the five
+kinds the Timeline has a word for, its bounds come from the events rather than a clock, and
+scrubbing takes Auto-follow off because a playhead in the past over a live graph is two
+moments side by side.
+
+`surfaces/terminal/terminal.dom.test.tsx`: **6 tests**; `threads.card.dom.test.tsx`: **9**;
+`threads.groups.dom.test.tsx`: **9**; `threads.rename.dom.test.tsx`: **5**;
+`threads.interrupted.dom.test.tsx`: **5**; `threads.chrome.dom.test.tsx`: **2**;
+`composer.route.dom.test.tsx`: **5**; `composer.destination.dom.test.tsx`: **9**;
+`composer.continue.dom.test.tsx`: **7**; `composer.queue.dom.test.tsx`: **7**;
+`composer.turnactive.dom.test.tsx`: **3**; `dock.dom.test.tsx`: **4**;
+`usethreads.test.ts`: **15**; `usecomposer.test.ts`: **18**; `usefleet.test.ts`: **11**.
+**115 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
+sites: three at zero, because a project that has run nothing, a read that has not come back
+and a read that failed are different claims, and one for a query that matches none of them.
+`useThreads.ts` reads `lib/deadline.ts` since 2c's retirement task, where it carried its own
+copy of the three-way split while both surfaces were mid-move. `AgentDeck.tsx` went with the
+same task; `ThreadPanel.tsx` is still drawn on Agents, for a Thread's timeline and the
+composer under the table, and is the one file under `components/` the Agents folder
+imports. `profileRows` and
+`shadowedProfileNote` moved to `lib/profiles.ts`, which the composer, the panel, Settings
+and the top bar's default-agent chip all read.
+
+---
+
+### Agents surface: `surfaces/agents/`
+
+`AgentsSurface()` is one full-width column in four zones: the header, the **Needs your
+answer** inbox, the table of agents or one Thread's timeline in its place, and Tervin's own
+background work at the foot, with one composer pinned under whichever middle zone is drawn.
+It composes `Panel`, `Card`, `Pill`, `Chip`, `Button`, `Kebab`, `Table`, `Row`, `Cell`,
+`Empty` and `RoleIcon` over `useAgents()`, and holds no derivation of its own.
+
+The inbox draws one `Card` at `is-waiting` per held decision, which is where the amber edge
+comes from. A row carries who asked as a plain noun, how long it has been held, the gate
+word in green or the accent, the classifier's risk `chip`, **the deadline kind**, the line
+that would run in mono, what it reaches in the host's own phrase, the two honesty lines, and
+Detail, Allow-or-Acknowledge and the refusal. Detail is disabled with its reason on every
+row but the one `pendingApprovals[0]` names, because that is the only request the sheet can
+show. The queue is ordered by the widest path a request names and never by risk, and the
+band says so over the rows.
+
+The table's columns are Agent, Role, Spec, Status, Duration, Cost, Isolation and Actions, on
+the existing **48** `--glow-row-h` with hairline separators and no zebra. Three of them are
+an absence first and each says so in words: **Cost** reads `not reported` where no runtime
+sent a `cost.updated` snapshot that priced the work, **Duration** reads `not recorded` where
+nothing was observed to measure between, and **Isolation** reads `not recorded` where Tervin
+did not place the Thread. **Every one of those phrases is the hook's and comes out of the
+catalogue**, `deck.cost.none` and `agents.absent`; a call site that chose the words is a call
+site that could choose `$0.00` or `0s`, and a cost of zero is a claim that the turn was free.
+**Role** reads `no role` where no profile answers for a Thread, and never borrows the runtime
+id, which names a program rather than a job. **Spec** reads `no spec` on every row, because
+nothing in this build writes one. Status is a `Pill` whose label already carries the
+`· observed` suffix where Tervin cannot hold the Thread, with the stoppable word under it and
+the deadline kind where something is waiting; the suffix is part of the word rather than
+something the surface appends, for the same reason the three phrases are. Actions is one
+`Kebab`, which is the whole of what a row draws in the lane the eye runs down: Open in
+Terminal, Plan where there is a plan, and Forget on a row that is only a record. The default
+sort is Waiting on you, Running, Done, Failed, then Idle or unknown, and longest first inside
+each group; a row nobody timed sorts under every row that has a duration, because an absent
+one is not a short one, and **one observed event is not an interval**, so a Thread that
+stopped after saying one thing reads `not recorded` rather than `0.0s`. Above the table is a
+search box at the **32** rung using Glow's field class and six `Chip` filters; Clear drops
+the query and the chip together, because either can have emptied the table.
+
+`useAgents()` owns the sort, the cost walk, the isolation word, the filter, the search,
+`agentsHeading`, the timeline's open and close, and every action, and it decides every word a
+row draws including the ones an absence is drawn as.
+
+**A deadline is a kind and never an average**, and the derivation is `lib/deadline.ts` rather
+than the surface's: `answerStillReaches` and `holds_until` are the only two facts a request
+carries about how long it waits, and they separate an ACP agent, which blocks for as long as
+the person takes, from Claude Code's hook, which holds the call about three and a half
+seconds and then lets it through. `deadlineFor` gives a row the kind of the weakest of the
+things waiting on it, because that is the answer that no longer stops anything. Nothing
+counts down, which `lib/deadline.test.ts` asserts as a claim rather than leaving to
+inspection: the word is the same at every moment inside the hook's window. The Threads column
+has its own copy until the Terminal surface's own task switches it over, and the two are one
+derivation the moment it does.
+
+**The rail's badge counts waiting rows.** `badgeFor` reads `waitingAgents`, which is
+`threadsNeedingUser`, which is `waitingOnYou` over the whole state, and it is the same
+predicate this surface's title counts with and the same one the top bar's chip and its live
+region are drawn from; the sentence is `waitingPhrase`, so all four say one number in one
+form. The other number on the surface is the inbox's own heading, which counts questions
+rather than agents and says so, because a Thread holding three requests is one row and three
+decisions.
+
+Five `Empty` sites are registered in `components/empty.dom.test.tsx`'s one census:
+three at zero, because a project that has run nothing, a read that has not come back and a
+read that failed are different claims; one for a query or filter that matches none of them,
+whose way out is the Clear control beside the sentence; and one over an empty queue, which is
+the only empty state in the product that deliberately points at nothing that would fill it,
+because nothing a person presses puts a request there.
+
+`surfaces/agents/useagents.test.ts`: **22 tests**; `inbox.dom.test.tsx`: **17**;
+`background.dom.test.tsx`: **13**; `agents.dom.test.tsx`: **10**;
+`agents.table.dom.test.tsx`: **7**; `agents.header.dom.test.tsx`: **5**;
+`agents.approvals.dom.test.tsx`: **1**. **75 in the folder**, and `lib/deadline.test.ts`:
+**9** beside it. `AgentDeck.tsx` and `ApprovalInbox.tsx` were deleted by 2c's retirement
+task and every claim they carried is in this folder; `ThreadPanel.tsx` is still drawn here,
+for the Thread's timeline and for the composer under the table, and is the one file under
+`components/` this folder imports.
 
 ## The shell
 
@@ -574,10 +993,14 @@ the difference between the two forms is exactly whether there is anywhere to go.
 
 ### Shell: the grid the window is
 
-`Shell({ keymap, waitingCount, children })`. A CSS grid, `var(--topbar-h) 1fr`, and a second
-grid under it at `auto 1fr` holding the rail and the surface's own column. The rail's column
+`Shell({ keymap, waitingCount, children })`. A CSS grid, `var(--topbar-h) 1fr` over one
+`minmax(0, 1fr)` column, and a second grid under it at `auto minmax(0, 1fr)` holding the rail
+and the surface's own column. The rail's column
 is `auto` because `.glow-rail` declares 64 and 220 and a second copy here would be the number
-that stops agreeing. What is inside the surface area is `children`, so the frame can be
+that stops agreeing. The other two are written the long way because `1fr` is
+`minmax(auto, 1fr)`, which cannot go below its items' min-content: with the implicit `auto`
+track this grid had, the top bar's 1620px min-content made the shell 1620 wide in a 1280
+window. What is inside the surface area is `children`, so the frame can be
 mounted with a sentence in it and none of the twelve surfaces.
 
 It replaced a flex column of five full-bleed bands: the top bar, the surface, the notice
@@ -593,7 +1016,9 @@ take no track, which is what keeps `1fr` meaning *everything the bar does not*.
 spacer for the macOS traffic lights past the band's own 16px inset, carrying
 `data-tauri-drag-region`: the webview covers the title bar, so this is what makes the window
 draggable at all, then the lockup, then the tab row over
-`TAB_SURFACES`. Centre: the palette pill at the design's **480** as a flex basis, `--h-44`.
+`TAB_SURFACES`. Centre: the palette pill filling the centre track, `--h-44`, capped at the
+design's **480** and floored by its own min-content, which is about **172** and is the width
+at which it still says its name and shows its chord.
 Right: the design's own cluster, six components under this directory, in the design's order: the
 default agent and model chip, the git chip, the token sparkline, the health dot, the bell and the
 identity. Each draws nothing when it has nothing to say, so the cluster is shorter in a fresh
@@ -989,7 +1414,7 @@ opens one at all.
 sets a colour at (0,1,1) and `.tone-amber` is (0,1,0), so a tone written on the element
 loses to the rule that makes the list a list — the number renders, reads as `--ink-2`, and
 looks exactly like the four facts that are not worth looking at. Nothing fails when that
-happens, which is why `components/plan-history.dom.test.tsx` asserts the absence directly.
+happens, which is why `surfaces/history/plan-history.dom.test.tsx` asserts the absence directly.
 
 ### Command echo — `.command-echo`
 
@@ -1036,8 +1461,8 @@ shrink, so a name longer than its column still ellipsizes rather than overflowin
 directory's shrink factor is `999` against the name's `1`, and shrink is distributed in
 proportion to factor times basis, so the directory absorbs effectively all of it and the
 name only starts to give once the directory has gone. End-clipping throws away the half a
-reader is looking for: `ui/src/components/ReviewPanel.tsx` in a 236px tree becomes
-`ui/src/components/Rev…`, the directory drawn again on every row and never the name that
+reader is looking for: `ui/src/surfaces/review/ReviewSurface.tsx` in a 236px tree becomes
+`ui/src/surfaces/review/Rev…`, the directory drawn again on every row and never the name that
 tells one row from the next.
 
 Worn by Review's changed-file tree, the repository panel beside it and the diagnostics dock
@@ -1196,7 +1621,7 @@ what says the section continues past the fold.
 
 It is written in `base.css` and cannot be written at the call site:
 `owns_the_hairline_so_the_last_row_cannot_carry_one` bans `borderBottom` across
-SettingsPanel, ThemeEditor, Triggers and ProjectInstructions. That ban forbids a *row*
+the Settings folder, ThemeEditor, Triggers and ProjectInstructions. That ban forbids a *row*
 deciding its own separator; this is the row's class deciding it once for all of them.
 
 **Its control is `--h-36`, not the default 32**: `.setting-row .btn`, and the corner no
@@ -1251,24 +1676,29 @@ the same line.
 
 ---
 
-## The surface vocabulary
+## The v2 surface vocabulary, and where it went
 
-Six components the surfaces are built out of. Seven places draw them, which is not the
-surface count and never was: the ones in `SURFACES` that draw a header at all. Terminal is
-a pane canvas rather than a surface; four are not written in this tree yet and draw an
-`Empty` naming the specification instead; Tasks drew one until phase 2b retired it. Five
-are drawn by
-[`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx); the sixth, the empty
-state, is two class names for the reason given under its own entry.
+**Six components once, and two are left.** This was what every surface was built out of
+before the Glow library, and phase 2c re-composed seven surfaces onto Glow instead. 2c's
+retirement task deleted the four that lost their last reader along with their stylesheet
+rules, and this section is the record of where each rule went. What survives is the surface
+header and the run row, both still drawn by
+[`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx), because
+`components/PlanSurface.tsx` reads them and Specs is phase 3's to re-compose. When it moves,
+this section goes with it.
 
-The geometry is in `base.css` beside the argument for each number and
-`ui/src/design/surface-vocabulary.test.ts` reads it back out. What is new is that four of
-the six carry a rule about *behaviour*, which is invisible in a declaration, so that file
-also mounts each component and reads the rule back out of the rendered markup: **a
-truncating cell keeps the whole of itself in a `title`; a run's state is a word and not only
-the colour of its seam; a row that answers no press is not drawn as a control; a percentage a
-program stated about itself is text, with no track behind it and no denominator invented to
-draw one.**
+| Went | To | What carries the rule now |
+|---|---|---|
+| `FilterChip` · `.filter-chip` | the Glow `Chip` with `kind="filter"` | `aria-pressed` is written by the component and the accent fill is `.glow-chip.is-filter.is-selected`, which is one of `design/live.ts`'s live-state selectors, so the gradient is allowed by the rule rather than by an exception. The corner is `--radius-chip`. `chip.dom.test.tsx` holds the pressed state, the call-back and the badge; the rung's own enumeration moved to `components.test.ts`. |
+| `DataTable`, `DataRow`, `Cell` · `.data-table` and its four | the Glow `Table`, `Row` and `Cell` | A real `<table>` with `<th scope="col">`, which is the honest fix this section's own note said it could not have while the header had to be sticky over a grid. The column template a call site wrote twice is the browser's; `layout="fixed"` is the one layout decision a caller still makes. A truncating cell keeps the whole of itself in the row's `title`. `table.dom.test.tsx` holds all of it. |
+| `NoticeStrip` · `.notice-strip` | nothing, and it never had a reader in the v3 shell | The Glow `Toast` is what the shell says things with. It stacks and it times out, which is the opposite of what the strip refused to do, and that difference is argued at the toast rather than here: a toast reports something Tervin did, and the strip was for something a reader did to a repository. If that second thing needs saying again, it comes back with the surface that needs it. |
+
+The geometry of the two that remain is in `base.css` beside the argument for each number and
+`ui/src/design/surface-vocabulary.test.ts` reads it back out. The run row carries two rules
+about *behaviour*, which are invisible in a declaration, so that file also mounts it and
+reads them back out of the rendered markup: **a run's state is a word and not only the
+colour of its seam; a percentage a program stated about itself is text, with no track behind
+it and no denominator invented to draw one.**
 
 ### Surface header — `.surface-head` / `.surface-title` / `.surface-line`
 
@@ -1285,60 +1715,6 @@ The kicker is `.label`, the section-label role the rest of the product already w
 10.5px, uppercase, .08em, the chrome's mono face, `--muted`. There is no `.surface-kicker`.
 The title is an `h2`: the application's own name in the command bar is the only thing above a
 surface, and a heading level chosen to get a font size is the defect `.title` removes.
-
-### Filter chip — `.filter-chip`
-
-**28** tall, radius **12**, 12px, on the rung it shares with the inline button and the bars
-drawn on the terminal grid. Selected is the accent as a
-fill with the label in `--accent-ink`; idle is a 1px `--line` outline with `--ink-2` text.
-`aria-pressed` carries the state as well as the fill, so a row of chips whose chosen one is
-known only by colour is not reachable through this component — a toggle rather than the
-`aria-selected` the tab row and three row geometries use, or the `aria-current` the surface
-rail uses, because those mark where you are among places and a chip changes what the list
-beside it shows.
-
-A panel's corner and not a button's: the one place a control in this product takes a
-container's, and the same corner the command bar's own `.ctl` chips take: a chip is a rounded
-slab with a word in it rather than a button with a border, and at 28 tall a button's corner
-reads as a rectangle somebody forgot to round.
-
-It was the only reader of `--h-28` until the Glow scale, which is a change to the scale
-rather than to this control: 28 was a fifth rung admitted beside four on the condition that
-nothing else take it, and it is an ordinary member of six now.
-
-A chip that would match nothing is still drawn and still pressable. An empty result is a fact
-about the list; a filter that vanished when it had no matches would make the row change shape
-as the data does.
-
-### Data table — `.data-table` / `.data-head` / `.data-row` / `.data-cell`
-
-A sticky header over grid rows, inside a 1px `--hairline` frame at radius **12**. Rows and
-header are inset **10 / 14** and share `align-items: baseline`. The header is the
-section-label treatment — mono, uppercase, .08em, `--muted` — at the **10.5px floor**, and
-the fill behind it is `--bg`, the page, because its job is to hide the rows scrolling under it
-rather than to lift off them. A panel's corner and not a modal's: 16 is what floats over the
-app and 12 is what is part of it.
-
-**The column template is written once.** The call site puts a `grid-template-columns` value
-into `--data-columns` on the table and both halves read it. Two copies is the drift the
-component exists to prevent: a column added to the header and not to the row shifts every
-cell in the table by one and nothing anywhere fails.
-
-`.data-cell` clips with an ellipsis and carries the whole of its content in `title`, written
-from the same string it renders unless the call site names a different one — a `Stoppable`
-cell reads `no` and its tooltip is the reason. It goes on every cell rather than the ones
-somebody guessed would be long, because CSS decides whether a cell clips and no call site can
-know. It is therefore always the *second* copy of a string and never the only one;
-`docs/INDICATION.md` §5 records that a tooltip may never open in the shipped webview, and a
-cell whose whole content matters is a cell that gets its own column.
-
-**No table semantics, and that is a limitation rather than an omission.** A row is a
-`<button>` when it acts, so `role="table"` over these rows would be a claim the markup cannot
-support — the row would have to stop being a button to be a row. Column headers are
-associated with their cells visually and by order and by nothing a screen reader can follow.
-The honest fix is a real `<table>` with `<th>`, which cannot hold a sticky header over a grid
-whose template the surface chooses. It is written here so the next person does not add the
-roles and believe the problem solved.
 
 ### Run row — `.run-row` and its seven parts
 
@@ -1426,25 +1802,6 @@ well edge to borrow and the boundary has to be drawn; the unmodified dock sits u
 that already draws its own hairline all the way round, and a second edge a pixel below the
 first is one boundary drawn twice. `--hairline` and not `--line`, because this divides two
 parts of one framed region rather than two regions.
-
-### Notice strip — `.notice-strip`
-
-One line above the footer, inset 9 / 14, radius **12**, with a 1px edge in the accent at 30%
-and a `✕` that dismisses it. Every consequential action writes one, saying what happened and
-what it wrote.
-
-**It is not a toast and must not become one.** It does not stack, it does not time out, and it
-covers nothing — it takes a line of the window and stays there until it is dismissed or
-replaced. A message that removes itself after four seconds is a message the product has
-decided you did not need to read, which is the wrong decision to make about a sentence naming
-something that just happened to a repository.
-
-The edge is the accent because the strip is the one piece of chrome that appears because *you*
-did something. At full strength that edge reads as a control; at 30% it reads as a tint on a
-region. `color-mix` rather than a token, because a token here would have to be a chrome
-property — a value `applyChrome` writes and `DESIGN.md`'s table publishes — and this is one
-alpha of a colour that table already carries. `onDismiss` is required: the `✕` is drawn
-unconditionally, and a dismiss control that answers no press is a control that does nothing.
 
 ### Empty state, redrawn — `.empty-lead` / `.empty-way`
 
@@ -1597,7 +1954,7 @@ which `claude-code-acp` — one this product ships — is 87.55px.
 in the bundled IBM Plex Sans; `--font-mono` is the terminal's face and a user setting, so a
 fixed column drawn in it would be a number nobody can measure.
 `components/agents.dom.test.tsx` asserts that on the three agent surfaces and
-`components/plan-history.dom.test.tsx` on the other three: no fixed-width box holds text in the
+`surfaces/history/plan-history.dom.test.tsx` on the other three: no fixed-width box holds text in the
 terminal's face without truncating, and the surfaces render identical markup under every face
 the picker offers.
 

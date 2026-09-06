@@ -30,7 +30,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { useWorkspace, type ThreadView } from "../lib/store";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
@@ -184,10 +184,14 @@ async function openAgentsWithAThread(paneId: string | null = null): Promise<void
 
 /** Press "Hand off" and let the backend answer. */
 async function handOff(): Promise<void> {
-  const button = [...document.querySelectorAll("button")].find(
-    (b) => b.textContent === "Hand off",
-  );
-  if (!button) throw new Error("the Agents surface offers no Hand off button");
+  // Agents is fetched when it is opened, so its controls follow the empty fallback.
+  const button = await waitFor(() => {
+    const found = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Hand off",
+    );
+    if (!found) throw new Error("the Agents surface offers no Hand off button");
+    return found;
+  });
   await act(async () => {
     fireEvent.click(button);
   });
@@ -203,7 +207,12 @@ async function lookAwayAndBack(): Promise<void> {
   await act(async () => useWorkspace.getState().setSurface("review"));
   // The premise of every test here. If the panel survived the trip the assertions
   // after it would hold against the build this slice exists to fix.
-  expect(composer()).toBeNull();
+  //
+  // `waitFor` since Review is fetched when it is opened: React keeps the boundary's
+  // previous children in the document while the chunk is in flight, hidden, and deletes
+  // them when the surface arrives. That intermediate frame is a real rendering rather
+  // than a survival, and it is also the reason the Terminal is not inside the boundary.
+  await waitFor(() => expect(composer()).toBeNull());
   await act(async () => useWorkspace.getState().setSurface("agents"));
 }
 

@@ -21,6 +21,23 @@
  * travel spent against the stop. And a `left` in a percentage would relay the panel out on
  * every pointer move, which `design/motion.test.ts` refuses across the product.
  *
+ * **Every mark on the track is inset by its own width at the ends.** A dot at `t` and the
+ * playhead at `position` are both moved back by that same fraction of their own width, so a
+ * mark at the start of the run has its left edge on the track's left edge, one at the end
+ * has its right edge on the right, and one in the middle is centred on its moment, which is
+ * the `translateX(-50%)` these elements used to declare in the stylesheet. Two things make
+ * it the law rather than a special case at the ends. `useFleet` maps the first stored event
+ * to 0 and the last to 1, so both extremes are the ordinary reading of this track; and
+ * `.glow-timeline` clips, because the playhead's carriage is as wide as the track and moves
+ * by up to a track width, so anything drawn outside the track is now cut rather than merely
+ * untidy. The cost is that a mark near an end is up to half its own width off the moment it
+ * marks, and the widest mark on this track decides that number. A dot is `.dot`'s 6px and
+ * **9px once the playhead has passed it** (`.glow-timeline-dot.is-passed`), both border
+ * boxes under the sheet's global `box-sizing`, and at Live every dot is passed and the last
+ * of them is at 1. So the worst case is **4.5px** on the last dot of a finished run, 3px on
+ * an unpassed one and a single pixel on the 2px rule. What it buys is that no mark is drawn
+ * half outside the box it belongs to, which is what the clip would otherwise cut.
+ *
  * **A dot is the statement rather than the colour on one.** There is no word beside an
  * event on a 48px track, so each dot carries `role="img"` and a name that says its kind and
  * its time. `design/dots.test.ts` requires every dot in the product to declare which of the
@@ -62,6 +79,14 @@ export interface TimelineProps {
   onSpeed: (speed: TimelineSpeed) => void;
   /** True while the playhead is following the present rather than sitting where it was put. */
   live: boolean;
+  /**
+   * Whether anything is actually arriving on the track, which the word "Live" does not say.
+   *
+   * The playhead can sit on the present of a run that ended, or of a fleet that never
+   * started, and the pill would then pulse beside a track with nothing on it. The scrub
+   * mode is `live` above; this is the fleet.
+   */
+  activity: boolean;
   onLive: () => void;
   /** The moment under the playhead, in mono at the right: `14:22:07`. */
   stamp: string;
@@ -95,6 +120,7 @@ export function Timeline({
   speed,
   onSpeed,
   live,
+  activity,
   onLive,
   stamp,
   ticks,
@@ -149,7 +175,10 @@ export function Timeline({
             role="img"
             aria-label={`${KIND_WORDS[event.kind]} at ${event.at}`}
             title={`${KIND_WORDS[event.kind]} at ${event.at}`}
-            style={{ left: `${(event.t * 100).toFixed(2)}%` }}
+            style={{
+              left: `${(event.t * 100).toFixed(2)}%`,
+              transform: `translateX(-${(event.t * 100).toFixed(2)}%)`,
+            }}
           />
         ))}
         {/* The carriage spans the track so a percentage transform on it is a percentage of
@@ -159,6 +188,10 @@ export function Timeline({
           <div
             ref={grip}
             className="glow-timeline-playhead"
+            // The same percentage the carriage carries, negated, which is a percentage of
+            // the playhead's own 2px: none of its width at the start of the run, half of it
+            // in the middle, all of it at the end. See the law above the component.
+            style={{ transform: `translateX(-${percent})` }}
             role="slider"
             aria-label="Playhead"
             aria-valuemin={0}
@@ -189,7 +222,13 @@ export function Timeline({
               onScrub(clamp(position + delta));
             }}
           >
-            <span className="glow-timeline-grip" aria-hidden="true" />
+            {/* The handle takes the same inset as the rule it sits on, because it is 9px
+                wide and would otherwise be the thing the clip cut at the ends. */}
+            <span
+              className="glow-timeline-grip"
+              aria-hidden="true"
+              style={{ transform: `translateX(-${percent})` }}
+            />
           </div>
         </div>
         <div className="glow-timeline-ticks" aria-hidden="true">
@@ -217,9 +256,15 @@ export function Timeline({
         </Button>
         <span className="glow-timeline-stamp">{stamp}</span>
         {/* The word, always. A reader who cannot tell whether the graph beside this is now
-            or a moment they dragged to is reading the wrong picture with no way to know. */}
+            or a moment they dragged to is reading the wrong picture with no way to know.
+            The pulse is the fleet's and not the mode's: "Live" over an empty track is a
+            true word with nothing behind it to animate. */}
         <button type="button" className="glow-timeline-live" onClick={onLive}>
-          <Pill state={live ? "running" : "paused"} label={live ? "Live" : "Scrubbed"} />
+          <Pill
+            state={live ? "running" : "paused"}
+            label={live ? "Live" : "Scrubbed"}
+            live={activity}
+          />
         </button>
       </div>
     </div>

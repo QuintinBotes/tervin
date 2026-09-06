@@ -263,6 +263,43 @@ describe("the Glow button", () => {
     expect(band).not.toContain("border-radius");
   });
 
+  it("announces_a_disclosure_as_one_rather_than_as_a_two_position_switch", () => {
+    // A disclosure is not a toggle, and the difference is what a screen reader is told:
+    // `aria-pressed` announces a control with two positions and `aria-expanded` announces
+    // a control that reveals something, with `aria-controls` naming what. Settings files
+    // eight sections behind one of these each.
+    const { container } = render(
+      <Button variant="ghost" size="band" expanded={false} controls="body-keys" onClick={() => {}}>
+        Show
+      </Button>,
+    );
+    const button = container.querySelector("button")!;
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.getAttribute("aria-controls")).toBe("body-keys");
+    // Not a toggle as well: two announcements of one state is one of them being wrong.
+    expect(button.getAttribute("aria-pressed")).toBeNull();
+  });
+
+  it("refuses_half_a_disclosure_in_the_type_and_draws_neither_half_if_one_gets_past_it", () => {
+    // `aria-controls` without `aria-expanded` is a claim a reader cannot follow, and the
+    // props are a union so that the pair cannot be written apart at all. The
+    // `@ts-expect-error` *is* the assertion for that half: it fails the build if the
+    // combination ever compiles again, which is the only way a type rule can be tested from
+    // here.
+    const { container } = render(
+      // @ts-expect-error `controls` without `expanded` is not a ButtonProps.
+      <Button variant="ghost" controls="body-keys" onClick={() => {}}>
+        Reload
+      </Button>,
+    );
+    // And the runtime keeps the guard, which is not redundant with the union: a caller who
+    // casts to `ButtonProps` is past the type and still may not put an `aria-controls` on a
+    // button that discloses nothing.
+    const button = container.querySelector("button")!;
+    expect(button.getAttribute("aria-expanded")).toBeNull();
+    expect(button.getAttribute("aria-controls")).toBeNull();
+  });
+
   it("passes_a_title_a_pressed_state_a_description_and_a_test_id_straight_through", () => {
     // Four attributes the shell needs and none of them a style decision. The status bar's
     // inspector toggle is the control they arrived for: it is found by a test id in four
@@ -294,9 +331,29 @@ describe("the Glow button", () => {
         Cancel
       </Button>,
     ).container.querySelector("button")!;
-    for (const attribute of ["title", "aria-pressed", "aria-describedby", "data-testid"]) {
+    for (const attribute of ["title", "aria-pressed", "aria-expanded", "aria-describedby", "data-testid"]) {
       expect(plain.hasAttribute(attribute), `a plain button carries ${attribute}`).toBe(false);
     }
+  });
+
+  it("announces_whether_a_disclosures_content_is_expanded", () => {
+    // `controls` on both arms because the type admits no disclosure without one, and the
+    // id is asserted across the rerender: the region a button names must not change when
+    // only its open state does.
+    const { getByRole, rerender } = render(
+      <Button variant="ghost" expanded={false} controls="dock-diagnostics" onClick={() => {}}>
+        Diagnostics
+      </Button>,
+    );
+    expect(getByRole("button").getAttribute("aria-expanded")).toBe("false");
+    expect(getByRole("button").getAttribute("aria-controls")).toBe("dock-diagnostics");
+    rerender(
+      <Button variant="ghost" expanded={true} controls="dock-diagnostics" onClick={() => {}}>
+        Diagnostics
+      </Button>,
+    );
+    expect(getByRole("button").getAttribute("aria-expanded")).toBe("true");
+    expect(getByRole("button").getAttribute("aria-controls")).toBe("dock-diagnostics");
   });
 
   it("gives_way_only_where_a_caller_asks_and_refuses_to_by_default", () => {

@@ -9,7 +9,7 @@
  *
  * ## Why side by side rather than unified
  *
- * `ReviewPanel` draws a diff unified by default, and its reasoning is right for what it
+ * The Review surface draws a diff unified by default, and its reasoning is right for what it
  * shows: a hunk of somebody's commit, read to understand a change that has already been
  * made. This is a different question. Both sides here are *candidates* — one of them is
  * about to be discarded — so the reader is comparing rather than reading, and a unified

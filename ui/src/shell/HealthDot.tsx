@@ -14,7 +14,7 @@
  * `pane://supervisor-lost` and it is the same claim one zone up: this window cannot reach
  * the process holding those panes, and it does not know whether the processes are running.
  *
- * The three states are the ones `SettingsPanel` already draws in its supervisor row, and
+ * The three states are the ones Settings already draws in its supervisor row, and
  * the tones agree with it except in one place, deliberately: Settings draws a lost daemon
  * amber among a column of configuration rows, and the bar draws it red, because in the
  * chrome amber means *something is waiting on you* and nothing here is.

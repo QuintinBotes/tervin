@@ -2,8 +2,8 @@
  * The 56px band across the top: the wordmark, the tab row, the palette pill, and the cluster.
  *
  * The design's own order, left to right, and this file is the composition rather than the
- * band: `design/glow/TopBar` is the three slots and the rule that centres the middle one on
- * the *window* rather than between two clusters of different widths.
+ * band: `design/glow/TopBar` is the three slots, and the grid whose tracks decide what gives
+ * way first.
  *
  * **The traffic lights are a fact about the platform and they are paid for here.** The
  * window is `titleBarStyle: Overlay` with a hidden title, so macOS draws three buttons over
@@ -16,13 +16,14 @@
  * band it would be everywhere the controls are not, which is the gaps, and on the cluster
  * it is the region beside the traffic lights where a person actually reaches for a window.
  *
- * **The pill is the one control in this bar that gives way.** The design draws it at 480 by
- * 44 and that is what it is at the standard width, but the bar also holds a tab row of five
- * and a cluster, and `design/columns.test.ts` measures the sum against the 1280 the window
- * config now permits: everything else here is rigid, each for a reason written beside its
- * rule, so the pill is where the difference is taken. What the measurement holds is that it
- * still says its own name and shows its chord at the narrowest window rather than eliding
- * to a glyph.
+ * **The pill is the first control in this bar that gives way, and the cluster is the
+ * second.** The design draws the pill at 480 by 44 and that is its cap; the bar also holds a
+ * tab row of five and a cluster, and `design/columns.test.ts` measures the sum against the
+ * 1280 the window config now permits. The tab row and the lockup are rigid, each for a
+ * reason written beside its rule, so the difference comes out of the pill until the pill is
+ * at its own floor and out of the cluster's labels after that. What the measurement holds is
+ * that the pill still says its own name and shows its chord at the narrowest window rather
+ * than eliding to a glyph.
  *
  * **The right cluster is the design's six, in the design's order**: what a launch will use,
  * the branch, the tokens where a runtime reported any, the daemon's state, what is waiting,
@@ -64,12 +65,15 @@ import { useWorkspace, type Surface } from "../lib/store";
 const TRAFFIC_LIGHTS = 68;
 
 /**
- * The palette pill's natural width, which is the design's own 480.
+ * The palette pill's widest, which is the design's own 480.
  *
- * A flex basis rather than a width: at the standard 1440 the bar has room for it and this
- * is what it draws, and at the 1280 minimum the tab row and the cluster take the difference
- * out of it. Nothing else in this bar can give way, so a rigid pill would be drawn past the
- * window's right edge instead.
+ * A cap rather than a width. The pill fills the bar's centre track, which is what the two
+ * clusters leave, and this is where it stops growing: a field that took the whole slack
+ * would put its placeholder a long way from the magnifier that explains it. The other end is
+ * the pill's own min-content, about 172px, which is the width at which it still says its
+ * name and shows its chord, and which the centre track's `min-content` base holds it to. So
+ * the design's 480 is drawn where the window is wide enough for it, 300 at the standard 1440
+ * with the whole cluster beside it, and the floor at the 1280 minimum.
  */
 const PALETTE_PILL = 480;
 
@@ -148,7 +152,7 @@ export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount:
           className="searchfield"
           data-testid="search-field"
           onClick={() => s.setPalette(true)}
-          style={{ width: PALETTE_PILL, maxWidth: "100%", height: "var(--h-44)" }}
+          style={{ width: "100%", maxWidth: PALETTE_PILL, height: "var(--h-44)" }}
         >
           <SearchGlyph />
           <span className="grow truncate dim" style={{ textAlign: "left" }}>

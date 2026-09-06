@@ -50,6 +50,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { t, type StringKey } from "../lib/strings";
 import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -561,139 +562,19 @@ describe("the Thread timeline's fixed columns", () => {
   });
 });
 
-describe("the Deck's columns", () => {
-  it("keeps the runtime's reserved width above every agent name Tervin ships", () => {
-    const column = constant("components/AgentDeck.tsx", "RUNTIME_COLUMN");
-    const longest = widest(SANS, AGENT_NAMES, META);
-
-    // The redesign stopped drawing this as a column — the runtime shares a line under the
-    // title now — and the number is still worth holding to the face for two reasons. It
-    // is a term in `TASK_TITLE_WIDTH`, so shrinking it here narrows the task title
-    // somewhere else in the file; and it is the width the runtime goes back to if it ever
-    // takes a column again, which should not be a width nobody measured.
-    expect(
-      longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ${META}px and ` +
-        `RUNTIME_COLUMN is ${column}px. Nothing clips against it today, so this is not a ` +
-        `truncation you would see — it is the reservation going under the measurement it ` +
-        `was set from. Widen RUNTIME_COLUMN, and TASK_TITLE_WIDTH follows it.`,
-    ).toBeLessThanOrEqual(column);
-  });
-
-  it("writes a task's title width as the sum it is derived from rather than as a literal", () => {
-    // The one real defect this file was extended for. `TASK_TITLE_WIDTH` was the literal
-    // 276 with a comment giving its derivation: the title column, plus the gap, plus the
-    // runtime column, "the gap (`--sp-2`, 8)". Spec 20.7 moved the spacing scale and
-    // `--sp-2` became 6, so from that commit the task rows' state column sat two pixels
-    // right of the Thread rows' — the same failure as the timeline's copied indent, and
-    // invisible for the same reason: a number in a comment is not a number a compiler or
-    // a diff can check. The sum is the assertion now, and the gap is read from the sheet.
-    //
-    // **This was "lines a task's state up with a Thread's", and the redesign took that
-    // half of the claim away rather than breaking it.** A Thread row's identity is one
-    // fluid column now and its three answers — state, stoppable, cost — are right-aligned
-    // at the row's trailing edge, so a task's state edge and a Thread's are no longer the
-    // same edge and no assertion here can pretend otherwise. What survives is the half
-    // that caught the defect: a width derived from other widths is written as the
-    // arithmetic, so it follows them. Renamed rather than deleted, because a test whose
-    // name states a layout the product no longer has is the same species of stale number
-    // as the comment that started this.
-    const source = readFileSync(join(SRC, "components/AgentDeck.tsx"), "utf8");
-
-    expect(
-      source,
-      `The Deck's task title is not the sum of the columns it has to line up with.`,
-    ).toContain("const TASK_TITLE_WIDTH = TITLE_COLUMN + ROW_GAP + RUNTIME_COLUMN;");
-
-    // `ROW_GAP` is the second copy of `--sp-2` in TypeScript — `ThreadPanel` has the
-    // other — and it exists for the same reason: the row's gap is CSS and this width is
-    // arithmetic. Both copies are checked against the stylesheet rather than trusted.
-    const gap = constant("components/AgentDeck.tsx", "ROW_GAP");
-    expect(gap, "the Deck's copy of --sp-2 has drifted from the stylesheet").toBe(rung("--sp-2"));
-    expect(source, "the Deck's rows no longer lay out with the gap the task title sums")
-      .toContain('gap: "var(--sp-2)"');
-
-    // `TITLE_COLUMN` is still a width something draws: the rename field, which opens over
-    // a row and has to be held against a flex row that would otherwise shrink it to the
-    // name being typed.
-    expect(source, "the Deck no longer draws TITLE_COLUMN anywhere")
-      .toContain('width: TITLE_COLUMN, flex: "none"');
-
-    // `RUNTIME_COLUMN` draws nothing, and that absence is asserted rather than left to be
-    // noticed. The redesign moved the runtime onto a second line under the title, so the
-    // only job this number has left is being a term in the sum above. A row that applied
-    // it as a width again would be a fixed column that came back without the measurement
-    // above it moving with it — which is how the runtime got a width nobody had checked
-    // against the shipped face in the first place.
-    expect(
-      /(?:min)?[Ww]idth: RUNTIME_COLUMN/.test(source),
-      `RUNTIME_COLUMN is being drawn as a width again. It is a term in TASK_TITLE_WIDTH ` +
-        `and nothing else since the runtime moved under the title; a row that wants it ` +
-        `back as a column needs the measurement above re-argued for where it now sits.`,
-    ).toBe(false);
-  });
-
-  it("truncates the two places a name the user chose is drawn rather than sizing for them", () => {
-    // Neither string is Tervin's to bound: a profile is named by whoever created it and
-    // a runtime id can be an ACP agent somebody registered under any id at all. So no
-    // measurement makes these safe, and the answer is an ellipsis and the whole string
-    // in a `title`. The runtime had neither until spec 20.10.3 — a fixed width with no
-    // `overflow` rule does not clip, it paints the tail of the name across the state
-    // column, which is the column the Deck is read down.
-    //
-    // The redesign changed where both are drawn and changed neither of those facts. The
-    // runtime shares one line with the placement and the working directory instead of
-    // holding a column of its own, and the title is the fluid column above it instead of
-    // a fixed one beside it — so what is asserted is `truncate` plus a `title` on each,
-    // and not the widths, which are no longer what stops either from overrunning.
-    const source = readFileSync(join(SRC, "components/AgentDeck.tsx"), "utf8");
-
-    // The runtime line. Its `title` is built from the runtime, the placement claim and
-    // the working directory, so it is matched as a list containing the runtime rather
-    // than as one expression — the whole line clips and the whole line is in the tooltip.
-    const runtime =
-      /className="meta dim truncate"\s*\n\s*data-testid="deck-thread-runtime"\s*\n\s*title=\{\[\s*\n\s*profile\?\.name \?\? row\.runtimeId,/.test(
-        source,
-      );
-    expect(
-      runtime,
-      `The Deck's runtime line no longer truncates, or no longer carries the whole name ` +
-        `in its title. A user-chosen name on a line with neither paints across the ` +
-        `columns beside it.`,
-    ).toBe(true);
-
-    // The title. `col grow` and not a width: a Thread's title is a sentence, and the two
-    // fixed columns it used to be squeezed into are what left every one of them reading
-    // "Preserve the scroll regi…" with a fifth of the row empty.
-    // The `title` is matched as "an expression naming the row's own title" rather than
-    // as one written form of it: the string moved into the catalogue, so the attribute is
-    // a `t(…)` call now and the sentence it draws is `deck.title.why`. What is being
-    // asserted is unchanged — the column clips, and the whole title is in the tooltip.
-    const title =
-      /<span className="col grow"[\s\S]{0,1200}?className="truncate"\s*\n\s*title=\{[^\n]*row\.title/.test(
-        source,
-      );
-    expect(
-      title,
-      `The Deck's title no longer truncates, or no longer carries the whole title in its ` +
-        `title attribute. It is the fluid column now, which bounds it against its ` +
-        `neighbours and not against its contents.`,
-    ).toBe(true);
-  });
-
-  it("keeps the state column a floor, so a marker widens the row instead of overrunning it", () => {
-    // The one column here that is deliberately not fixed. `waiting for permission ·
-    // observed` is longer than any width worth reserving for every row, and the marker
-    // is the half of the state a reader cannot infer from anything else — so this column
-    // grows and takes the width from the summary beside it. A floor cannot clip, which
-    // is why it is asserted as a shape rather than measured against a string.
-    const source = readFileSync(join(SRC, "components/AgentDeck.tsx"), "utf8");
-    expect(source.match(/minWidth: STATE_COLUMN, flex: "none"/g), "a Deck state column is not a floor")
-      .toHaveLength(2);
-    expect(/width: STATE_COLUMN/.test(source.replace(/minWidth: STATE_COLUMN/g, "")))
-      .toBe(false);
-  });
-});
+/*
+ * The Deck's four fixed columns are not measured here, because they are gone.
+ *
+ * `RUNTIME_COLUMN`, `TITLE_COLUMN`, `TASK_TITLE_WIDTH` and `STATE_COLUMN` were
+ * `AgentDeck.tsx`'s, and 2c's retirement task deleted the file: the agents table is a Glow
+ * `Table` now, a real `<table>` whose columns the browser sizes from their content, so
+ * there is no reserved width left to hold against the shipped face. Three of the four
+ * claims went with the layout they described. The fourth did not, because it was never
+ * about a width: a name Tervin does not choose has to clip and keep the whole of itself in
+ * a tooltip, and that is asserted mounted, in
+ * `surfaces/agents/agents.table.dom.test.tsx`'s
+ * `keeps_the_whole_of_a_name_nobody_measured_in_reach_of_the_cell_that_clips_it`.
+ */
 
 describe("History's host column", () => {
   /**
@@ -755,11 +636,11 @@ describe("the inspector's change marker", () => {
   it("holds every marker git status can produce, in the column reserved for it", () => {
     const column = constant("components/ContextInspector.tsx", "MARKER_COLUMN");
 
-    // The eight characters `markerFor` maps to, read out of the component rather than
+    // The eight characters `markerFor` maps to, read out of the shared module rather than
     // written here: a ninth arriving with a new `git status` code is the change this
     // assertion exists to see. The `?? "M"` fallback is one of them already.
-    const source = readFileSync(join(SRC, "components/ContextInspector.tsx"), "utf8");
-    const table = /const map: Record<string, string> = \{([^}]*)\}/s.exec(source)![1]!;
+    const source = readFileSync(join(SRC, "lib/changekind.ts"), "utf8");
+    const table = /const MARKERS: Record<ChangeKind, string> = \{([^}]*)\}/s.exec(source)![1]!;
     const markers = [...table.matchAll(/:\s*"([^"]+)"/g)].map(([, m]) => m!);
     expect(markers.length, "the change-marker table was not readable").toBe(8);
 
@@ -817,10 +698,29 @@ describe("the fact list's key column", () => {
   });
 });
 
+/**
+ * A pixel width declared on a rule in `glow.css`.
+ *
+ * The diff's three columns were TypeScript constants written inline over the rule that
+ * declared them, so the sheet said one number and the component drew another; 2c's
+ * retirement task put all three in the sheet, and this is what reads them back. Throws
+ * rather than returning a default, for the reason `design-doc.test.ts` gives about its own
+ * parses: a pattern that stops matching leaves the assertion comparing nothing.
+ */
+function glowWidth(selector: string, property = "width"): number {
+  const rule = new RegExp(`(?:^|\\})\\s*${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`, "m").exec(
+    GLOW_CSS,
+  );
+  if (!rule) throw new Error(`glow.css has no ${selector} rule`);
+  const value = new RegExp(`(?<![-a-z])${property}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`).exec(rule[1]!);
+  if (!value) throw new Error(`${selector} declares no ${property} in px`);
+  return Number(value[1]);
+}
+
 describe("the unified diff's line-number gutter", () => {
   it("holds a five-digit line number in the one mono face this repository ships", () => {
-    const gutter = constant("components/ReviewPanel.tsx", "GUTTER");
-    const padding = constant("components/ReviewPanel.tsx", "GUTTER_PADDING");
+    const gutter = glowWidth(".glow-diff-gutter");
+    const padding = glowWidth(".glow-diff-gutter", "padding-right");
 
     // The gutter is drawn in `--font-mono`, which is the user's terminal face and not
     // Tervin's to bundle — so this is a measurement of Plex Mono standing in for that
@@ -839,9 +739,9 @@ describe("the unified diff's line-number gutter", () => {
   });
 
   it("states the widest advance either mono column can take, since the face is the user's", () => {
-    const gutter = constant("components/ReviewPanel.tsx", "GUTTER");
-    const padding = constant("components/ReviewPanel.tsx", "GUTTER_PADDING");
-    const sign = constant("components/ReviewPanel.tsx", "SIGN_COLUMN");
+    const gutter = glowWidth(".glow-diff-gutter");
+    const padding = glowWidth(".glow-diff-gutter", "padding-right");
+    const sign = glowWidth(".glow-diff-sign");
 
     // The exit criterion for spec 20.10.4 is that a unified diff clips no column under
     // each mono face the picker offers, and eight of the nine are faces this repository
@@ -857,9 +757,9 @@ describe("the unified diff's line-number gutter", () => {
     expect(signCeiling).toBeGreaterThanOrEqual(0.63);
 
     // 0.63em is the top of the range the gutter's own note gives for the faces the
-    // picker offers, and Plex Mono — the one that can be opened here — is well under
-    // it. A face above the ceiling would be one whose characters are wider than they
-    // are tall at 11.5px, which is not a monospaced text face.
+    // picker offers, and Plex Mono, the one that can be opened here, is well under it. A
+    // face above the ceiling would be one whose characters are wider than they are tall at
+    // 11.5px, which is not a monospaced text face.
     const advance = width(MONO, "8", META) / META;
     expect(
       advance,
@@ -871,8 +771,8 @@ describe("the unified diff's line-number gutter", () => {
 
 describe("the unified diff's sign column", () => {
   it("holds every sign the diff can draw beside the numbers it is measured with", () => {
-    const column = constant("components/ReviewPanel.tsx", "SIGN_COLUMN");
-    const source = readFileSync(join(SRC, "components/ReviewPanel.tsx"), "utf8");
+    const column = glowWidth(".glow-diff-sign");
+    const source = readFileSync(join(SRC, "surfaces/review/useChanges.ts"), "utf8");
     const body = /function signFor\(kind: api\.DiffLineKind\): string \{([\s\S]*?)\n\}/.exec(
       source,
     )![1]!;
@@ -908,15 +808,15 @@ describe("the change marker, which three surfaces draw", () => {
     // Two widths would be two lists that do not line up when a reader looks from one to
     // the other, and the repository panel is beside the tree on the same surface.
     const inspector = constant("components/ContextInspector.tsx", "MARKER_COLUMN");
-    const review = constant("components/ReviewPanel.tsx", "MARKER_COLUMN");
+    const review = constant("lib/pathlabel.tsx", "MARKER_COLUMN");
     expect(review).toBe(inspector);
 
-    // The eight markers `markerFor` maps to, read out of the component that owns the
+    // The eight markers `markerFor` maps to, read out of the shared module that owns the
     // vocabulary. `GitPanel` used to derive its own by uppercasing the first character
     // of the change kind, which drew `U` for both `untracked` and `unmerged`; it calls
     // this function now, so this list is what all three surfaces draw.
-    const source = readFileSync(join(SRC, "components/ReviewPanel.tsx"), "utf8");
-    const table = /const map: Record<string, string> = \{([^}]*)\}/s.exec(source)![1]!;
+    const source = readFileSync(join(SRC, "lib/changekind.ts"), "utf8");
+    const table = /const MARKERS: Record<ChangeKind, string> = \{([^}]*)\}/s.exec(source)![1]!;
     const markers = [...table.matchAll(/:\s*"([^"]+)"/g)].map(([, m]) => m!);
     expect(markers.length, "the change-marker table was not readable").toBe(8);
 
@@ -1144,28 +1044,59 @@ describe("the instruction list's kind column", () => {
  * user chose truncate, and what is asserted there is the truncation.
  */
 
-/** The panel's source, read once per assertion so a failure quotes what ships. */
-function settings(): string {
-  return readFileSync(join(SRC, "components/SettingsPanel.tsx"), "utf8");
+/**
+ * The Settings surface's shipping modules, read once per assertion so a failure quotes
+ * what ships.
+ *
+ * A list rather than one file, because Settings is a folder since phase 2c: the widths are
+ * declared once in `controls.tsx` and read by the section modules beside it, so a scan
+ * that opened one of them would measure a fraction of the call sites and report the rest
+ * as gone. `components/SettingsPanel.tsx` was the single file this read, and 2c's
+ * retirement task deleted it.
+ */
+function settingsModules(): { name: string; text: string }[] {
+  const dir = join(SRC, "surfaces/settings");
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".tsx") && !name.includes(".test."))
+    .sort()
+    .map((name) => ({
+      name: `surfaces/settings/${name}`,
+      text: readFileSync(join(dir, name), "utf8"),
+    }));
 }
 
-/** `file:line` for an index into a file's text, so a failure names where to look. */
-function where(text: string, index: number): string {
-  return `components/SettingsPanel.tsx:${text.slice(0, index).split("\n").length}`;
+/** Every settings module concatenated, for a scan that does not care which one answered. */
+function settings(): string {
+  return settingsModules().map((module) => module.text).join("\n");
+}
+
+/** `file:line` for an index into one module's text, so a failure names where to look. */
+function where(name: string, text: string, index: number): string {
+  return `${name}:${text.slice(0, index).split("\n").length}`;
 }
 
 describe("Settings' section rail", () => {
   it("holds the longest section name in the box the rail leaves a label", () => {
-    const source = settings();
-    const rail = constant("components/SettingsPanel.tsx", "NAV_COLUMN");
-    const table = /const SECTIONS: \[Section, string\]\[\] = \[([\s\S]*?)\n\];/.exec(source);
-    expect(table, "SettingsPanel no longer declares a SECTIONS table").not.toBeNull();
-    const labels = [...table![1]!.matchAll(/"[a-z]+", "([^"]+)"/g)].map(([, l]) => l!);
-    // Twelve since the rail became five pages and gained a Ledger section. Five of these
-    // names are drawn in the rail and seven on the row that opens a section inside its
-    // page — a wider column — so measuring all twelve against the rail is a bound that
-    // holds for both, and the count is what says the table was read rather than missed.
-    expect(labels.length, "SettingsPanel's SECTIONS table was not readable").toBe(12);
+    // The surface Settings is since phase 2c, rather than the component it replaced.
+    // `SettingsPanel.tsx` drew a rail nobody could reach for the length of that phase, and
+    // 2c's retirement task deleted it.
+    const rail = constant("surfaces/settings/controls.tsx", "NAV_COLUMN");
+    const model = readFileSync(join(SRC, "surfaces/settings/useSettings.ts"), "utf8");
+    const table = /export const SETTINGS_SECTIONS: SettingsSection\[\] = \[([\s\S]*?)\n\];/.exec(
+      model,
+    );
+    expect(table, "useSettings.ts no longer declares a SETTINGS_SECTIONS table").not.toBeNull();
+    // The names arrive as catalogue keys, so the key is read out of the table and
+    // resolved through `t` before it is measured. `prose.test.ts` does the same, for the
+    // same reason: a twenty-character key measured where a sentence should have been is a
+    // measurement of nothing.
+    const labels = [...table![1]!.matchAll(/name: t\("(settings\.nav\.[a-z]+)"\)/g)].map(
+      ([, key]) => t(key as StringKey),
+    );
+    // Nine: the design's eight sections and Advanced beside them. Every one of them is
+    // drawn in the rail, and the count is what says the table was read rather than
+    // missed.
+    expect(labels.length, "the section table was not readable").toBe(9);
 
     // The rail's own `--sp-2` on each side, the item's `--sp-2` on each side (`.nav-item`
     // sets `padding: 0 var(--sp-2)`), and the 2px selection edge `.nav-col > .nav-item`
@@ -1174,6 +1105,11 @@ describe("Settings' section rail", () => {
     const inset = rung("--sp-2");
     const box = rail - inset * 2 - inset * 2 - 2;
     const longest = widest(SANS, labels, rung("--text-secondary"));
+
+    // Non-vacuity, and the one name that decides this: "Isolation defaults" is the
+    // longest of the nine, so a table read as empty or as one row would pass the bound
+    // below on a measurement of nothing.
+    expect(labels).toContain("Isolation defaults");
 
     expect(
       longest.px,
@@ -1187,7 +1123,7 @@ describe("Settings' section rail", () => {
 
 describe("Settings' name column", () => {
   it("holds every runtime Tervin ships, and truncates because four of five lists do not", () => {
-    const column = constant("components/SettingsPanel.tsx", "NAME_COLUMN");
+    const column = constant("surfaces/settings/controls.tsx", "NAME_COLUMN");
     const longest = widest(SANS, AGENT_NAMES, rung("--text-body"));
     expect(
       longest.px,
@@ -1202,16 +1138,24 @@ describe("Settings' name column", () => {
     // other than Tervin. No width is safe for any of them, so each of those call sites
     // clips. Spec 20.10.3 gave the Deck's runtime column the same answer for the same
     // reason.
-    const source = settings();
-    const uses = [...source.matchAll(/width: NAME_COLUMN/g)].map((m) => where(source, m.index!));
+    const uses: { at: string; around: string }[] = [];
+    for (const { name, text } of settingsModules()) {
+      for (const m of text.matchAll(/width: NAME_COLUMN/g)) {
+        const line = Number(where(name, text, m.index!).split(":")[1]);
+        uses.push({
+          at: where(name, text, m.index!),
+          around: text.split("\n").slice(line - 6, line + 1).join("\n"),
+        });
+      }
+    }
     expect(uses.length, "the name column lost its call sites").toBe(11);
     for (const use of uses) {
-      const line = Number(use.split(":")[1]);
-      const around = source.split("\n").slice(line - 6, line + 1).join("\n");
-      // Two of the eleven are the width of an input rather than of a text column: a
-      // field scrolls its own content and cannot paint outside itself.
-      if (/<input/.test(around)) continue;
-      expect(around, `${use} reserves the name column and does not truncate`).toMatch(
+      // Two of the eleven are the width of a field rather than of a text column: an input
+      // scrolls its own content and cannot paint outside itself. Both are Glow `Field`s
+      // since phase 2c, where they were bare `<input>` elements before, so the exemption
+      // names the component as well as the element.
+      if (/<input|<Field/.test(use.around)) continue;
+      expect(use.around, `${use.at} reserves the name column and does not truncate`).toMatch(
         /truncate/,
       );
     }
@@ -1227,7 +1171,7 @@ describe("Settings' leading columns", () => {
     );
     expect(labels.length, "the settings row labels were not readable").toBe(4);
     const label = widest(SANS, labels, META);
-    const labelColumn = constant("components/SettingsPanel.tsx", "ROW_LABEL_COLUMN");
+    const labelColumn = constant("surfaces/settings/controls.tsx", "ROW_LABEL_COLUMN");
     expect(
       label.px,
       `"${label.text}" is ${label.px.toFixed(2)}px at the metadata rung and the leading ` +
@@ -1249,7 +1193,7 @@ describe("Settings' leading columns", () => {
       "Daemon",
     ];
     const shell = widest(SANS, shells, rung("--text-body"));
-    const shellColumn = constant("components/SettingsPanel.tsx", "SHELL_COLUMN");
+    const shellColumn = constant("surfaces/settings/controls.tsx", "SHELL_COLUMN");
     expect(
       shell.px,
       `"${shell.text}" is ${shell.px.toFixed(2)}px and the shell column is ${shellColumn}px.`,
@@ -1261,7 +1205,7 @@ describe("Settings' leading columns", () => {
     const names = [...rust.matchAll(/\bask\(\n\s+"([^"]+)"/g)].map(([, n]) => n!);
     expect(names.length, "rules-engine's default_rules() was not readable").toBeGreaterThan(4);
     const ruleName = widest(SANS, names, rung("--text-body"));
-    const ruleColumn = constant("components/SettingsPanel.tsx", "RULE_COLUMN");
+    const ruleColumn = constant("surfaces/settings/controls.tsx", "RULE_COLUMN");
     expect(
       ruleName.px,
       `"${ruleName.text}" is ${ruleName.px.toFixed(2)}px and the rule column is ${ruleColumn}px.`,
@@ -1273,7 +1217,7 @@ describe("Settings' leading columns", () => {
     const labels = [...km.matchAll(/label: "([^"]+)"/g)].map(([, l]) => l!);
     expect(labels.length, "the default bindings were not readable").toBeGreaterThan(40);
     const longest = widest(SANS, labels, rung("--text-body"));
-    const column = constant("components/SettingsPanel.tsx", "ACTION_COLUMN");
+    const column = constant("surfaces/settings/controls.tsx", "ACTION_COLUMN");
     expect(
       longest.px,
       `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ` +
@@ -1286,7 +1230,7 @@ describe("Settings' leading columns", () => {
 
 describe("the audit log's columns", () => {
   it("holds a 12-hour timestamp, which is what a US machine draws", () => {
-    const column = constant("components/SettingsPanel.tsx", "AUDIT_TIME_COLUMN");
+    const column = constant("surfaces/settings/controls.tsx", "AUDIT_TIME_COLUMN");
     // `toLocaleString()` follows the reader's locale, so the string is not one this file
     // chooses. Two forms are measurable from here and the wider is the 12-hour one: at
     // 132 — the width this column shipped at — its seconds and its meridiem painted
@@ -1305,7 +1249,7 @@ describe("the audit log's columns", () => {
   });
 
   it("holds the longest runtime id this product ships, in the actor column", () => {
-    const column = constant("components/SettingsPanel.tsx", "AUDIT_ACTOR_COLUMN");
+    const column = constant("surfaces/settings/controls.tsx", "AUDIT_ACTOR_COLUMN");
     // The actor is a runtime id, `tervin` or `user`. `claude-code-acp` is 87.55px, which
     // is why this column was wrong at 80: a shipped adapter's own id did not fit. It is
     // also whatever id a user gave an agent they registered, so this is a floor under
@@ -1328,11 +1272,11 @@ describe("the audit log's columns", () => {
     // they are two columns of one row and either one overrunning hides the other.
     const phase = widest(SANS, ["requested", "decided", "pre_exec", "post_exec"], META);
     expect(phase.px).toBeLessThanOrEqual(
-      constant("components/SettingsPanel.tsx", "AUDIT_PHASE_COLUMN"),
+      constant("surfaces/settings/controls.tsx", "AUDIT_PHASE_COLUMN"),
     );
     const decision = widest(SANS, ["allowed", "denied", "asked", "deferred"], META);
     expect(decision.px).toBeLessThanOrEqual(
-      constant("components/SettingsPanel.tsx", "AUDIT_DECISION_COLUMN"),
+      constant("surfaces/settings/controls.tsx", "AUDIT_DECISION_COLUMN"),
     );
   });
 });
@@ -1448,19 +1392,56 @@ const SHELL_SPARKLINE = readFileSync(join(SRC, "shell", "TokenSparkline.tsx"), "
 const SHELL_BELL = readFileSync(join(SRC, "shell", "Bell.tsx"), "utf8");
 
 /**
- * One rule's declarations out of `glow.css`, by exact selector.
+ * What `glow.css` declares for one selector unconditionally, as text.
  *
- * The selector is matched literally, grouped ones included: `.glow-topbar-left` and
- * `.glow-topbar-right` share a rule, and asking for either half alone would find nothing.
+ * **Every matching rule and not the first, and a grouped prelude is read by all of its
+ * names.** `.glow-topbar-left` and `.glow-topbar-right` share a rule for what they have in
+ * common and the cluster has a second rule of its own; a reader that stopped at the first
+ * match answered a question about the wrong rule while looking exactly like it had worked,
+ * which is how a `min-width: 0` assertion on the cluster passed against the shared rule.
+ *
+ * **And only rules that apply to everybody.** A rule nested in an at-rule is a rule under a
+ * condition, and concatenating one into this answer would let a positive assertion be
+ * satisfied by a declaration that only exists for a reader who asked for less motion: the
+ * `prefers-reduced-motion` block at the foot of the file is exactly that shape, five
+ * selectors and one declaration. So the walk counts braces and takes a body only where the
+ * opening brace is the first one open, which is the depth at-rules put their contents below.
+ *
  * Failing by name is the point: a silently empty body would make every box below zero and
  * every "it fits" claim pass.
  */
 function glowRule(selector: string): string {
-  const found = new RegExp(
-    `\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`,
-  ).exec(GLOW_CSS);
-  if (!found) throw new Error(`glow.css declares no ${selector}`);
-  return found[1]!;
+  const bodies: string[] = [];
+  let depth = 0;
+  let preludeAt = 0;
+  let bodyAt = 0;
+  let wanted = false;
+
+  for (let at = 0; at < GLOW_CSS.length; at++) {
+    const character = GLOW_CSS[at];
+    if (character === "{") {
+      depth++;
+      if (depth === 1) {
+        const prelude = GLOW_CSS.slice(preludeAt, at);
+        // An at-rule's own prelude is never a selector, and its body is at depth 1, so its
+        // nested rules open their braces at depth 2 and are skipped by the check above.
+        wanted =
+          !prelude.trimStart().startsWith("@") &&
+          prelude.split(",").map((name) => name.trim()).includes(selector);
+        bodyAt = at + 1;
+      }
+    } else if (character === "}") {
+      depth--;
+      if (depth === 0) {
+        if (wanted) bodies.push(GLOW_CSS.slice(bodyAt, at));
+        wanted = false;
+        preludeAt = at + 1;
+      }
+    }
+  }
+
+  if (bodies.length === 0) throw new Error(`glow.css declares no unconditional ${selector}`);
+  return bodies.join("");
 }
 
 /** A custom property declared in `glow.css`'s own `:root` block. */
@@ -1553,7 +1534,8 @@ function tabbedSurfaceLabels(): string[] {
 }
 
 /**
- * Everything in the top bar that cannot give way, at the narrowest window.
+ * The top bar with every label in the right-hand cluster elided, which is the bar at its
+ * last resort rather than the bar anybody sees.
  *
  * **The bar this measures has changed shape three times and the measurement is what allowed
  * each.** It held the surface navigation once, and this function is where the arithmetic
@@ -1563,22 +1545,26 @@ function tabbedSurfaceLabels(): string[] {
  * v3 rail, and the cluster of pre-v3 controls that followed it into the bar has now been
  * replaced by the design's own six.
  *
- * **One thing gives way and it is the pill.** `.lockup` is `flex: 0 0 auto` and so is
- * every Glow band control, each for a reason written beside its rule, and the tab row is
- * labels that must not elide, because a tab reading `Setti…` is a place nobody can find.
- * So this sum is what the bar costs after the branch and the profile name have elided to
- * their caps, and what the assertions below ask is how much of the design's 480px pill is
- * left over.
+ * **Two things give way, in an order, and this is the state after both.** The pill gives
+ * way first, down to its own min-content, which is the width at which it still says its
+ * name and shows its chord; then the cluster's labels elide, because the centre track's
+ * min-content base is what the grid honours before the cluster's `max-content` limit. The
+ * tab row never gives way, since a tab reading `Setti…` is a place nobody can find, and
+ * `.lockup` and every Glow band control are `flex: 0 0 auto` for reasons written beside
+ * their own rules. So this sum is the bar with the branch, the profile and the person's
+ * name gone, and it is a floor rather than a width: the product at 1440 draws the whole
+ * cluster and a 300px pill, which `tests/e2e/shell-width.e2e.ts` measures in a real window
+ * because nothing in this file can know how long somebody's branch name is.
  *
  * Every control in the cluster draws nothing when it has nothing to say: no git status, no
- * profile, no tokens reported, no environment yet. So this is the *widest* the bar gets
- * rather than what it usually is. A floor has to be measured against the worst case.
+ * profile, no tokens reported, no environment yet. So this is the *widest* that last resort
+ * gets rather than what it usually is. A floor has to be measured against the worst case.
  */
-function narrowTopBarFloor(): number {
+function topBarWithEveryLabelElided(): number {
   const control = rung("--text-control");
   // The band's own gap between its three slots, and the gap inside each cluster.
   const slotGap = glowGap(".glow-topbar");
-  const clusterGap = glowGap(".glow-topbar-left,\n.glow-topbar-right");
+  const clusterGap = glowGap(".glow-topbar-left");
 
   // The lockup, which is one image and nothing else. No border and no padding, it is a mark
   // rather than a control, which is `.lockup`'s whole argument.
@@ -1603,7 +1589,7 @@ function narrowTopBarFloor(): number {
   // **The two chips that hold names give way, and that is what makes this a floor.** Each
   // declares `shrink`, so its `.truncate` spans count as zero here and what is left is the
   // part that cannot elide: the box, the hairlines between facts, a glyph, and the dirty
-  // mark. `is_a_shrinkable_control_among_rigid_ones` asserts the `shrink` is really there,
+  // mark. "gives way in the design's order" below asserts the `shrink` is really there,
   // because without it every cap below would be a width rather than a ceiling.
   const shrinks = (source: string) => /\n\s*shrink\n/.test(source);
   expect(shrinks(SHELL_AGENT_CHIP), "the agent chip no longer gives way").toBe(true);
@@ -1665,7 +1651,7 @@ function narrowTopBarFloor(): number {
 describe("the top bar, at the narrowest window the config permits", () => {
   it("leaves the palette pill enough room to say its own name and show its chord", () => {
     const usable = MIN_WINDOW - topBarOuterPadding();
-    const rigid = narrowTopBarFloor();
+    const rigid = topBarWithEveryLabelElided();
     const forThePill = usable - rigid;
 
     // What the pill has to hold: the search glyph, the placeholder, the chord cap, the
@@ -1678,23 +1664,25 @@ describe("the top bar, at the narrowest window the config permits", () => {
 
     expect(
       forThePill,
-      `the top bar's rigid content is ${rigid.toFixed(2)}px and a ${MIN_WINDOW}px window ` +
-        `leaves it ${usable}px, so the palette pill has ${forThePill.toFixed(2)}px and ` +
-        `needs ${contents.toFixed(2)}px to say "Search commands" with its chord beside ` +
-        `it. Nothing else in this bar can give way, so a shortfall here is drawn past the ` +
-        `window's right edge.`,
+      `the top bar's content with every label elided is ${rigid.toFixed(2)}px and a ` +
+        `${MIN_WINDOW}px window leaves it ${usable}px, so the palette pill has ` +
+        `${forThePill.toFixed(2)}px and needs ${contents.toFixed(2)}px to say "Search ` +
+        `commands" with its chord beside it. The pill's floor is the last thing this bar ` +
+        `gives up, so a shortfall here is a bar that cannot be drawn inside the window at ` +
+        `all rather than one that elides something else first.`,
     ).toBeGreaterThanOrEqual(contents);
   });
 
-  it("draws the design's whole 480 pill at the standard width", () => {
-    // **The reversal the previous version of this assertion asked for, in the direction it
-    // named.** It read "does not reach the design's 480 pill" and said: *if this now fits,
-    // the right cluster was rebuilt: reverse the assertion rather than deleting it.* The
-    // cluster it blamed was the bar's pre-v3 controls moved rather than rebuilt: a
-    // repository chip carrying the project's name and a changed count, a waiting chip
-    // spelling out a whole sentence with a key cap beside it, an agent profile picker at
-    // the 32px rung and the application menu as a labelled button. The design's six are
-    // narrower than those four, and the pill fits at the design's own primary target.
+  it("has room for the design's whole 480 pill once the cluster's labels have gone", () => {
+    // **The claim this used to make was about a bar the product never draws.** It read
+    // "draws the design's whole 480 pill at the standard width" and took the room left
+    // over from `topBarWithEveryLabelElided`, which is the cluster with every name gone.
+    // At 1440 the product draws the cluster *whole*, so what the pill actually gets is the
+    // difference the whole cluster leaves, and it is 300 rather than 480:
+    // `tests/e2e/shell-width.e2e.ts` measures 300.11 in a real window at 1440 and 172.02 at
+    // 1280. A file that cannot see a branch name cannot compute that number, so what is
+    // asserted here is the half that is knowable, and it is still the half that catches a
+    // control being added to the cluster.
     //
     // Written as a measurement rather than a bound, so a control added to the cluster
     // tomorrow fails here with the arithmetic rather than silently taking the pill apart.
@@ -1702,22 +1690,21 @@ describe("the top bar, at the narrowest window the config permits", () => {
     expect(declared).toBe(480);
 
     const standard = 1440;
-    const room = standard - topBarOuterPadding() - narrowTopBarFloor();
+    const room = standard - topBarOuterPadding() - topBarWithEveryLabelElided();
     expect(
       room,
-      `the design's primary target is ${standard}px and the bar's rigid content leaves ` +
-        `${room.toFixed(2)}px for a pill the design draws at ${declared}px. A shortfall ` +
-        `here means the cluster grew: the pill is the one thing in this bar that gives ` +
-        `way, so what it gives up is the design's own width at the width the design was ` +
-        `drawn at.`,
+      `the design's primary target is ${standard}px and the bar with every label elided ` +
+        `leaves ${room.toFixed(2)}px for a pill the design caps at ${declared}px. A ` +
+        `shortfall here means the cluster grew past the point where eliding its labels can ` +
+        `pay for the design's own pill at the width the design was drawn at.`,
     ).toBeGreaterThanOrEqual(declared);
   });
 
-  it("is one shrinkable control among rigid ones, which is what makes the floor a floor", () => {
-    // The claim the measurement above rests on. `.lockup` is `flex: 0 0 auto` and so is
-    // every Glow band control: a label that wrapped inside a 28px control would be worse
-    // than a bar that overflows, so a `minWidth: 0` on one of them does nothing on its
-    // own, which is what the identity carried for thirteen specs.
+  it("gives way in the design's order, which is what the bar's three tracks say", () => {
+    // The claim the measurements above rest on, as the rules that produce it. `.lockup` is
+    // `flex: 0 0 auto` and so is every Glow band control: a label that wrapped inside a
+    // 28px control would be worse than a bar that overflows, so a `minWidth: 0` on one of
+    // them does nothing on its own, which is what the identity carried for thirteen specs.
     expect(ruleOf(".lockup"), ".lockup no longer refuses to shrink").toMatch(
       /flex:\s*0 0 auto/,
     );
@@ -1725,14 +1712,71 @@ describe("the top bar, at the narrowest window the config permits", () => {
       glowRule(".glow-button"),
       "a band control no longer refuses to shrink",
     ).toMatch(/flex:\s*0 0 auto/);
-    // And the pill, which is the other half: it may shrink and it may not grow, so the
-    // centre slot's basis is where it starts and `max-width: 100%` is what makes the
-    // shrink reach the button rather than overflowing it.
-    expect(glowRule(".glow-topbar-centre"), "the centre slot cannot give way").toMatch(
-      /flex:\s*0 1 480px/,
+
+    // The band is a grid, and the three tracks are the order. The left slot is rigid at
+    // `max-content`; the centre takes what the two clusters leave and cannot go below its
+    // own min-content, which is the pill saying its name with its chord; the right slot's
+    // `max-content` limit is fed by grid's maximise step *before* the flexible centre is
+    // expanded, so the cluster keeps its labels until the pill is at that floor and gives
+    // them up afterwards. A flex row with shrink factors can only approximate that order,
+    // which is why this is a grid.
+    expect(glowRule(".glow-topbar"), "the band is no longer a grid").toMatch(
+      /display:\s*grid/,
     );
-    expect(SHELL_TOPBAR, "the pill no longer follows the slot it is in").toMatch(
-      /maxWidth: "100%"/,
+    expect(
+      glowRule(".glow-topbar"),
+      "the band's three tracks are no longer the design's order",
+    ).toMatch(
+      /grid-template-columns:\s*max-content minmax\(min-content, 1fr\) minmax\(0, max-content\)/,
+    );
+
+    // The centre slot fills its track and centres the pill in it. `margin: 0 auto` here is
+    // what it used to be and is now wrong in a way nothing would have said: an auto margin
+    // on a grid item makes the item shrink-to-fit, which drew the pill at its 172px floor
+    // at every width including 1800. Measured through the e2e harness before the rule was
+    // written.
+    expect(glowRule(".glow-topbar-centre"), "the centre slot cannot give way").toMatch(
+      /min-width:\s*0/,
+    );
+    expect(
+      glowRule(".glow-topbar-centre"),
+      "the centre slot no longer centres the pill in its track",
+    ).toMatch(/justify-content:\s*center/);
+    expect(
+      /margin:\s*0 auto/.test(glowRule(".glow-topbar-centre")),
+      "the centre slot is a shrink-to-fit grid item again, which pins the pill at its floor",
+    ).toBe(false);
+
+    // The right slot fills its track too, so the chips that carry `shrink` are squeezed by
+    // it. `justify-self: end` and `margin-left: auto` both size the item to fit-content
+    // instead, and a cluster sized to its own content does not squeeze anything: it
+    // overflows its track leftwards and paints across the pill. Measured at 1280: a 507.88
+    // cluster in a 451.96 track, over the pill's last 20px.
+    expect(glowRule(".glow-topbar-right"), "the cluster cannot be squeezed").toMatch(
+      /min-width:\s*0/,
+    );
+    expect(
+      glowRule(".glow-topbar-right"),
+      "the cluster no longer sits at the end of its track",
+    ).toMatch(/justify-content:\s*flex-end/);
+    expect(
+      /margin-left:\s*auto|justify-self:\s*end/.test(glowRule(".glow-topbar-right")),
+      "the cluster is sized to its own content again, so nothing in it gives way",
+    ).toBe(false);
+
+    // And the pill: the design's 480 is a cap and not a width, and its floor is its own
+    // min-content rather than a number. `min-width` on `.searchfield` would be that number,
+    // and the one it carried was 140, which is under the 172 the placeholder and the chord
+    // need between them.
+    expect(SHELL_TOPBAR, "the pill no longer fills the track it is in").toMatch(
+      /width: "100%", maxWidth: PALETTE_PILL/,
+    );
+    expect(
+      /min-width:/.test(ruleOf(".searchfield")),
+      "the pill has a floor of its own again, which is a number the placeholder cannot argue with",
+    ).toBe(false);
+    expect(ruleOf(".searchfield"), "the pill no longer follows its slot").toMatch(
+      /flex:\s*1 1 auto/,
     );
   });
 
@@ -1799,12 +1843,12 @@ describe("the top bar, at the narrowest window the config permits", () => {
     // no width to run out of, so nothing can shorten it again.
     //
     // The measurement is kept because the arithmetic behind it is what stops the bar
-    // overflowing at all: the rigid content still has to fit the narrowest window the config
-    // permits, before the pill takes anything.
+    // overflowing at all: the content left after every label has elided still has to fit
+    // the narrowest window the config permits, with the pill at its own floor beside it.
     const usable = MIN_WINDOW - topBarOuterPadding();
     expect(
-      narrowTopBarFloor(),
-      `the bar's rigid content has to fit ${usable}px before the pill takes any of it`,
+      topBarWithEveryLabelElided(),
+      `the bar with every label elided has to fit ${usable}px with the pill's floor beside it`,
     ).toBeLessThanOrEqual(usable);
     expect(SHELL_TOPBAR, "a count stands in for the sentence again").not.toMatch(
       /`\$\{waitingCount\} waiting`/,

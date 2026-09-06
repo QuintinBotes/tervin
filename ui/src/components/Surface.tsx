@@ -1,42 +1,29 @@
 /**
- * The six components every Tervin surface is built out of.
+ * What is left of the v2 surface vocabulary: the two components Specs still reads.
  *
- * The redesign reorganises the whole application around one primitive — **the run** — and
- * gives the eight surfaces one shape: a header, a row of filter chips, then either a
- * table of records or a list of runs, with a notice strip above the footer saying what the
- * last consequential action wrote. Before this file each surface drew its own version of
- * all five, which is how the product ended up with six surface titles at four weights and
- * five row paddings on two scales.
+ * This file held six. Phase 2c re-composed seven surfaces out of `ui/src/design/glow/`,
+ * and each of the other four lost its last reader with the component that drew it:
+ * `FilterChip` is the Glow `Chip` with `kind="filter"`, `DataTable`, `DataRow` and `Cell`
+ * are the Glow `Table`, `Row` and `Cell`, which are a real `<table>` rather than a grid of
+ * divs, and `NoticeStrip` never had a reader in the v3 shell at all. All four went with
+ * their stylesheet rules in 2c's retirement task, and `docs/COMPONENTS.md` records where
+ * each rule went.
+ *
+ * The two below stay because `PlanSurface.tsx` draws them and Specs is phase 3's to
+ * re-compose. When it moves to Glow this file goes with it.
  *
  * The geometry is in `design/base.css`, next to the argument for each number, and
- * `docs/COMPONENTS.md` prints the table. What is here is the markup and the small number
- * of rules that are about *behaviour* rather than about pixels — and those are the reason
- * this is a component layer at all rather than a stylesheet:
+ * `docs/COMPONENTS.md` prints the table. What is here is the markup and the two rules that
+ * are about *behaviour* rather than about pixels, which is the reason this is a component
+ * layer at all rather than a stylesheet:
  *
- * - **A truncating cell always carries the whole of itself.** `Cell` writes `title` from
- *   the same string it renders, so the half an ellipsis threw away is somewhere. Written
- *   per column it was written on some of them.
  * - **A state is a word.** `RunRow` requires `state`; there is no arrangement of props
  *   that draws a run whose state is only a colour.
- * - **A control that does nothing is not drawn as a control.** `DataRow` is a `<button>`
- *   when it acts and a `<div>` when it does not, and `NoticeStrip` requires the handler
- *   that dismisses it.
  * - **No progress bar, and no denominator invented to draw one.** `RunRow` takes
  *   `percent` as the string a program stated about itself and renders it as text.
- *
- * ## What these components cannot say
- *
- * `DataTable` draws a CSS grid and claims no table semantics. `role="table"` over rows
- * that are buttons is a claim the markup does not support — a row would have to stop
- * being a button to be a row — so the column headers are associated with their cells
- * visually and by column order and by nothing a screen reader can follow. That is a real
- * limitation of this component rather than an oversight, and the honest fix is a `<table>`
- * with `<th>`, which cannot hold a sticky header over a grid whose template the surface
- * chooses. It is written down here so the next person does not add the roles and believe
- * the problem solved.
  */
 
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 /**
  * The header every surface opens with: a kicker, a title, and one line.
@@ -71,159 +58,6 @@ export function SurfaceHeader({
       <h2 className="surface-title">{title}</h2>
       <p className="surface-line">{line}</p>
     </header>
-  );
-}
-
-/**
- * One filter chip.
- *
- * `selected` is written to `aria-pressed` as well as drawn, so the state is readable by
- * something that cannot see the fill — a toggle rather than the `aria-selected` the nav
- * and the dock use, for the reason at `.filter-chip` in `base.css`: those mark where you
- * are among places, and this changes what the list beside it shows.
- *
- * `why` is the optional sentence a chip carries when its label is a term rather than a
- * word — "Couldn't stop" is a filter over a fact that takes a sentence to state, and the
- * label cannot hold it.
- *
- * A chip that would match nothing is still drawn and still pressable: an empty result is
- * a fact about the list, and a filter that disappeared when it had no matches would make
- * the row of chips change shape as the data does.
- */
-export function FilterChip({
-  label,
-  selected,
-  onSelect,
-  why,
-}: {
-  label: string;
-  selected: boolean;
-  onSelect: () => void;
-  why?: string;
-}) {
-  return (
-    <button
-      type="button"
-      className="filter-chip"
-      aria-pressed={selected}
-      title={why}
-      onClick={onSelect}
-    >
-      {label}
-    </button>
-  );
-}
-
-/**
- * The table: a sticky header over grid rows.
- *
- * `columns` is a `grid-template-columns` value, written once and read by the header and
- * every row through `--data-columns`. Two copies of that template is the drift this
- * component exists to prevent: a column added to the header and not to the row shifts
- * every cell in the table by one and nothing anywhere fails.
- *
- * A header label may carry `why`, which becomes its `title`. The Ledger's `Stoppable`
- * column is the case: the word is the column's name and the sentence explaining what
- * Tervin means by it does not fit in a 10.5px header cell.
- */
-export function DataTable({
-  columns,
-  labels,
-  children,
-}: {
-  columns: string;
-  labels: readonly { label: string; why?: string }[];
-  /**
-   * Optional, because a table with no rows is a real state and not a mistake. It draws
-   * its header and stops; what is missing and what to do about it are facts about the
-   * surface rather than about a table, so the empty state belongs beside this rather
-   * than inside it.
-   */
-  children?: ReactNode;
-}) {
-  return (
-    <div
-      className="data-table"
-      style={
-        {
-          // React's `CSSProperties` has a key per CSS property and no room for a custom
-          // one, so the cast is what an inline custom property costs. It is on the whole
-          // object because a per-key cast is not expressible; `TerminalPane` pays the
-          // same one for `--tervin-font-mono`.
-          "--data-columns": columns,
-        } as CSSProperties
-      }
-    >
-      <div className="data-head">
-        {labels.map(({ label, why }) => (
-          <span key={label} title={why}>
-            {label}
-          </span>
-        ))}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-/**
- * One row of a table.
- *
- * A `<button>` when `onSelect` is given and a `<div>` when it is not. A row drawn as a
- * control that answers no press is the defect the sweep before this redesign spent six
- * edits removing: the pointer changes, the row lifts under the hover rule, and nothing
- * happens. `title` on the button says what the press writes, because "clicking a row
- * fills the prompt" is not a thing a row can be looked at and known to do.
- */
-export function DataRow({
-  children,
-  onSelect,
-  does,
-}: {
-  children: ReactNode;
-  onSelect?: () => void;
-  does?: string;
-}) {
-  if (!onSelect) return <div className="data-row">{children}</div>;
-  return (
-    <button type="button" className="data-row" title={does} onClick={onSelect}>
-      {children}
-    </button>
-  );
-}
-
-/**
- * One cell, with the whole of its content in reach when the column clips it.
- *
- * The `title` is the rendered string unless the call site names a different one — a
- * `Stoppable` cell reads `no` and its tooltip is the reason, which is not the same string.
- * It is written on every cell rather than only on the ones that clip, because CSS is what
- * decides whether a cell clips and no call site can know: the alternative is a tooltip on
- * the cells somebody guessed would be long. `docs/INDICATION.md` §5 records that a tooltip
- * may never open in the shipped webview, so this is the second copy of a string and never
- * the only one — a cell whose whole content matters is a cell that gets its own column.
- *
- * `numeric` adds the tabular figures a column of numbers needs so the digits line up down
- * it and a value updating in place does not move the ones beside it.
- */
-export function Cell({
-  text,
-  why,
-  numeric,
-  className,
-}: {
-  text: string;
-  why?: string;
-  numeric?: boolean;
-  className?: string;
-}) {
-  const classes = ["data-cell"];
-  if (numeric) classes.push("tabular");
-  if (className) classes.push(className);
-  return (
-    <span className={classes.join(" ")} title={why ?? text}>
-      {text}
-    </span>
   );
 }
 
@@ -337,29 +171,3 @@ export function RunRow({
   );
 }
 
-/**
- * The notice strip: what the last consequential action wrote.
- *
- * One line, above the footer, until it is dismissed or replaced. It does not stack and it
- * does not time out — a sentence naming something that just happened to a repository is
- * not a sentence the product gets to decide you have finished reading.
- *
- * `onDismiss` is required because the ✕ is drawn unconditionally, and a dismiss control
- * that answers no press is the exact defect this codebase spent a sweep removing. The
- * label says what the press does rather than naming the glyph.
- */
-export function NoticeStrip({ notice, onDismiss }: { notice: string; onDismiss: () => void }) {
-  return (
-    <div className="notice-strip" role="status">
-      <span className="grow">{notice}</span>
-      <button
-        type="button"
-        className="notice-dismiss"
-        aria-label="Dismiss this notice"
-        onClick={onDismiss}
-      >
-        ✕
-      </button>
-    </div>
-  );
-}

@@ -380,6 +380,20 @@ describe("the design tokens the interface reads", () => {
         `wrong — no declaration is dropped by this — but every unread token needs a ` +
         `reason to stay. Add the name here with its line, or delete the token.`,
     ).toEqual([
+      // **The one rung of the `--dc-N` scale with no reader, and it lost one rather than
+      // never having had one.** 11px, the reference design's header gap, and its last call
+      // site was the approval queue's band inset in `components/ApprovalInbox.tsx`, which
+      // 2c's retirement task deleted with the rest of the v2 surface vocabulary. The Agents
+      // surface's inbox is Glow `Card`s and spaces on the values `glow.css` writes.
+      //
+      // It stays because the scale is five rungs that were added as one decision, for the
+      // reason written beside them in `base.css`: they are the redesign's half-step offset
+      // against Paper Chrome's, and the four either side of this one are read 36 times
+      // between them. A scale with a hole at 11 is a scale the next surface spaces around
+      // rather than on. That is an argument with a shelf life, and it is the same one
+      // `--h-24` carried before spec 20.9 pinned the button rungs by role and deleted it:
+      // if phase 3 finishes and nothing has taken 11, this rung goes the way that one did.
+      "--dc-4",
       // **The seven motion rungs are the v3 table, landed a task ahead of the components
       // that time themselves with it**, and they are the second entry on this list of that
       // shape rather than a new one: the paragraph on the Glow superset below makes the

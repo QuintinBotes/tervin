@@ -19,6 +19,14 @@
  * `.is-executing` is not one of them, so a rule keyed on the state class alone would be a
  * glow the scan cannot see is live. The attribute is on that list, it is written here for
  * exactly those three, and `base.css`'s reduced-motion block already stops it.
+ *
+ * **The state alone was not enough, and the `live` prop is what the shortfall cost.** The
+ * word a pill carries is the caller's, so a caller can put a word on `running` that names a
+ * mode rather than an activity, and the dock did: its two "Live" pills mean the playhead is
+ * on the present, which is true of an empty fleet. The first end-to-end run under the v3
+ * shell caught it as two loops beside "No agents running". `design/motion.test.ts` could
+ * not: it reads the stylesheet, where the rule is correctly written under `[data-live]`,
+ * and nothing there says which elements a component hands the attribute to.
  */
 
 /**
@@ -58,13 +66,27 @@ export interface PillProps {
   state: PillState;
   /** The word the reader sees. Required: a pill without one is a colour with no meaning. */
   label: string;
+  /**
+   * Whether the thing this word names is happening now, for a caller whose word is a mode.
+   *
+   * Omitted, the state answers, which is right for the ten states themselves. Passing
+   * `false` takes the glow and the pulse off a pill whose state says running while nothing
+   * is: the dock's two "Live" pills are that case, and each is a fact about the playhead
+   * rather than about the fleet.
+   *
+   * It only ever narrows. `true` on `done` would be a loop beside a word saying the work
+   * stopped, and the check below is `!== false` rather than a default so no caller can
+   * light one up: the state remains the whole of what may glow, and this decides whether
+   * one of the three actually is.
+   */
+  live?: boolean;
 }
 
-export function Pill({ state, label }: PillProps) {
+export function Pill({ state, label, live }: PillProps) {
   return (
     <span
       className={`glow-pill is-${state}`}
-      data-live={LIVE.has(state) ? "" : undefined}
+      data-live={LIVE.has(state) && live !== false ? "" : undefined}
     >
       {/* `dot` as well as the Glow class: wearing the shared one puts this inside
           `design/dots.test.ts`'s walk, which requires every dot in the product to declare

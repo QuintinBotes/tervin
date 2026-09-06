@@ -8,8 +8,8 @@
  *
  * ```
  *   header             agents · the count · one sentence · New Thread
- *   needs your answer  the accent-edged queue
- *   the agents         hairline rows, or one Thread's timeline in their place
+ *   needs your answer  one amber-edged card per held decision
+ *   the agents         one table, or one Thread's timeline in its place
  *   Tervin's own work  only where there is any
  *   composer           pinned under whichever of the two is above it
  * ```
@@ -116,19 +116,21 @@ function orderOf(...selectors: string[]): number[] {
 
 describe("the Agents surface, in one column", () => {
   it("puts_the_header_above_the_decisions_and_the_decisions_above_the_agents", async () => {
-    // The order this fixes. The header used to be the Deck's opening rows, and the Deck
-    // is drawn *under* the queue — so the surface opened with an accent band reading
+    // The order this fixes. The header used to be the list's opening rows, and the list
+    // is drawn *under* the queue, so the surface opened with an accent band reading
     // `needs your answer` and no title above it at all.
     await open();
 
-    const [header, queue, deck] = orderOf(
-      ".surface-head",
+    // Agents is fetched when it is opened, so the first frame is the empty fallback.
+    await waitFor(surface);
+    const [header, queue, table] = orderOf(
+      ".surface-title",
       '[data-testid="approval-inbox"]',
-      '[role="region"][aria-label="Deck"]',
+      '[data-testid="agents-table"]',
     );
     expect(header, "the surface drew no header").toBeGreaterThanOrEqual(0);
     expect(queue, "the surface drew no decisions queue").toBeGreaterThan(header!);
-    expect(deck, "the surface drew no agent list").toBeGreaterThan(queue!);
+    expect(table, "the surface drew no agent table").toBeGreaterThan(queue!);
   });
 
   it("draws_no_second_column_and_no_divider_between_two", async () => {
@@ -164,27 +166,27 @@ describe("the Agents surface, in one column", () => {
 
   it("shows_a_threads_timeline_in_the_agents_place_and_offers_the_way_back", async () => {
     // The one decision the redesign left open, made and asserted: there is no second
-    // column, so a Thread's timeline replaces the list rather than standing beside it —
+    // column, so a Thread's timeline replaces the table rather than standing beside it,
     // and the queue of held decisions stays above both, because a request nobody can see
     // while they read a transcript is a request answered late.
     await open();
     // Pressing the row is what opens it, because selecting an agent and showing its
     // transcript are two acts here — the composer under the list sends to whichever agent
     // is selected, and closing the transcript must not take that away.
-    const row = [...surface().querySelectorAll("button")].find((b) =>
-      (b.textContent ?? "").includes("Preserve the scroll region"),
+    const row = [...surface().querySelectorAll<HTMLElement>(".glow-row")].find((r) =>
+      (r.textContent ?? "").includes("Preserve the scroll region"),
     );
-    expect(row, "the agent list drew no row to press").toBeDefined();
+    expect(row, "the agent table drew no row to press").toBeDefined();
     act(() => row!.click());
 
     expect(surface().querySelector('[data-testid="thread-timeline"]')).not.toBeNull();
-    expect(surface().querySelector('[role="region"][aria-label="Deck"]')).toBeNull();
+    expect(surface().querySelector('[data-testid="agents-table"]')).toBeNull();
     expect(surface().querySelector('[data-testid="approval-inbox"]')).not.toBeNull();
 
-    // Back to the list, and the agent stays selected — the composer under the list is
-    // still the one that replies to it, so closing a transcript must not deselect it.
+    // Back to the table, and the agent stays selected: the composer under it is still the
+    // one that replies to it, so closing a transcript must not deselect it.
     act(() => document.querySelector<HTMLElement>('[data-testid="agents-close-timeline"]')!.click());
-    expect(surface().querySelector('[role="region"][aria-label="Deck"]')).not.toBeNull();
+    expect(surface().querySelector('[data-testid="agents-table"]')).not.toBeNull();
     expect(useWorkspace.getState().activeThreadId).toBe("thr_one");
   });
 
@@ -196,19 +198,19 @@ describe("the Agents surface, in one column", () => {
     // only written record of a failed index walk in the product.
     await open();
 
-    const deck = surface().querySelector('[role="region"][aria-label="Deck"]')!;
-    expect(deck.querySelector('[data-testid="deck-task"]'), "a task is inside the agent list")
+    const table = surface().querySelector('[data-testid="agents-table"]')!;
+    expect(table.querySelector('[data-testid="deck-task"]'), "a task is inside the agent table")
       .toBeNull();
 
     const own = surface().querySelector('[aria-label="What Tervin is doing itself"]');
     expect(own, "Tervin's own background work is not on the surface at all").not.toBeNull();
     expect(own!.querySelector('[data-testid="deck-task"]')).not.toBeNull();
     // And it is below the agents rather than above them: it is the thing read after them.
-    const [deckAt, ownAt] = orderOf(
-      '[role="region"][aria-label="Deck"]',
+    const [tableAt, ownAt] = orderOf(
+      '[data-testid="agents-table"]',
       '[aria-label="What Tervin is doing itself"]',
     );
-    expect(ownAt).toBeGreaterThan(deckAt!);
+    expect(ownAt).toBeGreaterThan(tableAt!);
   });
 
   it("counts_the_agents_it_has_rather_than_the_number_the_mockup_was_seeded_with", async () => {

@@ -36,7 +36,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import * as api from "./lib/api";
 import { useWorkspace, type ThreadView } from "./lib/store";
 import { StatusBar } from "./shell/StatusBar";
-import { AgentDeck } from "./components/AgentDeck";
+import { ThreadsColumn } from "./surfaces/terminal/ThreadsColumn";
 import { ContextInspector } from "./components/ContextInspector";
 import { PlanSurface } from "./components/PlanSurface";
 import { ThreadPanel } from "./components/ThreadPanel";
@@ -105,11 +105,18 @@ function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
   };
 }
 
-/** The five renderings that draw a Thread's state, in one tree over one store. */
+/**
+ * The five renderings that draw a Thread's state, in one tree over one store.
+ *
+ * The list's rendering is `ThreadsColumn` now rather than `AgentDeck`: the Thread list is
+ * the Terminal surface's leading column, and the Deck stays on disk unread until phase 2c
+ * retires it. One of the five moved; the agreement between them is the claim, and it is
+ * the same claim.
+ */
 function AllFive() {
   return (
     <>
-      <AgentDeck />
+      <ThreadsColumn />
       <PlanSurface />
       <ThreadPanel />
       <ContextInspector />
@@ -126,7 +133,7 @@ function drawn(container: HTMLElement): Record<string, string> {
     return node.textContent ?? "";
   };
   return {
-    deck: at("deck-thread-state"),
+    deck: at("threads-state"),
     plan: at("plan-thread-state"),
     header: at("thread-header-state"),
     inspector: at("inspector-thread-state"),
@@ -294,7 +301,7 @@ describe("a Thread's state, on every surface that draws it", () => {
     const { container } = render(<AllFive />);
 
     for (const testid of [
-      "deck-thread-state",
+      "threads-state",
       "plan-thread-state",
       "thread-header-state",
       "inspector-thread-state",

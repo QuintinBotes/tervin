@@ -1,0 +1,84 @@
+.history-surface {
+  gap: var(--sp-6);
+  padding: var(--sp-4);
+  min-width: 0;
+  min-height: 0;
+}
+.history-heading {
+  gap: var(--sp-7);
+  align-items: flex-end;
+  flex-wrap: wrap;
+  flex: none;
+}
+.history-controls {
+  gap: var(--dc-3);
+  align-items: flex-end;
+  flex-wrap: wrap;
+  flex: none;
+}
+.history-search {
+  /* The old field's basis keeps its chips nearby while still shrinking with the pane. */
+  flex: 0 1 400px;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.history-search label {
+  font-size: var(--text-secondary);
+  color: var(--tervin-ink-2);
+}
+.history-list {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.history-prompts {
+  min-width: 0;
+  min-height: 0;
+}
+.history-session {
+  margin-bottom: var(--sp-4);
+  overflow: hidden;
+}
+.history-session-heading {
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--tervin-line);
+}
+.history-session-heading > :last-child {
+  flex: none;
+}
+.history-about {
+  flex: none;
+  min-height: 0;
+}
+.history-about-body {
+  padding: var(--sp-6);
+  /* The summary keeps the same ceiling so the command list remains the larger reading. */
+  max-height: 33vh;
+  overflow: auto;
+}
+.history-slowest, .history-about-notes {
+  margin-top: var(--sp-6);
+}
+.history-slowest .label, .history-about-notes > div {
+  margin-bottom: var(--sp-2);
+}
+.history-slowest .row {
+  gap: var(--sp-2);
+  padding: var(--sp-0) 0;
+}
+.history-about-notes {
+  text-wrap: pretty;
+}
+
+/*
+ * Hosts have no provider mark: `colour` and `initial` are the same placeholder value
+ * for every row this Select is handed (see `useHistory.ts`'s `hostGroups`), so the tile
+ * would draw an identical blank swatch on every option and add nothing a reader could
+ * use to tell one host from another. The field still owns its keyboard behaviour and its
+ * label; only the swatch this list has no colours for is hidden.
+ */
+.history-controls .glow-select-tile {
+  display: none;
+}

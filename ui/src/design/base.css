@@ -1496,18 +1496,20 @@ select:focus {
  * whole interaction to the palette, so the first character you typed would land in a box
  * that is about to be replaced. The palette is the thing with the results in it.
  *
- * 224 is the design's width and it is a basis rather than a fixed size. It may not
- * *grow*: a field that took the slack would be the widest thing in the bar on a large
- * display and would put the placeholder a long way from the magnifier that explains it.
- * It may shrink, and it is the only control here that may, because it is the only one
- * whose content is a placeholder — everything else in this bar is a fact, and a fact
- * elided to make room for a route is the wrong trade. `columns.test.ts` measures the
- * bar's floor at 720 and it is this give that keeps it under the line.
+ * **It fills the slot it is in, up to the cap the caller passes.** `flex: 1 1 auto` against
+ * the top bar's centre slot, whose track is what the two clusters leave: the width is the
+ * track's, `shell/TopBar.tsx` caps it at the design's own 480, and it is the only control in
+ * that bar that may give way at all, because it is the only one whose content is a
+ * placeholder. Everything else there is a fact, and a fact elided to make room for a route
+ * is the wrong trade.
  *
- * 140 is where it stops. Below that the placeholder has elided past "Search or run" and
- * the control is a magnifier next to a key cap — which is still legible as a search, but
- * is no longer a field, and a control that changes category with the window is the thing
- * the collapse rules exist to avoid.
+ * **Its floor is its own min-content and not a number.** That is the width at which it still
+ * says "Search commands" with its chord beside it, about 172px, and it is what the centre
+ * track's `min-content` base holds it to. This rule carried `min-width: 140px` from a design
+ * whose placeholder was "Search or run" and whose basis was 224: 140 is *under* the floor, so
+ * a bar narrow enough to reach it would have drawn a field that had elided its own name.
+ * `columns.test.ts` measures the floor against the narrowest window the config permits and
+ * `tests/e2e/shell-width.e2e.ts` measures the drawn field at 1280.
  */
 .searchfield {
   display: inline-flex;
@@ -1527,8 +1529,7 @@ select:focus {
   color: var(--tervin-muted);
   font-size: var(--text-control);
   cursor: pointer;
-  flex: 0 1 224px;
-  min-width: 140px;
+  flex: 1 1 auto;
 }
 
 .searchfield:hover {
@@ -1539,10 +1540,11 @@ select:focus {
  * The segmented switch: two readings of one surface, drawn as one control.
  *
  * History holds two lists — the commands you ran and the prompts you sent — and choosing
- * between them is neither of the two things this sheet already draws. It is not a
- * `.filter-chip`, because it narrows nothing: both readings are complete and the switch
- * says which one is on screen. It is not the surface rail, because the rail is where you
- * are in the product.
+ * between them is neither of the two things this sheet already draws. It is not a filter
+ * chip, because it narrows nothing: both readings are complete and the switch says which
+ * one is on screen. It is not the surface rail, because the rail is where you are in the
+ * product. The filter chip in this sheet went with the v2 surface vocabulary in phase 2c;
+ * the Glow `Chip` with `kind="filter"` is the control the argument now names.
  *
  * It borrowed the footer dock's classes before this rule existed, and that is the defect
  * this rule was written to remove rather than a style preference. `.dock-item[aria-selected]`
@@ -1554,8 +1556,8 @@ select:focus {
  *
  * The group carries the frame and the items carry none, which is what makes a pair read as
  * one instrument rather than as two adjacent buttons. The mark is the accent as a fill with
- * the label as the hole it leaves, which is `.filter-chip`'s recipe and `.btn-primary`'s
- * before it. A panel lift is not enough here: this is a row of two beside the surface
+ * the label as the hole it leaves, which is `.btn-primary`'s recipe and was the retired
+ * filter chip's before it. A panel lift is not enough here: this is a row of two beside the surface
  * title, and a lift one step off the page is a difference nobody looks for.
  *
  * The accent as a *fill* and never as text: `design/components.test.ts` sanctions two
@@ -1635,7 +1637,7 @@ select:focus {
  * is darker
  * than the card it sits on; that argument was never against filling the row, it was
  * against filling it with a ground. The accent is not a ground. It is the same recipe
- * `.btn-primary` and `.filter-chip[aria-pressed="true"]` already use, and the discipline
+ * `.btn-primary` and the Glow `.glow-chip.is-filter.is-selected` already use, and the discipline
  * admits it for the same reason: a control at or below the pill rung, where teal is a
  * state and not a tint over a region.
  *
@@ -2418,8 +2420,8 @@ select:focus {
  *
  * Every list of changed files in this product ends up in a column narrower than the
  * paths in it, and until spec 20.10.4 all of them clipped at the end — which throws
- * away the half a reader is looking for. `ui/src/components/ReviewPanel.tsx` in a 236px
- * tree became `ui/src/components/Rev…`: the directory, drawn twice on every row of a
+ * away the half a reader is looking for. `ui/src/surfaces/review/ReviewSurface.tsx` in a
+ * 236px tree became `ui/src/surfaces/review/Rev…`: the directory, drawn twice on every row of a
  * repository's worth of files, and never the name that tells one row from the next.
  *
  * The flex weights are the whole component. Both halves can shrink, so a name longer
@@ -2478,6 +2480,119 @@ select:focus {
   flex: 0 0 var(--review-tree-w);
   min-height: 0;
   border-right: 1px solid var(--tervin-line);
+}
+
+/* Review keeps the controls beside every diff state, including an empty checkout. */
+.review-surface {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  gap: var(--sp-4);
+}
+
+.review-tabs {
+  flex: none;
+  overflow-x: auto;
+  padding-bottom: var(--sp-2);
+}
+
+.review-regions {
+  min-height: 0;
+  gap: var(--sp-6);
+}
+
+.review-head {
+  flex: none;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-4) var(--sp-5);
+}
+
+.review-title {
+  margin: 0;
+  font-size: var(--text-subsection);
+  font-weight: 600;
+}
+
+.review-line {
+  margin: 0;
+  font-size: var(--text-body);
+  color: var(--tervin-ink-2);
+}
+
+.review-scopes,
+.review-controls {
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.review-file-scroll,
+.review-diff-scroll {
+  min-height: 0;
+  overflow: auto;
+}
+
+.review-file-content {
+  gap: var(--sp-2);
+}
+
+.review-seam {
+  width: 2px;
+  flex: none;
+}
+
+.review-file-line {
+  gap: var(--sp-2);
+}
+
+.review-file-name {
+  font-size: var(--text-control);
+}
+
+.review-file-directory {
+  font-size: var(--text-meta);
+  color: var(--tervin-dim);
+}
+
+.review-diff-panel {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.review-diff-head {
+  flex: none;
+  min-height: var(--h-44);
+  gap: var(--sp-4);
+  padding: var(--sp-1) var(--sp-7);
+  border-bottom: 1px solid var(--tervin-hairline);
+}
+
+.review-file-heading {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
+  gap: var(--sp-4);
+}
+
+.review-hunk-head {
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-7);
+}
+
+.review-attribution {
+  flex: none;
+  gap: var(--sp-1);
+  padding: var(--sp-3) var(--sp-6);
+  border-top: 1px solid var(--tervin-line);
+}
+
+.review-band {
+  flex: none;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-3);
+  border-bottom: 1px solid var(--tervin-line);
 }
 
 /*
@@ -2692,8 +2807,8 @@ select:focus {
  * screenshots show it.
  *
  * It cannot be written at the call site. `design/components.test.ts`'s
- * `owns_the_hairline_so_the_last_row_cannot_carry_one` bans `borderBottom` across
- * SettingsPanel, ThemeEditor, Triggers and ProjectInstructions, because seven lists in
+ * `owns_the_hairline_so_the_last_row_cannot_carry_one` bans `borderBottom` across the
+ * Settings folder, ThemeEditor, Triggers and ProjectInstructions, because seven lists in
  * this dialog wrote the rule per row and every one of them ruled its own last row into
  * the page. That ban is right and this is not a hole in it: what the ban forbids is a row
  * deciding its own separator, and this is the row's *class* deciding it once for all of
@@ -3068,7 +3183,7 @@ select:focus {
  * the bundled one either. `--font-keycap` above has the measurement and the reason.
  *
  * All four `<kbd>` in the product get this rule. The fourth used to be
- * `<kbd className="mono">` in SettingsPanel, where a class beat the type selector and
+ * `<kbd className="mono">` in Settings, where a class beat the type selector and
  * left seven caps on the appearance setting; the class is gone, because a key cap
  * choosing its face by which JSX attribute happened to be written is not a decision.
  * That is not the `.mono` question spec 20 owns: `.mono` is for content sitting
@@ -3822,189 +3937,6 @@ kbd {
 }
 
 /*
- * The filter chip: a control that narrows a list, at the tightest rung in the scale.
- *
- * `--h-28` / `--radius-panel` / 12px. The rung's own argument is at `--h-28`; what is here
- * is the treatment. Selected is a *fill*: the accent, with the label drawn in the hole
- * that fill leaves, and idle is a `--line` outline with `--ink-2` text, so the selected
- * chip is the only filled thing in the row and reads at a glance against four or five that
- * are not.
- *
- * This was the only reader of `--h-28` and it is one of three now: the rung was admitted
- * on sufferance beside four others and is an ordinary member of six. The sentence that
- * used to be here refused a second reader, which was the right rule for a fifth rung
- * nobody had a role for and is not a rule about this control.
- *
- * `--radius-panel` rather than the button corner, which is the one place a control in this
- * product takes a container's: a chip is a rounded slab with a word in it rather than a
- * button with a border, and at 28px tall a button's corner reads as a rectangle somebody
- * forgot to round. It is the same corner the `.ctl` chips in the command bar take.
- *
- * `aria-pressed` carries the state, so the fill is reinforcement rather than the only
- * copy of it. A row of chips where the chosen one is known only by its colour is the
- * defect the state-word rule exists against, one control smaller.
- *
- * `aria-pressed` and not the `aria-selected` the nav, the dock and three row geometries
- * use, and the difference is real rather than a spelling. Those mark *where you are* in a
- * set of places, and their elements are the places; a chip is a toggle that changes what
- * the list beside it shows, and it stays a button either way. `aria-selected` on a plain
- * button is not a combination ARIA defines. The retention buttons in `PromptHistory` are
- * the same shape and already answer this way.
- */
-.filter-chip {
-  display: inline-flex;
-  align-items: center;
-  height: var(--h-28);
-  padding: 0 var(--sp-6);
-  border: 1px solid var(--tervin-line);
-  border-radius: var(--radius-panel);
-  background: transparent;
-  color: var(--tervin-ink-2);
-  font-size: var(--text-secondary);
-  white-space: nowrap;
-  flex: 0 0 auto;
-}
-
-.filter-chip:hover:not([aria-pressed="true"]) {
-  color: var(--tervin-ink);
-}
-
-.filter-chip[aria-pressed="true"] {
-  background: var(--tervin-accent);
-  border-color: var(--tervin-accent);
-  /* The hole in the fill, in the colour each chrome puts behind it. `.btn-primary`'s
-     note has the argument for why this is not `--tervin-bg`. */
-  color: var(--tervin-accent-ink);
-}
-
-/*
- * The data table: a sticky header over grid rows, and the sixth row geometry.
- *
- * A sixth needs an argument and this one is the axis. The five above are rows in a *list*
- * — one thing per line, read down — and their internal structure is a flex row that gives
- * way from whichever end has the least to lose. This is a table: five columns that have
- * to start on the same x on every row, including the header, or the eye cannot read down
- * one of them. A flex row cannot say that, and a grid whose template is written twice —
- * once on the header and once on the row — is two claims that drift.
- *
- * So `.data-head` and `.data-row` share every declaration that makes them one table and
- * the call site writes `grid-template-columns` **once**, into a custom property both of
- * them read. That is the half a rule cannot own: the columns are the surface's, and the
- * Ledger's five are not Debug's three.
- *
- * `--radius-panel` and not the reference build's 10. 10 is what floats over the app and 8
- * is what is part of it, which spec 20.7 settled by moving `.overlay-surface` rather than
- * either token; a table inside a surface is part of the app.
- *
- * The inset is 10 above and below and `--dc-5` across, where the reference build draws
- * 15. 15 is on neither scale in this sheet — Paper Chrome's runs 12, 13, 16 and the
- * redesign's odd rungs run 11, 14 — so it is rounded to the nearest rung either scale has,
- * and rounded *down*, because 16 would put the first column further from the frame than
- * the frame is from the surface.
- */
-.data-table {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  border: 1px solid var(--tervin-hairline);
-  border-radius: var(--radius-panel);
-}
-
-.data-head,
-.data-row {
-  display: grid;
-  /*
-   * The columns, from the call site. The fallback is one fluid column rather than
-   * nothing, so a table whose surface forgot to declare its template draws a legible
-   * single column instead of collapsing every cell onto one line.
-   */
-  grid-template-columns: var(--data-columns, minmax(0, 1fr));
-  align-items: baseline;
-  width: 100%;
-  padding: var(--sp-4) var(--dc-5);
-  border-bottom: 1px solid var(--tervin-hairline);
-  text-align: left;
-  min-width: 0;
-}
-
-/*
- * The header, which is the section-label role in a position `.label` cannot express.
- *
- * Its declarations are `.label`'s and it is not `.label`, because this one is also a
- * sticky box with a fill: a class that owned both would be a label nobody could use
- * anywhere else. The size is the 10.5px floor rather than the reference build's 10 — the
- * floor is the product's rule and `type-floor.test.ts` fails on anything under it, and
- * the same document that draws these headers at 10 draws Debug's event-kind column at
- * 10.5, so the 10 is the prototype disagreeing with itself rather than a measurement.
- *
- * The fill is `--tervin-bg`, the page, because that is what the header has to hide the
- * scrolled rows behind. It is not a lift: a header lighter than the rows under it would
- * read as a row that had been selected.
- */
-.data-head {
-  position: sticky;
-  top: 0;
-  /* Above the rows that scroll under it, and below every overlay: the scrim's floor is
-     100 and a dialog opened over a table has to cover its header. */
-  z-index: 2;
-  background: var(--tervin-bg);
-  font-family: var(--font-meta);
-  font-size: var(--text-chip);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--tervin-muted);
-}
-
-.data-row {
-  border-left: none;
-  background: transparent;
-  color: var(--tervin-ink);
-  font-size: var(--text-control);
-}
-
-/*
- * `--tervin-panel` is the lift every hovered row in this product uses. No selected state:
- * a table row here is a thing you act on rather than one you choose between, so there is
- * nothing for a selection mark to be about.
- */
-.data-row:hover {
-  background: var(--tervin-panel);
-}
-
-/*
- * The last row keeps no rule under it.
- *
- * A hairline on every row leaves the bottom one with a line separating it from the
- * *frame* rather than from another row, drawn a pixel above the frame's own border — two
- * edges for one boundary, which is `.field-list`'s finding written as `:not(:last-child)`.
- * It is spelled the other way round here because a table can end with something that is
- * not a row: an empty state under a header still wants the header's rule.
- */
-.data-row:last-child {
-  border-bottom: none;
-}
-
-/*
- * A cell that gives way. Worn by every column whose content Tervin does not choose — a
- * command, a path, a name somebody typed — and by none whose content is a fixed
- * vocabulary, because an ellipsis on a word that cannot overflow is furniture.
- *
- * The `title` is the call site's and `Surface.tsx` writes it from the same string it
- * renders, so a truncated cell always has the whole of itself somewhere. That is a
- * component rule rather than a convention: the clip is what makes the tooltip necessary,
- * and the two have to be written in one place or a later column gets one and not the
- * other.
- */
-.data-cell {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/*
  * The run row: one command you typed, or one turn an agent took.
  *
  * A run is the redesign's single primitive — a Block and a Thread turn are the same
@@ -4262,60 +4194,6 @@ kbd {
 .step-row .step-title {
   font-size: var(--text-subsection);
   text-wrap: pretty;
-}
-
-/*
- * The notice strip: one line above the footer saying what the last consequential action
- * wrote.
- *
- * It is not a toast and must not become one. It does not stack, it does not time out, and
- * it does not cover anything — it takes a line of the window and stays there until it is
- * dismissed or replaced. A message that removes itself after four seconds is a message
- * the product has decided you did not need to read, which is the wrong decision to make
- * about a sentence naming something that just happened to a repository.
- *
- * The edge is the accent at 30% rather than `--line`, and it is the discipline's "1px
- * outline" entry: the strip is the one piece of chrome that appears because *you* did
- * something, and the accent is what this product means by "this is about you". A full
- * strength accent hairline would read as a control; mixed to 30% it reads as a tint on
- * the edge of a region.
- *
- * `color-mix` rather than a token, because a token here would have to be a chrome
- * property — a value `applyChrome` writes and `docs/DESIGN.md`'s table publishes — and
- * this is one alpha of a colour that table already carries. The mix follows the accent
- * under every chrome, which a second hex would have to be kept in step with by hand.
- */
-.notice-strip {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-4);
-  flex: 0 0 auto;
-  min-width: 0;
-  margin: 0 var(--sp-5) var(--sp-3);
-  padding: var(--dc-3) var(--dc-5);
-  border: 1px solid color-mix(in srgb, var(--tervin-accent) 30%, transparent);
-  border-radius: var(--radius-panel);
-  color: var(--tervin-ink-2);
-  font-size: var(--text-control);
-}
-
-/*
- * The dismiss control. No border and no box: it sits inside a strip that is already an
- * outlined region, and a second outline four pixels inside the first is two edges for one
- * boundary. `.btn-ghost` is the same idea and is not reused, because it carries the shell
- * rung's height and this has to sit on one line of 12.5px text.
- */
-.notice-dismiss {
-  flex: 0 0 auto;
-  padding: 0 var(--sp-1);
-  border: none;
-  background: transparent;
-  color: var(--tervin-muted);
-  font-size: var(--text-body);
-}
-
-.notice-dismiss:hover {
-  color: var(--tervin-ink);
 }
 
 /*

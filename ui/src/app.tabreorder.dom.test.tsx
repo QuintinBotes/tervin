@@ -61,7 +61,7 @@ afterEach(cleanup);
 
 /** Every tab element in the strip, in the order the strip draws them. */
 function tabs(container: HTMLElement): HTMLElement[] {
-  return [...container.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]')];
+  return [...container.querySelectorAll<HTMLElement>('[data-testid="pane-tab-strip"] [role="tab"]')];
 }
 
 /** The names on the tabs, read off the strip rather than out of the store. */

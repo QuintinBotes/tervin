@@ -1,18 +1,24 @@
 /**
  * @vitest-environment jsdom
  *
- * The six components the redesign's eight surfaces are built out of.
+ * The two components of the v2 surface vocabulary that Specs still reads.
+ *
+ * This file covered six. Phase 2c re-composed seven surfaces out of `design/glow/`, and
+ * `FilterChip`, `DataTable`, `DataRow`, `Cell` and `NoticeStrip` lost their last readers
+ * with the components that drew them; 2c's retirement task deleted all five with their
+ * stylesheet rules, and the claims went to the Glow primitives that replaced them.
+ * `chip.dom.test.tsx` holds a filter chip saying which way it is pressed,
+ * `table.dom.test.tsx` holds a real `<table>` with a row that is operable only where the
+ * caller gave it something to do, and `docs/COMPONENTS.md` records the rest.
  *
  * Two halves, and they answer different questions. The stylesheet half is
  * `components.test.ts`'s: every number in `docs/COMPONENTS.md` read back out of
  * `base.css`, so the document and the product cannot drift apart. The mounted half is the
- * one this vocabulary needs and the older components did not — four of these six carry a
- * rule about *behaviour* rather than about pixels, and a rule about behaviour is not
+ * one this vocabulary needs and the older components did not, because a run row carries
+ * two rules about *behaviour* rather than about pixels, and a rule about behaviour is not
  * visible in a declaration:
  *
- * - a truncating cell keeps the whole of itself in `title`,
  * - a run's state is a word and not only the colour of its seam,
- * - a row that answers no press is not drawn as a control,
  * - a percentage a program stated is text and never a filled track.
  *
  * Each of those is a thing somebody could remove without changing a single value in the
@@ -29,20 +35,12 @@
  */
 
 import { createElement as h } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, render } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  Cell,
-  DataRow,
-  DataTable,
-  FilterChip,
-  NoticeStrip,
-  RunRow,
-  SurfaceHeader,
-} from "../components/Surface";
+import { RunRow, SurfaceHeader } from "../components/Surface";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -117,139 +115,6 @@ describe("the surface header, which is identical on all eight", () => {
     expect(heading?.textContent).toBe("Everything that ran");
     expect(container.querySelector(".label")?.textContent).toBe("ledger");
     expect(container.querySelector(".surface-line")?.textContent).toContain("sealing the one");
-  });
-});
-
-describe("the filter chip, and the tightest control rung", () => {
-  it("shares_the_rung_it_introduced_with_the_two_that_joined_it", () => {
-    expect(token("--h-28")).toBe("28px");
-    expect(declaration(".filter-chip", "height")).toBe("var(--h-28)");
-
-    // **This asserted one reader and now asserts three, and the change is to the scale
-    // rather than to this control.** 28 was a fifth rung admitted beside four on the
-    // argument that a height arrives with a role attached or not at all, and the way that
-    // argument stopped being true would have been a second call site taking 28 because it
-    // was there. The Glow scale has six rungs and no rung on sufferance, so an inline
-    // button and the bars drawn on the terminal grid take it as an ordinary member.
-    //
-    // Still an enumeration rather than a free-for-all: a fourth reader is a decision
-    // somebody makes in this file, and `.well-mark` is here because
-    // `terminal-surfaces.test.ts` holds it equal to a constant in TypeScript.
-    const readers = [...CSS.matchAll(/([^{}]*)\{([^{}]*)\}/g)]
-      .filter(([, , body]) => /var\(--h-28\)/.test(body!))
-      .map(([, selector]) => selector!.trim())
-      .sort();
-    expect(readers).toEqual([".btn-xs", ".filter-chip", ".well-mark"]);
-  });
-
-  it("takes_the_panel_corner_because_a_chip_is_a_slab_rather_than_a_button", () => {
-    expect(declaration(".filter-chip", "border-radius")).toBe("var(--radius-panel)");
-    expect(declaration('.filter-chip[aria-pressed="true"]', "background")).toBe(
-      "var(--tervin-accent)",
-    );
-    // The label is the hole the fill leaves, in the ink each chrome puts behind it —
-    // `--tervin-bg` is the same value under both today and is equal by coincidence.
-    expect(declaration('.filter-chip[aria-pressed="true"]', "color")).toBe(
-      "var(--tervin-accent-ink)",
-    );
-  });
-
-  it("says_which_chip_is_chosen_to_something_that_cannot_see_the_fill", () => {
-    const pick = vi.fn();
-    const { getByRole } = render(
-      h(FilterChip, { label: "Couldn't stop", selected: true, onSelect: pick }),
-    );
-    const chip = getByRole("button", { name: "Couldn't stop" });
-    expect(chip.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(chip);
-    expect(pick).toHaveBeenCalledOnce();
-  });
-});
-
-describe("the data table", () => {
-  it("writes_the_column_template_once_and_reads_it_from_both_halves", () => {
-    // Two copies of a grid template is the drift the component exists to prevent: a
-    // column added to the header and not to the row shifts every cell by one and nothing
-    // anywhere fails.
-    const columns = "var(--data-columns, minmax(0, 1fr))";
-    expect(declaration(".data-head, .data-row", "grid-template-columns")).toBe(columns);
-    // And it is declared once, in the rule the two share. A second declaration on
-    // `.data-head` alone is what the failure looks like, and it is the one a reader
-    // adding a column would write.
-    const declaring = [...CSS.matchAll(/([^{}]*)\{([^{}]*)\}/g)]
-      .filter(([, , body]) => /grid-template-columns/.test(body!))
-      .map(([, selector]) => selector!.trim().replace(/\s+/g, " "))
-      .filter((selector) => /\.data-(head|row)\b/.test(selector));
-    expect(declaring).toEqual([".data-head, .data-row"]);
-  });
-
-  it("keeps_the_sticky_header_on_the_type_floor_rather_than_the_reference_builds_ten", () => {
-    expect(declaration(".data-head", "position")).toBe("sticky");
-    expect(declaration(".data-head", "font-size")).toBe("var(--text-chip)");
-    expect(token("--text-chip")).toBe("10.5px");
-    // The page, not a lift. A header lighter than the rows scrolling under it would read
-    // as a row that had been selected.
-    expect(declaration(".data-head", "background")).toBe("var(--tervin-bg)");
-  });
-
-  it("keeps_the_whole_of_a_cell_in_reach_when_the_column_clips_it", () => {
-    const { container } = render(
-      h(DataTable, {
-        columns: "158px 1fr 132px",
-        labels: [
-          { label: "Who" },
-          { label: "What they ran" },
-          { label: "Stoppable", why: "Whether Tervin held the line before it ran" },
-        ],
-        children: h(DataRow, {
-          onSelect: () => {},
-          does: "Types this command at the prompt and runs nothing",
-          children: [
-            h(Cell, { key: "a", text: "Claude Code" }),
-            h(Cell, { key: "b", text: "cargo test --workspace --no-fail-fast" }),
-            h(Cell, {
-              key: "c",
-              text: "no",
-              why: "A managed pane; Tervin saw it and could not hold it",
-            }),
-          ],
-        }),
-      }),
-    );
-
-    const cells = [...container.querySelectorAll(".data-cell")];
-    expect(cells.map((c) => c.getAttribute("title"))).toEqual([
-      "Claude Code",
-      "cargo test --workspace --no-fail-fast",
-      "A managed pane; Tervin saw it and could not hold it",
-    ]);
-    // The header's own explanation, which does not fit in a 10.5px cell.
-    expect(container.querySelector('[title="Whether Tervin held the line before it ran"]')).not.toBeNull();
-    // The template reaches the DOM as a custom property rather than as two inline
-    // templates, which is the assertion the stylesheet half cannot make.
-    const table = container.querySelector(".data-table") as HTMLElement;
-    expect(table.style.getPropertyValue("--data-columns")).toBe("158px 1fr 132px");
-  });
-
-  it("draws_a_row_that_answers_no_press_as_something_other_than_a_control", () => {
-    // The sweep before this redesign spent six edits on rows and buttons that changed
-    // the pointer, lifted under the hover rule, and did nothing. A row is a `<button>`
-    // exactly when it has somewhere to go.
-    const inert = render(h(DataRow, { children: h(Cell, { text: "You" }) }));
-    expect(inert.container.querySelector("button")).toBeNull();
-    expect(inert.container.querySelector("div.data-row")).not.toBeNull();
-    cleanup();
-
-    const live = render(
-      h(DataRow, {
-        onSelect: () => {},
-        does: "Fills the prompt",
-        children: h(Cell, { text: "You" }),
-      }),
-    );
-    expect(live.container.querySelector("button.data-row")?.getAttribute("title")).toBe(
-      "Fills the prompt",
-    );
   });
 });
 
@@ -351,27 +216,6 @@ describe("the run row", () => {
       }),
     );
     expect(container.textContent).not.toContain("seal");
-  });
-});
-
-describe("the notice strip", () => {
-  it("carries_the_accent_on_its_edge_and_nothing_else_in_the_product_does", () => {
-    expect(declaration(".notice-strip", "border")).toBe(
-      "1px solid color-mix(in srgb, var(--tervin-accent) 30%, transparent)",
-    );
-    expect(declaration(".notice-strip", "border-radius")).toBe("var(--radius-panel)");
-  });
-
-  it("dismisses_when_the_control_that_says_it_dismisses_is_pressed", () => {
-    const dismiss = vi.fn();
-    const { getByRole } = render(
-      h(NoticeStrip, {
-        notice: "Walked all runs. Every seal matches the row before it.",
-        onDismiss: dismiss,
-      }),
-    );
-    fireEvent.click(getByRole("button", { name: "Dismiss this notice" }));
-    expect(dismiss).toHaveBeenCalledOnce();
   });
 });
 

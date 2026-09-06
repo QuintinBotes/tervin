@@ -46,6 +46,10 @@ export type HunkKind = "context" | "add" | "del";
 export interface DiffLine {
   /** The line number in the file this side of the diff belongs to. */
   n: string;
+  /** Unified git diffs retain both numberings; other callers can supply just n. */
+  oldN?: string;
+  /** A separate sign column when text is raw source without a leading marker. */
+  sign?: string;
   /** The text, including its leading marker: `+ const sanitized = …`. */
   text: string;
   kind: HunkKind;
@@ -78,11 +82,20 @@ export interface DiffViewProps {
   attribution: (hunkId: string) => Attribution | null;
 }
 
-/** One line, in the shape both modes share. */
+/**
+ * One line, in the shape both modes share.
+ *
+ * No width here, and it used to carry two. `.glow-diff-gutter` and `.glow-diff-sign` in
+ * `glow.css` hold the three numbers with the argument for each, and this file wrote them
+ * again as an inline style that beat the rule: the sheet said 28 and the component drew 50,
+ * which is two answers to one question with only one of them on screen.
+ */
 function Line({ line, badge }: { line: DiffLine; badge?: ReactNode }) {
   return (
     <>
+      {line.oldN !== undefined && <span className="glow-diff-gutter">{line.oldN}</span>}
       <span className="glow-diff-gutter">{line.n}</span>
+      {line.sign !== undefined && <span className="glow-diff-sign">{line.sign}</span>}
       <span className="glow-diff-line">{line.text}</span>
       {badge}
     </>

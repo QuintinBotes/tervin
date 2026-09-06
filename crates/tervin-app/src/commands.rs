@@ -2643,7 +2643,7 @@ pub struct CommandInspection {
     /// declines to emulate. Each sentence names a thing that was not taken into
     /// account, because an empty alias table means either "you have no aliases" or
     /// "Tervin could not read them", and the second one makes every tier here a tier
-    /// for a line that may not be the one that runs. `SettingsPanel` draws the same
+    /// for a line that may not be the one that runs. Settings draws the same
     /// distinction for agent accounts; a strip that classifies `deploy` as typed while
     /// the shell would have expanded it is the same omission with a worse consequence.
     pub caveats: Vec<String>,
@@ -5522,10 +5522,11 @@ pub async fn shell_complete(
 
 /// Where the user's answer about `--help` parsing is kept.
 ///
-/// Written by the Settings toggle in `SettingsPanel.tsx`, which spells the key the same
-/// way — there is no shared source for it across the two languages, so the pair is held
-/// together by `the_help_parsing_setting_is_off_until_it_is_stored` here and by the
-/// Settings test on the other side.
+/// Written by the Settings toggle in `ui/src/surfaces/settings/terminal.tsx`, which reads
+/// the key through `api.HELP_PARSING_KEY` and spells it the same way. There is no shared
+/// source for it across the two languages, so the pair is held together by
+/// `the_help_parsing_setting_is_off_until_it_is_stored` here and by the Settings test on
+/// the other side.
 ///
 /// Absent means off, and nothing writes a default row at startup. That keeps "off" and
 /// "never asked" the same behaviour while leaving them distinguishable in the database,

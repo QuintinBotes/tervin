@@ -35,11 +35,38 @@ export interface TableProps {
   children: ReactNode;
   /** What the table is, for a reader who cannot see the heading above it. */
   label: string;
+  /**
+   * `table-layout: fixed`, for a table whose columns must not resize as rows arrive.
+   *
+   * The default is the browser's automatic layout, which sizes a column to its widest cell
+   * and is right for a table read once. It is wrong for one whose rows arrive over time: a
+   * file list that reflows every column the moment a longer path is added is a list the eye
+   * loses its place in, and a reader scanning down one column watches it move under them.
+   *
+   * A prop rather than a rule a surface writes. `base.css` carried
+   * `.review-file-scroll .glow-table { table-layout: fixed }`, which is a surface
+   * stylesheet reaching into a library class: the decision is about the *table*, the
+   * library owns the table, and a rule written from outside is one no reader of this file
+   * would find. Phase 2c's retirement task moved it here.
+   */
+  layout?: "fixed";
+  /**
+   * The element id, for a table a disclosure control names in its `aria-controls`.
+   *
+   * `Button`'s `expanded` and `controls` arrive together, so a disclosure over a table has
+   * to be able to name it. Optional, because most tables are not behind a disclosure and an
+   * id nobody references is a value with no reader.
+   */
+  id?: string;
 }
 
-export function Table({ columns, children, label }: TableProps) {
+export function Table({ columns, children, label, layout, id }: TableProps) {
   return (
-    <table className="glow-table" aria-label={label}>
+    <table
+      id={id}
+      className={`glow-table${layout === "fixed" ? " is-fixed" : ""}`}
+      aria-label={label}
+    >
       <thead>
         <tr>
           {columns.map((column) => (
@@ -62,14 +89,20 @@ export interface RowProps {
    * of the table; what a reader is scanning for is the row that has stopped and wants them.
    */
   state?: "idle" | "waiting";
+  /** Selection is a fact separate from the row's activity state. */
+  selected?: boolean;
+  /** The full path when the cells have to truncate it. */
+  title?: string;
   onClick?: () => void;
   children: ReactNode;
 }
 
-export function Row({ state = "idle", onClick, children }: RowProps) {
+export function Row({ state = "idle", selected, title, onClick, children }: RowProps) {
   return (
     <tr
       className={`glow-row${state === "idle" ? "" : ` is-${state}`}`}
+      aria-selected={selected}
+      title={title}
       // Only where the caller gave it something to do. A `tabindex` on every row of a
       // hundred-row table is ninety-nine stops between the reader and the next control.
       tabIndex={onClick ? 0 : undefined}

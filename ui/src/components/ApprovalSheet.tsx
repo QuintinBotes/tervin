@@ -89,8 +89,13 @@ export function ApprovalSheet() {
   // leaking focus is dangerous rather than annoying: with focus left in the pane
   // underneath, `Return` would run a command in the shell instead of answering the
   // question about running a command.
+  //
+  // Keyed on `request?.id`, not `request` itself, and the body reads only that same
+  // id: `pendingApprovals[0]` is a fresh object most renders even when it is still the
+  // same request, and re-focusing on every one of those would steal focus back out of
+  // the textarea while the user is still typing an edit.
   useEffect(() => {
-    if (request) dialogRef.current?.focus();
+    if (request?.id != null) dialogRef.current?.focus();
     // Cleared with the request rather than left behind: a sentence about a fingerprint
     // that was not confirmed belongs to the decision it was asked for, and carrying it
     // onto the next request would be reporting a refusal that never happened.
@@ -628,7 +633,7 @@ export function ApprovalSheet() {
             "Don't run it" says what the press writes rather than naming the outcome
             enum, and "Record a refusal" is its twin for an action Tervin only watched go
             past — a promise not to run something that has already run is the untruth
-            this file exists to refuse. Both words are `ApprovalInbox`'s, chosen off the
+            this file exists to refuse. Both words are the Agents inbox's, chosen off the
             same `interceptable` field rather than as a second opinion about it.
           */}
           <button
@@ -733,9 +738,9 @@ export function ApprovalSheet() {
             <>
               {/* "Allow once" rather than "Approve once", and a plain button rather than
                   the primary: the refusal is the primary now. The word matches
-                  `ApprovalInbox`, which draws the same decision on the Agents surface —
-                  three renderings of one request that disagreed about what to call the
-                  answer would be three vocabularies. */}
+                  `useAgents`, which draws the same decision in the Agents surface's
+                  inbox: three renderings of one request that disagreed about what to call
+                  the answer would be three vocabularies. */}
               <button
                 className="btn btn-lg"
                 data-testid="approval-allow-once"

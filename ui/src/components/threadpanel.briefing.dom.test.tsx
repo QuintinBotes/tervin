@@ -33,7 +33,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { useWorkspace, type ThreadView } from "../lib/store";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
@@ -151,10 +151,14 @@ async function handOff(): Promise<void> {
     useWorkspace.setState({ threads: { [THREAD_ID]: thread() }, activeThreadId: THREAD_ID });
     useWorkspace.getState().setSurface("agents");
   });
-  const press = [...document.querySelectorAll("button")].find(
-    (b) => b.textContent === "Hand off",
-  );
-  if (!press) throw new Error("the Agents surface offers no Hand off button");
+  // Agents is fetched when it is opened, so its controls follow the empty fallback.
+  const press = await waitFor(() => {
+    const found = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Hand off",
+    );
+    if (!found) throw new Error("the Agents surface offers no Hand off button");
+    return found;
+  });
   await act(async () => {
     fireEvent.click(press);
   });

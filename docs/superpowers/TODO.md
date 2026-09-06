@@ -5,7 +5,7 @@ exceptions.** A session that ends without updating it has not finished. States: 
 `in progress`, `done <commit>`, `blocked <why>`. Numbers refer to sections of
 `specs/2026-09-01-tervin-v3-glow-design.md`.
 
-Last updated: 2026-09-03, by the implementing session, after phase 2b's five tasks and their fix rounds: the shell is the design's. A 56px command bar with the wordmark, the tab row over the five and the design's own right cluster; a rail of twelve down the left at 64 or 220; the surface area between them; the status bar under the Terminal well; and toasts where the notice rail was. The footer dock, the status rail, the notice rail, the workspace frame and the application menu are deleted, the window minimum is the design's 1280 by 760, and Board is the surface the app opens on. `CLAUDE.md`, `README.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/COMPONENTS.md` and `docs/ACCESSIBILITY.md` say what shipped. Four of the twelve surfaces are still not written and each says so on its own face; 2c re-composes the eight that are out of the Glow components.
+Last updated: 2026-09-06, by the session that gave Warden a picture of this tree; the Warden section below is that work, and everything above it is unchanged from 2026-09-03, after phase 2b's five tasks and their fix rounds: the shell is the design's. A 56px command bar with the wordmark, the tab row over the five and the design's own right cluster; a rail of twelve down the left at 64 or 220; the surface area between them; the status bar under the Terminal well; and toasts where the notice rail was. The footer dock, the status rail, the notice rail, the workspace frame and the application menu are deleted, the window minimum is the design's 1280 by 760, and Board is the surface the app opens on. `CLAUDE.md`, `README.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/COMPONENTS.md` and `docs/ACCESSIBILITY.md` say what shipped. Four of the twelve surfaces are still not written and each says so on its own face; 2c re-composes the eight that are out of the Glow components.
 
 Ten decisions are recorded rather than open. Glow's `panel2` is `#0E0F16`, a recess between the page and the panel, and not the `#171922` the task brief named, because that value made the status rail the brightest surface Glow writes and `never_makes_the_floor_the_brightest_surface_any_chrome_paints` forbids it; the reasoning is in `themes.ts` beside the token. `--statusrail-h` is 42 rather than the brief's 40, because the arithmetic the brief carried assumed a 3px dock padding and `.dock` declares `--sp-1`, which is 4. `--text-title` stays at 16, a rung the Glow scale does not name, because its three readers have no rung the design chose to move to and phase 2c owns them. `--h-56` is the top bar's own height, `--topbar-h: var(--h-56)`, after the first form of that commit defined the rung with no reader at all. `design/live.ts`'s `GRADIENT_AT_REST_SELECTORS` gained `.glow-bar-fill`, so a criteria meter carries the gradient at rest: it is what the element is, a proportion, in the way a primary button's fill is what that button is, and the list buys paint and never movement because `motion.test.ts` deliberately does not read it. `docs/INDICATION.md` §8 narrowed from "no progress bar, anywhere" to "none over work in flight" and names two exemptions per attribute, the criteria meter and the run timeline's slider value. The Glow pill's fill is 7.8% and not the 14% the task brief read off `#22D3EE14`: the trailing byte of an eight-digit hex is alpha, `0x14` is 20 of 255, and the design file wins on pixels. The graph node's active ring stays flat while its bloom is drawn, because `stroke` takes a paint and a CSS gradient is not one, and a `box-shadow` on a circle is a glowing square, so the bloom is a `drop-shadow` at the design's own 10px and alpha rather than one of the three glow tokens. The toast reads `lib/dwell.ts`, the notice rail's own rule moved out of `App.tsx`, so the product has one answer to how long a sentence it raised by itself stays: derived from the words with a 5s floor, where the design's toast says a flat 4. And the em-dash sweep was scoped rather than run whole: the census under `ui/src`, `crates` and `tests` is 10,540 lines in 545 files, almost all of it comment prose in crates this phase never opened, so what task 6 removed is the set the reviews named and no line this phase added carries one.
 
@@ -72,8 +72,15 @@ The whole-branch review then found eleven things to fix and one commit landed al
 
 Every existing surface re-composed from the Glow components, one folder each, and the code split measured.
 
-- [ ] Every existing surface re-composed from the Glow components, one folder each under `ui/src/surfaces/`. open.
-- [ ] Code-split surfaces with `React.lazy`; bundle evaluation measured before and after. open.
+- [x] One clock in `ui/src/lib/time.ts` and one change marker in `ui/src/lib/changekind.ts`, where there were six formatters and three tables. done, 2026-09-06, "One clock and one change marker, where there were six and three" (implemented by Codex from the controller's brief, reviewed and integrated by the controller).
+- [x] Every existing surface re-composed from the Glow components, one folder each under `ui/src/surfaces/`. done 2026-09-06: Review landed 2026-09-06, "Review is a tab row over the Changes tab, and its rules live in one hook", and Ledger the same day, "Ledger is a Table under its seal, and its wording test is unchanged" (both Codex, from the controller's briefs), and Settings the same day in three commits ending "The controls in Settings are Glow's, and the derivations are the hook's" (Opus; its first round ported the shell controls and the fix round converted them); History and Debug the same day, "History is a switch, chips and session panels over one hook" and "Debug is chips over a log Table and a diagnostics Panel, and its rules live in one hook" (both Codex, each with a fix commit after review); Terminal the same day, "Terminal is three columns: Threads, the well, and the dock" (Opus, with a fix commit after review and one integration commit); Agents the same day, "Agents is an inbox over a table, and a deadline is a kind" (Opus, with a fix commit after review, one integration commit and a correction to the reachable test the rebase had broken, 47b40be). What the seven replaced stays on disk until the retirement task below.
+- [x] Code-split surfaces with `React.lazy`; bundle evaluation measured before and after. done, 2026-09-06, "Surfaces load when opened, and the bundle's first evaluation is measured" (Opus). Seven modules behind `import()` under one `Suspense` drawing `null`; first-load JavaScript 2,255,393 raw bytes to 2,026,955, with 236,765 in seven chunks fetched when a surface is opened. Those are `docs/PERFORMANCE.md`'s re-measured figures; the 2,078,179 and the six chunks this line used to carry were the pre-rebase reading, taken before the Agents landing added a seventh module. Two exceptions, each with its reason in `app.codesplit.test.ts`: the Terminal, which is never unmounted and is a sibling of the boundary rather than a child of it, and `UnbuiltSurface`, which draws the four unwritten surfaces and so has to be in the chunk that draws the first frame. Agents was a third until the rebase gave it a `ui/src/surfaces/` folder and an `import()` in the same step. The launch measurement is **not taken**: it needs the built window, and `docs/PERFORMANCE.md`'s new section says so where the row would be, for 2d's measured run.
+- [x] Finding 1 (from the first rendered picture): the shell was 1620px wide at every window width and the timeline spilled past its track; fixed in "The shell is never wider than its window, and the bar gives way in the design's order" and "The timeline's playhead layer never leaves its track", measured by `tests/e2e/shell-width.e2e.ts`.
+- [x] Retire the v2 surface vocabulary and settle the leftovers the per-surface reviews deferred. done, 2026-09-06, in three commits: "The old surface vocabulary is retired, and every reader has moved" (seven components deleted, `Surface.tsx` reduced to the two Specs still reads, the dim-control census widened to `surfaces/` and re-counted), "One Empty census, and one doc comment per Glow prop" (four conventions collapsed into one table and one matcher, eight prop tests added, and the deferred caps, the diff gutter, the table layout, the filter badge, the disclosures' `controls` and the one deadline module settled), and "The documents name where each retired rule went" (Opus).
+- [x] The lint gate green again: eight react-hooks/exhaustive-deps warnings against a ceiling of four, none wanting a wider array. done 2026-09-06, "Eight warnings, four shapes: none of them wanted a wider array" (Sonnet).
+- [x] The whole-branch review's seven findings: two tests' prose, the observed suffix into the Terminal hook, four documents describing the tree before the rebase, the Layout section naming `ui/src/surfaces`. done 2026-09-07, "Review's and Ledger's tests say it in sentences, and the observed suffix is the hook's" and "The documents describe this tree rather than the one before the rebase" (Opus).
+- [x] Findings 2 to 6, from the first full e2e run under this shell (the Warden pipeline ran it): the dock's Live pill pulsing while nothing was in flight, the harness asking Escape to close a surface, the visual harness naming surfaces by copies, a restore counted before anybody looked at the well, a collapse claim printing pixels alone. done 2026-09-07, five commits from "The dock's Live pill is a mode, and only the fleet may make it pulse" to "Review round 1: the surface routes are derived, a binding has no window scope, inFlight is tested" (Opus). Two e2e cases still fail and say why: the twelve visual baselines are not recorded yet (the baseline run is the next step), and the well-floor share on a pane narrowed by the Threads column and the dock is unsettled and goes to the owner.
+- [x] The notice's Dismiss carries `data-testid="notice-dismiss"` again, the name two e2e helpers dismiss it by, lost when the notice became a Glow `Toast`. done 2026-09-07, "A notice's Dismiss carries the name the harness dismisses it by" (the controller).
 
 ### 2d: the terminal well (plan `2026-09-02-v3-phase-2d-terminal-well.md`)
 
@@ -114,7 +121,7 @@ xterm.js 6.0 and the renderer ladder, then the two forms of the Block well built
 
 - [ ] `fleet_graph` and `fleet_events_since`; graph component with Threads and Roles views; observed edges only. open.
 - [ ] Timeline with replay, Live and Scrubbed. open.
-- [ ] Agents table with inbox and deadline kinds. open.
+- [x] Agents table with inbox and deadline kinds. done 2026-09-06 in phase 2c, "Agents is an inbox over a table, and a deadline is a kind" (`ui/src/surfaces/agents/`); what phase 5 adds is the roles column once roles exist.
 - [ ] Overview surface. open.
 - [ ] Insights surface with `insights_series`. open.
 - [ ] Configurable stat chips: Cost this week, Average cycle time. open.
@@ -149,6 +156,33 @@ xterm.js 6.0 and the renderer ladder, then the two forms of the Block well built
 - [ ] Notification matrix and the bell's list. open.
 - [ ] Identity: OIDC and SAML sign-in, SCIM on the daemon, RBAC roles onto Rules policy; Partial until observed. open.
 - [ ] `capability_surface.rs` walks every new declaration. open.
+
+## Warden
+
+Warden is the owner's QA platform, in a separate repository, and until 2026-09-06 it had no
+true picture of this tree: it ran its own Playwright suites against a URL and Tervin has
+none. Warden's side of the work is on its branch `webdriver-engine` and `tervin-reality`
+(a W3C WebDriver engine that names elements by XPath and requests its viewport in CSS pixels
+whatever unit the server speaks; `warden convert` for vitest, cargo and the wdio reporter;
+`warden ingest` folding one invocation into one execution with provenance on each test;
+`warden agent` walking a journey with a screenshot per step; the dashboard drawing a real
+store's run, media and findings and saying in words what the store lacks), reviewed and
+re-reviewed per task, not pushed. The honest list of what Warden still cannot say about
+this tree is in `docs/TESTING.md`.
+
+- [x] `scripts/warden.mjs`: seven steps, each skippable with `--suite`, feeding the three
+      suites, the requirements and one journey into a local Warden store and the
+      dashboard's snapshot. `ui/src/lib/warden-pipeline.test.ts` drives it as a process.
+      done 2026-09-06, "One command gives Warden a picture of this tree, and says what it
+      cannot see" and "The pipeline builds what it launches, and empties what it re-derives"
+      (Opus), and run end to end on 104778d the same night: vitest 4,718 and cargo 1,976
+      passed, 13 e2e spec reports (14 failures, which became findings 2 to 6 above), 15
+      CTRF files ingested as one execution linking all 22 requirements, 8 of 8 journey steps
+      with 9 screenshots, and the dashboard read at localhost:3001 showing this tree's run
+      with the gate held on the e2e failures.
+- [x] `tests/e2e/warden-reporter.ts`, `.warden/requirements.yaml` and `.warden/cuj/surfaces.yaml`. done 2026-09-06, "Warden reads this tree: a wdio reporter, the requirements, the journey, the config" and "The requirements name the scenarios they hold, and the journey clicks a fixed name" (Opus).
+- [x] `warden.config.ts` gains the browser engine, the two viewports, the store path and the journey directory. done 2026-09-06, in the same two commits.
+- [ ] Run the pipeline on the merged `main` after the 2c merge and keep the dashboard served for the owner; then the two Warden follow-ups the run showed (the verdict card prints a whole stack trace where its first line and a disclosure would do; the results list draws all 6,748 rows where a page or a cap with a sentence would). open.
 
 ## Cross-cutting, every phase
 

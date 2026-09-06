@@ -69,6 +69,9 @@ function graph(props: Partial<Parameters<typeof Graph>[0]> = {}) {
       edges={EDGES}
       clusters={CLUSTERS}
       live={false}
+      // The fixture's first node is running, so the default answer to "is the fleet doing
+      // anything" is yes. The pill's own scenario below hands both answers in.
+      activity={true}
       onNodeClick={() => {}}
       onResetView={() => {}}
       {...props}
@@ -210,6 +213,17 @@ describe("the Glow graph", () => {
     const pill = live.container.querySelector(".glow-pill.is-running")!;
     expect(pill.textContent).toBe("Live");
     expect(pill.hasAttribute("data-live")).toBe(true);
+  });
+
+  it("pulses_the_live_pill_on_the_fleet_rather_than_on_the_subscription", () => {
+    // A panel subscribed to a stream nothing is on is still live, and the graph under it
+    // then reads "No agents running". The dot must not loop over that: an infinite
+    // animation on an idle element is what `docs/DESIGN.md` refuses, and it is what the
+    // first end-to-end run under the v3 shell reported from the real window.
+    const { container } = graph({ live: true, activity: false });
+    const pill = container.querySelector(".glow-pill.is-running")!;
+    expect(pill.textContent).toBe("Live");
+    expect(pill.hasAttribute("data-live")).toBe(false);
   });
 
   it("offers_reset_view_and_calls_back", () => {

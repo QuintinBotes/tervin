@@ -9,7 +9,7 @@
  * either number at a call site, or a dock height that no longer holds the rows it is
  * described as holding.
  *
- * The edges are asserted here rather than in `components/review.layout.dom.test.tsx`
+ * The edges are asserted here rather than in `surfaces/review/review.layout.dom.test.tsx`
  * for the reason that file records at the same assertion: `border-right: 1px solid
  * var(--tervin-line)` is a shorthand jsdom expands, the `var()` in the colour position
  * invalidates the expansion, and the longhand then reads `16px` whether the rule
@@ -237,11 +237,16 @@ describe("the path label", () => {
     // inspector's changed-file footer is deliberately not one of them: its rows are
     // `.file-link`, they clip at the end, and the note at `--review-tree-w` says why the
     // narrower column is the one that had to stop doing that.
+    //
+    // Three rather than five. `components/DebugSurface.tsx` and `components/ReviewPanel.tsx`
+    // wore it too, and 2c's retirement task deleted both; the surfaces that replaced them
+    // are the two `surfaces/` entries here, so the list lost two rows and no list of paths
+    // lost its label.
     const worn = SOURCES.filter(({ text }) => /<PathLabel\b/.test(text)).map((s) => s.name);
     expect(worn.sort()).toEqual([
-      "components/DebugSurface.tsx",
       "components/GitPanel.tsx",
-      "components/ReviewPanel.tsx",
+      "surfaces/debug/DebugSurface.tsx",
+      "surfaces/review/ReviewSurface.tsx",
     ]);
   });
 });

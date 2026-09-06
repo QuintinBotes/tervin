@@ -1484,7 +1484,7 @@ export function inspectorBlockId(state: WorkspaceState): string | null {
  * - **`"inspector"`**, zone 4's thread card, on every surface that draws zone 4. It
  *   shows one Thread, so the request has to belong to a Thread the workspace knows
  *   about and be the one that Thread's card would show.
- * - **`"queue"`**, `ApprovalInbox`, drawn above the Deck on Agents and nowhere else. It
+ * - **`"queue"`**, the Agents surface's inbox band, drawn there and nowhere else. It
  *   lists *every* pending request in the order they were asked, including the ones that
  *   belong to no Thread at all — a command a rule held, a trigger's command — which is
  *   the case the inspector cannot take.
@@ -1675,8 +1675,8 @@ interface WorkspaceState {
   /**
    * Whether Review draws diffs side by side rather than unified. Persisted.
    *
-   * Held here rather than in `ReviewPanel` because the panel unmounts every time the
-   * user leaves the surface, and a choice that survives leaving the surface but not
+   * Held here rather than in the Review surface because that surface unmounts every time
+   * the user leaves it, and a choice that survives leaving the surface but not
    * restarting the app is a worse promise than one that never persisted at all.
    */
   diffSideBySide: boolean;
@@ -1728,8 +1728,8 @@ interface WorkspaceState {
   /**
    * The changed file Review is showing, or null for "whatever is first".
    *
-   * Here rather than in `ReviewPanel` because the inspector's changed-file footer is a
-   * cross-navigation: it selects a file *and* switches surface, and a panel that keeps
+   * Here rather than in the Review surface because the inspector's changed-file footer is
+   * a cross-navigation: it selects a file *and* switches surface, and a surface that keeps
    * its selection in local state would mount showing the first file in the list instead
    * of the one that was clicked. Deliberately not persisted — which file you were
    * reading is about this visit, unlike how you were reading it.
@@ -3634,6 +3634,15 @@ interface WorkspaceActions {
   setComposerDraft: (threadId: string | null, text: string) => void;
 
   stageAttachment: (attachment: Record<string, unknown>) => void;
+  /**
+   * Take one staged item back off, by its position in the list.
+   *
+   * By index rather than by identity, because a staged attachment has none: it is whatever
+   * object the staging call was handed, and two selections of the same length are equal in
+   * every field. The composer draws the list in this order, so the index is what the reader
+   * pointed at.
+   */
+  removeAttachment: (index: number) => void;
   clearAttachments: () => void;
   refreshConnections: () => Promise<void>;
   /**
@@ -7357,6 +7366,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   stageAttachment: (attachment) =>
     set((s) => ({ stagedAttachments: [...s.stagedAttachments, attachment] })),
 
+  removeAttachment: (index) =>
+    set((s) => ({ stagedAttachments: s.stagedAttachments.filter((_, at) => at !== index) })),
+
   clearAttachments: () => set({ stagedAttachments: [] }),
 
   refreshConnections: async () => {
@@ -7844,13 +7856,26 @@ export function runningTasks(state: WorkspaceState): api.Task[] {
 }
 
 /**
+ * Threads blocked on the user, out of a list somebody already has.
+ *
+ * The predicate rather than the lookup, because the two callers hold different things: the
+ * shell has the whole state and the Agents surface has an array it has already taken out of
+ * it. Two copies of `deckGroup(t.state) === "waiting"` would be two claims about the one
+ * number in this product with a clock on it, and the surface's heading, the rail's badge,
+ * the top bar's chip and its live region are all drawn from it at once.
+ */
+export function waitingOnYou(threads: readonly ThreadView[]): ThreadView[] {
+  return threads.filter((t) => deckGroup(t.state) === "waiting");
+}
+
+/**
  * Threads blocked on the user, which the top bar's bell and its live region surface.
  *
- * Same derivation as the Deck's "Waiting on you" group, so the chip's count and the
- * heading's count are the same number rather than two numbers that agree today.
+ * Same derivation as the Agents surface's waiting rows, so the chip's count and the
+ * surface's count are the same number rather than two numbers that agree today.
  */
 export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
-  return Object.values(state.threads).filter((t) => deckGroup(t.state) === "waiting");
+  return waitingOnYou(Object.values(state.threads));
 }
 
 /**

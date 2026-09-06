@@ -23,12 +23,12 @@
       "zsh"
     ],
     "machine": "Darwin 25.6.0 arm64",
-    "recorded": "2026-09-03"
+    "recorded": "2026-09-06"
   },
   "vitest": {
     "command": "vitest run",
-    "tests": 4431,
-    "files": 317,
+    "tests": 4734,
+    "files": 341,
     "machine": "Darwin 25.6.0 arm64",
     "recorded": "2026-09-06"
   }

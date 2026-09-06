@@ -44,7 +44,7 @@ import { DEFAULT_APPEARANCE, useWorkspace, type Pane, type ThreadView } from "..
 import { ThreadPanel } from "./ThreadPanel";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { ContextInspector } from "./ContextInspector";
-import { SettingsSurface } from "./SettingsPanel";
+import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
 import { PromptHistory } from "./PromptHistory";
 import { BlocksPanel } from "./BlocksPanel";
 import { runAction } from "../App";
@@ -408,14 +408,13 @@ describe("Tervin Rules in Settings", () => {
   /**
    * Settings, open on the Tervin Rules section, with the mount fetches flushed.
    *
-   * Two presses since the rail became five pages: Tervin Rules is filed under Agents —
-   * what an agent is allowed to run, beside which agent runs — and opens from a row on
-   * that page rather than from a rail row of its own.
+   * One press. Tervin Rules is the body of the design's Policy section rather than a row
+   * filed under another one: what an agent may run is the question Policy is named for,
+   * and the disclosure level is drawn above it.
    */
   async function rulesSection() {
     const view = render(<SettingsSurface />);
-    fireEvent.click(view.getByTestId("settings-nav-agents"));
-    fireEvent.click(view.getByTestId("settings-nav-rules"));
+    fireEvent.click(view.getByTestId("settings-nav-policy"));
     await act(async () => {});
     return view;
   }
@@ -518,9 +517,9 @@ describe("controls that cannot act", () => {
     });
 
     const view = render(<SettingsSurface />);
-    // Two presses: Shell integration is filed under Appearance since the rail became
-    // five pages.
-    fireEvent.click(view.getByTestId("settings-nav-appearance"));
+    // Two presses: the shell-integration hook is none of the design's eight sections, so
+    // it is a group under Advanced.
+    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
 
     const install = view.getByTestId("shell-install-zsh") as HTMLButtonElement;
@@ -916,6 +915,14 @@ describe("the disabled-control inventory", () => {
    * table went on claiming to list everything. A census whose scope is where the code used
    * to live is a census that goes quiet exactly when the code moves.
    *
+   * **`surfaces/` was outside it and it happened again, larger.** Phase 2c re-composed seven
+   * surfaces into `ui/src/surfaces/`, and 2c's retirement task then deleted the components
+   * they replaced: every disabled control on those surfaces left the census with the file it
+   * had been counted in, and the ones drawn in its place had never been in it. The scope is
+   * the three directories now, and it is a recursive walk rather than one `readdir` per
+   * directory, because `surfaces/` is a folder per surface. A census that has to be widened
+   * by hand every time a directory appears is the defect twice.
+   *
    * `design/glow` is deliberately still outside it. A primitive's `disabled` is a prop it
    * was handed, and the rule this section is about is that a *control on screen* says why
    * it is dim: `Button` and `Kebab` enforce that with `disabledReason`, which their own
@@ -925,22 +932,30 @@ describe("the disabled-control inventory", () => {
   const SCANNED = [
     join(REPO, "ui", "src", "components"),
     join(REPO, "ui", "src", "shell"),
+    join(REPO, "ui", "src", "surfaces"),
   ];
   const INDICATION = join(REPO, "docs", "INDICATION.md");
 
   /** Every `disabled={…}` site the document's §1 grep would return, `file:line`. */
   function disabledSites(): string[] {
     const sites: string[] = [];
-    for (const dir of SCANNED) {
-      const where = dir.slice(join(REPO, "ui", "src").length + 1);
-      for (const name of readdirSync(dir).sort()) {
-        if (!name.endsWith(".tsx") || name.includes(".test.")) continue;
-        const lines = readFileSync(join(dir, name), "utf8").split("\n");
+    const walk = (dir: string, where: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      )) {
+        const rel = `${where}/${entry.name}`;
+        if (entry.isDirectory()) {
+          walk(join(dir, entry.name), rel);
+          continue;
+        }
+        if (!entry.name.endsWith(".tsx") || entry.name.includes(".test.")) continue;
+        const lines = readFileSync(join(dir, entry.name), "utf8").split("\n");
         lines.forEach((line, i) => {
-          if (line.includes("disabled={")) sites.push(`${where}/${name}:${i + 1}`);
+          if (line.includes("disabled={")) sites.push(`${rel}:${i + 1}`);
         });
       }
-    }
+    };
+    for (const dir of SCANNED) walk(dir, dir.slice(join(REPO, "ui", "src").length + 1));
     return sites;
   }
 

@@ -140,6 +140,7 @@ function NoticeToast({ notice, index }: { notice: string; index: number }) {
         text={notice}
         action={{
           label: "Dismiss",
+          testId: "notice-dismiss",
           onSelect: () => useWorkspace.getState().dismissNotice(index),
         }}
         onHold={() => setReading(true)}

@@ -104,11 +104,18 @@ describe("the shell's grid", () => {
     // grid template has to be written for the rail's width to follow a preference.
     expect(shell.style.gridTemplateRows).toBe("var(--topbar-h) 1fr");
 
+    // One column, and `minmax(0, 1fr)` rather than the implicit `auto` track it was. An
+    // implicit track cannot go below its items' min-content, and the bar's min-content was
+    // 1620, so the shell was 1620 wide in a 1280 window and in a 1440 one alike. `1fr` is
+    // `minmax(auto, 1fr)` and carries the same floor, which is why the shell body's surface
+    // column is written the long way too.
+    expect(shell.style.gridTemplateColumns).toBe("minmax(0, 1fr)");
+
     const body = screen.getByTestId("shell-body");
     // `auto` and not a number: the rail declares its own two widths and this column is
     // whatever the rail came out as. A second copy of 64 here would be the number that
     // stops agreeing the day somebody moves the other one.
-    expect(body.style.gridTemplateColumns).toBe("auto 1fr");
+    expect(body.style.gridTemplateColumns).toBe("auto minmax(0, 1fr)");
 
     // And the order: the bar, then the rail, then the surface area.
     expect(shell.firstElementChild).toBe(screen.getByRole("banner"));

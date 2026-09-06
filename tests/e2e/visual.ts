@@ -71,6 +71,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Key } from "webdriverio";
 import { relativeLuminance } from "../../ui/src/design/contrast";
+import { DEFAULT_BINDINGS } from "../../ui/src/lib/keymap";
+import { chordFor } from "./agents";
 import { artifactDir } from "./app";
 import { waitForWorkspace } from "./ipc";
 import { openTerminalSurface } from "./pane";
@@ -83,6 +85,64 @@ import {
   type DeviceRect,
   type Image,
 } from "./image";
+
+/**
+ * One surface as a route: the name the rail draws for it, and the keys that reach it.
+ *
+ * Both derived, because both went stale in this lane once already. `visual.e2e.ts` held
+ * `{ label: "Plan", chord: ["Meta", "2"] }` for a surface the switcher had renamed to
+ * Specs and moved to ⌘4, and what that cost was twenty seconds of waiting for an
+ * `aria-current` no item was ever going to carry. `agents.ts` carries the same scar above
+ * `chordFor`, which is exported for exactly this.
+ *
+ * **`SURFACES` is not imported, and that is a limit of the harness rather than a
+ * preference.** The one list lives in `App.tsx`, and `wdio` loads a spec by executing it,
+ * so an import of that module would pull React, xterm, the stylesheets and the Tauri
+ * bindings into a Node process before the first `describe` ran. The name therefore comes
+ * from the keymap's own label for the surface's action with " surface" taken off the end,
+ * and what makes that sound is a product test rather than an assumption:
+ * `every_surface_binding_is_labelled_for_the_surface_the_one_list_names` in
+ * `ui/src/app.keybindings.dom.test.tsx` reads `SURFACES` and `DEFAULT_BINDINGS` together
+ * and fails the moment the two stop agreeing about a name.
+ *
+ * The suffix is checked here too. A keymap that stopped writing it would otherwise leave
+ * this looking for a rail item called "Specs surface", which is the same silent staleness
+ * one word further on.
+ */
+export function surfaceRoute(actionId: string): { label: string; chord: string[] } {
+  const binding = DEFAULT_BINDINGS.find((b) => b.id === actionId);
+  if (!binding) {
+    throw new Error(
+      `\`${actionId}\` is not in DEFAULT_BINDINGS, so this spec is asking for a surface ` +
+        "that no longer exists. Look for the rename in ui/src/lib/keymap.ts.",
+    );
+  }
+  const label = binding.label.replace(/ surface$/, "");
+  if (label === binding.label) {
+    throw new Error(
+      `\`${actionId}\` is labelled "${binding.label}", which does not end in " surface", ` +
+        "so the name the rail draws cannot be read off the keymap any more. See " +
+        "every_surface_binding_is_labelled_for_the_surface_the_one_list_names.",
+    );
+  }
+  return { label, chord: chordFor(actionId) };
+}
+
+/**
+ * Every surface `visual.e2e.ts` presses its way to, named once.
+ *
+ * Here rather than in the spec, so the fast suite can resolve all three without importing
+ * a file whose `describe` blocks would register against a framework that is not running.
+ * `visual.test.ts` is what reads it, and the reason it has to is `agents.test.ts`'s:
+ * derivation stops a binding that *moved*, and only a test stops one that was *renamed*.
+ * Otherwise the rename is reported from inside a desktop run that has already built the
+ * UI, built the binary and opened a window.
+ */
+export const SURFACES_THE_PICTURES_ARE_TAKEN_ON = [
+  "surface.terminal",
+  "surface.specs",
+  "surface.review",
+] as const;
 
 /**
  * The viewport a frame was taken through, in both units at once.
@@ -616,8 +676,8 @@ export async function setCssWidth(
  * of which chrome is in force and the tokens actually on the document root.
  *
  * "Follow the system light/dark setting" is asserted off rather than switched off. While
- * it is on, the two chrome buttons are `disabled` (see `ChromeChoice` in
- * `SettingsPanel.tsx`), so pressing one does nothing at all — and a pin that quietly
+ * it is on, the three chrome buttons are `disabled` (see `ChromeChoice` in
+ * `ui/src/surfaces/settings/appearance.tsx`), so pressing one does nothing at all, and a pin that quietly
  * pressed a dead control would leave the chrome coming from the machine's own appearance
  * setting, which is precisely the thing that differs between two developers' runs.
  */

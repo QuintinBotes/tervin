@@ -7,11 +7,12 @@
  * surface sits under impossible to render in a test without the whole workspace behind it.
  * Phase 2b fills the slots.
  *
- * **The centre is centred on the window rather than between the clusters.** `margin: 0 auto`
- * on a fixed-width child, not `justify-content: center` on the row: the left and right
- * clusters are different widths, and a centred row would put the search pill wherever their
- * difference happened to leave it, which is to say it would drift every time the branch
- * name changed.
+ * **The band is a grid, and its three tracks are what gives way, in order.** The left slot is
+ * rigid, the centre takes what the two clusters leave and stops at its own min-content, and
+ * the cluster gives up its labels only after that. The pill is centred in the centre track,
+ * which is between the two clusters rather than on the window: they are different widths, so
+ * a track between them has a middle of its own. `.glow-topbar` in `glow.css` carries the
+ * argument for a grid rather than a flex row with shrink factors.
  *
  * **`role="banner"` and not a bare `<header>` nested somewhere.** The element only carries
  * that role implicitly when it is not inside another landmark, and this one is drawn at the
@@ -23,7 +24,7 @@ import type { ReactNode } from "react";
 export interface TopBarProps {
   /** The window controls, the mark, and whatever else is fixed to the left edge. */
   left: ReactNode;
-  /** The search pill. One thing, at a width of its own. */
+  /** The search pill. One thing, filling the track the two clusters leave. */
   centre: ReactNode;
   /** The status cluster: the default model, git, tokens, the daemon dot, the bell, the account. */
   right: ReactNode;

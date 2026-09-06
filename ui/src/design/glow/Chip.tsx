@@ -25,6 +25,8 @@ export type ChipKind = "filter" | "stat" | "runtime" | "key";
 export interface ChipProps {
   kind: ChipKind;
   label: string;
+  /** The scope's full meaning when its filter label is abbreviated. */
+  title?: string;
   /** Whether a filter is on. Meaningless on the other three. */
   selected?: boolean;
   /** A count beside a stat chip's label. */
@@ -42,15 +44,15 @@ export interface ChipProps {
   onPress?: () => void;
 }
 
-export function Chip({ kind, label, selected, badge, live, sparkline, onPress }: ChipProps) {
+export function Chip({ kind, label, title, selected, badge, live, sparkline, onPress }: ChipProps) {
   const classes = ["glow-chip", `is-${kind}`];
   if (selected) classes.push("is-selected");
 
   const body = (
     <>
-      {label}
+      {label}{kind === "filter" && badge !== undefined ? " " : null}
       {badge !== undefined ? (
-        <span className="glow-chip-badge" data-live={live ? "" : undefined}>
+        <span className="glow-chip-badge tabular" data-live={live ? "" : undefined}>
           {badge}
         </span>
       ) : null}
@@ -70,6 +72,7 @@ export function Chip({ kind, label, selected, badge, live, sparkline, onPress }:
   return (
     <button
       type="button"
+      title={title}
       className={classes.join(" ")}
       aria-pressed={kind === "filter" ? Boolean(selected) : undefined}
       onClick={onPress}

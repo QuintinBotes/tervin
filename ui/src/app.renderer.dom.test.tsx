@@ -26,11 +26,11 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { chooseRenderer, pinnedRenderer, rendererFellBack } from "./lib/renderer";
-import { SettingsSurface } from "./components/SettingsPanel";
+import { SettingsSurface } from "./surfaces/settings/SettingsSurface";
 import { useWorkspace } from "./lib/store";
 
 const ATTEMPT = "tervin.renderer.attempt";
@@ -81,10 +81,15 @@ async function panesReady(count = 1): Promise<void> {
 }
 
 /** Open Settings on Appearance, where the renderer lives, the way a user reaches it. */
-function openSettings(container: HTMLElement): HTMLElement {
+async function openSettings(container: HTMLElement): Promise<HTMLElement> {
   act(() => {
     useWorkspace.getState().setSurface("settings");
   });
+  // Settings is fetched when it is opened, so the frame straight after the switch is the
+  // `Suspense` boundary's empty fallback rather than the surface.
+  await waitFor(() =>
+    expect(container.querySelector('[data-testid="settings-surface"]')).not.toBeNull(),
+  );
   const dialog = container.querySelector<HTMLElement>('[data-testid="settings-surface"]');
   if (!dialog) throw new Error("Settings did not open");
   fireEvent.click(dialog.querySelector('[data-testid="settings-nav-appearance"]')!);
@@ -99,6 +104,22 @@ function press(dialog: HTMLElement, testId: string): void {
   const control = dialog.querySelector(`[data-testid="${testId}"]`);
   if (!control) throw new Error(`Settings has no ${testId}`);
   fireEvent.click(control);
+}
+
+/**
+ * Choose one of the renderer's four options, by the word drawn on it.
+ *
+ * The row is Glow's `Segmented` since phase 2c, and a segment carries no test id: the
+ * component addresses an option by the name it announces, which is what a reader picks it
+ * by. `Automatic` is the fourth, and it is a choice like the other three rather than the
+ * absence of one.
+ */
+function pin(dialog: HTMLElement, label: string): void {
+  const option = [...dialog.querySelectorAll('[role="tab"]')].find(
+    (el) => el.textContent === label,
+  );
+  if (!option) throw new Error(`Settings offers no ${label} renderer`);
+  fireEvent.click(option);
 }
 
 function notices(container: HTMLElement): string {
@@ -138,7 +159,7 @@ describe("what Settings says about the renderer", () => {
     const { container } = await mountApp();
     await panesReady();
 
-    expect(text(openSettings(container), "renderer-in-use")).toBe("Drawing with DOM.");
+    expect(text(await openSettings(container), "renderer-in-use")).toBe("Drawing with DOM.");
   });
 
   it("says_which_renderer_a_previous_run_stopped_responding_on", async () => {
@@ -152,7 +173,7 @@ describe("what Settings says about the renderer", () => {
     const { container } = await mountApp();
     await panesReady();
 
-    const said = text(openSettings(container), "renderer-fell-back");
+    const said = text(await openSettings(container), "renderer-fell-back");
     expect(said).toContain("stopped responding while using WebGL");
     expect(said).toContain("stepped down to canvas");
   });
@@ -174,7 +195,7 @@ describe("what Settings says about the renderer", () => {
     const { container } = await mountApp();
     await panesReady();
 
-    expect(text(openSettings(container), "renderer-fell-back")).toBe("");
+    expect(text(await openSettings(container), "renderer-fell-back")).toBe("");
   });
 });
 
@@ -184,7 +205,7 @@ describe("the controls that were never wired", () => {
     localStorage.setItem(ATTEMPT, "webgl");
     const { container } = await mountApp();
     await panesReady();
-    const dialog = openSettings(container);
+    const dialog = await openSettings(container);
     expect(rendererFellBack()).toEqual({ from: "webgl", to: "canvas" });
 
     press(dialog, "renderer-retry-fast");
@@ -205,8 +226,8 @@ describe("the controls that were never wired", () => {
     localStorage.setItem(ATTEMPT, "webgl");
     const { container } = await mountApp();
     await panesReady();
-    const dialog = openSettings(container);
-    press(dialog, "renderer-pin-dom");
+    const dialog = await openSettings(container);
+    pin(dialog, "DOM");
 
     press(dialog, "renderer-retry-fast");
 
@@ -218,9 +239,9 @@ describe("the controls that were never wired", () => {
   it("pinning_a_renderer_is_what_the_next_pane_opens_with", async () => {
     const { container } = await mountApp();
     await panesReady();
-    const dialog = openSettings(container);
+    const dialog = await openSettings(container);
 
-    press(dialog, "renderer-pin-canvas");
+    pin(dialog, "Canvas");
 
     expect(pinnedRenderer()).toBe("canvas");
     expect(chooseRenderer().mode).toBe("canvas");
@@ -234,11 +255,11 @@ describe("the controls that were never wired", () => {
     localStorage.setItem(ATTEMPT, "webgl");
     const { container } = await mountApp();
     await panesReady();
-    const dialog = openSettings(container);
-    press(dialog, "renderer-pin-dom");
+    const dialog = await openSettings(container);
+    pin(dialog, "DOM");
     expect(pinnedRenderer()).toBe("dom");
 
-    press(dialog, "renderer-pin-auto");
+    pin(dialog, "Automatic");
 
     expect(pinnedRenderer()).toBeNull();
     expect(rendererFellBack()).toBeNull();

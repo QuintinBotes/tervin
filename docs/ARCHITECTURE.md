@@ -90,7 +90,9 @@ rather than dropped or guessed at.
 `reasoning.progress` is a meter rather than a message: an estimated token total and the delta that
 arrived with this report, and no text, because the runtime feeding it sends none. It is the one
 member of the vocabulary deliberately left out of `is_notable`, since hundreds arrive in an ordinary
-turn and a heartbeat that raises the Deck is an alarm with nothing behind it. Reasoning a reader can
+turn and a heartbeat that raised a Thread card or a notification would be an alarm with nothing
+behind it. `AgentDeck.tsx` was the component that drew those cards; 2c's retirement task deleted
+it, and the Threads column and the Agents surface draw them now. Reasoning a reader can
 read stays on `agent.message` with `is_reasoning` set.
 
 ### Provider-specific things do not become events
@@ -1331,7 +1333,35 @@ Five carry a `tab` flag, which `shell/TopBar.tsx`'s tab row reads and which is a
 *rendering* rather than a second list: the rail down the left draws all twelve and the row in the
 bar draws those five. Four of the twelve, Overview, Board, Runs and Insights, are not written in
 this tree and say so on their own faces. Plan's component draws Specs until phase 3 folds the
-plan review into it; Tasks was retired in phase 2b, its background work now drawn by the Deck.
+plan review into it; Tasks was retired in phase 2b, its background work now drawn by the Agents
+surface, which is where `AgentDeck.tsx` drew it before 2c's retirement task deleted that file.
+
+**A surface is fetched when it is opened, and the Terminal is not.** The switch is
+`React.lazy` per surface module under one `Suspense` boundary whose `fallback` is `null`: a
+spinner claims a duration nobody has measured, and a blank surface for a frame is an absence
+stated as one. One of the twelve is deliberately still in the first chunk, the Terminal, and
+`app.codesplit.test.ts` holds it there with the reason written beside it, along with
+`UnbuiltSurface`, which is not a surface but is what the four unwritten ones are drawn with
+and so has to be in the chunk that draws the first frame. Agents was the second exception
+until phase 2c gave it a `ui/src/surfaces/` folder; it is behind an `import()` now. The Terminal
+is never unmounted, so a dynamic import would move its fetch to every launch rather than
+avoid it, and an unconditional child of the boundary suspends the whole switch, which would
+make the home surface wait on a surface nobody asked for. It is also *outside* the boundary
+rather than inside it, and that is the load-bearing half: React does not delete a suspended
+boundary's existing children, it writes `display: none` on them and draws the fallback
+beside them, leaving their effects alone. A `TerminalPane` in there would keep its PTY and
+lose its screen, blank for as long as the first fetch of whatever surface was opened, with
+xterm measuring a box of no size while it waited.
+
+That paragraph about React is a reading rather than a recollection, and
+`a_suspended_boundary_hides_its_siblings_and_keeps_their_effects` in
+`app.codesplit.dom.test.tsx` is where it was taken: a boundary with a counted child beside a
+`lazy` sibling whose promise the test holds open, asserting `display: none`, one mount and
+zero cleanups while suspended and the same counts after. React 19.2.8 under jsdom. It is a
+characterisation test, so it fails when React changes and not when Tervin does, which is the
+event this argument would have to be revisited for. `docs/PERFORMANCE.md`'s "The surfaces
+load when opened" has the sizes either side and a last row whose method column says the
+launch reading was not taken.
 
 **Chrome and palette are two types, and the well belongs to the chrome.** A `ChromeTheme` is the
 workspace furniture and there are exactly three, Glow, Graphite and Paper, with Glow the one a new

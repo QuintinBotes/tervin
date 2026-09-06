@@ -2,7 +2,7 @@
  * Connections: everything a pane can be attached to.
  *
  * **The overlay is the switcher and the tab is the editor.** One list, two ways in, and
- * the division is written here and in `SettingsPanel.tsx` in the same words because two
+ * the division is written here and in `surfaces/settings/` in the same words because two
  * panels over one list is how one of them ends up stale. You pick a host from the
  * ⇧⌘O overlay in the middle of work; you add, rename and forget one in Settings → Hosts,
  * which renders this component with `editing`. Nothing is copied between them: the saved
@@ -744,13 +744,21 @@ function LaunchConfigurations({
   // The panes that would be saved, as `buildSnapshot` decides them — so the form asks
   // for a command per pane that will actually be in the document, and never for one
   // against a pane that is about to be left out.
+  //
+  // Built from the three named fields rather than passing `s` itself: `fromWorkspace`
+  // only wants a `SnapshotSource`, and handing it the whole store would make the memo
+  // depend on the whole store too, recomputing the draft on every field anything else
+  // in the workspace touches.
   const draft = useMemo(
     () =>
-      fromWorkspace(s, {
-        id: "draft",
-        name: "",
-        savedAt: "",
-      }),
+      fromWorkspace(
+        { tabs: s.tabs, panes: s.panes, activeTabId: s.activeTabId },
+        {
+          id: "draft",
+          name: "",
+          savedAt: "",
+        },
+      ),
     // Every field `buildSnapshot` reads. `activeTabId` is in here because it decides the
     // tab a launch lands on, and a draft that had gone stale on it would say one thing in
     // the form and save another.

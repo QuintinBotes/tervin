@@ -74,6 +74,13 @@ cargo test --workspace --no-fail-fast
 pnpm exec vitest run --maxWorkers=4
 pnpm typecheck           # both projects: tsconfig.json, then tests/e2e/tsconfig.json
 cargo fmt && cargo clippy
+
+# All three suites, converted, ingested into the local Warden store with the requirements
+# that say which test holds which claim, one journey driven through the real window, and
+# the dashboard's snapshot. `--dry-run` prints the plan and runs none of it. Needs a built
+# Warden CLI, which is not on npm; docs/TESTING.md says what it feeds Warden and what is
+# absent from the picture it draws.
+node scripts/warden.mjs
 ```
 
 `pnpm`, not `npm`: `pnpm-lock.yaml` and `packageManager` are what this repository pins,
@@ -181,6 +188,7 @@ crates/agent-runtime      the AgentRuntime interface and every adapter
 crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
 ui/                       React 19 + xterm.js workspace
 ui/src/shell              the frame: the top bar, the surface rail, the status bar, the toast host
+ui/src/surfaces           one folder per surface: its components, its hook and its tests
 ui/src/design/glow        the component library every surface is composed from
 ```
 
@@ -188,10 +196,14 @@ ui/src/design/glow        the component library every surface is composed from
 names, `Tier`, `CapabilityLevel`, `RiskAssessment` — lives there, so a change to the
 vocabulary is a compile error everywhere it matters rather than a runtime mismatch.
 
-`ui/src/shell` is the furniture the window draws around a surface and `ui/src/components`
-is the surfaces themselves, which is why the frame has a row of its own: a change to the
-bar and a change to a surface land in different directories. `ui/src/design/glow` is the
-vocabulary both are built out of. `docs.cratemap.test.ts` holds the crate rows against
+`ui/src/shell` is the furniture the window draws around a surface and `ui/src/surfaces` is
+the surfaces themselves, which is why the frame has a row of its own: a change to the bar
+and a change to a surface land in different directories. Seven surfaces have a folder there
+since phase 2c, each holding its components, the hook every string on it is decided in, and
+its tests; the rest are still single files in `ui/src/components`, which is also where the
+overlays, the panels and the pane tree live, so a component that is not a surface belongs
+there whatever phase it was written in. `ui/src/design/glow` is the
+vocabulary all three are built out of. `docs.cratemap.test.ts` holds the crate rows against
 `docs/ARCHITECTURE.md` and reads none of the `ui` ones, which its own header says is
 deliberate: they are not crates, and the two documents describe the UI at different
 resolutions.
@@ -259,6 +271,23 @@ Breaking one of these looks harmless and is not.
   an `ArrayBuffer`.
 - **Panes are a tree, not a list.** Splitting one half of an existing split is the
   second thing anyone does in a terminal, and a list cannot express it.
+- **The Terminal surface is outside the `Suspense` boundary, not inside it.** Every other
+  surface is `React.lazy` and fetched when somebody opens it, under one boundary whose
+  fallback draws `null`; the Terminal is static and is a *sibling* of that boundary. React
+  does not delete a suspended boundary's existing children, it writes `display: none` on
+  them and draws the fallback beside them, leaving their effects alone, so a `TerminalPane`
+  in there would keep its PTY and lose its screen for the length of the first fetch of
+  whatever else was opened. Static as well as outside, because a surface that is never
+  unmounted has its chunk fetched at every launch anyway and an unconditional child
+  suspends the whole switch. Two files hold this and they hold different halves.
+  `a_suspended_boundary_hides_its_siblings_and_keeps_their_effects` in
+  `app.codesplit.dom.test.tsx` is the reading of React that the sentence above rests on,
+  taken on 19.2.8 under jsdom; it fails when React changes rather than when Tervin does,
+  which is precisely the event that would put this argument back in question.
+  `app.codesplit.test.ts` holds the arrangement in `App.tsx` and the reason written beside
+  each exception; the other exception is `UnbuiltSurface`, which is what the four unwritten
+  surfaces are drawn with and so has to be in the chunk that draws the first frame. Agents
+  was a third until phase 2c gave it a `ui/src/surfaces/` folder, and it is lazy now.
 - **There are twelve surfaces and exactly one list of them.** `SURFACES` is exported from
   `App.tsx`, and the surface rail, the tab row, the command palette, the keymap's dispatch
   and every test that enumerates surfaces read it rather than declaring their own. This is
@@ -487,5 +516,6 @@ not claimed.
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
 - [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) — why there is no plugin API, what the tree already offers instead, and the bar a revisit has to clear
 - [docs/UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) — why one box never guesses between a command and a prompt, and the form that ships
+- [docs/TESTING.md](docs/TESTING.md): what `node scripts/warden.mjs` feeds Warden about this tree, and the six things it deliberately does not claim
 - [CONTRIBUTING.md](CONTRIBUTING.md) — the honesty rule and the testing standard
 - [SECURITY.md](SECURITY.md)

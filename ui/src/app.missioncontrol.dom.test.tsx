@@ -36,7 +36,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, type RenderResult } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, type RenderResult } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
@@ -119,7 +119,7 @@ function threeRuntimes(): Record<string, ThreadView> {
   };
 }
 
-/** One background task, so the Deck's last group is on screen with the Threads. */
+/** One background task, so the surface's background section is on screen with them. */
 function walkTask(state: api.TaskState = "running"): api.Task {
   return {
     id: "tsk_index",
@@ -194,7 +194,12 @@ function navBadge(reads: string): string | null {
   const item = [...document.querySelectorAll<HTMLElement>(".glow-rail-item")].find((el) =>
     el.getAttribute("aria-label")?.endsWith(reads),
   );
-  return item?.querySelector(".glow-rail-badge")?.textContent ?? null;
+  if (!item) return null;
+  // Out of the accessible name, which is what the paragraph above always said was being
+  // read and what the code did not do. `.glow-rail-badge` is drawn only at 220, and the
+  // rail is collapsed by default, so reading that element made a collapsed rail and an
+  // absent badge the same answer. The name carries the count at both widths.
+  return /^\D*(\d+)/.exec(item.getAttribute("aria-label") ?? "")?.[1] ?? null;
 }
 
 /**
@@ -220,16 +225,18 @@ function surfaceColumns(): HTMLElement[] {
 }
 
 /**
- * The Deck as a reader goes down it: headings, the state on each Thread row, and the
- * state on each task row, in document order.
+ * The agents as a reader goes down them: the state on each agent row, then the background
+ * section's heading and the state on each task row, in document order.
  *
- * One selector for all three, so the sequence proves rows sit under their own heading —
- * the same reader `agentdeck.groups.dom.test.tsx` uses, extended with the task rows this
- * file is about seeing beside the Threads.
+ * One selector for all of it, so the sequence proves the tasks are drawn after the agents
+ * and outside their table rather than as another group of them. The five band headings this
+ * used to read went with the grouped list into the Terminal surface's Threads column;
+ * `surfaces/terminal/threads.groups.dom.test.tsx` is where a heading per state is asserted
+ * now, and what the Agents surface has instead is one table under one default sort.
  */
 function deck(root: ParentNode = document): string[] {
   const nodes = root.querySelectorAll(
-    '[data-testid^="deck-group-"], [data-testid="deck-thread-state"], ' +
+    '[data-testid="agents-status"], [data-testid="deck-group-background"], ' +
       '[data-testid="deck-task-state"]',
   );
   return Array.from(nodes, (n) => n.textContent ?? "");
@@ -280,38 +287,43 @@ describe("Mission Control", () => {
 
     expect(markedSurface()).toBe("Agents");
 
-    // The waiting one, counted in the top bar where it is visible from every other
-    // surface. The nav badge beside it is deliberately *not* drawn here: it counts
-    // decisions rather than Threads, and three running agents with nothing to answer is
-    // exactly the state a badge must stay dark for — a badge lit by ordinary activity is
-    // one people stop reading. The chip still carries the agent count, which is the
-    // Deck's own heading arriving in zone 1 rather than a second tally of the same rows.
-    expect(navBadge("decisions waiting on you")).toBeNull();
+    // The waiting one, counted in three places at once and by one derivation. The badge on
+    // the rail counts the rows of the table it sits beside, so a Thread holding three
+    // requests is one; the chip and the live region in the top bar count the same thing and
+    // write it with the same `waitingPhrase`. Two of the three agents here are running and
+    // neither is counted, which is the state the badge must stay dark for: a badge lit by
+    // ordinary activity is one people stop reading.
+    expect(navBadge("agent waiting on you")).toBe("1");
     expect(waitingSentence()).toBe("1 agent waiting on you");
 
-    // Every Thread under its own heading, and the background group below all of them.
-    // Three rows across two groups, none of them finished: this is what "three
-    // concurrent Threads" looks like on the surface that reports them.
-    expect(deck()).toEqual([
-      "Waiting on you · 1",
-      "waiting for permission",
-      "Working · 2",
-      "executing",
-      "editing",
-      "Background · 1",
-      "running",
-    ]);
+    // Every Thread on the surface with its own state, in the table's default order, and
+    // the background section below all of them. Three rows, none of them finished: this is
+    // what "three concurrent Threads" looks like on the surface that reports them, and the
+    // waiting one is first because that is the only one asking a question.
+    // Agents is fetched when it is opened, so its rows follow the empty fallback.
+    await waitFor(() =>
+      expect(deck()).toEqual([
+        "waiting for permission",
+        "executing",
+        "editing",
+        "Background · 1",
+        "running",
+      ]),
+    );
 
     // And each row names the runtime it is running on, so the three are legible as three
-    // agents rather than as three rows. The Deck falls back to the runtime id when no
+    // agents rather than as three rows. The table falls back to the runtime id when no
     // profile has been loaded, which is the state a workspace with no backend is in.
     for (const [runtime, title] of [
       ["claude-code", "apply the migration"],
       ["codex-cli", "run the test suite"],
       ["local-endpoint", "rename the columns"],
     ]) {
-      const row = view.getByRole("button", { name: new RegExp(title!) });
-      expect(row.textContent, `the ${title} row does not say what it is running on`).toContain(
+      const row = [...document.querySelectorAll<HTMLElement>(".glow-row")].find((r) =>
+        (r.textContent ?? "").includes(title!),
+      );
+      expect(row, `no row is drawn for ${title}`).toBeDefined();
+      expect(row!.textContent, `the ${title} row does not say what it is running on`).toContain(
         runtime!,
       );
     }
@@ -319,14 +331,18 @@ describe("Mission Control", () => {
     // **In their place, not beside them.** This used to read "beside, not below" and
     // assert a left column of agents with the selected Thread's timeline in a right one.
     // The redesign gives the surface one full-width column, so opening a Thread replaces
-    // the list with that Thread's timeline — and what 15.7 actually forbids, a mode
+    // the table with that Thread's timeline, and what 15.7 actually forbids, a mode
     // inventing an arrangement of its own, is unchanged: this is the arrangement going to
     // Agents by name gives, which the last test in this file asserts directly.
     //
     // Pressing the row is what opens it, because selecting an agent and showing its
     // transcript are two acts here: the composer under the list sends to whichever agent
     // is selected, so closing the timeline must not deselect it.
-    act(() => view.getByRole("button", { name: /run the test suite/ }).click());
+    act(() =>
+      [...document.querySelectorAll<HTMLElement>(".glow-row")]
+        .find((r) => (r.textContent ?? "").includes("run the test suite"))!
+        .click(),
+    );
 
     const surface = surfaceColumns()[0]!.parentElement!;
     expect(surface.querySelector('[data-testid="thread-timeline"]')).not.toBeNull();
@@ -348,7 +364,7 @@ describe("Mission Control", () => {
 
   it("adds_no_third_column_and_no_width_of_its_own", async () => {
     // The negative half of 15.7's rule, on the mode most likely to want an exception.
-    // A compact task timeline or a Deck summary given a column here would be a fourth
+    // A compact task timeline or an agent summary given a column here would be a fourth
     // design, and the day one is added this fails rather than the spec quietly widening.
     const view = await mountApp();
     act(() => {
@@ -369,7 +385,7 @@ describe("Mission Control", () => {
     // Zone 2 holds the terminal holder and the surface, and nothing else: on Agents the
     // inspector would be the same Thread twice, so it is not drawn however the
     // preference stands — and the preference survives, which is 15.7's own claim.
-    expect(surfaceAreaChildren()).toHaveLength(2);
+    await waitFor(() => expect(surfaceAreaChildren()).toHaveLength(2));
     expect(document.querySelector('[data-testid="context-inspector"]')).toBeNull();
     expect(useWorkspace.getState().inspectorOpen).toBe(true);
 
@@ -395,6 +411,15 @@ describe("Mission Control", () => {
     const view = await mountApp();
     runFirstMatch(view, "Review Desk");
     expect(markedSurface()).toBe("Review");
+    // Review is fetched when it is opened, so its columns are one frame behind the
+    // switch. Waited for by the divider between them, which is the surface's own: zone 2
+    // still has children while the boundary is empty, and a count of them would have been
+    // answered by the context inspector.
+    await waitFor(() =>
+      expect(
+        document.querySelector('[role="separator"][aria-label="Resize columns"]'),
+      ).not.toBeNull(),
+    );
 
     act(() => useWorkspace.getState().setListColumnWidth(412));
     expect(surfaceColumns()[0]!.style.width).toBe("412px");

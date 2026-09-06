@@ -334,7 +334,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
                   is Cancel, which throws away every unsaved edit to the draft. An armed
                   destructive control a reader cannot disarm without losing their work is
                   the dead-end control DESIGN.md rejects; the product's other confirm
-                  arms — Settings' reset-all, ReviewPanel's revert, ThreadPanel's — all
+                  arms, and Settings' reset-all, Review's revert and ThreadPanel's are all
                   offer this. "Keep it" rather than the "Cancel" the other two say,
                   because this editor already has a Cancel and it closes the whole
                   editor: two buttons named Cancel one row apart, meaning different

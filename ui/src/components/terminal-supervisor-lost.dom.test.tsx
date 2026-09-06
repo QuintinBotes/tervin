@@ -26,7 +26,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
-import { SettingsSurface } from "./SettingsPanel";
+import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
 import { TerminalPane, writeToPane } from "./TerminalPane";
 
 const PANE = "pane_local";
@@ -349,7 +349,7 @@ describe("A pane whose supervisor went away", () => {
     await waitFor(() => expect(listeners.has("pane://supervisor-lost")).toBe(true));
     // Two presses: Shell integration is filed under Appearance since the settings rail
     // became five pages.
-    fireEvent.click(document.querySelector('[data-testid="settings-nav-appearance"]')!);
+    fireEvent.click(document.querySelector('[data-testid="settings-nav-advanced"]')!);
     fireEvent.click(document.querySelector('[data-testid="settings-nav-shell"]')!);
 
     const row = () => document.querySelector('[data-testid="pane-supervisor"]');

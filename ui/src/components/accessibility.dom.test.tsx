@@ -30,7 +30,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, within } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
@@ -307,8 +307,8 @@ beforeAll(() => {
   // mount, which is a real behaviour with nowhere to happen here.
   Element.prototype.scrollIntoView = () => {};
   Element.prototype.scrollTo = () => {};
-  // Wide enough that the Agents surface keeps both columns: a narrow window puts the
-  // Deck behind a button, and a control that is not drawn cannot be measured.
+  // Wide enough that no surface collapses a column: a narrow window puts a list behind a
+  // button, and a control that is not drawn cannot be measured.
   setWindowWidth(1400);
   const sheet = document.createElement("style");
   sheet.textContent = baseCss();
@@ -452,11 +452,18 @@ describe("what a screen reader can reach in the workspace", () => {
     // where they are and a heading that exists in only one of the two states is a place
     // that cannot be found from the other.
     //
-    // The list first, which is what the surface opens on.
+    // The table first, which is what the surface opens on.
     act(() => useWorkspace.setState({ activeThreadId: null }));
-    expect(headings()).toContain("Waiting on you · 1");
+    // The surface's own title, which is the heading the rotor lands on for the agents.
+    // The five band headings this used to read moved to the Terminal surface's Threads
+    // column with the grouped list itself: the table here is one list under one default
+    // sort, so what names it is the count at the top rather than a band per state.
+    expect(headings()).toContain("1 of 2 agents needs you");
+    // The decisions above them, which counts questions rather than agents and says which.
+    // Both numbers are on screen at once, so each has to be findable on its own.
+    expect(headings()).toContain("1 decision waiting on you");
     // Tervin's own work, in a section of its own below the agents rather than as a sixth
-    // group inside their list — it is not an agent, and the heading over the list says
+    // group inside their list: it is not an agent, and the heading over the list says
     // agent. Still a heading, because it is still a run of rows worth jumping to.
     expect(headings()).toContain("Background · 1");
 
@@ -636,7 +643,21 @@ describe("what a screen reader can reach in the workspace", () => {
     expect(document.querySelector(".xterm-accessibility")).toBeNull();
 
     act(() => useWorkspace.getState().setSurface("settings"));
-    const toggle = document.querySelector<HTMLInputElement>('[data-testid="screen-reader-mode"]');
+    // Waited for, because Settings is fetched when it is opened and the frame straight
+    // after the switch is the `Suspense` boundary's empty fallback.
+    // The suite's 30-second deadline also allows that first fetch to finish under load.
+    // The row carries the test id and Glow's `Toggle` is the control inside it: a
+    // `role="switch"` button, which is what a screen reader is told and what a press
+    // lands on.
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-testid="screen-reader-mode"] [role="switch"]'),
+      ).not.toBeNull(),
+      { timeout: 30_000 },
+    );
+    const toggle = document.querySelector<HTMLButtonElement>(
+      '[data-testid="screen-reader-mode"] [role="switch"]',
+    );
     expect(toggle).not.toBeNull();
     act(() => toggle!.click());
 
@@ -737,7 +758,11 @@ describe("what a screen reader can reach in the workspace", () => {
     // word and could be anything. The tooltip and the name come from one derivation,
     // so a pointer and a screen reader are told the same thing.
     expect(named("Review, 3 changed files")).toHaveLength(1);
-    expect(named("Agents, 1 decision waiting on you")).toHaveLength(1);
+    // Agents rather than questions, because the badge sits beside the surface's name and
+    // that surface's table has one row per agent. One of the two Threads here is waiting
+    // and one is working, and the one decision they hold between them is counted in the
+    // inbox's own heading instead, which says decisions in as many words.
+    expect(named("Agents, 1 agent waiting on you")).toHaveLength(1);
     // And a surface with nothing to count is named by its label alone: no Thread here
     // has proposed a plan, so the Specs button carries no number to explain.
     expect(named("Specs")).toHaveLength(1);
@@ -809,7 +834,7 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
     // surface switcher and opened nothing.
     () => {
       const tab = document.querySelector<HTMLElement>(
-        '[data-testid="surface-area"] [role="tab"]',
+        '[data-testid="pane-tab-strip"] [role="tab"]',
       );
       if (!tab) throw new Error("the workspace drew no pane tab to open a menu on");
       tab.dispatchEvent(
@@ -882,9 +907,19 @@ describe("what a screen reader can reach in an overlay", () => {
     const app = files.get("App.tsx");
     expect(app, "App.tsx was not found in the source walk").toBeTruthy();
 
-    // `&& <Foo` and `&& (<Foo`, which between them are every conditional render in this
-    // file: the palette is the one wrapped in parentheses, because it takes a prop.
-    const rendered = [...app!.matchAll(/&&\s*\(?\s*<([A-Z]\w*)/g)].map((m) => m[1]!);
+    // The Terminal surface is read beside it, because the well moved out of this file:
+    // `SearchOverlay` is drawn over the panes and is still one of the dialogs this list
+    // covers, and a census that read `App.tsx` alone would report the row as stale rather
+    // than the overlay as accounted for.
+    const wellFile = "surfaces/terminal/TerminalSurface.tsx";
+    const well = files.get(wellFile);
+    expect(well, `${wellFile} was not found in the source walk`).toBeTruthy();
+
+    // `&& <Foo` and `&& (<Foo`, which between them are every conditional render in these
+    // two files: the palette is the one wrapped in parentheses, because it takes a prop.
+    const rendered = [app!, well!].flatMap((text) =>
+      [...text.matchAll(/&&\s*\(?\s*<([A-Z]\w*)/g)].map((m) => m[1]!),
+    );
     expect(rendered.length).toBeGreaterThan(10);
 
     /**
@@ -896,10 +931,18 @@ describe("what a screen reader can reach in an overlay", () => {
      * so a file-level check calls every one of them a dialog.
      */
     const sourceOf = (component: string): string => {
-      const imported = new RegExp(
+      const pattern = new RegExp(
         `import \\{[^}]*\\b${component}\\b[^}]*\\} from "([^"]+)"`,
-      ).exec(app!);
-      if (imported) return files.get(`${imported[1]!.replace(/^\.\//, "")}.tsx`) ?? "";
+      );
+      for (const text of [app!, well!]) {
+        const imported = pattern.exec(text);
+        // The well's imports are two directories up, so the specifier is normalised to a
+        // key of the walk rather than trusted as one.
+        if (imported) {
+          const path = imported[1]!.replace(/^(?:\.\.\/)+/, "").replace(/^\.\//, "");
+          return files.get(`${path}.tsx`) ?? "";
+        }
+      }
       const at = app!.indexOf(`function ${component}(`);
       if (at === -1) return "";
       const next = app!.indexOf("\nfunction ", at + 1);

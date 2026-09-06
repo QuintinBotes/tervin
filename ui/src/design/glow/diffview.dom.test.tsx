@@ -244,4 +244,64 @@ describe("the Glow diff view", () => {
     expect(dot.getAttribute("aria-hidden")).toBe("true");
     expect(dot.className).toContain("dot ");
   });
+
+  it("draws_both_numberings_where_a_unified_diff_retains_them_and_one_where_it_does_not", () => {
+    // A unified git diff carries a line's number on each side, and a reader following a
+    // change into a file needs the one for the file they are about to open. `oldN` is
+    // optional because a caller that has only one numbering, a Block's output or a file
+    // with no history, would otherwise have to invent the other; an invented line number is
+    // worse than an absent one, because it looks like a fact.
+    const both = render(
+      <DiffView
+        mode="unified"
+        attribution={() => null}
+        hunks={[{ id: "h", lines: [{ n: "42", oldN: "41", text: "  const x = 1;", kind: "context" }] }]}
+      />,
+    );
+    expect(
+      [...both.container.querySelectorAll(".glow-diff-gutter")].map((g) => g.textContent),
+    ).toEqual(["41", "42"]);
+    cleanup();
+
+    const one = render(
+      <DiffView
+        mode="unified"
+        attribution={() => null}
+        hunks={[{ id: "h", lines: [{ n: "42", text: "  const x = 1;", kind: "context" }] }]}
+      />,
+    );
+    expect(
+      [...one.container.querySelectorAll(".glow-diff-gutter")].map((g) => g.textContent),
+    ).toEqual(["42"]);
+  });
+
+  it("gives_a_sign_a_column_of_its_own_only_where_the_text_does_not_carry_one", () => {
+    // Two shapes of caller, and the marker must appear exactly once. A git diff's text
+    // already begins with `+` or `-`, so a sign column beside it would draw the marker
+    // twice; a caller handing over raw source has no marker in the text at all, and a line
+    // drawn with none is a change a reader cannot tell the direction of. The prop is what
+    // says which kind of caller this is, and the tint is never the only answer.
+    const raw = render(
+      <DiffView
+        mode="unified"
+        attribution={() => null}
+        hunks={[{ id: "h", lines: [{ n: "7", sign: "+", text: "const sanitized = 1;", kind: "add" }] }]}
+      />,
+    );
+    expect(raw.container.querySelector(".glow-diff-sign")!.textContent).toBe("+");
+    expect(raw.container.querySelector(".glow-diff-line")!.textContent).toBe("const sanitized = 1;");
+    cleanup();
+
+    const marked = render(
+      <DiffView
+        mode="unified"
+        attribution={() => null}
+        hunks={[{ id: "h", lines: [{ n: "7", text: "+ const sanitized = 1;", kind: "add" }] }]}
+      />,
+    );
+    expect(marked.container.querySelector(".glow-diff-sign")).toBeNull();
+    expect(marked.container.querySelector(".glow-diff-line")!.textContent).toBe(
+      "+ const sanitized = 1;",
+    );
+  });
 });

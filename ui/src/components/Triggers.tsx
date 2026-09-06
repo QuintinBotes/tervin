@@ -1015,9 +1015,10 @@ function splitMatch(hit: api.TriggerHit): [string, string, string] {
 /**
  * The same label-and-hint block the rest of Settings uses.
  *
- * A copy of fifteen lines of layout rather than an import, because `SettingsPanel`
- * imports this file: taking `Field` back out of it would make the two modules a cycle,
- * and a cycle for a label and a paragraph is the more expensive of the two mistakes.
+ * A copy of fifteen lines of layout rather than an import, because Settings imports this
+ * file: taking `Field` back out of `surfaces/settings/controls.tsx` would make the two
+ * modules a cycle, and a cycle for a label and a paragraph is the more expensive of the
+ * two mistakes.
  */
 function Field({
   label,

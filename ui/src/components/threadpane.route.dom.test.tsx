@@ -24,7 +24,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
@@ -171,7 +171,10 @@ describe("crossing from the Thread to its pane", () => {
     });
 
     // The premise. This button is the one that was in the source and never on a screen.
-    expect(button("Show the pane"), "the observed session offers no route to its pane").toBeTruthy();
+    // Agents is fetched when it is opened, so its controls follow the empty fallback.
+    await waitFor(() =>
+      expect(button("Show the pane"), "the observed session offers no route to its pane").toBeTruthy(),
+    );
 
     await act(async () => press("Show the pane"));
 

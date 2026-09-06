@@ -125,6 +125,10 @@ export function profileIdFor(displayName: string): string {
  */
 export async function registerAcpAgent(name: string, commandLine: string): Promise<string> {
   await openSettings();
+  // Two presses since phase 2c: the sub-nav is the design's eight sections and Advanced,
+  // and the agents' profiles are none of the eight, so they open from a row under the
+  // ninth.
+  await $('[data-testid="settings-nav-advanced"]').click();
   await $('[data-testid="settings-nav-agents"]').click();
 
   await $('[data-testid="add-acp-name"]').setValue(name);

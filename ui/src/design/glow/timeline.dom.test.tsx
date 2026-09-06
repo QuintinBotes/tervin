@@ -73,6 +73,9 @@ function timeline(props: Partial<Parameters<typeof Timeline>[0]> = {}) {
       speed={1}
       onSpeed={() => {}}
       live={false}
+      // Seven events on the fixture's track, so the default answer to "is anything
+      // arriving" is yes. The pill's own scenario below hands both answers in.
+      activity={true}
       onLive={() => {}}
       stamp="14:22:07"
       ticks={TICKS}
@@ -149,10 +152,70 @@ describe("the Glow timeline", () => {
     const { container } = timeline();
     const carriage = container.querySelector<HTMLElement>(".glow-timeline-head")!;
     expect(carriage.style.transform).toBe("translateX(62.00%)");
+    // The playhead's own percentage is of its own 2px, which is what insets it at the ends;
+    // see the case below. At 62% of the run it is a pixel and a quarter left of the
+    // carriage's edge, which is a rule centred on the moment.
     expect(container.querySelector<HTMLElement>(".glow-timeline-playhead")!.style.transform).toBe(
-      "",
+      "translateX(-62.00%)",
     );
     expect(rule(".glow-timeline-head")).toContain("right: 0");
+  });
+
+  it("keeps_every_mark_inside_the_track_at_both_ends_of_the_run", () => {
+    // The carriage spans the track and is translated by up to a whole track width, so at
+    // Live it sits entirely to the right of it: 326px of box in a 326px track, and the
+    // shell's scrollable area 289px wider than the window it was in. It is clipped rather
+    // than narrowed, because a layer whose width is the playhead's has to be positioned by
+    // `left`, and a `left` written on every pointer move relays the panel out sixty times a
+    // second, which is what the carriage exists to avoid.
+    //
+    // `overflow: clip` and not `hidden`: `hidden` is a scroll container, so the clipped
+    // carriage stays in its scrolling area and a focus inside the track could scroll to it,
+    // which is the defect this whole pass is about one box up. `clip` has no scrollable
+    // overflow region at all.
+    //
+    // **And a clip means nothing drawn may be outside.** Every mark on this track is
+    // positioned by its own percentage of the run and inset by that same percentage of its
+    // own width, so a mark at 0 sits with its left edge on the track's left edge and one at
+    // 1 with its right edge on the right, and one in the middle is centred on its moment.
+    // The playhead's `translateX(-50%)` at the midpoint is that law rather than an exception
+    // to it. jsdom performs no layout, so what is asserted here is the law as the component
+    // and the stylesheet write it; `tests/e2e/shell-width.e2e.ts` measures the box in a real
+    // window.
+    expect(rule(".glow-timeline")).toContain("overflow: clip");
+
+    const live = timeline({ position: 1 });
+    expect(
+      live.container.querySelector<HTMLElement>(".glow-timeline-head")!.style.transform,
+    ).toBe("translateX(100.00%)");
+    expect(
+      live.container.querySelector<HTMLElement>(".glow-timeline-playhead")!.style.transform,
+    ).toBe("translateX(-100.00%)");
+    expect(live.container.querySelector<HTMLElement>(".glow-timeline-grip")!.style.transform).toBe(
+      "translateX(-100.00%)",
+    );
+    cleanup();
+
+    const start = timeline({ position: 0 });
+    expect(
+      start.container.querySelector<HTMLElement>(".glow-timeline-head")!.style.transform,
+    ).toBe("translateX(0.00%)");
+    expect(
+      start.container.querySelector<HTMLElement>(".glow-timeline-playhead")!.style.transform,
+    ).toBe("translateX(-0.00%)");
+
+    // The dots obey the same law, because `useFleet` maps the first stored event to 0 and
+    // the last to 1: half of each would otherwise be on the other side of the clip.
+    const dots = [...start.container.querySelectorAll<HTMLElement>(".glow-timeline-dot")];
+    expect(dots.map((dot) => dot.style.transform)).toEqual([
+      "translateX(-4.00%)",
+      "translateX(-18.00%)",
+      "translateX(-32.00%)",
+      "translateX(-48.00%)",
+      "translateX(-62.00%)",
+      "translateX(-78.00%)",
+      "translateX(-92.00%)",
+    ]);
   });
 
   it("moves_with_the_arrow_keys_and_stops_at_both_ends", () => {
@@ -244,6 +307,16 @@ describe("the Glow timeline", () => {
     const pill = live.container.querySelector(".glow-pill")!;
     expect(pill.textContent).toBe("Live");
     expect(pill.hasAttribute("data-live")).toBe(true);
+  });
+
+  it("pulses_the_live_pill_on_the_fleet_rather_than_on_the_playheads_mode", () => {
+    // "Live" here is the playhead sitting on the present, which is as true of a run that
+    // ended an hour ago as of one under way. The loop is the claim that has to be earned:
+    // a dot pulsing over a track nothing is arriving on is ambient motion.
+    const { container } = timeline({ live: true, activity: false });
+    const pill = container.querySelector(".glow-pill")!;
+    expect(pill.textContent).toBe("Live");
+    expect(pill.hasAttribute("data-live")).toBe(false);
   });
 
   it("returns_to_the_present_when_the_live_control_is_pressed", () => {

@@ -17,7 +17,16 @@
  * terminal and a terminal-shaped widget.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import * as api from "./lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -86,38 +95,44 @@ import {
   type TriggerRunPorts,
   type TriggerThreadPorts,
 } from "./lib/triggers";
-import { PaneTree } from "./components/PaneTree";
 // The v3 shell. `ui/src/shell/` is the furniture the design draws around a surface, as
 // against `ui/src/components/`, which is the surfaces themselves. `Shell` is the frame the
 // window is: the bar, the rail, the surface area and the toast host, in one grid.
 import { Shell } from "./shell/Shell";
-import { StatusBar } from "./shell/StatusBar";
-import { SearchOverlay } from "./components/SearchOverlay";
-import { ThreadPanel } from "./components/ThreadPanel";
-import { ReviewPanel } from "./components/ReviewPanel";
 import { ApprovalSheet } from "./components/ApprovalSheet";
 import { ContextInspector } from "./components/ContextInspector";
 import { CommandPalette } from "./components/CommandPalette";
 import { UniversalSearch } from "./components/UniversalSearch";
 import { KeyReference } from "./components/KeyReference";
-import { SettingsSurface } from "./components/SettingsPanel";
-import { AgentDeck, AgentsHeader, BackgroundWork } from "./components/AgentDeck";
-import { ApprovalInbox } from "./components/ApprovalInbox";
 // The tab strip's finished marker and a Block's own row have to agree about what
 // "failed" looks like, so they read the status through the same function — and the
 // same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
 import { progressLabel, progressTitle, toneForStatus } from "./components/BlocksPanel";
-import { PlanSurface } from "./components/PlanSurface";
-import { DebugSurface } from "./components/DebugSurface";
+// Static, and the one surface component below that is: it draws the four surfaces nobody
+// has written, so it is the first chunk's home surface and a chunk of its own would be a
+// fetch to say a place does not exist yet.
 import { UnbuiltSurface } from "./components/UnbuiltSurface";
-import { HistorySurface } from "./components/HistorySurface";
-import { LedgerSurface } from "./components/LedgerSurface";
+// Terminal is `surfaces/terminal/`, and the three columns are its composition rather
+// than this file's: the well keeps every rule it had, and Threads and the dock arrive
+// beside it. `ExplorerColumn` and `FrameHint` below are exported for it, because both
+// are still shared with the surfaces that have not been re-composed yet.
+//
+// Static where the other surfaces are lazy, and for two reasons that are both about this
+// surface being the one that is never unmounted. Its chunk would be fetched on every
+// launch whatever the reader opened first, so a dynamic import would move the fetch rather
+// than avoid it; and inside the single `Suspense` boundary below, an unconditional child
+// suspends the whole switch, so the home surface would wait at every launch on a surface
+// nobody had asked for. The boundary's own comment carries the third reason, which is what
+// React does to a suspended boundary's existing children.
+//
+// It is also a cycle: this module imports `ExplorerColumn`, `FrameHint` and `TabStrip`
+// back out of this file.
+import { TerminalSurface } from "./surfaces/terminal/TerminalSurface";
 import { FileExplorer, type ExplorerSurface } from "./components/FileExplorer";
 import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
 import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
-import { Shortcut } from "./components/Shortcut";
 import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
@@ -126,6 +141,48 @@ import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
+
+/**
+ * The surfaces that are fetched when somebody opens them, rather than before the first
+ * frame.
+ *
+ * `docs/PERFORMANCE.md` measured 158 ms of bundle evaluation between the page's
+ * `timeOrigin` and the startup effect, on a single chunk of 2.2 MB, and named the split as
+ * the fix that number pointed at: most of what was evaluated draws a surface nobody had
+ * opened. Each of these is its own chunk now, and the section "The surfaces load when
+ * opened" in that document is the measurement either side.
+ *
+ * Two are deliberately not here and each says so at its import: `TerminalSurface`, which is
+ * never unmounted and so would be fetched on every launch anyway, and the Agents
+ * components, which have no `surfaces/` folder until phase 2c's Agents task lands.
+ * `app.codesplit.test.ts` holds all three lists, and the reason beside each exception.
+ *
+ * `.then` per module because these are named exports and `lazy` wants a default. Written
+ * out rather than generated from `SURFACES`: a template literal inside `import()` is a
+ * dynamic specifier, and the bundler answers it by putting *every* module the pattern could
+ * match into the graph, which is the opposite of the thing being asked for here.
+ */
+const PlanSurface = lazy(() =>
+  import("./components/PlanSurface").then((m) => ({ default: m.PlanSurface })),
+);
+const ReviewSurface = lazy(() =>
+  import("./surfaces/review/ReviewSurface").then((m) => ({ default: m.ReviewSurface })),
+);
+const LedgerSurface = lazy(() =>
+  import("./surfaces/ledger/LedgerSurface").then((m) => ({ default: m.LedgerSurface })),
+);
+const HistorySurface = lazy(() =>
+  import("./surfaces/history/HistorySurface").then((m) => ({ default: m.HistorySurface })),
+);
+const DebugSurface = lazy(() =>
+  import("./surfaces/debug/DebugSurface").then((m) => ({ default: m.DebugSurface })),
+);
+const SettingsSurface = lazy(() =>
+  import("./surfaces/settings/SettingsSurface").then((m) => ({ default: m.SettingsSurface })),
+);
+const AgentsView = lazy(() =>
+  import("./surfaces/agents/AgentsSurface").then((m) => ({ default: m.AgentsSurface })),
+);
 
 /**
  * Every Block that finishes, which is how both trigger actions learn that the command a
@@ -1062,32 +1119,59 @@ export default function App() {
         >
           <TerminalSurface visible={s.surface === "terminal"} />
         </div>
-        {/* Specs draws the plan review until phase 3 folds it into the Specs surface's
-            proposed tasks. The component keeps its name and its empty state's route;
-            what moved is the place, because deleting it here and writing it again there
-            would be the same surface built twice. */}
-        {s.surface === "specs" && <PlanSurface />}
-        {s.surface === "agents" && <AgentsSurface />}
-        {s.surface === "review" && <ReviewSurface />}
-        {/* `DebugSurface` takes no `narrow`, and it is the only surface here that does
-            not: it is the log stacked over the dock at every width, so there is no
-            supporting column to collapse and a prop that decided nothing would read as a
-            two-column surface that had forgotten to become one. */}
-        {s.surface === "debug" && <DebugSurface />}
-        {s.surface === "ledger" && <LedgerSurface />}
-        {s.surface === "history" && <HistorySurface />}
-        {/* Settings, drawn as a surface rather than as a dialog over one. The body is
-            the same panel it was; what it lost is the scrim, the fixed 940 by 660 box
-            and the close button, none of which a place has. */}
-        {s.surface === "settings" && <SettingsSurface />}
-        {/* The four the v3 build has not written yet. Each says so and names the
-            specification section that describes it, because a rail item that switched to
-            a blank rectangle is a silent disabled control and one that was simply missing
-            is the defect the one-list rule exists to prevent. It draws nothing on the
-            eight surfaces above, which is why there is no condition here: the list of
-            which four is the component's, and a copy of it in this switch would be the
-            second list. */}
-        <UnbuiltSurface surface={s.surface} />
+        {/*
+          One boundary for the whole switch, and it draws nothing while a chunk is in
+          flight.
+
+          `null` rather than a spinner, and that is the honesty rule rather than a taste:
+          a spinner is a claim that the wait has a duration worth watching, and nobody has
+          measured this one. A blank surface for one frame, once per surface per launch,
+          is an absence stated as an absence. It is also the only rendering that cannot be
+          wrong about how long it will last.
+
+          The Terminal is deliberately *above* this rather than inside it, and what that is
+          worth was measured rather than assumed. React does not leave a suspended
+          boundary's existing children on screen: on 19.2.8, in jsdom, it writes
+          `display: none` on them and draws the fallback beside them. It does **not** run
+          their effect cleanups, which is the half that matters most here, so a
+          `TerminalPane` inside this boundary would keep its PTY. What it would lose is the
+          screen. Every pane in the window would go blank for as long as the first fetch of
+          whichever surface somebody opened, and xterm would spend that time measuring a box
+          with no size. A well that disappears while you read the Ledger is not a well you
+          can leave a build running in, so the one surface that is never unmounted is a
+          sibling of the boundary. Two tests hold this, and they hold different halves:
+          `a_suspended_boundary_hides_its_siblings_and_keeps_their_effects` in
+          `app.codesplit.dom.test.tsx` is where the paragraph above was read off React, and
+          `app.codesplit.test.ts` holds the arrangement in this file.
+        */}
+        <Suspense fallback={null}>
+          {/* Specs draws the plan review until phase 3 folds it into the Specs surface's
+              proposed tasks. The component keeps its name and its empty state's route;
+              what moved is the place, because deleting it here and writing it again there
+              would be the same surface built twice. */}
+          {s.surface === "specs" && <PlanSurface />}
+          {s.surface === "agents" && <AgentsSurface />}
+          {s.surface === "review" && <ReviewWithRepository />}
+          {/* `DebugSurface` takes no `narrow`, and it is the only surface here that does
+              not: it is the log stacked over the dock at every width, so there is no
+              supporting column to collapse and a prop that decided nothing would read as
+              a two-column surface that had forgotten to become one. */}
+          {s.surface === "debug" && <DebugSurface />}
+          {s.surface === "ledger" && <LedgerSurface />}
+          {s.surface === "history" && <HistorySurface />}
+          {/* Settings, drawn as a surface rather than as a dialog over one. The body is
+              the same panel it was; what it lost is the scrim, the fixed 940 by 660 box
+              and the close button, none of which a place has. */}
+          {s.surface === "settings" && <SettingsSurface />}
+          {/* The four the v3 build has not written yet. Each says so and names the
+              specification section that describes it, because a rail item that switched to
+              a blank rectangle is a silent disabled control and one that was simply missing
+              is the defect the one-list rule exists to prevent. It draws nothing on the
+              eight surfaces above, which is why there is no condition here: the list of
+              which four is the component's, and a copy of it in this switch would be the
+              second list. */}
+          <UnbuiltSurface surface={s.surface} />
+        </Suspense>
 
         {/*
           Zone 4, a sibling of the surface rather than something inside it: it is beside
@@ -1276,189 +1360,6 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
 // ----------------------------------------------------------------- surfaces
 
 /**
- * Terminal: tab strip plus the pane tree. One column, full width.
- *
- * **A tab's panes mount the first time it is shown, and are never unmounted again.**
- * This is not a rendering optimisation missed — it is the opposite, and it is what
- * makes a background command possible at all. `TerminalPane`'s cleanup closes the PTY,
- * so a tab rendered only while selected loses its shell the moment you switch away: a
- * build started in one tab was killed by moving to another, and the Blocks list could
- * never hold a running row because reaching it unmounted the pane that was running.
- *
- * Mounting is deferred to first view rather than done for every tab up front, and the
- * reason is measured rather than theoretical: concurrent login shells contend badly on
- * a real machine — `crates/tervin-app/tests/blocks_end_to_end.rs` has eight of them,
- * two of which sat for thirty seconds without drawing a prompt. Restoring twelve tabs
- * must not begin with twelve `zsh -l` at once, and a tab nobody has opened has nothing
- * running to preserve.
- *
- * The cost of what does stay mounted is real and worth naming: N terminals hold N
- * scrollback buffers and N renderer contexts, and a browser drops the oldest WebGL
- * context somewhere around sixteen. `TerminalPane` already survives that — it disposes
- * the addon on context loss and falls back to the DOM renderer for that pane.
- *
- * `display: none` rather than an off-screen position, so a hidden pane measures zero,
- * `safeFit` declines to resize it, and its shell is never told about a size change it
- * cannot see. `ResizeObserver` fires again when the box comes back, which is the fit.
- */
-function TerminalSurface({ visible }: { visible: boolean }) {
-  const s = useWorkspace();
-  const keymap = useKeymap();
-  const { tabBarPosition, explorerVisible, explorerSide } = s.appearance;
-  const tabsVertical = tabBarPosition === "left" || tabBarPosition === "right";
-  const activeTab = s.tabs.find((t) => t.id === s.activeTabId);
-
-  // Tabs that have been on screen. A ref rather than state, and written during render
-  // rather than in an effect, because it must be true *for this render*: deciding it
-  // afterwards would leave a newly selected tab blank for a frame while its terminal
-  // mounted. Writing it is idempotent, so a double-invoked render changes nothing.
-  const everShown = useRef(new Set<string>());
-  if (visible && s.activeTabId) everShown.current.add(s.activeTabId);
-  // A closed tab's id is never coming back — pane and tab ids are generated per run.
-  for (const id of everShown.current) {
-    if (!s.tabs.some((t) => t.id === id)) everShown.current.delete(id);
-  }
-
-  const panes = (
-    <div
-      className="grow"
-      style={{
-        display: "flex",
-        // Stretch, not centre: centring leaves the divider colour showing as bands
-        // above and below each pane.
-        alignItems: "stretch",
-        minHeight: 0,
-        minWidth: 0,
-        background: "var(--tervin-line)",
-        position: "relative",
-      }}
-    >
-      {s.searchOpen && <SearchOverlay paneId={activeTab?.activePaneId ?? null} />}
-      {!activeTab?.root && (
-        <div className="empty">
-          {/* The chord is the useful half of this sentence, so it is read from the
-              binding rather than written here. Unbound, the sentence says where the
-              action still is instead of naming a key that does nothing: the palette
-              is reachable from the top bar whatever its own chord is. This used to
-              be that branch written out by hand, one of a kind in the product;
-              `Shortcut` is the same decision made in one place for the eleven empty
-              states spec 20.13 puts a route on. */}
-          No panes open.{" "}
-          <Shortcut action="pane.new" otherwise="New pane in the command palette" /> opens
-          one.
-        </div>
-      )}
-      {s.tabs.map((tab) => {
-        if (!tab.root || !everShown.current.has(tab.id)) return null;
-        const shown = visible && tab.id === s.activeTabId;
-        return (
-          <div
-            key={tab.id}
-            style={{ display: shown ? "flex" : "none", flex: 1, minWidth: 0, minHeight: 0 }}
-          >
-            <PaneTree
-              node={tab.root}
-              // Null for a tab nobody is looking at, and for every tab while another
-              // surface is up. `TerminalPane` calls `term.focus()` on the active pane,
-              // and a hidden pane taking focus would send what you type in the History
-              // search box to a shell.
-              activePaneId={shown ? tab.activePaneId : null}
-              zoomedPaneId={tab.zoomedPaneId}
-              onFocus={s.setActivePane}
-              onResize={s.resizeFocusedSplit}
-              onMoveDivider={s.moveFocusedDivider}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
-
-  // The panes and the line under them.
-  //
-  // It was a bordered, rounded frame around both, one per window rather than one per pane,
-  // drawn in the accent, with the terminal inside it. The v3 shell took it away and the
-  // reason is the design's whole first idea: the well *is* the surface, and a frame around
-  // it says the terminal is a thing placed on a page. What is left is the stack, which is
-  // what made the four tab positions one arrangement: the hint belongs to the terminal
-  // rather than to the strip, so with the strip at the bottom it still sits above it and
-  // under the panes.
-  //
-  // **Three properties this element and every ancestor of it may never grow, and the reason
-  // is not taste.** No `filter`, no `transform`, no `opacity` below 1. xterm's canvas and
-  // WebGL renderers draw into their own layers, and any of the three forces the compositor
-  // to rasterise that layer through a second pass: on the WebGL renderer it drops the fast
-  // path outright, and on the canvas renderer it resamples the grid, which is a terminal
-  // rendered blurry. The inactive-pane dim in `PaneTree` is the shape a fade has to take
-  // instead: a sibling layer over the pane, composited once.
-  const well = (
-    <div
-      className="col grow"
-      data-testid="terminal-stack"
-      style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
-    >
-      {panes}
-      <FrameHint keymap={keymap} />
-    </div>
-  );
-
-  // One layout for all four tab positions: the strip and the panes go in a row or a
-  // column, in one order or the other. A branch per side would drift out of step.
-  const withTabs = (
-    <div
-      className={tabsVertical ? "row grow" : "col grow"}
-      style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
-    >
-      {tabBarPosition === "top" || tabBarPosition === "left" ? (
-        <>
-          <TabStrip />
-          {well}
-        </>
-      ) : (
-        <>
-          {well}
-          <TabStrip />
-        </>
-      )}
-    </div>
-  );
-
-  // The tabs, the well and the line of facts under them: the centre column, which is
-  // what the status bar belongs to rather than to the window.
-  //
-  // Inside this wrapper and not beside the explorer, because the explorer is a column
-  // standing between the window edge and the well and the bar describes the pane, not the
-  // tree beside it. The design draws the band under the centre column for the same
-  // reason. `minHeight: 0` again at this level: the bar is `flex: none` and the well
-  // above it must still be allowed to shrink, which a `min-height: auto` default would
-  // refuse the moment a run of output made the panes taller than the window.
-  const centre = (
-    <div className="col grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
-      {withTabs}
-      <StatusBar />
-    </div>
-  );
-
-  if (!explorerVisible) return centre;
-
-  return (
-    <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
-      {explorerSide === "left" ? (
-        <>
-          <ExplorerColumn where="terminal" />
-          {centre}
-        </>
-      ) : (
-        <>
-          {centre}
-          <ExplorerColumn where="terminal" />
-        </>
-      )}
-    </div>
-  );
-}
-
-/**
  * The file explorer's column, with a draggable edge.
  *
  * Width is persisted with the same value the two-column surfaces use, so the layout
@@ -1470,7 +1371,7 @@ function TerminalSurface({ visible }: { visible: boolean }) {
  * would make every query for one of them ambiguous, and a test that silently picked the
  * hidden column would be a test about nothing.
  */
-function ExplorerColumn({ where }: { where: ExplorerSurface }) {
+export function ExplorerColumn({ where }: { where: ExplorerSurface }) {
   const s = useWorkspace();
   const width = Math.max(180, Math.min(s.listColumnWidth, 520));
   const onLeft = s.appearance.explorerSide === "left";
@@ -1507,13 +1408,20 @@ function ExplorerColumn({ where }: { where: ExplorerSurface }) {
 }
 
 /**
- * Review: what the repository looks like, then what changed.
+ * The Review surface with the repository beside it: what the repository looks like, then
+ * what changed.
  *
- * `GitPanel` reports branch, upstream divergence, and any operation in progress — a
- * rebase or merge changes what a commit means, so it belongs beside the diff rather than
- * behind it. It had been written and left unreachable, which a reachability test caught.
+ * `GitPanel` reports branch, upstream divergence, and any operation in progress. A rebase
+ * or merge changes what a commit means, so it belongs beside the diff rather than behind
+ * it. It had been written and left unreachable, which a reachability test caught.
+ *
+ * **`ReviewWithRepository` and not `ReviewSurface`, which is what it was called.** The
+ * import above was `ReviewSurface as ReviewChangesSurface` so that the surface and this
+ * wrapper could both be spelled the same way in one file, which meant the name a reader
+ * met here was whichever of the two they happened to look at first. The surface keeps its
+ * own name and the wrapper says what it wraps.
  */
-function ReviewSurface() {
+function ReviewWithRepository() {
   const s = useWorkspace();
   return (
     <TwoColumn
@@ -1529,7 +1437,7 @@ function ReviewSurface() {
           </div>
         </div>
       }
-      right={<ReviewPanel />}
+      right={<ReviewSurface />}
     />
   );
 }
@@ -1587,141 +1495,27 @@ function ConnectionsOverlay() {
 }
 
 /**
- * Agents: one full-width column, in five zones down the page.
+ * Agents: the file tree beside the surface, and the surface.
  *
- * **It was two columns, and the redesign is why it is not.** The Deck sat in a resizable
- * left column with the selected Thread's timeline beside it, which put the two things a
- * reader comes here for — the questions waiting on them, and the list of agents — into a
- * third of the window, under a `Threads` panel header, with the decisions queue scrolling
- * away above the list. The design draws them as one column at full width and the reason
- * is what each zone is: the surface header, then everything held, then the agents, then
- * one composer under all of it.
+ * The zones are `surfaces/agents/AgentsSurface.tsx` now: the header, the inbox of held
+ * decisions, the table of agents or one Thread's timeline in its place, Tervin's own
+ * background work, and one composer under whichever of the two middle zones is drawn.
  *
- * ```
- *   header              agents · how many need you · New Thread
- *   needs your answer   accent-edged, ordered by what they reach
- *   the agents          hairline rows — or one Thread's timeline, in their place
- *   Tervin's own work   only where there is any
- *   composer            pinned, whichever of the two is above it
- * ```
- *
- * The reference build's title is `2 of 4 agents need you` and both numbers are seeded
- * into the prototype. `agentsHeading` derives them from the Threads this workspace has,
- * through the same partition the top bar's bell counts an agent waiting with.
- *
- * ## Where the Thread timeline went
- *
- * There is no second column for it, so opening a Thread **replaces the agent list** with
- * that Thread's timeline and the header offers the way back. The alternative — pushing
- * the timeline over the whole surface as a detail view — was declined for one reason: it
- * would take the accent-edged queue of held decisions off screen, and a request nobody
- * can see while they read an agent's transcript is a request answered late. The queue and
- * the header are above both, always.
- *
- * Closing the timeline does **not** deselect the agent. Selecting is what the composer
- * sends to; showing is what the middle zone draws. They were one act while the timeline
- * had a column that was always there, and separating them is what lets a reader go back
- * to the list and keep replying to the agent they were reading.
- *
- * `narrow` is gone with the second column. There is nothing to collapse at 720px, which
- * is the same answer Plan and Tasks reached when the redesign made them one column.
+ * What is left here is the one thing that belongs to the window rather than to the
+ * surface. `explorerVisible` and `explorerSide` are answers to "do I want a file tree, and
+ * which side" rather than to "on which surface", and the shortcut means the same thing
+ * wherever it is pressed, so the terminal and the agents read one preference. The tree
+ * belongs on this surface for what a click on a file does: it opens the file, so a reader
+ * following an agent's diff no longer has to leave the agents to look at what changed.
  */
 function AgentsSurface() {
   const s = useWorkspace();
-  /**
-   * The Thread whose timeline the reader has closed, or null.
-   *
-   * State about *this view* and not about the workspace, which is why it is here and not
-   * in the store: it is answering "am I reading the list or a transcript", and leaving
-   * the surface ends the question. It holds the Thread's id rather than a bool so that
-   * selecting a different agent opens that one — a closed timeline is closed for the
-   * Thread it was closed on, not for every Thread after it.
-   */
-  const [closed, setClosed] = useState<string | null>(null);
-  const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
-  const timeline = thread != null && closed !== thread.id;
-
-  const body = (
-    // `grow` and the two `min-*: 0` are the shape every surface here is a flex child of
-    // `<main>` with: without them the column sizes to its content and the scroller inside
-    // has nothing to clip against.
-    <div
-      className="col grow"
-      style={{ gap: "var(--sp-4)", padding: "var(--sp-4)", minWidth: 0, minHeight: 0 }}
-    >
-      <AgentsHeader
-        trailing={
-          timeline && (
-            <button
-              className="btn btn-ghost"
-              style={{ flex: "none" }}
-              data-testid="agents-close-timeline"
-              onClick={() => setClosed(thread.id)}
-              // Named for what the press does. It does not end the Thread, it does not
-              // deselect it, and it does not stop anything — all three are things a
-              // reader could reasonably fear from a control beside a running agent.
-              title={
-                `Show every agent again. "${thread.title}" keeps running, stays selected, ` +
-                `and the composer below still sends to it.`
-              }
-            >
-              All agents
-            </button>
-          )
-        }
-      />
-
-      {/* Zone one, and above everything: the Deck lists *agents* and groups them by
-          state; this lists *decisions*, and the two counts come apart in both directions
-          — a Thread holding three requests is one agent and three questions, and a
-          request with no Thread at all belongs to neither. Above rather than below
-          because a queue that has to be scrolled to is a queue that is answered late,
-          and the whole cost of a late answer is that the agent has stopped waiting. */}
-      <ApprovalInbox />
-
-      {timeline ? (
-        // The timeline in the list's place, inside the same hairline box the list wears
-        // so the swap is one thing becoming another rather than the surface changing
-        // shape. It brings its own composer, which is why none is drawn under it.
-        <div
-          className="col grow"
-          style={{
-            minHeight: 0,
-            border: "1px solid var(--tervin-hairline)",
-            borderRadius: "var(--radius-panel)",
-            overflow: "hidden",
-          }}
-        >
-          <ThreadPanel />
-        </div>
-      ) : (
-        <>
-          {/* The one region that scrolls. The header and the queue above it are pinned,
-              and so is the composer below — a list of agents is the only thing here long
-              enough to need scrolling, and it is the thing a reader scrolls. */}
-          <div className="col grow" style={{ overflow: "auto", minHeight: 0, gap: "var(--sp-4)" }}>
-            <AgentDeck onOpen={() => setClosed(null)} />
-            {/* Below the agents and outside their list. Not an agent, nothing to answer,
-                and its own heading says so. */}
-            <BackgroundWork />
-          </div>
-          <ThreadPanel zone="composer" />
-        </>
-      )}
-    </div>
-  );
+  const body = <AgentsView />;
 
   if (!s.appearance.explorerVisible) return body;
 
-  // The same tree, on the surface where an agent's work is read. It was the terminal's
-  // alone, and the reason it belongs here as well is what a click on a file now does:
-  // it opens the file, so a reader following an agent's diff no longer has to leave the
-  // agents to look at what was changed.
-  //
-  // One preference for both, not two. `explorerVisible` and `explorerSide` are answers to
-  // "do I want a file tree, and which side" rather than to "on which surface", and ⇧⌘E
-  // means the same thing wherever it is pressed. A second flag would be a second thing to
-  // find in Settings and a second state to be wrong about.
+  // A second flag for this surface would be a second thing to find in Settings and a
+  // second state to be wrong about, which is the argument written above.
   return (
     <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
       {s.appearance.explorerSide === "left" ? (
@@ -1951,7 +1745,7 @@ export function badgeFor(
   surface: Surface,
   counts: {
     awaitingPlan: number;
-    decisions: number;
+    waitingAgents: number;
     changed: number;
     logErrors: number;
   },
@@ -1964,22 +1758,27 @@ export function badgeFor(
       reads: `${counts.awaitingPlan} waiting for your decision`,
     };
   }
-  // Decisions, not Threads, and the swap is the same argument the Debug badge makes one
-  // arm down. A count of what is *running* is lit for most of a working session — an
-  // agent running is the ordinary state, not a call for attention — and a badge that is
-  // usually lit is one people stop reading. A decision waiting is the opposite: it is the
-  // one number in the bar with a clock on it, because an ACP agent waits as long as you
-  // take and a Claude Code hook waits about three and a half seconds.
+  // Agents waiting on you, not agents running, which is the same argument the Debug badge
+  // makes one arm down. A count of what is running is lit for most of a working session,
+  // because an agent running is the ordinary state rather than a call for attention, and a
+  // badge that is usually lit is one people stop reading. An agent that has stopped to ask
+  // is the opposite: it is the one number in the bar with a clock on it, because an ACP
+  // agent waits as long as you take and a Claude Code hook waits about three and a half
+  // seconds.
   //
-  // `decisions` rather than Threads-in-a-waiting-state, because those are two different
-  // numbers and this is the one a person can act on: a Thread holding three requests is
-  // one agent and three questions, and a request with no Thread at all — a command you
-  // typed that a rule held — belongs to no Thread's count.
-  if (surface === "agents" && counts.decisions > 0) {
+  // **Rows and not decisions, and the pair the badge names is what settles it.** The badge
+  // sits on the rail beside the surface's name, so what it counts has to be what that
+  // surface's list holds: the Agents table has one row per agent, and a Thread holding
+  // three requests is one row. The other number is on the surface and says so, in the
+  // inbox's own heading, which counts questions rather than agents. `waitingAgents` is
+  // `threadsNeedingUser`, which is `waitingOnYou` over the whole state, and it is what the
+  // surface's title, the top bar's chip and its live region are all drawn from, so the four
+  // cannot disagree. `waitingPhrase` writes the sentence for the same reason.
+  if (surface === "agents" && counts.waitingAgents > 0) {
     return {
-      count: counts.decisions,
-      title: "Decisions waiting on you",
-      reads: `${counts.decisions} decision${counts.decisions === 1 ? "" : "s"} waiting on you`,
+      count: counts.waitingAgents,
+      title: "Agents waiting on you",
+      reads: waitingPhrase(counts.waitingAgents),
     };
   }
   if (surface === "review" && counts.changed > 0) {
@@ -2258,6 +2057,12 @@ export function TabStrip({
       ref={stripRef}
       className={vertical ? "col" : "row"}
       role="tablist"
+      // Named, because `role="tablist"` no longer identifies this strip inside the
+      // surface area: the Terminal surface's composer draws the route pair as a Glow
+      // `Segmented`, which is a tablist too, and the dock draws a second one. A query
+      // that found the strip by its role alone would now pick whichever came first in
+      // document order, which is the same ambiguity `ExplorerColumn` names above.
+      data-testid="pane-tab-strip"
       aria-orientation={vertical ? "vertical" : "horizontal"}
       // No border, no background, no radius, in any of the four positions. The strip is
       // part of zone 3 and the well below it is the subject; a rule between the two would
@@ -3084,7 +2889,7 @@ const ZONE_HINT_ACTIONS = ["pane.split.right", "inspector.toggle"];
  * `data-testid` is still `zone-hint`. It names which zone the hint belongs to and that
  * has not changed; renaming it would only cost every test that reads it its history.
  */
-function FrameHint({ keymap }: { keymap: Keymap }) {
+export function FrameHint({ keymap }: { keymap: Keymap }) {
   const bindings = keymap.all();
   const hints = ZONE_HINT_ACTIONS.map((id) => {
     const keys = keymap.keysFor(id);

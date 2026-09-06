@@ -27,9 +27,28 @@ export type ToggleProps = {
   onChange: (on: boolean) => void;
   /** What this switch is. Required: the control draws no text of its own. */
   label: string;
+  /**
+   * The element a screen reader should read as this switch's description.
+   *
+   * `Button`'s prop of the same name, for the same reason and with the same rule: an
+   * explanation belongs in a description rather than in the name, because the name is what
+   * a rotor lists and what a voice-control user has to say. A settings row draws the
+   * sentence beside the switch and points at it with this; the label stays the label.
+   *
+   * A disabled switch's own reason still wins, below, because that is the one sentence
+   * this component exists to guarantee is heard.
+   */
+  describedBy?: string;
 } & ({ disabled?: false; disabledReason?: never } | { disabled: true; disabledReason: string });
 
-export function Toggle({ on, onChange, label, disabled, disabledReason }: ToggleProps) {
+export function Toggle({
+  on,
+  onChange,
+  label,
+  describedBy,
+  disabled,
+  disabledReason,
+}: ToggleProps) {
   // Per instance: two disabled switches in one Settings section would otherwise share an
   // id, and the second reason would be unreachable.
   const reasonId = useId();
@@ -42,7 +61,7 @@ export function Toggle({ on, onChange, label, disabled, disabledReason }: Toggle
         className={`glow-toggle${on ? " is-selected" : ""}`}
         aria-checked={on}
         aria-label={label}
-        aria-describedby={disabled ? reasonId : undefined}
+        aria-describedby={disabled ? reasonId : describedBy}
         disabled={disabled}
         // The position being moved *to*, not the one it is in: a caller that received the
         // current value would have to invert it, and inverting it is where a switch that

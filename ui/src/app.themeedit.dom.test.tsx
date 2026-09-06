@@ -128,6 +128,8 @@ describe("saving a palette while the workspace follows the system", () => {
 
     // Through the real Settings route: Edit is offered because the applied palette is
     // one the user wrote, which is the only case that reaches this editor with `editing`.
+    // Waited for, because Settings is fetched when it is opened.
+    await waitFor(() => required('[data-testid="theme-edit"]'));
     act(() => fireEvent.click(required('[data-testid="theme-edit"]')));
 
     const viewport = await waitFor(() => required(".xterm-viewport"));
@@ -173,6 +175,8 @@ describe("saving a palette while the workspace follows the system", () => {
     await act(async () => {
       useWorkspace.setState({ surface: "settings" });
     });
+    // Waited for, because Settings is fetched when it is opened.
+    await waitFor(() => required('[data-testid="theme-new"]'));
     act(() => fireEvent.click(required('[data-testid="theme-new"]')));
 
     // The sentence that used to be needed here is gone with the pair it was about:

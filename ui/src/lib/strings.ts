@@ -404,6 +404,10 @@ export const STRINGS = {
 
   "ledger.seal.check": "Check the seal",
   "ledger.seal.checking": "Checking…",
+  // Why the control cannot be pressed again while it is running. Glow's `Button` demands
+  // a reason for every disabled control and this is the one: the walk is the thing the
+  // reader is waiting for, so saying so is the whole answer.
+  "ledger.seal.checkRunning": "the walk is running",
   "ledger.seal.export": "Export the ledger",
   "ledger.seal.exportRefused":
     "Tervin has no route that writes the ledger out, so this would produce nothing.",
@@ -746,6 +750,47 @@ export const STRINGS = {
   "deck.forget": "Forget",
   "deck.forget.why": "Forget “{title}”: the timeline goes, its Blocks stay",
 
+  /* ------------------------------------------------------------- the Agents surface
+   *
+   * The inbox over the table. Its group words, its filter and its clock reuse the Deck's
+   * keys above, because the words did not change with the place; what is new here is the
+   * table's own columns and the three of them that are an absence rather than a value.
+   */
+
+  "agents.line": "Each row says whether Tervin can stop that agent.",
+  "agents.table.label": "Agents",
+  "agents.controls.label": "Narrow the agents",
+  "agents.filter.idle.why":
+    "Idle or unknown. A state this build cannot read is not an idle agent, and both land here.",
+  "agents.role.none": "no role",
+  "agents.role.why": "The profile this Thread was started from.",
+  "agents.role.none.why":
+    "No profile answers for this Thread, and a runtime id names a program rather than a job. Roles of their own arrive in phase 3.",
+  "agents.spec.none": "no spec",
+  "agents.spec.none.why":
+    "Nothing in this build writes a spec, so no Thread has one to link to. The Specs surface fills this in phase 3.",
+  "agents.duration.why":
+    "Between the first thing this Thread was seen doing and the last. A running Thread's last thing has not finished, so it counts up.",
+  "agents.duration.none.why":
+    "Nothing was observed on this Thread, so there are no two ends to measure between. A Thread read back from the database has no events until it is opened.",
+  "agents.isolation.worktree": "Worktree",
+  "agents.isolation.shared": "Shared",
+  // The word for a column whose value nobody observed. One key for the two columns that
+  // can be unobserved, because they are the same claim about two different facts, and a
+  // second spelling of it is how "not recorded" and "unknown" come to sit side by side in
+  // one table. Never a zero and never a dash: a dash reads as a value somebody chose.
+  "agents.absent": "not recorded",
+  "agents.isolation.none.why":
+    "Tervin did not place this Thread, so where its edits land is not something Tervin watched being decided.",
+  "agents.kebab.terminal": "Open in Terminal",
+  "agents.timeline.close": "All agents",
+  "agents.timeline.close.why":
+    "Show every agent again. “{title}” keeps running, stays selected, and the composer below still sends to it.",
+  "agents.inbox.way": "Your answers are in the Ledger.",
+  "agents.rebuild": "Rebuild index",
+  "agents.rebuild.why":
+    "Walk the project again. The row it adds below says what the walk found, or why it stopped.",
+
   /* ------------------------------------------------------------------ the Thread panel */
 
   "thread.profile.shadowed":
@@ -832,6 +877,11 @@ export const STRINGS = {
   "thread.composer.start": "Describe a task. @ attaches a file, ⌘⏎ sends.",
   "thread.composer.label": "Prompt",
   "thread.attachments.clear": "Clear",
+  // Said before the prompt goes, because this is what will leave the machine. The count is
+  // the lead rather than a badge: a reader scanning a composer reads the sentence.
+  "thread.attachments.lead":
+    "{n, plural, one {# attachment goes with this prompt} other {# attachments go with this prompt}}",
+  "thread.attachments.remove": "Remove",
 
   "thread.held":
     "{n, plural, one {Held by Tervin. Sent when this turn ends.} other {Held by Tervin. Sent in order, one per turn, starting when this turn ends. # waiting.}}",
@@ -844,6 +894,38 @@ export const STRINGS = {
   "thread.send.hold": "Hold",
   "thread.send.send": "Send",
   "thread.send.start": "Start Thread",
+  // Offered only where the runtime declared it can be interrupted. Where it did not, the
+  // button stays a disabled Send carrying the runtime's own reason: a Stop that stops
+  // nothing is the silent control the design system rejects.
+  "thread.send.stop": "Stop",
+
+  // The Threads column on the Terminal surface. Its group headings, its filter and its
+  // rename reuse the Deck's keys above, because the words did not change with the place;
+  // what is new here is the card's own readings.
+  "threads.column.label": "Threads",
+  "threads.rate": "{rate} tok/s",
+  "threads.rate.why":
+    "Measured between the last two usage snapshots this runtime sent. Not an average of the run.",
+  "threads.deadline.open": "waits for your answer",
+  "threads.deadline.open.why": "The agent waits for as long as you take.",
+  "threads.deadline.hook": "held about 3.5 seconds",
+  "threads.deadline.hook.why":
+    "A Claude Code hook: held about 3.5 seconds, then the tool call proceeds.",
+  "threads.deadline.passed": "too late to stop it",
+  "threads.kebab.pause": "Pause",
+  "threads.kebab.kill": "Kill",
+  "threads.kebab.bundle": "Copy context bundle",
+  "threads.kebab.window": "Open in new window",
+  "threads.kebab.reason.record":
+    "This Thread is a record rather than a running session, so there is nothing to pause or end. Tervin also has no command that opens a second window on a Thread.",
+  "threads.kebab.reason.window":
+    "Tervin has no command that opens a second window on a Thread, so Open in new window does nothing yet.",
+  "threads.kebab.reason.both":
+    "This runtime has not reported that a turn can be interrupted, and Tervin has no command that opens a second window on a Thread.",
+  "threads.bundle.copied":
+    "The briefing is on the clipboard. Nothing was sent: paste it wherever you want it read.",
+  "threads.bundle.refused":
+    "The briefing was built and the clipboard refused it, so nothing was copied.",
 
   "thread.model.label": "Model",
   "thread.model.why": "Which model a Thread starts with.{scope}",
@@ -1476,6 +1558,51 @@ export const STRINGS = {
   "settings.field.cursorStyle": "Cursor style",
   "settings.field.dimInactivePanes": "Dim inactive panes",
   "settings.field.keyVariable": "Key variable name (optional)",
+  // The two names that were placeholders until Settings was composed from Glow. A
+  // placeholder disappears the moment somebody types, so a field whose only name is its
+  // placeholder is a field with no name at all once it has a value in it.
+  "settings.field.name": "Name",
+  "settings.field.endpointUrl": "Address",
+  "settings.field.acpCommand": "Command",
+  // What a profile that names no palette follows. It was the first `<option>` of a native
+  // select and is a row of Glow's `Select` now, so it needs a name of its own.
+  "settings.placeholder.workspacePalette": "Workspace palette",
+
+  // The settings sub-nav: the design's eight sections and the ninth beside them, each
+  // with the one line under its title. Here rather than as literals in the section model
+  // for the reason this catalogue exists: a name and a sentence a reader sees are copy,
+  // and the group lines beside them were already keys, so one convention rather than two.
+  //
+  // The five that are not built read as what the phase will bring rather than as a
+  // description of a live section, so the line and the `Empty` under it agree instead of
+  // the line promising a section the surface then says is absent.
+  "settings.nav.appearance": "Appearance",
+  "settings.nav.appearance.line":
+    "The chrome, the terminal palette, the fonts, the renderer, and the profiles a pane opens with.",
+  "settings.nav.providers": "Model providers",
+  "settings.nav.providers.line":
+    "Phase 4 brings providers: Anthropic, OpenAI, Google and the local endpoints, each with a key and what it answered.",
+  "settings.nav.isolation": "Isolation defaults",
+  "settings.nav.isolation.line":
+    "Phase 4 brings isolation: the default tier, the image, what is mounted, and whether docker and runsc were found.",
+  "settings.nav.integrations": "Integrations",
+  "settings.nav.integrations.line":
+    "Phase 8 brings integrations: GitHub, Slack, the trackers a board syncs with, and the MCP connectors.",
+  "settings.nav.policy": "Policy",
+  "settings.nav.policy.line":
+    "What an agent may run, what it may reach, how much Tervin explains, and what starts without being typed.",
+  "settings.nav.team": "Team",
+  "settings.nav.team.line":
+    "Phase 8 brings Team: single sign-on, provisioning, and what each role may do in Tervin Rules terms.",
+  "settings.nav.notifications": "Notifications",
+  "settings.nav.notifications.line":
+    "What Tervin posts to Notification Center, and what this unsigned build cannot post at all.",
+  "settings.nav.board": "Board rules",
+  "settings.nav.board.line":
+    "Phase 6 brings board rules: what moves a card, what a column admits, and what a transition starts.",
+  "settings.nav.advanced": "Advanced",
+  "settings.nav.advanced.line":
+    "The keyboard, the shell hook, the terminal profiles, the agents, the bridge, the hosts, the Ledger, macOS, and what this build is.",
   "settings.field.scope": "Scope",
   "settings.field.scrollbackLinesPerPane": "Scrollback lines per pane",
   "settings.field.settings": "Settings",
@@ -1722,6 +1849,10 @@ export const STRINGS = {
     "No level removes a safety confirmation or changes what an agent is allowed to do.",
   "settings.chrome.hint":
     "The same layout and type on a different token set. The well stays dark under both, so a program's colours do not move.",
+  // On each of the three chrome buttons rather than once under the row, because Glow's
+  // rule is that a disabled control carries its own reason: a reader lands on a control,
+  // not on the row above it. Short, because it is drawn three times.
+  "settings.chrome.systemDeciding": "the system is choosing",
   "triggers.project.hint":
     "Committed to the repository in .tervin/triggers.toml and read from it. Tervin does not write .tervin/, so they are listed here and changed there. They match this project's output already, because matching runs nothing; what waits for the answer about that directory is the command a trigger runs and the Thread it starts.",
   "triggers.editing.hint": "Nothing here is in force until the set is saved.",

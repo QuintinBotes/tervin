@@ -100,4 +100,32 @@ describe("the Glow chip", () => {
     const { container } = render(<Chip kind="filter" label="All" />);
     expect(container.querySelector(".glow-chip-badge")).toBeNull();
   });
+
+  it("carries_the_whole_of_a_scope_a_filter_label_had_to_abbreviate", () => {
+    // A filter row is a row of one-word chips, so a scope whose name is a sentence arrives
+    // here shortened: "Uncommitted" for "Uncommitted changes in your project directory".
+    // The tooltip is where the rest of it goes, and it is on the control rather than beside
+    // it because a row of five chips has no room for five explanations.
+    //
+    // Only on the pressable kinds. A runtime tag and a task key are labels rather than
+    // controls, `docs/INDICATION.md` records that a tooltip may never open in the shipped
+    // webview, and a `title` on a `<span>` nobody can reach is a sentence with no reader at
+    // all. Both halves are asserted, because the absence is the decision.
+    const filter = render(
+      <Chip
+        kind="filter"
+        label="Uncommitted"
+        title="Uncommitted changes in your project directory"
+        onPress={() => {}}
+      />,
+    );
+    expect(filter.container.querySelector("button")!.getAttribute("title")).toBe(
+      "Uncommitted changes in your project directory",
+    );
+    cleanup();
+
+    const tag = render(<Chip kind="runtime" label="claude-code" title="Claude Code" />);
+    expect(tag.container.querySelector("button")).toBeNull();
+    expect(tag.container.querySelector("span")!.getAttribute("title")).toBeNull();
+  });
 });
