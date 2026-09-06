@@ -164,7 +164,12 @@ cannot say is in `docs/TESTING.md`.
       dashboard's snapshot. `ui/src/lib/warden-pipeline.test.ts` drives it as a process.
       in progress. The Warden CLI it shells out to does not have `convert` or `ingest`
       yet, so steps 4 to 7 are written to the agreed contract and have not been run
-      against a build that answers them.
+      against a build that answers them. The first review round is folded in: the agent
+      step builds with `pnpm e2e:build` so the window serves this commit's bundle, the
+      convert step empties `artifacts/warden/ctrf/` before it fills it, the vitest
+      conversion is rooted at the checkout, the endpoint the model will be called at is
+      printed before anything is built, and `--artifacts-dir` keeps the tests out of the
+      tree's own `artifacts/`.
 - [ ] `tests/e2e/warden-reporter.ts`, `.warden/requirements.yaml` and `.warden/cuj/surfaces.yaml`. open.
 - [ ] `warden.config.ts` gains the browser engine, the two viewports, the store path and the journey directory. open.
 

@@ -45,7 +45,7 @@ Seven steps, each of them skippable with `--suite`, in this order.
 | `e2e` | `pnpm e2e`, the WebdriverIO lane against the real window | `artifacts/e2e/warden/*.json` and the per scenario PNGs |
 | `convert` | `warden convert` over each of the three | `artifacts/warden/ctrf/*.json` |
 | `ingest` | `warden ingest` with `.warden/requirements.yaml` | the store at `artifacts/warden/warden.sqlite` |
-| `agent` | one journey from `.warden/cuj/surfaces.yaml` through the real window | `artifacts/warden/agent/exploratory.json` and its screenshots |
+| `agent` | `pnpm e2e:build`, then one journey from `.warden/cuj/surfaces.yaml` through the real window | `artifacts/warden/agent/exploratory.json` and its screenshots |
 | `snapshot` | the dashboard's snapshot over the store and the agent reports | the dashboard's own generated data |
 
 Three inputs are Tervin's own rather than a tool's output. `.warden/requirements.yaml`
@@ -64,6 +64,25 @@ An `unlinked:` line does stop it. `warden ingest` prints one for every test key 
 requirement names that no ingested execution produced, and a key that resolves to nothing
 is a requirement claiming coverage nobody observed. The pipeline fails on it and says that
 `.warden/requirements.yaml` is the file to fix.
+
+Everything under `artifacts/warden/` is derived, and two parts of it are emptied rather than
+written over. The vitest report goes before the suite runs, so a run that dies before the
+reporter writes cannot leave the previous report for the convert step to read as this run's;
+and `artifacts/warden/ctrf/` goes before the conversions, because the ingest step is handed
+that whole directory and a report this run did not rewrite would otherwise be ingested as an
+execution of this run's commit. `--artifacts-dir` moves all of it somewhere else, which is
+what this script's own tests pass so that running them leaves nothing behind here.
+
+The window the agent drives is built by `pnpm e2e:build`, not by the `cargo build` half of
+it. That binary embeds the bundle `pnpm build` writes to `ui-dist`, so building only the
+Rust half serves whichever bundle was there already and the agent then photographs and
+reports on a tree that is not this commit's.
+
+The agent's endpoint is named before anything is built. `ANTHROPIC_API_KEY` is
+api.anthropic.com; `OPENAI_API_KEY` on its own is api.openai.com; the same key with
+`OPENAI_BASE_URL` is whatever that URL says, which here is usually LM Studio on the machine.
+The run prints which of them it will call, because the difference between the second and the
+third is whether the window's page text and its screenshots leave this machine.
 
 ### What is real, and what is absent
 

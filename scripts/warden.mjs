@@ -69,8 +69,14 @@ const NEEDS_WARDEN = ["convert", "ingest", "agent", "snapshot"];
  */
 const DEFAULT_WARDEN_CLI = path.resolve(repoRoot, "..", "warden", "packages", "cli", "dist", "bin", "warden.js");
 
-/** Everything this run writes, under the already-gitignored `artifacts/`. */
-const OUT = path.join(repoRoot, "artifacts", "warden");
+/**
+ * Everything a run writes, unless `--artifacts-dir` says somewhere else.
+ *
+ * Under the already-gitignored `artifacts/`, and overridable for one reason: this script's
+ * own tests run it as a real process, and a test that wrote into the tree's `artifacts/`
+ * would leave a previous run's store and logs behind for the next real run to convert.
+ */
+const DEFAULT_OUT = path.join(repoRoot, "artifacts", "warden");
 
 /**
  * The column this command's prose wraps at, matching `scripts/test-counts.mjs`.
@@ -121,7 +127,8 @@ const usage = [
   "                        (default: $WARDEN_CLI, else a sibling warden checkout)",
   "  --port <n>            the port the window serves WebDriver on (default: 4444)",
   "  --db <path>           the store to ingest into",
-  "                        (default: artifacts/warden/warden.sqlite)",
+  "                        (default: <artifacts-dir>/warden.sqlite)",
+  "  --artifacts-dir <dir> where this run writes (default: artifacts/warden)",
   "  --requirements <path> the requirements file to link against",
   "                        (default: .warden/requirements.yaml)",
   "  --agent-provider <n>  passed to the agent as --provider (anthropic, openai, ...)",
@@ -130,8 +137,9 @@ const usage = [
   "  --dry-run             print the plan and run nothing",
   "  --help                print this and exit",
   "",
-  "The agent needs a model. Set ANTHROPIC_API_KEY, or OPENAI_API_KEY with OPENAI_BASE_URL",
-  "and --agent-provider openai --agent-model <id> for a local OpenAI-compatible server.",
+  "The agent needs a model. Set ANTHROPIC_API_KEY; or OPENAI_API_KEY on its own for the",
+  "OpenAI cloud; or OPENAI_API_KEY with OPENAI_BASE_URL and --agent-provider openai",
+  "--agent-model <id> for a local OpenAI-compatible server such as LM Studio.",
 ].join("\n");
 
 async function main(argv) {
@@ -170,23 +178,30 @@ async function main(argv) {
   }
 
   const model = modelFromEnvironment(args);
-  if (plan.includes("agent") && model === null) {
-    console.error(
-      paragraph(
-        `warden: the agent step needs a model and no key is set. Export ANTHROPIC_API_KEY, ` +
-          `or OPENAI_API_KEY with OPENAI_BASE_URL and --agent-provider openai ` +
-          `--agent-model <id> for a local OpenAI-compatible server such as LM Studio. ` +
-          `Warden's --stub-provider is deliberately not used here: it calls no model and ` +
-          `writes a report anyway, and that report reaches the dashboard's findings panel ` +
-          `looking exactly like a run where an agent looked and found nothing.`,
-      ),
-    );
-    return 2;
+  if (plan.includes("agent")) {
+    if (model === null) {
+      console.error(
+        paragraph(
+          `warden: the agent step needs a model and no key is set. Export ANTHROPIC_API_KEY; ` +
+            `or OPENAI_API_KEY on its own for the OpenAI cloud; or OPENAI_API_KEY with ` +
+            `OPENAI_BASE_URL and --agent-provider openai --agent-model <id> for a local ` +
+            `OpenAI-compatible server such as LM Studio. ` +
+            `Warden's --stub-provider is deliberately not used here: it calls no model and ` +
+            `writes a report anyway, and that report reaches the dashboard's findings panel ` +
+            `looking exactly like a run where an agent looked and found nothing.`,
+        ),
+      );
+      return 2;
+    }
+    // Printed here, before the first suite and so before anything is built, because which
+    // endpoint the run will call is the one preflight answer a person cannot get back
+    // afterwards: the agent sends the window's page text and its screenshots to it.
+    console.log(`${paragraph(modelSentence(args))}\n`);
   }
 
-  fs.mkdirSync(path.join(OUT, "ctrf"), { recursive: true });
-  fs.mkdirSync(path.join(OUT, "logs"), { recursive: true });
-  fs.mkdirSync(path.join(OUT, "agent"), { recursive: true });
+  fs.mkdirSync(path.join(args.out, "ctrf"), { recursive: true });
+  fs.mkdirSync(path.join(args.out, "logs"), { recursive: true });
+  fs.mkdirSync(path.join(args.out, "agent"), { recursive: true });
 
   const failures = [];
   const record = (name, why) => {
@@ -236,14 +251,15 @@ const STEPS = {
    *
    * `--maxWorkers=4` because CLAUDE.md's Commands block says so, and it says so because an
    * uncapped run starved on a loaded machine with no assertion failure anywhere. The
-   * output file is written relative to vitest's own root, which `vite.config.ts` sets to
-   * `ui`, so the path here climbs out of it.
+   * output file is named absolutely because vitest resolves a relative one against its own
+   * root, which `vite.config.ts` sets to `ui`, and `--artifacts-dir` can be anywhere.
    */
-  async vitest() {
+  async vitest(args) {
+    const report = path.join(args.out, "vitest.json");
     // Removed before the run rather than trusted to be overwritten. A run that dies before
     // the reporter writes leaves the previous run's report in place, and every step after
     // this one would then convert and ingest last week's results as this run's.
-    fs.rmSync(path.join(OUT, "vitest.json"), { force: true });
+    fs.rmSync(report, { force: true });
 
     const result = await run("vitest", "pnpm", [
       "exec",
@@ -251,12 +267,12 @@ const STEPS = {
       "run",
       "--reporter=default",
       "--reporter=json",
-      `--outputFile.json=../artifacts/warden/vitest.json`,
+      `--outputFile.json=${report}`,
       "--maxWorkers=4",
-    ], { log: path.join(OUT, "logs", "vitest.log") });
+    ], { log: path.join(args.out, "logs", "vitest.log") });
 
-    if (!fs.existsSync(path.join(OUT, "vitest.json"))) {
-      return `vitest wrote no report to artifacts/warden/vitest.json, so there is nothing to convert`;
+    if (!fs.existsSync(report)) {
+      return `vitest wrote no report to ${short(report)}, so there is nothing to convert`;
     }
     // Non-zero here is a red suite, which is a result rather than a broken step: the
     // report exists and carries the failures into the store.
@@ -271,8 +287,8 @@ const STEPS = {
    * as an interrupted one. A count taken off a fail-fast log is wrong by construction, and
    * this log is about to become one.
    */
-  async cargo() {
-    const log = path.join(OUT, "cargo.log");
+  async cargo(args) {
+    const log = path.join(args.out, "cargo.log");
     const result = await run("cargo", "cargo", ["test", "--workspace", "--no-fail-fast"], { log });
 
     if (!fs.existsSync(log)) return `no log was written to ${short(log)}`;
@@ -289,9 +305,9 @@ const STEPS = {
   async e2e(args) {
     const result = args.skipBuild
       ? await run("e2e", "pnpm", ["exec", "wdio", "run", "tests/e2e/wdio.conf.ts"], {
-          log: path.join(OUT, "logs", "e2e.log"),
+          log: path.join(args.out, "logs", "e2e.log"),
         })
-      : await run("e2e", "pnpm", ["e2e"], { log: path.join(OUT, "logs", "e2e.log") });
+      : await run("e2e", "pnpm", ["e2e"], { log: path.join(args.out, "logs", "e2e.log") });
 
     const reports = wdioReports();
     if (reports.length === 0) {
@@ -307,54 +323,32 @@ const STEPS = {
   /**
    * Each suite's own output, turned into the one format the store reads.
    *
-   * `--repo-root ui` for vitest and for no other, because vitest's own root is `ui/` and
-   * `.warden/requirements.yaml` writes its keys as `<path relative to ui/>::<full name>`.
-   * A repository-relative path here would make every requirement key miss by one segment
-   * and every one of them would come back as `unlinked:`.
+   * The jobs are `convertJobs` below, which the dry run prints, so what is planned and what
+   * is executed are one list read twice.
    */
   async convert(args) {
-    const ctrf = path.join(OUT, "ctrf");
-    const jobs = [];
-
-    const vitestJson = path.join(OUT, "vitest.json");
-    if (fs.existsSync(vitestJson)) {
-      jobs.push({
-        name: "vitest",
-        argv: ["convert", "--from", "vitest-json", vitestJson, "--out", path.join(ctrf, "vitest.json"), "--repo-root", path.join(repoRoot, "ui")],
-      });
-    }
-
-    const cargoLog = path.join(OUT, "cargo.log");
-    if (fs.existsSync(cargoLog)) {
-      jobs.push({
-        name: "cargo",
-        argv: ["convert", "--from", "cargo-log", cargoLog, "--out", path.join(ctrf, "cargo.json")],
-      });
-    }
-
-    // One CTRF report per spec file rather than one for the lane, so the store keeps the
-    // provenance `warden ingest` builds an execution from: a spec that never ran is an
-    // absent report rather than a report that quietly lost its scenarios.
-    for (const report of wdioReports()) {
-      const stem = path.basename(report, ".json");
-      jobs.push({
-        name: `e2e ${stem}`,
-        argv: ["convert", "--from", "wdio-json", report, "--out", path.join(ctrf, `e2e-${stem}.json`)],
-      });
-    }
+    const jobs = convertJobs(args).filter((job) => fs.existsSync(job.input));
 
     if (jobs.length === 0) {
       return (
-        `nothing to convert: none of artifacts/warden/vitest.json, artifacts/warden/cargo.log ` +
-        `or artifacts/e2e/warden/*.json is there. Run the suites first, or ask for them with ` +
-        `--suite vitest,cargo,e2e,convert.`
+        `nothing to convert: none of ${short(path.join(args.out, "vitest.json"))}, ` +
+        `${short(path.join(args.out, "cargo.log"))} or artifacts/e2e/warden/*.json is there. ` +
+        `Run the suites first, or ask for them with --suite vitest,cargo,e2e,convert.`
       );
     }
+
+    // Emptied before it is filled, rather than written over. The ingest step is handed this
+    // whole directory, so a report this run does not rewrite is ingested as this run's: a
+    // spec that has since been deleted, or a lane that produced fewer files than last time,
+    // would come back as an execution of a HEAD that never produced it.
+    const ctrf = path.join(args.out, "ctrf");
+    fs.rmSync(ctrf, { recursive: true, force: true });
+    fs.mkdirSync(ctrf, { recursive: true });
 
     const failed = [];
     for (const job of jobs) {
       const result = await run(`convert ${job.name}`, process.execPath, [args.warden, ...job.argv], {
-        log: path.join(OUT, "logs", `convert-${job.name.replace(/\W+/g, "-")}.log`),
+        log: path.join(args.out, "logs", `convert-${job.name.replace(/\W+/g, "-")}.log`),
       });
       if (result.code !== 0) failed.push(job.name);
     }
@@ -384,7 +378,7 @@ const STEPS = {
       "--db",
       args.db,
       "--reports",
-      path.join(OUT, "ctrf"),
+      path.join(args.out, "ctrf"),
       "--requirements",
       args.requirements,
       "--environment",
@@ -397,7 +391,7 @@ const STEPS = {
     if (sha !== null) argv.push("--trigger-ref", sha);
 
     const result = await run("ingest", process.execPath, argv, {
-      log: path.join(OUT, "logs", "ingest.log"),
+      log: path.join(args.out, "logs", "ingest.log"),
     });
 
     const unlinked = result.text
@@ -453,24 +447,30 @@ const STEPS = {
     }
 
     if (!args.skipBuild) {
-      const built = await run("build the e2e binary", "cargo", ["build", "-p", "tervin-app", "--features", "e2e"], {
-        log: path.join(OUT, "logs", "agent-build.log"),
+      // `pnpm e2e:build` whole, and not the `cargo build` half of it. That script is
+      // `pnpm build && cargo build -p tervin-app --features e2e`, and the binary embeds the
+      // bundle `pnpm build` writes to `ui-dist`, which `tauri.conf.json` names as
+      // `frontendDist`. Building only the Rust half against a stale `ui-dist` launches a
+      // window serving a UI that is not this commit's, and the agent then photographs and
+      // reports on a tree nobody asked about while the step says the build was clean.
+      const built = await run("build the window", "pnpm", ["e2e:build"], {
+        log: path.join(args.out, "logs", "agent-build.log"),
       });
-      if (built.code !== 0) return `the e2e binary did not build (exit ${built.code})`;
+      if (built.code !== 0) return `the end-to-end build failed (exit ${built.code})`;
     }
     if (!fs.existsSync(binary)) {
       return (
         `there is no binary at ${short(binary)}. The window serves WebDriver from a plugin ` +
-        `behind the \`e2e\` Cargo feature, so it has to be \`pnpm e2e:build\`; drop ` +
-        `--skip-build and this step builds it.`
+        `behind the \`e2e\` Cargo feature and serves the UI from the bundle that build ` +
+        `embeds, so it has to be \`pnpm e2e:build\`; drop --skip-build and this step runs it.`
       );
     }
 
-    const home = path.join(OUT, "home");
+    const home = path.join(args.out, "home");
     fs.rmSync(home, { recursive: true, force: true });
     fs.mkdirSync(home, { recursive: true });
 
-    const appLog = fs.openSync(path.join(OUT, "logs", "agent-app.log"), "w");
+    const appLog = fs.openSync(path.join(args.out, "logs", "agent-app.log"), "w");
     console.log(`  launching ${short(binary)} with TAURI_WEBDRIVER_PORT=${args.port}, HOME=${short(home)}`);
     const app = spawn(binary, [], {
       env: {
@@ -495,7 +495,7 @@ const STEPS = {
     });
 
     try {
-      const ready = await waitForWebDriver(args.port, () => died);
+      const ready = await waitForWebDriver(args.port, () => died, path.join(args.out, "logs", "agent-app.log"));
       if (ready !== null) return ready;
 
       const argv = [
@@ -508,15 +508,15 @@ const STEPS = {
         "--cuj",
         cuj,
         "--artifacts-dir",
-        OUT,
+        args.out,
         "--output",
-        path.join(OUT, "agent", "exploratory.json"),
+        path.join(args.out, "agent", "exploratory.json"),
       ];
       if (model.provider !== null) argv.push("--provider", model.provider);
       if (model.model !== null) argv.push("--model", model.model);
 
       const result = await run("agent", process.execPath, argv, {
-        log: path.join(OUT, "logs", "agent.log"),
+        log: path.join(args.out, "logs", "agent.log"),
       });
       return result.code === 0 ? null : `warden agent exited ${result.code}`;
     } finally {
@@ -543,10 +543,10 @@ const STEPS = {
     }
 
     const result = await run("snapshot", "pnpm", ["--dir", dashboard, "snapshot"], {
-      log: path.join(OUT, "logs", "snapshot.log"),
+      log: path.join(args.out, "logs", "snapshot.log"),
       env: {
         WARDEN_STORE: args.db,
-        WARDEN_AGENT_REPORTS: path.join(OUT, "agent"),
+        WARDEN_AGENT_REPORTS: path.join(args.out, "agent"),
       },
     });
     return result.code === 0 ? null : `the dashboard snapshot exited ${result.code}`;
@@ -565,42 +565,110 @@ function howToSeeIt(args) {
 }
 
 // ---------------------------------------------------------------------------------------
-// The plan.
+// The conversions, and the plan.
 // ---------------------------------------------------------------------------------------
+
+/**
+ * Every conversion this run would do, with the input each one needs.
+ *
+ * One list, read by the convert step and by `--dry-run`, so the command that is printed is
+ * the command that is run. A job whose input is not there is still in the list, because the
+ * plan has to be readable before the suites have written anything.
+ *
+ * `--repo-root` is the checkout root and not `ui`, for vitest as for everything else: a
+ * test's identity in the store is `<file path>::<name>`, `.warden/requirements.yaml` writes
+ * those keys as they read from the checkout root, and a `filePath` rooted at `ui` would
+ * leave every one of them a segment short and come back as `unlinked:`.
+ */
+function convertJobs(args) {
+  const ctrf = path.join(args.out, "ctrf");
+  const vitestJson = path.join(args.out, "vitest.json");
+  const cargoLog = path.join(args.out, "cargo.log");
+
+  const jobs = [
+    {
+      name: "vitest",
+      input: vitestJson,
+      argv: ["convert", "--from", "vitest-json", vitestJson, "--out", path.join(ctrf, "vitest.json"), "--repo-root", repoRoot],
+    },
+    {
+      name: "cargo",
+      input: cargoLog,
+      argv: ["convert", "--from", "cargo-log", cargoLog, "--out", path.join(ctrf, "cargo.json")],
+    },
+  ];
+
+  // One CTRF report per spec file rather than one for the lane, so the store keeps the
+  // provenance `warden ingest` builds an execution from: a spec that never ran is an absent
+  // report rather than a report that quietly lost its scenarios. That is why these are
+  // `e2e-<spec>.json` and not the `<tool>.json` the brief names, which several spec files
+  // cannot all be; `warden ingest` reads the tool out of the report body, not the name.
+  for (const report of wdioReports()) {
+    const stem = path.basename(report, ".json");
+    jobs.push({
+      name: `e2e ${stem}`,
+      input: report,
+      argv: ["convert", "--from", "wdio-json", report, "--out", path.join(ctrf, `e2e-${stem}.json`)],
+    });
+  }
+
+  return jobs;
+}
 
 /**
  * What each step would run, printed and not run.
  *
  * The seam the tests drive, and it is worth having for its own sake: this pipeline shells
  * out to two other repositories and a person about to spend twenty minutes on it is
- * entitled to read what it is going to do first. The wdio conversions are shown as one
- * line with a glob, because how many there are is decided by what the lane leaves behind.
+ * entitled to read what it is going to do first.
+ *
+ * Every line here is the argument vector the step passes, with the same absolute paths, and
+ * the conversions are read out of `convertJobs` rather than written a second time. A plan
+ * that prints a shorter or prettier form of a command is the one thing a dry run cannot
+ * afford: it is read instead of the code, so a difference between the two is invisible.
  */
 function printPlan(args, plan) {
-  const ctrf = path.join(OUT, "ctrf");
+  const ctrf = path.join(args.out, "ctrf");
+  const wdio = wdioReports();
   const lines = {
-    vitest: [`pnpm exec vitest run --reporter=default --reporter=json --outputFile.json=../artifacts/warden/vitest.json --maxWorkers=4`],
-    cargo: [`cargo test --workspace --no-fail-fast   (tee ${short(path.join(OUT, "cargo.log"))})`],
+    vitest: [
+      `pnpm exec vitest run --reporter=default --reporter=json --outputFile.json=${path.join(args.out, "vitest.json")} --maxWorkers=4`,
+    ],
+    cargo: [`cargo test --workspace --no-fail-fast   (tee ${short(path.join(args.out, "cargo.log"))})`],
     e2e: [
       args.skipBuild
         ? `pnpm exec wdio run tests/e2e/wdio.conf.ts`
         : `pnpm e2e   (which is pnpm e2e:build, then wdio run tests/e2e/wdio.conf.ts)`,
     ],
     convert: [
-      `node ${args.warden} convert --from vitest-json ${short(path.join(OUT, "vitest.json"))} --out ${short(path.join(ctrf, "vitest.json"))} --repo-root ui`,
-      `node ${args.warden} convert --from cargo-log ${short(path.join(OUT, "cargo.log"))} --out ${short(path.join(ctrf, "cargo.json"))}`,
-      `node ${args.warden} convert --from wdio-json artifacts/e2e/warden/<spec>.json --out ${short(ctrf)}/e2e-<spec>.json   (one per spec)`,
+      ...convertJobs(args).map(
+        (job) =>
+          `node ${args.warden} ${job.argv.join(" ")}` +
+          (fs.existsSync(job.input) ? `` : `   (skipped: there is no ${short(job.input)} yet)`),
+      ),
+      // Shown as a glob only when the lane has left nothing, because how many of these
+      // there are is decided by how many spec files ran.
+      ...(wdio.length === 0
+        ? [
+            `node ${args.warden} convert --from wdio-json artifacts/e2e/warden/<spec>.json --out ${ctrf}/e2e-<spec>.json   (skipped: the lane has left no report yet; one per spec once it has)`,
+          ]
+        : []),
     ],
     ingest: [
-      `node ${args.warden} ingest --db ${short(args.db)} --reports ${short(ctrf)} --requirements ${short(args.requirements)} --environment local --trigger-ref <HEAD>`,
+      `node ${args.warden} ingest --db ${args.db} --reports ${ctrf} --requirements ${args.requirements} --environment local --trigger-ref <HEAD>`,
     ],
     agent: [
-      args.skipBuild ? null : `cargo build -p tervin-app --features e2e`,
-      `target/debug/tervin   (TAURI_WEBDRIVER_PORT=${args.port}, WDIO_EMBEDDED_SERVER=true, HOME=${short(path.join(OUT, "home"))})`,
-      `node ${args.warden} agent --strategy exploratory --url tauri://localhost --cuj .warden/cuj/surfaces.yaml --artifacts-dir ${short(OUT)} --output ${short(path.join(OUT, "agent", "exploratory.json"))}`,
+      // Wrapped where the commands beside it are not, because it is a sentence rather than
+      // something to copy, and `lay` never breaks a word so no URL in it is split.
+      wrapUnder(modelSentence(args), 4),
+      args.skipBuild ? null : `pnpm e2e:build   (which is pnpm build, then cargo build -p tervin-app --features e2e)`,
+      `target/debug/tervin   (TAURI_WEBDRIVER_PORT=${args.port}, WDIO_EMBEDDED_SERVER=true, HOME=${short(path.join(args.out, "home"))})`,
+      `node ${args.warden} agent --strategy exploratory --url tauri://localhost --cuj ${path.join(repoRoot, ".warden", "cuj", "surfaces.yaml")} --artifacts-dir ${args.out} --output ${path.join(args.out, "agent", "exploratory.json")}` +
+        (args.agentProvider === null ? `` : ` --provider ${args.agentProvider}`) +
+        (args.agentModel === null ? `` : ` --model ${args.agentModel}`),
     ].filter((line) => line !== null),
     snapshot: [
-      `pnpm --dir ${path.join(wardenRepo(args), "apps", "dashboard")} snapshot   (WARDEN_STORE=${short(args.db)}, WARDEN_AGENT_REPORTS=${short(path.join(OUT, "agent"))})`,
+      `pnpm --dir ${path.join(wardenRepo(args), "apps", "dashboard")} snapshot   (WARDEN_STORE=${short(args.db)}, WARDEN_AGENT_REPORTS=${short(path.join(args.out, "agent"))})`,
     ],
   };
 
@@ -625,16 +693,16 @@ function printPlan(args, plan) {
  * A poll that waits out the ceiling and then says "timed out" leaves a reader to guess
  * which, and that guess costs a whole second run.
  */
-async function waitForWebDriver(port, died) {
+async function waitForWebDriver(port, died, log) {
   const deadline = Date.now() + APP_READY_TIMEOUT_MS;
   for (;;) {
     if (await webDriverIsReady(port)) return null;
     const how = died();
     if (how !== null) {
-      return `the application ${how} without serving WebDriver on port ${port}; see ${short(path.join(OUT, "logs", "agent-app.log"))}`;
+      return `the application ${how} without serving WebDriver on port ${port}; see ${short(log)}`;
     }
     if (Date.now() > deadline) {
-      return `the application did not answer WebDriver on port ${port} within ${APP_READY_TIMEOUT_MS / 1000}s; see ${short(path.join(OUT, "logs", "agent-app.log"))}`;
+      return `the application did not answer WebDriver on port ${port} within ${APP_READY_TIMEOUT_MS / 1000}s; see ${short(log)}`;
     }
     await sleep(250);
   }
@@ -799,6 +867,42 @@ function modelFromEnvironment(args) {
   return { provider: args.agentProvider, model: args.agentModel };
 }
 
+/**
+ * Which endpoint the agent's model calls, said before the run starts.
+ *
+ * `OPENAI_API_KEY` on its own is the cloud at api.openai.com; the same key with
+ * `OPENAI_BASE_URL` is whatever that URL is, which here is usually LM Studio on this
+ * machine. The two are one flag apart and the difference is whether the window's page text
+ * and its screenshots leave the machine, so the run says which it is rather than leaving it
+ * to be inferred from a bill. Both keys can be set at once, and this does not guess between
+ * them: `--agent-provider` decides, and with neither named Warden's own configuration does.
+ */
+function modelSentence(args) {
+  const anthropic = Boolean(process.env.ANTHROPIC_API_KEY);
+  const openai = Boolean(process.env.OPENAI_API_KEY);
+  const base = process.env.OPENAI_BASE_URL;
+
+  if (!anthropic && !openai) {
+    return `No model key is set, so the agent step will be refused rather than stubbed.`;
+  }
+
+  const named = [];
+  if (anthropic) named.push(`ANTHROPIC_API_KEY is set, so an anthropic run calls api.anthropic.com`);
+  if (openai) {
+    named.push(
+      base
+        ? `OPENAI_API_KEY is set with OPENAI_BASE_URL, so an openai run calls ${base}`
+        : `OPENAI_API_KEY is set with no OPENAI_BASE_URL, so an openai run calls api.openai.com`,
+    );
+  }
+  const undecided =
+    anthropic && openai && args.agentProvider === null
+      ? ` Both are set and --agent-provider names neither, so Warden's own configuration picks.`
+      : ``;
+
+  return `The agent's model: ${named.join("; and ")}.${undecided}`;
+}
+
 /** The Warden checkout the CLI path sits inside: packages/cli/dist/bin/warden.js. */
 function wardenRepo(args) {
   return path.resolve(path.dirname(args.warden), "..", "..", "..", "..");
@@ -808,7 +912,10 @@ function parseArgs(argv) {
   let suites = null;
   let warden = process.env.WARDEN_CLI ?? DEFAULT_WARDEN_CLI;
   let port = 4444;
-  let db = path.join(OUT, "warden.sqlite");
+  // Null rather than the default path, because the default follows --artifacts-dir and the
+  // two flags may arrive in either order.
+  let db = null;
+  let out = DEFAULT_OUT;
   let requirements = path.join(repoRoot, ".warden", "requirements.yaml");
   let agentProvider = null;
   let agentModel = null;
@@ -863,6 +970,12 @@ function parseArgs(argv) {
       db = path.resolve(raw);
       continue;
     }
+    if (arg === "--artifacts-dir") {
+      const raw = value();
+      if (raw === undefined) return { error: `--artifacts-dir needs a path` };
+      out = path.resolve(raw);
+      continue;
+    }
     if (arg === "--requirements") {
       const raw = value();
       if (raw === undefined) return { error: `--requirements needs a path` };
@@ -888,7 +1001,8 @@ function parseArgs(argv) {
     suites: suites ?? [...SUITES],
     warden,
     port,
-    db,
+    out,
+    db: db ?? path.join(out, "warden.sqlite"),
     requirements,
     agentProvider,
     agentModel,

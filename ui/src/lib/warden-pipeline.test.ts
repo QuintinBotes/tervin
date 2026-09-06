@@ -24,7 +24,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -33,7 +33,7 @@ const COMMAND = join(REPO, "scripts", "warden.mjs");
 
 const scratch: string[] = [];
 
-/** A directory this test owns, so no case writes into the repository's own artifacts. */
+/** A directory this test owns, removed after the case that asked for it. */
 function temporary(): string {
   const dir = mkdtempSync(join(tmpdir(), "tervin-warden-pipeline-"));
   scratch.push(dir);
@@ -59,18 +59,24 @@ interface Run {
 }
 
 /**
- * The script, run as a process, with both model keys removed.
+ * The script, run as a process, into a directory of this case's own and with both model
+ * keys removed.
  *
- * Removed by default rather than per case: a machine that happens to export
+ * `--artifacts-dir` first, so a case can still pass its own and win: the script's default is
+ * the repository's `artifacts/warden`, and a case that ran with it would leave a store, a
+ * throwaway HOME and a set of logs there for the next real run of the pipeline to convert
+ * and ingest as its own.
+ *
+ * The keys are removed by default rather than per case: a machine that happens to export
  * `ANTHROPIC_API_KEY` would otherwise turn the refusal case green for the wrong reason and
  * let the agent step try to launch a window from inside a unit test.
  */
-function run(args: string[], env: Record<string, string> = {}): Run {
+function run(args: string[], env: Record<string, string> = {}, out: string = temporary()): Run {
   const inherited = { ...process.env };
   delete inherited.ANTHROPIC_API_KEY;
   delete inherited.OPENAI_API_KEY;
   delete inherited.OPENAI_BASE_URL;
-  const result = spawnSync(process.execPath, [COMMAND, ...args], {
+  const result = spawnSync(process.execPath, [COMMAND, "--artifacts-dir", out, ...args], {
     encoding: "utf8",
     cwd: REPO,
     env: { ...inherited, ...env },
@@ -159,7 +165,65 @@ describe("--suite selection", () => {
   });
 });
 
+describe("convert", () => {
+  it("roots_the_vitest_conversion_at_the_checkout_and_prints_the_path_it_will_pass", () => {
+    const planned = run(["--suite", "convert", "--dry-run"]);
+
+    expect(planned.status, planned.output).toBe(0);
+    // The identity of a test in the store is `<file path>::<name>`, and the requirements
+    // file writes those paths from the checkout root, so `ui` as the root would leave every
+    // vitest key a segment short. The plan is asserted to carry the path the step passes,
+    // because a plan printing a shorter form of the command is read instead of the code.
+    expect(planned.output).toContain(`--repo-root ${REPO}`);
+    expect(planned.output).not.toContain("--repo-root ui");
+  });
+
+  it("empties_the_report_directory_it_is_about_to_re_derive", () => {
+    const out = temporary();
+    mkdirSync(join(out, "ctrf"), { recursive: true });
+    const stale = join(out, "ctrf", "e2e-gone.json");
+    writeFileSync(stale, `{"results":{}}`);
+    writeFileSync(join(out, "vitest.json"), `{"testResults":[]}`);
+
+    const converted = run(
+      ["--suite", "convert", "--warden", fakeWarden(["converted 1 report"])],
+      {},
+      out,
+    );
+
+    expect(converted.status, converted.output).toBe(0);
+    // The ingest step is handed this whole directory. A report the lane no longer produces
+    // would otherwise be ingested again as an execution of this run's HEAD.
+    expect(existsSync(stale), "a report from a previous run should not survive").toBe(false);
+  });
+});
+
 describe("the agent step", () => {
+  it("builds_the_bundle_the_window_serves_and_not_only_the_binary", () => {
+    const planned = run(["--suite", "agent", "--dry-run"]);
+
+    expect(planned.status, planned.output).toBe(0);
+    // `pnpm e2e:build` is `pnpm build && cargo build -p tervin-app --features e2e`, and the
+    // binary embeds the bundle the first half writes. Building only the Rust half launches
+    // a window serving whatever `ui-dist` held, which the agent would then photograph.
+    expect(planned.flat).toContain("pnpm e2e:build");
+    expect(planned.output).not.toMatch(/^\s+cargo build -p tervin-app/m);
+  });
+
+  it("names_the_endpoint_the_run_will_call_before_it_builds_anything", () => {
+    const cloud = run(["--suite", "agent", "--dry-run"], { OPENAI_API_KEY: "x" });
+    const local = run(["--suite", "agent", "--dry-run"], {
+      OPENAI_API_KEY: "x",
+      OPENAI_BASE_URL: "http://127.0.0.1:1234/v1",
+    });
+
+    // One key, two endpoints, and the difference is whether the window's page text and its
+    // screenshots leave the machine. A run says which before it spends twenty minutes.
+    expect(cloud.output).toContain("api.openai.com");
+    expect(local.output).toContain("http://127.0.0.1:1234/v1");
+    expect(local.output).not.toContain("api.openai.com");
+  });
+
   it("is_refused_with_a_sentence_rather_than_stubbed_when_no_model_key_is_set", () => {
     const refused = run(["--suite", "agent", "--warden", fakeWarden([])]);
 
