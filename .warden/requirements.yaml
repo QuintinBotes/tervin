@@ -13,19 +13,26 @@
 #
 # For vitest that is the test file relative to the checkout, in posix separators, and the
 # `fullName` vitest's JSON reporter prints, which for a top-level `it` is the describe
-# titles and the `it` title joined with single spaces. The path is relative to the
-# checkout and not to `ui/`, because `warden convert` makes it relative to `--repo-root`
-# and the pipeline runs from the checkout; the wdio keys below are repo-relative for the
-# same reason, and a file mixing the two conventions would be unreadable.
+# titles and the `it` title joined with single spaces. Relative to the checkout and not to
+# `ui/`, because `warden convert` makes a path relative to `--repo-root` and the pipeline
+# hands it the root of this checkout.
 #
-# For cargo there is no file path at all, because libtest never prints one. The suite is
-# the test binary with its trailing `-<hash>` removed, which is the crate name with
-# underscores (`block_engine`, `tervin_core`) or the integration test's own file stem
-# (`capability_surface`), and the name is the module path libtest prints.
+# For a desktop scenario the file is the spec, relative to the checkout for the same
+# reason, and the name is the `describe` title and the `it` title with ` > ` between them.
+# That is what `tests/e2e/warden-reporter.ts` writes into `artifacts/e2e/warden/` and what
+# the converter reads back, so both ends of the key come from one derivation.
 #
-# Every key here was read out of a real run rather than typed from memory: the vitest
-# ones from `vitest run --reporter=json` over the six files named below, on 2026-09-06,
-# and the cargo ones from a `cargo test --workspace --no-fail-fast` log.
+# For cargo there is no file path at all, because libtest never prints one, and a result
+# carrying none is keyed by its suite instead. The suite is the test binary with its
+# trailing `-<hash>` removed, which is the crate name with underscores (`block_engine`,
+# `tervin_core`) or the integration test's own file stem (`capability_surface`), and the
+# name is the module path libtest prints.
+#
+# Every key here was read out of a real run rather than typed from memory: the vitest ones
+# from `vitest run --reporter=json` over the files named below, the cargo ones from a
+# `cargo test --workspace --no-fail-fast` log, and the two desktop ones out of the report
+# that `wdio run tests/e2e/wdio.conf.ts --spec tests/e2e/terminal-pane.e2e.ts` wrote here
+# on 2026-09-06.
 #
 # ## The two types
 #
@@ -276,3 +283,24 @@
   tests:
     - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
     - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+
+# ---------------------------------------------------------------------------------------
+# What the desktop suite holds, which is the only claim here evidenced against the
+# assembled application rather than against a module of it.
+#
+# One requirement, because one is what that suite honestly covers at this altitude. A pane
+# is a promise the product makes about a shell it starts, and both scenarios of
+# `tests/e2e/terminal-pane.e2e.ts` are about that one promise. The rest of the suite
+# asserts things no requirement here would be phrased as, a picture, a divider's
+# arithmetic, a restart, and a requirement written to give one of those a row would be a
+# title invented for a test rather than a test found for a claim.
+# ---------------------------------------------------------------------------------------
+
+- id: REQ-PANE-clean-shell
+  title: >-
+    A pane is a clean shell rather than a continuation of the session Tervin was launched
+    in, and it runs the whole of what is typed into it
+  type: story
+  tests:
+    - "tests/e2e/terminal-pane.e2e.ts::A terminal pane > is a clean shell rather than a continuation of the session Tervin was launched in"
+    - "tests/e2e/terminal-pane.e2e.ts::A terminal pane > runs the whole of what you type into it, including the first character"

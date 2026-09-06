@@ -9,10 +9,31 @@
 # ## Why these names and not the labels
 #
 # Warden resolves an action by walking the document for an element whose role matches and
-# whose accessible name matches exactly, and its name is the element's `aria-label`, else
-# its `title`, else its whole text content. That is why the tabs are `role: tab` and not
-# `role: button`: the rail draws a button carrying the same twelve labels, and `Terminal`
-# alone would be ambiguous between the two renderings of the one list.
+# whose accessible name matches exactly, taking the first in document order, and its name
+# is the element's `aria-label`, else its `title`, else its whole text content. That is why
+# the tabs are `role: tab` and not `role: button`: the rail draws a button carrying the same
+# twelve labels, and `Terminal` alone would be ambiguous between the two renderings of the
+# one list. `History` is not, because the tab row draws five surfaces and that is not one of
+# them, and nothing else the shell draws carries that accessible name.
+#
+# ## What a click here does today, which is nothing
+#
+# Warden's webdriver engine resolves a control by running that walk through
+# `POST /session/<id>/execute/sync` and taking the element the script returns. Tervin's
+# embedded WebDriver answers with `null` for a DOM node, measured on 2026-09-06 against this
+# checkout's own `target/debug/tervin`. The walk finds the right control, a diagnostic
+# returning `hit.tagName` answers `BUTTON/glow-tab` for `role: tab` and `name: Terminal`, and
+# the element itself comes back as nothing, so every `click` step below fails with
+# `click() found no element with role "tab" and name "Terminal"` and is recorded as a step
+# that observed nothing.
+#
+# The same control is reachable by the other route in the same session. `POST /element` with
+# `using: xpath` and `//button[@aria-label='History']` returns a real element reference, and a
+# click on that reference is accepted by the window. So this is a change to Warden's engine
+# rather than to this file, and it is written down here because a journey nobody can run is
+# not a journey this repository gets to claim.
+#
+# ## Why these names and not the labels, continued
 #
 # It is also why the palette pill is named with the chord attached. `ui/src/shell/TopBar.tsx`
 # draws the pill as a button holding the words `Search commands` and a key cap, and the key
@@ -25,9 +46,9 @@
 id: CUJ-surfaces
 name: Every surface opens
 description: >-
-  The five surfaces in the tab row open from the tab row, the command palette opens from
-  the pill in the top bar, and the rail expands. This is the shell doing its one job: it
-  makes no claim about what any surface then draws.
+  The five surfaces in the tab row open from the tab row, the rail opens a sixth the tab
+  row does not draw, and the command palette opens from the pill in the top bar. This is
+  the shell doing its one job: it makes no claim about what any surface then draws.
 # Warden routes a broken journey to a team. This repository is built from source by its
 # owner and has no teams, so the slug names the product rather than inventing an owner.
 owningTeam: tervin
@@ -44,6 +65,7 @@ requirementIds:
   - REQ-SURFACE-agents
   - REQ-SURFACE-specs
   - REQ-SURFACE-settings
+  - REQ-SURFACE-history
   - REQ-INV-one-surface-list
   - REQ-INV-two-renderings
 
@@ -96,10 +118,35 @@ steps:
     requirementIds:
       - REQ-SURFACE-settings
 
+  # The rail is the rendering that has all twelve, and History is one of the seven only it
+  # and the palette reach, so opening it from here is the claim that the two renderings are
+  # of one list rather than two.
+  #
+  # Not the chevron at the foot, which stood here until 2026-09-06. Its accessible name is
+  # `Collapse the rail` or `Expand the rail` depending on `railExpanded`, which is a
+  # remembered preference, so that step held on a throwaway profile and on no other. A rail
+  # item's name is its `aria-label`, which is the surface's own label, except on the four
+  # that can carry a badge, Specs, Agents, Review and Debug, where `badgeFor` in
+  # `ui/src/App.tsx` reads the count into the name. History carries no badge, so its name is
+  # the same sentence whatever this machine's store holds.
+  - order: 6
+    name: Open History from the rail, which the tab row does not draw
+    action:
+      kind: click
+      role: button
+      name: History
+    requirementIds:
+      - REQ-SURFACE-history
+      - REQ-INV-two-renderings
+
   # The palette is the other rendering of the one list, and the reason the list is one:
   # a palette built from a literal of its own fell a surface behind, and History was the
   # one surface a search could not find.
-  - order: 6
+  #
+  # Last of the three rather than sixth, because it opens over the workspace: a click aimed
+  # at the rail behind it is a click at whatever the overlay does with it, which is not a
+  # measurement of the rail.
+  - order: 7
     name: Open the command palette from the top bar
     action:
       kind: click
@@ -111,20 +158,9 @@ steps:
   # A step of its own rather than a flag on the one above, because what is being recorded
   # is the palette open over the workspace, and a frame taken as part of the click would be
   # of whichever of the two the timing landed on.
-  - order: 7
+  - order: 8
     name: Photograph the palette over the workspace
     action:
       kind: screenshot
     requirementIds:
       - REQ-INV-one-surface-list
-
-  # The rail is the first of the two renderings, and expanded is where its labels are
-  # legible in a frame at all: collapsed it is sixty four pixels of glyphs.
-  - order: 8
-    name: Expand the surface rail
-    action:
-      kind: click
-      role: button
-      name: "Expand the rail"
-    requirementIds:
-      - REQ-INV-two-renderings

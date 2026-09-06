@@ -48,6 +48,12 @@ export default defineConfig({
     // is compiled into the `e2e` build and serves W3C WebDriver from inside the running
     // application, so the engine that speaks the protocol straight at a port is the only
     // one that can reach this window at all. See tests/e2e/wdio.conf.ts.
+    //
+    // What it reaches, measured on 2026-09-06 rather than assumed: a screenshot and a page
+    // read both answer, and `click` and `fill` do not. Both of those resolve their target by
+    // returning a DOM node from `execute/sync`, which this server answers with `null`, so
+    // they report the control as missing. `.warden/cuj/surfaces.yaml` carries the whole
+    // measurement and the route that does work.
     engine: 'webdriver',
     webdriver: {
       // The port `scripts/warden.mjs` launches the app on, and loopback because Warden
@@ -66,12 +72,22 @@ export default defineConfig({
   },
 
   dashboard: {
+    // The store below is a real one this machine writes, so the block says so. Nothing in
+    // the CLI reads this flag today and the dashboard's snapshot takes its store from
+    // `WARDEN_STORE`, which is what `scripts/warden.mjs` hands it; what a `false` here
+    // would say is that the path beside it is a placeholder, and it is not.
+    enabled: true,
     // Under `/artifacts`, which `.gitignore` already covers whole: a store holds this
     // machine's runs and belongs to the machine rather than to the repository.
     dbPath: 'artifacts/warden/warden.sqlite',
   },
 
   cuj: {
+    // `warden run`'s CUJ gate returns before it lists anything when this is false, so the
+    // journey beside this file would be read by nothing the day this repository starts
+    // running that command. `warden agent --cuj` takes the path on the command line and
+    // never consults this, which is how the journey is exercised today.
+    enabled: true,
     // Beside the requirements rather than under `tests/`, because a journey is a claim
     // about the product and not one of its test files.
     dir: '.warden/cuj',
