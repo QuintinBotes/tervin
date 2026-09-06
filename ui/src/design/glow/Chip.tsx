@@ -50,9 +50,9 @@ export function Chip({ kind, label, title, selected, badge, live, sparkline, onP
 
   const body = (
     <>
-      {label}
+      {label}{kind === "filter" && badge !== undefined ? " " : null}
       {badge !== undefined ? (
-        <span className="glow-chip-badge" data-live={live ? "" : undefined}>
+        <span className="glow-chip-badge tabular" data-live={live ? "" : undefined}>
           {badge}
         </span>
       ) : null}

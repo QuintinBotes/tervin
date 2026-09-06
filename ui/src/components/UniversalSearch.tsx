@@ -101,7 +101,7 @@ import { t } from "../lib/strings";
 import { describeError, tabDisplayTitle, useKeymap, useWorkspace } from "../lib/store";
 import { commitHint } from "./CommandPalette";
 import { quoteForShell } from "./FileExplorer";
-import { currentProject } from "./HistorySurface";
+import { currentProject } from "../surfaces/history/useHistory";
 import {
   SCROLLBACK_SEARCH_LINES,
   revealPaneLine,

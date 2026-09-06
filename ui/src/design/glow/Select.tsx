@@ -84,6 +84,8 @@ export interface SelectProps {
   onChange: (id: string) => void;
   /** What the closed field says with nothing chosen: "Select a model". */
   placeholder: string;
+  /** The scope's full meaning when the field's own words abbreviate it. */
+  title?: string;
   /**
    * Whether a filter box appears at the head of the open list.
    *
@@ -101,6 +103,7 @@ export function Select({
   onChange,
   placeholder,
   searchable,
+  title,
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -214,6 +217,7 @@ export function Select({
         aria-label={label}
         type="button"
         className={`glow-select-field${open ? " is-open" : ""}${chosen ? "" : " is-placeholder"}`}
+        title={title}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}

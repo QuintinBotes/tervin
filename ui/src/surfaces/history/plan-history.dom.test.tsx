@@ -11,15 +11,15 @@
  * holds or does not.
  *
  * **The split between this file and `design/columns.test.ts` is the same one
- * `components/agents.dom.test.tsx` records.** Nothing here is laid out — jsdom performs
- * no layout and resolves no `var()` — so a claim about whether a string *fits* has to be
+ * `components/agents.dom.test.tsx` records.** Nothing here is laid out : jsdom performs
+ * no layout and resolves no `var()` : so a claim about whether a string *fits* has to be
  * a measurement of the bundled `woff2`, and it lives there. What is provable here is
  * what the tree is made of and what won the cascade: which element wears which rule,
  * that a call site has not beaten a rule inline, and that neither surface renders
  * differently because of which chrome is on.
  *
  * The numerals are asserted in two halves and the halves cannot be merged. The named
- * list below is the set that *updates in place* — a running count, a clock, a duration —
+ * list below is the set that *updates in place* : a running count, a clock, a duration :
  * which is a semantic property no scan can see. The sweep after it is mechanical and
  * narrower on purpose: a leaf whose whole text is a number with at most a short unit is
  * a cell in a column, and it is the shape that arrives later without anybody noticing.
@@ -31,12 +31,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import * as api from "../lib/api";
-import { CHROMES, applyChrome } from "../design/themes";
-import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
+import * as api from "../../lib/api";
+import { CHROMES, applyChrome } from "../../design/themes";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../../lib/store";
 import { HistorySurface } from "./HistorySurface";
-import { PlanSurface, forgetPlanRevisions } from "./PlanSurface";
-import { ProjectInstructions } from "./ProjectInstructions";
+import { PlanSurface, forgetPlanRevisions } from "../../components/PlanSurface";
+import { ProjectInstructions } from "../../components/ProjectInstructions";
 
 /** A source file, from either working directory vitest may be started in. */
 function source(relative: string): string {
@@ -51,7 +51,7 @@ function source(relative: string): string {
  * A source file with its comments blanked, offsets and line numbers preserved.
  *
  * Every scan below is over what the component *draws*, and both of the sites this slice
- * moved carry the value they moved away from in the comment explaining why — so a scan
+ * moved carry the value they moved away from in the comment explaining why : so a scan
  * that read comments would fail these files against their own documentation. The same
  * treatment `design/motion.test.ts` gives `base.css`, for the same reason.
  */
@@ -216,9 +216,12 @@ beforeEach(() => {
     pendingApprovals: [],
     blocks: BLOCKS,
     // Two commands still running, so the header draws both numbers it has to keep
-    // apart — a Block is written when it finishes, so a running one is in neither the
+    // apart : a Block is written when it finishes, so a running one is in neither the
     // query nor the count it produced.
-    runningBlocks: { pane_1: { command: "cargo build", startedAt: 0 }, pane_2: { command: "vitest", startedAt: 0 } } as never,
+    runningBlocks: {
+      pane_1: { blockId: "live-build", paneId: "pane_1", command: "cargo build", startedAt: 0 },
+      pane_2: { blockId: "live-test", paneId: "pane_2", command: "vitest", startedAt: 0 },
+    },
     finishedBlocks: {},
     listColumnWidth: 320,
     environment: undefined,
@@ -294,7 +297,14 @@ describe("no surface in this slice branches on the chrome", () => {
       const markup = new Map<string, string>();
       for (const chrome of CHROMES) {
         const view = await settled(element, chrome.id);
-        markup.set(chrome.id, view.container.innerHTML);
+        // React gives each mount distinct ids. Canonicalise ids and their references
+        // together so a broken label association still changes the compared markup.
+        const ids = new Map<string, string>();
+        const markupWithStableIds = view.container.innerHTML.replace(/_r_[a-z0-9]+_/g, (id) => {
+          if (!ids.has(id)) ids.set(id, `react-id-${ids.size}`);
+          return ids.get(id)!;
+        });
+        markup.set(chrome.id, markupWithStableIds);
         cleanup();
       }
 
@@ -326,7 +336,7 @@ describe("no surface in this slice branches on the chrome", () => {
 describe("the section label, at the eleven call sites this slice owns", () => {
   it("draws_every_one_of_them_in_the_chromes_own_meta_face", async () => {
     // `.label` is `--font-meta`, which is IBM Plex Mono followed by the terminal chain
-    // — deliberately not `--font-mono`, so a section heading does not change shape when
+    // : deliberately not `--font-mono`, so a section heading does not change shape when
     // somebody changes their terminal font. jsdom resolves no `var()`, so what comes
     // back is the literal declaration that won the cascade, which is the question here:
     // whether the rule reached the element, or a call site set a face of its own.
@@ -351,7 +361,7 @@ describe("the section label, at the eleven call sites this slice owns", () => {
 
     // The census rather than a count, so a label that disappeared and a label that
     // arrived cannot cancel out. The other two of the eleven this slice owns are in
-    // History's prompts view, which is behind a tab. "Running" is not one of them — it
+    // History's prompts view, which is behind a tab. "Running" is not one of them : it
     // belongs to the Block list History mounts, and it draws only while something is
     // running, which the fixture arranges.
     //
@@ -366,7 +376,7 @@ describe("the section label, at the eleven call sites this slice owns", () => {
     //
     // History made the same trade Plan did, one surface later: "Commands" was a
     // `.panel-header` label over the list, and the surface it titled now opens with
-    // `SurfaceHeader`, whose kicker is "history". The word did not move — the panel
+    // `SurfaceHeader`, whose kicker is "history". The word did not move : the panel
     // header under a surface title was the title said twice, and which of the two
     // histories is on screen is the view switch's job, where the word is a tab and not
     // a section label.
@@ -385,7 +395,7 @@ describe("the section label, at the eleven call sites this slice owns", () => {
 
     // And the one this slice owns that no surface draws when it opens. "As the agent
     // wrote it" captions the document under the steps taken out of it, so reaching it
-    // costs a click — and a label behind an interaction is exactly the one a sweep walks
+    // costs a click : and a label behind an interaction is exactly the one a sweep walks
     // past, which is the argument `renders_history_prompts_view_under_every_chrome_as_well`
     // makes for History's second tab.
     const plan = await settled(<PlanSurface />, "graphite");
@@ -404,8 +414,8 @@ describe("the section label, at the eleven call sites this slice owns", () => {
 describe("the meta numerals these surfaces redraw in place", () => {
   it("sets_the_running_count_and_the_block_count_in_tabular_figures", async () => {
     // The one the exit criterion is about. Both numbers move while the header is on
-    // screen — a command finishing takes one off `running` and adds one to the count
-    // beside it — and in proportional figures the whole line reflows to do it.
+    // screen : a command finishing takes one off `running` and adds one to the count
+    // beside it : and in proportional figures the whole line reflows to do it.
     const view = await settled(<HistorySurface />, "graphite");
     await waitFor(() => expect(view.container.textContent).toContain("running"));
 
@@ -429,7 +439,7 @@ describe("the meta numerals these surfaces redraw in place", () => {
     expect(clock!.classList.contains("tabular"), "the plan's clock is not tabular").toBe(true);
 
     // The ordinals are a column, and they are drawn in the interface face rather than
-    // the terminal's — `design/columns.test.ts` is what measures them, and it can only
+    // the terminal's : `design/columns.test.ts` is what measures them, and it can only
     // do that because the face is one this repository ships.
     const ordinals = Array.from(view.container.querySelectorAll<HTMLElement>(".meta.dim.tabular"));
     expect(ordinals.length, "the plan drew no step ordinals").toBe(2);
@@ -442,8 +452,8 @@ describe("the meta numerals these surfaces redraw in place", () => {
 
   it("leaves_no_bare_numeral_in_a_column_without_them", async () => {
     // The mechanical half. A leaf whose whole text is a number, optionally with a short
-    // unit, is a cell in a column rather than a number in a sentence — a Block count, a
-    // duration, a size — and that is the shape that arrives later and lines up with
+    // unit, is a cell in a column rather than a number in a sentence : a Block count, a
+    // duration, a size : and that is the shape that arrives later and lines up with
     // nothing. A numeral inside a sentence is deliberately not swept: it has nothing
     // above or below it to line up with.
     const offenders: string[] = [];
@@ -462,15 +472,15 @@ describe("the meta numerals these surfaces redraw in place", () => {
       cleanup();
     }
 
-    // These surfaces genuinely draw them — five fact-list values, five slowest
-    // durations, two step ordinals — so a sweep finding none has stopped rendering
+    // These surfaces genuinely draw them : five fact-list values, five slowest
+    // durations, two step ordinals : so a sweep finding none has stopped rendering
     // rather than proved the rule.
     expect(cells, "no numeric cell was found on any of the three surfaces").toBeGreaterThan(6);
     expect(
       offenders,
       `A numeric cell is drawn without tabular figures. It sits in a column with other ` +
         `numbers, or it is replaced in place as the value changes, and in proportional ` +
-        `figures a 1 is narrower than an 8 — so the column steps and the line reflows.`,
+        `figures a 1 is narrower than an 8 : so the column steps and the line reflows.`,
     ).toEqual([]);
   });
 });
@@ -481,7 +491,7 @@ describe("History's summary is the fact list rather than a sixth key column", ()
 
     const list = view.container.querySelector<HTMLElement>("dl.fact-list");
     expect(list, "History's summary is not a fact list").toBeTruthy();
-    // Four always, and Truncated when there is one — the fixture has one.
+    // Four always, and Truncated when there is one : the fixture has one.
     const keys = list!.querySelectorAll("dt");
     expect(Array.from(keys).map((k) => k.textContent)).toEqual([
       "Blocks",
@@ -505,8 +515,8 @@ describe("History's summary is the fact list rather than a sixth key column", ()
   });
 
   it("keeps_the_amber_on_a_value_the_rule_would_otherwise_outrank", async () => {
-    // `.fact-list dd` sets a colour and beats `.tone-amber` — a class and a type against
-    // a class alone — so a tone written on the `dd` would be silently lost, and the one
+    // `.fact-list dd` sets a colour and beats `.tone-amber` : a class and a type against
+    // a class alone : so a tone written on the `dd` would be silently lost, and the one
     // thing on this panel that says a number is worth looking at would stop saying it.
     const view = await settled(<HistorySurface />, "graphite");
 
@@ -534,14 +544,14 @@ describe("History's summary is the fact list rather than a sixth key column", ()
 
 describe("the plan as the agent wrote it", () => {
   it("draws_both_renderings_of_it_in_one_treatment", async () => {
-    // The same string is drawn twice — under the steps taken out of it, and on its own
-    // when the parser recognised none — and the two had become two different things: one
+    // The same string is drawn twice : under the steps taken out of it, and on its own
+    // when the parser recognised none : and the two had become two different things: one
     // a slab at a button's corner and the other a bare `<pre>`, which matches the
     // `monospace` generic exactly and therefore falls back to the *webview's* default
     // fixed font at its default fixed size rather than to anything in this design system.
     // Both are `<textarea>` now, for the same reason: this surface is where a plan gets
     // edited, and the box under the steps is the only view of the document once they have
-    // been taken out — so a read-only one there meant the plan could not be edited at
+    // been taken out : so a read-only one there meant the plan could not be edited at
     // all. The treatment asserted below is what this test is about; the element carrying
     // it is not.
     //
@@ -560,7 +570,7 @@ describe("the plan as the agent wrote it", () => {
     expect(beside.length, "the steps view drew no raw plan under the list").toBe(1);
     cleanup();
     // The steps just taken out are in the session's revision map, keyed by Thread and by
-    // the plan's own timestamp — and the fixture's timestamp is fixed, so the second
+    // the plan's own timestamp : and the fixture's timestamp is fixed, so the second
     // mount below would restore them and never draw the document on its own. The map
     // working exactly as designed, and the reason this helper is exported.
     forgetPlanRevisions();
@@ -568,7 +578,7 @@ describe("the plan as the agent wrote it", () => {
     // The list's rendering is a `<textarea>` now rather than a second `<pre>`: a plan
     // written as a document is edited on this surface, so the box that holds it has to
     // accept typing. Both still take `RAW_PLAN`, which is the point of the assertion
-    // below — one treatment, whichever element carries it.
+    // below : one treatment, whichever element carries it.
 
     // The same plan with nothing the parser recognises, which is the other rendering.
     useWorkspace.setState({
@@ -590,7 +600,7 @@ describe("the plan as the agent wrote it", () => {
     const withoutSteps = await settled(<PlanSurface />, "graphite");
     // A `<textarea>` rather than a `<pre>`: a plan written as a document is edited on
     // this surface, so the box holding it has to accept typing. The treatment asserted
-    // below is unchanged, which is what this test is about — the element carrying it is
+    // below is unchanged, which is what this test is about : the element carrying it is
     // not.
     const alone = Array.from(
       withoutSteps.container.querySelectorAll<HTMLElement>('[data-testid="plan-document"]'),
@@ -616,7 +626,7 @@ describe("the plan as the agent wrote it", () => {
     // back; none of these three surfaces draws either.
     for (const file of [
       "components/PlanSurface.tsx",
-      "components/HistorySurface.tsx",
+      "surfaces/history/HistorySurface.tsx",
       "components/ProjectInstructions.tsx",
     ]) {
       expect(
@@ -646,7 +656,7 @@ describe("the instruction list", () => {
   });
 
   it("floors_the_kind_column_rather_than_fixing_it_because_the_face_is_the_users", async () => {
-    // These labels are `.mono` — the terminal's face, which a user picks in Settings —
+    // These labels are `.mono` : the terminal's face, which a user picks in Settings :
     // so a fixed width here would be a column no measurement settles and no `overflow`
     // rule clips. A floor cannot clip: a label wider than it pushes its own description
     // right instead of painting across it.
@@ -666,7 +676,7 @@ describe("the instruction list", () => {
   });
 
   it("offers_the_runtime_picker_at_a_size_the_stylesheet_actually_defines", async () => {
-    // It wore `input input-sm`, and `base.css` declares neither — a control claiming a
+    // It wore `input input-sm`, and `base.css` declares neither : a control claiming a
     // size nothing gives it. The element rule is what has always drawn it.
     const view = await settled(<ProjectInstructions />, "graphite");
     const select = view.getByLabelText("Runtime to report readership for");
@@ -674,7 +684,7 @@ describe("the instruction list", () => {
       .toBe("");
 
     // Asserted against the stylesheet rather than through the cascade, because the rule
-    // that draws it is `padding: var(--sp-4) var(--sp-5)` — a shorthand jsdom cannot
+    // that draws it is `padding: var(--sp-4) var(--sp-5)` : a shorthand jsdom cannot
     // expand, so it reports `0` whether the rule reached the element or not. What is
     // checkable here is that the two classes it wore still name nothing.
     const css = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -711,12 +721,12 @@ describe("what the Plan surface says the agent is doing", () => {
 
   it("does_not_report_an_idle_agent_as_working_on_something_else", async () => {
     // The defect the plan-file route made the common case. That plan arrives under
-    // `Planning`, the turn then ends at `Completed`, and `running` is still true — so
+    // `Planning`, the turn then ends at `Completed`, and `running` is still true : so
     // the only test in the sentence's condition was "is this Thread waiting for a
     // permission", which a plan written to a file never is. Every reader of every such
     // plan was told the agent had moved on and was working, while it sat idle waiting
     // for them to read it.
-    // The document arm, because this fixture's plan has no steps — and it names the
+    // The document arm, because this fixture's plan has no steps : and it names the
     // control on this screen: the textarea feeds `edited`, so *Send revised plan* is what
     // sends the revision, not a hand edit of the file the agent is asked to re-read.
     expect(await guidanceFor("completed")).toBe(

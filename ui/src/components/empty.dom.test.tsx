@@ -73,7 +73,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
@@ -88,7 +88,7 @@ import { ConnectionsPanel } from "./ConnectionsPanel";
 import { ContextInspector } from "./ContextInspector";
 import { DirectoryJump } from "./DirectoryJump";
 import { FileExplorer } from "./FileExplorer";
-import { HistorySurface } from "./HistorySurface";
+import { HistorySurface } from "../surfaces/history/HistorySurface";
 import { Notebook } from "./Notebook";
 import { PasteHistory } from "./PasteHistory";
 import { PlanSurface } from "./PlanSurface";
@@ -543,6 +543,12 @@ const SITES: Site[] = [
   },
 
   {
+    file: "surfaces/history/HistorySurface.tsx",
+    says: "Nothing to summarise yet.",
+    kind: "derived",
+  },
+
+  {
     file: "components/LedgerSurface.tsx",
     says: "Nothing has run yet.",
     kind: "list",
@@ -948,6 +954,10 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   },
   "components/GitPanel.tsx": { lists: true },
   "components/HistorySurface.tsx": { lists: true },
+  "surfaces/history/HistorySurface.tsx": { lists: true },
+  "surfaces/history/PromptsAbout.tsx": {
+    lists: false, because: "The preserved prompts disclosure contains prose and no list.",
+  },
   "components/LedgerSurface.tsx": { lists: true },
   "surfaces/ledger/LedgerSurface.tsx": { lists: true },
   "surfaces/settings/SettingsSurface.tsx": {
@@ -1082,6 +1092,15 @@ describe("every empty state in the product is enumerated", () => {
     expect(found.length).toBeGreaterThanOrEqual(50);
   });
 
+  it("registers_the_history_glow_empty_sites_and_their_routes", () => {
+    // Glow owns the .empty markup, so the site census reads the literal absence props.
+    const history = read("surfaces/history/HistorySurface.tsx");
+    const sites = [...history.matchAll(/<Empty\b[^>]*absent="([^"]+)"/g)].map((match) => match[1]);
+    expect(sites.sort()).toEqual(["No Blocks match this filter.", "No Blocks yet."]);
+    expect(history).toContain('action: "pane.new"');
+    expect(history).toContain('label: "Clear filters", onPress: history.clearFilters');
+  });
+
   it("accounts_for_every_component_and_not_for_a_component_that_is_gone", () => {
     const onDisk = shippedSources().filter((f) =>
       f === "App.tsx" || f.startsWith("components/") || f.startsWith("surfaces/"),
@@ -1107,6 +1126,9 @@ describe("every empty state in the product is enumerated", () => {
 const SELF_CENSUSED = new Set([
   "surfaces/review/ReviewSurface.tsx",
   "surfaces/settings/SettingsSurface.tsx",
+  // History registers its two Glow Empty sites in SITES above and reads them off the surface
+  // in its own case below; counted there, not here.
+  "surfaces/history/HistorySurface.tsx",
 ]);
 
 describe("composed surfaces keep their Empty sites in the census", () => {
@@ -1551,6 +1573,19 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     expect(summary, "the summary column drew nothing").toBeTruthy();
     expect(summary.textContent).toContain("Nothing to summarise yet");
     expect(summary.querySelector("kbd")).toBeNull();
+  });
+
+  it("the_history_no_match_route_clears_the_filters_instead_of_offering_another_shell", async () => {
+    vi.spyOn(api, "blockTagsAll").mockResolvedValue([]);
+    vi.spyOn(api, "blockHostsAll").mockResolvedValue([]);
+    const { container } = render(<HistorySurface />);
+    fireEvent.click(screen.getByRole("button", { name: "Noted 0" }));
+    const empty = container.querySelector(".empty")!;
+    expect(empty.textContent).toContain("No Blocks match this filter.");
+    expect(empty.querySelector("kbd")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(container.querySelector(".empty")?.textContent).toContain("No Blocks yet."));
+    expect(container.querySelectorAll(".empty kbd")).toHaveLength(1);
   });
 
   it("the_file_explorer_offers_the_chord_that_opens_a_shell", async () => {

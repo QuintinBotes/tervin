@@ -110,7 +110,7 @@ import { progressLabel, progressTitle, toneForStatus } from "./components/Blocks
 import { PlanSurface } from "./components/PlanSurface";
 import { DebugSurface } from "./components/DebugSurface";
 import { UnbuiltSurface } from "./components/UnbuiltSurface";
-import { HistorySurface } from "./components/HistorySurface";
+import { HistorySurface } from "./surfaces/history/HistorySurface";
 import { LedgerSurface } from "./surfaces/ledger/LedgerSurface";
 import { FileExplorer, type ExplorerSurface } from "./components/FileExplorer";
 import { beginAxisDrag } from "./lib/drag";

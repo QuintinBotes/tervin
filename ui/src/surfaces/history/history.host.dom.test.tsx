@@ -4,8 +4,8 @@
  * Filtering History by the machine a command ran on.
  *
  * The claim is about the boundary and not about the component's state, so this does not
- * spy on `lib/api`. It installs `window.__TAURI_INTERNALS__` — the object the Tauri
- * client calls through, absent in jsdom — and records the command name and payload that
+ * spy on `lib/api`. It installs `window.__TAURI_INTERNALS__` : the object the Tauri
+ * client calls through, absent in jsdom : and records the command name and payload that
  * would cross to Rust. Spying on `api.blocksQuery` would pass just as happily if the
  * wrapper sent the wrong command or dropped the field on the way.
  *
@@ -13,7 +13,7 @@
  * does when the answer has one entry is half of what is being asserted: a machine that
  * has never had a remote Block gets no control at all.
  *
- * The second half of the surface's claim — *every command, every host* — is the column on
+ * The second half of the surface's claim : *every command, every host* : is the column on
  * the row, and it is asserted through the same boundary: `blocks_query` answers with rows
  * carrying the hosts Rust would have written, including the empty string a Block gets when
  * OSC 7 never named a machine. That case is the one worth a test of its own. `""` is not
@@ -25,8 +25,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { HistorySurface } from "./HistorySurface";
-import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import type { BlockSummary } from "../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import type { BlockSummary } from "../../lib/api";
 
 /** One call that crossed the IPC boundary. */
 type Call = { cmd: string; args: Record<string, unknown> };
@@ -39,7 +39,7 @@ let rows: BlockSummary[] = [];
  * One row as `blocks_query` returns it.
  *
  * Written through the query rather than into `useWorkspace.blocks`, because
- * `refreshBlocks` overwrites that list with whatever comes back — a fixture set directly
+ * `refreshBlocks` overwrites that list with whatever comes back : a fixture set directly
  * on the store is gone by the time the debounced first query resolves.
  */
 function block(over: Partial<BlockSummary> = {}): BlockSummary {
@@ -141,7 +141,8 @@ describe("the History host filter", () => {
     await mount();
 
     const select = await screen.findByLabelText("Host");
-    fireEvent.change(select, { target: { value: "build-server-07" } });
+    fireEvent.click(select);
+    fireEvent.click(screen.getByRole("option", { name: "build-server-07" }));
 
     await waitFor(() => expect(lastFilter()?.host).toBe("build-server-07"));
     // The rest of the filter is still built: a host is a narrowing, not a reset.
@@ -153,10 +154,12 @@ describe("the History host filter", () => {
     await mount();
 
     const select = await screen.findByLabelText("Host");
-    fireEvent.change(select, { target: { value: "build-server-07" } });
+    fireEvent.click(select);
+    fireEvent.click(screen.getByRole("option", { name: "build-server-07" }));
     await waitFor(() => expect(lastFilter()?.host).toBe("build-server-07"));
 
-    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.click(select);
+    fireEvent.click(screen.getByRole("option", { name: "All hosts" }));
 
     // Null and not the empty string: `BlockFilter.host` is an `Option<String>` on the
     // Rust side, and `""` there would be a host nothing has ever been recorded on.
@@ -169,9 +172,10 @@ describe("the History host filter", () => {
     hosts = ["staging-02", "build-server-07", "local"];
     await mount();
 
-    const select = (await screen.findByLabelText("Host")) as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual([
-      "",
+    const select = await screen.findByLabelText("Host");
+    fireEvent.click(select);
+    expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"))).toEqual([
+      "All hosts",
       "staging-02",
       "build-server-07",
       "local",
@@ -179,7 +183,7 @@ describe("the History host filter", () => {
   });
 
   it("is absent on a machine that has never recorded a remote Block", async () => {
-    // One host is no choice at all — every Block is on it, so the control could only
+    // One host is no choice at all : every Block is on it, so the control could only
     // ever select everything. Absent rather than present-and-useless.
     hosts = ["local"];
     await mount();
@@ -213,10 +217,11 @@ describe("the host column on a History row", () => {
     // And the name drawn on the row is a name the control can act on. Two vocabularies
     // that looked alike and disagreed would be a column pointing at a filter setting
     // that returns nothing.
-    const select = (await screen.findByLabelText("Host")) as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toContain("beta");
+    const select = await screen.findByLabelText("Host");
+    fireEvent.click(select);
+    expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"))).toContain("beta");
 
-    fireEvent.change(select, { target: { value: "beta" } });
+    fireEvent.click(screen.getByRole("option", { name: "beta" }));
     await waitFor(() => expect(lastFilter()?.host).toBe("beta"));
   });
 
@@ -230,9 +235,10 @@ describe("the host column on a History row", () => {
 
     await waitFor(() => expect(hostColumn()).toEqual(["unknown", "beta"]));
 
-    const select = (await screen.findByLabelText("Host")) as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual(["", "beta", "local"]);
-    expect([...select.options].map((o) => o.textContent)).not.toContain("unknown");
+    const select = await screen.findByLabelText("Host");
+    fireEvent.click(select);
+    expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"))).toEqual(["All hosts", "beta", "local"]);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).not.toContain("unknown");
 
     // The word is a label and the row says so rather than leaving a reader to decide
     // whether Tervin means "here".

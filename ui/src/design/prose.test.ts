@@ -330,13 +330,20 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
   const files = [
     "components/AgentDeck.tsx",
     "components/DebugSurface.tsx",
-    "components/HistorySurface.tsx",
     "components/LedgerSurface.tsx",
     "components/PlanSurface.tsx",
     "components/SettingsPanel.tsx",
   ];
 
   const out: { file: string; at: string; line: string }[] = [];
+  // History now hands the surface its words from the hook. Check both ends so the
+  // retired component cannot keep a changed live sentence passing against its old copy.
+  const historyFile = "surfaces/history/HistorySurface.tsx";
+  expect(source(historyFile)).toContain("<p>{history.line}</p>");
+  const historyHook = source("surfaces/history/useHistory.ts");
+  const historyLine = /\bline: (t\("[^"]+"\))/.exec(historyHook);
+  expect(historyLine, "History's hook no longer exposes its surface line").toBeTruthy();
+  out.push({ file: historyFile, at: historyFile, line: resolved(spoken(historyLine![1]!)[0]!) });
   for (const file of files) {
     const text = source(file);
     for (const opening of text.matchAll(/<SurfaceHeader\b/g)) {
@@ -424,10 +431,10 @@ describe("what a surface may say under its title", () => {
     ).toEqual([
       "components/AgentDeck.tsx",
       "components/DebugSurface.tsx",
-      "components/HistorySurface.tsx",
       "components/LedgerSurface.tsx",
       "components/PlanSurface.tsx",
       "components/SettingsPanel.tsx",
+      "surfaces/history/HistorySurface.tsx",
       "surfaces/review/useChanges.ts",
     ]);
   });

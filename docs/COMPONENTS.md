@@ -169,7 +169,7 @@ a tag rendered as a button is a focus stop that does nothing. Chosen is the grad
 
 ### Button: `.glow-button`
 
-`Button({ variant, size?, disabled?, disabledReason?, label?, title?, pressed?, describedBy?,
+`Button({ variant, size?, disabled?, disabledReason?, label?, title?, pressed?, expanded?, describedBy?,
 shrink?, testId?, onClick, children })`. Four rungs by role: band **28** at `--sp-3` and the metadata
 type rung, inline **32** at 11px padding, form **36** at 16, modal **44** at 22, all radius
 **8**. **Band exists because two chrome bands in this product are 28 tall**: the status bar
@@ -222,7 +222,7 @@ than in the name a rotor lists. A disabled switch's own reason outranks it.
 
 ### Field: `.glow-field`
 
-`Field({ label, value, onChange, kind, state?, note? })`. Height **36**, radius **8**, 11px
+`Field({ label, value, onChange, kind, state?, note?, placeholder?, spellCheck?, autoComplete?, testId? })`. Height **36**, radius **8**, 11px
 padding, the chrome's mono at 12.5. `resolved` shows the caller's already-masked note in
 green mono; `unset` shows "not set in your environment" in red with a red edge at 40%.
 **A secret field holds the name of an environment variable and never a value**, and there is
@@ -319,7 +319,7 @@ No icon package is added. `lucide-react` is permitted and nothing here needs it.
 
 ### Select: `.glow-select`
 
-`Select({ groups, value, onChange, placeholder, label?, searchable? })`. A **44** field
+`Select({ groups, value, onChange, placeholder, searchable?, label?, title? })`. A **44** field
 (`--h-44`) with a 22px provider tile and the icon set's chevron, turned 180 while open over
 `--motion-fast`; the open list is radius 8 (`--radius-button`), elevation 3, glass, with the
 accent at **35%** on its edge and at **50%** on the field's while it is open. Group headings
@@ -573,6 +573,31 @@ leaves a dialog on screen forever if the event never arrives; reading the comput
 returns `""` under jsdom. So the numbers are mirrored and `exit-timing.test.ts` compares
 them against the stylesheet, which is what `design/bell-pulse.test.ts` already does for the
 one 180ms in `base.css` that is not a token. `exit-timing.test.ts`: 3 tests.
+
+### HistorySurface: `surfaces/history/`
+
+`HistorySurface()`, no props, with `useHistory()` owning the store, query and display rules.
+`Segmented` switches Commands and Prompts at **36**; the search is a `Field` at **36**,
+the filter `Chip`s are **28**, and the host `Select` is **44**. Counted filters carry a
+mono, tabular badge; SQL filters carry no speculative count. The **12** radius `Panel`s
+hold each contiguous session's day, time range, project, branch and unchanged Block rows.
+`BlocksPanel`'s `renderRows` and `empty` slots change its container only: one instance still
+owns the running group, cross-session keyboard cursor, output cache and inline disclosure.
+The prompts `Panel` contains the unchanged `PromptHistory` and extracted `PromptsAbout`.
+
+The summary uses a Glow `Button` disclosure and `Pill`s with the recorded status word.
+Its existing definition list keeps each value attached to its label. The summary's derived
+empty sentence keeps no route, since the list owns the one `pane.new` chord. The no-match
+`Empty` retains the filter guidance and adds a `Clear filters` control that resets every
+narrowing. All words, counts, groups and actions come from `useHistory`; `currentProject`
+also supplies Universal Search's project filter.
+
+Measured by Vitest in this worktree: `history.dom.test.tsx` **5**,
+`usehistory.test.ts` **13**, `blocks-note.dom.test.tsx` **9**,
+`history.detail.dom.test.tsx` **20**, `history.host.dom.test.tsx` **8**,
+`connections.forwards.dom.test.tsx` **6**, `history.groups.dom.test.tsx` **9**,
+`plan-history.dom.test.tsx` **16**, `history.chips.dom.test.tsx` **11**.
+The seven moved files retain all **79** claims; the folder has **97** tests.
 
 ---
 
@@ -1130,7 +1155,7 @@ opens one at all.
 sets a colour at (0,1,1) and `.tone-amber` is (0,1,0), so a tone written on the element
 loses to the rule that makes the list a list — the number renders, reads as `--ink-2`, and
 looks exactly like the four facts that are not worth looking at. Nothing fails when that
-happens, which is why `components/plan-history.dom.test.tsx` asserts the absence directly.
+happens, which is why `surfaces/history/plan-history.dom.test.tsx` asserts the absence directly.
 
 ### Command echo — `.command-echo`
 
@@ -1738,7 +1763,7 @@ which `claude-code-acp` — one this product ships — is 87.55px.
 in the bundled IBM Plex Sans; `--font-mono` is the terminal's face and a user setting, so a
 fixed column drawn in it would be a number nobody can measure.
 `components/agents.dom.test.tsx` asserts that on the three agent surfaces and
-`components/plan-history.dom.test.tsx` on the other three: no fixed-width box holds text in the
+`surfaces/history/plan-history.dom.test.tsx` on the other three: no fixed-width box holds text in the
 terminal's face without truncating, and the surfaces render identical markup under every face
 the picker offers.
 

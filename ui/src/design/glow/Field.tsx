@@ -41,6 +41,10 @@ export interface FieldProps {
   value: string;
   onChange: (value: string) => void;
   kind: FieldKind;
+  /** Browser spell-checking, off for a search box over paths and commands. */
+  spellCheck?: boolean;
+  /** The autocomplete hint a browser honours; "off" for a filter over the reader's own data. */
+  autoComplete?: string;
   state?: FieldState;
   /**
    * The line under the field.
@@ -95,6 +99,8 @@ export function Field({
   state = "idle",
   note,
   placeholder,
+  spellCheck,
+  autoComplete,
   testId,
   onKeyDown,
 }: FieldProps) {
@@ -122,6 +128,8 @@ export function Field({
         className={classes.join(" ")}
         value={value}
         placeholder={placeholder}
+        spellCheck={spellCheck}
+        autoComplete={autoComplete}
         data-testid={testId}
         aria-describedby={text ? noteId : undefined}
         onChange={(event) => onChange(event.target.value)}

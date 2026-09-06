@@ -6,14 +6,14 @@
  * The half of this that existed was the whole backend: `Block.note`, the nullable column,
  * its `blocks_fts` entry, `Store::set_note` and the registered `block_set_note` command.
  * Nothing in `ui/src` invoked it and no `blockSetNote` wrapper existed, so the feature was
- * complete, correct on inspection, and reachable from nowhere — the class of defect
+ * complete, correct on inspection, and reachable from nowhere : the class of defect
  * `components/reachable.test.ts` and `lib/exports.reachable.test.ts` exist for, arrived at
  * from the other end.
  *
  * These go through `window.__TAURI_INTERNALS__` rather than spying on `lib/api`, for the
  * reason `history.host.dom.test.tsx` does: the claim is about what crosses to Rust. A spy
  * on `api.blockSetNote` passes just as happily when the wrapper names the wrong command or
- * drops the note on the way, and it cannot see the difference between `null` and `""` —
+ * drops the note on the way, and it cannot see the difference between `null` and `""` :
  * which is the difference between clearing an annotation and indexing an empty one.
  *
  * The backend here keeps the notes it is sent and hands them back on the next
@@ -25,8 +25,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { HistorySurface } from "./HistorySurface";
-import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import type { BlockSummary } from "../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import type { BlockSummary } from "../../lib/api";
 
 /** One call that crossed the IPC boundary. */
 type Call = { cmd: string; args: Record<string, unknown> };
@@ -76,8 +76,8 @@ function noteWrites(): Record<string, unknown>[] {
 /**
  * The command on the Block's row, which is the thing that opens it.
  *
- * History draws the same command twice — once as a row and once in "Slowest here" on the
- * detail column — so a plain text query finds two elements and neither is unambiguously
+ * History draws the same command twice : once as a row and once in "Slowest here" on the
+ * detail column : so a plain text query finds two elements and neither is unambiguously
  * the row. The row's is the `<code>`; the summary's is a `<span>`.
  */
 async function blockRow(): Promise<HTMLElement> {
@@ -284,8 +284,8 @@ describe("a note on a Block", () => {
   });
 
   it("is what a History search matches, with the query reaching the host", async () => {
-    // The Rust half of this claim — that a word appearing only in a note returns the
-    // Block — is `block-engine`'s `a_note_makes_a_block_findable_by_a_word_it_never
+    // The Rust half of this claim : that a word appearing only in a note returns the
+    // Block : is `block-engine`'s `a_note_makes_a_block_findable_by_a_word_it_never
     // _printed`, over a real store and a real FTS5 index. What is asserted here is the
     // half that lives in the interface: the same box that searches command text and
     // output is the one the note is reachable through, and the word gets there.

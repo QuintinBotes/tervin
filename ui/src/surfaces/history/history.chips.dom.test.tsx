@@ -5,7 +5,7 @@
  *
  * A chip carrying a wrong count is worse than a chip carrying none, and there is exactly
  * one way to make a count right: filter the rows already on screen, and count those. That
- * is what `Failed`, `Slow` and `Noted` do, and it is why none of them is sent to SQLite —
+ * is what `Failed`, `Slow` and `Noted` do, and it is why none of them is sent to SQLite :
  * a chip whose press asks the database a different question cannot know what the answer
  * will hold. Every test here asserts the number against the fixture *and* against the
  * rows the press actually leaves, because a count that matches the fixture and not the
@@ -19,8 +19,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { HistorySurface } from "./HistorySurface";
-import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import type { BlockSummary } from "../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import type { BlockSummary } from "../../lib/api";
 
 type Call = { cmd: string; args: Record<string, unknown> };
 
@@ -65,7 +65,7 @@ function lastFilter(): Record<string, unknown> | undefined {
 function chip(word: string): HTMLElement {
   const found = screen
     .getAllByRole("button")
-    .filter((b) => b.className.includes("filter-chip"))
+    .filter((b) => b.classList.contains("glow-chip") && b.classList.contains("is-filter"))
     .find((b) => (b.textContent ?? "").startsWith(word));
   if (!found) throw new Error(`no chip labelled ${word}`);
   return found;
@@ -175,7 +175,7 @@ describe("what a chip's number is a number of", () => {
 
   it("counts a chip with the chips already on applied, because that is what pressing it does", async () => {
     // Three rows that are slow and one of them also failed. With `Slow` on, `Failed`
-    // must say 1 — the number of rows the second press leaves — and not 2, which is how
+    // must say 1 : the number of rows the second press leaves : and not 2, which is how
     // many failures the page holds in total.
     rows = [
       block({ id: "slow-failed", command: "cargo build", duration_ms: 4200, status: "failed" }),
@@ -263,7 +263,7 @@ describe("the count line", () => {
   it("says the page is a page when the query came back full", async () => {
     // 300 is the limit the surface asks for. At exactly that many rows the query stopped
     // counting rather than ran out, so every number beside it is a number about this
-    // page — and saying so is what keeps "Failed 3" from reading as "three failures,
+    // page : and saying so is what keeps "Failed 3" from reading as "three failures,
     // ever".
     rows = Array.from({ length: 300 }, (_, i) => block({ id: `blk_${i}`, command: `cmd ${i}` }));
     await mount();

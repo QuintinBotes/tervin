@@ -270,6 +270,10 @@ interface Props {
    * a number that excluded them.
    */
   blocks?: readonly api.BlockSummary[];
+  /** Wrap rendered rows without splitting selection, expansion or the running registry. */
+  renderRows?: (rows: ReadonlyMap<string, ReactNode>) => ReactNode;
+  /** The querying surface can supply its own empty routes; other callers keep theirs. */
+  empty?: ReactNode;
   /**
    * Something to draw above a row, when the caller groups the list.
    *
@@ -328,6 +332,8 @@ export function BlocksPanel({
   filtered = false,
   blocks: given,
   groupHeader,
+  renderRows,
+  empty,
   selectedId = null,
   onSelect,
 }: Props) {
@@ -457,6 +463,33 @@ export function BlocksPanel({
     return true;
   }
 
+  const renderedRows = blocks.map((block, index) => (
+    <Fragment key={block.id}>
+      {groupHeader?.(block, index, blocks)}
+      <BlockRow
+        block={block}
+        // Never both. In selection mode the body is the caller's to draw, and a
+        // row that both marked itself current *and* opened underneath would put
+        // the same output in two places and reflow the list to do it.
+        expanded={onSelect === undefined && expanded === block.id}
+        selected={onSelect !== undefined && selectedId === block.id}
+        output={fullOutput[block.id]}
+        outputError={outputError[block.id]}
+        hostColumn={hostColumn}
+        tabIndex={onSelect === undefined || rovingId === block.id ? 0 : -1}
+        register={(el) => {
+          if (el) rows.current.set(block.id, el);
+          else rows.current.delete(block.id);
+        }}
+        onMove={(key) => moveSelection(index, key)}
+        onToggle={() => {
+          if (onSelect !== undefined) onSelect(block.id);
+          else void expand(block);
+        }}
+      />
+    </Fragment>
+  ));
+
   return (
     <div className="col" style={{ minHeight: 0, height: "100%" }}>
       <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
@@ -478,7 +511,7 @@ export function BlocksPanel({
           // Only when there is genuinely nothing: a running command is a Block, so this
           // sentence under a Running group would be a contradiction on one screen.
           running.length === 0 &&
-          (filtered ? (
+          (empty ?? (filtered ? (
             // A machine holding a year of history reads as one holding none the moment a
             // filter matches nothing, and the first-run sentence then sends the reader off
             // to set up shell integration that is already working. The way out is the box
@@ -503,34 +536,9 @@ export function BlocksPanel({
               opens a shell, and each command you run in it becomes a Block. That needs
               shell integration: Settings → Shell integration shows the one line it adds.
             </div>
-          ))
+          )))
         ) : (
-          blocks.map((block, index) => (
-            <Fragment key={block.id}>
-              {groupHeader?.(block, index, blocks)}
-              <BlockRow
-                block={block}
-                // Never both. In selection mode the body is the caller's to draw, and a
-                // row that both marked itself current *and* opened underneath would put
-                // the same output in two places and reflow the list to do it.
-                expanded={onSelect === undefined && expanded === block.id}
-                selected={onSelect !== undefined && selectedId === block.id}
-                output={fullOutput[block.id]}
-                outputError={outputError[block.id]}
-                hostColumn={hostColumn}
-                tabIndex={onSelect === undefined || rovingId === block.id ? 0 : -1}
-                register={(el) => {
-                  if (el) rows.current.set(block.id, el);
-                  else rows.current.delete(block.id);
-                }}
-                onMove={(key) => moveSelection(index, key)}
-                onToggle={() => {
-                  if (onSelect !== undefined) onSelect(block.id);
-                  else void expand(block);
-                }}
-              />
-            </Fragment>
-          ))
+          renderRows ? renderRows(new Map(blocks.map((block, index) => [block.id, renderedRows[index]]))) : renderedRows
         )}
       </div>
     </div>
