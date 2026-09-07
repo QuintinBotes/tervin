@@ -123,7 +123,7 @@ const TERMINAL_TEXT = new Set([
   // annotation the pair travel on, listed for the reason the store's own is.
   "terminal/WellB.tsx: fontSize: number;",
   "terminal/WellB.tsx: fontSize: a.fontSize,",
-  "terminal/WellB.tsx: instance.term.options.fontSize = look.fontSize;",
+  "terminal/WellB.tsx: term.options.fontSize = look.fontSize;",
 ]);
 
 /**

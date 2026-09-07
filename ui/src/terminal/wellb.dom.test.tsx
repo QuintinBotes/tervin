@@ -25,18 +25,29 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Terminal } from "@xterm/xterm";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
+import { clear as clearPasteHistory, entries as pasteHistory } from "../lib/pasteboard";
 import {
   TerminalPane,
+  clearSearch,
   currentLine,
   paneObservability,
   searchInPane,
+  selectAllInPane,
+  selectionInPane,
   serialisePane,
 } from "../components/TerminalPane";
-import { blocksOn, disposeAllWells, instancesOn } from "./WellB";
+import {
+  MAX_BLOCK_INSTANCES,
+  MAX_INSTANCE_ROWS,
+  blocksOn,
+  disposeAllWells,
+  instancesOn,
+  recordFinishedBlock,
+} from "./WellB";
 import { disposeAll } from "./blockcards";
 
 const PANE = "pane_wellb";
@@ -121,6 +132,7 @@ afterEach(() => {
   cleanup();
   disposeAllWells();
   disposeAll();
+  clearPasteHistory();
   window.localStorage.clear();
 });
 
@@ -241,6 +253,49 @@ function liveRows(): string[] {
   const out = plain.split("\r\n");
   while (out.length > 0 && out[out.length - 1] === "") out.pop();
   return out;
+}
+
+/**
+ * What one terminal is actually showing, off the rows its renderer drew.
+ *
+ * The buffer holds the scrollback as well; this is the viewport, which is the only way to
+ * ask "is that line on screen" rather than "is that line in the session". jsdom lays
+ * nothing out, but xterm's DOM renderer still writes a div per visible row with the row's
+ * text in it, and that is what this reads.
+ */
+function shownIn(element: HTMLElement): string[] {
+  return [...element.querySelectorAll(".xterm-rows > div")].map((row) => row.textContent ?? "");
+}
+
+/** The live shell's element, which is the last terminal in the pane. */
+function liveTerminal(): HTMLElement {
+  const drawn = terminals();
+  const last = drawn[drawn.length - 1];
+  if (!last) throw new Error("the pane drew no terminal");
+  return last;
+}
+
+/** Two frames, so xterm's renderer has drawn what was written into it. */
+async function frames(): Promise<void> {
+  for (let i = 0; i < 2; i++) {
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+  }
+}
+
+/** Open the pane's context menu on one element, and hand back its rows. */
+function menuOn(element: HTMLElement): HTMLButtonElement[] {
+  fireEvent.contextMenu(element);
+  const menu = screen.getByRole("menu");
+  return within(menu).getAllByRole("menuitem") as HTMLButtonElement[];
+}
+
+/** One row of that menu, by the label it leads with. */
+function row(items: HTMLButtonElement[], label: string): HTMLButtonElement {
+  const found = items.find((item) => item.textContent?.startsWith(label));
+  if (!found) throw new Error(`the menu has no ${label} row`);
+  return found;
 }
 
 describe("a finished Block becoming its own terminal", () => {
@@ -439,5 +494,234 @@ describe("a finished Block becoming its own terminal", () => {
     expect(blocksOn(PANE)).toEqual([]);
     expect(pane().querySelector('[data-testid="well-b"]')).toBeNull();
     expect(terminals()).toHaveLength(1);
+  });
+
+  it("publishes_a_card_only_once_its_rows_are_in_it", async () => {
+    await atAPrompt();
+    await runCommand("block-1", "pnpm test", ["ok"]);
+
+    // The instant it appears in the registry it already holds its rows. Nothing waits
+    // between these two lines, which is the claim: the column is scrolled on this
+    // notification, and a card published before its write drained is a card with no
+    // height for that scroll to clear.
+    await waitFor(() => expect(instancesOn(PANE)).toHaveLength(1));
+    expect(rowsOf(instancesOn(PANE)[0]!.term)).toContain("ok");
+
+    // And the live shell is showing its prompt rather than sitting up in its own
+    // scrollback. This is what `scrollToBottom` in the finish handler is for; the box the
+    // column and the shell share cannot be measured here, because jsdom lays nothing out.
+    await frames();
+    const shown = shownIn(liveTerminal()).filter((line) => line.trim() !== "");
+    expect(shown[shown.length - 1]).toContain(PROMPT.trim());
+  });
+
+  it("leaves_a_short_blocks_rows_on_screen_in_the_live_terminal_as_well_as_in_its_card", async () => {
+    await atAPrompt();
+    await runCommand("block-1", "pnpm test", ["23 passed"]);
+    await waitFor(() => expect(instancesOn(PANE)).toHaveLength(1));
+    await frames();
+
+    // The named limit of this form, held as a fact rather than left in a comment. The
+    // finish handler scrolls the live terminal to the bottom, and xterm cannot scroll past
+    // the last row it holds, so a Block that fits on screen with the next prompt under it
+    // stays visible there while its card draws the same rows above. Writing blank rows to
+    // push it up would be bytes the shell did not send.
+    expect(shownIn(liveTerminal()).join("\n")).toContain("23 passed");
+    expect(rowsOf(instancesOn(PANE)[0]!.term)).toContain("23 passed");
+  });
+
+  it("says_how_many_rows_a_card_could_not_draw_and_keeps_the_rest_in_its_own_scrollback", async () => {
+    await atAPrompt();
+    const lines = Array.from({ length: MAX_INSTANCE_ROWS + 20 }, (_, i) => `line-${i}`);
+    await runCommand("block-1", "pnpm build", lines);
+    await waitFor(() => expect(instancesOn(PANE)).toHaveLength(1));
+
+    const block = blocksOn(PANE)[0]!;
+    expect(block.rows).toBeGreaterThan(MAX_INSTANCE_ROWS);
+
+    // Opened at the ceiling, which is what stops a thousand-row build from being a
+    // thousand rows of DOM in a card nobody has scrolled to.
+    const instance = instancesOn(PANE)[0]!;
+    expect(instance.term.rows).toBe(MAX_INSTANCE_ROWS);
+    // And the whole Block is still in there, above what is drawn. Nothing is dropped.
+    await waitFor(() =>
+      expect(instance.term.buffer.active.length).toBeGreaterThan(MAX_INSTANCE_ROWS),
+    );
+    expect(rowsOf(instance.term)).toContain("line-0");
+    expect(rowsOf(instance.term)).toContain(`line-${lines.length - 1}`);
+
+    // Said on the card, in the note the alternate-screen case uses. A card that quietly
+    // showed the first two hundred rows would be a claim about how long the build was.
+    const note = pane().querySelector<HTMLElement>(".block-card-b-note");
+    expect(note?.textContent).toContain(`${block.rows} rows`);
+    expect(note?.textContent).toContain(`the first ${MAX_INSTANCE_ROWS} are drawn here`);
+    // The rows are drawn as well as described: this note is beside the body, not instead
+    // of it, which is the difference from the two cases that have nothing to draw.
+    expect(pane().querySelector('[data-testid="well-b-instance"]')).not.toBeNull();
+  });
+});
+
+describe("what a pane answers about the terminal a pointer is in", () => {
+  it("answers_the_context_menu_for_the_card_the_pointer_is_in_and_not_the_live_terminal", async () => {
+    await atAPrompt();
+    await runCommand("block-1", "pnpm test", ["alpha-in-the-card"]);
+    await waitFor(() => expect(instancesOn(PANE)).toHaveLength(1));
+    const instance = instancesOn(PANE)[0]!;
+    await waitFor(() => expect(rowsOf(instance.term)).toContain("alpha-in-the-card"));
+
+    // The live terminal holds a selection of its own, which is the state that made this a
+    // defect rather than an absence: the menu read that one whatever was pointed at.
+    selectAllInPane(PANE);
+    const live = selectionInPane(PANE);
+    expect(live).toContain("pnpm test");
+
+    // And the card holds a different one.
+    instance.term.select(0, 1, "alpha-in-the-card".length);
+    const inCard = instance.term.getSelection();
+    expect(inCard).toBe("alpha-in-the-card");
+
+    const body = pane().querySelector<HTMLElement>('[data-testid="well-b-instance"]')!;
+    const items = menuOn(body);
+    const copy = row(items, "Copy");
+    expect(copy.disabled).toBe(false);
+    fireEvent.click(copy);
+
+    // What the menu copied is what was under the pointer. Without the resolution it would
+    // be the live terminal's whole buffer, which is what `live` above holds.
+    expect(pasteHistory()[0]).toBe(inCard);
+    expect(pasteHistory()[0]).not.toBe(live);
+  });
+
+  it("says_why_the_menu_can_act_on_nothing_over_a_collapsed_card", async () => {
+    await atAPrompt();
+    await runCommand("block-1", "pnpm test", ["ok"]);
+    await waitFor(() => expect(instancesOn(PANE)).toHaveLength(1));
+
+    const card = pane().querySelector<HTMLElement>('[data-testid="well-b-block"]')!;
+    fireEvent.click(card.querySelector<HTMLElement>('[data-testid="block-card-toggle"]')!);
+    await waitFor(() => expect(instancesOn(PANE)).toHaveLength(0));
+
+    // A collapsed card has a header and no rows. The menu says which of the two reasons
+    // it is rather than falling back to the live terminal underneath, which would offer a
+    // copy of something the pointer was nowhere near.
+    const items = menuOn(card);
+    const copy = row(items, "Copy");
+    expect(copy.disabled).toBe(true);
+    expect(copy.textContent).toContain("this Block is collapsed");
+    expect(row(items, "Select all").disabled).toBe(true);
+  });
+
+  it("copies_a_selection_made_in_a_card_when_copy_on_select_is_on", async () => {
+    await atAPrompt();
+    await runCommand("block-1", "pnpm test", ["beta-in-the-card"]);
+    await waitFor(() => expect(instancesOn(PANE)).toHaveLength(1));
+    const instance = instancesOn(PANE)[0]!;
+    await waitFor(() => expect(rowsOf(instance.term)).toContain("beta-in-the-card"));
+
+    act(() => {
+      useWorkspace.setState({
+        appearance: { ...DEFAULT_APPEARANCE, wellForm: "b", copyOnSelect: true },
+      });
+    });
+    clearPasteHistory();
+
+    // The same gesture, in a card rather than in the shell. Before this the recorder was
+    // the live terminal's alone and a drag in a card copied nothing at all.
+    instance.term.select(0, 1, "beta-in-the-card".length);
+    await waitFor(() => expect(pasteHistory()[0]).toBe("beta-in-the-card"));
+  });
+
+  it("reports_the_selection_from_whichever_terminal_it_was_last_made_in", async () => {
+    await atAPrompt();
+    await runCommand("block-1", "pnpm test", ["gamma-in-the-card"]);
+    await waitFor(() => expect(instancesOn(PANE)).toHaveLength(1));
+    const instance = instancesOn(PANE)[0]!;
+    await waitFor(() => expect(rowsOf(instance.term)).toContain("gamma-in-the-card"));
+
+    selectAllInPane(PANE);
+    expect(selectionInPane(PANE)).toContain("pnpm test");
+
+    // xterm does not clear one terminal's selection when another takes one, so "the live
+    // one first" would answer with a selection the user has moved on from.
+    instance.term.select(0, 1, "gamma-in-the-card".length);
+    expect(selectionInPane(PANE)).toBe("gamma-in-the-card");
+
+    // And collapsing that card disposes its terminal, so the pane goes back to answering
+    // for the live one rather than reading a disposed buffer.
+    const card = pane().querySelector<HTMLElement>('[data-testid="well-b-block"]')!;
+    fireEvent.click(card.querySelector<HTMLElement>('[data-testid="block-card-toggle"]')!);
+    await waitFor(() => expect(instancesOn(PANE)).toHaveLength(0));
+    expect(selectionInPane(PANE)).toContain("pnpm test");
+  });
+
+  it("clears_the_search_marks_in_every_instance_and_not_only_the_live_one", async () => {
+    await atAPrompt();
+    await runCommand("block-1", "pnpm test", ["delta-one"]);
+    await runCommand("block-2", "pnpm lint", ["delta-two"]);
+    await waitFor(() => expect(instancesOn(PANE)).toHaveLength(2));
+    await waitFor(() => expect(rowsOf(instancesOn(PANE)[1]!.term)).toContain("delta-two"));
+
+    await waitFor(() => expect(searchInPane(PANE, "delta-")).toBe(true));
+    const addons = instancesOn(PANE).map((held) => held.search);
+    expect(addons.every((addon) => addon !== null)).toBe(true);
+    const cleared = addons.map((addon) => vi.spyOn(addon!, "clearDecorations"));
+
+    clearSearch(PANE);
+
+    // Every card, not only the live terminal. A card left with its highlights lit after
+    // the overlay closed would be marks with no search behind them.
+    for (const spy of cleared) expect(spy).toHaveBeenCalled();
+  });
+});
+
+describe("the column's own bound", () => {
+  it("drops_the_oldest_card_past_the_bound_and_leaves_its_rows_in_the_live_terminal", () => {
+    // The registry on its own, with no pane mounted: the bound is the registry's, and
+    // fifty-one terminals in jsdom would be a slow way of asking a question about a `Map`.
+    // What a mounted pane does with the same calls is every other test in this file.
+    const pane = "pane_bound";
+    for (let i = 0; i < MAX_BLOCK_INSTANCES + 1; i++) {
+      recordFinishedBlock(pane, {
+        blockId: `block-${i}`,
+        command: `command ${i}`,
+        agent: false,
+        status: "succeeded",
+        durationMs: 1,
+        rows: 2,
+        cols: 80,
+        content: "line\r\n",
+        altScreen: false,
+      });
+    }
+
+    const held = blocksOn(pane);
+    expect(held).toHaveLength(MAX_BLOCK_INSTANCES);
+    // The oldest goes whole, which costs the card and not the output: those rows were
+    // never removed from the live terminal, which is the ruling this form is built on.
+    expect(held.some((block) => block.blockId === "block-0")).toBe(false);
+    expect(held[0]!.blockId).toBe("block-1");
+    expect(held[held.length - 1]!.blockId).toBe(`block-${MAX_BLOCK_INSTANCES}`);
+  });
+
+  it("refuses_a_second_card_for_a_block_it_already_holds", () => {
+    const pane = "pane_duplicate";
+    const block = {
+      blockId: "block-1",
+      command: "pnpm test",
+      agent: false,
+      status: "succeeded" as const,
+      durationMs: 1,
+      rows: 2,
+      cols: 80,
+      content: "line\r\n",
+      altScreen: false,
+    };
+    expect(recordFinishedBlock(pane, block)).toBe(true);
+    // A duplicate event is ordinary and is not an error; what it must not do is put a
+    // second terminal on screen for one command.
+    expect(recordFinishedBlock(pane, block)).toBe(false);
+    // Nor is a Block with no rows to copy a card: there is nothing to open a terminal at.
+    expect(recordFinishedBlock(pane, { ...block, blockId: "block-2", rows: 0 })).toBe(false);
+    expect(blocksOn(pane)).toHaveLength(1);
   });
 });

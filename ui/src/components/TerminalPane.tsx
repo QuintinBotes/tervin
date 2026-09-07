@@ -148,11 +148,13 @@ import { BlockHeader } from "../terminal/BlockHeader";
 // rather than unpicked from this one.
 import {
   WellB,
+  blocksOn,
   disposeWell,
   instancesOn,
   recordFinishedBlock,
   subscribeWellB,
   wellBVersion,
+  type BlockInstance,
   type WellLook,
 } from "../terminal/WellB";
 
@@ -225,6 +227,14 @@ interface Handles {
    * scrollback trim does to the row it sits on.
    */
   blockStarts: Map<string, IMarker>;
+  /**
+   * The terminal in this pane a selection was most recently made in, or null.
+   *
+   * Null and the live terminal mean the same thing and are kept apart only because null is
+   * "nothing has been selected here yet". Anything else is one of form B's card terminals,
+   * and `selectionSource` is what checks it is still one of the pane's before reading it.
+   */
+  selectionFrom: Terminal | null;
   /**
    * A full-screen program has held the grid since the current Block started.
    *
@@ -1139,8 +1149,30 @@ export function revealPaneLine(paneId: string, line: number): boolean {
   return true;
 }
 
+/**
+ * What is selected in this pane, whichever of its terminals holds it.
+ *
+ * One pane was one terminal until form B, and this read `handles.term` outright. A pane on
+ * form B has a terminal per finished Block, each with a selection of its own, and xterm
+ * does not clear one when another takes a selection: a drag inside a card leaves the live
+ * terminal's earlier selection standing. So the answer is the terminal a selection was most
+ * recently *made* in, which is what `handles.selectionFrom` records, and the live one when
+ * nothing has been recorded or when what was recorded has since been disposed by a collapse.
+ */
 export function selectionInPane(paneId: string): string {
-  return handlesByPane.get(paneId)?.term.getSelection() ?? "";
+  const handles = handlesByPane.get(paneId);
+  if (!handles) return "";
+  return selectionSource(handles, paneId).getSelection();
+}
+
+/** The terminal a pane's selection belongs to, validated as one it still has. */
+function selectionSource(handles: Handles, paneId: string): Terminal {
+  const source = handles.selectionFrom;
+  if (!source || source === handles.term) return handles.term;
+  // A card's terminal is disposed the moment the Block collapses, and reading a selection
+  // off a disposed terminal is reading whatever it left behind.
+  const live = instancesOn(paneId).some((held) => held.term === source);
+  return live ? source : handles.term;
 }
 
 /**
@@ -1766,6 +1798,25 @@ export function notTakenBackBanner(reason: string): string {
 
 export function selectAllInPane(paneId: string): void {
   handlesByPane.get(paneId)?.term.selectAll();
+}
+
+/**
+ * One of a pane's terminals by the Block it draws, or the live one for null.
+ *
+ * The resolution `ContextMenuState.blockId` exists for: the menu holds an id and looks the
+ * terminal up when a row is run, so a card collapsed while the menu was open resolves to
+ * nothing rather than to a terminal that has been disposed.
+ */
+function terminalIn(paneId: string, blockId: string | null): Terminal | null {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) return null;
+  if (!blockId) return handles.term;
+  return instancesOn(paneId).find((held) => held.blockId === blockId)?.term ?? null;
+}
+
+/** Select the whole of whichever of a pane's terminals was pointed at. */
+function selectAllUnder(paneId: string, blockId: string | null): void {
+  terminalIn(paneId, blockId)?.selectAll();
 }
 
 /** What a move between command starts did, and what the user should be told about it. */
@@ -2452,8 +2503,11 @@ interface PointerSpan {
  * by the same amount, which is why the two at least agree. Fixing it is one shared
  * mapping, and it belongs with whichever of the two is changed next.
  */
-function expandAtPointer(paneId: string, clientX: number, clientY: number): PointerSpan | null {
-  const term = handlesByPane.get(paneId)?.term;
+function expandAtPointer(
+  term: Terminal | null | undefined,
+  clientX: number,
+  clientY: number,
+): PointerSpan | null {
   const screen = term?.element?.querySelector(".xterm-screen");
   if (!term || !screen) return null;
 
@@ -2485,9 +2539,8 @@ function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value));
 }
 
-/** Put a widened span on screen as the pane's selection. */
-function selectSpan(paneId: string, span: PointerSpan): void {
-  const term = handlesByPane.get(paneId)?.term;
+/** Put a widened span on screen as the selection of the terminal it was taken from. */
+function selectSpan(term: Terminal | null | undefined, span: PointerSpan): void {
   if (!term) return;
   const { start, end } = span.expansion;
   if (end <= start) {
@@ -2499,6 +2552,59 @@ function selectSpan(paneId: string, span: PointerSpan): void {
   term.select(start, span.row, end - start);
 }
 
+/**
+ * One of a pane's terminals, and which one.
+ *
+ * A pane was one terminal until form B, and every pointer-driven feature in this file
+ * therefore took a pane id and reached for `handles.term`. Under form B a pane is a column
+ * of finished Blocks over the live shell, and the difference is not cosmetic: a right-click
+ * inside a card would read the *live* terminal's selection and expand at a `clientY` that
+ * `expandAtPointer` clamps onto the live grid, so the menu would answer about the live
+ * viewport's row 0 and "Select word" would light a selection there. Answering for the wrong
+ * row is worse than not answering, so what is under the pointer is resolved first.
+ */
+interface PaneTerminal {
+  /** The finished Block the pointer was inside, or null for the live shell. */
+  blockId: string | null;
+  /** The terminal itself, or null for a card that has no rows on screen. */
+  term: Terminal | null;
+  /**
+   * Why there is no terminal here, or null.
+   *
+   * A collapsed card and a Block a full-screen program ran inside are both cards with a
+   * header and nothing drawn under it. The menu carries this onto the row it dims, because
+   * a dim control with no reason is the thing the design rejects by name.
+   */
+  absent: string | null;
+}
+
+/**
+ * Which of a pane's terminals an event landed in.
+ *
+ * From the event's own target rather than from a hit test over rectangles, and that is the
+ * deliberate half: the column is ordinary DOM, so the element the browser dispatched to
+ * already knows which card it is in, and `getBoundingClientRect` is a second answer that
+ * can disagree with it while a scroll is in flight.
+ */
+function terminalUnder(paneId: string, target: EventTarget | null): PaneTerminal | null {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) return null;
+  const node = target instanceof Element ? target : null;
+  const card = node?.closest<HTMLElement>("[data-block-id]") ?? null;
+  const blockId = card?.dataset.blockId ?? null;
+  if (!blockId) return { blockId: null, term: handles.term, absent: null };
+  const instance = instancesOn(paneId).find((held) => held.blockId === blockId);
+  if (instance) return { blockId, term: instance.term, absent: null };
+  const record = blocksOn(paneId).find((block) => block.blockId === blockId);
+  return {
+    blockId,
+    term: null,
+    absent: record?.collapsed
+      ? "this Block is collapsed"
+      : "these rows were not captured",
+  };
+}
+
 // ------------------------------------------------------------------ component
 
 interface ContextMenuState {
@@ -2506,6 +2612,22 @@ interface ContextMenuState {
   y: number;
   selection: string;
   link: LinkMatch | null;
+  /**
+   * The finished Block the press landed in, or null for the live shell.
+   *
+   * An id rather than the terminal, so nothing holds a `Terminal` in React state: the menu
+   * outlives a frame and a card can be collapsed while it is open, and an id resolves to
+   * whatever is there when a row is actually run.
+   */
+  blockId: string | null;
+  /**
+   * Why this menu can act on no rows, or null.
+   *
+   * Set only for a card with nothing drawn under its header, which is a collapsed Block or
+   * one whose rows were never captured. It is drawn on the row it dims, because a dim
+   * control with no reason is what the design rejects by name.
+   */
+  absent: string | null;
   /**
    * What Option-click at this position would have selected.
    *
@@ -2550,8 +2672,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
    * Always rendered, on both forms, and that is the point of it rather than an oversight:
    * the host below is created once at mount and the terminal's element is put inside it,
    * so a wrapper that came and went with the setting would take a live shell's element out
-   * of the document on a form switch. On form A it holds one child at the pane's own
-   * height, which is the box that was there before this existed.
+   * of the document on a form switch.
+   *
+   * It is a second box where there was one, and on form A the pair computes to the geometry
+   * the single host had: this one takes the pane's height and the host inside it fills this
+   * one. What is genuinely new on form A is one element in the tree and a `flex: none` on
+   * the host.
    */
   const columnRef = useRef<HTMLDivElement | null>(null);
   // The bordered element, which is the terminal's container rather than xterm's own
@@ -2845,6 +2971,55 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     deliverPaste(paneId, text);
   }, [paneId]);
 
+  /**
+   * A selection was made in one of this pane's terminals.
+   *
+   * Two jobs, and the first one is why this is not simply the copy-on-select handler.
+   * Recording *which* terminal it happened in is what lets ⌘C, the context menu and the
+   * scrollback reader answer for a card rather than for the live shell underneath it; it
+   * happens whether or not copy-on-select is on, because it is a fact about the pane and
+   * not a preference.
+   *
+   * Then the copy. A copy through this path is one the user made in Tervin, so it belongs
+   * in the paste list on the same terms as a paste. Recorded before the write rather than
+   * in its `.then`, because the clipboard call is best-effort: it is swallowed on refusal,
+   * which is a permission fact about the browser and not a fact about what was selected.
+   * Silent on refusal, because nobody pressed anything; this fires on a drag, and a rail
+   * notice on every drag would be noise.
+   *
+   * One function for the live terminal and for every card, so a card cannot quietly get
+   * half of the behaviour. It is a `useCallback` on the pane id alone so the mount effect
+   * below may close over it and the column may hand it down without rebuilding anything.
+   */
+  const noteSelectionIn = useCallback(
+    (source: Terminal) => {
+      const handles = handlesByPane.get(paneId);
+      if (!handles || handles.disposed) return;
+      // A search is not a selection somebody made. See `searchDrivesSelection`.
+      if (searchDrivesSelection) return;
+      const selection = source.getSelection();
+      if (!selection) return;
+      handles.selectionFrom = source;
+      if (!appearanceRef.current.copyOnSelect) return;
+      noteClipboardText(selection);
+      void writeClipboard(selection);
+    },
+    [paneId],
+  );
+
+  /**
+   * A card's terminal has opened, with its rows in it.
+   *
+   * The one thing the pane does to an instance the column built. Anything subscribed here
+   * is disposed with the terminal, which the column owns, so there is nothing to undo.
+   */
+  const onWellInstance = useCallback(
+    (instance: BlockInstance) => {
+      instance.term.onSelectionChange(() => noteSelectionIn(instance.term));
+    },
+    [noteSelectionIn],
+  );
+
   // Create the terminal and its PTY exactly once per pane — and adopt the one this pane
   // already has when the mount is the far side of a move.
   useEffect(() => {
@@ -3031,6 +3206,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // by the sticky header below and by ⌘↑/⌘↓ from outside.
         marks: [],
         blockStarts: new Map(),
+        selectionFrom: null,
         altSinceBlockStart: false,
         prompt: null,
         noBlocksReason: null,
@@ -3182,13 +3358,17 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // A program that has asked for mouse reporting owns the mouse. Taking its clicks
       // would be Tervin deciding what Option-click means inside vim.
       if (term.modes.mouseTrackingMode !== "none") return;
-      const span = expandAtPointer(paneId, event.clientX, event.clientY);
+      // The live terminal's own, because this listener is on the live terminal's host and
+      // a card is not inside it. Option-click inside a card therefore expands nothing and
+      // the click reaches that card's xterm, which is stated in `WellB.tsx`: the menu is
+      // the route to an expansion there.
+      const span = expandAtPointer(term, event.clientX, event.clientY);
       // Nothing resolved — a pane with no measured geometry. The click goes on to xterm
       // and behaves as it always has rather than being swallowed here.
       if (!span) return;
       event.preventDefault();
       event.stopPropagation();
-      selectSpan(paneId, span);
+      selectSpan(term, span);
       term.focus();
       // The half `term.focus()` cannot do. React 19 delegates `mousedown` at the root
       // container in the bubble phase, so the `stopPropagation` above — thrown during
@@ -3203,24 +3383,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     host.addEventListener("mousedown", onExpandClick, true);
 
     // -------------------------------------------------------- copy on select
-    const selectionSub = term.onSelectionChange(() => {
-      // A search is not a selection somebody made — see `searchDrivesSelection`.
-      if (searchDrivesSelection) return;
-      if (!appearanceRef.current.copyOnSelect) return;
-      const selection = term.getSelection();
-      if (!selection) return;
-      // A copy through this path is a copy the user made in Tervin, so it belongs in the
-      // list on the same terms as a paste. Recorded before the write rather than in its
-      // `.then`: the clipboard call is best-effort — it is swallowed on refusal, which is
-      // a permission fact about the browser and not a fact about what was selected.
-      //
-      // Silent on refusal and still silent, because nobody pressed anything: this fires
-      // on a selection gesture, and a rail notice on every drag would be noise. What it
-      // gains is the synchronous fallback, which is the difference between best effort
-      // and no effort in this WebView.
-      noteClipboardText(selection);
-      void writeClipboard(selection);
-    });
+    //
+    // The whole of it is `noteSelectionIn`, which every card's terminal subscribes to as
+    // well: a selection made in a card is a selection made in this pane, and a handler
+    // that lived here would have been the live terminal's alone.
+    const selectionSub = term.onSelectionChange(() => noteSelectionIn(term));
 
     // ------------------------------------------------------------------- bell
     //
@@ -4494,8 +4661,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
   const onContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
-    const term = handlesByPane.get(paneId)?.term;
-    const selection = term?.getSelection() ?? "";
+    // Which terminal the press landed in, before anything is read. On form B this surface
+    // contains the column as well as the live shell, and answering for the live terminal
+    // about a press inside a card would report the wrong selection and expand the wrong
+    // row. A card with nothing drawn under its header resolves to no terminal at all, and
+    // the menu says which of the two reasons it is rather than acting on the live one.
+    const under = terminalUnder(paneId, event.target);
+    const selection = under?.term?.getSelection() ?? "";
     // Offer to act on whatever is under the pointer, not just the selection.
     const link = selection ? (findLinks(selection)[0] ?? null) : null;
     setMenu({
@@ -4503,9 +4675,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       y: event.clientY,
       selection,
       link,
+      blockId: under?.blockId ?? null,
+      absent: under?.absent ?? null,
       // Resolved at the moment of the click, because the menu is a snapshot of what was
       // under the pointer and the buffer keeps moving underneath it.
-      span: expandAtPointer(paneId, event.clientX, event.clientY),
+      span: expandAtPointer(under?.term, event.clientX, event.clientY),
     });
   };
 
@@ -4701,11 +4875,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           ref={columnRef}
           // The well's column and the live terminal, in that order, in one scrolling box.
           //
-          // On form A it is a flex column with a single child at `height: 100%`, which is
-          // exactly the box the host used to be, and `overflow` is left alone so form A's
-          // accent bar still bleeds three pixels into the pane's padding. On form B the
-          // cards stack above the live terminal and this is what scrolls, with the shell
-          // last and in view.
+          // On form A it is a flex column with a single child at `height: 100%`, so the
+          // pair computes to the box the host was on its own, and `overflow` is left alone
+          // so form A's accent bar still bleeds three pixels into the pane's padding. On
+          // form B the cards stack above the live terminal and this is what scrolls, with
+          // the shell last and in view.
           //
           // The bars are outside it, in the box this sits in, so a strip saying what is
           // happening to your keystrokes does not scroll away with the output.
@@ -4718,7 +4892,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             overflowY: wellForm === "b" ? "auto" : undefined,
           }}
         >
-          {wellForm === "b" && <WellB paneId={paneId} look={wellLook} />}
+          {wellForm === "b" && (
+            <WellB paneId={paneId} look={wellLook} onInstance={onWellInstance} />
+          )}
           <div
             ref={hostRef}
             // `display: flex` rather than block: if anything ever does leave a second
@@ -5961,10 +6137,13 @@ function ContextMenu({
     {
       label: "Copy",
       disabled: !state.selection,
-      // The one reason it is ever dim, and it is not obvious from the menu: the
-      // right-click that opened this did not clear the selection, so a reader who has
-      // nothing selected sees a dim Copy and no account of what would make it live.
-      note: !state.selection ? "nothing selected" : undefined,
+      // Why it is dim, and it is never obvious from the menu: the right-click that opened
+      // this did not clear the selection, so a reader who has nothing selected sees a dim
+      // Copy and no account of what would make it live. `absent` is the second reason and
+      // arrived with form B: the press landed on a card with no rows drawn under it, and
+      // saying "nothing selected" there would send the reader looking for a selection they
+      // cannot make.
+      note: !state.selection ? (state.absent ?? "nothing selected") : undefined,
       chord: formatChord("mod+c"),
       run: () => {
         noteClipboardText(state.selection);
@@ -5994,7 +6173,16 @@ function ContextMenu({
         });
       },
     },
-    { label: "Select all", chord: formatChord("mod+a"), run: () => selectAllInPane(paneId) },
+    {
+      label: "Select all",
+      chord: formatChord("mod+a"),
+      disabled: state.absent !== null,
+      note: state.absent ?? undefined,
+      // All of what was pressed on, which under form B is one finished Block rather than
+      // the whole session when the press landed in a card. Selecting the live buffer from
+      // a card's menu would be a different pane's worth of text than the one pointed at.
+      run: () => selectAllUnder(paneId, state.blockId),
+    },
   ];
 
   // Only when the pointer landed on a recognised kind. A "Select word" here would name
@@ -6003,7 +6191,9 @@ function ContextMenu({
   if (state.span?.expansion.kind) {
     items.push({
       label: `Select ${KIND_NOUNS[state.span.expansion.kind]}`,
-      run: () => selectSpan(paneId, state.span!),
+      // Back onto the terminal the span was taken from. The span's row is that buffer's
+      // coordinate and means something else entirely in any other one.
+      run: () => selectSpan(terminalIn(paneId, state.blockId), state.span!),
     });
   }
 

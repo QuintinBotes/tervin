@@ -79,8 +79,10 @@ export const MAX_BLOCK_INSTANCES = 50;
  *
  * 200 rather than a rounder number because it is comfortably more than the tallest pane a
  * laptop draws, which is what makes it "taller than you can look at in one go" rather than
- * a figure chosen for the look of it. A card that hits it says so under its header, so the
- * scroll is announced rather than discovered.
+ * a figure chosen for the look of it. A card that hits it says so under its header, in the
+ * same note the alternate-screen case uses, so the scroll is announced rather than
+ * discovered: a card that quietly showed the first two hundred rows of a build would be a
+ * claim that the build was two hundred rows long.
  */
 export const MAX_INSTANCE_ROWS = 200;
 
@@ -251,9 +253,23 @@ export function disposeAllWells(): void {
   notify();
 }
 
+/**
+ * Publish an instance, once its rows are in it.
+ *
+ * Called from the write's own callback rather than beside `term.open`, and it notifies.
+ * Both halves are about the same thing: until the bytes have drained the terminal is a box
+ * of the right row count with nothing in it, so a reader taking its measurements then takes
+ * them from an empty card. `TerminalPane` scrolls the column to keep the live shell in
+ * view on exactly this notification, and it used to do it against a card that had not drawn
+ * yet and so was short.
+ */
 function holdInstance(paneId: string, instance: BlockInstance): void {
   const held = wells.get(paneId)?.get(instance.blockId);
-  if (held) held.instance = instance;
+  // Gone already: the card was collapsed, evicted or torn down while the write drained.
+  // Publishing it now would put a terminal nobody will dispose into the registry.
+  if (!held) return;
+  held.instance = instance;
+  notify();
 }
 
 function releaseInstance(paneId: string, blockId: string): void {
@@ -293,7 +309,24 @@ function instanceTheme(look: WellLook): Record<string, string> {
  * Rendered only on form B, by `TerminalPane`, and it draws nothing at all until a Block in
  * this pane has finished.
  */
-export function WellB({ paneId, look }: { paneId: string; look: WellLook }) {
+export function WellB({
+  paneId,
+  look,
+  onInstance,
+}: {
+  paneId: string;
+  look: WellLook;
+  /**
+   * Called once for each instance, with its rows already in it.
+   *
+   * The door `TerminalPane` reaches a card's terminal through, and the reason it is a
+   * callback rather than something this module does itself: what a pane does with a
+   * selection made inside a card is clipboard policy, and this module is a column of
+   * cards. Anything subscribed here dies with the terminal, so there is nothing to
+   * return and nothing to undo.
+   */
+  onInstance?: (instance: BlockInstance) => void;
+}) {
   // Subscribed for the notification rather than for a value: `blocksOn` reads the module
   // state directly and this is what says when to read it again.
   useSyncExternalStore(subscribeWellB, wellBVersion, () => 0);
@@ -302,10 +335,40 @@ export function WellB({ paneId, look }: { paneId: string; look: WellLook }) {
   return (
     <div className="block-card-column" data-testid="well-b">
       {blocks.map((block) => (
-        <BlockCard key={block.blockId} paneId={paneId} block={block} look={look} />
+        <BlockCard
+          key={block.blockId}
+          paneId={paneId}
+          block={block}
+          look={look}
+          onInstance={onInstance}
+        />
       ))}
     </div>
   );
+}
+
+/**
+ * What a card says instead of, or above, its rows.
+ *
+ * Null for the ordinary card, which says nothing because its rows are the statement. The
+ * other three are the honesty rule in a sentence: two where there is nothing to draw, and
+ * one where what is drawn is only part of the Block and the card would otherwise be a
+ * claim about its length.
+ */
+function noteFor(block: FinishedBlock): string | null {
+  if (block.content === null) {
+    return block.altScreen
+      ? "A full-screen program held the grid while this ran, so these rows were never in " +
+          "the buffer a card copies from. They were drawn in the live terminal below."
+      : "Tervin recorded no rows for this command.";
+  }
+  if (block.rows > MAX_INSTANCE_ROWS) {
+    return (
+      `${block.rows} rows; the first ${MAX_INSTANCE_ROWS} are drawn here, ` +
+      "the rest scroll inside the card."
+    );
+  }
+  return null;
 }
 
 /** One card: an accent bar, a header row, and a body that is a terminal or a sentence. */
@@ -313,11 +376,14 @@ const BlockCard = memo(function BlockCard({
   paneId,
   block,
   look,
+  onInstance,
 }: {
   paneId: string;
   block: FinishedBlock;
   look: WellLook;
+  onInstance?: (instance: BlockInstance) => void;
 }) {
+  const note = noteFor(block);
   return (
     <div
       className="block-card-b"
@@ -342,18 +408,17 @@ const BlockCard = memo(function BlockCard({
             onToggle={() => collapseBlock(paneId, block.blockId)}
           />
         </div>
-        {!block.collapsed &&
-          (block.content === null ? (
-            <p className="block-card-b-note">
-              {block.altScreen
-                ? "A full-screen program held the grid while this ran, so these rows were " +
-                  "never in the buffer a card copies from. They were drawn in the live " +
-                  "terminal below."
-                : "Tervin recorded no rows for this command."}
-            </p>
-          ) : (
-            <BlockInstanceView paneId={paneId} block={block} look={look} />
-          ))}
+        {!block.collapsed && note !== null && (
+          <p className="block-card-b-note">{note}</p>
+        )}
+        {!block.collapsed && block.content !== null && (
+          <BlockInstanceView
+            paneId={paneId}
+            block={block}
+            look={look}
+            onInstance={onInstance}
+          />
+        )}
       </div>
     </div>
   );
@@ -370,14 +435,22 @@ function BlockInstanceView({
   paneId,
   block,
   look,
+  onInstance,
 }: {
   paneId: string;
   block: FinishedBlock;
   look: WellLook;
+  onInstance?: (instance: BlockInstance) => void;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const lookRef = useRef(look);
   lookRef.current = look;
+  // Read from the mount effect, which runs once, so the pane may hand a fresh closure on
+  // every render without the terminal being rebuilt for it.
+  const onInstanceRef = useRef(onInstance);
+  onInstanceRef.current = onInstance;
+  /** This card's terminal while it is mounted, for the appearance effect below. */
+  const termRef = useRef<Terminal | null>(null);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -434,14 +507,21 @@ function BlockInstanceView({
       }
     }
 
+    termRef.current = term;
+    const instance: BlockInstance = { blockId: block.blockId, term, search: null };
     term.write(block.content ?? "", () => {
       // The top of the Block, not the bottom of it. A card is read from its command
       // downwards, which is the opposite of a live terminal.
       term.scrollToTop();
+      // Published here rather than beside `term.open`, so a card is never in the registry
+      // without its rows: the pane scrolls the column on this notification, and a card
+      // that had not drawn yet is a card with no height to scroll past.
+      holdInstance(paneId, instance);
+      onInstanceRef.current?.(instance);
     });
-    holdInstance(paneId, { blockId: block.blockId, term, search: null });
 
     return () => {
+      termRef.current = null;
       releaseInstance(paneId, block.blockId);
       term.dispose();
       // xterm's dispose is not guaranteed to detach its own element.
@@ -454,14 +534,18 @@ function BlockInstanceView({
 
   // The pane's face and colours, applied in place. A card is on the pane's own appearance
   // rather than on a snapshot of whatever was in force when the command ended.
+  //
+  // Off the ref rather than out of the registry, because the registry holds the instance
+  // only once its rows have drained and an appearance change during that gap would
+  // otherwise be dropped on the floor.
   useEffect(() => {
-    const instance = instancesOn(paneId).find((held) => held.blockId === block.blockId);
-    if (!instance) return;
-    instance.term.options.theme = instanceTheme(look);
-    instance.term.options.fontFamily = look.fontFamily;
-    instance.term.options.fontSize = look.fontSize;
-    instance.term.options.lineHeight = look.lineHeight;
-  }, [paneId, block.blockId, look]);
+    const term = termRef.current;
+    if (!term) return;
+    term.options.theme = instanceTheme(look);
+    term.options.fontFamily = look.fontFamily;
+    term.options.fontSize = look.fontSize;
+    term.options.lineHeight = look.lineHeight;
+  }, [look]);
 
   return (
     <div
