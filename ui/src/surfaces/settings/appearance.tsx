@@ -709,6 +709,8 @@ export function AppearanceSection() {
 
       <RendererField />
 
+      <WellFormField />
+
       {/* What this promises depends on who owns the pseudo-terminals, which is why the
           sentence is chosen rather than written here. A window that owns its own loses
           them on exit; a window whose panes are in a daemon can ask for them back. The
@@ -905,6 +907,64 @@ export function AppearanceSection() {
         </div>
       </Group>
     </div>
+  );
+}
+
+/**
+ * Which of the two glass wells is drawing, while there are two of them.
+ *
+ * Decision 37 of the v3 specification is *decorations first, measured, with the
+ * two-instance variant as the second prototype*, and it does not choose. This is the
+ * control that lets the owner run each of them and decide; when the decision is made, one
+ * form is deleted and this section goes with it. Settings says that out loud rather than
+ * presenting it as a preference, because a setting that is going to be taken away is a
+ * different thing from one that is not.
+ *
+ * **The second segment is offered while it draws form A, and that is stated on the row.**
+ * Form B is phase 2d's Task 4 and does not exist yet. Removing the segment until it does
+ * would make this control appear in one release and grow an option in the next with
+ * nothing saying why; naming the state is what this product does with a capability it does
+ * not have yet, and a segment that silently drew the other form would be the fake parity
+ * `docs/DESIGN.md` rejects by name.
+ */
+function WellFormField() {
+  const s = useWorkspace();
+  const form = s.appearance.wellForm;
+  return (
+    <Group
+      label="Terminal well"
+      hint={
+        "Two prototypes of the Block card, and one of them is deleted once the " +
+        "measurements and a day of use say which. Neither changes what the terminal " +
+        "shows: every row stays in the buffer."
+      }
+    >
+      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <span className="meta" style={{ width: ROW_LABEL_COLUMN }}>
+          Draw a Block as
+        </span>
+        <ChoiceRow
+          options={[
+            { id: "a", label: "Decorations" },
+            { id: "b", label: "One terminal each" },
+          ]}
+          value={form}
+          why={
+            form === "a"
+              ? "One terminal a pane, with each Block tinted over its own rows and its header drawn on the line the prompt was on. Collapsing draws a curtain over the rows rather than taking their height away."
+              : "One read-only terminal per finished Block above the live shell, which gets a real header row and a real collapse. Not built yet: panes draw the decorations form until it is."
+          }
+          onChange={(wellForm) => {
+            s.setAppearance({ wellForm });
+            s.pushNotice(
+              wellForm === "b"
+                ? "Form B is not built yet, so panes keep drawing the decorations form. The choice is stored and takes effect when it lands."
+                : "Panes opened from now on draw Blocks as decorations. The ones already open keep what they have until their next command.",
+            );
+          }}
+        />
+      </div>
+    </Group>
   );
 }
 

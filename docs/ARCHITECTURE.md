@@ -1415,6 +1415,77 @@ A record written by an older build can still name that rung, and `lib/renderer.t
 is where a marker naming it is read as the crash it was rather than as a word this build cannot
 spell.
 
+### The glass well is decorations, and what a decoration cannot do
+
+The v3 design draws each command as a glass card: an accent bar down its side, an 18px header row
+with a role, a command, a duration and a status pill, a tinted body, a collapse, and file paths in
+cyan. Decision 37 of the specification is *decorations first, measured, with the two-instance
+variant as the second prototype*, and this is the first of the two. It is
+`ui/src/terminal/blockcards.ts`, `BlockHeader.tsx` and `pathdecorations.ts`, behind
+`appearance.wellForm === "a"`.
+
+**A decoration is two unrelated mechanisms and the card uses both.** Every `registerDecoration`
+makes a DOM element inside `.xterm-decoration-container`, positioned over the grid and above the
+glyph canvases at `z-index` 6 or 7. A registration that *also* carries `backgroundColor` or
+`foregroundColor` overrides the colour of the cells on the marker's own row, inside the renderer,
+under the glyphs. `height` is read in exactly one place in xterm's tree and that place is the
+element's pixel height, so it does nothing at all to the colour override: painting a card behind N
+rows is N decorations on N markers, each at `width: term.cols`. The header, the accent bar and the
+curtain are the first mechanism; the card's fill and the cyan paths are the second.
+
+**Four things it cannot do, and what is drawn instead.**
+
+- **It cannot insert vertical space.** There is no row between two buffer lines, so the header is
+  drawn *over* the row the shell wrote its prompt on, which is the row `block://started` marks. The
+  prompt text stays in the buffer and is still what copy, search and `serialize` return.
+- **It cannot take a row's height away.** A collapse is a curtain: one opaque top-layer element over
+  the rows under the header, in the well's own colour, `pointer-events: none` so a drag through it
+  still selects. What it cannot do is let that selection *show*, because it is painted over it. That
+  is the cost form A pays and form B does not.
+- **It cannot carry an alpha, a gradient or a blur.** `backgroundColor` is documented as `#RRGGBB`
+  only, and the renderer masks the alpha byte off regardless. The card's fill is therefore flat, at
+  `--tervin-well-card`.
+- **It has no margin to draw in.** A 3px accent bar at column zero covers the left third of the
+  first character on every row of the Block, so the bar sits three pixels to the *left* of column
+  zero, in the padding the pane already draws around the grid. xterm 6.0.0 removed the overflow that
+  used to clip a decoration outside the terminal, and `.terminal-surface`'s own `overflow: hidden` is
+  where the bleed stops.
+
+**The glass is not on the well, and that is a decision rather than an omission.** The obvious move,
+once the card cannot be glass, is to wrap the terminal in a glass panel and put the material there.
+Three things in this tree refuse it. `app.zones.dom.test.tsx` walks the terminal stack's whole
+ancestor chain for `backdrop-filter` by name, because a compositing pass per frame over a streaming
+canvas is a cost nobody has priced; the same file asserts the stack carries no border, because the
+v3 shell decided the well *is* the surface rather than a rectangle placed on a page; and `themes.ts`
+and `glow.css` both state that blur over a flat background is invisible, which is what sits behind
+that stack. A pass per frame that shows nothing is decoration claiming a material. The card's edge
+is its accent bar and its header's hairline, which is as far as a decoration goes.
+
+**Everything hangs off xterm's own markers, and the count is per row.** A marker moves with its line
+through scrolling and reflow and disposes itself when the line is trimmed out of scrollback, and
+`DecorationService` wires the marker's disposal to the decoration's, so a Block that scrolls out of
+history takes its card with it. A marker whose `line` reads `-1` has already been disposed, which is
+the state a marker registered while `vim` held the alternate screen is in the moment `vim` exits,
+and `openCard` answers false for it. Two ceilings are named in the module with their reasoning:
+`MAX_CARDS` at 500, which is the bound `handles.marks` has always carried, and `MAX_ROW_TINTS` at
+2,000, which is an order below the range xterm's own decoration performance issues were filed at.
+Past the tint ceiling the *oldest* card's rows are dropped and its header is kept, permanently: a
+Block far above the viewport is still marked, and what is given up is a fill nobody is looking at.
+
+**A path is coloured only where a string offset is a cell offset.** `pathdecorations.ts` drives
+`findLinks`, the same matcher the link provider and the context menu answer with, so what is cyan is
+exactly what is clickable. Spans are registered for the rows in the viewport and disposed when they
+leave, a resize drops all of them because `x` and `width` are cell counts that are not re-derived
+across a reflow, and a line whose cell count and character count disagree, which is any line with a
+double-width character or a combining mark, is left uncoloured rather than coloured at the wrong
+columns.
+
+**Neither form changes what the terminal shows.** The bytes reach xterm untouched, nothing is removed
+from any buffer, and every row a card draws over is still there for copy, search, `serialize` and
+vi-mode scrollback. `handles.marks` is unchanged and is still what Command-Up and Command-Down walk:
+the card registry is a second reader of the same markers, keyed by Block id, kept apart so that the
+chord's index does not go with whichever prototype loses.
+
 **Unhandled keys reach the terminal.** `runAction` returns a bool and only a handled action calls
 `preventDefault`, which is what keeps `vim` and `emacs` usable and why the keymap is data with
 context scoping rather than a chain of `if` statements.

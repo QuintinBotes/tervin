@@ -1199,7 +1199,10 @@ describe("Settings' leading columns", () => {
     const labels = [...source.matchAll(/width: ROW_LABEL_COLUMN[^>]*>\s*([^<{]+?)\s*</g)].map(
       ([, text]) => text!,
     );
-    expect(labels.length, "the settings row labels were not readable").toBe(4);
+    // Five since phase 2d added the well-form row. The count is an equality rather than a
+    // floor for the reason the widest() below exists: a label that arrived without being
+    // measured is one that could be wider than the column reserves.
+    expect(labels.length, "the settings row labels were not readable").toBe(5);
     const label = widest(SANS, labels, META);
     const labelColumn = constant("surfaces/settings/controls.tsx", "ROW_LABEL_COLUMN");
     expect(

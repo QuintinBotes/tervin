@@ -1,0 +1,289 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * A Block becoming a card inside a mounted pane, from the two events the backend sends.
+ *
+ * `blockcards.test.ts` drives the registry against a bare `Terminal` and settles what a
+ * decoration does. This is the other half, and it is the half a registry test cannot
+ * reach: that the pane subscribes to both Block events, filters them by the id the
+ * *backend* generated rather than the one the store keys panes by, hands the registry the
+ * same marker the Block chords walk, and draws the header through a portal into an element
+ * xterm made.
+ *
+ * Everything is real except the Tauri boundary, in the shape
+ * `terminal-currentline.dom.test.tsx` established: a real `Terminal`, real PTY bytes
+ * through the `onOutput` callback `ptySpawn` is handed, and the shell's own OSC 133 marker
+ * as bytes rather than as an announcement. The two `block://` payloads are the only things
+ * synthesised here, because they come from `block-engine` over IPC and there is no backend
+ * in this lane.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import * as api from "../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
+import {
+  TerminalPane,
+  currentLine,
+  paneCards,
+  paneObservability,
+  serialisePane,
+} from "./TerminalPane";
+import { disposeAll } from "../terminal/blockcards";
+
+const PANE = "pane_blockcards";
+const BACKEND_PANE = "backend_blockcards";
+
+/** OSC 133;B, the sequence `tervin.zsh` appends to `PS1`. */
+const PROMPT_END = "\x1b]133;B\x07";
+const PROMPT = "$ ";
+
+let feed: ((bytes: Uint8Array) => void) | null = null;
+let listeners: Map<string, (payload: unknown) => void>;
+
+beforeAll(() => {
+  // jsdom gaps rather than product behaviour, as in `terminal-currentline.dom.test.tsx`.
+  Element.prototype.scrollIntoView = () => {};
+  const global = globalThis as unknown as Record<string, unknown>;
+  if (typeof global.ResizeObserver !== "function") {
+    global.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+  }
+  if (typeof global.matchMedia !== "function") {
+    global.matchMedia = (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    });
+  }
+});
+
+beforeEach(() => {
+  feed = null;
+  listeners = new Map();
+  window.localStorage.setItem("tervin.renderer.force", "dom");
+
+  vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined);
+  vi.spyOn(api, "ptyResize").mockResolvedValue(undefined);
+  vi.spyOn(api, "ptyClose").mockResolvedValue(undefined);
+  vi.spyOn(api, "uiLog").mockResolvedValue(undefined);
+  vi.spyOn(api, "on").mockImplementation((event, handler) => {
+    listeners.set(event, handler as (payload: unknown) => void);
+    return Promise.resolve(() => {});
+  });
+  vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
+    feed = onOutput;
+    return {
+      pane_id: BACKEND_PANE,
+      shell: "zsh",
+      integration_installed: true,
+      integration_note: null,
+    } as Awaited<ReturnType<typeof api.ptySpawn>>;
+  });
+
+  useWorkspace.setState({
+    appearance: DEFAULT_APPEARANCE,
+    panes: {
+      [PANE]: {
+        id: PANE,
+        title: "Shell",
+        cwd: "/fixture",
+        threadId: null,
+        exited: false,
+        exitCode: null,
+        bell: false,
+      },
+    },
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  disposeAll();
+  window.localStorage.clear();
+});
+
+/** PTY output, exactly as the backend delivers it: raw bytes, never JSON. */
+function output(text: string) {
+  feed!(new TextEncoder().encode(text));
+}
+
+/** A mounted pane sitting at a drawn prompt, which is where a Block starts. */
+async function atAPrompt() {
+  render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
+  await waitFor(() => expect(paneObservability(PANE)).toEqual({ kind: "observed" }));
+  output(PROMPT + PROMPT_END);
+  await waitFor(() => expect(currentLine(PANE)).toBe(""));
+}
+
+/** One Block summary, with only the fields this path reads set to anything meaningful. */
+function summary(over: Partial<api.BlockSummary>): api.BlockSummary {
+  return {
+    id: "block-1",
+    pane_id: BACKEND_PANE,
+    thread_id: null,
+    command: "pnpm test",
+    cwd: "/fixture",
+    host: "local",
+    project: null,
+    started_at: "2026-09-07T00:00:00Z",
+    duration_ms: null,
+    exit_code: null,
+    status: "running",
+    bookmarked: false,
+    tags: [],
+    note: null,
+    output_total: 0,
+    output_truncated: false,
+    git_branch: null,
+    error_count: 0,
+    warning_count: 0,
+    tests: null,
+    ports: [],
+    preview: "",
+    ...over,
+  };
+}
+
+/** Deliver one of the two Block events the pane subscribes to. */
+function emit(event: "block://started" | "block://finished", block: api.BlockSummary) {
+  const handler = listeners.get(event);
+  if (!handler) throw new Error(`the pane never subscribed to ${event}`);
+  act(() => handler(block));
+}
+
+/** The pane's own cards, through the accessor a caller with a pane id has. */
+function cards() {
+  return paneCards(PANE);
+}
+
+/** Every line of the pane's buffer, as the terminal itself would hand it back. */
+function buffer(): string {
+  const text = serialisePane(PANE);
+  if (text === null) throw new Error("the pane holds no terminal");
+  return text;
+}
+
+describe("a Block becoming a card in a mounted pane", () => {
+  it("opens_a_card_on_the_row_the_shell_drew_its_prompt_on", async () => {
+    await atAPrompt();
+    emit("block://started", summary({}));
+
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    const card = cards()[0]!;
+    expect(card.command).toBe("pnpm test");
+    expect(card.status).toBe("running");
+
+    // The prompt is still in the buffer under the header, which is the whole of what
+    // "the header overlays the prompt row" costs and does not cost: the text is what
+    // copy, search and `serialize` return, and the card is drawn over it.
+    expect(card.startLine).toBeGreaterThanOrEqual(0);
+    expect(buffer()).toContain(PROMPT.trim());
+
+    // And the header really reached an element xterm made, through the portal.
+    await waitFor(() => expect(cards()[0]!.element).not.toBeNull());
+    await waitFor(() =>
+      expect(document.querySelector(".block-card-header")?.textContent).toContain("pnpm test"),
+    );
+  });
+
+  it("carries_the_exit_status_the_shell_reported_onto_the_card_and_its_header", async () => {
+    await atAPrompt();
+    emit("block://started", summary({}));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+
+    output("boom\r\n");
+    emit("block://finished", summary({ status: "failed", exit_code: 1, duration_ms: 2_500 }));
+
+    await waitFor(() => expect(cards()[0]!.status).toBe("failed"));
+    expect(cards()[0]!.durationMs).toBe(2_500);
+    // The word, which is the statement. The colour beside it is the dot, and the
+    // stylesheet keys it off `data-status`, which is the attribute asserted here because
+    // jsdom applies no stylesheet.
+    await waitFor(() => {
+      const header = document.querySelector<HTMLElement>(".block-card-header");
+      expect(header?.dataset.status).toBe("failed");
+      expect(header?.textContent).toContain("failed");
+    });
+    // The rows the command produced are inside the card, so its body is the output rather
+    // than only the line the prompt was on.
+    expect(cards()[0]!.rows).toBeGreaterThan(1);
+  });
+
+  it("ignores_a_block_that_finished_in_a_different_pane", async () => {
+    await atAPrompt();
+    emit("block://started", summary({}));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+
+    // The payload names a pane by the id the *backend* generated, which is not the id the
+    // store keys panes by. A handler that used the wrong one would answer for every pane
+    // in the window at once, which is the defect `pane://cwd` had for a whole release.
+    emit("block://finished", summary({ pane_id: "backend_somebody_else", status: "succeeded" }));
+    expect(cards()[0]!.status).toBe("running");
+  });
+
+  it("collapses_and_expands_from_the_header_without_touching_the_buffer", async () => {
+    await atAPrompt();
+    emit("block://started", summary({}));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    output("one\r\ntwo\r\n");
+    emit("block://finished", summary({ status: "succeeded", exit_code: 0, duration_ms: 40 }));
+    await waitFor(() => expect(cards()[0]!.rows).toBeGreaterThan(2));
+
+    const before = buffer();
+    const toggle = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-testid="block-card-toggle"]');
+      if (!el) throw new Error("the card's header drew no collapse control");
+      return el;
+    });
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(cards()[0]!.collapsed).toBe(true));
+    // A curtain over the rows, and the rows still in the buffer behind it. That is the
+    // only collapse a single terminal instance has, and it is what form B is measured
+    // against.
+    expect(cards()[0]!.curtain).not.toBeNull();
+    expect(buffer()).toBe(before);
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(cards()[0]!.collapsed).toBe(false));
+    expect(cards()[0]!.curtain).toBeNull();
+  });
+
+  it("draws_no_card_at_all_on_the_other_well_form", async () => {
+    act(() => {
+      useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, wellForm: "b" } });
+    });
+    await atAPrompt();
+    emit("block://started", summary({}));
+
+    // Not "a card with nothing in it": nothing is registered, so the pane on form B is
+    // the pane this product shipped before phase 2d. The arm that draws form B is Task 4.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(cards()).toEqual([]);
+    expect(document.querySelector(".block-card-header")).toBeNull();
+  });
+
+  it("takes_its_cards_away_when_the_form_is_switched_under_it", async () => {
+    await atAPrompt();
+    emit("block://started", summary({}));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+
+    // Switching leaves nothing behind. Without the pane telling the registry, the tint and
+    // the accent bar would stay registered with no header portal drawing into them, which
+    // is a Block marked by a blank strip over its own prompt row.
+    act(() => {
+      useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, wellForm: "b" } });
+    });
+    await waitFor(() => expect(cards()).toEqual([]));
+    expect(document.querySelector(".block-card-header")).toBeNull();
+  });
+});

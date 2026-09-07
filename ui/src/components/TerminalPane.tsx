@@ -51,6 +51,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { nextMarkLine } from "../lib/blocknav";
 import { writeClipboard } from "../lib/clipboard";
 import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
@@ -127,12 +128,36 @@ import {
   type RendererMode,
 } from "../lib/renderer";
 import { BRAND, findChrome, findPalette, toXtermTheme } from "../design/themes";
+// Form A of the glass well. Everything about a Block card lives behind these two modules,
+// so the arm that draws it is one condition here and the code that would go with the
+// losing prototype is a directory rather than a diff through this file.
+import {
+  cardsOn,
+  cardsVersion,
+  closeCard,
+  collapse,
+  disposeCardsOn,
+  openCard,
+  subscribeCards,
+} from "../terminal/blockcards";
+import type { CardView } from "../terminal/blockcards";
+import { disposePathsOn, refreshPaths } from "../terminal/pathdecorations";
+import { BlockHeader } from "../terminal/BlockHeader";
 
 interface Props {
   paneId: string;
   active: boolean;
   onFocus: () => void;
 }
+
+/**
+ * The empty card list, as one array rather than a fresh one per render.
+ *
+ * A pane with no terminal yet, or one on form B, produces this on every render, and a new
+ * `[]` each time would make the portal list a new value for React to reconcile for a pane
+ * that is drawing no cards at all.
+ */
+const EMPTY_CARDS: ReturnType<typeof cardsOn> = [];
 
 /** Per-pane handles, held outside React so effects can reach them cheaply. */
 interface Handles {
@@ -1528,6 +1553,23 @@ export function serialisePane(paneId: string, lines = 2000): string | null {
   }
 }
 
+/**
+ * The Block cards this pane is drawing, or an empty list.
+ *
+ * A pane-shaped door onto `blockcards.ts`, which is keyed by terminal and knows nothing
+ * about pane ids. It exists so that a caller with a pane id does not have to reach through
+ * `handlesByPane` for a terminal it has no other use for, and it is what the pane's own
+ * dom test asks the question through.
+ *
+ * Empty for a pane on form B and for a pane whose terminal has gone, which are the same
+ * answer to different questions and are both "this pane is drawing no cards".
+ */
+export function paneCards(paneId: string): CardView[] {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) return EMPTY_CARDS;
+  return cardsOn(handles.term);
+}
+
 export function clearPane(paneId: string): void {
   handlesByPane.get(paneId)?.term.clear();
 }
@@ -2563,6 +2605,40 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   /** True while a dialog is layered over the workspace. */
   const blocked = useWorkspace(overlayOpen);
 
+  /**
+   * The Block cards this pane's terminal is holding, for the portals at the foot of the
+   * render.
+   *
+   * A version number is what the hook compares, because `cardsOn` builds a fresh array
+   * and identity comparison over one of those is an infinite render. The list is filtered
+   * to the cards whose element exists: a decoration's element is created lazily by
+   * `BufferDecorationRenderer`, the first time its row is inside the viewport, so a card
+   * far up the scrollback has nothing to portal into and that is not a fault.
+   */
+  // Subscribed for the notification rather than for a value: `cardsOn` below reads the
+  // module state directly, and this is what says when to read it again.
+  useSyncExternalStore(subscribeCards, cardsVersion, () => 0);
+  const wellForm = appearance.wellForm;
+  const term = handlesByPane.get(paneId)?.term;
+  const cards =
+    wellForm === "a" && term
+      ? cardsOn(term).filter((card) => card.element !== null)
+      : EMPTY_CARDS;
+
+  // Leaving form A takes its decorations with it.
+  //
+  // Without this the switch leaves the tint and the accent bar on the rows they were
+  // registered for, with no header portal drawing into the element any more: a Block
+  // marked with a blank strip over its prompt row, which is worse than either form. The
+  // registry has no view of the setting, deliberately, so the pane is what tells it.
+  useEffect(() => {
+    if (wellForm === "a") return;
+    const handles = handlesByPane.get(paneId);
+    if (!handles) return;
+    disposeCardsOn(handles.term);
+    disposePathsOn(handles.term);
+  }, [wellForm, paneId]);
+
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [pasteConfirm, setPasteConfirm] = useState<PasteConfirm | null>(null);
   const [openConfirm, setOpenConfirm] = useState<OpenConfirm | null>(null);
@@ -3553,7 +3629,61 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         if (handles.marks.length > 500) {
           handles.marks.splice(0, handles.marks.length - 500);
         }
+        // The same marker, read a second way. `handles.marks` is the navigation index
+        // that Command-Up and Command-Down walk and `lib/blocknav` reads; the card
+        // registry is keyed by Block id and knows about status, rows and a collapse.
+        // Kept apart rather than merged, because one of the two well forms is going to be
+        // deleted and the chord's index must not go with it.
+        if (appearanceRef.current.wellForm === "a") {
+          openCard(term, block.id, marker, {
+            command: block.command,
+            // The one thing the payload says about who ran it. See `CardMeta.agent`.
+            agent: block.thread_id !== null,
+          });
+        }
       });
+    });
+
+    /**
+     * The shell reported how a command in *this* pane went.
+     *
+     * `App.tsx` subscribes to the same event for the store's registry, and this is a
+     * second listener rather than a route through it, for the reason the `block://started`
+     * handler above gives: the card is held against a marker inside this terminal, and
+     * only the component knows both pane ids. The filter is the backend's id, which is
+     * what the payload carries.
+     */
+    const finishedUnlisten = api.on<api.BlockSummary>("block://finished", (block) => {
+      if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
+      if (appearanceRef.current.wellForm !== "a") return;
+      // Inside a write callback for the reason the marker's registration is: `term.write`
+      // is buffered, so the cursor has not necessarily reached the command's last line at
+      // the moment this event arrives, and the row count would be short.
+      term.write("", () => {
+        if (handles.disposed) return;
+        const card = cardsOn(term).find((c) => c.blockId === block.id);
+        const buffer = term.buffer.active;
+        // The Block's own first row through to wherever the cursor is now. The next
+        // Block's marker would be the other way to bound it and is not available yet: the
+        // shell has not drawn the next prompt.
+        const rows =
+          card && card.startLine >= 0
+            ? buffer.baseY + buffer.cursorY - card.startLine + 1
+            : undefined;
+        closeCard(block.id, block.status, block.duration_ms, rows);
+      });
+    });
+
+    /**
+     * Paths on the rows that are on screen, re-read when the screen changes.
+     *
+     * `onRender` rather than a timer, so the work happens in the same frame the rows
+     * moved in and not at all in a frame where nothing did: `refreshPaths` is a no-op for
+     * a viewport that has not moved.
+     */
+    const pathSub = term.onRender(() => {
+      if (handles.disposed || appearanceRef.current.wellForm !== "a") return;
+      refreshPaths(term);
     });
 
     // Fires immediately before every `onData` that xterm attributes to the user, and not
@@ -3598,6 +3728,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const resizeSub = term.onResize(({ cols, rows }) => {
       const target = writableBackendId(handles);
       if (target) void api.ptyResize(target, cols, rows);
+      // A reflow moves text between rows and a path span's `x` and `width` are cell
+      // counts that are not re-derived, so every one of them is dropped here and the next
+      // frame's `onRender` reads the new line text. The card's own decorations need no
+      // such thing: they span the full width and follow their markers.
+      disposePathsOn(term);
     });
 
     // ResizeObserver rather than a window listener: a pane also changes size
@@ -3968,6 +4103,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       dataSub.dispose();
       binarySub.dispose();
       resizeSub.dispose();
+      pathSub.dispose();
       scrollSub.dispose();
       resizeStickySub.dispose();
       bufferSub.dispose();
@@ -3987,6 +4123,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // mount that no longer owns the terminal.
       if (behindFrame !== null) cancelAnimationFrame(behindFrame);
       void startedUnlisten.then((un) => un());
+      void finishedUnlisten.then((un) => un());
       host.removeEventListener("paste", onPaste, true);
       for (const kind of ["mousedown", "mouseup", "mousemove", "wheel"] as const) {
         host.removeEventListener(kind, onPointerEvent as EventListener, true);
@@ -4027,6 +4164,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       }
 
       handles.disposed = true;
+      // The cards and the path spans go with the pane and not with the mount. A pane that
+      // is only moving keeps its terminal, its scrollback and its markers, so it keeps its
+      // cards too; this is the branch where the terminal itself is about to be disposed.
+      disposeCardsOn(term);
+      disposePathsOn(term);
       // Held image-gate bytes go with the pane: an addon fetch resolving after this
       // must find nothing to write into a disposed terminal.
       handles.images.dispose();
@@ -4340,6 +4482,31 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           // element behind, it cannot silently stack and shrink the real terminal.
           style={{ width: "100%", height: "100%", display: "flex", minHeight: 0 }}
         />
+
+        {/*
+          The Block cards' headers, drawn into elements xterm owns.
+
+          A portal per card rather than a component tree of its own, because the element is
+          the decoration's and this is the only way React may write into one. The list is
+          published by the registry through `useSyncExternalStore`, and it changes when a
+          Block starts, ends, collapses or scrolls into view for the first time, and never
+          on the `onRender` that fires for every decoration on every frame, which is what
+          keeps the invariant: what changes per frame does not live in React.
+        */}
+        {cards.map((card) =>
+          createPortal(
+            <BlockHeader
+              command={card.command}
+              status={card.status}
+              durationMs={card.durationMs}
+              collapsed={card.collapsed}
+              agent={card.agent}
+              onToggle={() => collapse(card.blockId)}
+            />,
+            card.element!,
+            card.blockId,
+          ),
+        )}
 
         {/*
           The mark for vi-mode scrollback, on the bottom edge where a modal editor puts its

@@ -1131,7 +1131,15 @@ describe("the chrome's text at the size it is drawn", () => {
         "two. `design/well.test.ts` refuses a chrome colour inside a `.well-strip`, so " +
         "these three inks and those two surfaces genuinely never meet the set above.",
       inks: ["--tervin-well-ink", "--tervin-well-ink-2", "--tervin-well-accent"],
-      surfaces: ["--tervin-well", "--tervin-well-alt", "--tervin-well-raised"],
+      surfaces: [
+        "--tervin-well",
+        "--tervin-well-alt",
+        "--tervin-well-raised",
+        // The Block card, phase 2d. A fourth ground rather than a variant of the well:
+        // the card's header draws the command in `well-ink` and the state word beside
+        // it, so it is a surface with text on it and is measured like the other three.
+        "--tervin-well-card",
+      ],
     },
   ];
 
@@ -1200,7 +1208,14 @@ describe("the chrome's text at the size it is drawn", () => {
       "--tervin-amber": "a `.dot`, as above",
       "--tervin-red": "a `.dot`, as above",
       "--tervin-well-ink-2": "a `.dot` inside a well strip",
-      "--tervin-well-amber": "a `.dot` inside a well strip",
+      "--tervin-well-amber": "a `.dot` inside a well strip, and a Block card's accent bar",
+      // The Block card's three other state colours. Each paints a 6px dot beside the word
+      // that says the state, and a 3px bar down the side of the Block. Neither carries
+      // text, and `--tervin-well-accent` is measured as an *ink* in the well family above,
+      // which is a different question about the same token.
+      "--tervin-well-accent": "a `.dot` and a Block card's 3px accent bar",
+      "--tervin-well-green": "a `.dot` and a Block card's accent bar, beside the word",
+      "--tervin-well-red": "a `.dot` and a Block card's accent bar, beside the word",
       "--tervin-hairline":
         "a rule rather than a surface: the divider inside the repo and model chips, " +
         "the one between the dock's surfaces and Settings, and the 2px seam beside a " +
@@ -1383,8 +1398,8 @@ describe("the chrome's text at the size it is drawn", () => {
    * Every chrome text pair below the ratio its size requires, as
    * `ink on surface under chrome`, with the measurement.
    *
-   * **Twenty-eight, in five groups by ink, and the groups are the finding rather than the
-   * list.** Twelve are Glow's, eight Graphite's and eight Paper's. The counts and the
+   * **Thirty-one, in five groups by ink, and the groups are the finding rather than the
+   * list.** Thirteen are Glow's, nine Graphite's and nine Paper's. The counts and the
    * split are asserted against the array in the test below, because this paragraph is
    * exactly the kind that goes quietly wrong: it read "twenty-seven, in four groups" over
    * a sixteen-entry list for a whole release, describing a `dim` census that had since
@@ -1398,11 +1413,15 @@ describe("the chrome's text at the size it is drawn", () => {
    * gradient's second stop and the design's own value, and it lands in the same band.
    * Under Paper the same move went the other way, 5.29 to 6.52, so no Paper entry arrived.
    *
-   * **`--tervin-well-accent`, nine entries, three under each chrome, 3.93 to 4.36.** Not
-   * three separate findings: `WELL_INTERIOR` pins one set of colours for every chrome, so
-   * the accent inside the well produces the same three misses three times over. That is
-   * what a shared well interior costs, and it is the reason this group is a third of the
-   * list on its own.
+   * **`--tervin-well-accent`, twelve entries, four under each chrome, 3.93 to 4.36.** Not
+   * four separate findings: `WELL_INTERIOR` pins one set of colours for every chrome, so
+   * the accent inside the well produces the same four misses three times over. That is
+   * what a shared well interior costs, and it is the reason this group is over a third of
+   * the list on its own. The fourth surface is phase 2d's Block card at 3.96, which sits
+   * between the well and the raised bar and therefore lands between their two numbers,
+   * which is the arithmetic saying the card is on the ramp rather than beside it. What is
+   * *not* affected is the state word on a card: it is `--tervin-well-ink` at 15.85 there,
+   * and the accent is the dot beside it, which is a mark and clears 1.4.11's 3:1.
    *
    * **`--tervin-dim`, five entries, Glow only, 3.55 to 3.83.** The ink every timestamp,
    * key cap, placeholder and directory prefix is drawn in, at 10.5px in `kbd`, which is the
@@ -1456,6 +1475,9 @@ describe("the chrome's text at the size it is drawn", () => {
     "--tervin-well-accent on --tervin-well-alt under glow = 4.36",
     "--tervin-well-accent on --tervin-well-alt under graphite = 4.36",
     "--tervin-well-accent on --tervin-well-alt under paper = 4.36",
+    "--tervin-well-accent on --tervin-well-card under glow = 3.96",
+    "--tervin-well-accent on --tervin-well-card under graphite = 3.96",
+    "--tervin-well-accent on --tervin-well-card under paper = 3.96",
     "--tervin-well-accent on --tervin-well-raised under glow = 3.93",
     "--tervin-well-accent on --tervin-well-raised under graphite = 3.93",
     "--tervin-well-accent on --tervin-well-raised under paper = 3.93",
@@ -1477,11 +1499,11 @@ describe("the chrome's text at the size it is drawn", () => {
     // whole release: "twenty-seven, in four groups" over sixteen entries, naming a census
     // that had been fixed. A count in a comment beside the list it counts is worth an
     // assertion, because the two are edited by different hands at different times.
-    expect(BELOW_AA).toHaveLength(28);
+    expect(BELOW_AA).toHaveLength(31);
     expect(
       CHROMES.map((c) => BELOW_AA.filter((e) => e.includes(` under ${c.id} = `)).length),
       "the per-chrome split the docblock prints",
-    ).toEqual([12, 8, 8]);
+    ).toEqual([13, 9, 9]);
     const inGroup = (ink: string) => BELOW_AA.filter((e) => e.startsWith(`${ink} on `)).length;
     expect(
       [
@@ -1492,10 +1514,10 @@ describe("the chrome's text at the size it is drawn", () => {
         inGroup("--tervin-accent-ink"),
       ],
       "the five groups the docblock names, in the order it names them",
-    ).toEqual([8, 9, 5, 5, 1]);
+    ).toEqual([8, 12, 5, 5, 1]);
     // And the five account for the whole list, so a sixth ink could not arrive unnamed
     // while the counts above still added up.
-    expect(8 + 9 + 5 + 5 + 1).toBe(BELOW_AA.length);
+    expect(8 + 12 + 5 + 5 + 1).toBe(BELOW_AA.length);
 
     const found: string[] = [];
     for (const chrome of CHROMES) {
@@ -1631,8 +1653,13 @@ describe("the chrome's text at the size it is drawn", () => {
       // with `.chip-waiting`, which was the only rule in this sheet drawing text on that
       // fill. The chrome still writes all three block tokens and the pair is still
       // measured, in the test named at `TEXT_COLOURS.size` above.
-      expect(PROPERTIES.get(chrome.id)!.size).toBe(56);
-      expect(familyPairs(chrome)).toHaveLength(56);
+      //
+      // The property count is 60 and was 56: phase 2d's Block card added four well
+      // colours, `card`, `green`, `red` and `path`. The pair count moved by three rather
+      // than four, because only one of them is a *surface*: the card is a ground with a
+      // command and a state word on it, and the other three are a dot and a 3px bar.
+      expect(PROPERTIES.get(chrome.id)!.size).toBe(60);
+      expect(familyPairs(chrome)).toHaveLength(59);
     }
   });
 });

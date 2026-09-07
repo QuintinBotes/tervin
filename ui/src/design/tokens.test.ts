@@ -482,6 +482,16 @@ describe("the design tokens the interface reads", () => {
       // here because `FileCompare.tsx` fills a diff row with it.
       "--tervin-amber-ink",
       "--tervin-amber-line",
+      // **The one token in this product that a stylesheet cannot read, and the reason is
+      // the API it is handed to.** `--tervin-well-path` is the cyan a file path in the
+      // well is drawn in, and it reaches the screen through xterm's
+      // `IDecorationOptions.foregroundColor`, which is documented as taking `#RRGGBB` and
+      // nothing else. So `ui/src/terminal/pathdecorations.ts` resolves it off the root and
+      // passes the string; there is no `var()` anywhere for this scan to see, and there
+      // cannot be one. Its three siblings from the same change are not here:
+      // `--tervin-well-card`, `--tervin-well-green` and `--tervin-well-red` are all read
+      // by `.block-card-*` rules in `base.css` as well as by the registry.
+      "--tervin-well-path",
       //
       // `--tervin-accent-ink` was the fourth, "text drawn on the accent, which arrives
       // with the primary button restyle in the same spec". It arrived: spec 20.9 pinned

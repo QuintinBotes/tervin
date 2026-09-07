@@ -201,13 +201,26 @@ one region, and reading the Graphite column as interchangeable is how a list end
 divider colour: invisible under Graphite and a grid under Paper.
 
 **What the inside of the well is drawn with does not move with the chrome**, so a screenshot of output is
-the same artefact under any chrome and on either well. Six properties, one value each:
+the same artefact under any chrome and on either well. Ten properties, one value each:
 `--tervin-well-raised` `#141418`, `--tervin-well-hairline` `#19191B`, `--tervin-well-ink` `#F4F4F6`,
-`--tervin-well-ink-2` `#C6C6CE`, `--tervin-well-accent` `#625CFF`, `--tervin-well-amber` `#D5AB68`.
+`--tervin-well-ink-2` `#C6C6CE`, `--tervin-well-accent` `#625CFF`, `--tervin-well-amber` `#D5AB68`,
+`--tervin-well-card` `#12131A`, `--tervin-well-green` `#4ADE80`, `--tervin-well-red` `#D77D79`,
+`--tervin-well-path` `#22D3EE`.
 They sit in the chrome table even though no chrome varies them, because that is the set
 `chrome.test.ts` measures and a well-interior colour defined outside it could go below the floor
 unnoticed. `--tervin-well-raised` moved with the two-well change, since at `#0D0D10` a bar drawn on
 the well was a step *below* the lifted well.
+
+The last four arrived with the Block card of phase 2d and each is a colour the well needed and did
+not have. `--tervin-well-card` is the ground a command's own rows are tinted with: the design's
+`rgba(18, 19, 26, 0.55)` written opaque, because it reaches the screen through xterm's
+`backgroundColor`, which takes `#RRGGBB` and masks the alpha byte off. It sits above the lightest
+well any chrome writes and below `--tervin-well-raised`, so a card lifts off the grid and a strip
+still lifts off a card. The obvious alternative, each chrome's own `blockHover`, is `#F4F4F7` under
+Paper, which is a near-white tint painted behind glyphs every palette draws light. Green and red are
+how a Block ends, and `--tervin-well-amber` was already spoken for by *Tervin stopped watching*,
+which is a third thing. `--tervin-well-path` is the cyan the instant-reject list names as the one
+accent-as-text exception; the well's accent is violet, so a path could not take it.
 
 The selection colour is the chrome's too, and it is **three** values: `rgba(139,92,246,0.35)` under
 Glow, `rgba(98,92,255,0.33)` under Graphite and `rgba(68,66,208,0.22)` under Paper, each with an
