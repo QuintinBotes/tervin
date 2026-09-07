@@ -27,6 +27,7 @@ import {
   screenshotDir,
 } from "./app";
 import { writeAppLauncher } from "./app-launcher";
+import { assertE2eStamp } from "./e2e-stamp";
 import { buildFixture } from "./fixture";
 import {
   beginScenarioLedger,
@@ -194,6 +195,13 @@ function killLeftoverApp(when: string): void {
 // Done at module scope rather than in `onPrepare` because the service spawns the app
 // from its own `onPrepare`, and nothing guarantees which of the two runs first.
 if (!process.env.WDIO_WORKER_ID) {
+  try {
+    assertE2eStamp(appBinaryPath);
+  } catch (error) {
+    // WDIO can send thrown errors to its log file; the cure must reach the terminal too.
+    console.error(`[e2e] ${(error as Error).message}`);
+    throw error;
+  }
   fs.mkdirSync(logDir, { recursive: true });
   killLeftoverApp("left behind by an earlier run");
   // After the sweep and before the service spawns anything, which is the only window in

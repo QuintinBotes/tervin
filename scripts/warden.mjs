@@ -546,10 +546,10 @@ const STEPS = {
     }
 
     if (!args.skipBuild) {
-      // `pnpm e2e:build` whole, and not the `cargo build` half of it. That script is
-      // `pnpm build && cargo build -p tervin-app --features e2e`, and the binary embeds the
-      // bundle `pnpm build` writes to `ui-dist`, which `tauri.conf.json` names as
-      // `frontendDist`. Building only the Rust half against a stale `ui-dist` launches a
+      // `pnpm e2e:build` whole: the binary embeds the bundle `pnpm build` writes to
+      // `ui-dist`, which `tauri.conf.json` names as `frontendDist`, and the final stamp
+      // lets the harness recognise a later relink without the e2e feature.
+      // Building only the Rust half against a stale `ui-dist` launches a
       // window serving a UI that is not this commit's, and the agent then photographs and
       // reports on a tree nobody asked about while the step says the build was clean.
       const built = await run("build the window", "pnpm", ["e2e:build"], {
@@ -811,7 +811,7 @@ function printPlan(args, plan) {
       // Wrapped where the commands beside it are not, because it is a sentence rather than
       // something to copy, and `lay` never breaks a word so no URL in it is split.
       wrapUnder(modelSentence(args), 4),
-      args.skipBuild ? null : `pnpm e2e:build   (which is pnpm build, then cargo build -p tervin-app --features e2e)`,
+      args.skipBuild ? null : `pnpm e2e:build   (which is pnpm build, then cargo build -p tervin-app --features e2e, then node scripts/e2e-stamp.mjs)`,
       `target/debug/tervin   (TAURI_WEBDRIVER_PORT=${args.port}, WDIO_EMBEDDED_SERVER=true, HOME=${short(path.join(args.out, "home"))})`,
       // The renderer-forcing dance, shown only when it will run: `--keep-renderer` skips
       // it and photographs whatever webgl draws, which is nothing today.

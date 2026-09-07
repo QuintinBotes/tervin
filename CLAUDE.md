@@ -66,6 +66,8 @@ tervin daemon start      # also: status, stop
 # Rust tests, including real PTYs and real subprocesses. `--no-fail-fast` because
 # without it one failing binary stops the run and understates the total.
 cargo test --workspace --no-fail-fast
+# Relinks target/debug/tervin without the e2e feature. The harness then refuses to launch
+# it, names this cause, and asks for `pnpm e2e:build`, which restores the feature and the stamp.
 
 # UI tests. `--maxWorkers=4` because an uncapped run starved on a loaded machine on
 # 2026-09-03: workers timed out at 416 to 921 seconds against a load average of 51 and 70,
