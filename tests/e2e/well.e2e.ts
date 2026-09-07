@@ -2504,15 +2504,13 @@ describe("The glass well, form B, measured", () => {
     // owner's next launch on it. That is the ledger's finding 8, and it is worth starting
     // a window to undo.
     try {
+      // **Inside the guarded block, not before it.** This used to sit in a `try/catch` of
+      // its own that returned on failure, which walked out of the hook past the `finally`
+      // below: on the one path where the window had gone, neither the renderer pin nor the
+      // animation frame was put back, while the comment there said "unconditional". A
+      // window that cannot be started again is exactly the run where those two matter
+      // most. Form A's teardown has the same shape and this now matches it.
       await recoverApp();
-    } catch (error) {
-      console.log(
-        `[well] the application is gone and would not start again (${String(error)}), so the ` +
-          `renderer pin and the well form are left as this run set them`,
-      );
-      return;
-    }
-    try {
       await clearRendererState();
       // And the setting goes back to the default, so the next spec in a run does not
       // photograph a window this one put on the second prototype. Through the control
@@ -2585,7 +2583,12 @@ describe("The glass well, form B, measured", () => {
   });
 
   it("(1) opens a terminal per finished Block, and this is what each one costs", async function () {
-    this.timeout(60 * 60_000);
+    // **No `this.timeout()` here, and that is a fact about this harness rather than a
+    // preference.** The bound a scenario runs under is `mochaOpts.timeout` in
+    // `wdio.conf.ts`, and a call at the top of a test does not raise it: row (4) called
+    // one for forty minutes and was stopped at 181 seconds with a bare `Error: Timeout`
+    // and no row recorded, which is what moved that setting from three minutes to ten.
+    // A scenario that needs longer is argued for there, where the number actually is.
     if (!bHooked) {
       noBHook(
         1,
@@ -2756,11 +2759,20 @@ describe("The glass well, form B, measured", () => {
     // person reads. What is asserted is that the population was really built and that the
     // bound is the product's rather than this file's.
     expect(sweep.every((row) => row.mounts > 0)).toBe(true);
-    expect(atTheCeiling.every((row) => row.state.blocks === B_CEILING)).toBe(true);
+    // The ceiling's own claim needs its population to exist first. `every` on an empty
+    // array is true, so a sweep that stopped before it reached fifty would have passed
+    // this line while proving nothing about `MAX_BLOCK_INSTANCES` at all. Either the
+    // populations were all built, or the row says which one stopped it and why.
+    if (stoppedAt === null) {
+      expect(atTheCeiling.length).toBe(RUNS);
+      expect(atTheCeiling.every((row) => row.state.blocks === B_CEILING)).toBe(true);
+    } else {
+      expect(stoppedAt.reason.length).toBeGreaterThan(0);
+    }
   });
 
   it("(2) leaves every row in the live terminal, and vi-mode walks across the boundary", async function () {
-    this.timeout(20 * 60_000);
+    // The bound is `mochaOpts.timeout` rather than a call here; see form B's row (1).
     // Before the hook is asked about, because a window that went away in the row above
     // has no hook and no answer to any other question either.
     await recoverApp();
@@ -3055,7 +3067,7 @@ describe("The glass well, form B, measured", () => {
   });
 
   it("(3) searches the live terminal and every card, and counts each row twice", async function () {
-    this.timeout(60 * 60_000);
+    // The bound is `mochaOpts.timeout` rather than a call here; see form B's row (1).
     await recoverApp();
     if (!bHooked) {
       noBHook(
@@ -3181,7 +3193,7 @@ describe("The glass well, form B, measured", () => {
   });
 
   it("(4) shows a TUI in the live terminal, and a reattach replays into it and not into a card", async function () {
-    this.timeout(40 * 60_000);
+    // The bound is `mochaOpts.timeout` rather than a call here; see form B's row (1).
     await recoverApp();
     if (!bHooked) {
       noBHook(

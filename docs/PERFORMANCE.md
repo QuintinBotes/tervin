@@ -649,6 +649,11 @@ One pane, 70 columns by 16 rows, at a 1440 by 900 viewport on a 2x display. Medi
 with the range beside them, milliseconds. **The well was put on form B through Settings,
 Appearance, by clicking the control the owner clicks**, and the teardown put it back.
 
+**Row (3) is from a later commit, `a6c0f79`, and says so at the row.** Finding 9's fix,
+which puts a card's first row on the row the shell marked, landed between the two, and row
+(3)'s own finding was about the defect it addresses; the other three rows were re-run on
+that tree and reproduced, which the task's report records rather than republishing here.
+
 **Three things about the run change what every number below means.**
 
 **The window was hidden, because the machine's screen was locked**, exactly as it was for
@@ -674,9 +679,9 @@ that follows it landed in the same millisecond in every one of the fifteen readi
 
 | | method | reading |
 |---|---|---|
-| **(1)** the per-instance mount cost at 5, 12 and 50 finished Blocks | marks around `term.open`, the WebGL addon and the write, per card | `term.open` **14 ms** a card at five Blocks and **24 ms** at fifty; the whole column **157 ms** at five and **6,307 ms** at fifty. At fifty the pane has lost its own WebGL context and about half the cards have lost theirs |
+| **(1)** the per-instance mount cost at 5, 12 and 50 finished Blocks | marks around `term.open`, the WebGL addon and the write, per card | `term.open` **14 ms** a card at five Blocks and **24 ms** at fifty; the whole column **157 ms** at five and **6,307 ms** at fifty. Past about a dozen cards the pane has lost its own WebGL context, and at fifty about half the cards have lost theirs |
 | **(2)** vi-mode scrollback across the boundary | the mode's own cursor, walked 120 rows with real keystrokes | **the live terminal still holds every row**: the oldest Block's output is on lines 0 and 1 of a 983-line buffer with fifty cards above it, and the mode walks into it. The column does not move with the cursor |
-| **(3)** search across the live terminal and the cards | `searchInPane` timed, and every addon's own result count | **50 hits in the live terminal and 35 in the cards**, 85 for a pane holding fifty Blocks, and **6 ms** (3-34) to the first of them across 51 terminals |
+| **(3)** search across the live terminal and the cards | `searchInPane` timed, and every addon's own result count | **50 hits in the live terminal and 29 in the cards**, 79 for a pane holding fifty Blocks, and **15 ms** (2-65) to the first of them across 51 terminals. Re-taken on `a6c0f79`; the other three rows are from `50df1f9` |
 | **(4)** the reattach replay, and a TUI opening mid-Block | a real daemon, a real `SIGKILL`, and a real `vim` | the replay lands **entirely in the live terminal**: 8,586 rows, about 210 KiB under the daemon's 256 KiB bound, and **the column comes back empty**. A TUI is drawn in the live terminal and its Block gets a header and a sentence rather than a card |
 
 ### (1) A card is a whole terminal, and this is what one costs
@@ -779,30 +784,50 @@ carries no modifier for the driver to lose.
 A needle on the command line of every Block, which is therefore on one row of every card
 *and* on the same row of the live terminal.
 
+**This row alone was re-taken on `a6c0f79`**, after finding 9's fix landed, and its table is
+that reading. The other three rows are from `50df1f9` as the method paragraph says. The
+reason for the re-take is in the last paragraph here: the row's own finding was about a
+defect that fix addresses, and a number that rested on it could not be left standing.
+
 | cards | terminals searched | hits in the live terminal | hits in the cards | across the pane | to the first hit | the ⌘F overlay |
 |---|---|---|---|---|---|---|
-| 5 | 6 | 4 | 2 | 6 | **3** (1-14) | `match`, 472 ms |
-| 12 | 13 | 12 | 9 | 21 | **6** (5-11) | `match`, 445 ms |
-| 50 | 51 | 50 | 35 | 85 | **6** (3-34) | `match`, 477 ms |
+| 5 | 6 | 4 | 4 | 8 | **12** (3-14) | `match`, 478 ms |
+| 12 | 13 | 12 | 11 | 23 | **9** (4-12) | `match`, 477 ms |
+| 50 | 51 | 50 | 29 | 79 | **15** (2-65) | still empty at 1,864 ms |
 
 **The duplication is the finding rather than a flaw in the needle.** A pane holding fifty
-Blocks answers a search with eighty-five hits where a pane holding the same output once
-would answer with fifty, and the extra thirty-five are the same rows found a second time in
+Blocks answers a search with seventy-nine hits where a pane holding the same output once
+would answer with fifty, and the extra twenty-nine are the same rows found a second time in
 the cards. `searchInPane` runs the live terminal's addon and then every instance's own,
 which is what marks the card the user is looking at; the count is what that costs.
 
-**Six milliseconds across fifty-one terminals is not what makes a search slow.** The
+**Fifteen milliseconds across fifty-one terminals is not what makes a search slow.** The
 figures are `findNext` on all of them, which is the cost of a keystroke in the overlay.
 Every addon reported its result count in the same millisecond as that call in all fifteen
 readings, so the chunked highlight pass this row expected to measure separately is not
 separable at this clock's resolution.
 
-**Fifteen of the fifty cards hold no copy of the command line at all**, which is why the
-card hits are 35 rather than 50, and 2 rather than 5 at the smallest population. That is
-form A's marker defect inherited: the marker `block://started` registers can land after the
-command's output when a shell's whole exchange arrives in one PTY read, so the range the
-card copies begins below the prompt row. The form A section's row (4) records the same
-defect from the other side. The artefact holds the per-card counts.
+**The overlay at fifty cards is the one reading here that got worse and is worth watching.**
+Its status region was still empty when it was read at 1,864 ms, where the two smaller
+populations answered `match` inside half a second. What that says is that the ⌘F path has
+not settled by the time a person would look, not that the search failed: the direct
+readings on the same population found the needle in every one of the five runs.
+
+**The cards still do not all hold the command line, and the number moved both ways.** Twenty-one
+of the fifty hold no copy of it, which is why the card hits are 29 rather than 50. Before
+finding 9's fix the same scenario read 2 of 5, 9 of 12 and 35 of 50; after it, 4 of 5, 11 of
+12 and 29 of 50. **So the small populations improved and the largest did not**, and two cards
+in this run hold the command line *twice*, which is a range that began a row too early. The
+fix is doing what it says on a pane running one command at a time and something else is
+happening when many start at once.
+
+**The candidate, untested here.** `MAX_PENDING_BLOCK_ROWS` in `TerminalPane.tsx` is 8: it
+bounds the prompt rows a pane holds for Blocks whose `block://started` has not arrived, and
+past it the oldest is dropped. This scenario submits its commands ten lines at a time, which
+is more than that queue holds, so the marks and the events can stop pairing exactly where
+the counts fall down. **Nothing here tested it**: doing so means running the sweep at a chunk
+under the bound, and that is a different measurement from the one this row is. It is written
+as the next thing to try rather than as a cause.
 
 ### (4) The replay lands in the live terminal, and the column comes back empty
 

@@ -128,6 +128,9 @@ describe("choosing which well form draws", () => {
     // WebGL context to them, which is the fact most likely to decide this and the one a
     // person cannot see by looking at either form.
     expect(onB).toMatch(/loses its own WebGL context/);
+    // And the one a person meets only after their window has died: a replay is bytes, the
+    // column is built from events, so the cards do not come back.
+    expect(onB).toMatch(/the cards do not come back/);
     expect(onB).toMatch(/Option-clicking a path inside a card does not expand it/);
   });
 

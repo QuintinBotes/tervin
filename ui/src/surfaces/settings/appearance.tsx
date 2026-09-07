@@ -963,7 +963,7 @@ function WellFormField() {
           why={
             form === "a"
               ? "One terminal a pane, each Block tinted over its own rows with its header on the line the prompt was on. What it gives up: the header shares a row with the shell's own text, a collapse draws a curtain rather than taking the rows' height away, and the tints stop at 2,000 rows a window, so the oldest cards keep their headers and lose their fill."
-              : "One read-only terminal per finished Block above the live shell, so a Block gets a header row of its own and a collapse that really takes its height away. What it gives up: the rows are copied rather than moved, so a pane holds each finished Block twice and a short one is on screen twice; each card carries its own renderer, and past about a dozen cards the live terminal loses its own WebGL context to them; a pane keeps the newest 50 Blocks; and Option-clicking a path inside a card does not expand it, which the context menu there does."
+              : "One read-only terminal per finished Block above the live shell, so a Block gets a header row of its own and a collapse that really takes its height away. What it gives up: the rows are copied rather than moved, so a pane holds each finished Block twice and a short one is on screen twice; each card carries its own renderer, and past about a dozen cards the live terminal loses its own WebGL context to them; a pane keeps the newest 50 Blocks; a reattached pane replays into the live terminal and the cards do not come back, so the column starts again at your next command; and Option-clicking a path inside a card does not expand it, which the context menu there does."
           }
           onChange={(wellForm) => {
             s.setAppearance({ wellForm });

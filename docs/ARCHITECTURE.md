@@ -1501,6 +1501,15 @@ live terminal is unchanged. What it costs instead is memory, because a Block's r
 twice. Moving the rows out would have made each of those three a second question about which buffer
 to ask.
 
+**The replay costs the live terminal nothing and costs the column everything**, which is a sharper
+claim than the paragraph above and was measured rather than reasoned. A pane handed back by a
+supervisor is written its backlog as bytes, and bytes are what the live terminal takes: 8,586 rows of
+a 256 KiB replay landed in it whole. The column above it came back with **no cards at all**, because
+this registry is per-window state built from `block://finished` events and a replay carries none;
+nothing was lost by that, since the rows are in the live terminal where they always were, but the
+Blocks a session had are not drawn again and the column starts over at the next command.
+`docs/PERFORMANCE.md`'s form B row (4) has the reading.
+
 **The copy is `SerializeAddon`'s range**, which 0.14.0 offers directly: `serialize({ range: { start,
 end } })` takes an `IMarker` or an absolute line at each end, both inclusive, and reads
 `terminal.buffer.normal` rather than the active buffer. Two options travel with it and each is
@@ -1522,6 +1531,14 @@ and a sentence saying where those rows were, not an empty terminal. The flag is 
 `onBufferChange` while the Block runs rather than at the end, because `vim` has usually exited by the
 time the shell reports the exit status. A Block that is still *running* gets no card at all: the live
 terminal is the one place it is true.
+
+**And a third Block gets nothing, silently, which the two above do not.** A Block longer than the
+pane's scrollback has had its own first row trimmed out of the buffer by the time it ends, so the
+range has no start and there is nothing to copy: `recordFinishedBlock` is never called and the column
+draws neither a card nor a header nor a sentence. The two absences above each say what happened; this
+one says nothing, which is the shape `docs/DESIGN.md` rejects as a silent disabled control, and it is
+**owed to whichever form ships**. It is written here rather than fixed because a measurement task may
+not change what a form draws. Measured at 20,000 rows into a 10,016-line buffer.
 
 **The instances ride the renderer ladder rather than choosing a rung.** `chooseRenderer` answers for
 a card exactly as it does for a pane, so a WebGL context per instance is the cost the measurement

@@ -188,6 +188,15 @@ export async function openScratchPane(): Promise<string> {
   );
 
   const opened = after.find((id) => !before.includes(id))!;
+  // **This selector is the pane's one terminal only on the well's first form.** On
+  // `appearance.wellForm === "b"` a pane holds a read-only terminal per finished Block
+  // above the live shell, each with a helper textarea of its own and each ahead of the
+  // shell's in document order, so this resolves a *card*. A card is `disableStdin`, so a
+  // command typed at one goes nowhere and the shell simply never runs it, which is what
+  // `tests/e2e/well.e2e.ts`'s `markLiveTerminal` was written for: it asks the pane's own
+  // handles which terminal is the live one and marks it. A new pane has no finished Block
+  // yet, so this line is still right here; a caller typing into a pane that has run
+  // something is not, and that is the whole hazard.
   const textarea = await $(`[data-pane="${opened}"] .xterm-helper-textarea`);
   await textarea.waitForExist({ timeout: 20_000, timeoutMsg: "the new pane has no terminal" });
   await textarea.click();
@@ -198,7 +207,17 @@ export async function openScratchPane(): Promise<string> {
   return opened;
 }
 
-/** Type into a named pane, whether or not it is the one holding the keyboard. */
+/**
+ * Type into a named pane, whether or not it is the one holding the keyboard.
+ *
+ * **On the well's second form this addresses a card rather than the shell.** The selector
+ * takes the first `.xterm-helper-textarea` under the pane, and `wellForm === "b"` puts one
+ * read-only terminal per finished Block ahead of the live one; those are `disableStdin`, so
+ * the keystrokes land nowhere and the shell never sees the command. What resolves the live
+ * shell there is the pane's own handles, which is what `well.e2e.ts`'s `markLiveTerminal`
+ * reads before typing. Every caller of this today runs on form A, which is the default, and
+ * the day that changes this function is the first thing that breaks.
+ */
 export async function typeInNamedPane(paneId: string, text: string): Promise<void> {
   await $(`[data-pane="${paneId}"] .xterm-helper-textarea`).addValue(text);
 }
