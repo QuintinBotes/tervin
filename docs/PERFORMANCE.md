@@ -330,11 +330,18 @@ top-layer header portalled over the row the Block starts on, an accent bar the h
 Block, and a curtain when it is collapsed. `ui/src/terminal/blockcards.ts` is the whole of
 it and `docs/ARCHITECTURE.md` says where it sits.
 
-Seven measurements were asked for. **Five were taken, two were not**, and this section says
+Seven measurements were asked for. **Six were taken, one was not**, and this section says
 which is which at the row rather than in a footnote. The scenarios are
 `tests/e2e/well.e2e.ts`, the arithmetic and the file layout under them are
 `tests/e2e/well.ts`, and `tests/e2e/well.test.ts` holds that arithmetic to its claims
 without a window.
+
+**Rows 2, 5 and 6 were re-taken on `64badfd` on 2026-09-07, with the machine's screen
+unlocked**, which is what turned row 6 from not taken into taken: a window WebKit is
+painting has real animation frames to take deltas of. Each of the three rows says so again
+where it bites, with its new reading beside the original locked-screen floor kept as
+history. Rows 1, 3, 4 and 7 are unaffected by the lock state (row 1 is architectural, row 3
+is a pixel comparison, row 4 and row 7 read the DOM directly) and are not re-taken here.
 
 ### How it was measured
 
@@ -379,11 +386,11 @@ and where a row reports `0` it means "under a millisecond" rather than "no time"
 | | method | reading |
 |---|---|---|
 | **(1)** the blur's frame cost over the WebGL canvas | `backdrop-filter` on and off under a streaming build | **not taken**: form A ships no glass panel, and all 16 ancestors of the terminal stack answer `backdrop-filter: none` in the running window |
-| **(2)** the refresh walk per frame at 500 Blocks | two probe decorations bracketing `_doRefreshDecorations` | **0.67 ms** (0.57–0.70) at the 2,988 decoration elements 500 Blocks produce; **29.78 ms** (25.15–33.33) at 12,988 |
+| **(2)** the refresh walk per frame at 500 Blocks | two probe decorations bracketing `_doRefreshDecorations` | Re-taken on `64badfd`, screen unlocked: **not taken** at the 1,490 elements this run's 500 Blocks produced (0 of 60 samples in every one of 5 runs), frame cost there **5.13 ms** (5.10–5.23); **5.12 ms** (5.03–5.17) walk at 3,809 elements; **6.72 ms** (6.60–6.87) walk at 11,977. Locked-screen floor, kept as history: **0.67 ms** (0.57–0.70) at 2,988 elements, a cliff to **29.78 ms** (25.15–33.33) at 12,988 |
 | **(3)** a translucent tint behind the glyphs | two frames and the pixels in them | the card's fill reaches the screen as `#12131A` under the glyphs; `allowTransparency` with an alpha background does **not** put a decoration element behind them |
 | **(4)** selection, copy, search and IME under the header | four observations in the running window | copy **passes**, search **passes**, the IME view is **covered** by the header, and the drag is **not taken** |
-| **(5)** reflow churn at 500 Blocks | `disposePathsOn` and `refreshPaths` timed either side of a column change | dispose **under 1 ms**, re-register **1 ms** (1–3), the reflow itself **18 ms** (4–52) |
-| **(6)** 60 fps of `yes` at twelve panes | frame deltas over ten seconds | **not taken**: this window paints no frames to take deltas of. The pumped frames that carried work cost **1 ms** median and **32 ms** at worst |
+| **(5)** reflow churn at 500 Blocks | `disposePathsOn` and `refreshPaths` timed either side of a column change | Re-taken on `64badfd`, screen unlocked: dispose **0 ms** (0–0), re-register **1 ms** (1–1), the reflow itself **5 ms** (3–9). Locked-screen floor, kept as history: dispose under 1 ms, re-register 1 ms (1–3), reflow 18 ms (4–52) |
+| **(6)** 60 fps of `yes` at twelve panes | frame deltas over ten seconds | Re-taken on `64badfd`, screen unlocked: **taken**. 1,721 real animation-frame deltas over the flood, median **17 ms**, worst **855 ms**, **41.6%** under the 16.7 ms budget. The pumped-work floor underneath those frames was 11.5 ms median (7.0–13.5), 26.0 ms at worst. Locked-screen run, kept as history: **not taken**, no real frame was served at all; its pumped-work floor was 1 ms median, 32 ms at worst |
 | **(7)** the header's click reaching its button | a real click on the chevron, then the terminal's selection | **passes**: `aria-expanded` went true to false and the selection stayed empty |
 
 ### (1) There is no blur to time
@@ -470,6 +477,48 @@ and did its job**: 500 Blocks asked for about 10,000 row tints and 1,986 were he
 oldest cards keeping their headers and losing their fills, which is what `enforceBounds`
 promises. And **500 header portals are mounted at once**: `headers` is 500 after the pass,
 one React component per Block, which is a cost this measurement did not isolate either.
+
+**Re-taken on `64badfd`, 2026-09-07, screen unlocked.** `screenIsLocked()` answered false,
+`document.visibilityState` was `visible`, and an idle-second sampler collected 60 real
+animation frames, so this reading is not a floor the way the one above is: the window was
+being composited while it was taken. The instrument went back in (the same temporary
+`window.__tervinWell`), five runs, then out again.
+
+| decoration elements | the walk, per frame | the whole frame |
+|---|---|---|
+| 1,490 | **not taken**: the two probe decorations recorded 0 of 60 samples in every one of the five runs | **5.13 ms** (5.10–5.23) |
+| 3,809 | **5.12 ms** (5.03–5.17) | **5.80 ms** (5.78–5.83) |
+| 6,977 | **5.70 ms** (5.62–5.75) | **6.73 ms** (6.63–6.80) |
+| 11,977 | **6.72 ms** (6.60–6.87) | **8.07 ms** (8.03–8.27) |
+
+**The operating population itself came in lower this run: 1,490 elements against the
+locked-screen run's 2,988 at the same nominal request.** Typing the same 500 `seq 19 ; :
+<n>` commands took 10.19 s here against 6.9 s on the locked run, and the pane held fewer
+materialised decorations by the time the pass and the probes ran. Nothing here explains
+that gap; it is recorded because a reader comparing the two population counts should know
+they are not the same experiment repeated, they are two runs whose own throughput differed.
+
+**The walk cost more per element here, and the cliff did not reproduce.** At a similar
+population the locked-screen floor showed a sharp jump, 5.70 ms at 7,988 elements to 29.78
+ms at 12,988; this run's 6.72 ms at 11,977 elements is close to its own 5.70 ms at 6,977,
+no jump. Whether that is because a genuinely compositing window schedules the walk
+differently, or because this run's populations sit on the other side of whatever boundary
+the cliff lives at, is not something this measurement can separate. **The floor's own
+cliff claim is not overturned by one run that did not reach it**; it is recorded here as
+what this run actually saw, beside the floor's three reproductions, not in place of them.
+
+**The machine was not otherwise idle.** `tervin-preview`'s own long-running dev instance
+and several unrelated background processes were active throughout, unlike the presumably
+quiet overnight machine the floor was taken on. `uptime` immediately after this run read
+load averages of 3.15, 4.57 and 9.41 on ten cores. That is offered as a fact about the
+conditions, not as an explanation the numbers above have been checked against.
+
+**The row's own operating point is now unmeasured rather than floored.** `MAX_ROW_TINTS`
+stays at 2,000 on the evidence already in this section: nothing above changes the reading
+that the shipped population is comfortably under a frame and that the cliff sits an order
+above it. What changed is that a walk-only figure at the shipped population could not be
+taken this run; the frame-total figure could, at 5.13 ms, and it is still comfortably
+under a 16.7 ms budget.
 
 ### (3) The tint is a cell colour, and transparency does not move it
 
@@ -563,33 +612,76 @@ registered nothing at all: **a bare relative path is not coloured**. `./src/a1.r
 span and `src/a1.rs` is not, because `findLinks` does not match one, which is deliberate and
 is what makes what is cyan exactly what is clickable.
 
-### (6) This window paints no frames, so there is no frame rate
+**Re-taken on `64badfd`, 2026-09-07, screen unlocked.** Same method, five column changes
+alternating narrower and wider, with 500 Blocks and 10,016 lines in the buffer. `screenIsLocked()`
+answered false and the idle-second sampler again collected 60 real frames.
+
+| | reading | locked-screen floor, kept as history |
+|---|---|---|
+| disposing every path span | **0 ms** (0–0) | under 1 ms (0–0) |
+| re-registering them | **1 ms** (1–1) | 1 ms (1–3) |
+| the column change itself | **5 ms** (3–9) | 18 ms (4–52) |
+
+**The reflow came in lower and tighter here, the opposite direction from row 2's walk.**
+5 ms against 18 ms median, and a 3-to-9 range against 4-to-52. This run's population held
+45 path spans both before and after every resize in all five runs, so the span count is
+not what moved; the reflow itself did. Between this row's improvement and row 2's
+worsening, the two do not tell one story about a painting window costing more or less
+than a pumped one; they are two different pieces of work, and each is reported as it was
+measured rather than folded into a single direction.
+
+### (6) A frame rate, on the run that could take one
 
 The row asked for the fraction of frame deltas under 16.7 ms across ten seconds of `yes` in
-twelve panes. **Not taken.** A hidden window is served no animation frame, so there are no
-deltas to take a fraction of, and a number computed from the harness's own pumping would be
-a property of the harness.
+twelve panes. On the locked-screen run this was **not taken**: a hidden window is served no
+animation frame, so there were no deltas to take a fraction of, and a number computed from
+the harness's own pumping would have been a property of the harness rather than of Tervin.
 
-What was taken instead is the work a frame does under that load, and it is a floor rather
-than a frame rate. Twelve panes, each running `yes tervin | head -n 100000` five times, with
-forty frames pumped one round trip apart during each flood so the shells' output arrives
-between them:
+**Re-taken on `64badfd`, 2026-09-07, screen unlocked, this row is taken.** `screenIsLocked()`
+answered false, `document.visibilityState` was `visible` throughout, and `startRealFrames`
+collected real `requestAnimationFrame` timestamps across the whole flood rather than the
+harness's own pumped queue. Twelve panes, each running `yes tervin | head -n 100000` five
+times, with the real sampler running the entire time and forty pumped frames per flood taken
+alongside it so the pumped-work floor is still reported beside the real one.
 
-- Of forty pumped frames per run, **2 to 15 carried any work at all**; the rest found an
-  empty queue, which is a frame that did not happen rather than a fast one. Idle, one frame
-  in forty carried work.
-- The frames that did carry work cost **1 ms** median across the five runs, with the
-  per-run medians spanning 0 to 16 ms, and **the worst single frame was 32 ms**. The run
-  before this one, whose floods overlapped more, saw 99 ms.
-- The resident set went from 1,019,712 KiB with twelve panes idle to 1,419,632 KiB while
-  flooding, across the same four processes.
+| | this run, screen unlocked | locked-screen run, kept as history |
+|---|---|---|
+| real animation frames collected | **1,721** | 0 |
+| real frame delta, median | **17 ms** | not taken |
+| real frame delta, worst | **855 ms** | not taken |
+| fraction of real deltas under 16.7 ms | **41.6%** | not taken |
+| pumped-work floor, median | 11.5 ms (7.0–13.5) | 1 ms (0–16 across runs) |
+| pumped-work floor, worst | 26.0 ms | 32 ms |
 
-**Two facts about the pane are findings rather than method.** A flush of the queue runs
-*every* pane's pending render, so a frame here is all twelve terminals' rendering rather
-than one. And after 100,000 lines per pane, the measured pane held **no cards at all**: the
-`yes` output pushed all 10,000 scrollback rows past its Blocks, xterm disposed their
-markers, and the registry let every card go, which is exactly what `openCard`'s
-`start.onDispose` is for.
+**A frame rate exists now, and it says the flood mostly does not hold the budget.**
+Fewer than half of the 1,721 real deltas landed under 16.7 ms, the median delta of 17 ms is
+itself right at the edge of it, and the worst single delta was 855 ms, half a second beyond
+the ten-second window's own duration. That worst figure is one delta out of 1,721 and this
+measurement does not say what produced it; it is reported because a median alone would
+hide it.
+
+**The pumped-work floor moved too, and not in the direction that explains the real
+numbers on its own.** 11.5 ms median here against 1 ms on the locked run is roughly a
+tenfold increase in the JavaScript and DOM work a frame does under the same nominal load,
+on a machine that (see row 2's own note) was not idle the way the locked one was assumed to
+be. The real median of 17 ms is close to the pumped-work median of 11.5 ms plus the 16.7 ms
+budget's own neighbourhood, which is consistent with the compositing pass this section's
+method paragraph always said was missing from the floor, but this measurement was not
+built to separate the two costs and does not claim to.
+
+**Two facts about the pane are findings rather than method, and held on both runs.** A
+flush of the queue runs *every* pane's pending render, so a pumped frame here is all twelve
+terminals' rendering rather than one. And after 100,000 lines per pane, the measured pane
+held **no cards at all** in both runs: the `yes` output pushed all 10,000 scrollback rows
+past its Blocks, xterm disposed their markers, and the registry let every card go, which is
+exactly what `openCard`'s `start.onDispose` is for.
+
+The locked-screen floor, kept as history: of forty pumped frames per run, 2 to 15 carried
+any work at all, with the rest finding an empty queue; the resident set went from 1,019,712
+KiB idle to 1,419,632 KiB flooding, across the same four processes. This run's own resident
+set went from 1,457,088 KiB idle to 2,262,992 KiB flooding, which is higher at both ends
+than the locked run's and is read alongside the load-average note at row 2 rather than as
+a separate finding.
 
 ### (7) The chevron takes the click and the terminal keeps its selection
 
@@ -605,14 +697,17 @@ is correct, and the Block was one row tall because of the marker defect (4) reco
 
 ### What none of this covers
 
-- **A window somebody is looking at.** Every figure here was taken on a window WebKit was
-  not painting, with the frames pumped by the harness. The walk and the reflow are ordinary
-  JavaScript and DOM work, and how much a real compositing pass would add to each of them
-  is not measured anywhere here; row 6 is absent entirely for the same reason. **Every
-  timing here is a floor**, and a run on an unlocked machine is what would put a ceiling
-  on any of them.
+- **A window somebody is looking at, for rows 1, 3, 4, 5 and 7.** Those readings were taken
+  on a window WebKit was not painting, with the frames pumped by the harness, and the
+  reflow row 5 reports is still ordinary JavaScript and DOM work with no compositing pass
+  added to it. **Those timings are floors.** Rows 2 and 6 were re-taken on `64badfd` with
+  the screen unlocked, and each says at its own row what changed and what did not: row 2
+  gained a frame-total figure but still could not take a walk-only sample at its own
+  operating population, and row 6 has a real frame rate now, kept beside the locked run's
+  floor as history.
 - **This machine only**, one build, dev profile, and one pane at 72 by 16. A wider pane
-  registers wider tints; it does not register more of them.
+  registers wider tints; it does not register more of them. The re-take was on the same
+  machine, not a second one.
 - **The scrollback and the cards are not separated** in the memory rows. A control run with
   `wellForm` on the other arm would separate them and was not taken.
 - **Nothing here compares form A with form B.** That comparison is what the owner's choice
@@ -622,6 +717,10 @@ is correct, and the Block was one row tall because of the marker defect (4) reco
 - **The glyph-edge half of row 3** is not answered, as that row says.
 - **The pictures are evidence, not baselines.** Nothing compares them and no run goes red if
   they change.
+- **Why the re-take's own populations and pumped-work floors moved, beyond the machine not
+  being idle.** Row 2's population count and row 6's pumped-work floor both differ from the
+  locked run by more than the lock state alone plausibly explains, and this section says so
+  at each row without claiming a cause it did not verify.
 
 ## The glass well, form B
 
@@ -675,11 +774,17 @@ rather than a green run that measured nothing.
 publishes one figure where two were measured: the synchronous search and the highlight pass
 that follows it landed in the same millisecond in every one of the fifteen readings.
 
+**Row (1) was re-taken a second time, on `64badfd` on 2026-09-07, with the screen
+unlocked, and says so at its own row.** `screenIsLocked()` answered false and
+`document.visibilityState` was `visible` throughout. Rows (2), (3) and (4) are not
+re-taken here; the paragraphs above still describe the run their own numbers were read
+under.
+
 ### The four rows
 
 | | method | reading |
 |---|---|---|
-| **(1)** the per-instance mount cost at 5, 12 and 50 finished Blocks | marks around `term.open`, the WebGL addon and the write, per card | `term.open` **14 ms** a card at five Blocks and **24 ms** at fifty; the whole column **157 ms** at five and **6,307 ms** at fifty. Past about a dozen cards the pane has lost its own WebGL context, and at fifty about half the cards have lost theirs |
+| **(1)** the per-instance mount cost at 5, 12 and 50 finished Blocks | marks around `term.open`, the WebGL addon and the write, per card | Re-taken on `64badfd`, screen unlocked: `term.open` **15 ms** a card at five Blocks and **25 ms** at fifty; the whole column **175 ms** at five and **2,369 ms** at fifty. All fifty cards kept their WebGL context in all five runs; the live pane fell back to `dom` in two of five. Locked-screen floor, kept as history: `term.open` 14 ms at five and 24 ms at fifty; column 157 ms at five and 6,307 ms at fifty; roughly half the cards lost their context at fifty |
 | **(2)** vi-mode scrollback across the boundary | the mode's own cursor, walked 120 rows with real keystrokes | **the live terminal still holds every row**: the oldest Block's output is on lines 0 and 1 of a 983-line buffer with fifty cards above it, and the mode walks into it. The column does not move with the cursor |
 | **(3)** search across the live terminal and the cards | `searchInPane` timed, and every addon's own result count | **50 hits in the live terminal and 29 in the cards**, 79 for a pane holding fifty Blocks, and **15 ms** (2-65) to the first of them across 51 terminals. Re-taken on `a6c0f79`; the other three rows are from `50df1f9` |
 | **(4)** the reattach replay, and a TUI opening mid-Block | a real daemon, a real `SIGKILL`, and a real `vim` | the replay lands **entirely in the live terminal**: 8,586 rows, about 210 KiB under the daemon's 256 KiB bound, and **the column comes back empty**. A TUI is drawn in the live terminal and its Block gets a header and a sentence rather than a card |
@@ -749,6 +854,50 @@ DOM renderer, and it never came back. At the ceiling roughly half the cards had 
 too, with 19 to 24 loss events in a single population. **What the user would see is the
 terminal they are typing into getting slower because of the cards above it.**
 `MAX_BLOCK_INSTANCES` at 50 is not what bounds this; a dozen cards is.
+
+**Re-taken on `64badfd`, 2026-09-07, screen unlocked.** `screenIsLocked()` answered false
+and `document.visibilityState` was `visible` throughout. The instrument went back in (the
+temporary `window.__tervinWellB` and the four `performance.now()` marks in `WellB.tsx`),
+five runs, then both out again; `git status` showed no change under `ui/src/components/`
+or `ui/src/terminal/` before this commit.
+
+| cards | `term.open` | the WebGL addon | the write drained | the whole mount | the column, wall clock | resident set |
+|---|---|---|---|---|---|---|
+| 5 | **15.0** (14-18) | **6.0** (5-7) | **47.0** (24-93) | **66.0** (44-114) | **175** (172-178) | 2,419,744 KiB |
+| 12 | **17.0** (15-21) | **5.0** (5-6) | **66.0** (13-137) | **88.0** (38-161) | **480** (477-483) | 2,464,656 KiB |
+| 50 | **25.0** (15-39) | **5.0** (5-7) | **115.0** (19-367) | **141.5** (47-409) | **2,369** (2,309-2,400) | 2,558,512 KiB |
+
+Idle, before any of this, the four processes a Tervin window is held 2,442,784 KiB on this
+run, well above the locked run's 516,256 KiB; the gap is the same machine-was-not-idle fact
+row 2 of form A records, not a change in what a card itself costs to hold, and the resident
+set column above is not comparable across the two runs for that reason.
+
+**`term.open` moved little; the column moved a great deal, and in the direction of less
+cost.** A card's own open cost is close to the locked floor at every population, 15/17/25
+ms here against 14/16/24 ms there. The column wall clock is not: 175/480/2,369 ms here
+against 157/789/6,307 ms there, and the widest gap is at the ceiling, where building fifty
+cards took about 38% of the wall clock the locked run recorded for the same population,
+with a far tighter range too (2,309 to 2,400 ms here, against 3,386 to 7,843 ms there).
+
+**The WebGL-context finding did not reproduce this run.**
+
+| cards | cards on WebGL, per run | context-loss events, per run | the pane's own renderer |
+|---|---|---|---|
+| 5 | 5, 5, 5, 5, 5 | 0, 0, 0, 0, 0 | `webgl` in all five |
+| 12 | 12, 12, 12, 12, 12 | 0, 0, 0, 0, 0 | `webgl` in all five |
+| 50 | 50, 50, 50, 50, 50 | 0, 0, 0, 0, 0 | `webgl` in three, `dom` in two |
+
+Every one of the 5, 12 and 50 cards kept its WebGL canvas in every one of the five runs at
+every population, with zero context-loss events recorded anywhere in the sweep. The live
+pane itself still fell to the DOM renderer in two of the five ceiling runs, so the
+underlying fact that WebKit keeps a bounded number of contexts per page is not overturned;
+what did not reproduce is the earlier finding that roughly half the *cards* lose theirs by
+the ceiling. **This is one more run, not a retraction of the locked-screen one.** Whether
+the difference tracks the window actually being visible and composited, general GPU
+resource pressure on a machine running other work, or run-to-run variance neither reading
+has enough samples to rule out, is not something two runs of five can settle; both readings
+are published so the owner is deciding on the full evidence rather than the more alarming
+half of it.
 
 ### (2) Every row is still in the live terminal, and the column is a second scroll
 
@@ -903,16 +1052,23 @@ measurements actually establish, in one place:
 
 ### What none of this covers
 
-- **A window somebody is looking at.** Every figure here was taken on a window WebKit was
-  not painting, with the frames pumped by the harness, exactly as form A's were. **Every
-  timing here is a floor.**
-- **This machine only**, one build, dev profile, one pane at 70 by 16.
+- **A window somebody is looking at, for rows 2, 3 and 4.** Those readings were taken on a
+  window WebKit was not painting, with the frames pumped by the harness, exactly as form
+  A's were. **Those timings are floors.** Row (1) was re-taken on `64badfd` with the screen
+  unlocked and says at its own row what that changed: `term.open` moved little, the
+  column's wall clock dropped substantially, and the WebGL-context-loss finding did not
+  reproduce.
+- **This machine only**, one build, dev profile, one pane at 70 by 16. The re-take was on
+  the same machine, not a second one.
 - **Whether opening a card detached would close the gap** between a card's 14 ms and a
-  pane's 2.8. Row (1) names `openDetached` as the candidate and did not test it.
+  pane's 2.8, or the re-take's 15 ms and the pane's own. Row (1) names `openDetached` as
+  the candidate and did not test it either time.
 - **What the WebGL context limit actually is.** The rows record when losses began and how
   many cards survived them; nobody read the browser's own ceiling, and the count varied run
-  to run at fifty cards.
+  to run at fifty cards on the locked run and did not vary at all, at zero, on the
+  unlocked re-take.
 - **The chord.** ⇧⌘Space could not be delivered by this harness, so what row (2) proves is
   that the *mode* crosses the boundary rather than that its binding does.
-- **A second machine, and a second day.** Both forms were measured in one run, which is what
-  makes them comparable and also what makes them one sample each.
+- **A second machine, and a second day.** Row (1)'s two readings are the same machine on
+  two different days rather than a second machine; rows (2), (3) and (4) are still one
+  sample each.
