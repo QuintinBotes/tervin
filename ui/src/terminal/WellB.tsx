@@ -36,6 +36,15 @@
  * running has no card at all; the live terminal is where it is being drawn, which is the
  * one place it is true.
  *
+ * **And a Block longer than the pane's scrollback gets the rows it has left.** Its own
+ * first row is trimmed out of the live buffer before it ends, so there is no marker to
+ * start the range at; the copy runs from absolute line 0 instead, which is the first of
+ * the Block's rows still in the buffer, and `beganBeforeScrollback` puts the sentence in
+ * the header. Drawing nothing there was the third card-less Block and the only one that
+ * said nothing about itself. **The count of what was lost is stated nowhere**, because
+ * nothing observed one: a marker disposed by a trim reports no line, and
+ * `api.BlockSummary` carries bytes and a flag rather than rows.
+ *
  * **Module state rather than React state**, for the invariant `TerminalPane` is built on:
  * what changes per frame does not live in React. Nothing here changes per frame, but the
  * terminals themselves must outlive a render and be reachable from `searchInPane`, which
@@ -117,6 +126,14 @@ export interface FinishedBlock {
   content: string | null;
   /** A full-screen program held the grid at some point while this Block ran. */
   altScreen: boolean;
+  /**
+   * This Block's own first row was trimmed out of the live buffer before it ended.
+   *
+   * The card is then the rows that are left, copied from the buffer's first, and the
+   * header says so. `rows` is what was retained and is read off the buffer; how many rows
+   * went is not carried here because nothing observed a count.
+   */
+  beganBeforeScrollback: boolean;
   collapsed: boolean;
 }
 
@@ -354,6 +371,11 @@ export function WellB({
  * other three are the honesty rule in a sentence: two where there is nothing to draw, and
  * one where what is drawn is only part of the Block and the card would otherwise be a
  * claim about its length.
+ *
+ * The fourth of those sentences is not here. A Block that began before the scrollback has
+ * rows to draw and its clause belongs to the header, which is the one piece both forms
+ * share; a Block that is both that and a full-screen program's says both, one in each
+ * place.
  */
 function noteFor(block: FinishedBlock): string | null {
   if (block.content === null) {
@@ -405,6 +427,11 @@ const BlockCard = memo(function BlockCard({
             durationMs={block.durationMs}
             collapsed={block.collapsed}
             agent={block.agent}
+            beganBeforeScrollback={block.beganBeforeScrollback}
+            // A card with nothing to draw (a full-screen program held the grid) says only
+            // where the Block began; a count of rows that are not under the header would
+            // contradict the body's note that they were never in the buffer this copies.
+            rows={block.content === null ? 0 : block.rows}
             onToggle={() => collapseBlock(paneId, block.blockId)}
           />
         </div>

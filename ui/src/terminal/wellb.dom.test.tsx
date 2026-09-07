@@ -32,6 +32,7 @@ import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { clear as clearPasteHistory, entries as pasteHistory } from "../lib/pasteboard";
 import {
   TerminalPane,
+  clearPane,
   clearSearch,
   currentLine,
   paneObservability,
@@ -455,6 +456,184 @@ describe("a finished Block becoming its own terminal", () => {
     expect(terminals()).toHaveLength(1);
   });
 
+  /**
+   * A pane whose buffer is smaller than the command written into it.
+   *
+   * One row of scrollback, so the live terminal holds a screen and one line and a Block of
+   * sixty rows really has its own first row trimmed out before it ends. That is xterm's own
+   * disposal by the real mechanism, which is the event both of the cases below are about:
+   * `Buffer.addMarker` decrements every marker on a trim and disposes the ones that go
+   * below zero.
+   */
+  async function blockPastTheScrollback(command: string, tail: () => void) {
+    act(() => {
+      useWorkspace.setState({
+        appearance: { ...DEFAULT_APPEARANCE, wellForm: "b", scrollback: 1 },
+      });
+    });
+    await atAPrompt();
+    emit("block://started", summary({ id: "block-1", command }));
+    // A tick, so the marker lands: the pane registers it inside a `term.write` callback.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(`${command}\r\n`);
+    for (let i = 0; i < 60; i++) output(`line-${i}\r\n`);
+    tail();
+    emit(
+      "block://finished",
+      summary({ id: "block-1", command, status: "succeeded", exit_code: 0, duration_ms: 40 }),
+    );
+    await waitFor(() => expect(blocksOn(PANE)).toHaveLength(1));
+    return blocksOn(PANE)[0]!;
+  }
+
+  it("draws_a_card_from_the_rows_that_are_left_when_a_block_outruns_the_scrollback", async () => {
+    const block = await blockPastTheScrollback("pnpm build", () => {});
+    expect(block.beganBeforeScrollback).toBe(true);
+    // Rows to draw, rather than the nothing this used to record. A Block whose first row
+    // has gone still has every row after it, and they are on screen in the live terminal.
+    expect(block.content).not.toBeNull();
+    expect(block.altScreen).toBe(false);
+
+    await waitFor(() => expect(instancesOn(PANE)).toHaveLength(1));
+    const instance = instancesOn(PANE)[0]!;
+    await waitFor(() => expect(rowsOf(instance.term)).toContain("line-59"));
+    const card = rowsOf(instance.term);
+
+    // Exactly the retained rows and no invention: the last row the Block wrote is the last
+    // row of the card, and the command's own prompt row is not in it, because that is the
+    // row the buffer trimmed.
+    expect(card[card.length - 1]).toBe("line-59");
+    expect(card.join("\n")).not.toContain("pnpm build");
+    // And they are the live terminal's rows, in the live terminal's order, unchanged. A
+    // contiguous run rather than a set, for the reason the first case in this file gives.
+    expect(liveRows().join("\n")).toContain(card.join("\n"));
+    // The count the card states is the count of what is here, which is what the buffer can
+    // answer. It is at least what the instance drew and no more than the live terminal
+    // holds; the rows that went are counted nowhere, because nothing observed them.
+    expect(block.rows).toBeGreaterThanOrEqual(card.length);
+    expect(block.rows).toBeLessThanOrEqual(instance.term.buffer.active.length);
+
+    // Said on the card, in the header both forms share.
+    const note = pane().querySelector<HTMLElement>(".block-card-note");
+    expect(note, "the card said nothing about the rows it had lost").not.toBeNull();
+    expect(note!.textContent).toContain("began before the scrollback");
+    expect(note!.textContent).toContain(`the last ${block.rows} rows are here`);
+    expect(note!.textContent).not.toMatch(/lost|trimmed|dropped|missing/);
+  });
+
+  it("says_both_when_a_trimmed_block_also_held_the_alternate_screen", async () => {
+    // A command that wrote past the buffer and then handed the grid to a full-screen
+    // program, which `make && vim` is. Two different absences in one Block, and each of
+    // them is a fact the other does not carry.
+    const block = await blockPastTheScrollback("make && vim README.md", () => {
+      output(`${ALT_ON}~\r\n~\r\n${ALT_OFF}`);
+    });
+    expect(block.beganBeforeScrollback).toBe(true);
+    expect(block.altScreen).toBe(true);
+    // Nothing to draw, because the rows were drawn on a buffer this does not read: the
+    // alternate screen wins over the retained rows, since those rows are not what the user
+    // was looking at when the command ended.
+    expect(block.content).toBeNull();
+    expect(instancesOn(PANE)).toHaveLength(0);
+
+    const card = pane().querySelector<HTMLElement>('[data-testid="well-b-block"]')!;
+    // Where the rows were, in the body's own note.
+    expect(card.querySelector(".block-card-b-note")?.textContent).toContain(
+      "full-screen program",
+    );
+    // And where the Block began, in the header. Two sentences rather than one, because a
+    // card that said only one of them would be answering half the question. The header
+    // counts no rows, because none are drawn: a count here would contradict the note
+    // beside it that says those rows were never in the buffer the card copies from.
+    expect(card.querySelector(".block-card-note")?.textContent).toBe(
+      "began before the scrollback",
+    );
+  });
+
+  /**
+   * A pane sitting on a full buffer, which is the state that makes a disposal ambiguous.
+   *
+   * One row of scrollback and sixty lines already written, so every test for "a row was
+   * trimmed" is true of the normal buffer before either case below starts. What each of
+   * them then kills the Block's start marker with is not a trim, and a card drawn from
+   * absolute line 0 there would be rows the Block never wrote.
+   */
+  async function onAFullBuffer() {
+    act(() => {
+      useWorkspace.setState({
+        appearance: { ...DEFAULT_APPEARANCE, wellForm: "b", scrollback: 1 },
+      });
+    });
+    await atAPrompt();
+    for (let i = 0; i < 60; i++) output(`old-${i}\r\n`);
+    await waitFor(() => expect(serialisePane(PANE)).toContain("old-59"));
+  }
+
+  it("never_says_a_block_that_began_on_the_alternate_screen_began_before_the_scrollback", async () => {
+    await onAFullBuffer();
+    // The program takes the grid before the Block is announced, which is the order a slow
+    // `vim` produces, so the start marker is registered on the alternate buffer.
+    // `BufferSet.activateNormalBuffer` disposes it wholesale when the program exits, and
+    // every other test for a trim is true of the normal buffer at that moment.
+    output(ALT_ON);
+    emit("block://started", summary({ id: "block-1", command: "vim README.md" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(`~\r\n~\r\n${ALT_OFF}`);
+    emit(
+      "block://finished",
+      summary({ id: "block-1", command: "vim README.md", status: "succeeded", exit_code: 0 }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // The normal buffer is back and holds what it held before the program ran, which is
+    // what says the alternate screen has been left and the disposal has happened.
+    await waitFor(() => expect(serialisePane(PANE)).toContain("old-59"));
+
+    // No card, which is the answer a Block no row was ever recorded for has always got
+    // here: the pane cannot say where it began, and the rows the buffer does hold belong
+    // to the commands before it. What must never happen is the *other* answer, a card
+    // offering those rows as this Block's last ones.
+    expect(blocksOn(PANE)).toHaveLength(0);
+    expect(pane().querySelector('[data-testid="well-b-block"]')).toBeNull();
+    expect(pane().querySelector(".block-card-note")).toBeNull();
+  });
+
+  it("draws_no_card_for_a_running_block_whose_rows_the_pane_was_cleared_of", async () => {
+    await onAFullBuffer();
+    emit("block://started", summary({ id: "block-1", command: "pnpm build" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output("pnpm build\r\n");
+    for (let i = 0; i < 60; i++) output(`line-${i}\r\n`);
+    await waitFor(() => expect(serialisePane(PANE)).toContain("line-59"));
+
+    // `term.clear()` disposes every marker in the buffer *before* it shortens the buffer to
+    // one screen, so at that moment the pane looks exactly as it does after a trim. The
+    // rows are gone all the same.
+    act(() => clearPane(PANE));
+    emit(
+      "block://finished",
+      summary({ id: "block-1", command: "pnpm build", status: "succeeded", exit_code: 0 }),
+    );
+    // A tick for the pane's own write callback, which is where the card would be recorded.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(serialisePane(PANE)).not.toContain("line-59"));
+
+    // Nothing, which is what a Block with no rows left to copy honestly gets. A card here
+    // would say the Block began before the scrollback and offer the cleared rows as its
+    // last ones.
+    expect(blocksOn(PANE)).toHaveLength(0);
+    expect(pane().querySelector('[data-testid="well-b-block"]')).toBeNull();
+  });
+
   it("draws_the_column_above_the_live_terminal_on_form_b_and_nothing_on_form_a", async () => {
     await atAPrompt();
     await runCommand("block-1", "pnpm test", ["ok"]);
@@ -691,6 +870,7 @@ describe("the column's own bound", () => {
         cols: 80,
         content: "line\r\n",
         altScreen: false,
+        beganBeforeScrollback: false,
       });
     }
 
@@ -715,6 +895,7 @@ describe("the column's own bound", () => {
       cols: 80,
       content: "line\r\n",
       altScreen: false,
+      beganBeforeScrollback: false,
     };
     expect(recordFinishedBlock(pane, block)).toBe(true);
     // A duplicate event is ordinary and is not an error; what it must not do is put a

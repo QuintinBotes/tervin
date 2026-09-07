@@ -1532,13 +1532,49 @@ and a sentence saying where those rows were, not an empty terminal. The flag is 
 time the shell reports the exit status. A Block that is still *running* gets no card at all: the live
 terminal is the one place it is true.
 
-**And a third Block gets nothing, silently, which the two above do not.** A Block longer than the
-pane's scrollback has had its own first row trimmed out of the buffer by the time it ends, so the
-range has no start and there is nothing to copy: `recordFinishedBlock` is never called and the column
-draws neither a card nor a header nor a sentence. The two absences above each say what happened; this
-one says nothing, which is the shape `docs/DESIGN.md` rejects as a silent disabled control, and it is
-**owed to whichever form ships**. It is written here rather than fixed because a measurement task may
-not change what a form draws. Measured at 20,000 rows into a 10,016-line buffer.
+**And a third Block used to get nothing, silently, which the two above never did.** A Block longer
+than the pane's scrollback has had its own first row trimmed out of the buffer by the time it ends,
+and both forms then drew neither a card, nor a header, nor a sentence: form A disposed the card when
+its start marker disposed, and form B returned before recording, because the range had no start. The
+two absences above each said what happened; that one said nothing, which is the shape
+`docs/DESIGN.md` rejects as a silent disabled control. Measured at 20,000 rows into a 10,016-line
+buffer, and fixed in both forms rather than in whichever one ships.
+
+**Both now draw the rows that are left, anchored to the buffer's first.** A trim takes rows off the
+front, so everything above a Block went before the Block's own first row did, and absolute line 0 is
+the first of its rows still in the buffer. Form A re-anchors the card there rather than disposing it,
+re-registers the header on a marker at that row, and goes on chasing the row down for as long as the
+card exists, because a finished card whose rows keep leaving is the same claim as a running one's;
+the chase is coalesced to one `requestAnimationFrame` per card, because the header is a React portal
+and one re-created per trimmed line is ten thousand renders a second at ten thousand lines a second.
+Form B starts its serialize range at line 0 instead and records the Block with
+`beganBeforeScrollback` set. The clause is decided once, in `BlockHeader.tsx`, which both forms draw:
+*began before the scrollback; the last N rows are here*.
+
+**N is what was retained, and the rows that went are counted nowhere**, which is the honesty rule
+deciding what the sentence may say. Nothing observed a count: `Marker.dispose` sets the line to `-1`
+before it fires, so a marker trimmed out of the buffer cannot say how far below zero it went, and
+`api.BlockSummary` carries `output_total` in bytes and `output_truncated` as a flag, neither of which
+is a row count. The retained count may be stated because it is read off the buffer.
+
+**Not every disposed marker is a trimmed row, and each form asks the same three conditions.** Form A
+asks them in `reanchorCard`, off `Card.onNormalBuffer` and `bufferIsFull`; form B asks them in the
+start marker's own `onDispose`, off the `BlockStart` record it keeps beside the marker. The marker
+was registered while the normal buffer was on, and the normal buffer is still on: both, rather than
+either, because `BufferSet.activateNormalBuffer` disposes the alternate screen's markers wholesale
+when a full-screen program exits, and it does that *before* it switches the active buffer, so a form
+reading only the active buffer would be resting on an ordering inside xterm. And the buffer holds
+every row it can, which is the only state a scroll trims a line in, since `CircularList.push` fires
+`onTrim` only at `maxLength` and `\x1b[3J` shortens the list before its own trim fires.
+
+**`term.clear()` is the killer that third condition cannot see, and `clearPane` is what answers for
+it in both forms.** It disposes every marker and only *then* leaves the buffer at one screen, so at
+the disposal the pane still looks exactly as it does after a trim; form A escapes that only because
+its check is deferred to a frame, which is on the far side of the shortening. So `clearPane` disposes
+form A's cards and drops form B's start markers before it calls `clear()`. Without that, clearing a
+pane would re-anchor every card form A held onto rows the Blocks never wrote, and form B would record
+the next Block to finish as one that began before the scrollback, offering cleared rows as its last
+ones.
 
 **The instances ride the renderer ladder rather than choosing a rung.** `chooseRenderer` answers for
 a card exactly as it does for a pane, so a WebGL context per instance is the cost the measurement

@@ -33,6 +33,8 @@ function draw(props: Partial<BlockHeaderProps> = {}) {
         durationMs={null}
         collapsed={false}
         agent={false}
+        beganBeforeScrollback={false}
+        rows={4}
         {...props}
         onToggle={onToggle}
       />,
@@ -129,6 +131,47 @@ describe("the Block card's header", () => {
     fireEvent.mouseDown(row, { bubbles: true, cancelable: true });
     expect(reached, "the header swallowed a press meant for the grid under it").toBe(1);
     expect(defaultPrevented, "the header cancelled a press meant for the grid").toBe(false);
+  });
+
+  it("says_a_block_began_before_the_scrollback_and_how_many_of_its_rows_are_here", () => {
+    draw({ beganBeforeScrollback: true, rows: 480, status: "succeeded", durationMs: 90 });
+
+    const note = document.querySelector<HTMLElement>(".block-card-note");
+    expect(note, "a Block whose first row was trimmed said nothing about it").not.toBeNull();
+    expect(note!.textContent).toBe("began before the scrollback; the last 480 rows are here");
+    // The count of what was lost is nowhere in the row, because nobody has one: a marker
+    // disposed by a trim reports no line, and `BlockSummary` carries bytes and a flag.
+    // A card that guessed would be the honesty rule broken in a clause.
+    expect(note!.textContent).not.toMatch(/lost|trimmed|dropped|missing/);
+    // The whole sentence is reachable when the row is too narrow to draw it, which the
+    // command already does the same way.
+    expect(note!.getAttribute("title")).toBe(note!.textContent);
+  });
+
+  it("counts_one_retained_row_as_one_row", () => {
+    // The plural is the sentence's own and not the caller's, and one row is the count a
+    // Block gets when all but its last row has gone.
+    draw({ beganBeforeScrollback: true, rows: 1 });
+    expect(document.querySelector(".block-card-note")?.textContent).toBe(
+      "began before the scrollback; the last row is here",
+    );
+  });
+
+  it("says_only_where_the_block_began_when_no_rows_are_drawn_under_it", () => {
+    // Form B's alternate-screen card: the rows were drawn on a buffer the card does not
+    // copy, so the body says so and the header must not count them.
+    draw({ beganBeforeScrollback: true, rows: 0 });
+    expect(document.querySelector(".block-card-note")?.textContent).toBe(
+      "began before the scrollback",
+    );
+  });
+
+  it("says_nothing_about_the_scrollback_for_a_block_the_buffer_holds_whole", () => {
+    // The ordinary card, which is nearly every card: its rows are under the header and the
+    // header says nothing about them. A note on every Block would be furniture.
+    draw({ beganBeforeScrollback: false, rows: 480 });
+    expect(document.querySelector(".block-card-note")).toBeNull();
+    expect(document.body.textContent).not.toContain("scrollback");
   });
 
   it("draws_a_word_for_every_status_a_block_can_report", () => {

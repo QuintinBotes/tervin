@@ -3575,6 +3575,19 @@ kbd {
   color: var(--tervin-well-ink);
 }
 
+/*
+ * The clause a Block longer than the pane's scrollback carries.
+ *
+ * `flex: none` beside a command that is `1 1 auto`, so a long command truncates and this
+ * does not. A card whose own first rows have gone is the exceptional case in the row, and
+ * the command is the half a person can still read off the prompt underneath. Ink 2 rather
+ * than an accent, because this is a fact about the Block and not a state of it.
+ */
+.block-card-note {
+  flex: none;
+  color: var(--tervin-well-ink-2);
+}
+
 .block-card-duration {
   flex: none;
   color: var(--tervin-well-ink-2);

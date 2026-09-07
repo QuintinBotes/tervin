@@ -870,10 +870,11 @@ and the top bar's default-agent chip all read.
 
 ### BlockHeader: `.block-card-header`, in `ui/src/terminal/`
 
-`BlockHeader({ command, status, durationMs, collapsed, agent, onToggle })`. Form A of the
-glass well draws a Block as decorations, and this is the one piece of it that is a React
-component: `blockcards.ts` registers a top-layer decoration on the row the shell wrote its
-prompt on, and `TerminalPane` portals this into the element xterm makes for it.
+`BlockHeader({ command, status, durationMs, collapsed, agent, beganBeforeScrollback, rows,
+onToggle })`. Form A of the glass well draws a Block as decorations, and this is the one
+piece of it that is a React component: `blockcards.ts` registers a top-layer decoration on
+the row the shell wrote its prompt on, and `TerminalPane` portals this into the element xterm
+makes for it. Form B draws the same component as an ordinary row above its own instance.
 
 **No height rung, and that is the entry's first fact.** The box is one terminal row, which
 is the user's font size times their line height, so the row is `height: 100%` of whatever
@@ -899,16 +900,31 @@ carries a role, which is the same answer `useThreads.ts` gives. And the duration
 while a command runs, because a Block that has not ended has no duration and a figure
 counting up beside output is a loop with nothing behind it.
 
+**One clause is added to the design's row, and it is the only thing here the design file does
+not draw.** `beganBeforeScrollback` is a Block whose own first row was trimmed out of the
+pane's buffer before it ended, and the row then reads *began before the scrollback; the last
+N rows are here*, where N is `rows`. It sits beside the command at `flex: none` while the
+command is `1 1 auto`, so a long command truncates and the sentence does not, and it carries
+its own `title` for a row too narrow to draw it. **How many rows were lost is stated nowhere**,
+because nothing observed a count: a marker disposed by a trim reports no line, and
+`api.BlockSummary` carries bytes and a flag rather than rows. Both wells reach the prop the
+same way and neither of them draws a sentence of its own for it; form B's own note, which
+says a full-screen program held the grid, is beside the body and a Block that is both says
+both.
+
 **The row is not the control.** The design makes the whole header a collapse button; here it
 is drawn over a live terminal row, so the chevron is the only `<button>`, the slot carries
 `pointer-events: none` and the toggle `auto`. The control's accessible name is the command
 rather than "collapse", because a pane holds a column of these.
 `design/terminal-surfaces.test.ts`'s
 `takes_the_pointer_only_where_the_one_control_is_and_nowhere_else` holds the rules and
-`terminal/blockheader.dom.test.tsx`: **7 tests** holds the component, including that a press
+`terminal/blockheader.dom.test.tsx`: **10 tests** holds the component, including that a press
 on the row is neither swallowed nor cancelled on its way to the grid.
-`terminal/blockcards.test.ts`: **12**; `terminal/pathdecorations.test.ts`: **8**;
-`components/terminal-blockcards.dom.test.tsx`: **6**.
+`terminal/blockcards.test.ts`: **17**; `terminal/pathdecorations.test.ts`: **8**;
+`components/terminal-blockcards.dom.test.tsx`: **17**; `terminal/wellb.dom.test.tsx`: **21**.
+Every figure is what a run reports rather than the `it(` blocks in the file, which is why the
+third is one more than the file appears to hold: one of its cases is an `it.each` over two
+arms.
 
 ---
 

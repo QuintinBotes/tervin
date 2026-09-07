@@ -35,12 +35,20 @@
  * **Everything hangs off xterm's own markers.** A marker moves with its line through
  * scrolling and reflow and disposes itself when the line is trimmed out of scrollback,
  * and `DecorationService.registerDecoration` wires `marker.onDispose` to the decoration's
- * own dispose. So a Block that scrolls out of history takes its card with it and this
- * module's only remaining job is to stop holding the reference, which is what the
- * `onDispose` handlers below do. A marker whose line reads `-1` has already been
- * disposed, which is the state a marker registered while `vim` held the alternate screen
- * is in the moment `vim` exits, because `BufferSet.activateNormalBuffer` clears the alt
- * buffer's markers, and `registerDecoration` answers `undefined` for it.
+ * own dispose. A marker whose line reads `-1` has already been disposed, which is the
+ * state a marker registered while `vim` held the alternate screen is in the moment `vim`
+ * exits, because `BufferSet.activateNormalBuffer` clears the alt buffer's markers, and
+ * `registerDecoration` answers `undefined` for it.
+ *
+ * **A Block longer than the scrollback keeps its card**, which is the one place this
+ * module does not simply follow the marker down. Its first row is trimmed out of the
+ * buffer while it is still running, and disposing the card there drew nothing at all for
+ * a Block whose output is still on screen: no card, no header and no sentence, which is
+ * the silent disabled control `docs/DESIGN.md` refuses. So the card is re-anchored to the
+ * buffer's first retained row instead and its header says the Block began before the
+ * scrollback. **How many rows were lost is never stated**, because nothing observed one:
+ * a disposed marker has no line, and `api.BlockSummary` carries bytes rather than rows.
+ * The retained count is read off the buffer and may be.
  *
  * Module state rather than React state, for the invariant `TerminalPane` is built on:
  * what changes per frame does not live in React. The card list is published through
@@ -172,6 +180,13 @@ export interface CardView {
   collapsed: boolean;
   /** Rows this Block occupies, its own prompt row included. At least one. */
   rows: number;
+  /**
+   * This Block's own first row has left the buffer, so `rows` is what is left of it.
+   *
+   * The card is anchored to the buffer's first retained row and the header says so. What
+   * is not said anywhere is how many rows went: nothing observed a count.
+   */
+  beganBeforeScrollback: boolean;
   /** The buffer line the Block starts on, right now. */
   startLine: number;
   tints: DecorationView[];
@@ -211,6 +226,34 @@ interface Card {
   term: Terminal;
   meta: CardMeta;
   start: IMarker;
+  /**
+   * The Block's last row, marked once the shell has said the command ended.
+   *
+   * Null while it is running, because a running Block's last row is the cursor's and
+   * `growOpenCards` reads that every frame. Once it has ended nothing else can say where
+   * the end is, and a card whose first row is later trimmed has to know how many of its
+   * rows are still in the buffer. When this marker goes too, the whole Block has left.
+   *
+   * One marker per finished card, against the up to `MAX_ROW_TINTS` its rows already cost,
+   * and it is what lets a card *shrink*: `extendCard` only grows, and without an end a
+   * finished card whose rows kept leaving would go on drawing an accent bar over the rows
+   * the next command wrote. The last tint's marker is the same row and is not usable for
+   * it, because the tints are dropped at their own ceiling and are not registered at all
+   * when no chrome has written a card colour.
+   */
+  end: IMarker | null;
+  /**
+   * The card was opened while the normal buffer was on.
+   *
+   * A marker registered while a full-screen program held the grid is disposed wholesale by
+   * `BufferSet.activateNormalBuffer` when the program exits, and the rows under it then
+   * belong to the shell rather than to the Block. Re-anchoring one of those would put a
+   * card over somebody else's output, so only a card opened on the normal buffer chases.
+   */
+  onNormalBuffer: boolean;
+  /** The frame callback that will re-anchor this card, or null when none is pending. */
+  reanchor: number | null;
+  beganBeforeScrollback: boolean;
   status: BlockStatus;
   durationMs: number | null;
   collapsed: boolean;
@@ -378,8 +421,12 @@ function disposeTints(card: Card): void {
 
 function disposeCard(card: Card): void {
   // Out of the registry first, so the `start.onDispose` below finds no card under this id
-  // and does not run this function a second time.
+  // and neither runs this function a second time nor re-anchors what is being let go.
   cards.delete(card.blockId);
+  if (card.reanchor !== null) {
+    cancelAnimationFrame(card.reanchor);
+    card.reanchor = null;
+  }
   disposeTints(card);
   card.header?.decoration.dispose();
   card.accent?.decoration.dispose();
@@ -390,8 +437,167 @@ function disposeCard(card: Card): void {
   card.curtain = null;
   card.curtainMarker = null;
   card.element = null;
+  if (card.end && !card.end.isDisposed) card.end.dispose();
+  card.end = null;
   if (!card.start.isDisposed) card.start.dispose();
   releaseGrower(card.term, card);
+}
+
+/**
+ * The buffer holds every row it can, which is the only state xterm trims a line in.
+ *
+ * `Buffer.addMarker` disposes a marker when a trim pushes its line below zero, and a trim
+ * happens only on a push into a full `CircularList`. Nothing else that kills a marker
+ * leaves the buffer in this state by the time this is asked: `term.clear()` disposes every
+ * marker and then leaves the buffer at one screen, and this runs a frame after the
+ * disposal, which is on the far side of that. So this is what tells a trimmed row from a
+ * cleared one, and without it a cleared pane would re-anchor every card it held onto rows
+ * the Blocks never wrote. Read at the disposal instead it would answer the other way, which
+ * is why `clearPane` lets both forms' markers go before it clears. `?? 1000` is xterm's own
+ * default for a terminal opened without the option, which `TerminalPane` never is.
+ */
+function bufferIsFull(term: Terminal): boolean {
+  return term.buffer.active.length >= term.rows + (term.options.scrollback ?? 1000);
+}
+
+/**
+ * Watch this card's own marker, so the card outlives the row it was opened on.
+ *
+ * Re-registered on every re-anchor, because the marker it follows is a new one each time
+ * and a marker's `onDispose` cannot be moved.
+ */
+function watchStart(card: Card): void {
+  card.start.onDispose(() => {
+    // The registry has already let this card go: `disposeCard` removes it from the map
+    // before it disposes this marker, so that path is not a trim and draws nothing again.
+    if (cards.get(card.blockId) !== card) return;
+    scheduleReanchor(card);
+  });
+}
+
+/**
+ * Re-anchor at most once an animation frame, however many lines were trimmed in it.
+ *
+ * The row a re-anchored card sits on is the buffer's first, which the very next line
+ * trims out again while the Block is still running, so the chase is as fast as the output
+ * is. A header re-created per trimmed line is ten thousand React renders a second at ten
+ * thousand lines a second, because the header is the one piece of a card that is a React
+ * portal. One per frame is the bound `growOpenCards` and the row tints already live under,
+ * and it is the rate a person can see anyway.
+ */
+function scheduleReanchor(card: Card): void {
+  if (card.reanchor !== null) return;
+  card.reanchor = requestAnimationFrame(() => {
+    card.reanchor = null;
+    reanchorCard(card);
+  });
+}
+
+/** Drop the tints whose rows have left the buffer, and give their places back to the bound. */
+function pruneTints(card: Card): void {
+  const live = card.tints.filter((tint) => !tint.marker.isDisposed);
+  tints -= card.tints.length - live.length;
+  // The survivors are the Block's retained rows in order, which is what lets `refreshTints`
+  // go on treating a tint's index as its row: a trim takes rows off the front, so the rows
+  // that are left are the last ones and they are still contiguous from the new first row.
+  card.tints = live;
+}
+
+/**
+ * The Block's first row has been trimmed, so move the whole card down to the buffer's.
+ *
+ * Everything a card draws hangs off `card.start`, and xterm disposed all of it with the
+ * marker. This registers a marker on absolute line 0 and builds the card again on it: the
+ * rows still in the buffer are the Block's last ones, because a trim takes rows off the
+ * front and everything above this Block went before it did.
+ */
+function reanchorCard(card: Card): void {
+  if (cards.get(card.blockId) !== card) return;
+  const term = card.term;
+  const buffer = term.buffer.active;
+  // Not every disposed marker is a trimmed row, and each of the three ways it is not would
+  // put this card over rows that are not the Block's. `onNormalBuffer` and the buffer type
+  // are the alternate screen from both ends; `bufferIsFull` is a clear or a reset.
+  if (!card.onNormalBuffer || buffer.type !== "normal" || !bufferIsFull(term)) {
+    disposeCard(card);
+    notify();
+    return;
+  }
+  const start = markerAt(term, 0);
+  if (!start) {
+    disposeCard(card);
+    notify();
+    return;
+  }
+
+  // What is left of the Block, counted from the buffer's first row: the cursor's row while
+  // it runs, and the marker `closeCard` left on its last row once it has ended. An end that
+  // has been trimmed too means no row of this Block is in the buffer at all.
+  const last = card.end ? card.end.line : buffer.baseY + buffer.cursorY;
+  if (last < 0) {
+    start.dispose();
+    disposeCard(card);
+    notify();
+    return;
+  }
+
+  card.start = start;
+  card.beganBeforeScrollback = true;
+  card.rows = Math.max(1, last + 1);
+  // A Block that ended while a full-screen program held the grid has no end marker:
+  // `closeCard` refuses to register one on the alternate screen, because it would die with
+  // the program that claimed it. This is the next moment its last row can be marked, and
+  // without it every later trim would go on counting from the cursor, which by then is the
+  // next command's.
+  if (!card.end && card.status !== "running") card.end = markerAt(term, card.rows - 1);
+  watchStart(card);
+
+  // The header's element went with the decoration, so React is told to stop portalling
+  // into one xterm has already detached.
+  card.header?.decoration.dispose();
+  card.header = null;
+  card.element = null;
+  card.accentRows = 0;
+  card.curtainRows = 0;
+  pruneTints(card);
+  if (!openHeader(card)) {
+    disposeCard(card);
+    notify();
+    return;
+  }
+  refreshAccent(card);
+  refreshTints(card);
+  if (card.collapsed) refreshCurtain(card);
+  enforceBounds();
+  notify();
+}
+
+/**
+ * Register the header on the card's current marker.
+ *
+ * `layer: "top"` so the header's own controls take clicks: the class raises the element's
+ * `z-index` from 6 to 7, above the bottom-layer tints it sits on.
+ */
+function openHeader(card: Card): boolean {
+  const header = register(card.term, {
+    marker: card.start,
+    x: 0,
+    width: card.term.cols,
+    height: 1,
+    layer: "top",
+  });
+  if (!header) return false;
+  card.header = header;
+  header.decoration.onRender((element) => {
+    // Fired on every refresh with the same element, so the class is idempotent and the
+    // notification is not: React is told when the element it portals into appears, and
+    // never again for the same one.
+    element.classList.add("block-card-header-slot");
+    if (card.element === element) return;
+    card.element = element;
+    notify();
+  });
+  return true;
 }
 
 /**
@@ -494,6 +700,10 @@ export function openCard(
     term,
     meta,
     start,
+    end: null,
+    onNormalBuffer: term.buffer.active.type === "normal",
+    reanchor: null,
+    beganBeforeScrollback: false,
     status: "running",
     durationMs: null,
     collapsed: false,
@@ -509,39 +719,14 @@ export function openCard(
     tintsDropped: false,
   };
 
-  // `layer: "top"` so the header's own controls take clicks: the class raises the
-  // element's `z-index` from 6 to 7, above the bottom-layer tints it sits on.
-  const header = register(term, {
-    marker: start,
-    x: 0,
-    width: term.cols,
-    height: 1,
-    layer: "top",
-  });
-  if (!header) return false;
-  card.header = header;
-  header.decoration.onRender((element) => {
-    // Fired on every refresh with the same element, so the class is idempotent and the
-    // notification is not: React is told when the element it portals into appears, and
-    // never again for the same one.
-    element.classList.add("block-card-header-slot");
-    if (card.element === element) return;
-    card.element = element;
-    notify();
-  });
+  if (!openHeader(card)) return false;
 
   cards.set(blockId, card);
   holdGrower(term, card);
   // Everything the card owns hangs off this marker, so xterm trimming the Block's first
-  // row out of scrollback is what removes the card. The decorations dispose themselves,
-  // which `DecorationService` wires, and this is the reference this module holds.
-  start.onDispose(() => {
-    const live = cards.get(blockId);
-    if (live === card) {
-      disposeCard(card);
-      notify();
-    }
-  });
+  // row out of scrollback takes all of it. The decorations dispose themselves, which
+  // `DecorationService` wires; what this watches for is the card that has rows left.
+  watchStart(card);
 
   refreshAccent(card);
   refreshTints(card);
@@ -593,6 +778,26 @@ export function closeCard(
     refreshTints(card);
     enforceBounds();
   }
+  // The Block's last row, marked while there is still something that knows where it is.
+  // `growOpenCards` stops looking at a finished card, so after this the only reader of the
+  // end is a re-anchor, and a re-anchor that counted from the cursor instead would give a
+  // finished Block whatever the next command has written since.
+  //
+  // The cursor is that row when the start has already been trimmed. This runs from the
+  // caller's write callback, so the cursor is on the Block's last line and has not reached
+  // the next prompt; a re-anchor still waiting for its frame would read it after the shell
+  // had drawn one, and the accent bar would cover a row of the next command. That is the
+  // only moment the row is knowable, because the marker that measured it from is gone.
+  //
+  // Only while the normal buffer is on. A marker registered on the alternate screen dies
+  // with the program that claimed it, and a card whose end reads `-1` is read as a Block
+  // with no rows left in the buffer at all.
+  if (!card.end && card.term.buffer.active.type === "normal") {
+    const buffer = card.term.buffer.active;
+    const last =
+      card.start.line >= 0 ? card.start.line + card.rows - 1 : buffer.baseY + buffer.cursorY;
+    card.end = markerAt(card.term, last);
+  }
   notify();
 }
 
@@ -623,6 +828,7 @@ export function cardsOn(term: Terminal): CardView[] {
       durationMs: card.durationMs,
       collapsed: card.collapsed,
       rows: card.rows,
+      beganBeforeScrollback: card.beganBeforeScrollback,
       startLine: card.start.line,
       tints: card.tints.map((tint) => viewOf(tint)!),
       header: viewOf(card.header),

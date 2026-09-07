@@ -187,6 +187,21 @@ const EMPTY_CARDS: ReturnType<typeof cardsOn> = [];
  */
 const MAX_UNPAIRED_BLOCK_STARTS = 1024;
 
+/**
+ * Where an open Block began, for form B, with the fact that decides what a dead marker means.
+ *
+ * The marker alone cannot answer it. `Marker.dispose` sets the line to `-1` before it fires,
+ * so by the time anything asks, a marker trimmed out of the scrollback and a marker cleared
+ * off the alternate screen look identical; reading the *active* buffer instead answers only
+ * for the moment of asking. Which buffer the marker was registered on is a fact about the
+ * marker, so it is kept beside it, as form A's `Card.onNormalBuffer` keeps the same one.
+ */
+interface BlockStart {
+  marker: IMarker;
+  /** The marker was registered while the normal buffer was on, rather than the alternate. */
+  onNormalBuffer: boolean;
+}
+
 /** Per-pane handles, held outside React so effects can reach them cheaply. */
 interface Handles {
   term: Terminal;
@@ -297,9 +312,25 @@ interface Handles {
    *
    * Empty on form A, which uses `blockcards.ts`'s own registry for the same job. The entry
    * is dropped when the Block ends and when the marker disposes itself, which is what a
-   * scrollback trim does to the row it sits on.
+   * scrollback trim does to the row it sits on. A trim moves the id to the set below
+   * rather than losing it.
    */
-  blockStarts: Map<string, IMarker>;
+  blockStarts: Map<string, BlockStart>;
+  /**
+   * Blocks whose own first row was trimmed out of scrollback while they ran, for form B.
+   *
+   * "This Block's first row has gone" and "no row was ever recorded for this Block" are
+   * different facts and the card is different for each: the first is drawn from the rows
+   * that are left, and the second is the `vim`-exited case that draws nothing. The map
+   * above cannot hold the difference, because a disposed marker reports no line and
+   * deleting the entry made the two look the same.
+   *
+   * An id is added only when the marker's disposal really was a trim, and cleared when the
+   * Block finishes. Bounded at the same 500 for the same reason: a Block that starts and
+   * never reports an end leaves an entry, and a session that never scrolls trims nothing
+   * that would remove it.
+   */
+  trimmedBlocks: Set<string>;
   /**
    * The terminal in this pane a selection was most recently made in, or null.
    *
@@ -1750,7 +1781,21 @@ export function paneCards(paneId: string): CardView[] {
 }
 
 export function clearPane(paneId: string): void {
-  handlesByPane.get(paneId)?.term.clear();
+  const handles = handlesByPane.get(paneId);
+  if (!handles) return;
+  // Both forms let their start markers go before the rows do, because `term.clear()`
+  // disposes every marker in the buffer and neither form can tell that from a trim
+  // afterwards. Form A's registry would re-anchor each card it held onto rows the Block
+  // never wrote. Form B is the same defect with a longer fuse: `clear()` calls
+  // `clearAllMarkers()` *before* it shortens the buffer to one screen, so the "the buffer
+  // holds every row it can" test above is still true at the disposal, and the Block would
+  // finish with a card claiming it began before the scrollback over rows that had been
+  // cleared away. A running Block whose rows have just been cleared has nothing left to
+  // copy, which is the case that draws no card at all.
+  disposeCardsOn(handles.term);
+  handles.blockStarts.clear();
+  handles.trimmedBlocks.clear();
+  handles.term.clear();
 }
 
 /**
@@ -3281,6 +3326,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         blockStartRows: [],
         blockStartsAhead: 0,
         blockStarts: new Map(),
+        trimmedBlocks: new Set(),
         selectionFrom: null,
         altSinceBlockStart: false,
         prompt: null,
@@ -4057,10 +4103,37 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // the Block names an id and the list above is keyed by nothing. Cleared with the
         // marker so a trimmed row does not leave an entry pointing at line -1.
         if (appearanceRef.current.wellForm === "b") {
-          handles.blockStarts.set(block.id, marker);
+          const onNormalBuffer = term.buffer.active.type === "normal";
+          handles.blockStarts.set(block.id, { marker, onNormalBuffer });
           marker.onDispose(() => {
-            if (handles.blockStarts.get(block.id) === marker) {
-              handles.blockStarts.delete(block.id);
+            if (handles.blockStarts.get(block.id)?.marker !== marker) return;
+            handles.blockStarts.delete(block.id);
+            // A trimmed row is remembered as one rather than dropped, so the card this
+            // Block gets is the rows it has left rather than nothing at all. Three
+            // conditions tell a trim from the other ways a marker dies, the same three
+            // form A's re-anchor asks, and each of the three would otherwise draw a card
+            // over rows the Block never wrote.
+            //
+            // The marker was registered on the normal buffer, and the normal buffer is
+            // what is on now. Both, rather than either: a marker registered while a
+            // full-screen program held the grid is disposed wholesale by
+            // `BufferSet.activateNormalBuffer`, and that runs `_alt.clearAllMarkers()`
+            // before it switches the active buffer, so reading the active buffer alone
+            // leaves the answer resting on an ordering inside xterm.
+            //
+            // And the buffer holds every row it can, which is the only state a scroll
+            // trims a line in: `CircularList.push` fires `onTrim` only at `maxLength`,
+            // and `\x1b[3J` shortens the list before its own trim fires, so a cleared
+            // scrollback reads as the absence it is. `term.clear()` is the one killer
+            // this cannot see, because it disposes the markers before it shortens the
+            // buffer, and `clearPane` lets these entries go before it calls it.
+            const buffer = term.buffer.active;
+            const full = buffer.length >= term.rows + (term.options.scrollback ?? 1000);
+            if (!onNormalBuffer || buffer.type !== "normal" || !full) return;
+            handles.trimmedBlocks.add(block.id);
+            for (const oldest of handles.trimmedBlocks) {
+              if (handles.trimmedBlocks.size <= 500) break;
+              handles.trimmedBlocks.delete(oldest);
             }
           });
           // The same 500 the list above carries, for the same stated reason: a Block that
@@ -4127,6 +4200,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      * `\x1b[?1049h` out of the answer, which would put the card itself on the alternate
      * screen; `excludeModes` keeps the live shell's bracketed-paste and mouse modes out,
      * because those are the shell's state rather than facts about a command that ended.
+     *
+     * **A Block longer than the pane's scrollback is copied from the buffer's first row.**
+     * Its own has been trimmed by the time it ends, so the range starts at line 0 and the
+     * card says in its header that the Block began before the scrollback. That used to
+     * record nothing at all, which drew neither a card nor a header nor a sentence for a
+     * command whose output was still on screen.
      */
     function finishBlockB(block: api.BlockSummary): void {
       // The write callback for the reason form A uses one: `term.write` is buffered, so at
@@ -4134,20 +4213,37 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // line and the copy would stop short of the output.
       term.write("", () => {
         if (handles.disposed) return;
-        const start = handles.blockStarts.get(block.id);
+        const held = handles.blockStarts.get(block.id);
         handles.blockStarts.delete(block.id);
+        // Whether the start was trimmed is decided in the marker's own `onDispose` above
+        // and nowhere else, because that handler is the only reader with the evidence: the
+        // buffer as it was at the disposal. A marker still in this map has not been
+        // disposed, since `Marker.dispose` fires that handler before anything else can
+        // look and the handler removes the entry, so a `line` below zero here is a state
+        // xterm does not produce. The guard stays anyway, and answers "no row was
+        // recorded" rather than "a row was trimmed": a second classifier working from less
+        // evidence is how the two came to be confused in the first place.
+        const start = held && held.marker.line >= 0 ? held.marker : null;
+        const trimmed = handles.trimmedBlocks.delete(block.id);
         const alt = handles.altSinceBlockStart;
         handles.altSinceBlockStart = false;
-        // A Block whose first row has been trimmed out of scrollback has nothing left to
-        // copy, and a marker that never registered is the `vim`-exited case. Neither is an
-        // error and neither draws a card: what a card would say there is invented.
-        if (!start || start.line < 0) return;
+        // A marker that never registered is the `vim`-exited case: no row was ever recorded
+        // for this Block and nothing here knows where it was. That is not an error and it
+        // is not a card, because what a card would say there is invented. A Block whose
+        // first row was *trimmed* is the other thing entirely and is drawn below.
+        if (!start && !trimmed) return;
         const buffer = term.buffer.active;
         // The Block's own first row through to wherever the cursor is now, which is form
         // A's arithmetic and for form A's reason: the next Block's marker does not exist
         // yet, because the shell has not drawn the next prompt.
+        //
+        // Absolute line 0 when that first row has gone. It is the first of the Block's rows
+        // still in the buffer, because a trim takes rows off the front and everything above
+        // this Block left before it did. `SerializeAddon`'s range takes a line as readily as
+        // a marker, which is what makes the two cases one expression.
+        const firstLine = start ? start.line : 0;
         const last = buffer.baseY + buffer.cursorY;
-        const rows = last - start.line + 1;
+        const rows = last - firstLine + 1;
         recordFinishedBlock(paneId, {
           blockId: block.id,
           command: block.command,
@@ -4162,11 +4258,15 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           content: alt
             ? null
             : handles.serialize.serialize({
-                range: { start, end: last },
+                range: { start: start ?? firstLine, end: last },
                 excludeAltBuffer: true,
                 excludeModes: true,
               }),
           altScreen: alt,
+          // The header's own clause, and the count it states is `rows` above: what is left
+          // in the buffer. What was lost is not counted anywhere, because nothing observed
+          // it.
+          beganBeforeScrollback: start === null,
         });
         // The live terminal's own view goes to the bottom, so what it shows is the prompt
         // waiting for the next command rather than the rows the card above now carries.
@@ -5142,6 +5242,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
               durationMs={card.durationMs}
               collapsed={card.collapsed}
               agent={card.agent}
+              beganBeforeScrollback={card.beganBeforeScrollback}
+              rows={card.rows}
               onToggle={() => collapse(card.blockId)}
             />,
             card.element!,

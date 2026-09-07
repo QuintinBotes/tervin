@@ -29,6 +29,13 @@
  * - **The duration is absent while the command is running.** A Block that has not ended has
  *   no duration, and a figure counting up in the corner of every row of output is motion
  *   beside text somebody is reading.
+ *
+ * **One clause is added to the design's row**, and it is the only thing here that is not in
+ * `Tervin.dc.html`: a Block longer than the pane's scrollback has lost its own first rows
+ * before it ends, and the row says so. Both forms of the well draw this header, so the
+ * sentence is decided once, here, from `beganBeforeScrollback`. What it states is the count
+ * that was observed, which is the rows still in the buffer; how many were lost is not
+ * stated anywhere, because nothing counted them.
  */
 
 import { memo } from "react";
@@ -51,6 +58,25 @@ const STATE_WORD: Record<BlockStatus, string> = {
   unknown: "unknown",
 };
 
+/**
+ * What the row says about a Block whose own beginning is no longer in the buffer.
+ *
+ * Only the rows that are here are counted, and the sentence says which end of the Block
+ * they are. The number that is missing is the one nobody has: a marker disposed by a trim
+ * reports no line, and `api.BlockSummary` carries `output_total` in bytes and
+ * `output_truncated` as a flag, neither of which is a row count. A card that guessed one
+ * would be the honesty rule broken in a clause.
+ */
+function trimmedNote(rows: number): string {
+  // Fewer than one: the card draws no rows at all, which is the alternate-screen case in
+  // form B, and a count of rows that are not under the header would contradict the body's
+  // own note that they were never in the buffer this copies from.
+  if (rows < 1) return "began before the scrollback";
+  return rows === 1
+    ? "began before the scrollback; the last row is here"
+    : `began before the scrollback; the last ${rows} rows are here`;
+}
+
 export interface BlockHeaderProps {
   /** The command the shell reported, drawn as it was typed. */
   command: string;
@@ -60,6 +86,22 @@ export interface BlockHeaderProps {
   collapsed: boolean;
   /** A Thread ran this command. See the module comment. */
   agent: boolean;
+  /**
+   * The Block's own first row was trimmed out of the buffer before it ended.
+   *
+   * The one fact that turns the clause below on. Both forms reach it the same way, from a
+   * marker xterm disposed, and neither of them knows what was lost with it.
+   */
+  beganBeforeScrollback: boolean;
+  /**
+   * Rows of this Block drawn under the header, its first retained row included; zero when
+   * the card draws none.
+   *
+   * Drawn only inside the clause above, because an ordinary card's rows are under the
+   * header and counting them there would be furniture. Zero rather than the buffer's
+   * count when nothing is drawn, so the sentence never counts rows the reader cannot see.
+   */
+  rows: number;
   onToggle: () => void;
 }
 
@@ -69,9 +111,12 @@ export const BlockHeader = memo(function BlockHeader({
   durationMs,
   collapsed,
   agent,
+  beganBeforeScrollback,
+  rows,
   onToggle,
 }: BlockHeaderProps) {
   const word = STATE_WORD[status];
+  const note = beganBeforeScrollback ? trimmedNote(rows) : null;
   return (
     <div className="block-card-header" data-status={status}>
       <button
@@ -98,6 +143,15 @@ export const BlockHeader = memo(function BlockHeader({
       <span className="block-card-command truncate" title={command}>
         {command}
       </span>
+
+      {/* Beside the command rather than under it: the header is one terminal row tall in
+          form A, and there is no second line to put a sentence on. The command is the one
+          thing in the row that gives way, so a long one truncates and this stays whole. */}
+      {note !== null && (
+        <span className="block-card-note" title={note}>
+          {note}
+        </span>
+      )}
 
       {durationMs !== null && (
         <span className="block-card-duration tabular">{formatDuration(durationMs)}</span>
