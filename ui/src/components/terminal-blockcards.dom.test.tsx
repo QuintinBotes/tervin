@@ -44,6 +44,28 @@ const COMMAND_START = "\x1b]133;C\x07";
 const commandEnd = (code: number) => `\x1b]133;D;${code}\x07`;
 const PROMPT = "$ ";
 
+/** One command written the way a shell with the hook loaded writes it. */
+function fastCommand(command: string, out: string): string {
+  return (
+    PROMPT_START +
+    PROMPT +
+    PROMPT_END +
+    `${command}\r\n` +
+    COMMAND_START +
+    `${out}\r\n` +
+    commandEnd(0)
+  );
+}
+
+/**
+ * What a supervisor repeats into a pane that took its session back.
+ *
+ * A whole command with its own marks, because the marks are the point: the backend read
+ * these bytes the first time round and no `block://started` is coming for the `133;C`
+ * inside them.
+ */
+const REPLAYED = fastCommand("printf from-the-daemon", "from-the-daemon");
+
 let feed: ((bytes: Uint8Array) => void) | null = null;
 let listeners: Map<string, (payload: unknown) => void>;
 
@@ -93,6 +115,22 @@ beforeEach(() => {
       integration_installed: true,
       integration_note: null,
     } as Awaited<ReturnType<typeof api.ptySpawn>>;
+  });
+  // A supervisor handing this pane's session back, in the shape
+  // `terminal-reattach.dom.test.tsx` established: the replayed bytes and then the
+  // boundary, both in one task, which is the order the Tauri channel numbers them in.
+  // Only reached by a pane the store gave an `attachId` to.
+  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, onOutput, onReplayed) => {
+    feed = onOutput;
+    const replayed = new TextEncoder().encode(REPLAYED);
+    onOutput(replayed);
+    onReplayed({
+      kind: "replayed",
+      pane_id: paneId,
+      bytes: replayed.length,
+      missing: null,
+    });
+    return { pane_id: BACKEND_PANE, alive: true };
   });
 
   useWorkspace.setState({
@@ -190,6 +228,12 @@ function buffer(): string {
  * so the index of a row here is the absolute buffer line a marker on it reports. That is
  * what makes a row assertion a statement about *where* the card starts rather than about
  * a number this test picked.
+ *
+ * True only while nothing on screen has wrapped: a logical line longer than the grid is
+ * two buffer rows and one row here, and every index after it is short by one. Every
+ * caller below writes lines well inside 80 columns. The reattach test is the exception,
+ * because the banner the pane writes is wider than that, and it asserts against the row
+ * count a finished card reports instead.
  */
 function rows(): string[] {
   return buffer().split("\r\n");
@@ -295,6 +339,97 @@ describe("a Block becoming a card in a mounted pane", () => {
     const secondPrompt = after.findIndex((row) => row.includes("printf hi"));
     expect(secondPrompt).toBeGreaterThan(startLine);
     expect(cards()[1]!.startLine).toBe(secondPrompt);
+  });
+
+  it("counts_a_command_start_that_carried_no_prompt_mark_rather_than_skipping_it", async () => {
+    await mounted();
+    // A `133;C` with no `133;B` before it, which is a shell whose `PS1` lost the mark and
+    // a prompt row already trimmed out of scrollback. There is no row to record, and the
+    // card falls back to the cursor: the row is not guessed from the echo.
+    output("printf first\r\n" + COMMAND_START + "first\r\n" + commandEnd(0));
+    emit("block://started", summary({ id: "block-1", command: "printf first" }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+
+    // The claim is about the *next* command, and it is why a mark with no row still takes
+    // an entry. Skipping it would leave this Block's event to find nothing counted, take
+    // a credit for a mark that had already been and gone, and spend it on the mark below,
+    // and every Block in the pane after it would be a card on the cursor's row.
+    output(fastCommand("printf second", "second") + PROMPT_START + PROMPT + PROMPT_END);
+    emit("block://started", summary({ id: "block-2", command: "printf second" }));
+    await waitFor(() => expect(cards()).toHaveLength(2));
+
+    const lines = rows();
+    const secondPrompt = lines.findIndex((row) => row.includes("printf second"));
+    expect(secondPrompt).toBeGreaterThanOrEqual(0);
+    expect(cards()[1]!.startLine).toBe(secondPrompt);
+  });
+
+  it("falls_back_to_the_cursor_rather_than_another_commands_row_when_the_marks_outrun_it", async () => {
+    await mounted();
+    // Nine command lines submitted before a single event came back, which a paste into a
+    // shell with bracketed paste off produces. The pane counts eight, and past that it
+    // cannot say whether the events are late or whether these marks are owed none at all.
+    const commands = Array.from({ length: 9 }, (_, i) => `printf c${i + 1}`);
+    for (const command of commands) output(fastCommand(command, "out"));
+
+    commands.forEach((command, i) => {
+      emit("block://started", summary({ id: `block-${i + 1}`, command }));
+    });
+    await waitFor(() => expect(cards()).toHaveLength(9));
+
+    // Read after the cards, because `term.write` is buffered and a buffer read taken
+    // before the queue drains is a read of the rows that had arrived, not of these.
+    const lines = rows();
+    const promptRows = commands.map((command) => {
+      const row = lines.findIndex((line) => line.includes(command));
+      expect(row).toBeGreaterThanOrEqual(0);
+      return row;
+    });
+
+    // Every card is either on its own prompt row or on a row that is nobody's prompt,
+    // which is the cursor it fell back to. What is refused is the third answer: dropping
+    // the oldest entry to stay under the bound hands card n the row of command n+1, which
+    // is a header drawn confidently over the wrong command with nothing saying so.
+    cards().forEach((card, i) => {
+      if (card.startLine === promptRows[i]) return;
+      expect(promptRows).not.toContain(card.startLine);
+    });
+  });
+
+  it("does_not_give_a_new_block_a_prompt_row_out_of_a_supervisors_replay", async () => {
+    // A pane that took its session back. The replayed bytes carry a whole command's marks,
+    // and the backend read them the first time round, so no event is coming for them.
+    act(() => {
+      useWorkspace.setState({
+        panes: {
+          [PANE]: {
+            ...useWorkspace.getState().panes[PANE]!,
+            attachId: "session_from_the_last_window",
+          },
+        },
+      });
+    });
+    render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
+    await waitFor(() => expect(document.body.textContent).toContain("reattached"));
+
+    // And now the live shell, which is the first command this window has evidence for.
+    output(fastCommand("printf live", "live") + PROMPT_START + PROMPT + PROMPT_END);
+    emit("block://started", summary({ command: "printf live" }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    emit("block://finished", summary({ status: "succeeded", exit_code: 0, duration_ms: 4 }));
+    await waitFor(() => expect(cards()[0]!.status).toBe("succeeded"));
+
+    // The replay is the first two rows of the buffer, its own prompt on row 0, and that
+    // is the row the queued mark from those bytes would have given this card.
+    expect(rows()[0]).toContain("printf from-the-daemon");
+    expect(cards()[0]!.startLine).toBeGreaterThan(1);
+
+    // And it is on its own prompt row, stated as the count a finished card reports rather
+    // than as a buffer index: the reattach banner is wider than the grid, so it is two
+    // buffer rows and one serialized line and every index after it is short by one. Three
+    // is the whole Block from its prompt row, its one row of output, and the next prompt
+    // the cursor is resting on. A card opened up in the replay would report nine.
+    expect(cards()[0]!.rows).toBe(3);
   });
 
   it("carries_the_exit_status_the_shell_reported_onto_the_card_and_its_header", async () => {

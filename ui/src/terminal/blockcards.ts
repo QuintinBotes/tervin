@@ -81,9 +81,20 @@ export const MAX_CARDS = 500;
  * microseconds a decoration, and then 29.78 ms at 12,988, which is a cliff and is in
  * every run that reached it.
  *
- * So the number stays at 2,000. The population it actually produces is the first of
- * those rows, comfortably inside a frame, and the cliff is four times further out than
- * anything this bound can reach.
+ * **Every one of those numbers is a floor, and the section says so at the rows rather
+ * than only in a caveat.** The machine's screen was locked for the whole run, WebKit
+ * serves a locked session no animation frames, and the harness had to queue
+ * `requestAnimationFrame` and flush it itself. So a "frame" there is the product's own
+ * callbacks run in order with none of the compositing that would follow them, and a
+ * window somebody is looking at would read higher. The populations are not all real
+ * either: 500 Blocks produce 2,988 elements under this bound and the 4,988, 7,988 and
+ * 12,988 rows were reached by registering more decorations with a tint's own options,
+ * so what they time is the walk over a population rather than a state a user reached.
+ *
+ * So the number stays at 2,000, on what those readings can carry: the population this
+ * bound actually produces is the first of the rows, the slope through the next two is
+ * flat, and the cliff is four times further out than anything the bound can reach. What
+ * they do not carry is a claim about the frame budget, because a floor cannot make one.
  *
  * What happens at the ceiling is a choice and not an accident: the *oldest* card's rows
  * are dropped, and its header is kept. A Block that has scrolled far above the viewport
