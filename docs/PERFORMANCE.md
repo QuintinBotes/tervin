@@ -1034,17 +1034,25 @@ The owner's choice is what these two sections exist for, so the four differences
 measurements actually establish, in one place:
 
 - **What a Block costs.** Form A pays a decoration walk that every frame runs over every
-  decoration on the terminal: 0.67 ms at the 2,988 elements 500 Blocks produce, and a cliff
-  to 29.78 ms at 13,000. Form B pays a whole terminal per Block: 60 ms to mount one at five
-  cards, 240 at fifty, and 6.3 seconds to build a column of fifty.
+  decoration on the terminal. Unlocked, the walk found no cliff up to 11,977 elements, 6.72
+  ms there against 5.70 ms at 6,977. Its reading at the shipped population, 1,490 elements,
+  is not taken, 0 of 60 samples in every run; the frame total there was 5.13 ms. The
+  locked-screen floor, kept as history: 0.67 ms at 2,988 elements, a cliff to 29.78 ms at
+  12,988. Form B pays a whole terminal per Block: mounting one cost 60 ms at five cards and
+  240 ms at fifty locked, 66 ms and 142 ms unlocked; building a column of fifty took 6.3
+  seconds locked and 2.4 seconds unlocked, the wall clock dropping substantially with the
+  screen on.
 - **How many Blocks each holds.** Form A holds 500 cards and bounds the *fills* at 2,000
   rows, so the oldest cards keep their headers and lose their tint. Form B holds 50 and
   drops the oldest whole, which costs nothing but the card because the rows are still in
   the live terminal.
 - **What the renderer does.** Form A draws every Block in the pane's one terminal and its
-  one WebGL context. Form B opens a context per card, and past about a dozen cards WebKit
-  takes the pane's own context away: the live terminal falls to the DOM renderer and stays
-  there.
+  one WebGL context. Form B opens a context per card. On the locked run WebKit took the
+  pane's own context away past about a dozen cards, 19 to 24 loss events at fifty, and the
+  live terminal fell to the DOM renderer and stayed there. The unlocked re-take lost no
+  context at any population, and the live pane still fell to DOM in two of the five ceiling
+  runs. The finding weighs for form A only if it reproduces, and two runs of five do not
+  settle that.
 - **What each one gives up in the interface.** Form A's header shares a row with the
   shell's own text and its collapse is a curtain over rows that keep their height. Form B
   gets a header row and a real collapse, and pays with the rows held twice: a search counts
