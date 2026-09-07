@@ -27,6 +27,7 @@ import {
   rangeOf,
   readWellRuns,
   screenIsLocked,
+  spread,
   taken,
   wellPicture,
   writeWellPicture,
@@ -96,6 +97,16 @@ describe("what a sampling run reports", () => {
 
   it("publishes a range beside the median", () => {
     expect(rangeOf([2.4, 3.2, 2.8])).toEqual([2.4, 3.2]);
+  });
+
+  it("summarises a list of timings the one way the whole section publishes them", () => {
+    // Form B's four rows publish fourteen of these between them. One helper is what stops
+    // a median taken one way in one row and another way in the next.
+    expect(spread([2.4, 3.2, 2.8])).toEqual({ runs: 3, median: 2.8, range: [2.4, 3.2] });
+  });
+
+  it("refuses to summarise nothing, because a median of nothing reads as a measurement", () => {
+    expect(() => spread([])).toThrow(/no values/);
   });
 });
 
@@ -293,6 +304,7 @@ describe("the file a run leaves its readings in", () => {
     });
     appendWellRun(
       {
+        form: "a",
         measurement: 1,
         title: "the blur's frame cost",
         measured_at: new Date().toISOString(),
@@ -303,6 +315,7 @@ describe("the file a run leaves its readings in", () => {
     );
     appendWellRun(
       {
+        form: "a",
         measurement: 2,
         title: "the refresh walk",
         measured_at: new Date().toISOString(),
@@ -317,6 +330,34 @@ describe("the file a run leaves its readings in", () => {
       taken: false,
       reason: "no blur is drawn over the well",
     });
+  });
+
+  it("keeps the two forms' rows apart, because both number their rows from one", () => {
+    const file = path.join(out, "two-forms.json");
+    const method = methodLine({
+      machine: "a laptop",
+      commit: "50df1f9",
+      xterm: "6.0.0",
+      renderer: "webgl",
+    });
+    for (const form of ["a", "b"] as const) {
+      appendWellRun(
+        {
+          form,
+          measurement: 2,
+          title: form === "a" ? "the refresh walk" : "the per-instance mount cost",
+          measured_at: new Date().toISOString(),
+          method,
+          reading: taken({ ms: form === "a" ? 0.67 : 4.2 }),
+        },
+        file,
+      );
+    }
+    const runs = readWellRuns(file);
+    // Two rows called 2, and the artefact says which section each belongs to. Without the
+    // form field a reader of `well.json` would have to guess, and the two rows measure
+    // entirely different things.
+    expect(runs.map((run) => `${run.form}${run.measurement}`)).toEqual(["a2", "b2"]);
   });
 
   it("starts empty rather than throwing when nothing has been collected", () => {

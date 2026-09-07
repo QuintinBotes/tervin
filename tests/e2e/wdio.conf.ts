@@ -62,14 +62,21 @@ process.env.TERVIN_E2E_HOME = profileHome;
  * all of them with it, turning one broken thing into a page of red that says nothing
  * about which.
  *
- * Between the two restarting specs the order is not alphabetical and is load-bearing.
+ * Between the three restarting specs the order is not alphabetical and is load-bearing.
  * `persistence.e2e.ts` asserts that a restored pane says nothing above it is running,
  * which is true of a window that owns its own pseudo-terminals; `reattach.e2e.ts`
  * starts a daemon and leaves the window connected to it, after which restored panes are
  * reattached and correctly say the opposite. Running them the other way round would
  * have the first spec assert the old line about a pane that had just been taken over.
+ *
+ * `well.e2e.ts` is third and last for both reasons at once. It is a measurement rather
+ * than an assertion, so it wants a window nothing is about to take from it; its form B
+ * row (4) starts a daemon of its own and kills the window to read the replay back, which
+ * is `reattach.e2e.ts`'s trick with a different question; and it fills a pane with
+ * thousands of rows and fifty terminals, which is not a window any other spec should
+ * inherit. Its own teardown stops the daemon it started and puts the well setting back.
  */
-const RESTART_THE_APP = ["persistence.e2e.ts", "reattach.e2e.ts"];
+const RESTART_THE_APP = ["persistence.e2e.ts", "reattach.e2e.ts", "well.e2e.ts"];
 
 /**
  * The specs that have to see a window nothing has been done to yet, first.
@@ -322,10 +329,20 @@ export const config: WebdriverIO.Config = {
 
   mochaOpts: {
     ui: "bdd",
-    // Long enough for the one scenario that stops the application and starts it
-    // again: a debug build takes most of a minute to come back up, and that has to
-    // fit inside the test that asked for it.
-    timeout: 180_000,
+    // Long enough for the scenarios that stop the application and start it again: a debug
+    // build takes most of a minute to come back up, and that has to fit inside the test
+    // that asked for it. `well.e2e.ts`'s form B row (4) does it twice, with a daemon and a
+    // flood between, and it is what moved this number from three minutes to ten.
+    //
+    // **A test's own `this.timeout()` does not raise this, which is worth knowing before
+    // trusting one.** That row calls `this.timeout(40 * 60_000)` as its neighbours do, and
+    // it was still stopped at 181 seconds with a bare `Error: Timeout` and no row
+    // recorded. So the bound a scenario actually runs under is this one, and a scenario
+    // that needs longer has to be argued for here rather than in its own first line.
+    //
+    // What it costs: a wedged scenario now takes ten minutes to fail rather than three.
+    // That is the trade, and it is why this is not larger.
+    timeout: 600_000,
   },
 
   onPrepare() {

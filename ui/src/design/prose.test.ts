@@ -688,6 +688,12 @@ const LONG_ON_PURPOSE: {
     why: "Three facts and every one of them is the refusal rather than an explanation of it: what the feature needs, why this build cannot carry it, and why the easy stand-in is not offered instead. A refusal that stated only the first would read as a gap.",
   },
   {
+    file: "surfaces/settings/appearance.tsx",
+    label: "Terminal well",
+    category: "caveat",
+    why: "The one row in Settings that asks for a decision rather than recording a preference, and it goes away with the decision: two prototypes ship side by side until the owner has run both, and then the loser and this row are deleted together. What the three clauses carry is what a person cannot see by looking, and each of them is a measurement in docs/PERFORMANCE.md rather than a description: that form A's fills stop at 2,000 rows so the oldest cards lose their tint, that form B holds every finished Block's rows twice and keeps only the newest fifty, that past about a dozen cards form B takes the live terminal's own WebGL context away from it, and that Option-clicking a path inside a card does not expand it. A row that named only what each form draws would be asking for the decision on the drawings.",
+  },
+  {
     file: "components/Triggers.tsx",
     label: "This project's own triggers",
     category: "provenance",

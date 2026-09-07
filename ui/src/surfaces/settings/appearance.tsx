@@ -925,6 +925,16 @@ export function AppearanceSection() {
  * release and grew an option in the next would say nothing about why. Task 4 built it, so
  * what the row says changed with it: the sentence under the control describes what each
  * form does rather than what one of them does not do yet.
+ *
+ * **Both are measured now, and the row says what each one costs.** The hint names both
+ * forms and says whose decision this is, because it is the sentence that is on screen
+ * whichever form is in force; the sentence under the segments is about the form that is
+ * drawing, and each version of it ends on what that form gives up. Those are not
+ * adjectives: the 2,000 rows and the 50 Blocks are the two shipped bounds, both stated in
+ * `docs/PERFORMANCE.md`'s two well sections beside the runs that settled them, and the
+ * three sentences after each bound are the limits Tasks 3, 4 and 5 named and did not fix.
+ * A prototype switch that said only what each form drew would be asking the owner to
+ * choose on the drawings.
  */
 function WellFormField() {
   const s = useWorkspace();
@@ -933,9 +943,11 @@ function WellFormField() {
     <Group
       label="Terminal well"
       hint={
-        "Two prototypes of the Block card, and one of them is deleted once the " +
-        "measurements and a day of use say which. Neither changes what the terminal " +
-        "shows: every row stays in the buffer."
+        "Two prototypes of the Block card, both measured in docs/PERFORMANCE.md. " +
+        "Decorations tints each Block over the live terminal's own rows; One terminal " +
+        "each opens a read-only terminal per finished Block above the live shell. " +
+        "Neither changes what the terminal shows. Run both and choose: the one you keep " +
+        "stays and the other is deleted."
       }
     >
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
@@ -950,8 +962,8 @@ function WellFormField() {
           value={form}
           why={
             form === "a"
-              ? "One terminal a pane, with each Block tinted over its own rows and its header drawn on the line the prompt was on. Collapsing draws a curtain over the rows rather than taking their height away."
-              : "One read-only terminal per finished Block above the live shell, which gets a real header row and a real collapse. The rows are copied rather than moved, so a pane holds each finished Block twice."
+              ? "One terminal a pane, each Block tinted over its own rows with its header on the line the prompt was on. What it gives up: the header shares a row with the shell's own text, a collapse draws a curtain rather than taking the rows' height away, and the tints stop at 2,000 rows a window, so the oldest cards keep their headers and lose their fill."
+              : "One read-only terminal per finished Block above the live shell, so a Block gets a header row of its own and a collapse that really takes its height away. What it gives up: the rows are copied rather than moved, so a pane holds each finished Block twice and a short one is on screen twice; each card carries its own renderer, and past about a dozen cards the live terminal loses its own WebGL context to them; a pane keeps the newest 50 Blocks; and Option-clicking a path inside a card does not expand it, which the context menu there does."
           }
           onChange={(wellForm) => {
             s.setAppearance({ wellForm });

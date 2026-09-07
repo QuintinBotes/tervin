@@ -5,9 +5,15 @@
  *
  * Decision 37 of the v3 specification does not choose between them, so the product ships
  * a switch until the owner has. What this file holds is that the switch is a real one:
- * both arms are offered, the one in force is the one the record holds, a change survives
- * the trip through `appearanceFromStored` on its way to disk, and the arm that is not
- * built yet says so in words instead of drawing the other form in silence.
+ * both arms are offered, the one in force is the one the record holds, and a change
+ * survives the trip through `appearanceFromStored` on its way to disk.
+ *
+ * **And that it is a sentence somebody could choose on.** Both forms are built and both
+ * are measured now, so the row's job is no longer to say which arm is missing: the hint
+ * names both forms and says the decision is the owner's, and the sentence under the
+ * segments ends on what the form in force *gives up*. Each half of that is held below,
+ * because a switch describing only what each form draws would be asking for a decision on
+ * the drawings.
  *
  * The real store and the real `SettingsSurface`, with only the Tauri boundary stubbed, in
  * the shape `settings.scrollback.dom.test.tsx` established. Nothing here renders a pane:
@@ -62,7 +68,23 @@ describe("choosing which well form draws", () => {
     expect(view.getByText(/tinted over its own rows/)).toBeTruthy();
     // One sentence, about the form in force. Both at once would be a comparison table
     // rather than a statement of what this pane is doing.
-    expect(view.queryByText(/read-only terminal per finished Block/)).toBeNull();
+    expect(view.queryByText(/header row of its own/)).toBeNull();
+  });
+
+  it("names_both_forms_and_says_the_owner_is_the_one_choosing_between_them", () => {
+    const view = render(<SettingsSurface />);
+    // The hint is the sentence that is on screen whichever form is drawing, so it is where
+    // the two are named side by side and where the decision is said to be the owner's. A
+    // switch that only described the form in force would never say there is a choice to
+    // make, and this one exists for no other reason.
+    const hint = view.getByText(/Two prototypes of the Block card/);
+    expect(hint.textContent).toMatch(/Decorations tints each Block/);
+    expect(hint.textContent).toMatch(/One terminal each opens a read-only terminal/);
+    expect(hint.textContent).toMatch(/Run both and choose/);
+    expect(hint.textContent).toMatch(/the other is deleted/);
+    // And where the numbers are, because the choice rests on them and a settings row is
+    // not where four tables go.
+    expect(hint.textContent).toMatch(/docs\/PERFORMANCE\.md/);
   });
 
   it("stores_the_second_form_and_says_what_it_costs_rather_than_only_what_it_draws", () => {
@@ -73,12 +95,40 @@ describe("choosing which well form draws", () => {
     // The sentence changes with the choice, and it names the thing a user cannot see: the
     // rows are copied and not moved, so a pane holds every finished Block twice. That is
     // the ruling this form is built on, said where the choice is made.
-    expect(view.getByText(/read-only terminal per finished Block/)).toBeTruthy();
+    expect(view.getByText(/header row of its own/)).toBeTruthy();
     expect(view.getByText(/holds each finished Block twice/)).toBeTruthy();
     expect(
       useWorkspace.getState().notices.some((n) => n.includes("terminal of its own")),
       "changing the form says nothing about when it takes effect",
     ).toBe(true);
+  });
+
+  it("says_what_each_form_gives_up_and_not_only_what_it_draws", () => {
+    const view = render(<SettingsSurface />);
+
+    // Form A's three, each a limit the measurements or the build named rather than an
+    // adjective: the header sits on the shell's own row, a collapse is a curtain, and the
+    // fills stop at the bound `docs/PERFORMANCE.md`'s row (2) settled.
+    const onA = view.getByText(/tinted over its own rows/).textContent ?? "";
+    expect(onA).toMatch(/What it gives up/);
+    expect(onA).toMatch(/header shares a row with the shell's own text/);
+    expect(onA).toMatch(/curtain rather than taking the rows' height away/);
+    expect(onA).toMatch(/2,000 rows a window/);
+
+    fireEvent.click(segments(view)[1]!);
+    // And form B's three, in the same place and the same shape: the rows held twice, a
+    // renderer per card with the ceiling that follows, and the one pointer route Task 4
+    // could not extend to a card.
+    const onB = view.getByText(/header row of its own/).textContent ?? "";
+    expect(onB).toMatch(/What it gives up/);
+    expect(onB).toMatch(/holds each finished Block twice/);
+    expect(onB).toMatch(/its own renderer/);
+    expect(onB).toMatch(/newest 50 Blocks/);
+    // The one clause the measurement added: past about a dozen cards the *pane* loses its
+    // WebGL context to them, which is the fact most likely to decide this and the one a
+    // person cannot see by looking at either form.
+    expect(onB).toMatch(/loses its own WebGL context/);
+    expect(onB).toMatch(/Option-clicking a path inside a card does not expand it/);
   });
 
   it("round_trips_the_choice_through_the_record_that_is_written_to_disk", () => {

@@ -1,6 +1,6 @@
 /**
- * The arithmetic and the file layout behind `docs/PERFORMANCE.md`'s section "The glass
- * well, form A".
+ * The arithmetic and the file layout behind `docs/PERFORMANCE.md`'s sections "The glass
+ * well, form A" and "The glass well, form B".
  *
  * `well.e2e.ts` is the half that needs a window: it opens the real application, makes
  * real Blocks in a real pane and reads timestamps back over WebDriver. This file is
@@ -214,9 +214,21 @@ export function taken(readings: unknown): Reading {
   return { taken: true, readings };
 }
 
+/**
+ * Which prototype of the well a reading is about.
+ *
+ * Both forms number their rows from one, so without this the artefact holds two
+ * measurement 2s and nothing in it says which is the refresh walk and which is the mount
+ * cost. The field is required rather than defaulted for that reason: a run that forgot to
+ * say would be filed under whichever form the reader assumed.
+ */
+export type WellForm = "a" | "b";
+
 /** One scenario's contribution to the section. */
 export interface WellRun {
-  /** The row in `PERFORMANCE.md`, 1 through 7. */
+  /** Which form's section this row belongs to. */
+  form: WellForm;
+  /** The row in that form's part of `PERFORMANCE.md`: 1 through 7 for A, 1 through 4 for B. */
   measurement: number;
   /** What the row claims, in the scenario's own words. */
   title: string;
@@ -224,6 +236,23 @@ export interface WellRun {
   /** The method line this reading was taken under. See `methodLine`. */
   method: string;
   reading: Reading;
+}
+
+/**
+ * A list of timings as the section publishes one: how many, the median, and the range.
+ *
+ * Here rather than written out at each row because form B has four rows that each publish
+ * several of these, and a median computed one way in one row and another way in the next
+ * is exactly the drift `well.test.ts` exists to catch. Refuses an empty list, because
+ * "median of nothing" is a number a reader would take for a measurement.
+ */
+export function spread(values: number[]): {
+  runs: number;
+  median: number;
+  range: [number, number];
+} {
+  if (values.length === 0) throw new Error("no values to summarise");
+  return { runs: values.length, median: median(values), range: rangeOf(values) };
 }
 
 /** The shape `well.json` holds on disk. */

@@ -615,9 +615,273 @@ is correct, and the Block was one row tall because of the marker defect (4) reco
   registers wider tints; it does not register more of them.
 - **The scrollback and the cards are not separated** in the memory rows. A control run with
   `wellForm` on the other arm would separate them and was not taken.
-- **Nothing here compares form A with form B**, which does not exist yet. That comparison
-  is what the owner's choice rests on and it belongs to the task that measures the second
-  prototype.
+- **Nothing here compares form A with form B.** That comparison is what the owner's choice
+  rests on, and the section below this one is where the second prototype's own four rows
+  are; the two forms were measured on the same machine and on the same commit, and each
+  row says which of them it is about.
 - **The glyph-edge half of row 3** is not answered, as that row says.
 - **The pictures are evidence, not baselines.** Nothing compares them and no run goes red if
   they change.
+
+## The glass well, form B
+
+Form B is phase 2d's second prototype of the Block well: every finished Block drawn in a
+read-only xterm instance of its own above the live shell, with the header an ordinary row
+rather than a decoration over the shell's own prompt line. `ui/src/terminal/WellB.tsx` is
+the whole of it and `docs/ARCHITECTURE.md` says where it sits. **Nothing is removed from
+the live terminal's scrollback**, which is the phase's ruling: the rows are copied, so a
+pane holds each finished Block twice, and three of the four rows below are about what that
+costs.
+
+Four measurements were asked for and **all four were taken**, one of them with a named
+substitution this section states at the row. The scenarios are the second `describe` in
+`tests/e2e/well.e2e.ts`, beside form A's, so the two forms are read on one machine, on one
+commit, in one run, and the owner is comparing measurements rather than machines.
+
+### How it was measured
+
+`pnpm e2e:build`, then the `--features e2e` binary launched directly with a throwaway
+`HOME` and `TAURI_WEBDRIVER_PORT` and driven over raw W3C WebDriver, exactly as the form A
+section above describes. Apple Silicon, macOS 26.6.2, Darwin 25.6.0; dev profile, optimized
+with debuginfo, not `--release`. `@xterm/xterm@6.0.0`. Built from `50df1f9`. The renderer
+was pinned to `webgl`, which is the rung a user gets, and the pin was cleared afterwards.
+One pane, 70 columns by 16 rows, at a 1440 by 900 viewport on a 2x display. Medians of five
+with the range beside them, milliseconds. **The well was put on form B through Settings,
+Appearance, by clicking the control the owner clicks**, and the teardown put it back.
+
+**Three things about the run change what every number below means.**
+
+**The window was hidden, because the machine's screen was locked**, exactly as it was for
+form A. `document.visibilityState` answered `hidden`, `IOConsoleUsers` carried
+`CGSSessionScreenIsLocked`, and a sampler asking for animation frames was served **none in
+a second**. So the harness put a queue in front of `requestAnimationFrame` and flushed it
+itself, and **every figure here is a floor rather than the whole cost**: what is missing is
+the compositing a visible window would do after the work.
+
+**The instrument is not in the tree.** `TerminalPane.tsx` carried a temporary
+`window.__tervinWellB` exposing the pane's handles, the card registry, `searchInPane`,
+`clearSearch`, `attachSearch` and the vi-mode functions, and `WellB.tsx` carried four
+`performance.now()` reads inside a card's mount effect and one line in the WebGL addon's
+own context-loss handler. Both are reverted. Run against the tree as committed, the four
+scenarios record their rows as not taken and name the hook, which is the honest failure
+rather than a green run that measured nothing.
+
+**`performance.now()` in this WKWebView is clamped to a millisecond**, which is why row (3)
+publishes one figure where two were measured: the synchronous search and the highlight pass
+that follows it landed in the same millisecond in every one of the fifteen readings.
+
+### The four rows
+
+| | method | reading |
+|---|---|---|
+| **(1)** the per-instance mount cost at 5, 12 and 50 finished Blocks | marks around `term.open`, the WebGL addon and the write, per card | `term.open` **14 ms** a card at five Blocks and **24 ms** at fifty; the whole column **157 ms** at five and **6,307 ms** at fifty. At fifty the pane has lost its own WebGL context and about half the cards have lost theirs |
+| **(2)** vi-mode scrollback across the boundary | the mode's own cursor, walked 120 rows with real keystrokes | **the live terminal still holds every row**: the oldest Block's output is on lines 0 and 1 of a 983-line buffer with fifty cards above it, and the mode walks into it. The column does not move with the cursor |
+| **(3)** search across the live terminal and the cards | `searchInPane` timed, and every addon's own result count | **50 hits in the live terminal and 35 in the cards**, 85 for a pane holding fifty Blocks, and **6 ms** (3-34) to the first of them across 51 terminals |
+| **(4)** the reattach replay, and a TUI opening mid-Block | a real daemon, a real `SIGKILL`, and a real `vim` | the replay lands **entirely in the live terminal**: 8,586 rows, about 210 KiB under the daemon's 256 KiB bound, and **the column comes back empty**. A TUI is drawn in the live terminal and its Block gets a header and a sentence rather than a card |
+
+### (1) A card is a whole terminal, and this is what one costs
+
+Five, twelve and fifty finished Blocks of twenty rows each, made by typing real commands
+into a real shell (`seq 19 ; : <n>`), with the column emptied and the live buffer cleared
+between populations so that "at twelve" is the cost of twelve cards rather than of the
+seventeenth through the twenty-ninth. Fifty is `MAX_BLOCK_INSTANCES` itself, so the top row
+is the shipped ceiling rather than a number near it.
+
+| cards | `term.open` | the WebGL addon | the write drained | the whole mount | the column, wall clock | resident set |
+|---|---|---|---|---|---|---|
+| 5 | **14.0** (12-15) | **5.0** (4-6) | **41.0** (11-79) | **60.0** (29-99) | **157** (148-161) | 624,512 KiB |
+| 12 | **16.0** (14-88) | **5.0** (4-15) | **115.5** (12-616) | **151.5** (34-719) | **789** (422-1,207) | 688,912 KiB |
+| 50 | **24.0** (15-273) | **5.0** (4-29) | **207.5** (35-2,555) | **239.5** (65-2,741) | **6,307** (3,386-7,843) | 634,448 KiB |
+
+The first four columns are per card, over 25, 60 and 250 mounts; the last two are per
+population, over five runs each. Idle, before any of this, the four processes a Tervin
+window is held 516,256 KiB.
+
+**A card's `term.open` costs five to ten times a pane's.** The section above measured
+`term.open` at 2.8 ms a pane at five panes and 2.1 at twelve, on this same build. A card is
+14 ms at five and 24 at fifty. The difference this measurement can name is that a pane is
+opened *detached*: `TerminalPane`'s `openDetached` opens each terminal into a scratch
+element and moves its element into the document afterwards, and the startup section credits
+that with 21.0 ms attached against 5.0 detached for the first pane. `WellB` opens straight
+into the card's own host. **That is a candidate rather than a conclusion**, because nothing
+here tried the other way round.
+
+**The write is the larger half and it is not per card.** `term.write`'s callback fires when
+that terminal's rows have drained, and fifty of them mount into one event loop, so each
+one's figure carries whatever else the page was draining. That is why the column's cost is
+published as wall clock from the first `term.open` to the last row landing rather than as a
+sum: adding the per-card figures counts the same milliseconds fifty times.
+
+**Six seconds to draw a column of fifty is the number the ceiling has to answer for.** It
+is not six seconds of a user waiting, because the cards are made one command at a time as a
+session runs; it is what a pane costs to rebuild, and there is no path in the product that
+rebuilds one except this measurement's own.
+
+**Memory does not separate the copy from the scrollback**, and the row does not claim it
+does. The resident set at fifty cards is a little under what twelve cost, because the live
+buffer was cleared between populations and the fifty-card population holds about a thousand
+lines. What the copy costs on its own is the content bytes column of the artefact: a median
+of 97 bytes a card, with a spread from 0 to 331.
+
+**The WebGL context is the finding, and it lands on the live terminal first.**
+
+| cards | cards on WebGL, per run | context-loss events, per run | the pane's own renderer |
+|---|---|---|---|
+| 5 | 5, 5, 5, 5, 5 | 0, 0, 0, 0, 0 | `webgl` in all five |
+| 12 | 12, 12, 12, 12, 12 | 0, 0, 0, 0, 0 | `webgl`, then `dom` in the four after it |
+| 50 | 29, 50, 26, 27, 27 | 19, 0, 24, 24, 24 | `dom` in all five, and no canvas at all |
+
+Read off the DOM and off the pane's own record: a card is on the WebGL rung exactly while
+it has a canvas, because xterm's DOM renderer makes none and `WebglAddon.dispose()`, which
+is what a context loss runs, puts that renderer back and takes the canvas away. The pane's
+`Handles.renderer` is set to `dom` by the pane's own `onContextLoss` handler, so the last
+column is the product's own answer rather than an inference.
+
+**So the risk Task 4 named is real and it is worse than it sounds.** WebKit keeps a bounded
+number of WebGL contexts per page and drops the oldest, and the oldest is the *pane's*: by
+the second twelve-card population the live terminal had lost its context and fallen to the
+DOM renderer, and it never came back. At the ceiling roughly half the cards had lost theirs
+too, with 19 to 24 loss events in a single population. **What the user would see is the
+terminal they are typing into getting slower because of the cards above it.**
+`MAX_BLOCK_INSTANCES` at 50 is not what bounds this; a dozen cards is.
+
+### (2) Every row is still in the live terminal, and the column is a second scroll
+
+Fifty cards, fifty instances, a 983-line live buffer, and a needle printed by the oldest
+Block of the fifty.
+
+- **The oldest Block's output is on lines 0 and 1 of the live terminal**, with fifty cards
+  drawn above it. That is the phase's ruling as an observation: the rows are copied and not
+  moved, so what vi-mode, the cross-pane scan and the replay all read is unchanged.
+- **Vi-mode walks straight into rows a card is also drawing.** The mode's cursor started on
+  line 982 and 120 `k` presses took it to line 862, which is the prompt row of Block 44 of
+  49: `tervin % seq 19 ; : <tag>-44`. Every one of those keystrokes was a real keydown.
+- **The column does not move with it.** The card column's `scrollTop` was 20,208 before the
+  walk and 20,208 after it, in a 20,580-pixel column showing 372 pixels at a time. The live
+  terminal's own viewport read 968 both before and after the pumped frame that followed,
+  against 967 when the mode was entered. So the mode moves a cursor through the live
+  buffer, and the cards above are a separate scroll that stays where it was. **Whether that
+  reads as one surface is the owner's call and these are the numbers under it.**
+
+**The mode was turned on through its action rather than through its chord, and that is the
+harness rather than the product.** ⇧⌘Space did not arrive: pressed as Command, Shift, Space
+and again as Shift, Command, Space, the window received the Space keydown with
+`metaKey` and `shiftKey` both **false**, and the Shift keydown itself with `shiftKey`
+false. The control in the same scenario is ⌘F, two keys where this is three: it arrived
+with `metaKey` true and opened the find overlay. So this WebDriver implementation does not
+carry modifier state into a three-key chord, the scenario calls `toggleScrollback` instead,
+which is the same function the chord's action calls, and **the motions are still real
+keystrokes**, because `scrollbackKey` sees every keydown before the keymap does and `k`
+carries no modifier for the driver to lose.
+
+### (3) A search reaches every card, and counts the rows it finds twice
+
+A needle on the command line of every Block, which is therefore on one row of every card
+*and* on the same row of the live terminal.
+
+| cards | terminals searched | hits in the live terminal | hits in the cards | across the pane | to the first hit | the ⌘F overlay |
+|---|---|---|---|---|---|---|
+| 5 | 6 | 4 | 2 | 6 | **3** (1-14) | `match`, 472 ms |
+| 12 | 13 | 12 | 9 | 21 | **6** (5-11) | `match`, 445 ms |
+| 50 | 51 | 50 | 35 | 85 | **6** (3-34) | `match`, 477 ms |
+
+**The duplication is the finding rather than a flaw in the needle.** A pane holding fifty
+Blocks answers a search with eighty-five hits where a pane holding the same output once
+would answer with fifty, and the extra thirty-five are the same rows found a second time in
+the cards. `searchInPane` runs the live terminal's addon and then every instance's own,
+which is what marks the card the user is looking at; the count is what that costs.
+
+**Six milliseconds across fifty-one terminals is not what makes a search slow.** The
+figures are `findNext` on all of them, which is the cost of a keystroke in the overlay.
+Every addon reported its result count in the same millisecond as that call in all fifteen
+readings, so the chunked highlight pass this row expected to measure separately is not
+separable at this clock's resolution.
+
+**Fifteen of the fifty cards hold no copy of the command line at all**, which is why the
+card hits are 35 rather than 50, and 2 rather than 5 at the smallest population. That is
+form A's marker defect inherited: the marker `block://started` registers can land after the
+command's output when a shell's whole exchange arrives in one PTY read, so the range the
+card copies begins below the prompt row. The form A section's row (4) records the same
+defect from the other side. The artefact holds the per-card counts.
+
+### (4) The replay lands in the live terminal, and the column comes back empty
+
+A real daemon started with `tervin daemon start`, the window relaunched so it would find
+one, six Blocks made into cards, then 20,000 lines printed into the pane, then the window
+killed outright with `SIGKILL` and started again. `reattach.e2e.ts` is where this
+arrangement comes from and it is worth reading beside this.
+
+- **The pane was reattached.** The restored pane drew *"the session that wrote the output
+  above is still running"* and *"Blocks resume from here"*, and neither of the lines a
+  replayed-from-snapshot pane draws.
+- **The replay is all in the live terminal.** 8,586 rows carrying the flood's marker, in a
+  buffer of 8,594 lines and 214,914 characters of text, which is what the daemon's
+  `MAX_REPLAY_BYTES` of 256 KiB trims to. The first row back is line 11,415 of the twenty
+  thousand, so the bound did its work.
+- **The column came back with nothing in it**: no Blocks in the registry, no instances, no
+  cards. Form B's column is per-window state built from `block://finished` events, and a
+  reattach delivers bytes rather than events. Running one command afterwards drew a card
+  again, with the 8,586 replayed rows still in the live terminal above it.
+- **A Block twice the pane's scrollback gets no card at all.** The flood's own Block made
+  none: its first row had been trimmed out of the 10,016-line buffer by the time it ended,
+  so there was no range to copy, and `WellB` draws nothing rather than drawing part of it.
+
+**One identity check in this row did not pass and the row does not lean on it.** The
+artefact's two flags, the one saying the session was saved before the kill and the one
+saying the pane afterwards is the same session, are both false: the id this scenario
+compared, a Block's `pane_id`, is not the id the session snapshot records as `backendId`.
+The reattach is established by the pane's own two lines and by the replayed rows, which is
+stronger evidence than either flag would have been.
+
+**The layout change before the kill is load-bearing and was found the hard way.** The store
+saves the session on a layout change and on nothing else, so a scenario that only runs
+commands leaves the next window reading the snapshot the *previous* launch wrote, naming
+panes no daemon holds. Two earlier runs did exactly that and read a fresh shell with the
+honest old line, which looks identical to a reattach that lost its replay. The scenario now
+opens a pane and closes it to provoke a save, and the row records the timestamps either
+side.
+
+**And the TUI half.** `vim` opened inside a Block: while it ran, the live terminal's buffer
+was the alternate one and the text vim had inserted was in it, and the pane held no card.
+After `:q!` the Block's record carries `altScreen: true` and `content: null`, no instance
+was made, and the card drew the sentence *"A full-screen program held the grid while this
+ran, so these rows were never in the buffer a card copies from. They were drawn in the live
+terminal below."* That is the honest absence Task 4 built, observed in a running window.
+
+### Reading the two forms beside each other
+
+The owner's choice is what these two sections exist for, so the four differences the
+measurements actually establish, in one place:
+
+- **What a Block costs.** Form A pays a decoration walk that every frame runs over every
+  decoration on the terminal: 0.67 ms at the 2,988 elements 500 Blocks produce, and a cliff
+  to 29.78 ms at 13,000. Form B pays a whole terminal per Block: 60 ms to mount one at five
+  cards, 240 at fifty, and 6.3 seconds to build a column of fifty.
+- **How many Blocks each holds.** Form A holds 500 cards and bounds the *fills* at 2,000
+  rows, so the oldest cards keep their headers and lose their tint. Form B holds 50 and
+  drops the oldest whole, which costs nothing but the card because the rows are still in
+  the live terminal.
+- **What the renderer does.** Form A draws every Block in the pane's one terminal and its
+  one WebGL context. Form B opens a context per card, and past about a dozen cards WebKit
+  takes the pane's own context away: the live terminal falls to the DOM renderer and stays
+  there.
+- **What each one gives up in the interface.** Form A's header shares a row with the
+  shell's own text and its collapse is a curtain over rows that keep their height. Form B
+  gets a header row and a real collapse, and pays with the rows held twice: a search counts
+  them twice, and a Block short enough to fit is on screen twice.
+
+### What none of this covers
+
+- **A window somebody is looking at.** Every figure here was taken on a window WebKit was
+  not painting, with the frames pumped by the harness, exactly as form A's were. **Every
+  timing here is a floor.**
+- **This machine only**, one build, dev profile, one pane at 70 by 16.
+- **Whether opening a card detached would close the gap** between a card's 14 ms and a
+  pane's 2.8. Row (1) names `openDetached` as the candidate and did not test it.
+- **What the WebGL context limit actually is.** The rows record when losses began and how
+  many cards survived them; nobody read the browser's own ceiling, and the count varied run
+  to run at fifty cards.
+- **The chord.** ⇧⌘Space could not be delivered by this harness, so what row (2) proves is
+  that the *mode* crosses the boundary rather than that its binding does.
+- **A second machine, and a second day.** Both forms were measured in one run, which is what
+  makes them comparable and also what makes them one sample each.

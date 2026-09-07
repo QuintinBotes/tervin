@@ -1,5 +1,22 @@
 /**
- * The seven measurements behind `docs/PERFORMANCE.md`'s section "The glass well, form A".
+ * The seven measurements behind `docs/PERFORMANCE.md`'s section "The glass well, form A",
+ * and the four behind "The glass well, form B".
+ *
+ * ## Two forms, two hooks, one file
+ *
+ * The forms are two prototypes of the same thing and the owner chooses between them on
+ * these numbers, so they are measured in one file, under one method paragraph, on one
+ * machine, in one run. The second `describe` is form B's and it begins by putting the
+ * window on that form through Settings, Appearance, which is the control the owner uses;
+ * its teardown puts the window back on form A. Each form has its own temporary page hook
+ * and each records its rows under its own `form` field in `well.json`, because both
+ * number their rows from one and a reader of the artefact would otherwise have two
+ * measurement 2s and no way to tell the refresh walk from the mount cost.
+ *
+ * **Form B's last scenario restarts the application**, twice, and starts a daemon: a
+ * replay only exists if a window died with a pane still running in a supervisor that
+ * outlived it. That is why this file is named in `wdio.conf.ts`'s `RESTART_THE_APP`, and
+ * why it is last there.
  *
  * Form A draws every Block as a card out of xterm.js decorations: one bottom-layer
  * `backgroundColor` decoration per row, a top-layer header over the shell's own prompt
@@ -77,10 +94,11 @@ import fs from "node:fs";
 import os from "node:os";
 import { Key } from "webdriverio";
 
-import { appPid, appWebkitPids } from "./app";
+import { appPid, appWebkitPids, daemonCommand, relaunchApp } from "./app";
 import { compare, crop, decode, encode } from "./image";
-import { waitForWorkspace } from "./ipc";
+import { ipc, waitForWorkspace } from "./ipc";
 import {
+  blocksMatching,
   keepOnlyOnePane,
   openScratchPane,
   openTerminalSurface,
@@ -104,6 +122,7 @@ import {
   pixelAt,
   rangeOf,
   screenIsLocked,
+  spread,
   taken,
   writeWellPicture,
   xtermVersion,
@@ -203,13 +222,14 @@ async function hookPresent(): Promise<boolean> {
 /** Record one row, and say in the run's log what it read. */
 function record(measurement: number, title: string, reading: ReturnType<typeof taken>): void {
   appendWellRun({
+    form: "a",
     measurement,
     title,
     measured_at: new Date().toISOString(),
     method,
     reading,
   });
-  console.log(`[well] (${measurement}) ${title}: ${JSON.stringify(reading)}`);
+  console.log(`[well] A(${measurement}) ${title}: ${JSON.stringify(reading)}`);
 }
 
 /** The row is not taken because the hook this build does not carry is what it needs. */
@@ -1736,5 +1756,1872 @@ describe("The glass well, form A, measured", () => {
     expect(expandedBefore).toBe("true");
     expect(expandedAfter).toBe("false");
     if (hooked) expect(after).toBe("");
+  });
+});
+
+// ---------------------------------------------------------------------------- form B
+
+/**
+ * The populations the mount cost is read at, which are the brief's own three.
+ *
+ * Five is a short session, twelve is a working one, and fifty is `MAX_BLOCK_INSTANCES`
+ * itself: the shipped ceiling rather than a number near it, so the top row says what a
+ * pane costs when the bound is what is holding it back. Each population is built in a
+ * pane whose column was emptied first, so "at twelve" is the cost of twelve cards and not
+ * of the seventeenth through the twenty-ninth.
+ */
+const B_POPULATIONS = [5, 12, 50];
+
+/**
+ * The most cards one pane draws, which is `MAX_BLOCK_INSTANCES` in `ui/src/terminal/WellB.tsx`.
+ *
+ * Written out again rather than imported, for the reason `reattach.e2e.ts` gives for its
+ * banner strings: a shared constant would let both move together, and the claim that the
+ * top population *is* the shipped ceiling would evaporate without anything failing. The
+ * scenario asserts the product agrees.
+ */
+const B_CEILING = 50;
+
+/**
+ * Rows of output each Block prints, so a card has a body worth mounting.
+ *
+ * Nineteen, which is form A's own figure and for its reason: one short of twenty so the
+ * Block's own prompt row makes it up. Using the same shape as row (2) is what lets the two
+ * forms' figures be read beside each other at all.
+ */
+const B_ROWS_PER_BLOCK = 19;
+
+/** What the form B hook's `before` established, for its scenarios to read. */
+let bMethod = "";
+let bPane = "";
+let bHooked = false;
+/** Set when scenario (4) starts a daemon, so the teardown stops the one it started. */
+let bDaemonStarted = false;
+
+/** Is the temporary form B measurement hook in this build? */
+async function wellBHookPresent(): Promise<boolean> {
+  return await browser.execute(function () {
+    return typeof (window as unknown as { __tervinWellB?: unknown }).__tervinWellB === "object";
+  });
+}
+
+/** Record one of form B's rows, and say in the run's log what it read. */
+function recordB(measurement: number, title: string, reading: ReturnType<typeof taken>): void {
+  appendWellRun({
+    form: "b",
+    measurement,
+    title,
+    measured_at: new Date().toISOString(),
+    method: bMethod,
+    reading,
+  });
+  console.log(`[well] B(${measurement}) ${title}: ${JSON.stringify(reading)}`);
+}
+
+/** The row is not taken because the hook this build does not carry is what it needs. */
+function noBHook(measurement: number, title: string, needs: string): void {
+  recordB(
+    measurement,
+    title,
+    notTaken(
+      `this build carries no window.__tervinWellB, and the reading needs ${needs}. The hook ` +
+        `is the temporary instrument PERFORMANCE.md's form B method paragraph describes; it ` +
+        `was reverted after the measured run.`,
+    ),
+  );
+}
+
+/**
+ * The collector each card's mount effect writes into, emptied.
+ *
+ * Created from here rather than by the product, because the product does not have one:
+ * `WellB.tsx` carried, for the measured run only, four `performance.now()` reads around
+ * `term.open`, the WebGL addon and the write, and a push into this object. With the
+ * instrument reverted the push is gone and this stays empty, which is what makes the rows
+ * record themselves as not taken rather than as zero.
+ */
+async function resetMountProbe(): Promise<void> {
+  await browser.execute(function () {
+    (
+      window as unknown as {
+        __tervinWellBMounts?: { mounts: unknown[]; losses: unknown[] };
+      }
+    ).__tervinWellBMounts = { mounts: [], losses: [] };
+  });
+}
+
+/** What every card's mount effect recorded since the last reset. */
+async function readMountProbe(): Promise<{
+  mounts: {
+    paneId: string;
+    blockId: string;
+    rows: number;
+    cols: number;
+    blockRows: number;
+    contentBytes: number;
+    mode: string;
+    webgl: string;
+    canvases: number;
+    openMs: number;
+    addonMs: number;
+    writeMs: number;
+    totalMs: number;
+    startedAt: number;
+    finishedAt: number;
+  }[];
+  losses: { blockId: string; at: number }[];
+}> {
+  return await browser.execute(function () {
+    const probe = (
+      window as unknown as {
+        __tervinWellBMounts?: { mounts: unknown[]; losses: unknown[] };
+      }
+    ).__tervinWellBMounts;
+    return {
+      mounts: (probe?.mounts ?? []) as never[],
+      losses: (probe?.losses ?? []) as never[],
+    };
+  });
+}
+
+/**
+ * What form B is drawing on one pane right now.
+ *
+ * The registry and the DOM again, and again because they answer different questions: the
+ * registry says how many finished Blocks the pane is holding, and the DOM says how many of
+ * them have a terminal with a canvas in it, which is the WebGL context count the ceiling
+ * is really about.
+ */
+async function wellB(): Promise<{
+  blocks: number;
+  instances: number;
+  collapsed: number;
+  notes: number;
+  cards: number;
+  bodies: number;
+  canvasesPerCard: number[];
+  cardsOnWebgl: number;
+  liveCanvases: number;
+  liveRenderer: string;
+  bufferLength: number;
+  cols: number;
+  rows: number;
+  columnScrollTop: number;
+  columnScrollHeight: number;
+  columnClientHeight: number;
+}> {
+  return await browser.execute(function (paneId: string) {
+    const hook = (
+      window as unknown as {
+        __tervinWellB: {
+          blocksOn: (id: string) => { collapsed: boolean; content: string | null }[];
+          instancesOn: (id: string) => unknown[];
+          handles: Map<string, { term: import("@xterm/xterm").Terminal; renderer: string }>;
+        };
+      }
+    ).__tervinWellB;
+    const host = document.querySelector(`[data-pane="${paneId}"]`)!;
+    const blocks = hook.blocksOn(paneId);
+    const bodies = Array.from(host.querySelectorAll('[data-testid="well-b-instance"]'));
+    // The card's own terminal is on the WebGL rung exactly while it has a canvas: xterm's
+    // DOM renderer draws rows as elements and makes none, and `WebglAddon.dispose()`,
+    // which is what a context loss runs, puts that renderer back and takes the canvas
+    // away. So this count is the observation the ceiling question needs.
+    const canvases = bodies.map((body) => body.querySelectorAll("canvas").length);
+    const column = host.querySelector<HTMLElement>('[data-testid="well-b"]')?.parentElement ?? null;
+    const held = hook.handles.get(paneId);
+    const term = held?.term;
+    const liveHost = term ? (term.element?.parentElement ?? null) : null;
+    return {
+      blocks: blocks.length,
+      instances: hook.instancesOn(paneId).length,
+      collapsed: blocks.filter((block) => block.collapsed).length,
+      notes: host.querySelectorAll(".block-card-b-note").length,
+      cards: host.querySelectorAll('[data-testid="well-b-block"]').length,
+      bodies: bodies.length,
+      canvasesPerCard: canvases,
+      cardsOnWebgl: canvases.filter((count) => count > 0).length,
+      liveCanvases: liveHost ? liveHost.querySelectorAll("canvas").length : -1,
+      // What the *pane* is drawing with, as the pane itself records it. `Handles.renderer`
+      // is set to "dom" by the pane's own `onContextLoss` handler, so this is the product's
+      // own answer to the question Task 4 left open, and it is the pane's rather than a
+      // card's: the cards are the newest contexts and the pane's is the oldest.
+      liveRenderer: held?.renderer ?? "none",
+      bufferLength: term ? term.buffer.active.length : -1,
+      cols: term ? term.cols : -1,
+      rows: term ? term.rows : -1,
+      columnScrollTop: column ? column.scrollTop : -1,
+      columnScrollHeight: column ? column.scrollHeight : -1,
+      columnClientHeight: column ? column.clientHeight : -1,
+    };
+  }, bPane);
+}
+
+/**
+ * Stamp the live shell's own input target, and answer with the selector for it.
+ *
+ * **This is a finding rather than a convenience, and it cost this spec a run.** Every pane
+ * helper in `tests/e2e/pane.ts` addresses a pane's terminal as
+ * `[data-pane="…"] .xterm-helper-textarea`, and on form A that is the pane's one terminal.
+ * On form B a pane holds up to fifty-one, the cards come first in document order, and each
+ * card's terminal has a helper textarea of its own: the selector resolves a *card*, and a
+ * card is `disableStdin`, so twenty-five commands typed at it went nowhere and the shell
+ * simply never ran them. What that looked like from the outside was a spec waiting three
+ * minutes for a Block that was never asked for.
+ *
+ * So the live terminal is identified through the pane's own handles, which is the one
+ * place that cannot be ambiguous, and marked with an attribute this file selects on.
+ * Re-stamped after a relaunch, because that is a new terminal in a new page.
+ */
+async function markLiveTerminal(): Promise<void> {
+  // Polled rather than read once: after a relaunch the pane is in the document before its
+  // terminal is, and the two are separate frames.
+  await browser.waitUntil(
+    async () =>
+      await browser.execute(function (paneId: string) {
+        const hook = (
+          window as unknown as {
+            __tervinWellB?: {
+              handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+            };
+          }
+        ).__tervinWellB;
+        const term = hook?.handles.get(paneId)?.term;
+        const host = document.querySelector(`[data-pane="${paneId}"]`);
+        // Without the hook there is no authoritative answer, and the first terminal in the
+        // pane is the right one *while the column is empty*, which is the only moment this
+        // branch is reached: a build carrying no hook records every row as not taken, and
+        // the one line it still types is the prompt, before any Block has finished.
+        const textarea =
+          term?.element?.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea") ??
+          host?.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea") ??
+          null;
+        if (!textarea) return false;
+        textarea.setAttribute("data-well-live", "1");
+        return true;
+      }, bPane),
+    {
+      timeout: 60_000,
+      interval: 250,
+      timeoutMsg: `pane ${bPane} never had a live terminal to type into`,
+    },
+  );
+}
+
+/** The live shell's input target, whatever the column above it holds. See `markLiveTerminal`. */
+function liveTextarea() {
+  return $(`[data-pane="${bPane}"] [data-well-live="1"]`);
+}
+
+/** Type into the live shell of the form B pane. */
+async function typeInLivePane(text: string): Promise<void> {
+  await liveTextarea().addValue(text);
+}
+
+/** Run a command in the live shell of the form B pane. */
+async function runInLivePane(command: string): Promise<void> {
+  await typeInLivePane(`${command}\n`);
+}
+
+/**
+ * Flush frames while waiting for something the page has to do.
+ *
+ * `browser.waitUntil` on its own polls a window that is not painting, and everything form
+ * B does on a mount lands in a render callback. Four frames a poll is what makes the wait
+ * a wait rather than a deadlock.
+ */
+async function pumpUntil(
+  condition: () => Promise<boolean>,
+  timeoutMs: number,
+  timeoutMsg: string,
+): Promise<void> {
+  await browser.waitUntil(
+    async () => {
+      await pump(4);
+      return await condition();
+    },
+    { timeout: timeoutMs, interval: 250, timeoutMsg },
+  );
+}
+
+/** One search of a whole pane: what the keystroke cost, what the marks cost, and the hits. */
+interface SearchRun {
+  /** `searchInPane` itself, which is `findNext` on the live terminal and on every card. */
+  directMs: number;
+  /** Until every terminal's chunked highlight pass had reported, or null if one never did. */
+  settledMs: number | null;
+  found: boolean;
+  liveHits: number;
+  cardHits: number[];
+  addons: number;
+  attachedNow: number;
+}
+
+/**
+ * Search the whole pane once, through the product's own `searchInPane`.
+ *
+ * Two round trips rather than one `executeAsync`: the timing that matters is taken inside
+ * the page either way, and polling from here keeps the scenario off a command WebdriverIO
+ * has deprecated and the plugin need not implement.
+ */
+async function searchOnce(needle: string): Promise<SearchRun> {
+  const started = await browser.execute(
+    function (paneId: string, query: string) {
+      const hook = (
+        window as unknown as {
+          __tervinWellB: {
+            handles: Map<string, { term: unknown; search: unknown }>;
+            instancesOn: (id: string) => { term: unknown; search: unknown }[];
+            attachSearch: (target: { term: unknown; search: unknown }) => {
+              onDidChangeResults: (
+                listener: (event: { resultIndex: number; resultCount: number }) => void,
+              ) => { dispose: () => void };
+            } | null;
+            searchInPane: (id: string, query: string, forward?: boolean) => boolean;
+            clearSearch: (id: string) => void;
+          };
+        }
+      ).__tervinWellB;
+      const w = window as unknown as {
+        __wellSearch?: {
+          counts: number[];
+          reportedAt: number[];
+          startedAt: number;
+          subs: { dispose: () => void }[];
+        };
+      };
+      for (const sub of w.__wellSearch?.subs ?? []) sub.dispose();
+      hook.clearSearch(paneId);
+      const live = hook.handles.get(paneId)!;
+      const instances = hook.instancesOn(paneId);
+      // Attached first and outside the timing, because the addon's constructor is a
+      // one-off and the row is about what a keystroke costs. `searchInPane` attaches them
+      // itself on its first call; doing it here is the same call, earlier.
+      const targets = [live, ...instances];
+      const addons = targets.map((target) => hook.attachSearch(target));
+      const state = {
+        counts: addons.map(() => -1),
+        reportedAt: addons.map(() => -1),
+        startedAt: 0,
+        subs: [] as { dispose: () => void }[],
+      };
+      w.__wellSearch = state;
+      addons.forEach((addon, index) => {
+        if (!addon) return;
+        state.subs.push(
+          addon.onDidChangeResults((event) => {
+            state.counts[index] = event.resultCount;
+            state.reportedAt[index] = performance.now();
+          }),
+        );
+      });
+
+      state.startedAt = performance.now();
+      const found = hook.searchInPane(paneId, query, true);
+      return {
+        directMs: performance.now() - state.startedAt,
+        found,
+        addons: addons.filter((addon) => addon !== null).length,
+        attachedNow: targets.length,
+      };
+    },
+    bPane,
+    needle,
+  );
+
+  // The highlight pass is chunked behind timers inside each addon, so the counts are not
+  // there when `findNext` returns. This waits for every terminal to have answered, which is
+  // what the *pane* pays rather than what the keystroke does.
+  let settled = { counts: [] as number[], settledMs: null as number | null };
+  await browser
+    .waitUntil(
+      async () => {
+        settled = await browser.execute(function () {
+          const state = (
+            window as unknown as {
+              __wellSearch?: {
+                counts: number[];
+                reportedAt: number[];
+                startedAt: number;
+              };
+            }
+          ).__wellSearch;
+          if (!state) return { counts: [], settledMs: null };
+          const done = state.counts.every((count) => count >= 0);
+          return {
+            counts: state.counts.slice(),
+            settledMs: done ? Math.max(...state.reportedAt) - state.startedAt : null,
+          };
+        });
+        return settled.settledMs !== null;
+      },
+      { timeout: 30_000, interval: 100 },
+    )
+    .catch(() => {
+      // Recorded as a refusal by the row rather than thrown: a highlight pass that never
+      // reports is itself the reading.
+    });
+  await browser.execute(function () {
+    const w = window as unknown as {
+      __wellSearch?: { subs: { dispose: () => void }[] };
+    };
+    for (const sub of w.__wellSearch?.subs ?? []) sub.dispose();
+    delete w.__wellSearch;
+  });
+
+  return {
+    directMs: started.directMs,
+    settledMs: settled.settledMs,
+    found: started.found,
+    liveHits: settled.counts[0] ?? -1,
+    cardHits: settled.counts.slice(1),
+    addons: started.addons,
+    attachedNow: started.attachedNow,
+  };
+}
+
+/**
+ * Make sure the search addon's module has arrived before anything is timed.
+ *
+ * `attachSearch` answers null while the dynamic `import()` is still in flight, and
+ * `searchInPane` treats that as "no match yet", which is honest in the product and useless
+ * in a measurement: the first population of the sweep read six terminals, zero addons and
+ * a zero-millisecond search. The fetch is kicked the way the product kicks it, by opening
+ * the overlay, and then waited for.
+ */
+async function warmSearchAddon(): Promise<boolean> {
+  await browser.keys([Key.Command, "f"]);
+  await settle();
+  await browser.keys([Key.Escape]);
+  await settle();
+  let ready = false;
+  await browser
+    .waitUntil(
+      async () => {
+        ready = await browser.execute(function (paneId: string) {
+          const hook = (
+            window as unknown as {
+              __tervinWellB: {
+                handles: Map<string, { term: unknown; search: unknown }>;
+                attachSearch: (target: { term: unknown; search: unknown }) => unknown | null;
+              };
+            }
+          ).__tervinWellB;
+          const live = hook.handles.get(paneId);
+          return live ? hook.attachSearch(live) !== null : false;
+        }, bPane);
+        return ready;
+      },
+      { timeout: 30_000, interval: 200 },
+    )
+    .catch(() => {
+      // The row records `addons_attached` either way, which is what says whether this
+      // worked; throwing here would lose the populations that follow.
+    });
+  return ready;
+}
+
+/** The route a person takes: Command-F, the needle typed, and the overlay's own answer. */
+async function searchThroughTheOverlay(
+  needle: string,
+): Promise<{ said: string; ms: number } | null> {
+  await browser.keys([Key.Command, "f"]);
+  const field = await $('[aria-label="Find in terminal"]');
+  try {
+    await field.waitForDisplayed({
+      timeout: 10_000,
+      timeoutMsg: "the find overlay did not open",
+    });
+  } catch {
+    // Null rather than a throw: this is the second half of a row whose first half is the
+    // timing, and an overlay that will not open should not take the population's numbers
+    // with it. The row prints the null.
+    return null;
+  }
+  const at = Date.now();
+  await field.setValue(needle);
+  await pump(4);
+  await settle();
+  const said = await $('[role="search"] [role="status"]').getText();
+  const ms = Date.now() - at;
+  await browser.keys([Key.Escape]);
+  await pump(4);
+  await browser.execute(function (paneId: string) {
+    (
+      window as unknown as {
+        __tervinWellB: { clearSearch: (id: string) => void };
+      }
+    ).__tervinWellB.clearSearch(paneId);
+  }, bPane);
+  return { said, ms };
+}
+
+/**
+ * Put the window back if it went away, and say whether it had to.
+ *
+ * Here because one of these scenarios can genuinely end the application: fifty-one WebGL
+ * contexts in one page is past what WebKit keeps, and the first run of scenario (3) at the
+ * ceiling lost the whole process rather than a context. A spec that stops there records
+ * nothing after it, and the rows below it are worth having.
+ */
+async function recoverApp(): Promise<boolean> {
+  if (appPid() !== null) return false;
+  await relaunchApp();
+  await waitForWorkspace();
+  await installFrameQueue();
+  await openTerminalSurface();
+  bPane = await keepOnlyOnePane();
+  if (!bPane) bPane = await openScratchPane();
+  await pump(8);
+  bHooked = await wellBHookPresent();
+  await resetMountProbe();
+  await markLiveTerminal();
+  console.log(`[well] the application had gone and was started again; pane ${bPane}`);
+  return true;
+}
+
+/**
+ * The panes the last session save recorded, with the supervisor's id for each.
+ *
+ * `reattach.e2e.ts` has the same reader, and it is written out again here rather than
+ * exported from there for that file's own reason about shared constants: what the two
+ * specs share is the workspace id and the shape, and a helper moved into `pane.ts` would
+ * make the reattach spec's claim depend on this one's edits.
+ */
+async function savedPanes(): Promise<{ id: string; backendId?: string }[]> {
+  const json = await ipc<string | null>("workspace_load", {
+    id: "last-session",
+  });
+  if (!json) return [];
+  return (JSON.parse(json) as { panes?: { id: string; backendId?: string }[] }).panes ?? [];
+}
+
+/**
+ * When the last session save happened, as the snapshot records it.
+ *
+ * Read so a scenario can wait for a *new* save rather than for a condition an older one
+ * already satisfies. `reattach.e2e.ts` gives the whole argument: the first save after a
+ * restore lands while the panes are still being drawn, so a poll that started immediately
+ * after would answer out of the save before it.
+ */
+async function savedAt(): Promise<string> {
+  const json = await ipc<string | null>("workspace_load", {
+    id: "last-session",
+  });
+  if (!json) return "";
+  return (JSON.parse(json) as { savedAt?: string }).savedAt ?? "";
+}
+
+/** Where vi-mode's cursor is on the form B pane, and where the live viewport is. */
+async function scrollbackState(): Promise<{
+  cursor: { row: number; col: number } | null;
+  viewportY: number;
+}> {
+  return await browser.execute(function (paneId: string) {
+    const hook = (
+      window as unknown as {
+        __tervinWellB: {
+          scrollbackCursor: (id: string) => { row: number; col: number } | null;
+          handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+        };
+      }
+    ).__tervinWellB;
+    const term = hook.handles.get(paneId)!.term;
+    return {
+      cursor: hook.scrollbackCursor(paneId),
+      viewportY: term.buffer.active.viewportY,
+    };
+  }, bPane);
+}
+
+/** Empty the pane's column and its scrollback, so the next population starts from nothing. */
+async function emptyTheWell(): Promise<void> {
+  await browser.execute(function (paneId: string) {
+    const hook = (
+      window as unknown as {
+        __tervinWellB: {
+          disposeWell: (id: string) => void;
+          handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+        };
+      }
+    ).__tervinWellB;
+    hook.disposeWell(paneId);
+    // The live buffer too, because the population's cost is what is being read and a
+    // pane carrying the last four populations' rows would put their memory in it.
+    hook.handles.get(paneId)?.term.clear();
+  }, bPane);
+  await pump(4);
+}
+
+/**
+ * Commands per chunk.
+ *
+ * Ten rather than form A's twenty-five, because each of these makes a terminal: the pane
+ * has to keep up with the column as well as with the shell, and a chunk is what bounds a
+ * dropped character to the chunk that dropped it.
+ */
+const B_BLOCK_CHUNK = 10;
+
+/** Type `count` commands into the form B pane's live shell and wait until every card mounts. */
+async function makeBBlocks(count: number, tag: string): Promise<number> {
+  const started = Date.now();
+  const before = (await wellB()).blocks;
+  for (let first = 1; first <= count; first += B_BLOCK_CHUNK) {
+    const last = Math.min(first + B_BLOCK_CHUNK - 1, count);
+    let typed = "";
+    for (let k = first; k <= last; k++) typed += `seq ${B_ROWS_PER_BLOCK} ; : ${tag}-${k}\n`;
+    await typeInLivePane(typed);
+    const want = Math.min(before + last, B_CEILING);
+    await pumpUntil(
+      async () => (await wellB()).blocks >= want,
+      240_000,
+      `the column never reached ${want} cards while ${tag}-${first} to ${tag}-${last} ran`,
+    );
+  }
+  // Waited for by the *last* command, matched whole, which is form A's own argument: a
+  // card appearing is the weak claim, and the one that matters is that the shell ran the
+  // line that was typed rather than a line the terminal dropped a character from.
+  await waitForBlock(`seq ${B_ROWS_PER_BLOCK} ; : ${tag}-${count}`, 60_000);
+  const expected = Math.min(before + count, B_CEILING);
+  // Every card *published*, which is a stronger wait than every Block finished: a card
+  // enters the registry from inside its own `term.write` callback, so a count taken at the
+  // Block's end is a count of cards that may still be draining.
+  await pumpUntil(
+    async () => (await wellB()).instances >= expected,
+    240_000,
+    `${expected} cards never mounted for ${tag}`,
+  );
+  return Date.now() - started;
+}
+
+/**
+ * Put the well on one of its two forms, through the control the owner uses.
+ *
+ * Settings, Appearance, the segmented control under "Draw a Block as", clicked. Not a
+ * store write: the switch is half of what this task ships, and driving it here is the one
+ * place its sentence and its notice are read in the running window rather than in jsdom.
+ * The sentence is returned so the row can carry it.
+ */
+async function chooseWellForm(form: "a" | "b"): Promise<{ label: string; why: string }> {
+  const label = form === "a" ? "Decorations" : "One terminal each";
+  await browser.keys([Key.Command, "5"]);
+  const nav = await $('[data-testid="settings-nav-appearance"]');
+  await nav.waitForExist({
+    timeout: 20_000,
+    timeoutMsg: "⌘5 did not reach Settings",
+  });
+  await nav.click();
+
+  const tabs = await $$('[role="tab"]').getElements();
+  let clicked = false;
+  for (const tab of tabs) {
+    if ((await tab.getText()).trim() !== label) continue;
+    await tab.click();
+    clicked = true;
+    break;
+  }
+  if (!clicked) throw new Error(`Settings offers no well form called "${label}"`);
+  await settle();
+
+  const said = await browser.execute(function (wanted: string) {
+    const found = Array.from(document.querySelectorAll('[role="tab"]')).find(
+      (tab) => (tab.textContent ?? "").trim() === wanted,
+    );
+    // The row's own sentence, which `ChoiceRow` draws under the segments rather than in a
+    // tooltip, read from the running window so the published sentence is the one on screen
+    // and not the one in the source. The last `.meta` in the row: the first is the label
+    // the row leads with, and the sentence is a sibling of the segmented control.
+    const row = found?.closest<HTMLElement>(".row") ?? null;
+    const metas = row ? Array.from(row.querySelectorAll<HTMLElement>(".meta")) : [];
+    return {
+      selected: found?.getAttribute("aria-selected") ?? "missing",
+      why: (metas[metas.length - 1]?.textContent ?? "").trim(),
+      hint: (row?.parentElement?.querySelector(".meta")?.textContent ?? "").trim(),
+    };
+  }, label);
+  expect(said.selected).toBe("true");
+
+  await openTerminalSurface();
+  return { label, why: said.why };
+}
+
+describe("The glass well, form B, measured", () => {
+  before(async () => {
+    await waitForWorkspace();
+    // Before the Terminal surface, for the reason the form A hook's `before` gives: a
+    // terminal that asked for a frame before the queue existed is wedged behind a callback
+    // WebKit will never run.
+    await installFrameQueue();
+    await openTerminalSurface();
+    await clearRendererState();
+    await browser.execute(function () {
+      localStorage.setItem("tervin.renderer.force", "webgl");
+    });
+    // Pinned before the cards exist rather than before the pane does, and that is the
+    // difference this form makes: `chooseRenderer` runs once per *card* here, so the rung
+    // a card lands on is decided fifty times in a session rather than once.
+    bPane = await keepOnlyOnePane();
+    if (!bPane) bPane = await openScratchPane();
+    await pump(8);
+    bHooked = await wellBHookPresent();
+    await resetMountProbe();
+    await markLiveTerminal();
+
+    const chosen = await chooseWellForm("b");
+    console.log(`[well] the switch says: ${chosen.why}`);
+    const seen = await visibility();
+    bMethod = methodLine({
+      machine: machineLine(),
+      commit: headCommit(),
+      xterm: xtermVersion(),
+      renderer: "webgl",
+      note:
+        `document.visibilityState ${seen.state}, screen locked ${String(seen.screenLocked)}, ` +
+        `${seen.framesInAnIdleSecond} animation frames in an idle second, so frames are ` +
+        `pumped by the harness` +
+        (bHooked
+          ? "; a temporary window.__tervinWellB in TerminalPane.tsx and four marks in " +
+            "WellB.tsx, both reverted after the run"
+          : ""),
+    });
+    console.log(`[well] ${bMethod}`);
+    recordB(0, "the window and the switch every row below was read on", taken({ ...seen, chosen }));
+    // The same prompt form A's rows were read under, so a card's first row carries no
+    // hostname and no path out of the machine that took it.
+    await runInLivePane("PROMPT='tervin %# '");
+    await waitForBlock("PROMPT='tervin %# '", 60_000);
+    await pump(4);
+  });
+
+  after(async () => {
+    // The daemon scenario's own leavings first, because everything below assumes a window
+    // that is answering, and this is true whether or not one is.
+    if (bDaemonStarted) daemonCommand("stop");
+    // And nothing below is possible without an application. A scenario here can genuinely
+    // end one, and the renderer pin is the reason this is a relaunch rather than a return:
+    // `localStorage` for this page lives in the developer's own WebKit store, shared by
+    // every build with the application's identifier, so a pin left behind would put the
+    // owner's next launch on it. That is the ledger's finding 8, and it is worth starting
+    // a window to undo.
+    try {
+      await recoverApp();
+    } catch (error) {
+      console.log(
+        `[well] the application is gone and would not start again (${String(error)}), so the ` +
+          `renderer pin and the well form are left as this run set them`,
+      );
+      return;
+    }
+    try {
+      await clearRendererState();
+      // And the setting goes back to the default, so the next spec in a run does not
+      // photograph a window this one put on the second prototype. Through the control
+      // again, which is also the second half of the switch's claim: it is not a one-way
+      // door while the two are being compared.
+      try {
+        await chooseWellForm("a");
+      } catch {
+        // A window that cannot reach Settings is one this hook cannot fix, and the frame
+        // queue below matters more than the setting does.
+      }
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const open = await paneIds();
+        if (open.length <= 1) break;
+        await browser.keys([Key.Command, "w"]);
+        await browser.waitUntil(async () => (await paneIds()).length < open.length, {
+          timeout: 20_000,
+          timeoutMsg: "⌘W did not close a pane this spec opened",
+        });
+      }
+    } finally {
+      // Unconditional and in a `finally`, exactly as form A's teardown is, and for the
+      // same measured reason: `installFrameQueue` runs in `before` on every build, so a
+      // window left with a queue nobody flushes is a window whose terminals never render.
+      const restored = await browser.execute(function () {
+        const w = window as unknown as {
+          __pump?: unknown;
+          __nativeRaf?: typeof requestAnimationFrame;
+          __nativeCaf?: typeof cancelAnimationFrame;
+          __idle?: { stop: boolean };
+          __tervinWellBMounts?: unknown;
+        };
+        if (w.__nativeRaf) window.requestAnimationFrame = w.__nativeRaf;
+        if (w.__nativeCaf) window.cancelAnimationFrame = w.__nativeCaf;
+        if (w.__idle) w.__idle.stop = true;
+        delete w.__pump;
+        delete w.__tervinWellBMounts;
+        return {
+          installed: w.__nativeRaf !== undefined,
+          rafIsTheOriginal: window.requestAnimationFrame === w.__nativeRaf,
+          cafIsTheOriginal: window.cancelAnimationFrame === w.__nativeCaf,
+          queueGone: w.__pump === undefined,
+        };
+      });
+
+      // And the keyboard goes back into a terminal. Settings takes DOM focus to a
+      // navigation button, and a spec that ran after this one would find no focused pane;
+      // form A's teardown documents the run where that happened.
+      const survivor = (await paneIds())[0];
+      if (survivor) {
+        const textarea = await $(`[data-pane="${survivor}"] .xterm-helper-textarea`);
+        if (await textarea.isExisting()) {
+          await textarea.click();
+          await browser.waitUntil(
+            async () =>
+              (await $$(`[data-pane="${survivor}"] .xterm.focus`).getElements()).length === 1,
+            {
+              timeout: 20_000,
+              timeoutMsg: `the surviving pane ${survivor} would not take the keyboard back`,
+            },
+          );
+        }
+      }
+
+      expect(restored.installed).toBe(true);
+      expect(restored.rafIsTheOriginal).toBe(true);
+      expect(restored.cafIsTheOriginal).toBe(true);
+      expect(restored.queueGone).toBe(true);
+    }
+  });
+
+  it("(1) opens a terminal per finished Block, and this is what each one costs", async function () {
+    this.timeout(60 * 60_000);
+    if (!bHooked) {
+      noBHook(
+        1,
+        "the per-instance mount cost at 5, 12 and 50 finished Blocks",
+        "the four marks WellB.tsx carried around term.open, the WebGL addon and the write",
+      );
+      return;
+    }
+
+    const idle = residentKib();
+    const sweep: {
+      population: number;
+      run: number;
+      typedMs: number;
+      mounts: number;
+      openMs: number[];
+      addonMs: number[];
+      writeMs: number[];
+      totalMs: number[];
+      contentBytes: number[];
+      /** First `term.open` to last row drained, which is what building the column took. */
+      columnWallMs: number;
+      frameMs: number;
+      frameCallbacks: number;
+      rssKib: number;
+      state: Awaited<ReturnType<typeof wellB>>;
+      losses: { blockId: string; at: number }[];
+    }[] = [];
+
+    // The same guard the search row carries, and for the same measured reason: fifty-one
+    // WebGL contexts in one page is past what WebKit keeps, and a window that goes away
+    // here would take every population with it rather than the one it was on.
+    let stoppedAt: {
+      population: number;
+      run: number;
+      reason: string;
+      appAlive: boolean;
+    } | null = null;
+    outer: for (const population of B_POPULATIONS) {
+      for (let run = 0; run < RUNS; run++) {
+        try {
+          await emptyTheWell();
+          await resetMountProbe();
+          const typedMs = await makeBBlocks(population, `b${population}r${run}`);
+          // One frame after the population has landed: the mounts above are `term.open`
+          // and the write, and this is the first flush that draws what they made.
+          const frame = (await pump(1))[0]!;
+          const probe = await readMountProbe();
+          const mine = probe.mounts.filter((mount) => mount.paneId === bPane);
+          const state = await wellB();
+          sweep.push({
+            population,
+            run,
+            typedMs,
+            mounts: mine.length,
+            openMs: mine.map((m) => m.openMs),
+            addonMs: mine.map((m) => m.addonMs),
+            writeMs: mine.map((m) => m.writeMs),
+            totalMs: mine.map((m) => m.totalMs),
+            contentBytes: mine.map((m) => m.contentBytes),
+            // Wall clock rather than the sum of the per-card figures, because the cards'
+            // writes interleave: each one's callback waits behind whatever else the page
+            // was draining, so adding them up counts the same milliseconds several times.
+            columnWallMs:
+              mine.length > 0
+                ? Math.max(...mine.map((m) => m.finishedAt)) -
+                  Math.min(...mine.map((m) => m.startedAt))
+                : 0,
+            frameMs: frame.ms,
+            frameCallbacks: frame.callbacks,
+            rssKib: residentKib().kib,
+            state,
+            losses: probe.losses,
+          });
+          console.log(
+            `[well] form B, ${population} Blocks, run ${run + 1}: ${mine.length} mounts, ` +
+              `open ${mine.length > 0 ? median(mine.map((m) => m.openMs)).toFixed(2) : "none"} ms, ` +
+              `write ${mine.length > 0 ? median(mine.map((m) => m.writeMs)).toFixed(2) : "none"} ms, ` +
+              `${state.cardsOnWebgl}/${state.bodies} cards on WebGL, live pane on ` +
+              `${state.liveRenderer}`,
+          );
+        } catch (error) {
+          stoppedAt = {
+            population,
+            run,
+            reason: error instanceof Error ? error.message : String(error),
+            appAlive: appPid() !== null,
+          };
+          console.log(
+            `[well] form B, ${population} Blocks, run ${run + 1} stopped: ${stoppedAt.reason}`,
+          );
+          break outer;
+        }
+      }
+    }
+
+    /** Every per-card figure of one kind at one population, across the runs. */
+    const across = (population: number, of: (row: (typeof sweep)[number]) => number[]): number[] =>
+      sweep.filter((row) => row.population === population).flatMap(of);
+
+    const byPopulation = B_POPULATIONS.filter((population) =>
+      sweep.some((row) => row.population === population),
+    ).map((population) => {
+      const rows = sweep.filter((row) => row.population === population);
+      return {
+        population,
+        runs: rows.length,
+        // Per card, across every run at this population: the register the row publishes.
+        open_ms: spread(across(population, (row) => row.openMs)),
+        addon_ms: spread(across(population, (row) => row.addonMs)),
+        write_ms: spread(across(population, (row) => row.writeMs)),
+        total_ms: spread(across(population, (row) => row.totalMs)),
+        // And per population rather than per card: what the whole column cost to build,
+        // which is the number a person waiting for it would feel. Wall clock, from the
+        // first card's `term.open` to the last card's rows draining.
+        column_ms: spread(rows.map((row) => row.columnWallMs)),
+        first_frame_ms: spread(rows.map((row) => row.frameMs)),
+        rss_kib: spread(rows.map((row) => row.rssKib)),
+        cards_on_webgl: rows.map((row) => row.state.cardsOnWebgl),
+        canvases_per_card: rows.map((row) => row.state.canvasesPerCard.join(",")),
+        context_losses: rows.map((row) => row.losses.length),
+        buffer_lines: rows.map((row) => row.state.bufferLength),
+        content_bytes: spread(across(population, (row) => row.contentBytes)),
+      };
+    });
+
+    const atTheCeiling = sweep.filter((row) => row.population === B_CEILING);
+    if (sweep.length === 0) {
+      recordB(
+        1,
+        "the per-instance mount cost at 5, 12 and 50 finished Blocks",
+        notTaken(
+          `no population could be built: the sweep stopped at ${stoppedAt?.population ?? 0} ` +
+            `Blocks with "${stoppedAt?.reason ?? "no reason recorded"}"`,
+          { stopped_at: stoppedAt },
+        ),
+      );
+      await recoverApp();
+      expect(sweep.length).toBeGreaterThan(0);
+      return;
+    }
+    recordB(
+      1,
+      "the per-instance mount cost at 5, 12 and 50 finished Blocks",
+      taken({
+        stopped_at: stoppedAt,
+        populations: B_POPULATIONS,
+        ceiling: B_CEILING,
+        rows_per_block: B_ROWS_PER_BLOCK,
+        runs: RUNS,
+        idle_rss_kib: idle.kib,
+        idle_processes: idle.counted,
+        by_population: byPopulation,
+        // The WebGL question the ceiling exists for, answered at the ceiling.
+        at_the_ceiling: {
+          cards: atTheCeiling.map((row) => row.state.bodies),
+          on_webgl: atTheCeiling.map((row) => row.state.cardsOnWebgl),
+          live_pane_canvases: atTheCeiling.map((row) => row.state.liveCanvases),
+          context_loss_events: atTheCeiling.map((row) => row.losses.length),
+          lost_blocks: atTheCeiling.flatMap((row) => row.losses.map((loss) => loss.blockId)),
+        },
+        sweep,
+      }),
+    );
+
+    await recoverApp();
+    // Deliberately weak, as row (2) of form A is: the scenario exists to produce numbers a
+    // person reads. What is asserted is that the population was really built and that the
+    // bound is the product's rather than this file's.
+    expect(sweep.every((row) => row.mounts > 0)).toBe(true);
+    expect(atTheCeiling.every((row) => row.state.blocks === B_CEILING)).toBe(true);
+  });
+
+  it("(2) leaves every row in the live terminal, and vi-mode walks across the boundary", async function () {
+    this.timeout(20 * 60_000);
+    // Before the hook is asked about, because a window that went away in the row above
+    // has no hook and no answer to any other question either.
+    await recoverApp();
+    if (!bHooked) {
+      noBHook(
+        2,
+        "vi-mode scrollback across the boundary between the cards and the live terminal",
+        "the mode's own cursor position",
+      );
+      return;
+    }
+
+    // A population with a needle in the oldest Block, so "the live terminal still holds
+    // every row" is a claim about a row that is behind fifty cards rather than about the
+    // buffer's length.
+    await emptyTheWell();
+    const tag = `vi${Date.now().toString(36)}`;
+    await runInLivePane(`printf '${tag}-oldest\\n'`);
+    await waitForBlock(`printf '${tag}-oldest\\n'`, 60_000);
+    await makeBBlocks(B_CEILING - 1, tag);
+    await pump(4);
+
+    const before = await wellB();
+    // Where the oldest Block's output is in the live terminal, read out of the buffer
+    // rather than assumed. A card holding it is not the claim; the live terminal holding
+    // it is, because that is what vi-mode, search across panes and the replay all read.
+    const inTheLiveBuffer = await browser.execute(
+      function (paneId: string, needle: string) {
+        const hook = (
+          window as unknown as {
+            __tervinWellB: {
+              handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+            };
+          }
+        ).__tervinWellB;
+        const term = hook.handles.get(paneId)!.term;
+        const buffer = term.buffer.active;
+        const rows: number[] = [];
+        for (let line = 0; line < buffer.length; line++) {
+          const text = buffer.getLine(line)?.translateToString(true) ?? "";
+          if (text.includes(needle)) rows.push(line);
+        }
+        return {
+          rows,
+          length: buffer.length,
+          viewportY: buffer.viewportY,
+          cursorRow: buffer.baseY + buffer.cursorY,
+        };
+      },
+      bPane,
+      `${tag}-oldest`,
+    );
+
+    // What the window actually received, at the earliest listener there is.
+    //
+    // Not diagnostics for their own sake: a mode that does not come on and a chord that
+    // never arrived look identical from the outside, and the difference is whether the row
+    // is about the product or about the harness. `true` for the capture phase, so this
+    // sees the press before `App.tsx`'s own window listener consumes it.
+    await browser.execute(function () {
+      const w = window as unknown as {
+        __wellKeys?: { seen: unknown[]; off?: () => void };
+      };
+      w.__wellKeys?.off?.();
+      const state: { seen: unknown[]; off?: () => void } = { seen: [] };
+      const listener = (event: KeyboardEvent): void => {
+        if (state.seen.length > 40) return;
+        const target = event.target as Element | null;
+        state.seen.push({
+          key: event.key,
+          code: event.code,
+          meta: event.metaKey,
+          shift: event.shiftKey,
+          alt: event.altKey,
+          ctrl: event.ctrlKey,
+          target: target
+            ? `${target.tagName.toLowerCase()}.${
+                typeof target.className === "string" ? target.className.trim() : ""
+              }`
+            : "nothing",
+        });
+      };
+      window.addEventListener("keydown", listener, true);
+      state.off = () => window.removeEventListener("keydown", listener, true);
+      w.__wellKeys = state;
+    });
+
+    // A control chord first, and it is what makes the reading below mean anything.
+    // ⌘F is two keys where the mode's chord is three, it is `global` where the mode's is
+    // `terminal`, and it has an effect this scenario can see. A window where neither
+    // arrives is an instrument that cannot press a chord; a window where this one arrives
+    // and the other does not is a fact about the two chords rather than about the harness.
+    await browser.keys([Key.Command, "f"]);
+    await settle();
+    const controlChord = await $('[aria-label="Find in terminal"]').isExisting();
+    if (controlChord) {
+      await browser.keys([Key.Escape]);
+      await settle();
+    }
+
+    // The mode, entered the way a person enters it. ⇧⌘Space is its one binding and
+    // everything after it is a bare key `lib/scrollback.ts` answers before the keymap.
+    //
+    // `Key.Space` rather than a literal " ": WebDriver has a key code for the space bar,
+    // and a chord array carrying a bare space is a chord whose key half the driver has to
+    // guess at. Both orders are tried, because the control above says the modifiers are
+    // where this comes apart and the order they are pressed in is the only thing about a
+    // three-key chord this side can vary.
+    const chordAttempts: { how: string; entered: boolean }[] = [];
+    let entered = await scrollbackState();
+    for (const attempt of [
+      {
+        how: "command, shift, space",
+        keys: [Key.Command, Key.Shift, Key.Space],
+      },
+      {
+        how: "shift, command, space",
+        keys: [Key.Shift, Key.Command, Key.Space],
+      },
+    ]) {
+      if (entered.cursor !== null) break;
+      await browser.keys(attempt.keys);
+      await settle();
+      entered = await scrollbackState();
+      chordAttempts.push({
+        how: attempt.how,
+        entered: entered.cursor !== null,
+      });
+    }
+
+    // And if no spelling of the chord arrived, the mode is turned on through the action the
+    // chord dispatches, which is the product's own `toggleScrollback` and the same call
+    // `App.tsx` makes. **The motions below are still real keystrokes**: `scrollbackKey`
+    // runs on every keydown before the keymap is consulted, and `k` is a bare key with no
+    // modifier for the driver to lose. So what this substitutes for is the entry chord and
+    // nothing else, and the row says which route it took.
+    let enteredThroughTheAction = false;
+    if (entered.cursor === null) {
+      const outcome = await browser.execute(function (paneId: string) {
+        return (
+          window as unknown as {
+            __tervinWellB: {
+              toggleScrollback: (id: string) => {
+                kind: string;
+                reason?: string;
+              };
+            };
+          }
+        ).__tervinWellB.toggleScrollback(paneId);
+      }, bPane);
+      await pump(4);
+      entered = await scrollbackState();
+      enteredThroughTheAction = entered.cursor !== null;
+      chordAttempts.push({
+        how: `toggleScrollback answered ${outcome.kind}`,
+        entered: enteredThroughTheAction,
+      });
+    }
+
+    // Far enough up to be inside rows a card above is also drawing. The oldest Block is
+    // about a thousand rows back, so this walks a chunk of that rather than all of it: the
+    // claim is that the mode crosses the boundary, not that `k` can reach line zero.
+    const STEPS = 120;
+    await browser.keys(new Array(STEPS).fill("k"));
+    // Read before a frame is pumped as well as after, because the two can disagree and the
+    // difference is not the product's. `showScrollback` scrolls the live viewport to keep
+    // the mode's cursor on screen, synchronously, on every motion; xterm 6.0 draws that
+    // viewport as a scrollable DOM element whose `scrollTop` is synced in a render
+    // callback, and this window renders only when the harness asks. So the position before
+    // the flush is what the mode set, and the position after it is what a frame left.
+    const walkedBeforeAFrame = await scrollbackState();
+    await pump(4);
+    const walked = await browser.execute(function (paneId: string) {
+      const hook = (
+        window as unknown as {
+          __tervinWellB: {
+            scrollbackCursor: (id: string) => { row: number; col: number } | null;
+            handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+            blocksOn: (id: string) => { rows: number }[];
+          };
+        }
+      ).__tervinWellB;
+      const term = hook.handles.get(paneId)!.term;
+      const buffer = term.buffer.active;
+      const cursor = hook.scrollbackCursor(paneId);
+      const host = document.querySelector(`[data-pane="${paneId}"]`)!;
+      const column =
+        host.querySelector<HTMLElement>('[data-testid="well-b"]')?.parentElement ?? null;
+      return {
+        cursor,
+        viewportY: buffer.viewportY,
+        // What is on the row the mode's cursor is on, which is how a reader tells whether
+        // it walked into a finished Block's output or into blank rows.
+        onTheRow:
+          cursor === null ? "" : (buffer.getLine(cursor.row)?.translateToString(true) ?? "").trim(),
+        columnScrollTop: column ? column.scrollTop : -1,
+        columnScrollHeight: column ? column.scrollHeight : -1,
+        cards: host.querySelectorAll('[data-testid="well-b-block"]').length,
+      };
+    }, bPane);
+
+    await browser.keys([Key.Escape]);
+    await pump(4);
+    const left = await browser.execute(function (paneId: string) {
+      const hook = (
+        window as unknown as {
+          __tervinWellB: {
+            scrollbackCursor: (id: string) => { row: number } | null;
+          };
+        }
+      ).__tervinWellB;
+      return hook.scrollbackCursor(paneId);
+    }, bPane);
+    const pressed = await browser.execute(function () {
+      const w = window as unknown as {
+        __wellKeys?: { seen: unknown[]; off?: () => void };
+      };
+      const seen = w.__wellKeys?.seen.slice() ?? [];
+      w.__wellKeys?.off?.();
+      delete w.__wellKeys;
+      return seen;
+    });
+
+    recordB(
+      2,
+      "vi-mode scrollback across the boundary between the cards and the live terminal",
+      taken({
+        cards: before.cards,
+        instances: before.instances,
+        live_buffer_lines: before.bufferLength,
+        // The half of the row that does not need the mode at all, and the one the ruling
+        // is about: nothing was removed from the live terminal, so the oldest Block's
+        // output is in it as well as in the card fifty rows up the column.
+        oldest_block_still_in_the_live_buffer: inTheLiveBuffer.rows.length > 0,
+        oldest_block_rows_in_the_live_buffer: inTheLiveBuffer.rows,
+        live_cursor_row: inTheLiveBuffer.cursorRow,
+        // The column is a scroll box of its own above the live terminal, so the live
+        // terminal's own viewport and the column's scroll are two different positions.
+        // Whether that reads as one surface is the owner's call and these are under it.
+        column_scroll_before: {
+          top: before.columnScrollTop,
+          height: before.columnScrollHeight,
+          client: before.columnClientHeight,
+        },
+        column_scroll_after: {
+          top: walked.columnScrollTop,
+          height: walked.columnScrollHeight,
+        },
+        column_moved_with_the_cursor: walked.columnScrollTop !== before.columnScrollTop,
+        vi_mode:
+          entered.cursor === null
+            ? notTaken(
+                "no spelling of ⇧⌘Space turned vi-mode scrollback on and neither did the " +
+                  "action behind it, so there was no cursor to walk across the boundary " +
+                  "with. Every keydown the window received at the capture phase is under " +
+                  "`observed`, with the two-key control chord's result beside them.",
+                {
+                  entered,
+                  steps: STEPS,
+                  walked,
+                  keydowns: pressed,
+                  walked_before_a_frame: walkedBeforeAFrame,
+                  chord_attempts: chordAttempts,
+                  control_chord_opened_the_find_overlay: controlChord,
+                  left_the_mode: left === null,
+                },
+              )
+            : {
+                entered,
+                steps: STEPS,
+                walked,
+                keydowns: pressed,
+                walked_before_a_frame: walkedBeforeAFrame,
+                chord_attempts: chordAttempts,
+                // **How the mode was turned on.** False means the chord arrived; true
+                // means it did not and the action behind it was called instead, which is
+                // the harness's limit rather than the product's. The motions are real
+                // keystrokes either way: `scrollbackKey` sees every keydown before the
+                // keymap does, and `k` carries no modifier for the driver to lose.
+                entered_through_the_action_rather_than_the_chord: enteredThroughTheAction,
+                control_chord_opened_the_find_overlay: controlChord,
+                rows_walked: walked.cursor ? entered.cursor.row - walked.cursor.row : null,
+                left_the_mode: left === null,
+              },
+      }),
+    );
+
+    // The ruling, asserted rather than described: nothing is removed from the live
+    // terminal, so the oldest Block's output is in it as well as in its card.
+    expect(inTheLiveBuffer.rows.length).toBeGreaterThan(0);
+    expect(before.instances).toBeGreaterThan(0);
+  });
+
+  it("(3) searches the live terminal and every card, and counts each row twice", async function () {
+    this.timeout(60 * 60_000);
+    await recoverApp();
+    if (!bHooked) {
+      noBHook(
+        3,
+        "search across the live terminal and the cards",
+        "the pane's own searchInPane and each card's search addon",
+      );
+      return;
+    }
+
+    // The addon's module first, because a search that has not got one is not a slow
+    // search: it is no search, and it reads as nought milliseconds.
+    const addonReady = await warmSearchAddon();
+
+    const sweep: {
+      population: number;
+      needle: string;
+      state: Awaited<ReturnType<typeof wellB>>;
+      runs: SearchRun[];
+      overlay: { said: string; ms: number } | null;
+    }[] = [];
+    /** The population the sweep did not finish, and what stopped it. */
+    let stoppedAt: {
+      population: number;
+      reason: string;
+      appAlive: boolean;
+    } | null = null;
+
+    // The same three populations the mount cost is read at, smallest first, so a window
+    // that cannot survive the largest has still answered for the two below it. That
+    // ordering is not tidiness: the first run of this scenario at fifty cards took the
+    // whole application down mid-search, and a sweep that started there would have
+    // published nothing at all.
+    for (const population of B_POPULATIONS) {
+      try {
+        await emptyTheWell();
+        const tag = `s${population}x${Date.now().toString(36)}`;
+        await makeBBlocks(population, tag);
+        const state = await wellB();
+        // The tag is on the command line of every Block, so it is on one row of every card
+        // *and* on the same row of the live terminal. That duplication is the finding
+        // rather than a flaw in the needle: the phase's ruling is that the rows are copied
+        // and not moved, and a pane-wide count is what that costs a person searching.
+        const runs: SearchRun[] = [];
+        for (let run = 0; run < RUNS; run++) {
+          runs.push(await searchOnce(tag));
+          await pump(2);
+        }
+        const overlay = await searchThroughTheOverlay(tag);
+        sweep.push({ population, needle: tag, state, runs, overlay });
+        console.log(
+          `[well] form B, search at ${population} cards: ` +
+            `${runs[runs.length - 1]!.liveHits} live hits, ` +
+            `${runs[runs.length - 1]!.cardHits.reduce((sum, n) => sum + Math.max(n, 0), 0)} card ` +
+            `hits, first hit ${median(runs.map((r) => r.directMs)).toFixed(1)} ms`,
+        );
+      } catch (error) {
+        // The application going away is a reading rather than an accident here, so the
+        // sweep stops and says where. See the row's own `stopped_at`.
+        stoppedAt = {
+          population,
+          reason: error instanceof Error ? error.message : String(error),
+          appAlive: appPid() !== null,
+        };
+        console.log(`[well] form B, search at ${population} cards stopped: ${stoppedAt.reason}`);
+        break;
+      }
+    }
+
+    const rows = sweep.map((row) => {
+      const last = row.runs[row.runs.length - 1]!;
+      const cardHits = last.cardHits.reduce((sum, count) => sum + Math.max(count, 0), 0);
+      return {
+        population: row.population,
+        cards: row.state.cards,
+        instances: row.state.instances,
+        terminals_searched: last.attachedNow,
+        addons_attached: last.addons,
+        live_renderer: row.state.liveRenderer,
+        cards_on_webgl: row.state.cardsOnWebgl,
+        live_hits: last.liveHits,
+        card_hits_total: cardHits,
+        card_hits: last.cardHits,
+        hits_across_the_pane: last.liveHits + cardHits,
+        found: row.runs.every((run) => run.found),
+        // What a keystroke costs: `findNext` on the live terminal and on every card.
+        first_hit_ms: spread(row.runs.map((run) => run.directMs)),
+        // And what the pane costs: every terminal's chunked highlight pass finishing.
+        all_marks_ms: row.runs.every((run) => run.settledMs !== null)
+          ? spread(row.runs.map((run) => run.settledMs!))
+          : notTaken(
+              "at least one run's highlight pass had not reported for every terminal " +
+                "within thirty seconds",
+              row.runs.map((run) => run.settledMs),
+            ),
+        overlay: row.overlay,
+        runs: row.runs,
+      };
+    });
+
+    recordB(
+      3,
+      "search across the live terminal and the cards",
+      rows.length === 0
+        ? notTaken(
+            `no population could be searched: the sweep stopped at ${stoppedAt?.population ?? 0} ` +
+              `cards with "${stoppedAt?.reason ?? "no reason recorded"}"`,
+            { stopped_at: stoppedAt },
+          )
+        : taken({
+            populations: B_POPULATIONS,
+            runs: RUNS,
+            search_addon_loaded_before_the_first_reading: addonReady,
+            needle_is_on_every_command_line: true,
+            by_population: rows,
+            stopped_at: stoppedAt,
+          }),
+    );
+
+    // A window that went away takes the rest of the spec with it unless it is put back.
+    await recoverApp();
+    expect(rows.length).toBeGreaterThan(0);
+  });
+
+  it("(4) shows a TUI in the live terminal, and a reattach replays into it and not into a card", async function () {
+    this.timeout(40 * 60_000);
+    await recoverApp();
+    if (!bHooked) {
+      noBHook(
+        4,
+        "the reattach replay and a TUI opening mid-Block",
+        "the pane's own terminal and the card registry",
+      );
+      return;
+    }
+
+    // --- the TUI, first, because it needs the window this scenario is about to restart.
+    await emptyTheWell();
+    const tuiTag = `tui${Date.now().toString(36)}`;
+    const tui = `vim -c 'norm i${tuiTag}' -c 'redraw'`;
+    await runInLivePane(tui);
+    // The alternate screen, waited for rather than paused for: `vim` on a cold start takes
+    // as long as it takes, and a fixed pause is how a scenario becomes flaky on a loaded
+    // machine.
+    let onTheAlternateScreen = false;
+    try {
+      await browser.waitUntil(
+        async () => {
+          onTheAlternateScreen = await browser.execute(function (paneId: string) {
+            const hook = (
+              window as unknown as {
+                __tervinWellB: {
+                  handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+                };
+              }
+            ).__tervinWellB;
+            return hook.handles.get(paneId)?.term.buffer.active.type === "alternate";
+          }, bPane);
+          return onTheAlternateScreen;
+        },
+        { timeout: 60_000, timeoutMsg: "vim never took the alternate screen" },
+      );
+    } catch {
+      // Recorded rather than thrown: a machine without a usable `vim` is a machine this
+      // half of the row was not taken on, and the reattach half below is still worth its
+      // run.
+    }
+    const whileTheTuiRan = onTheAlternateScreen
+      ? await browser.execute(
+          function (paneId: string, needle: string) {
+            const hook = (
+              window as unknown as {
+                __tervinWellB: {
+                  handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+                  blocksOn: (id: string) => unknown[];
+                };
+              }
+            ).__tervinWellB;
+            const term = hook.handles.get(paneId)!.term;
+            const buffer = term.buffer.active;
+            const rows: string[] = [];
+            for (let line = 0; line < buffer.length; line++) {
+              rows.push(buffer.getLine(line)?.translateToString(true).trimEnd() ?? "");
+            }
+            const host = document.querySelector(`[data-pane="${paneId}"]`)!;
+            return {
+              bufferType: buffer.type,
+              // The live terminal is where the TUI is drawn, which is the claim: a card is
+              // never where a running program is.
+              showsTheTui: rows.some((row) => row.includes(needle)),
+              liveRows: rows.filter((row) => row.length > 0).length,
+              cards: host.querySelectorAll('[data-testid="well-b-block"]').length,
+              blocks: hook.blocksOn(paneId).length,
+            };
+          },
+          bPane,
+          tuiTag,
+        )
+      : null;
+
+    if (onTheAlternateScreen) {
+      // Escape first, and written as an escape sequence rather than as the byte: `norm`
+      // ends an incomplete command itself, but a `:q!` typed into insert mode would be
+      // four characters of a buffer rather than a command, and this is one keystroke
+      // against a scenario that hangs for a minute and records nothing.
+      await typeInLivePane("\u001b:q!\n");
+      await browser.waitUntil(
+        async () =>
+          await browser.execute(function (paneId: string) {
+            const hook = (
+              window as unknown as {
+                __tervinWellB: {
+                  handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+                };
+              }
+            ).__tervinWellB;
+            return hook.handles.get(paneId)?.term.buffer.active.type === "normal";
+          }, bPane),
+        {
+          timeout: 60_000,
+          timeoutMsg: "vim never gave the normal screen back",
+        },
+      );
+    }
+    await pump(8);
+    const afterTheTui = await browser.execute(function (paneId: string) {
+      const hook = (
+        window as unknown as {
+          __tervinWellB: {
+            blocksOn: (id: string) => {
+              command: string;
+              content: string | null;
+              altScreen: boolean;
+              rows: number;
+            }[];
+            instancesOn: (id: string) => unknown[];
+          };
+        }
+      ).__tervinWellB;
+      const host = document.querySelector(`[data-pane="${paneId}"]`)!;
+      const blocks = hook.blocksOn(paneId);
+      return {
+        blocks: blocks.map((block) => ({
+          command: block.command,
+          hasContent: block.content !== null,
+          altScreen: block.altScreen,
+          rows: block.rows,
+        })),
+        instances: hook.instancesOn(paneId).length,
+        notes: Array.from(host.querySelectorAll(".block-card-b-note")).map((note) =>
+          (note.textContent ?? "").trim(),
+        ),
+      };
+    }, bPane);
+
+    // --- and the reattach.
+    const started = daemonCommand("start");
+    bDaemonStarted = started.code === 0;
+    let replay: unknown = notTaken(
+      `\`tervin daemon start\` exited ${String(started.code)}, so there is no supervisor ` +
+        `to reattach to: ${started.output.trim().slice(0, 400)}`,
+    );
+
+    // Wrapped, and the wrap is the row's own honesty: half of this scenario is two
+    // application restarts and three bounded waits on things that may not happen, and a
+    // throw anywhere in it would leave the row unrecorded. What the harness could not
+    // finish is a reading about this window, not a reason to publish nothing.
+    try {
+      if (bDaemonStarted) {
+        // The window chooses its supervisor once, at startup, so it has to be started again
+        // now that there is one to find. `reattach.e2e.ts` documents the whole of this.
+        await relaunchApp();
+        await waitForWorkspace();
+        // The queue goes back in front of `requestAnimationFrame` in the *new* page, before
+        // the Terminal surface mounts a pane. Without it the teardown has nothing to restore
+        // and every terminal in this window renders on a frame that never comes.
+        await installFrameQueue();
+        await openTerminalSurface();
+        bPane = await keepOnlyOnePane();
+        if (!bPane) bPane = await openScratchPane();
+        await pump(8);
+        bHooked = await wellBHookPresent();
+        await resetMountProbe();
+        await markLiveTerminal();
+
+        const supervisor = await ipc<{
+          supervisor: { kind: string; reason: string | null };
+        }>("environment");
+        const tag = `re${Date.now().toString(36)}`;
+        await runInLivePane(`PROMPT='tervin %# '`);
+        // The supervisor's own id for this pane, taken from a Block rather than from the
+        // snapshot, which is `reattach.e2e.ts`'s argument exactly: a Block is attributed to
+        // the pane the shell that ran it is in, by the id the supervisor knows that pane by.
+        const session = (await waitForBlock(`PROMPT='tervin %# '`, 60_000)).pane_id;
+
+        // **A layout change, and it is the whole of whether this row can be taken.** The
+        // store saves the session on a layout change and on nothing else: running a
+        // command provokes no save at all. Without this the snapshot the *next* window
+        // reads is still the one the first launch wrote, naming panes that no daemon
+        // holds, so the restore cannot ask for this pane and falls back to a fresh shell
+        // with the replayed screen and the honest old line. Measured rather than reasoned:
+        // the first run of this scenario read exactly that, and its own diagnostics are
+        // what named the cause. A pane opened and closed again is the cheapest layout
+        // change there is.
+        const savedAfterRelaunch = await savedAt();
+        const scratch = await openScratchPane();
+        await browser.keys([Key.Command, "w"]);
+        await browser.waitUntil(async () => !(await paneIds()).includes(scratch), {
+          timeout: 30_000,
+          timeoutMsg: "the scratch pane opened to provoke a session save would not close",
+        });
+        await markLiveTerminal();
+
+        // Cards of its own, so "the cards above stay" is a question with something to be
+        // asked about.
+        await makeBBlocks(6, tag);
+        const beforeTheKill = await wellB();
+
+        // More than the daemon's own `MAX_REPLAY_BYTES`, so what comes back is the bound
+        // rather than everything: 256 KiB is what the backlog keeps.
+        const marker = `${tag}-replayed`;
+        const flood = `printf '${marker} %s\\n' $(seq 1 20000)`;
+        await runInLivePane(flood);
+        await pumpUntil(
+          async () => (await blocksMatching(flood)).some((block) => block.command === flood),
+          150_000,
+          `the pane never finished \`${flood}\``,
+        );
+        await pump(8);
+        const beforeTheKillAgain = await wellB();
+
+        // **The snapshot has to be on disk before the kill**, carrying the id the supervisor
+        // knows the pane by, because that id is the whole of the request the next window
+        // makes. Waited for rather than assumed: `SIGKILL` gives the store no chance to
+        // flush, and the first run of this scenario skipped the wait and read a pane that
+        // had been replaced by a fresh shell rather than reattached. It looked exactly like
+        // a reattach that had lost the replay.
+        let sessionWasSaved = false;
+        await browser
+          .waitUntil(
+            async () => {
+              // A save *newer* than the one this window inherited, for the reason the
+              // layout change above gives: a stale snapshot can name the right id and
+              // still be a snapshot of somebody else's panes, and this wait passed on one
+              // before that was understood.
+              if ((await savedAt()) === savedAfterRelaunch) return false;
+              sessionWasSaved = (await savedPanes()).some((pane) => pane.backendId === session);
+              return sessionWasSaved;
+            },
+            { timeout: 60_000, interval: 500 },
+          )
+          .catch(() => {
+            // Recorded by the row rather than thrown. A window whose layout never reached
+            // disk cannot be reattached, and that is a reading about this window.
+          });
+
+        const savedBefore = await savedAt();
+        const daemonBefore = daemonCommand("status").output.trim();
+        const killed = appPid();
+        await relaunchApp("SIGKILL");
+        await waitForWorkspace();
+        await installFrameQueue();
+        await openTerminalSurface();
+        await browser.waitUntil(async () => (await paneIds()).length > 0, {
+          timeout: 60_000,
+          timeoutMsg: "the relaunched window drew no pane",
+        });
+        await pump(8);
+        bHooked = await wellBHookPresent();
+        await resetMountProbe();
+        const restored = (await paneIds())[0]!;
+        bPane = restored;
+        await markLiveTerminal();
+        // The same id the supervisor knew the pane by, or a different one, which is the
+        // difference between a pane that was handed back and a pane that was replaced.
+        // Waited for, because the restore writes its own snapshot while the panes are still
+        // being drawn.
+        let sameSession = false;
+        await browser
+          .waitUntil(
+            async () => {
+              // A *newer* save than the one before the kill, for `reattach.e2e.ts`'s reason:
+              // the snapshot on disk is still the pre-kill one until the restored window
+              // writes its own, and reading that would answer with the window that died.
+              if ((await savedAt()) === savedBefore) return false;
+              sameSession = (await savedPanes()).some((pane) => pane.backendId === session);
+              return sameSession;
+            },
+            { timeout: 45_000, interval: 500 },
+          )
+          .catch(() => {
+            // A reading rather than a failure: a pane that was replaced is what the row
+            // records, and everything below still describes where the bytes went. Forty-five
+            // seconds rather than two minutes because this and the replay wait below are the
+            // two that a window which did not reattach spends in full, and together they have
+            // to leave room inside the run's own bound for the two restarts around them.
+          });
+        // And the replay itself, which arrives as bytes on the pane rather than as an event
+        // this side can await. Bounded, and the bound is the reading: a window that never
+        // received it reports zero rows and the row says so.
+        await pumpUntil(
+          async () =>
+            await browser.execute(
+              function (paneId: string, needle: string) {
+                const hook = (
+                  window as unknown as {
+                    __tervinWellB: {
+                      handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+                    };
+                  }
+                ).__tervinWellB;
+                const term = hook.handles.get(paneId)?.term;
+                if (!term) return false;
+                const buffer = term.buffer.active;
+                for (let line = 0; line < buffer.length; line++) {
+                  if ((buffer.getLine(line)?.translateToString(true) ?? "").includes(needle)) {
+                    return true;
+                  }
+                }
+                return false;
+              },
+              bPane,
+              marker,
+            ),
+          30_000,
+          `no replayed row carrying ${marker} reached the restored pane`,
+        ).catch(() => {
+          // The row reports `replayedRowsInTheLiveTerminal: 0` and that is the answer.
+        });
+
+        const afterTheKill = await browser.execute(
+          function (paneId: string, needle: string, banner: string, resumes: string) {
+            const hook = (
+              window as unknown as {
+                __tervinWellB: {
+                  handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+                  blocksOn: (id: string) => unknown[];
+                  instancesOn: (id: string) => unknown[];
+                };
+              }
+            ).__tervinWellB;
+            const term = hook.handles.get(paneId)?.term;
+            if (!term) return null;
+            const buffer = term.buffer.active;
+            let replayed = 0;
+            let bytes = 0;
+            let sawBanner = false;
+            let sawResumes = false;
+            for (let line = 0; line < buffer.length; line++) {
+              const text = buffer.getLine(line)?.translateToString(true).trimEnd() ?? "";
+              bytes += text.length;
+              if (text.includes(needle)) replayed++;
+              if (text.includes(banner)) sawBanner = true;
+              if (text.includes(resumes)) sawResumes = true;
+            }
+            const host = document.querySelector(`[data-pane="${paneId}"]`);
+            // What the restored pane actually says, in its own words, so a row that reports
+            // no replay is not a row a reader has to take on trust.
+            const firstRows: string[] = [];
+            for (let line = 0; line < buffer.length && firstRows.length < 8; line++) {
+              const text = (buffer.getLine(line)?.translateToString(true) ?? "").trim();
+              if (text.length > 0) firstRows.push(text);
+            }
+            return {
+              firstRows,
+              liveBufferLines: buffer.length,
+              liveBufferChars: bytes,
+              replayedRowsInTheLiveTerminal: replayed,
+              saysTheSessionIsStillRunning: sawBanner,
+              saysCaptureResumes: sawResumes,
+              blocks: hook.blocksOn(paneId).length,
+              instances: hook.instancesOn(paneId).length,
+              cards: host ? host.querySelectorAll('[data-testid="well-b-block"]').length : -1,
+            };
+          },
+          bPane,
+          marker,
+          "the session that wrote the output above is still running",
+          "Blocks resume from here",
+        );
+
+        // And one command in the reattached pane, because what a reader needs to know is
+        // not only that the column came back empty but whether it starts again at all.
+        const afterTag = `${tag}after`;
+        await runInLivePane(`seq ${B_ROWS_PER_BLOCK} ; : ${afterTag}-1`);
+        await waitForBlock(`seq ${B_ROWS_PER_BLOCK} ; : ${afterTag}-1`, 120_000);
+        await browser.waitUntil(async () => (await wellB()).instances >= 1, {
+          timeout: 60_000,
+          timeoutMsg: "the reattached pane drew no card for the command that followed",
+        });
+        const afterTheNextCommand = await wellB();
+
+        replay = {
+          supervisor: supervisor.supervisor,
+          session,
+          session_was_saved_before_the_kill: sessionWasSaved,
+          saved_at_the_window_inherited: savedAfterRelaunch,
+          // A newer snapshot than the pre-kill one carrying the same supervisor id, which is
+          // what says the pane was handed back rather than replaced.
+          pane_after_the_kill_is_the_same_session: sameSession,
+          saved_at_before_the_kill: savedBefore,
+          saved_at_after_the_kill: await savedAt(),
+          daemon_status_before_the_kill: daemonBefore,
+          daemon_status_after_the_kill: daemonCommand("status").output.trim(),
+          supervisor_after_the_kill: (
+            await ipc<{ supervisor: { kind: string; reason: string | null } }>("environment")
+          ).supervisor,
+          saved_panes_after_the_kill: (await savedPanes()).map((pane) => pane.backendId ?? "none"),
+          killed_pid: killed,
+          new_pid: appPid(),
+          max_replay_bytes: 256 * 1024,
+          flood_rows_asked_for: 20_000,
+          cards_before_the_flood: beforeTheKill.cards,
+          cards_after_the_flood: beforeTheKillAgain.cards,
+          // A Block twice the pane's scrollback gets no card at all: its own first row has
+          // been trimmed out of the buffer by the time it ends, so there is no range to copy
+          // and `WellB` draws nothing rather than drawing part of it. Recorded here because
+          // it is the first place the spec produces a Block that big.
+          the_flood_got_a_card: beforeTheKillAgain.cards > beforeTheKill.cards,
+          live_scrollback_rows: beforeTheKillAgain.bufferLength,
+          live_buffer_before_the_kill: beforeTheKillAgain.bufferLength,
+          after_the_kill: afterTheKill,
+          after_the_next_command: {
+            cards: afterTheNextCommand.cards,
+            instances: afterTheNextCommand.instances,
+            replayed_rows_still_in_the_live_terminal:
+              afterTheKill?.replayedRowsInTheLiveTerminal ?? 0,
+          },
+        };
+      }
+    } catch (error) {
+      replay = notTaken(
+        `the reattach half did not finish: ${error instanceof Error ? error.message : String(error)}`,
+        {
+          daemon_started: bDaemonStarted,
+          daemon_status_now: daemonCommand("status").output.trim(),
+          application_alive: appPid() !== null,
+        },
+      );
+    }
+
+    recordB(
+      4,
+      "the reattach replay and a TUI opening mid-Block",
+      taken({
+        tui: onTheAlternateScreen
+          ? {
+              command: tui,
+              while_it_ran: whileTheTuiRan,
+              after_it: afterTheTui,
+            }
+          : notTaken(
+              "vim never took the alternate screen in this window, so the mid-Block TUI " +
+                "half was not observed",
+              { command: tui, after_it: afterTheTui },
+            ),
+        replay,
+      }),
+    );
+
+    if (onTheAlternateScreen) {
+      // The two claims of the TUI half, asserted rather than only recorded: the live
+      // terminal is where a running program is drawn, and the card that follows says
+      // where those rows were instead of drawing an empty terminal.
+      expect(whileTheTuiRan?.bufferType).toBe("alternate");
+      expect(afterTheTui.blocks.some((block) => block.altScreen && !block.hasContent)).toBe(true);
+    }
   });
 });
