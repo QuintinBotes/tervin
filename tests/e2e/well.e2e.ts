@@ -19,12 +19,16 @@
  *
  * ## This window is hidden, and everything below follows from that
  *
- * `document.visibilityState` on the harness's window is `hidden`, `document.hidden` is
- * true, and `document.timeline.currentTime` was frozen at 166 ms across four seconds.
- * **WebKit services no `requestAnimationFrame` callback for it at all**: a sampler that
- * asked for frames recorded none in two seconds, and five WKWebView snapshots did not
- * drive one either. `visual.ts` records the same fact from the other side, where a
- * transition that never advances is what made `settleAnimations` necessary.
+ * `visibility()` below is the instrument, and it is one round trip, a `browser.pause` of a
+ * second, and a second round trip: it starts a sampler on the real `requestAnimationFrame`,
+ * waits, and reads the count. On the measured run it read **0 frames in that second**,
+ * with `document.visibilityState` answering `hidden`, `document.hidden` true,
+ * `document.timeline.currentTime` frozen at 168 ms, and `CGSSessionScreenIsLocked` true in
+ * `IOConsoleUsers`, which is the cause: **WebKit services no `requestAnimationFrame`
+ * callback for the window of a locked session.** A throwaway probe on the same machine
+ * added the fact this file cannot show on its own, that five WKWebView snapshots in a row
+ * drive no frame either. `visual.ts` records the same behaviour from the other side, where
+ * a transition that never advances is what made `settleAnimations` necessary.
  *
  * So a display-frame reading cannot be taken here, and row 6's is written as not taken.
  * What can be taken is the *work* a frame does, because that work is ordinary JavaScript
@@ -88,7 +92,9 @@ import {
 import { median, residentProcesses, residentTotalKib } from "./renderer-comparison";
 import { clearRendererState, macosProductVersion, settle } from "./visual";
 import {
+  FRAME_BUDGET_MS,
   appendWellRun,
+  deltasFrom,
   deviceRectFrom,
   frameStats,
   headCommit,
@@ -123,7 +129,15 @@ const RUNS = Math.max(1, Number(process.env.TERVIN_WELL_RUNS ?? "5") || 1);
 const BLOCKS = Math.max(1, Number(process.env.TERVIN_WELL_BLOCKS ?? "500") || 1);
 const ROWS_PER_BLOCK = 19;
 
-/** How many commands are typed into the pane before waiting for the shell to catch up. */
+/**
+ * How many commands are typed into the pane before waiting for the shell to catch up.
+ *
+ * Twenty-five, which is about 350 bytes of `seq 19 ; : <n>` in one `addValue`, comfortably
+ * inside the pseudo-terminal's input buffer and far from the point where the far side
+ * starts dropping what it was sent. The chunk is also what bounds a failure: each one is
+ * waited for by its own last command, matched whole, so a dropped character fails at the
+ * chunk that dropped it rather than five hundred commands later with nothing to say which.
+ */
 const BLOCK_CHUNK = 25;
 
 /** Frames pumped per sampling run. Sixty, which is a second of a display that ran. */
@@ -156,7 +170,16 @@ const YES_PANES = 12;
  */
 const ELEMENT_PASS_STEPS = 25;
 
-/** The decoration counts row 2 sweeps through, on top of what the Blocks registered. */
+/**
+ * The decoration counts row 2 sweeps through, on top of what the Blocks registered.
+ *
+ * Zero is the population the product itself reaches, which is the only figure in the sweep
+ * a user ever has. Ten thousand is the brief's own number, one bottom-layer decoration per
+ * row of 500 Blocks of 20 rows, which is what the row exists to price. Two thousand and
+ * five thousand are between them because two points are a line through anything: the shape
+ * of the curve is the finding, and it turned out not to be a line. Two thousand is also
+ * `MAX_ROW_TINTS`' own value, so that step is the shipped bound doubled.
+ */
 const EXTRA_DECORATIONS = [0, 2_000, 5_000, 10_000];
 
 /** What the `before` hook established, for the scenarios to read. */
@@ -225,13 +248,18 @@ async function visibility(): Promise<{
 }> {
   const before = await browser.execute(function () {
     const w = window as unknown as {
-      __idleFrames?: number;
+      __idle?: { frames: number; stop: boolean };
       __realRaf?: typeof requestAnimationFrame;
     };
-    w.__idleFrames = 0;
+    // A flag rather than an id, because the loop re-arms itself: cancelling the frame it
+    // is waiting on leaves the next one already asked for. The teardown sets it, so a
+    // window that *is* painting is not left counting frames for the rest of the session.
+    const state = { frames: 0, stop: false };
+    w.__idle = state;
     const raf = w.__realRaf ?? window.requestAnimationFrame.bind(window);
     const tick = (): void => {
-      w.__idleFrames = (w.__idleFrames ?? 0) + 1;
+      if (state.stop) return;
+      state.frames += 1;
       raf(tick);
     };
     raf(tick);
@@ -244,7 +272,10 @@ async function visibility(): Promise<{
   });
   await browser.pause(1_000);
   const frames = await browser.execute(function () {
-    return (window as unknown as { __idleFrames?: number }).__idleFrames ?? 0;
+    const state = (window as unknown as { __idle?: { frames: number; stop: boolean } }).__idle;
+    if (!state) return 0;
+    state.stop = true;
+    return state.frames;
   });
   // Read from outside the window, because it is the reason the two numbers above read
   // the way they do: WebKit paints nothing for the window of a locked session.
@@ -263,11 +294,19 @@ async function installFrameQueue(): Promise<void> {
     const w = window as unknown as {
       __pump?: { queue: [number, FrameRequestCallback][]; next: number };
       __realRaf?: typeof requestAnimationFrame;
+      __nativeRaf?: typeof requestAnimationFrame;
+      __nativeCaf?: typeof cancelAnimationFrame;
     };
     if (w.__pump) return;
     const state = { queue: [] as [number, FrameRequestCallback][], next: 1 };
     w.__pump = state;
+    // Two references to the same function and they are not interchangeable. `__realRaf` is
+    // bound and is what this spec's own samplers call; `__nativeRaf` and `__nativeCaf` are
+    // the property values themselves, which is what the teardown has to put back for the
+    // window to be as it was found rather than nearly so.
     w.__realRaf = window.requestAnimationFrame.bind(window);
+    w.__nativeRaf = window.requestAnimationFrame;
+    w.__nativeCaf = window.cancelAnimationFrame;
     window.requestAnimationFrame = ((callback: FrameRequestCallback) => {
       const id = state.next++;
       state.queue.push([id, callback]);
@@ -471,6 +510,47 @@ async function sampleFrames(frames = FRAMES_PER_RUN): Promise<{
 }
 
 /**
+ * Watch the *real* animation frame for as long as the caller lets it run.
+ *
+ * This is the instrument row 6 is actually about, and it is separate from `pump` for the
+ * reason the row exists: a frame delta is a property of a window that is painting, and
+ * pumping a queue cannot produce one. On the measured run it returned nothing, because
+ * the machine's screen was locked. On a machine that is awake it returns the timestamps
+ * the row asks to be told the fraction of, and the scenario publishes those instead.
+ *
+ * `__realRaf` rather than `window.requestAnimationFrame`, which by this point is the
+ * harness's queue.
+ */
+async function startRealFrames(): Promise<void> {
+  await browser.execute(function () {
+    const w = window as unknown as {
+      __realRaf?: typeof requestAnimationFrame;
+      __realFrames?: { stamps: number[]; stop: boolean };
+    };
+    const raf = w.__realRaf ?? window.requestAnimationFrame.bind(window);
+    const state = { stamps: [] as number[], stop: false };
+    w.__realFrames = state;
+    const tick = (stamp: number): void => {
+      if (state.stop) return;
+      state.stamps.push(stamp);
+      raf(tick);
+    };
+    raf(tick);
+  });
+}
+
+/** The timestamps that sampler collected, and it stops when they are read. */
+async function readRealFrames(): Promise<number[]> {
+  return await browser.execute(function () {
+    const state = (window as unknown as { __realFrames?: { stamps: number[]; stop: boolean } })
+      .__realFrames;
+    if (!state) return [];
+    state.stop = true;
+    return state.stamps.slice();
+  });
+}
+
+/**
  * Register `count` more decorations of the shape a row tint has, spread over the buffer.
  *
  * The same options `blockcards.ts` registers a tint with, because the walk's cost is a
@@ -544,6 +624,11 @@ async function createElements(): Promise<number> {
   // Sliced, because one round trip has 120 seconds before WebDriver gives up on it and a
   // pass over ten thousand rows at thirteen thousand decorations took longer than that.
   // The slices are frames of the same pass; nothing is reset between them.
+  //
+  // Two hundred slices of `ELEMENT_PASS_STEPS` screens is 5,000 screens, which at this
+  // pane's sixteen rows is eighty thousand lines and eight times the largest buffer this
+  // spec makes. It is a bound rather than a budget: a buffer that stopped advancing ends
+  // the loop with an element count the caller can fail on instead of running for ever.
   for (let slice = 0; slice < 200; slice++) {
     const done = await browser.execute(function (paneId: string, steps: number, first: boolean) {
       const w = window as unknown as {
@@ -699,37 +784,98 @@ describe("The glass well, form A, measured", () => {
   });
 
   after(async () => {
-    // The pin comes off unconditionally: WKWebView keeps this page's localStorage under
-    // the developer's own home, so a pin left here outlives the run and every run after
-    // it. See `unpinRenderer` in renderer-comparison.e2e.ts.
-    await clearRendererState();
-    if (hooked) {
-      await removeExtras();
-      await browser.execute(function (paneId: string) {
+    try {
+      // The pin comes off unconditionally: WKWebView keeps this page's localStorage under
+      // the developer's own home, so a pin left here outlives the run and every run after
+      // it. See `unpinRenderer` in renderer-comparison.e2e.ts.
+      await clearRendererState();
+      if (hooked) {
+        await removeExtras();
+        await browser.execute(function (paneId: string) {
+          const w = window as unknown as {
+            __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+            __well?: { probes?: (() => void)[] };
+          };
+          for (const dispose of w.__well?.probes ?? []) dispose();
+          if (w.__well) w.__well.probes = [];
+          const term = w.__tervinWell.handles.get(paneId)?.term;
+          if (term) term.options.allowTransparency = false;
+        }, pane);
+      }
+      // Every pane this spec opened goes back, so the specs after it photograph a window
+      // this one did not fill with ten thousand rows.
+      for (let attempt = 0; attempt < YES_PANES + 4; attempt++) {
+        const open = await paneIds();
+        if (open.length <= 1) break;
+        await browser.keys([Key.Command, "w"]);
+        await browser.waitUntil(async () => (await paneIds()).length < open.length, {
+          timeout: 20_000,
+          timeoutMsg: "⌘W did not close a pane this spec opened",
+        });
+      }
+    } finally {
+      // **Unconditional, and in a `finally`.** `installFrameQueue` runs in `before`,
+      // ahead of anything that could decide whether the measurement hook exists, so
+      // gating this on `hooked` left the window of a hookless build with a
+      // `requestAnimationFrame` that queues and nobody flushing it: every spec after this
+      // one in the same session would have had a terminal that never renders and a
+      // transition that never ends. `cancelAnimationFrame` was replaced too and was
+      // restored on neither branch.
+      //
+      // The property values go back rather than bound copies of them, and the check below
+      // is identity: "nearly the original" is the kind of restore nobody notices is wrong.
+      const restored = await browser.execute(function () {
         const w = window as unknown as {
-          __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
-          __well?: { probes?: (() => void)[] };
-          __realRaf?: typeof requestAnimationFrame;
+          __pump?: unknown;
+          __nativeRaf?: typeof requestAnimationFrame;
+          __nativeCaf?: typeof cancelAnimationFrame;
+          __idle?: { stop: boolean };
+          __realFrames?: { stop: boolean };
         };
-        for (const dispose of w.__well?.probes ?? []) dispose();
-        if (w.__well) w.__well.probes = [];
-        const term = w.__tervinWell.handles.get(paneId)?.term;
-        if (term) term.options.allowTransparency = false;
-        // The real animation frame goes back, so a spec after this one is not left with a
-        // window whose frames only run when somebody asks.
-        if (w.__realRaf) window.requestAnimationFrame = w.__realRaf;
-      }, pane);
-    }
-    // Every pane this spec opened goes back, so the specs after it photograph a window
-    // this one did not fill with ten thousand rows.
-    for (let attempt = 0; attempt < YES_PANES + 4; attempt++) {
-      const open = await paneIds();
-      if (open.length <= 1) break;
-      await browser.keys([Key.Command, "w"]);
-      await browser.waitUntil(async () => (await paneIds()).length < open.length, {
-        timeout: 20_000,
-        timeoutMsg: "⌘W did not close a pane this spec opened",
+        if (w.__nativeRaf) window.requestAnimationFrame = w.__nativeRaf;
+        if (w.__nativeCaf) window.cancelAnimationFrame = w.__nativeCaf;
+        // Both self-rearming samplers are told to stop. On a window that is painting they
+        // would otherwise run for the rest of the session.
+        if (w.__idle) w.__idle.stop = true;
+        if (w.__realFrames) w.__realFrames.stop = true;
+        delete w.__pump;
+        return {
+          installed: w.__nativeRaf !== undefined,
+          rafIsTheOriginal: window.requestAnimationFrame === w.__nativeRaf,
+          cafIsTheOriginal: window.cancelAnimationFrame === w.__nativeCaf,
+          queueGone: w.__pump === undefined,
+        };
       });
+
+      // And the keyboard goes back into a terminal, which is the other thing this spec
+      // changes about the window for everyone after it. Row 7 ends on a real click on the
+      // header's chevron, and a click on a button is DOM focus leaving the terminal, so
+      // xterm drops the `focus` class that `pane.ts`'s `typeInPane` resolves through.
+      // Measured rather than reasoned: run straight after this spec, `persistence.e2e.ts`
+      // failed its own `before` hook with "no terminal pane had keyboard focus".
+      //
+      // After the globals above and before the assertions below, so that a window this
+      // cannot re-focus still gets its animation frame back.
+      const survivor = (await paneIds())[0];
+      if (survivor) {
+        const textarea = await $(`[data-pane="${survivor}"] .xterm-helper-textarea`);
+        if (await textarea.isExisting()) {
+          await textarea.click();
+          await browser.waitUntil(
+            async () =>
+              (await $$(`[data-pane="${survivor}"] .xterm.focus`).getElements()).length === 1,
+            {
+              timeout: 20_000,
+              timeoutMsg: `the surviving pane ${survivor} would not take the keyboard back`,
+            },
+          );
+        }
+      }
+
+      expect(restored.installed).toBe(true);
+      expect(restored.rafIsTheOriginal).toBe(true);
+      expect(restored.cafIsTheOriginal).toBe(true);
+      expect(restored.queueGone).toBe(true);
     }
   });
 
@@ -1371,7 +1517,18 @@ describe("The glass well, form A, measured", () => {
       4,
       "selection, copy, search and composition under the header",
       taken({
-        drag_through_the_header: { ...dragged, empty: dragged.selected.length === 0 },
+        // A refusal rather than a field reading `empty: true`, which is what this used to
+        // be: the drag selected nothing *and so did the control two rows above it*, so
+        // what this sub-claim has is an instrument that cannot select rather than a
+        // finding about the header. `notTaken` is what says that, and it carries what was
+        // seen so the next person has the elements the pointer actually found.
+        drag_through_the_header: notTaken(
+          "a synthetic mouse press and two moves make no selection in this WebView. The " +
+            "control, the identical drag two rows higher where no header is drawn, " +
+            "selected nothing either, so this measures the instrument and not the card. " +
+            "The row needs a real pointer and has not had one.",
+          { ...dragged, empty: dragged.selected.length === 0 },
+        ),
         copy_of_the_prompt_row: promptRow,
         search_for_the_output_said: searchSaid,
         composition: { ...composition, overlaps_the_header: overlaps },
@@ -1381,7 +1538,7 @@ describe("The glass well, form A, measured", () => {
     expect(promptRow.line).toBeGreaterThanOrEqual(0);
   });
 
-  it("(6) is asked about sixty frames a second, and this window paints none", async function () {
+  it("(6) is asked about sixty frames a second, and answers only if the window paints", async function () {
     this.timeout(30 * 60_000);
     if (!hooked) {
       noHook(6, "sixty frames a second at twelve panes of yes", "the terminals of twelve panes");
@@ -1406,6 +1563,9 @@ describe("The glass well, form A, measured", () => {
     const runs: (ReturnType<typeof frameStats> | null)[] = [];
     const carried: number[] = [];
     let floodedRss = idleRss;
+    // Started before the first flood and read after the last, so it spans every second of
+    // load rather than a window inside it. What it collects is the row's own question.
+    await startRealFrames();
     for (let run = 0; run < RUNS; run++) {
       for (const id of panes) {
         await typeInNamedPane(id, `yes tervin | head -n ${YES_LINES}\n`);
@@ -1434,6 +1594,12 @@ describe("The glass well, form A, measured", () => {
     const measured = runs.filter((run): run is ReturnType<typeof frameStats> => run !== null);
     expect(measured.length).toBeGreaterThan(0);
 
+    // The reading the row was asked for, if this window painted anything at all while
+    // twelve shells were writing to it.
+    const stamps = await readRealFrames();
+    const deltas = deltasFrom(stamps);
+    const painted = deltas.length > 0 ? frameStats(deltas) : null;
+
     // An interrupt through `term.input`, which is the door `onData` watches and the one
     // typing ends on, so each shell is asked to stop the way a person asks it to. Written
     // as a character code rather than as the byte itself, because a control character in
@@ -1447,37 +1613,51 @@ describe("The glass well, form A, measured", () => {
     await browser.pause(3_000);
     await pump(4);
 
+    // What the row saw, either way. It is the same object under `readings` when the
+    // window painted and under `observed` when it did not, so a reader comparing two runs
+    // is comparing the same fields.
+    const seen = {
+      budget_ms: FRAME_BUDGET_MS,
+      painted_frames: stamps.length,
+      painted: painted,
+      yes_lines_per_pane_per_run: YES_LINES,
+      panes: panes.length,
+      runs: RUNS,
+      frames_pumped_per_run: YES_FRAMES,
+      frames_that_carried_work: carried,
+      idle_frames_that_carried_work: idleFrames.filter((f) => f.callbacks > 0).length,
+      idle_frame_ms: {
+        median: median(idleFrames.map((f) => f.ms)),
+        range: rangeOf(idleFrames.map((f) => f.ms)),
+      },
+      flooded_frame_ms: {
+        median: median(measured.map((r) => r.medianMs)),
+        range: rangeOf(measured.map((r) => r.medianMs)),
+      },
+      flooded_worst_frame_ms: rangeOf(measured.map((r) => r.maxMs))[1],
+      flooded_runs: runs,
+      idle_rss_kib: idleRss.kib,
+      flooded_rss_kib: floodedRss.kib,
+      processes: floodedRss.counted,
+      measured_pane_after: grew,
+    };
+
+    // Not `taken({ asked_for: notTaken(...) })`, which is what this row used to be: that
+    // wrote a refusal inside a reading and left `well.json` saying measurement 6 was
+    // taken. The row is refused or it is not, and the observations ride along either way.
     record(
       6,
       "sixty frames a second at twelve panes of yes",
-      taken({
-        asked_for: notTaken(
-          "the fraction of frame deltas under 16.7 ms, which needs a window WebKit is " +
-            "painting. This one is hidden and is served no animation frame at all, so " +
-            "there are no deltas to take a fraction of. What is below is the work a " +
-            "frame does, pumped, which is a floor on the cost and not a frame rate.",
-        ),
-        yes_lines_per_pane_per_run: YES_LINES,
-        panes: panes.length,
-        runs: RUNS,
-        frames_pumped_per_run: YES_FRAMES,
-        frames_that_carried_work: carried,
-        idle_frames_that_carried_work: idleFrames.filter((f) => f.callbacks > 0).length,
-        idle_frame_ms: {
-          median: median(idleFrames.map((f) => f.ms)),
-          range: rangeOf(idleFrames.map((f) => f.ms)),
-        },
-        flooded_frame_ms: {
-          median: median(measured.map((r) => r.medianMs)),
-          range: rangeOf(measured.map((r) => r.medianMs)),
-        },
-        flooded_worst_frame_ms: rangeOf(measured.map((r) => r.maxMs))[1],
-        flooded_runs: runs,
-        idle_rss_kib: idleRss.kib,
-        flooded_rss_kib: floodedRss.kib,
-        processes: floodedRss.counted,
-        measured_pane_after: grew,
-      }),
+      painted
+        ? taken(seen)
+        : notTaken(
+            "the fraction of frame deltas under 16.7 ms, which needs a window WebKit is " +
+              "painting. This one is hidden, is served no animation frame at all, and " +
+              "collected no timestamp in the whole of the load, so there are no deltas " +
+              "to take a fraction of. What is under `observed` is the work a frame does, " +
+              "pumped by the harness, which is a floor on the cost and not a frame rate.",
+            seen,
+          ),
     );
 
     expect(measured.every((r) => r.frames > 0)).toBe(true);

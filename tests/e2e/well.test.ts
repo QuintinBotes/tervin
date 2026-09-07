@@ -113,6 +113,25 @@ describe("a measurement that could not be taken", () => {
     expect(read.taken).toBe(true);
     expect(notTaken("no glass to time").taken).toBe(false);
   });
+
+  it("may carry what was seen while failing, and is still not taken", () => {
+    // The case row 6 is: the question was not answered, and something was watched anyway.
+    // What must not happen is that carrying the observation turns the row into a reading.
+    const refused = notTaken("this window paints no frames", { worstFrameMs: 32 });
+    expect(refused.taken).toBe(false);
+    expect(refused).toEqual({
+      taken: false,
+      reason: "this window paints no frames",
+      observed: { worstFrameMs: 32 },
+    });
+  });
+
+  it("carries no observation field at all when there was nothing to carry", () => {
+    // `undefined` would serialise out of the artefact anyway; the point is that a reader
+    // of `well.json` cannot tell an absent observation from one that was recorded as
+    // nothing, so the key is absent rather than null.
+    expect(Object.hasOwn(notTaken("no panel to time"), "observed")).toBe(false);
+  });
 });
 
 describe("the sentence every number is qualified by", () => {

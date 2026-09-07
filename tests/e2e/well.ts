@@ -181,13 +181,22 @@ export function rangeOf(values: number[]): [number, number] {
  * Two shapes rather than a nullable number, so a reading with nothing in it cannot be
  * written down without saying why. The honesty rule in the shape of a type, and the
  * refusal below is what makes it more than a field name.
+ *
+ * A refused reading may still carry what *was* seen, in `observed`. That is not a way
+ * back to `taken`: the row stays refused and a reader parsing `well.json` sees a
+ * measurement that was not taken, which is the whole point of the split. It exists because
+ * a row can fail to answer the question it was asked and still have looked at something,
+ * and throwing that away would leave the next person with the refusal and no evidence.
  */
 export type Reading =
   | { taken: true; readings: unknown }
-  | { taken: false; reason: string };
+  | { taken: false; reason: string; observed?: unknown };
 
-/** A measurement that was not taken, with the reason it was not. */
-export function notTaken(reason: string): Reading {
+/**
+ * A measurement that was not taken, with the reason it was not, and optionally what was
+ * seen while failing to take it.
+ */
+export function notTaken(reason: string, observed?: unknown): Reading {
   const said = reason.trim();
   if (said.length === 0) {
     throw new Error(
@@ -195,7 +204,9 @@ export function notTaken(reason: string): Reading {
         "leaving the row out",
     );
   }
-  return { taken: false, reason: said };
+  return observed === undefined
+    ? { taken: false, reason: said }
+    : { taken: false, reason: said, observed };
 }
 
 /** A measurement that was taken, and what it read. */

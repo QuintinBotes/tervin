@@ -424,20 +424,37 @@ the rows were printed.
 | 7,988 | 5,000 more | **1.55** (1.50–1.70) | **1.83** (1.80–1.87) | 680,016 KiB |
 | 12,988 | 10,000 more, which is the brief's figure | **29.78** (25.15–33.33) | **32.48** (26.98–35.53) | 801,232 KiB |
 
+**Both caveats from the method bite hardest here.** Every figure in that table is a pumped
+frame, so it is the JavaScript and the DOM writes a frame does and not what a visible window
+would then composite: **a floor**. And the probe decorations that time the walk were
+registered through the temporary `window.__tervinWell`, which is reverted, so this row
+cannot be re-taken on the tree as committed without putting the hook back.
+
 **The first three rows are a straight line and the fourth is a cliff.** Up to eight thousand
 elements the walk costs about 0.2 microseconds each and the whole frame stays under two
 milliseconds. At thirteen thousand it is thirty, which is two frames of a sixty hertz
-display for the walk alone, and the cliff was in both runs that reached it (the run before
-this one read 30.18 ms with a range of 26.90 to 68.28). That is the same order xterm's own
-tracker filed #4911 and #5176 at, and it is why `MAX_ROW_TINTS` exists.
+display for the walk alone, and the cliff was in every one of the three runs that reached
+it: 26.47 ms, then 30.18, then the 29.78 above, the first two spanning as wide as 2.88 to
+50.52 and 26.90 to 68.28. That is the same order xterm's own tracker filed #4911 and #5176
+at, and it is why `MAX_ROW_TINTS` exists.
 
-**What `handles.cards`' bound becomes: `MAX_ROW_TINTS` stays at 2,000.** It was set an order
-below the range those bug reports name and with no measurement behind it; the measurement
-now says the shipped value lands at 2,988 elements and 0.67 ms, comfortably inside a frame,
-and that the number must not approach ten thousand. There is room to raise it to 5,000 tints
-if a card's fill is ever worth two milliseconds of every frame, and there is no room at all
-above that. The card bound, `MAX_CARDS`, is not what binds: 500 cards is 1,000 of the
-elements above and the tints are the other two thirds.
+**What the bound becomes: `MAX_ROW_TINTS` stays at 2,000.** It was set an order below the
+range those bug reports name and with no measurement behind it; the measurement now says
+the shipped value lands at 2,988 elements and 0.67 ms, comfortably inside a frame, and that
+the number must not approach ten thousand. There is room to raise it to 5,000 tints if a
+card's fill is ever worth two milliseconds of every frame, and there is no room at all above
+that. The other bound in `blockcards.ts`, `MAX_CARDS`, is not what binds: 500 cards is 1,000
+of the elements above and the tints are the other two thirds. **The brief for this task
+called that bound `handles.cards`, and no such field exists**: `handles.marks` is the pane's
+own index of Block markers, bounded at 500 in `TerminalPane.tsx`, which Command-Up and
+Command-Down walk and which Task 2 deliberately kept apart from the card registry. It is not
+what this row moves.
+
+**One sentence in the product is now stale and this commit could not edit it.**
+`MAX_ROW_TINTS`' own docblock in `ui/src/terminal/blockcards.ts` still reads "Nothing here
+has been measured yet ... and Task 3's measurement (2) is what may move it". Measurement (2)
+is above, and it settles the number rather than moving it. This task measures and does not
+touch `ui/src`, so the correction is owed by the next commit that touches form A.
 
 **Memory is `ps` rather than `performance.memory`, which this WKWebView does not expose.**
 `js_heap_available` is false in the artefact and the row is the summed resident set of the
@@ -529,6 +546,11 @@ one narrower and one wider.
 | disposing every path span | `disposePathsOn`, timed either side | **under 1 ms** (0–0) |
 | re-registering them | `refreshPaths`, timed either side | **1 ms** (1–3) |
 | the column change itself | `term.resize(cols ± 1, rows)`, timed either side | **18 ms** (4–52) |
+
+These three are pumped-frame figures like the rest, and the same two caveats hold: each is a
+floor rather than the whole cost, and all three were timed by calling `disposePathsOn`,
+`refreshPaths` and `pathSpansOn` through the temporary `window.__tervinWell` that this
+commit reverts, so re-taking the row means putting the hook back.
 
 **The path decorations are not the cost of a resize; xterm's reflow of ten thousand lines
 is.** The pane's own reaction to `onResize` is `disposePathsOn`, which did not reach a
