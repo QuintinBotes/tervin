@@ -250,6 +250,29 @@ export function lineFromSupervisorLost(paneId: string, reason: string, at: strin
   };
 }
 
+/**
+ * Losing row ownership does not mean the command failed, so recovery is a warning
+ * naming the observed backlog and its visible cost, without guessing which channel lost data.
+ */
+export function lineFromPairingReset(
+  paneId: string,
+  unpaired: number,
+  direction: "marks" | "events",
+  at: string,
+): LogLine {
+  const pending = direction === "marks"
+    ? "terminal marks without matching Block events"
+    : "Block events without matching terminal marks";
+  return {
+    at,
+    source: "pty",
+    severity: "warning",
+    text: `pane ${paneId}: counted ${unpaired} command starts from ${pending}; ` +
+      "released the unpaired starts, so Blocks in flight may show their headers at the cursor.",
+    raw: null,
+  };
+}
+
 /** What the three controls are set to. */
 export interface LogFilter {
   /** One severity, or null for every severity. */

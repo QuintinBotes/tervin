@@ -821,13 +821,19 @@ in this run hold the command line *twice*, which is a range that began a row too
 fix is doing what it says on a pane running one command at a time and something else is
 happening when many start at once.
 
-**The candidate, untested here.** `MAX_PENDING_BLOCK_ROWS` in `TerminalPane.tsx` is 8: it
-bounds the prompt rows a pane holds for Blocks whose `block://started` has not arrived, and
-past it the oldest is dropped. This scenario submits its commands ten lines at a time, which
-is more than that queue holds, so the marks and the events can stop pairing exactly where
-the counts fall down. **Nothing here tested it**: doing so means running the sweep at a chunk
-under the bound, and that is a different measurement from the one this row is. It is written
-as the next thing to try rather than as a cause.
+**The pairing tested against a burst.** `ui/src/components/terminal-blockcards.dom.test.tsx`
+drives a real xterm with ten and twenty commands, with all marks parsed before the events,
+in `opens_every_block_on_its_own_prompt_row_when_a_10_command_burst_precedes_the_events`
+and `opens_every_block_on_its_own_prompt_row_when_a_20_command_burst_precedes_the_events`.
+On the old code, crossing eight discarded the queue and every Block missed its own prompt:
+the first Block in the ten-command burst took command 10's row, the first two in the
+twenty-command burst took commands 19 and 20's rows, and the rest fell to the cursor.
+Both cases now pass because ordinary bursts retain every unpaired start and event credit.
+A separate tripwire, `MAX_UNPAIRED_BLOCK_STARTS` at 1,024, sits far beyond the observed
+bursts and provides recovery when the backlog suggests a pairing defect: the 1,025th
+unmatched start releases both sides and records the loss and the cursor-header fallback
+in the Debug feed. That threshold is a recovery policy, not proof that a channel lost data.
+**The fifty-card measurement itself was not repeated.**
 
 ### (4) The replay lands in the live terminal, and the column comes back empty
 

@@ -113,7 +113,7 @@ import {
   type LinkMatch,
 } from "../lib/links";
 import { endPaneMove, paneIsMoving } from "../lib/panemove";
-import { lineFromPaneExit, lineFromSupervisorLost } from "../lib/logfeed";
+import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "../lib/logfeed";
 // The same walk the keyboard uses to step between panes, so the number the well's
 // header draws is the position ⌥⌘→ counts to rather than a second ordering of its own.
 import { listPanes, paneNameId } from "../lib/panes";
@@ -174,28 +174,18 @@ interface Props {
 const EMPTY_CARDS: ReturnType<typeof cardsOn> = [];
 
 /**
- * The most command starts a pane holds unpaired, in either direction.
+ * A tripwire for channels that have stopped pairing, far beyond the bursts observed in
+ * the running app: ten command lines in the harness, with unbracketed pasted scripts
+ * expected to be tens of lines. Every live `133;C` produces a `BlockEvent::Started`, so
+ * a lead beyond 1,024 is treated as a pairing defect rather than normal transport latency.
  *
- * Eight, and the number is a threshold rather than a capacity: an entry is removed by the
- * event that pairs with it and that event is one round trip away, so eight outstanding is
- * already well past the gap this exists to cover. Two things carry it there, and they are
- * not the same. Bytes reaching this terminal that the backend never read, which a
- * supervisor's replay is, put marks in that no event will ever claim. A burst of command
- * lines submitted faster than the events come back, which a paste into a shell with
- * bracketed paste off produces, puts real marks in that are all owed one.
- *
- * **They cannot be told apart from here, so reaching the ceiling is treated as neither:
- * the queue and the credit are dropped together and the Blocks that straddle the reset
- * fall back to the cursor at event time**, which is what shipped before any of this
- * existed and is at least a row the pane can see. That holds through two resets in one
- * burst; past sixteen unpaired marks the events that follow can claim a later command's
- * mark, so a header lands on that command's prompt row, which is the price of a bound
- * rather than a growing list. Dropping the oldest entry instead would
- * go on handing out rows and they would be other commands' rows, silently, for as long as
- * the pane lived. An entry nobody claims also pins its row against a scrollback trim,
- * which is the second reason there is a ceiling at all.
+ * Keeping that many starts preserves ordinary bursts; the 1,025th releases both sides
+ * and itself, with a Debug warning about cursor headers. This bounds an excessive
+ * backlog without silently turning it into another command's prompt. The number is a
+ * recovery policy, not proof of a lost event: a sufficiently large real paste or delay
+ * can reach it too, and a fixed smaller offset can stay below it indefinitely.
  */
-const MAX_PENDING_BLOCK_ROWS = 8;
+const MAX_UNPAIRED_BLOCK_STARTS = 1024;
 
 /** Per-pane handles, held outside React so effects can reach them cheaply. */
 interface Handles {
@@ -261,7 +251,27 @@ interface Handles {
    * counted: its own event would find the list empty and the *next* command's row would
    * be handed out one Block early, for the rest of the pane's life. Keeping the entry and
    * saying the row is unknown is the same rule the event vocabulary follows when it
-   * cannot classify something. Bounded by `MAX_PENDING_BLOCK_ROWS`.
+   * cannot classify something. A trimmed marker becomes null for the same reason:
+   * losing a row does not mean its event has arrived.
+   *
+   * **Ordinary bursts retain every start.** With ten marks before any events, the former
+   * bound of eight gave Block 1 command 10's row and the other nine Blocks the cursor row;
+   * the real-xterm ten- and twenty-command cases in `terminal-blockcards.dom.test.tsx`
+   * hold this against another reset inside those bursts.
+   *
+   * The FIFO and `blockStartsAhead` preserve the difference between the monotonically
+   * counted starts on the two channels. While marks and events are one to one and each
+   * channel stays in order and neither exceeds `MAX_UNPAIRED_BLOCK_STARTS`, event n
+   * consumes mark n or leaves one credit for its later mark. A live prompt marker parsed
+   * before the event is therefore that Block's own row; an absent or trimmed row still
+   * needs the cursor fallback.
+   * Unmatched marks cost one marker reference or null each until their events arrive.
+   * xterm still trims their rows normally. An excessive backlog releases both sides and
+   * reports the loss in Debug, because retaining it would perpetuate wrong row ownership.
+   * This recovery abandons the ordering guarantee for starts in flight; the transports
+   * carry no shared ordinal that could identify a late start from before the reset.
+   * A supervisor's replay is a known discontinuity, so its queued write callback clears
+   * both sides after the replay bytes have actually been parsed.
    */
   blockStartRows: (IMarker | null)[];
   /**
@@ -269,15 +279,12 @@ interface Handles {
    * parsed here.
    *
    * The two travel on different channels and either can win, which is why the list above
-   * is not enough on its own. When the event wins, the shell is still sitting at the
-   * prompt it started from, nothing has been echoed onto that row, and the cursor is the
-   * right answer; what would go wrong is the *next* Block, because the mark for this one
-   * arrives afterwards and would be queued for it. This is the credit that mark spends
-   * instead: one event answered early, one mark swallowed, and the pairing back in step.
+   * is not enough on its own. When the event wins, no parsed start row is available and
+   * the cursor is the fallback. Its later mark must not go to the next Block, so every
+   * event answered early leaves one credit for its own mark to spend.
    *
-   * Bounded the same way the list is, and by the same rule: reaching the ceiling drops
-   * this and the list together rather than capping either, because a count that stopped
-   * rising is a pane still swallowing every mark it draws with nothing saying so.
+   * The same tripwire applies here: losing part of the credit silently would let a late
+   * mark be claimed by another event while the event channel was still ahead.
    */
   blockStartsAhead: number;
   /**
@@ -4016,15 +4023,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         const counted = handles.blockStartRows.length > 0;
         const marked = counted ? (handles.blockStartRows.shift() ?? null) : null;
         if (!counted) {
-          if (handles.blockStartsAhead >= MAX_PENDING_BLOCK_ROWS) {
-            // Past the ceiling in the other direction, and it says the same thing the
-            // other one does: the marks and the events are no longer one to one and this
-            // side cannot say which is ahead. Everything goes, rather than the count
-            // quietly stopping where it is.
-            forgetBlockStarts();
-          } else {
-            // Answered ahead of its own mark, which the mark is told about when it lands.
-            handles.blockStartsAhead += 1;
+          handles.blockStartsAhead += 1;
+          if (handles.blockStartsAhead > MAX_UNPAIRED_BLOCK_STARTS) {
+            resetBlockPairing(handles.blockStartsAhead, "events");
           }
         }
         const marker =
@@ -4367,12 +4368,17 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      * Let go of every unpaired command start, in both directions at once.
      *
      * The list and the credit only mean anything as one pairing, so there is no state in
-     * which half of it is still worth keeping. Called when the pairing cannot be trusted,
-     * which is the ceiling in either direction and a session handed back by a supervisor.
+     * which half of it is still worth keeping after a supervisor hands a session back
+     * or the backlog tripwire fires. Retaining one side would preserve the old offset.
      */
     function forgetBlockStarts(): void {
       for (const stale of handles.blockStartRows.splice(0)) stale?.dispose();
       handles.blockStartsAhead = 0;
+    }
+
+    function resetBlockPairing(unpaired: number, direction: "marks" | "events"): void {
+      forgetBlockStarts();
+      noteLogLine(lineFromPairingReset(paneId, unpaired, direction, new Date().toISOString()));
     }
 
     /**
@@ -4418,23 +4424,18 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         handles.blockStartsAhead -= 1;
         return;
       }
-      const marker = promptRowMarker();
-      if (handles.blockStartRows.length >= MAX_PENDING_BLOCK_ROWS) {
-        // Past the ceiling, which says the marks and the events have stopped pairing and
-        // not which of them is ahead. See `MAX_PENDING_BLOCK_ROWS`: everything is dropped
-        // and the Blocks either side of this fall back to the cursor.
-        marker?.dispose();
-        forgetBlockStarts();
+      const unpaired = handles.blockStartRows.length + 1;
+      if (unpaired > MAX_UNPAIRED_BLOCK_STARTS) {
+        resetBlockPairing(unpaired, "marks");
         return;
       }
+      const marker = promptRowMarker();
       handles.blockStartRows.push(marker);
-      // xterm disposes a marker when its row is trimmed out of scrollback, and an entry
-      // pointing at line -1 would be handed to a Block as its start row. The entry goes
-      // with it rather than becoming a null, because the command it counted is one whose
-      // event is by then far more likely to have been and gone than still coming.
+      // A trimmed row is unavailable, but its start still needs to consume its own
+      // event. Removing the entry would give that event the next command's prompt.
       marker?.onDispose(() => {
         const i = handles.blockStartRows.indexOf(marker);
-        if (i >= 0) handles.blockStartRows.splice(i, 1);
+        if (i >= 0) handles.blockStartRows[i] = null;
       });
     }
 

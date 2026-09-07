@@ -135,6 +135,7 @@ beforeEach(() => {
 
   useWorkspace.setState({
     appearance: DEFAULT_APPEARANCE,
+    logLines: [],
     panes: {
       [PANE]: {
         id: PANE,
@@ -364,11 +365,11 @@ describe("a Block becoming a card in a mounted pane", () => {
     expect(cards()[1]!.startLine).toBe(secondPrompt);
   });
 
-  it("falls_back_to_the_cursor_rather_than_another_commands_row_when_the_marks_outrun_it", async () => {
+  it("keeps_every_prompt_row_when_nine_commands_precede_their_events_in_separate_writes", async () => {
     await mounted();
     // Nine command lines submitted before a single event came back, which a paste into a
-    // shell with bracketed paste off produces. The pane counts eight, and past that it
-    // cannot say whether the events are late or whether these marks are owed none at all.
+    // shell with bracketed paste off produces. Separate reads must preserve the same
+    // pairing as a single read carrying the whole burst.
     const commands = Array.from({ length: 9 }, (_, i) => `printf c${i + 1}`);
     for (const command of commands) output(fastCommand(command, "out"));
 
@@ -386,14 +387,167 @@ describe("a Block becoming a card in a mounted pane", () => {
       return row;
     });
 
-    // Every card is either on its own prompt row or on a row that is nobody's prompt,
-    // which is the cursor it fell back to. What is refused is the third answer: dropping
-    // the oldest entry to stay under the bound hands card n the row of command n+1, which
-    // is a header drawn confidently over the wrong command with nothing saying so.
     cards().forEach((card, i) => {
-      if (card.startLine === promptRows[i]) return;
-      expect(promptRows).not.toContain(card.startLine);
+      expect(card.startLine).toBe(promptRows[i]);
     });
+  });
+
+  async function expectBurstPromptRows(count: number) {
+    await mounted();
+    const commands = Array.from({ length: count }, (_, i) => `printf burst_${i + 1}_done`);
+    // A single write lets all the marks outrun the event channel, as a burst of fast
+    // commands can. The final prompt distinguishes a cursor fallback from every Block.
+    output(
+      commands.map((command) => fastCommand(command, "out")).join("") +
+        PROMPT_START + PROMPT + PROMPT_END,
+    );
+    await waitFor(() => expect(currentLine(PANE)).toBe(""));
+
+    const lines = rows();
+    const promptRows = commands.map((command) =>
+      lines.findIndex((line) => line === PROMPT + command),
+    );
+    expect(promptRows.every((row) => row >= 0)).toBe(true);
+    const cursorRow = lines.findIndex((line) =>
+      line.includes(PROMPT.trim()) && !line.includes("printf"),
+    );
+    expect(cursorRow).toBe(count * 2);
+
+    commands.forEach((command, i) => {
+      emit("block://started", summary({ id: `block-${i + 1}`, command }));
+    });
+    await waitFor(() => expect(cards()).toHaveLength(count));
+
+    cards().forEach((card, i) => {
+      const promptRow = promptRows[i]!;
+      expect.soft({
+        block: card.blockId,
+        command: card.command,
+        startLine: card.startLine,
+        fellBackToCursor: card.startLine === cursorRow,
+      }).toEqual({
+        block: `block-${i + 1}`,
+        command: commands[i],
+        startLine: promptRow,
+        fellBackToCursor: false,
+      });
+    });
+  }
+
+  it("opens_every_block_on_its_own_prompt_row_when_a_10_command_burst_precedes_the_events", async () => {
+    await expectBurstPromptRows(10);
+  });
+
+  it("opens_every_block_on_its_own_prompt_row_when_a_20_command_burst_precedes_the_events", async () => {
+    await expectBurstPromptRows(20);
+  });
+
+  it.each(["marks", "events"] as const)(
+    "releases_unpaired_%s_with_a_debug_warning_and_pairs_the_next_command",
+    async (direction) => {
+      await mounted();
+      // One beyond the 1,024-start tripwire must release the incoming start too, or
+      // the first command after recovery would inherit that last orphan's position.
+      const commands = Array.from({ length: 1025 }, (_, i) => `printf orphan_${i + 1}_done`);
+      if (direction === "marks") {
+        output(commands.map((command) => fastCommand(command, "out")).join("") +
+          PROMPT_START + PROMPT + PROMPT_END);
+        await waitFor(() => expect(currentLine(PANE)).toBe(""));
+      } else {
+        act(() => {
+          commands.forEach((command, i) => {
+            emit("block://started", summary({ id: `orphan-${i + 1}`, command }));
+          });
+        });
+        // The registry retains only 500 cards, so completion is the last event's card,
+        // not the population. This also waits for the real terminal's write callbacks.
+        // Five seconds allows the 1,025 real registrations, which took 1.8 seconds in
+        // the first combined run and exceeded waitFor's one-second default.
+        await waitFor(
+          () => expect(cards().some((card) => card.blockId === "orphan-1025")).toBe(true),
+          { timeout: 5_000 },
+        );
+        expect(cards().every((card) => card.startLine === 0)).toBe(true);
+      }
+
+      const lines = useWorkspace.getState().logLines;
+      expect.soft(lines).toHaveLength(1);
+      expect.soft(lines[0]).toMatchObject({
+        source: "pty",
+        severity: "warning",
+        raw: null,
+        text: expect.stringContaining(`pane ${PANE}: counted 1025 command starts`),
+      });
+      expect.soft(lines[0]?.text).toContain(direction === "marks"
+        ? "terminal marks without matching Block events"
+        : "Block events without matching terminal marks");
+      expect.soft(lines[0]?.text).toContain("released the unpaired starts");
+      expect.soft(lines[0]?.text).toContain("headers at the cursor");
+      expect.soft(Number.isFinite(Date.parse(lines[0]?.at ?? ""))).toBe(true);
+
+      output("\r" + fastCommand("printf recovered", "out") + PROMPT_START + PROMPT + PROMPT_END);
+      emit("block://started", summary({ id: "block-recovered", command: "printf recovered" }));
+      await waitFor(() => expect(cards().some((card) => card.blockId === "block-recovered")).toBe(true));
+      // The default 2,000-row serialization omits the beginning of this burst and
+      // makes its indices relative to that suffix rather than to the real buffer.
+      const wholeBuffer = serialisePane(PANE, DEFAULT_APPEARANCE.scrollback)!;
+      const promptRow = wholeBuffer.split("\r\n").findIndex((line) => line === PROMPT + "printf recovered");
+      expect(promptRow).toBeGreaterThanOrEqual(0);
+      expect(cards().find((card) => card.blockId === "block-recovered")!.startLine).toBe(promptRow);
+      expect(useWorkspace.getState().logLines).toHaveLength(1);
+    },
+  );
+
+  it("does_not_lend_a_late_mark_to_an_event_still_ahead_of_its_own_bytes", async () => {
+    await atAPrompt();
+    const commands = Array.from({ length: 20 }, (_, i) => `printf early_${i + 1}_done`);
+    commands.forEach((command, i) => {
+      emit("block://started", summary({ id: `block-${i + 1}`, command }));
+    });
+    await waitFor(() => expect(cards()).toHaveLength(commands.length));
+
+    // Partial catch-up must preserve the remaining credit. Resetting at eight would
+    // leave the third late mark available for an event whose own bytes have not arrived.
+    output(commands.slice(0, 3).map((command) => fastCommand(command, "out")).join(""));
+    await waitFor(() => expect(buffer()).toContain(commands[2]!));
+    emit("block://started", summary({ id: "block-still-ahead", command: "printf still-ahead" }));
+    await waitFor(() => expect(cards()).toHaveLength(commands.length + 1));
+    expect(cards().find((card) => card.blockId === "block-still-ahead")!.startLine).toBe(6);
+
+    output(
+      commands.slice(3).map((command) => fastCommand(command, "out")).join("") +
+        fastCommand("printf still-ahead", "out") + fastCommand("printf after-credit", "out") +
+        PROMPT_START + PROMPT + PROMPT_END,
+    );
+    emit("block://started", summary({ id: "block-after", command: "printf after-credit" }));
+    await waitFor(() => expect(cards()).toHaveLength(commands.length + 2));
+
+    const promptRow = rows().findIndex((line) => line === PROMPT + "printf after-credit");
+    expect(promptRow).toBeGreaterThanOrEqual(0);
+    expect(cards().find((card) => card.blockId === "block-after")!.startLine).toBe(promptRow);
+  });
+
+  it("keeps_a_trimmed_prompt_counted_so_the_next_block_gets_its_own_row", async () => {
+    act(() => {
+      useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, scrollback: 1 } });
+    });
+    await mounted();
+    // Forty output rows exceed the initial 24-row grid and its one scrollback row, so
+    // xterm really disposes the first prompt's marker before either event arrives.
+    output(
+      fastCommand("printf trimmed", "out") + "out\r\n".repeat(40) +
+        fastCommand("printf retained", "out") + PROMPT_START + PROMPT + PROMPT_END,
+    );
+    await waitFor(() => expect(currentLine(PANE)).toBe(""));
+    expect(buffer()).not.toContain("printf trimmed");
+    const promptRow = rows().findIndex((line) => line === PROMPT + "printf retained");
+    expect(promptRow).toBeGreaterThanOrEqual(0);
+
+    emit("block://started", summary({ id: "block-trimmed", command: "printf trimmed" }));
+    emit("block://started", summary({ id: "block-retained", command: "printf retained" }));
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    expect(cards()[0]!.startLine).toBeGreaterThan(promptRow);
+    expect(cards()[1]!.startLine).toBe(promptRow);
   });
 
   it("does_not_give_a_new_block_a_prompt_row_out_of_a_supervisors_replay", async () => {

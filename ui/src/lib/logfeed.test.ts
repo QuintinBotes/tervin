@@ -28,6 +28,7 @@ import {
   hiddenCount,
   lineFromEvent,
   lineFromPaneExit,
+  lineFromPairingReset,
   lineFromSupervisorLost,
   linesFromDiagnostics,
   sourcesPresent,
@@ -164,6 +165,22 @@ describe("a pane's lifecycle", () => {
     expect(lost.text).toContain("nothing was observed exiting");
     expect(lost.severity).toBe("error");
     expect(lost.source).toBe("pty");
+  });
+});
+
+describe("a pane's command-start pairing", () => {
+  it.each([
+    ["marks", "terminal marks without matching Block events"],
+    ["events", "Block events without matching terminal marks"],
+  ] as const)("reports_unpaired_%s_and_the_cursor_headers_recovery_costs", (direction, pending) => {
+    expect(lineFromPairingReset("pane_2", 1025, direction, "2026-09-07T09:16:00Z")).toEqual({
+      at: "2026-09-07T09:16:00Z",
+      source: "pty",
+      severity: "warning",
+      text: `pane pane_2: counted 1025 command starts from ${pending}; ` +
+        "released the unpaired starts, so Blocks in flight may show their headers at the cursor.",
+      raw: null,
+    });
   });
 });
 
