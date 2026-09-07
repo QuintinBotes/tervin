@@ -3360,8 +3360,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (term.modes.mouseTrackingMode !== "none") return;
       // The live terminal's own, because this listener is on the live terminal's host and
       // a card is not inside it. Option-click inside a card therefore expands nothing and
-      // the click reaches that card's xterm, which is stated in `WellB.tsx`: the menu is
-      // the route to an expansion there.
+      // the click reaches that card's xterm; the context menu, which does resolve the
+      // pointer to the card, is the route to an expansion there. Nothing in `WellB.tsx`
+      // says this, because the listener that cannot reach a card is this one.
       const span = expandAtPointer(term, event.clientX, event.clientY);
       // Nothing resolved — a pane with no measured geometry. The click goes on to xterm
       // and behaves as it always has rather than being swallowed here.
