@@ -187,7 +187,10 @@ const EMPTY_CARDS: ReturnType<typeof cardsOn> = [];
  * **They cannot be told apart from here, so reaching the ceiling is treated as neither:
  * the queue and the credit are dropped together and the Blocks that straddle the reset
  * fall back to the cursor at event time**, which is what shipped before any of this
- * existed and is at least a row the pane can see. Dropping the oldest entry instead would
+ * existed and is at least a row the pane can see. That holds through two resets in one
+ * burst; past sixteen unpaired marks the events that follow can claim a later command's
+ * mark, so a header lands on that command's prompt row, which is the price of a bound
+ * rather than a growing list. Dropping the oldest entry instead would
  * go on handing out rows and they would be other commands' rows, silently, for as long as
  * the pane lived. An entry nobody claims also pins its row against a scrollback trim,
  * which is the second reason there is a ceiling at all.
