@@ -199,11 +199,18 @@ export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount:
               the tokens where any were reported, the daemon's state, what is waiting, and
               who git would commit as. Each draws nothing when it has nothing to say, which
               is why the cluster is shorter in a fresh window than in a working one. */}
-          <DefaultAgentChip keymap={keymap} />
-          <GitChip />
-          <TokenSparkline />
-          <HealthDot />
-          <Bell />
+          {/* Each nested row reserves its facts before the label beside it gets the
+              remaining room. The zero bases and intrinsic floors in glow.css make the
+              identity, runtime and branch give way in that order without moving controls. */}
+          <div className="glow-topbar-facts">
+            <div className="glow-topbar-launch">
+              <DefaultAgentChip keymap={keymap} />
+              <GitChip />
+            </div>
+            <TokenSparkline />
+            <HealthDot />
+            <Bell />
+          </div>
           <Identity keymap={keymap} />
         </>
       }

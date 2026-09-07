@@ -1567,8 +1567,7 @@ function tabbedSurfaceLabels(): string[] {
 }
 
 /**
- * The top bar with every label in the right-hand cluster elided, which is the bar at its
- * last resort rather than the bar anybody sees.
+ * The top bar with the right cluster at its label floors, its last resort.
  *
  * **The bar this measures has changed shape three times and the measurement is what allowed
  * each.** It held the surface navigation once, and this function is where the arithmetic
@@ -1584,16 +1583,16 @@ function tabbedSurfaceLabels(): string[] {
  * min-content base is what the grid honours before the cluster's `max-content` limit. The
  * tab row never gives way, since a tab reading `Setti…` is a place nobody can find, and
  * `.lockup` and every Glow band control are `flex: 0 0 auto` for reasons written beside
- * their own rules. So this sum is the bar with the branch, the profile and the person's
- * name gone, and it is a floor rather than a width: the product at 1440 draws the whole
- * cluster and a 300px pill, which `tests/e2e/shell-width.e2e.ts` measures in a real window
+ * their own rules. This sum keeps the capped display name and the project initial while
+ * the branch, runtime, model and person's name are gone. At 1440 the product draws the
+ * whole cluster and a 300px pill, which `tests/e2e/shell-width.e2e.ts` measures in a real window
  * because nothing in this file can know how long somebody's branch name is.
  *
  * Every control in the cluster draws nothing when it has nothing to say: no git status, no
  * profile, no tokens reported, no environment yet. So this is the *widest* that last resort
  * gets rather than what it usually is. A floor has to be measured against the worst case.
  */
-function topBarWithEveryLabelElided(): number {
+function topBarAtLabelFloors(): number {
   const control = rung("--text-control");
   // The band's own gap between its three slots, and the gap inside each cluster.
   const slotGap = glowGap(".glow-topbar");
@@ -1620,9 +1619,9 @@ function topBarWithEveryLabelElided(): number {
   const bandGap = glowGap(".glow-button");
 
   // **The two chips that hold names give way, and that is what makes this a floor.** Each
-  // declares `shrink`, so its `.truncate` spans count as zero here and what is left is the
-  // part that cannot elide: the box, the hairlines between facts, a glyph, and the dirty
-  // mark. "gives way in the design's order" below asserts the `shrink` is really there,
+  // declares `shrink`; the ordered tracks below keep the display name while the other
+  // labels reach zero. The box, hairlines, glyph and dirty mark cannot elide either.
+  // "gives way in the design's order" below asserts the `shrink` is really there,
   // because without it every cap below would be a width rather than a ceiling.
   const shrinks = (source: string) => /\n\s*shrink\n/.test(source);
   expect(shrinks(SHELL_AGENT_CHIP), "the agent chip no longer gives way").toBe(true);
@@ -1648,9 +1647,12 @@ function topBarWithEveryLabelElided(): number {
   };
 
   // The default agent and model chip: the box, the sensitive marker, two hairlines between
-  // its three facts, and the gaps. Every name in it elides.
+  // its three facts, and the gaps. The display name keeps its cap even at this floor.
   const marker = Number(/\n\.dot \{[^}]*?width:\s*(\d+)px/.exec(BASE_CSS)![1]);
-  const agentChip = bandBox + marker + hairline * 2 + bandGap * 4;
+  const nameCap = Number(
+    /max-width:\s*(\d+)px/.exec(glowRule('.glow-topbar-agent-name'))![1],
+  );
+  const agentChip = bandBox + marker + hairline * 2 + bandGap * 4 + nameCap;
 
   // The git chip: the branch glyph and the dirty mark, neither of which can elide.
   const gitChip =
@@ -1667,11 +1669,10 @@ function topBarWithEveryLabelElided(): number {
   // opens no width of its own.
   const bell = bandBox + glyphIn(SHELL_BELL, "IconBell");
 
-  // The identity: the 28px disc and the gap beside it. The name and the project both
-  // elide, and the trigger gives way for the same reason the two chips do: a person's
-  // name is the one string in this bar nobody can bound.
+  // The identity keeps its disc, gap and one mono project initial. A person's name
+  // shares the shrinking column rather than holding it wider than the project floor.
   const identityGap = glowGap(".glow-kebab-trigger.is-custom");
-  const identity = rung("--h-28") + identityGap;
+  const identity = rung("--h-28") + identityGap + width(MONO, "0", META);
 
   const left = lockup + tabRowWidth() + clusterGap;
   const right =
@@ -1682,9 +1683,66 @@ function topBarWithEveryLabelElided(): number {
 }
 
 describe("the top bar, at the narrowest window the config permits", () => {
+  it("spends_the_project_then_the_runtime_then_the_branch_without_proportional_shrinking", () => {
+    // Read the last declaration of each property so a later flex or minimum cannot leave
+    // this green merely because the earlier, correct declaration is still in the file.
+    const declarations = (selector: string): Record<string, string> => Object.fromEntries(
+      glowRule(selector).split(";").filter((part) => part.includes(":")).map((part) => {
+        const colon = part.indexOf(":");
+        return [part.slice(0, colon).trim(), part.slice(colon + 1).trim()];
+      }),
+    );
+
+    for (const selector of [".glow-topbar-facts", ".glow-topbar-launch"]) {
+      expect(declarations(selector), selector).toMatchObject({
+        display: "flex", flex: "0 1 auto", "min-width": "min-content",
+      });
+    }
+    for (const selector of [".glow-topbar-right > .glow-kebab-wrap", ".glow-topbar-agent"]) {
+      expect(declarations(selector), selector).toMatchObject({
+        flex: "1 1 0px", "min-width": "min-content", "max-width": "max-content",
+      });
+      // An auto basis here restores the original proportional loss even if the factor
+      // remains 1. Longhands must not quietly override the shorthand above either.
+      expect(declarations(selector)).not.toHaveProperty("flex-basis");
+      expect(declarations(selector)).not.toHaveProperty("flex-shrink");
+    }
+    // 1ch and not min-content: every label in the cluster is `.truncate`, which is nowrap,
+    // so its min-content is the whole label, and a min-content floor held the identity at
+    // its full width at 1280 while the runtime gave way first (measured in WebKit). 1ch is
+    // the initial's advance only in the face the initial is drawn in, so the row carries
+    // that face and the disc and the person's name take the interface face back.
+    expect(declarations('.glow-topbar-right > .glow-kebab-wrap > .glow-kebab-trigger.is-custom > .row')).toMatchObject({
+      display: "grid", "grid-template-columns": "max-content minmax(1ch, max-content)",
+      "font-family": "var(--font-meta)", "font-size": "var(--text-meta)",
+    });
+    for (const selector of [".glow-topbar-identity-disc", ".glow-topbar-identity-name"]) {
+      expect(declarations(selector)["font-family"], selector).toBe("var(--font-ui)");
+    }
+    expect(declarations(".glow-topbar-project > :first-child").flex).toBe("none");
+
+    for (const selector of [
+      '.glow-topbar-agent > .glow-button:has(.glow-topbar-runtime)',
+      '.glow-topbar-launch > .glow-button',
+    ]) {
+      expect(declarations(selector), selector).toMatchObject({
+        display: "grid", "grid-auto-flow": "column", "grid-auto-columns": "max-content",
+        "grid-template-columns": "max-content minmax(0, max-content)", "min-width": "min-content",
+      });
+    }
+    expect(declarations(
+      '.glow-topbar-agent > .glow-button:has(.glow-topbar-model)',
+    )["grid-template-columns"]).toBe(
+      "max-content minmax(0, max-content) max-content max-content max-content minmax(0, max-content)",
+    );
+    for (const label of [".glow-topbar-runtime", ".glow-topbar-branch"]) {
+      expect(declarations(label)["min-width"], label).toBe("0");
+    }
+  });
+
   it("leaves the palette pill enough room to say its own name and show its chord", () => {
     const usable = MIN_WINDOW - topBarOuterPadding();
-    const rigid = topBarWithEveryLabelElided();
+    const rigid = topBarAtLabelFloors();
     const forThePill = usable - rigid;
 
     // What the pill has to hold: the search glyph, the placeholder, the chord cap, the
@@ -1697,7 +1755,7 @@ describe("the top bar, at the narrowest window the config permits", () => {
 
     expect(
       forThePill,
-      `the top bar's content with every label elided is ${rigid.toFixed(2)}px and a ` +
+      `the top bar's content at its label floors is ${rigid.toFixed(2)}px and a ` +
         `${MIN_WINDOW}px window leaves it ${usable}px, so the palette pill has ` +
         `${forThePill.toFixed(2)}px and needs ${contents.toFixed(2)}px to say "Search ` +
         `commands" with its chord beside it. The pill's floor is the last thing this bar ` +
@@ -1706,31 +1764,21 @@ describe("the top bar, at the narrowest window the config permits", () => {
     ).toBeGreaterThanOrEqual(contents);
   });
 
-  it("has room for the design's whole 480 pill once the cluster's labels have gone", () => {
-    // **The claim this used to make was about a bar the product never draws.** It read
-    // "draws the design's whole 480 pill at the standard width" and took the room left
-    // over from `topBarWithEveryLabelElided`, which is the cluster with every name gone.
-    // At 1440 the product draws the cluster *whole*, so what the pill actually gets is the
-    // difference the whole cluster leaves, and it is 300 rather than 480:
-    // `tests/e2e/shell-width.e2e.ts` measures 300.11 in a real window at 1440 and 172.02 at
-    // 1280. A file that cannot see a branch name cannot compute that number, so what is
-    // asserted here is the half that is knowable, and it is still the half that catches a
-    // control being added to the cluster.
-    //
-    // Written as a measurement rather than a bound, so a control added to the cluster
-    // tomorrow fails here with the arithmetic rather than silently taking the pill apart.
+  it("funds the design's whole 480 pill at 1440 once the retained display name and initial are counted back", () => {
+    // Adding back the retained display name and project initial must recover the former
+    // budget, so unrelated growth cannot hide behind the cost of preserving them. The
+    // shortfall itself is not asserted: a smaller cluster is an improvement and must
+    // not fail this claim merely because it can fund the whole pill again.
     const declared = Number(/const PALETTE_PILL = (\d+);/.exec(SHELL_TOPBAR)![1]);
     expect(declared).toBe(480);
 
+    // 1440 is the design's standard window; this is arithmetic, not a breakpoint.
     const standard = 1440;
-    const room = standard - topBarOuterPadding() - topBarWithEveryLabelElided();
-    expect(
-      room,
-      `the design's primary target is ${standard}px and the bar with every label elided ` +
-        `leaves ${room.toFixed(2)}px for a pill the design caps at ${declared}px. A ` +
-        `shortfall here means the cluster grew past the point where eliding its labels can ` +
-        `pay for the design's own pill at the width the design was drawn at.`,
-    ).toBeGreaterThanOrEqual(declared);
+    const room = standard - topBarOuterPadding() - topBarAtLabelFloors();
+    const retainedName = Number(
+      /max-width:\s*(\d+)px/.exec(glowRule('.glow-topbar-agent-name'))![1],
+    );
+    expect(room + retainedName + width(MONO, "0", META)).toBeGreaterThanOrEqual(declared);
   });
 
   it("gives way in the design's order, which is what the bar's three tracks say", () => {
@@ -1880,8 +1928,8 @@ describe("the top bar, at the narrowest window the config permits", () => {
     // the narrowest window the config permits, with the pill at its own floor beside it.
     const usable = MIN_WINDOW - topBarOuterPadding();
     expect(
-      topBarWithEveryLabelElided(),
-      `the bar with every label elided has to fit ${usable}px with the pill's floor beside it`,
+      topBarAtLabelFloors(),
+      `the bar at its label floors has to fit ${usable}px with the pill's floor beside it`,
     ).toBeLessThanOrEqual(usable);
     expect(SHELL_TOPBAR, "a count stands in for the sentence again").not.toMatch(
       /`\$\{waitingCount\} waiting`/,

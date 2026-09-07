@@ -204,6 +204,7 @@ export function Identity({ keymap }: { keymap: Keymap }) {
       trigger={
         <span className="row" data-testid="identity-user" style={{ gap: "var(--sp-4)" }}>
           <span
+            className="glow-topbar-identity-disc"
             data-testid="identity-initial"
             aria-hidden="true"
             style={{
@@ -226,9 +227,9 @@ export function Identity({ keymap }: { keymap: Keymap }) {
           >
             {initial(name ?? project)}
           </span>
-          <span className="col" style={{ gap: "var(--sp-0)", minWidth: 0, alignItems: "start" }}>
+          <span className="col">
             {name && (
-              <span className="truncate" style={{ fontSize: "var(--text-meta)" }}>
+              <span className="truncate glow-topbar-identity-name" style={{ fontSize: "var(--text-meta)" }}>
                 {name}
               </span>
             )}
@@ -236,11 +237,14 @@ export function Identity({ keymap }: { keymap: Keymap }) {
                 what every other surface calls the project, and two projects with the same
                 leaf are told apart only by where they are. */}
             <span
-              className="mono meta truncate"
+              className="mono meta glow-topbar-project"
               data-testid="identity-project"
               title={root ?? "No project"}
             >
-              {project}
+              {/* A real initial survives even when an ellipsis would fill the whole slot.
+                  The suffix keeps the original spelling and the path remains in title. */}
+              <span>{[...project][0]}</span>
+              <span className="truncate">{[...project].slice(1).join("")}</span>
             </span>
           </span>
         </span>

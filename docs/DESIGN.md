@@ -864,6 +864,28 @@ rather than restating it, and measures the bar, the rail and the well against it
   palette pill goes first, from the design's own 480 as a *cap* down to its own min-content, which is
   the width at which it still says its name and shows its chord; the right-hand cluster's labels elide
   after that; and the tab row never does, because a tab reading `Setti…` is a place nobody can find.
+  **Inside the right cluster the order is the controller's proposal, awaiting the owner,
+  who may overturn it:** the identity's project name gives way to its initial first,
+  because that initial survives, the full root stays in the identity's title, and the
+  status bar's directory slot names the focused pane's directory inside the project.
+  That slot follows the pane's directory and falls back to the project root only when
+  the pane has none; the window title is the fixed string `Tervin`. The agent's runtime
+  id gives way to nothing second because the profile's display name stays: the name is
+  what the person chose, while the id is the adapter's vocabulary from configuration.
+  The branch gives way last because, whenever it has no news, the chip is the only place
+  in the window that names it. The status bar names it when it is ahead or behind or an
+  operation is in progress. It also names it when the focused pane has walked out of the
+  project, which is when the chip goes quiet. The person's name shares the project's
+  shrinking column. An optional model shares the runtime's stage; existing caps still
+  elide unusually long runtime, display, model and branch names even in a wide window.
+  Nested flex rows use zero bases for the identity and agent, auto bases for the facts
+  beside them, and intrinsic minima: each earlier label reaches its floor before the
+  next row shrinks. The identity's floor is one glyph of the project name, written as
+  `1ch` in the face the initial is drawn in, because a truncating label is nowrap and its
+  min-content is the whole label. Proportional shrink weights cannot promise that order.
+  Retaining the display name also raises the cluster's final floor: the worst-case
+  arithmetic at 1440 no longer funds the whole 480 pill, although it still funds the
+  pill's own minimum at 1280. The 480 remains a cap, available in wider windows.
   `.glow-topbar` is a grid and the order is its three tracks: `max-content` for the lockup and the
   tabs, `minmax(min-content, 1fr)` for the pill, `minmax(0, max-content)` for the cluster. Grid feeds
   the cluster's `max-content` limit before it expands the flexible centre, which is what makes the
