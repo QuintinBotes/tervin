@@ -244,23 +244,31 @@ describe("the agent step", () => {
  * snapshot cannot read the WebGL canvas the default renderer draws the well into: a run
  * on 2026-09-07 came back with all nine of the agent's pictures showing a blank well, and
  * the model reading them called it "Terminal tab not loading properly" rather than a
- * limit of the camera. The same run showed why the pin cannot be left behind either:
- * WKWebView keeps a page's localStorage under the developer's real home rather than
- * under any throwaway one a launcher sets, so a pin this step wrote and never removed
- * would put the next ordinary launch of Tervin on dom, with a notice nobody asked for.
+ * limit of the camera.
+ *
+ * A later run the same night, at 02:06, showed why clearing only the key this step wrote
+ * is not enough either. `ui/src/lib/renderer.ts` reads four keys, not one, and WKWebView
+ * keeps them all under the developer's real home rather than under any throwaway one a
+ * launcher sets, so they are shared by every build carrying the `tervin` identifier. This
+ * step stops the app with signals, and a stop before the first painted frame leaves
+ * `tervin.renderer.attempt` set exactly as a crash would; a cleanup that removed only the
+ * pin left `tervin.renderer.fellBack` and `tervin.renderer.fellBackFrom` behind for the
+ * next launch of anything reading that store, the owner's own included, to find and show
+ * a switch notice for a crash that never happened. The fix is naming the action after
+ * what it does, clearing the renderer state, and clearing all four keys when it does.
  *
  * There is no fake WebDriver server in this file for these cases to drive, and adding one
  * would mean giving the agent step a way to point its window launch at something other
  * than `target/debug/tervin`, which nothing here asks for. So the claim these cases hold
- * is the one `--dry-run` can prove without a window: the plan names the pin, the reason,
- * and the requests in the order they run, pin before the agent and unpin after it. The
+ * is the one `--dry-run` can prove without a window: the plan names the pin, both reasons,
+ * and the requests in the order they run, pin before the agent and clear after it. The
  * requests' own shape, `POST /session` answering `{value: {sessionId}}` and
- * `execute/sync` taking `{script, args}`, and the unpin's graceful failure when the port
+ * `execute/sync` taking `{script, args}`, and the cleanup's graceful failure when the port
  * cannot be reached, were checked separately against a real HTTP server standing in for
  * the plugin, outside this suite.
  */
 describe("the renderer forced for the agent's pictures", () => {
-  it("a_dry_run_names_the_pin_the_reason_and_orders_pin_agent_unpin", () => {
+  it("a_dry_run_names_the_pin_the_reason_and_orders_pin_agent_clear_state", () => {
     const planned = run(["--suite", "agent", "--dry-run"]);
 
     expect(planned.status, planned.output).toBe(0);
@@ -273,9 +281,13 @@ describe("the renderer forced for the agent's pictures", () => {
     expect(planned.flat).toContain("localStorage.setItem(");
     expect(planned.flat).toContain("localStorage.removeItem(");
 
+    // The cleanup is named for what it does, not for the one key this step itself wrote.
+    expect(planned.flat).toContain("Clearing the renderer state");
+    expect(planned.flat).not.toContain("unpin");
+
     // The dance itself, in the order it has to run: open a session, force the pin,
     // close the session, relaunch the window under it, hand off to `warden agent`, and
-    // only then open a second session to take the pin back off.
+    // only then open a second session to clear the state back off.
     const sessionAt = planned.output.search(
       /POST http:\/\/127\.0\.0\.1:\d+\/session\s+\{capabilities: \{alwaysMatch: \{\}\}\}/,
     );
@@ -290,27 +302,41 @@ describe("the renderer forced for the agent's pictures", () => {
     expect(relaunchAt, planned.flat).toBeGreaterThan(deleteAt);
     expect(agentAt, planned.flat).toBeGreaterThan(relaunchAt);
 
-    // The unpin's own three requests, searched for only after the agent's command line
+    // The cleanup's own three requests, searched for only after the agent's command line
     // so a match against the pin's identical `POST .../session` shape cannot be mistaken
-    // for the unpin's.
+    // for the cleanup's.
     const afterAgent = planned.output.slice(planned.output.indexOf("agent --strategy exploratory"));
-    const unpinSessionAt = afterAgent.search(
+    const clearSessionAt = afterAgent.search(
       /POST http:\/\/127\.0\.0\.1:\d+\/session\s+\{capabilities: \{alwaysMatch: \{\}\}\}/,
     );
-    const unpinExecuteAt = afterAgent.search(/\/execute\/sync\s+\{script:/);
-    const unpinDeleteAt = afterAgent.search(/DELETE http:\/\/127\.0\.0\.1:\d+\/session\/<id>/);
+    const clearExecuteAt = afterAgent.search(/\/execute\/sync\s+\{script:/);
+    const clearDeleteAt = afterAgent.search(/DELETE http:\/\/127\.0\.0\.1:\d+\/session\/<id>/);
 
-    expect(unpinSessionAt, planned.output).toBeGreaterThan(-1);
-    expect(unpinExecuteAt, planned.output).toBeGreaterThan(unpinSessionAt);
-    expect(unpinDeleteAt, planned.output).toBeGreaterThan(unpinExecuteAt);
-    expect(afterAgent.slice(unpinExecuteAt, unpinDeleteAt)).toContain("removeItem");
+    expect(clearSessionAt, planned.output).toBeGreaterThan(-1);
+    expect(clearExecuteAt, planned.output).toBeGreaterThan(clearSessionAt);
+    expect(clearDeleteAt, planned.output).toBeGreaterThan(clearExecuteAt);
+
+    // All four keys, not the one this step itself set: the finding this plan exists to
+    // prove was fixed. Counted rather than merely contained, because a script naming the
+    // pin once and nothing else would also pass a plain `toContain("removeItem")`.
+    const script = afterAgent.slice(clearExecuteAt, clearDeleteAt);
+    for (const key of [
+      "tervin.renderer.force",
+      "tervin.renderer.fellBack",
+      "tervin.renderer.fellBackFrom",
+      "tervin.renderer.attempt",
+    ]) {
+      expect(script, `the cleanup script should remove ${key}`).toContain(key);
+    }
+    expect((script.match(/removeItem/g) ?? []).length).toBe(4);
   });
 
-  it("keep_renderer_removes_the_pin_and_the_unpin_and_documents_why_in_help", () => {
+  it("keep_renderer_removes_the_pin_and_the_cleanup_and_documents_why_in_help", () => {
     const planned = run(["--suite", "agent", "--dry-run", "--keep-renderer"]);
 
     expect(planned.status, planned.output).toBe(0);
     expect(planned.flat).not.toContain("Forcing the renderer to dom");
+    expect(planned.flat).not.toContain("Clearing the renderer state");
     expect(planned.output).not.toContain("/session");
     expect(planned.output).not.toContain("execute/sync");
     expect(planned.flat).not.toContain("localStorage.setItem(");

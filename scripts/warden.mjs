@@ -150,21 +150,58 @@ const FORCE_RENDERER_REASON =
   `pictures, not the product; the ladder still starts at webgl for a person.`;
 
 /**
- * The script `execute/sync` runs to take the pin back off, once `warden agent` is done.
+ * The four keys `ui/src/lib/renderer.ts` writes to localStorage, cleared together once
+ * `warden agent` is done.
  *
- * The exact counterpart of `FORCE_RENDERER_SCRIPT` above, and of `unpinRenderer` in
- * `tests/e2e/renderer-comparison.e2e.ts`, which reads back the same key. Only the one
- * key: this step never wrote `tervin.renderer.fellBack`, `tervin.renderer.fellBackFrom`
- * or `tervin.renderer.attempt`, and removing keys it did not set would be a claim about
- * a step down that this run has no evidence for.
+ * This step only ever sets the first one, `RENDERER_FORCE_KEY`. The other three used to
+ * be left alone on exactly that reasoning: this run never wrote them, so removing them
+ * would be a claim about a step down it had no evidence for. That reasoning was measured
+ * wrong on 2026-09-07 at 02:06. The WebKit store these keys live in is shared by every
+ * build carrying the `tervin` identifier, the owner's own ordinary launch included, and
+ * `chooseRenderer` cannot tell a run that was stopped before its first painted frame from
+ * one that crashed: both leave `tervin.renderer.attempt` set. Both this pipeline's window
+ * and the harness stop the app with signals, so a stop landing there is routine rather
+ * than rare, and the next launch of anything reading that store steps the renderer down
+ * and writes `tervin.renderer.fellBack` and `tervin.renderer.fellBackFrom` for a crash
+ * that never happened. Clearing only the key this step wrote left those two behind for
+ * that next launch, on this machine, to find. The exact counterpart is
+ * `tests/e2e/visual.ts`'s `clearRendererState`, which the harness calls for the same
+ * reason.
  */
-const UNPIN_RENDERER_SCRIPT = `localStorage.removeItem(${JSON.stringify(RENDERER_FORCE_KEY)});`;
+const RENDERER_STATE_KEYS = [
+  RENDERER_FORCE_KEY,
+  "tervin.renderer.fellBack",
+  "tervin.renderer.fellBackFrom",
+  "tervin.renderer.attempt",
+];
+
+/** The script `execute/sync` runs to clear every key above. */
+const CLEAR_RENDERER_STATE_SCRIPT = RENDERER_STATE_KEYS.map(
+  (key) => `localStorage.removeItem(${JSON.stringify(key)});`,
+).join(" ");
 
 /**
- * Where the pin lives when it cannot be removed, named for a person to clear by hand.
+ * Why the agent step clears the renderer state once its pictures are taken, printed
+ * before it does and named in `--dry-run`.
+ *
+ * Named "clear the renderer state" rather than "unpin", because the pin this step wrote
+ * is one of four keys and naming the action after that one key is what let the other
+ * three go unnoticed. See `RENDERER_STATE_KEYS` for the run that measured the cost of
+ * that.
+ */
+const CLEAR_RENDERER_STATE_REASON =
+  `Clearing the renderer state now that the agent's pictures are taken: all four keys ` +
+  `ui/src/lib/renderer.ts reads, not only the pin this step set. A run stopped by a ` +
+  `signal before its first frame paints looks identical to a crash to anything reading ` +
+  `these keys afterward, so the next launch of anything sharing this machine's WebKit ` +
+  `store, this run's own next launch included, would otherwise step the renderer down ` +
+  `and show a switch notice for a crash that never happened.`;
+
+/**
+ * Where the state lives when it cannot be cleared, named for a person to clear by hand.
  *
  * `tests/e2e/wdio.conf.ts` documents the path: WKWebView keeps a page's localStorage
- * under the developer's real home rather than under any `HOME` a launcher sets, so a pin
+ * under the developer's real home rather than under any `HOME` a launcher sets, so state
  * left here outlives this run, this machine's throwaway profile, and the process that
  * wrote it. `<origin>` is left as the placeholder that file uses; this script has no
  * reason to know WebKit's own encoding of `tauri://localhost` and no business guessing.
@@ -610,9 +647,9 @@ const STEPS = {
       if (model.model !== null) argv.push("--model", model.model);
 
       // A `finally` of its own, separate from the one around the whole step below, so a
-      // thrown error out of `run` or an agent killed mid-journey still reaches the unpin:
-      // the pin is not scoped to how `warden agent` ended, and a failing run left the
-      // well on dom exactly as much as a passing one did.
+      // thrown error out of `run` or an agent killed mid-journey still reaches the
+      // cleanup: clearing the renderer state is not scoped to how `warden agent` ended,
+      // and a failing run left the well on dom exactly as much as a passing one did.
       let agentFailure = null;
       try {
         const result = await run("agent", process.execPath, argv, {
@@ -621,6 +658,10 @@ const STEPS = {
         agentFailure = result.code === 0 ? null : `warden agent exited ${result.code}`;
       } finally {
         if (!args.keepRenderer) {
+          // Printed before the call rather than after, for the same reason the pin's own
+          // reason is: a run that fails inside it still leaves a log saying what it was
+          // doing when it stopped.
+          console.log(`\n${paragraph(CLEAR_RENDERER_STATE_REASON)}`);
           const unpinFailure = await unpinRenderer(args.port);
           if (unpinFailure !== null) {
             agentFailure = agentFailure === null ? unpinFailure : `${agentFailure}; and ${unpinFailure}`;
@@ -786,13 +827,14 @@ function printPlan(args, plan) {
       `node ${args.warden} agent --strategy exploratory --url tauri://localhost --cuj ${path.join(repoRoot, ".warden", "cuj", "surfaces.yaml")} --artifacts-dir ${args.out} --output ${path.join(args.out, "agent", "exploratory.json")}` +
         (args.agentProvider === null ? `` : ` --provider ${args.agentProvider}`) +
         (args.agentModel === null ? `` : ` --model ${args.agentModel}`),
-      // The pin taken back off once the agent is done, whatever it reported. Shown after
-      // the agent's own command for the same reason it runs after it: nothing here was
-      // pinned to remove if `--keep-renderer` never wrote it.
+      // The renderer state cleared once the agent is done, whatever it reported. Shown
+      // after the agent's own command for the same reason it runs after it: nothing here
+      // was pinned to clear if `--keep-renderer` never wrote it.
+      args.keepRenderer ? null : wrapUnder(CLEAR_RENDERER_STATE_REASON, 4),
       args.keepRenderer ? null : `POST http://127.0.0.1:${args.port}/session   {capabilities: {alwaysMatch: {}}}`,
       args.keepRenderer
         ? null
-        : `POST http://127.0.0.1:${args.port}/session/<id>/execute/sync   {script: ${JSON.stringify(UNPIN_RENDERER_SCRIPT)}, args: []}`,
+        : `POST http://127.0.0.1:${args.port}/session/<id>/execute/sync   {script: ${JSON.stringify(CLEAR_RENDERER_STATE_SCRIPT)}, args: []}`,
       args.keepRenderer ? null : `DELETE http://127.0.0.1:${args.port}/session/<id>`,
     ].filter((line) => line !== null),
     snapshot: [
@@ -940,7 +982,8 @@ async function withWebDriverSession(port, script) {
 }
 
 /**
- * Take the renderer pin back off, and say plainly when it could not be reached to do so.
+ * Take the renderer state back off, and say plainly when it could not be reached to do
+ * so.
  *
  * Returns null on success, or a sentence on failure, matching every other function in
  * this file whose caller has to decide whether the step failed. Never throws: the caller
@@ -949,20 +992,21 @@ async function withWebDriverSession(port, script) {
  */
 async function unpinRenderer(port) {
   try {
-    await withWebDriverSession(port, UNPIN_RENDERER_SCRIPT);
+    await withWebDriverSession(port, CLEAR_RENDERER_STATE_SCRIPT);
     return null;
   } catch (e) {
+    const keys = RENDERER_STATE_KEYS.map((key) => `\`${key}\``).join(", ");
     console.error(
       `\n${paragraph(
-        `The renderer pin could not be removed: the window did not answer on port ${port} ` +
-          `to run the script (${e?.message ?? String(e)}). \`${RENDERER_FORCE_KEY}\` is ` +
-          `still set to "dom" in WebKit's own storage for this app, at ${RENDERER_STORE_PATH} ` +
-          `under the real home rather than this run's throwaway one, and nothing else clears ` +
-          `it. Remove that key by hand, or the next ordinary launch of Tervin opens on dom ` +
-          `with a notice nobody asked for.`,
+        `The renderer state could not be cleared: the window did not answer on port ${port} ` +
+          `to run the script (${e?.message ?? String(e)}). ${keys} may still be set in ` +
+          `WebKit's own storage for this app, at ${RENDERER_STORE_PATH} under the real ` +
+          `home rather than this run's throwaway one, and nothing else clears them. Remove ` +
+          `those keys by hand, or the next launch of anything reading that store, this ` +
+          `run's own next launch included, opens on dom with a notice nobody asked for.`,
       )}\n`,
     );
-    return `the renderer pin could not be removed; see above for where it lives`;
+    return `the renderer state could not be cleared; see above for where it lives`;
   }
 }
 
