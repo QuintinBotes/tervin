@@ -71,8 +71,19 @@ export const MAX_CARDS = 500;
  * tracker filed its decoration performance bugs at: #4911 ("Mass decoration registration
  * and disposable is slow") is about sixteen thousand, and #5176 records that raising
  * search's highlight limit to 20,000 decorations "ends up blocking the renderer pretty
- * significantly". Nothing here has been measured yet, so the number is set an order below
- * the range those reports name and Task 3's measurement (2) is what may move it.
+ * significantly". 2,000 was first set an order below that range as a guess, and it has
+ * since been measured against the running window rather than against those reports:
+ * `docs/PERFORMANCE.md`, "The glass well, form A", measurement (2), times
+ * `BufferDecorationRenderer._doRefreshDecorations`, which visits every decoration on the
+ * terminal on every rendered viewport change whether or not it is on screen. It reads
+ * 0.67 ms at the 2,988 decoration elements 500 real Blocks produce under this bound,
+ * 1.02 ms at 4,988 and 1.55 ms at 7,988, which is a straight line at about 0.2
+ * microseconds a decoration, and then 29.78 ms at 12,988, which is a cliff and is in
+ * every run that reached it.
+ *
+ * So the number stays at 2,000. The population it actually produces is the first of
+ * those rows, comfortably inside a frame, and the cliff is four times further out than
+ * anything this bound can reach.
  *
  * What happens at the ceiling is a choice and not an accident: the *oldest* card's rows
  * are dropped, and its header is kept. A Block that has scrolled far above the viewport

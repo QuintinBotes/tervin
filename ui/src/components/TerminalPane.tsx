@@ -173,6 +173,19 @@ interface Props {
  */
 const EMPTY_CARDS: ReturnType<typeof cardsOn> = [];
 
+/**
+ * The most prompt rows a pane holds for Blocks whose `block://started` has not arrived.
+ *
+ * Eight, and the number is an argument about the gap rather than a capacity. An entry is
+ * removed by the event that pairs with it, and that event is one round trip away, so a
+ * queue this deep is a pane where the mark and the event have stopped pairing one to one.
+ * The way that happens is bytes reaching this terminal that the backend never read, which
+ * a supervisor's replay is; the oldest entry is then the one whose event is never coming,
+ * and dropping it is what walks the queue back into step. Each entry also pins a row of
+ * scrollback against trimming, which is the second reason there is a ceiling at all.
+ */
+const MAX_PENDING_BLOCK_ROWS = 8;
+
 /** Per-pane handles, held outside React so effects can reach them cheaply. */
 interface Handles {
   term: Terminal;
@@ -214,6 +227,41 @@ interface Handles {
    * longer being edited, so nothing would ever read it.
    */
   prompt: { marker: IMarker; col: number } | null;
+  /**
+   * The prompt row of each command that has started and whose `block://started` has not
+   * arrived yet, oldest first.
+   *
+   * A Block begins on the row its shell drew the prompt on, and that row is only knowable
+   * from where the shell's own `133;C` sits in the byte stream. The event naming the Block
+   * crosses a different transport and arrives whenever it arrives: for a command that
+   * finishes inside one PTY read, which is most of them, that is after the output *and*
+   * the next prompt have been written, so a marker taken at event time lands on the next
+   * prompt's row. Measured in the running window, and it is what this list exists for: a
+   * card's `startLine` read 2 in a five-line buffer whose command was on line 0, with the
+   * header drawn under the output rather than over the command.
+   *
+   * A list rather than one entry, because two command lines can be submitted before the
+   * first event comes back, and the pairing is by order: `block-engine` emits exactly one
+   * `BlockEvent::Started` per `133;C` it reads, in the order it reads them. Bounded by
+   * `MAX_PENDING_BLOCK_ROWS`.
+   */
+  blockStartRows: IMarker[];
+  /**
+   * How many `block://started` events have been answered before their own `133;C` was
+   * parsed here.
+   *
+   * The two travel on different channels and either can win, which is why the list above
+   * is not enough on its own. When the event wins, the shell is still sitting at the
+   * prompt it started from, nothing has been echoed onto that row, and the cursor is the
+   * right answer; what would go wrong is the *next* Block, because the mark for this one
+   * arrives afterwards and would be queued for it. This is the credit that mark spends
+   * instead: one event answered early, one mark swallowed, and the pairing back in step.
+   *
+   * Bounded the same way the list is. A Block whose mark never arrives at this terminal
+   * at all leaves a credit behind, and an unbounded one would swallow every mark a pane
+   * ever draws.
+   */
+  blockStartsAhead: number;
   /**
    * Where each open Block began, for form B only, keyed by Block id.
    *
@@ -3205,6 +3253,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // One marker per command start, so the viewport can be mapped back to a command —
         // by the sticky header below and by ⌘↑/⌘↓ from outside.
         marks: [],
+        blockStartRows: [],
+        blockStartsAhead: 0,
         blockStarts: new Map(),
         selectionFrom: null,
         altSinceBlockStart: false,
@@ -3498,7 +3548,20 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           // screen is history, so it is written where the daemon says the history
           // stopped rather than wherever this promise happened to resolve.
           (boundary) => {
-            if (!handles.disposed) term.write(reattachedBanner(boundary));
+            if (handles.disposed) return;
+            // Everything above this line is output the supervisor is repeating, and the
+            // backend read it the first time round: a `133;C` inside it has no
+            // `block://started` coming. Left queued, one of those rows would be handed to
+            // the next command that really does start, and its card's header would be
+            // drawn somewhere up in the replay. The boundary is on the bytes' own channel
+            // and therefore after all of them, which is what makes this the place to do
+            // it rather than wherever the attach happened to resolve.
+            for (const stale of handles.blockStartRows.splice(0)) stale.dispose();
+            // And the credit, for the mirror of the same reason: the events this window
+            // answered before it lost sight of the session are not owed a mark by the
+            // shell it has just been handed back.
+            handles.blockStartsAhead = 0;
+            term.write(reattachedBanner(boundary));
           },
         );
         if (handles.disposed) return false;
@@ -3912,7 +3975,30 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // line may not have been applied yet, and the marker would land a line or two off.
       term.write("", () => {
         if (handles.disposed) return;
-        const marker = term.registerMarker(0);
+        // The row the shell's own `133;C` marked for this command, when that mark has
+        // been parsed. It is the prompt row, which is where the design draws the header
+        // and where the accent bar and the row tints start counting from.
+        //
+        // The cursor is only the right answer when the mark has *not* been seen yet,
+        // which is a command whose bytes are still behind this event in the write queue:
+        // the shell has drawn its prompt and nothing has been echoed onto it, so the
+        // cursor is on that row. The other order is the one this list exists for. For a
+        // command that finishes inside one PTY read the whole Block, the next prompt
+        // included, is applied before this callback runs, and the cursor then names the
+        // *next* prompt's row.
+        const marked = handles.blockStartRows.shift() ?? null;
+        if (!marked) {
+          // Answered ahead of its own mark, which the mark is told about when it lands.
+          // Capped rather than counted without limit: the only way a credit is never
+          // spent is a mark that never reaches this terminal, and a pane that collected
+          // those would stop reading marks altogether.
+          handles.blockStartsAhead = Math.min(
+            handles.blockStartsAhead + 1,
+            MAX_PENDING_BLOCK_ROWS,
+          );
+        }
+        const marker =
+          marked && !marked.isDisposed && marked.line >= 0 ? marked : term.registerMarker(0);
         if (!marker) return;
         handles.marks.push({ marker, command: block.command });
         marker.onDispose(() => {
@@ -4247,7 +4333,60 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           }, PROMPT_WAIT_MS)
         : null;
 
-    // The shell in this pane finishing a prompt, through its own OSC 133;B.
+    /**
+     * Remember the row this command's prompt was drawn on, for the Block about to start.
+     *
+     * Called from the `133;C` arm below, where the shell says it is handing off to a
+     * command. The row is the one `B` left its marker on and not the row the cursor is on
+     * here: by `C` the command line has been echoed and the cursor has moved under it.
+     *
+     * Its own marker rather than the prompt's, because `handles.prompt` is disposed and
+     * replaced by the next prompt's `B`, and for a command that finishes inside one PTY
+     * read that next prompt is in the same chunk as this mark. Two markers on the row is
+     * what that costs, and they answer different questions: one is where typing began,
+     * the other is where a Block begins.
+     *
+     * Nothing is recorded when the shell drew no `B`. The row would have to be guessed
+     * from the cursor, and it is one row above the cursor only if the echo arrived in
+     * this chunk; a guessed row is not one the header may be drawn over. The
+     * `block://started` handler falls back to the cursor at event time there, which is
+     * what it did before this list existed.
+     */
+    function recordBlockStartRow(): void {
+      // This mark's own event has already been answered, from the prompt row the shell
+      // was still sitting on. Queueing it now would hand this command's row to the next
+      // command's event and leave every Block after it one behind.
+      if (handles.blockStartsAhead > 0) {
+        handles.blockStartsAhead -= 1;
+        return;
+      }
+      const prompt = handles.prompt;
+      if (!prompt || prompt.marker.isDisposed) return;
+      const line = prompt.marker.line;
+      if (line < 0) return;
+      const buffer = term.buffer.active;
+      // `registerMarker` counts from the terminal's own cursor rather than from the top
+      // of the buffer, so the offset is the distance between the two. The same arithmetic
+      // the vi-mode cursor and `blockcards`'s `markerAt` do, and the same reason: there
+      // is no API that takes a line.
+      const marker = term.registerMarker(line - (buffer.baseY + buffer.cursorY));
+      if (!marker) return;
+      handles.blockStartRows.push(marker);
+      // xterm disposes a marker when its row is trimmed out of scrollback, and an entry
+      // pointing at line -1 would be handed to a Block as its start row.
+      marker.onDispose(() => {
+        const i = handles.blockStartRows.indexOf(marker);
+        if (i >= 0) handles.blockStartRows.splice(i, 1);
+      });
+      while (handles.blockStartRows.length > MAX_PENDING_BLOCK_ROWS) {
+        // Out of the list before it is disposed, because the handler above splices by
+        // identity and would otherwise be removing an entry this loop has already taken.
+        handles.blockStartRows.shift()?.dispose();
+      }
+    }
+
+    // The shell in this pane finishing a prompt and then handing off to a command,
+    // through its own OSC 133;B and 133;C.
     //
     // Read out of the byte stream rather than out of a backend event, and the position
     // in the stream is the entire reason. A `pane://prompt` event crosses a different
@@ -4267,14 +4406,29 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // stored, sent, or accumulated — see the module comment for why reading the screen
     // is the only version of this that stays correct.
     const promptHandler = term.parser.registerOscHandler(133, (data) => {
+      // False, always, on every arm below: these are observations, and returning true
+      // would tell xterm the sequence has been consumed and stop anything else from ever
+      // seeing it.
+      if (handles.disposed) return false;
+      // `C` says a command line has been accepted and is about to run, which is the mark
+      // `block-engine` opens a Block on. Read here rather than when `block://started`
+      // arrives, for the reason the prompt column is: the event crosses a different
+      // transport, and for a command whose prompt, echo, output and next prompt arrive in
+      // one PTY read it arrives after all of them, so the Block's own row is gone by then.
+      //
+      // The first character and not the whole payload, which is the rule `parse_osc133`
+      // in `terminal-core` reads this same mark by: `C` may carry fields after it. The
+      // queue pairs one entry to one event, so a reader that disagreed with the backend
+      // about what a command start is would put the pairing out by one for good.
+      if (data.startsWith("C")) {
+        recordBlockStartRow();
+        return false;
+      }
       // `B` and nothing else. `A` says the prompt has *begun*, and for zsh the gap
       // between the two is where ZLE flushes typed input, so a column taken on `A`
-      // names a place the shell is still writing to. `C` and `D` are about a command
-      // that has started or finished, not about where typing begins.
-      //
-      // False, always: this is an observation, and returning true would tell xterm the
-      // sequence has been consumed and stop anything else from ever seeing it.
-      if (data !== "B" || handles.disposed) return false;
+      // names a place the shell is still writing to. `D` is about a command that has
+      // finished, not about where typing begins.
+      if (data !== "B") return false;
       // The previous prompt has been submitted; its marker would pin a row in
       // scrollback for something nothing reads.
       handles.prompt?.marker.dispose();

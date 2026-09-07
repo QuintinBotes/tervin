@@ -36,6 +36,12 @@ const BACKEND_PANE = "backend_blockcards";
 
 /** OSC 133;B, the sequence `tervin.zsh` appends to `PS1`. */
 const PROMPT_END = "\x1b]133;B\x07";
+/** OSC 133;A, the mark `tervin.zsh`'s precmd writes before the prompt is drawn. */
+const PROMPT_START = "\x1b]133;A\x07";
+/** OSC 133;C, the mark its preexec writes as the shell hands off to the command. */
+const COMMAND_START = "\x1b]133;C\x07";
+/** OSC 133;D, the mark that carries the exit status back. */
+const commandEnd = (code: number) => `\x1b]133;D;${code}\x07`;
 const PROMPT = "$ ";
 
 let feed: ((bytes: Uint8Array) => void) | null = null;
@@ -116,10 +122,15 @@ function output(text: string) {
   feed!(new TextEncoder().encode(text));
 }
 
-/** A mounted pane sitting at a drawn prompt, which is where a Block starts. */
-async function atAPrompt() {
+/** A mounted pane with nothing written into it yet. */
+async function mounted() {
   render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
   await waitFor(() => expect(paneObservability(PANE)).toEqual({ kind: "observed" }));
+}
+
+/** A mounted pane sitting at a drawn prompt, which is where a Block starts. */
+async function atAPrompt() {
+  await mounted();
   output(PROMPT + PROMPT_END);
   await waitFor(() => expect(currentLine(PANE)).toBe(""));
 }
@@ -172,6 +183,18 @@ function buffer(): string {
   return text;
 }
 
+/**
+ * The buffer as rows, indexed the way `CardView.startLine` counts them.
+ *
+ * `SerializeAddon` writes the buffer from its first line and separates rows with `\r\n`,
+ * so the index of a row here is the absolute buffer line a marker on it reports. That is
+ * what makes a row assertion a statement about *where* the card starts rather than about
+ * a number this test picked.
+ */
+function rows(): string[] {
+  return buffer().split("\r\n");
+}
+
 describe("a Block becoming a card in a mounted pane", () => {
   it("opens_a_card_on_the_row_the_shell_drew_its_prompt_on", async () => {
     await atAPrompt();
@@ -193,6 +216,85 @@ describe("a Block becoming a card in a mounted pane", () => {
     await waitFor(() =>
       expect(document.querySelector(".block-card-header")?.textContent).toContain("pnpm test"),
     );
+  });
+
+  it("opens_on_the_prompt_row_when_the_whole_block_is_written_before_the_event", async () => {
+    await mounted();
+    // One PTY read carrying the prompt, the echo of the command line, the command's
+    // output and the next prompt. That is what a fast command produces, and the event
+    // naming the Block crosses IPC and arrives after every one of those bytes: measured
+    // three ways in the running window, and the reason the card used to open on the row
+    // the cursor stood on, which by then was the next prompt's.
+    output(
+      PROMPT_START +
+        PROMPT +
+        PROMPT_END +
+        "printf hi\r\n" +
+        COMMAND_START +
+        "hi\r\n" +
+        commandEnd(0) +
+        PROMPT_START +
+        PROMPT +
+        PROMPT_END,
+    );
+    emit("block://started", summary({ command: "printf hi" }));
+
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    const lines = rows();
+    const promptRow = lines.findIndex((row) => row.includes("printf hi"));
+    expect(promptRow).toBeGreaterThanOrEqual(0);
+    // The claim, read off the buffer rather than as a literal: the card starts on the row
+    // the shell drew its prompt on and echoed the command onto.
+    expect(cards()[0]!.startLine).toBe(promptRow);
+    expect(lines[promptRow]).toContain(PROMPT.trim());
+    // The output is the row under it, inside the card, and the next prompt is the row
+    // under that, which is the one a marker taken at event time would have landed on.
+    expect(lines[promptRow + 1]).toContain("hi");
+    expect(lines[promptRow + 2]).toContain(PROMPT.trim());
+    expect(lines[promptRow + 2]).not.toContain("printf");
+
+    // And the header decoration is on that row: `openCard` registers it against the very
+    // marker `startLine` is read from, so a header anywhere else is a different start
+    // line. What is checked here is that it exists and drew this command.
+    await waitFor(() => expect(cards()[0]!.header).not.toBeNull());
+    await waitFor(() =>
+      expect(document.querySelector(".block-card-header")?.textContent).toContain("printf hi"),
+    );
+  });
+
+  it("opens_on_the_prompt_row_when_the_event_arrives_before_the_command_runs", async () => {
+    await mounted();
+    output(PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(currentLine(PANE)).toBe(""));
+    // The other order, which a command that takes a while produces: the event is answered
+    // while the shell is still on the prompt row it started from.
+    emit("block://started", summary({ id: "block-slow", command: "sleep 1" }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    const startLine = cards()[0]!.startLine;
+
+    output("sleep 1\r\n" + COMMAND_START + "done\r\n" + commandEnd(0));
+    emit(
+      "block://finished",
+      summary({ id: "block-slow", status: "succeeded", exit_code: 0, duration_ms: 1_000 }),
+    );
+    await waitFor(() => expect(cards()[0]!.status).toBe("succeeded"));
+
+    // Unmoved by the output, and by the `133;C` that arrived after its own event.
+    expect(cards()[0]!.startLine).toBe(startLine);
+    expect(rows()[startLine]).toContain("sleep 1");
+    expect(cards()[0]!.rows).toBeGreaterThan(1);
+
+    // And the mark that arrived late did not go to the *next* command: a queued row this
+    // Block had already been answered with would put every card after it one behind.
+    output(PROMPT_START + PROMPT + PROMPT_END);
+    output("printf hi\r\n" + COMMAND_START + "hi\r\n" + commandEnd(0) + PROMPT_START + PROMPT + PROMPT_END);
+    emit("block://started", summary({ id: "block-fast", command: "printf hi" }));
+
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    const after = rows();
+    const secondPrompt = after.findIndex((row) => row.includes("printf hi"));
+    expect(secondPrompt).toBeGreaterThan(startLine);
+    expect(cards()[1]!.startLine).toBe(secondPrompt);
   });
 
   it("carries_the_exit_status_the_shell_reported_onto_the_card_and_its_header", async () => {
