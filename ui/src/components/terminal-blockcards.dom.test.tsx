@@ -442,6 +442,16 @@ describe("a Block becoming a card in a mounted pane", () => {
     await expectBurstPromptRows(20);
   });
 
+  /**
+   * The two tripwire cases register 1,025 real markers and decorations each, which took
+   * 1.8 seconds on an idle machine and failed under vitest's five-second default the
+   * first time the whole suite ran beside an e2e build: a load-sensitive test is a wrong
+   * answer the honesty rule forbids as much as a wrong assertion. Thirty seconds is a
+   * bound on how long a healthy run may take on a loaded machine, the same bound the
+   * Settings tests give their first render, and not an estimate of the cost.
+   */
+  const TRIPWIRE_TIMEOUT_MS = 30_000;
+
   it.each(["marks", "events"] as const)(
     "releases_unpaired_%s_with_a_debug_warning_and_pairs_the_next_command",
     async (direction) => {
@@ -452,7 +462,7 @@ describe("a Block becoming a card in a mounted pane", () => {
       if (direction === "marks") {
         output(commands.map((command) => fastCommand(command, "out")).join("") +
           PROMPT_START + PROMPT + PROMPT_END);
-        await waitFor(() => expect(currentLine(PANE)).toBe(""));
+        await waitFor(() => expect(currentLine(PANE)).toBe(""), { timeout: TRIPWIRE_TIMEOUT_MS });
       } else {
         act(() => {
           commands.forEach((command, i) => {
@@ -460,12 +470,11 @@ describe("a Block becoming a card in a mounted pane", () => {
           });
         });
         // The registry retains only 500 cards, so completion is the last event's card,
-        // not the population. This also waits for the real terminal's write callbacks.
-        // Five seconds allows the 1,025 real registrations, which took 1.8 seconds in
-        // the first combined run and exceeded waitFor's one-second default.
+        // not the population. This also waits for the real terminal's write callbacks,
+        // and it waits under the case's own bound rather than waitFor's one second.
         await waitFor(
           () => expect(cards().some((card) => card.blockId === "orphan-1025")).toBe(true),
-          { timeout: 5_000 },
+          { timeout: TRIPWIRE_TIMEOUT_MS },
         );
         expect(cards().every((card) => card.startLine === 0)).toBe(true);
       }
@@ -496,6 +505,7 @@ describe("a Block becoming a card in a mounted pane", () => {
       expect(cards().find((card) => card.blockId === "block-recovered")!.startLine).toBe(promptRow);
       expect(useWorkspace.getState().logLines).toHaveLength(1);
     },
+    TRIPWIRE_TIMEOUT_MS,
   );
 
   it("does_not_lend_a_late_mark_to_an_event_still_ahead_of_its_own_bytes", async () => {
