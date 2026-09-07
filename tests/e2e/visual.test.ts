@@ -44,6 +44,7 @@ import {
   SURFACES_THE_PICTURES_ARE_TAKEN_ON,
   WIDEST_WIDTH_THE_DESIGN_PASS_NAMES,
   baselineFiles,
+  clearRendererState,
   describeWidthAttempt,
   ignoredRegionsFor,
   macosMajor,
@@ -832,5 +833,26 @@ describe("The surfaces the pictures are taken on", () => {
     expect(() => surfaceRoute("surface.nothing.is.bound.to.this")).toThrow(
       /is not in DEFAULT_BINDINGS/,
     );
+  });
+});
+
+describe("clearRendererState", () => {
+  it("names_all_four_keys_ui_src_lib_renderer_ts_writes", () => {
+    // `clearRendererState` never runs here: there is no `browser` in this suite, and
+    // calling it would throw before the assertion below ever ran. What is checked
+    // instead is the same thing a red run of the real thing would depend on, the source
+    // text `browser.execute` sends into the page, which for an inline function is the
+    // function's own `toString()`. A key dropped from the body would not fail loudly in
+    // the harness either: the marker it stopped clearing would simply survive a stop and
+    // reappear on the next launch, which is the finding this helper exists to fix.
+    const script = clearRendererState.toString();
+    for (const key of [
+      "tervin.renderer.force",
+      "tervin.renderer.fellBack",
+      "tervin.renderer.fellBackFrom",
+      "tervin.renderer.attempt",
+    ]) {
+      expect(script, `clearRendererState should remove ${key}`).toContain(key);
+    }
   });
 });

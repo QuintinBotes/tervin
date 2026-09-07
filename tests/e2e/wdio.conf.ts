@@ -35,7 +35,7 @@ import {
   whyThisRunProvesNothing,
 } from "./scenarios";
 import { scenarioFrameName, writeCaptureNotice, writeMissingFrameNote } from "./screenshots";
-import { VISUAL_ARTEFACT_ROOT } from "./visual";
+import { VISUAL_ARTEFACT_ROOT, clearRendererState } from "./visual";
 import WardenReporter, { WARDEN_REPORT_DIR } from "./warden-reporter";
 
 const configDir = path.dirname(fileURLToPath(import.meta.url));
@@ -358,26 +358,20 @@ export const config: WebdriverIO.Config = {
    * `~/Library/WebKit/tervin/WebsiteData/Default/<origin>/LocalStorage/localstorage.sqlite3`
    * under the developer's real home, and it is there on the next run whatever HOME said.
    *
-   * The four keys below are the ones that change what the window *says*.
-   * `renderer-comparison.e2e.ts` pins a renderer so its published throughput figure is
-   * taken on the renderer a user gets; left behind, that pin puts a permanent
-   * "Renderer pinned to webgl in settings." in the notice rail of every run afterwards,
-   * and `chooseRenderer` re-raises it every time a pane mounts. Two specs refuse to
-   * photograph a window with an unanswered rail, which is those specs working — the bug
-   * was a machine that could never present an empty one again.
+   * `clearRendererState` is what removes the four keys that change what the window
+   * *says*, and its own docblock in `./visual` carries why all four matter and not only
+   * the one a previous run happened to pin: a run stopped by a signal before its first
+   * frame paints is indistinguishable from a crash to anything reading the marker
+   * afterward, and this suite stops the app with signals as routinely as
+   * `scripts/warden.mjs` does.
    *
    * Cleared here rather than left to the spec that wrote it, because a run whose
    * renderer spec crashed halfway is exactly the run that needs this, and because the
-   * pins already sitting on developers' machines were written by a build that had no
+   * state already sitting on developers' machines was written by a build that had no
    * cleanup at all.
    */
   async before() {
-    await browser.execute(() => {
-      localStorage.removeItem("tervin.renderer.force");
-      localStorage.removeItem("tervin.renderer.fellBack");
-      localStorage.removeItem("tervin.renderer.fellBackFrom");
-      localStorage.removeItem("tervin.renderer.attempt");
-    });
+    await clearRendererState();
     await pinWindow();
   },
 

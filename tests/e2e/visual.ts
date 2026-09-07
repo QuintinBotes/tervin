@@ -418,6 +418,38 @@ export async function settle(): Promise<void> {
 }
 
 /**
+ * Remove every key `ui/src/lib/renderer.ts` writes to localStorage: the force pin, the
+ * crash-in-progress marker, and the two that record a fallback once one has happened.
+ *
+ * All four, always, rather than only the one a given caller happens to have written
+ * itself. WKWebView keeps a page's localStorage for `tauri://localhost` under the
+ * developer's own `~/Library/WebKit/tervin/...`, not under whatever HOME a harness or a
+ * pipeline sets (see `wdio.conf.ts`'s own note on that path), so this store is one thing
+ * shared by every build carrying the `tervin` identifier, the owner's own ordinary launch
+ * included.
+ *
+ * A stop before the first painted frame is why clearing less than all four is not enough.
+ * `chooseRenderer` clears `tervin.renderer.attempt` once a frame lands, so the marker
+ * survives only a run that never reached that point, which is what SIGTERM produces when
+ * it lands mid launch, and both this harness and `scripts/warden.mjs` stop the app with
+ * signals. Reading that marker later cannot tell a stop from a crash, so the ladder steps
+ * down, writes `fellBack` and `fellBackFrom`, and the next launch shows the switch notice
+ * even though nothing crashed. A cleanup that removes only the pin it set leaves those two
+ * behind for the next launch, on this suite or on a person's own Tervin, to find.
+ *
+ * So every caller uses this rather than removing keys by hand: the suite's own `before`
+ * hook, and `renderer-comparison.e2e.ts`'s pin and unpin.
+ */
+export async function clearRendererState(): Promise<void> {
+  await browser.execute(() => {
+    localStorage.removeItem("tervin.renderer.force");
+    localStorage.removeItem("tervin.renderer.fellBack");
+    localStorage.removeItem("tervin.renderer.fellBackFrom");
+    localStorage.removeItem("tervin.renderer.attempt");
+  });
+}
+
+/**
  * How many notices a pin will dismiss before it decides the stack is refilling.
  *
  * The toast host scrolls rather than growing past a quarter of the window, which is about

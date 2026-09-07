@@ -38,6 +38,7 @@ import fs from "node:fs";
 import { Key } from "webdriverio";
 import { appPid, appWebkitPids, relaunchApp } from "./app";
 import { waitForWorkspace } from "./ipc";
+import { clearRendererState } from "./visual";
 import {
   openScratchPane,
   openTerminalSurface,
@@ -79,19 +80,18 @@ const LAUNCHES = Math.max(1, Number(process.env.TERVIN_E2E_LAUNCHES ?? "1") || 1
 /**
  * Pin the renderer, and answer with what the window will draw with.
  *
- * Left alone, the pane picks whatever rung of the `webgl → dom` ladder the
- * last run left behind — and this run found `dom`, because a previous run of the suite
- * was killed while a marker was set and a killed run is indistinguishable from a GPU
- * crash by design. A throughput figure taken on the DOM renderer would be published as
- * Tervin's and be nobody's: `webgl` is the default a user gets. So it is pinned, and the
- * pin and any fallback recorded beside the number are what the reader is owed.
+ * Left alone, the pane picks whatever rung of the `webgl -> dom` ladder the
+ * last run left behind, and this run found `dom` more than once, because a previous run
+ * of the suite was stopped while a marker was set and a stop is indistinguishable from a
+ * GPU crash by design; see `clearRendererState` in `./visual` for why. A throughput
+ * figure taken on the DOM renderer would be published as Tervin's and be nobody's:
+ * `webgl` is the default a user gets. So the state is cleared first, and then pinned, and
+ * the pin and any fallback recorded beside the number are what the reader is owed.
  */
 async function pinRenderer(mode: "webgl" | "dom"): Promise<void> {
+  await clearRendererState();
   await browser.execute((value: string) => {
     localStorage.setItem("tervin.renderer.force", value);
-    localStorage.removeItem("tervin.renderer.fellBack");
-    localStorage.removeItem("tervin.renderer.fellBackFrom");
-    localStorage.removeItem("tervin.renderer.attempt");
   }, mode);
 }
 
@@ -102,18 +102,14 @@ async function pinRenderer(mode: "webgl" | "dom"): Promise<void> {
  * WKWebView keeps a page's localStorage under the *real* home, at
  * `~/Library/WebKit/tervin/WebsiteData/...`, so a pin written here outlives the throwaway
  * profile, the run, and every run after it. What that cost was a permanent second row in
- * the notice rail — "Renderer pinned to webgl in settings." — which `appearance.e2e.ts`
- * and `visual.e2e.ts` correctly refuse to photograph a window with. `wdio.conf.ts` clears
- * the same keys once per session for the pins already on the machine; this is the half
- * that stops this spec writing a new one.
+ * the notice rail, "Renderer pinned to webgl in settings.", which `appearance.e2e.ts` and
+ * `visual.e2e.ts` correctly refuse to photograph a window with. `clearRendererState` is
+ * what removes it, along with the other three keys a stopped run can leave behind for the
+ * same reason; `wdio.conf.ts` calls the same helper once per session for the state
+ * already on the machine, and this is the half that stops this spec writing new state.
  */
 async function unpinRenderer(): Promise<void> {
-  await browser.execute(() => {
-    localStorage.removeItem("tervin.renderer.force");
-    localStorage.removeItem("tervin.renderer.fellBack");
-    localStorage.removeItem("tervin.renderer.fellBackFrom");
-    localStorage.removeItem("tervin.renderer.attempt");
-  });
+  await clearRendererState();
 }
 
 /** What the renderer records say after the measurement: the pin, and any step down. */
