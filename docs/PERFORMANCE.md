@@ -172,8 +172,11 @@ higher. All twelve terminals still open.
 directly with a throwaway `HOME` and `TAURI_WEBDRIVER_PORT` and driven over raw W3C
 WebDriver, exactly as the startup section above describes, with the same empty `.zshrc` and
 the same fixture repository as the project. Temporary `performance.now()` marks were pushed
-into a page global and read back with `execute/sync`; they are reverted, and the three files
-that carried them are byte-identical to what they were before. The session is a single tab
+into a page global and read back with `execute/sync`; they are reverted, and the two files
+that carried them, `main.tsx` and `TerminalPane.tsx`, are byte-identical to what they were
+before. `App.tsx` carried marks too and is not byte-identical, for the reason line 33 above
+already carves out for it: this commit changed `INSPECTOR_FIXED_CHROME` and the comment over
+it, and that change is not the instrument. The session is a single tab
 holding a row of five, then twelve, panes, written into the profile's `workspaces` table as
 the row `workspace_save` writes. A warm-up launch is discarded before each set. Apple
 Silicon, macOS 26.6.2, Darwin 25.6.0; dev profile, optimized with debuginfo, not `--release`.

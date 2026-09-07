@@ -398,6 +398,13 @@ const WELL_MIN_COLUMNS = 80;
  * and overlay scrollbars on macOS made that the answer every time. 0.11.0 reserves
  * `overviewRuler.width || 14` instead, with no measurement and no `Viewport` to ask, so
  * the well is one pixel wider than it was and this constant is one smaller.
+ *
+ * **The 14 is a copy of a constant inside `@xterm/addon-fit@0.11.0`**, and nothing here
+ * can read it: it is a literal in the addon's own arithmetic, not a token, an option or
+ * anything the addon exports. So it is held rather than trusted.
+ * `reads_the_scrollbar_gutter_out_of_the_fit_addon_rather_than_trusting_the_number` in
+ * `design/columns.test.ts` reads the number back out of the built `lib/addon-fit.js` and
+ * fails when the dependency moves it, which is the only warning this line will get.
  */
 const INSPECTOR_FIXED_CHROME = 404;
 

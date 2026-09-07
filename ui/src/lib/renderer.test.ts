@@ -117,30 +117,61 @@ describe("choosing a renderer", () => {
   it("an_install_that_pinned_canvas_before_the_rung_went_starts_over_on_webgl", () => {
     // Not a defensive case: `canvas` is a value this product itself wrote into this key,
     // from a Settings row that offered it, and `localStorage` outlives the upgrade that
-    // took the rung away. What it must not do is keep a machine on a renderer no build
-    // can construct any more, silently, with a pin the panel would draw as a fourth
-    // option that is not there. Unreadable is the correct reading, and the fall-through
-    // below is where an unreadable pin lands.
+    // took the rung away. What a pin must not do is keep a machine on a renderer no build
+    // can construct any more, silently, with a setting the panel would have to draw as a
+    // fourth option that is not there. A pin is an instruction for the future, and an
+    // instruction this build cannot follow is unreadable; the fall-through below is
+    // where an unreadable pin lands.
+    //
+    // The *records* are the opposite reading and have their own two cases beneath this
+    // one. Nothing is staged in them here, so the fall-through under test is the pin's.
     localStorage.setItem(FORCE, "canvas");
-    localStorage.setItem(FELL_BACK, "canvas");
-    localStorage.setItem(FELL_BACK_FROM, "webgl");
 
     expect(pinnedRenderer()).toBeNull();
-    expect(rendererFellBack()).toBeNull();
     expect(chooseRenderer()).toEqual({ mode: "webgl", reason: null });
   });
 
   it("a_run_that_died_on_canvas_still_steps_down_rather_than_being_read_as_nothing", () => {
-    // The other half of the case above, and the one that decides between two readings of
-    // the same stale value. A marker naming a rung this build does not have is still a
-    // run that stopped responding, so the answer is the floor rather than the default:
-    // reading it as "no marker" would put the next launch back on the renderer whose
-    // crash wrote it.
+    // The attempt marker, which is the first of the two records. A marker naming a rung
+    // this build does not have is still a run that stopped responding, so the answer is
+    // the floor rather than the default: reading it as "no marker" would put the next
+    // launch back on the renderer above the one whose crash wrote it.
     markerFromADeadRun("canvas");
 
     const next = chooseRenderer();
     expect(next.mode).toBe("dom");
     expect(next.reason).toContain("stopped responding");
+  });
+
+  it("a_machine_that_already_stepped_down_to_canvas_is_not_put_back_on_webgl", () => {
+    // The second record, and the one that is actually on disk. `chooseRenderer` consumes
+    // the attempt marker on the launch that steps down, so from the *next* launch onwards
+    // the only thing saying anything is the fallback record, and on a machine that
+    // crashed under 5.5 that record says `canvas`. This is therefore the common stale
+    // state rather than a rare one.
+    //
+    // Read as no record it would send a machine whose driver has already taken a run down
+    // straight back to WebGL, on every launch, which is the blank window the whole module
+    // exists to spend once. The floor is the only landing that cannot repeat the crash.
+    localStorage.setItem(FELL_BACK, "canvas");
+    localStorage.setItem(FELL_BACK_FROM, "webgl");
+
+    expect(chooseRenderer()).toEqual({ mode: "dom", reason: null });
+    // And Settings is told, rather than shown a panel that has gone quiet about the one
+    // machine the row exists for. `from` survives because `webgl` is a rung this build
+    // still has; the landing is named on this ladder rather than in the words the old one
+    // used, because `canvas` is not a rung anything here can draw with.
+    expect(rendererFellBack()).toEqual({ from: "webgl", to: "dom" });
+  });
+
+  it("a_step_down_recorded_by_a_build_older_than_the_origin_key_still_reads_as_one", () => {
+    // The same record without the companion key, which is the install carried across two
+    // updates rather than one. The step is still real and the panel still has to say so;
+    // only the rung it left is unknown.
+    localStorage.setItem(FELL_BACK, "canvas");
+
+    expect(chooseRenderer()).toEqual({ mode: "dom", reason: null });
+    expect(rendererFellBack()).toEqual({ from: null, to: "dom" });
   });
 });
 

@@ -65,6 +65,36 @@ const BASE_CSS = readFileSync(join(DESIGN, "base.css"), "utf8");
 
 const require_ = createRequire(join(DESIGN, "columns.test.ts"));
 
+/**
+ * The scrollbar gutter `FitAddon` reserves before it divides the well by the cell.
+ *
+ * Read out of the addon rather than written here, because since xterm.js 6.0.0 it is a
+ * *constant in a dependency*: 5.5's fit addon subtracted the `Viewport`'s measured
+ * `scrollBarWidth`, and 0.11.0 subtracts `overviewRuler.width || 14` with no measurement
+ * and no `Viewport` to ask. A number of that shape moves in a patch release with nothing
+ * in this repository failing, and this one decides how many columns every well has and
+ * the width at which the context inspector force-closes.
+ *
+ * From the built `lib/addon-fit.js`, the same way the advances below come from the font
+ * file: what the product runs against is the file, not a version in `package.json`. It is
+ * a literal in the addon's own arithmetic, so a regex over the source is the only reader
+ * available; the addon exports no option and no constant carrying it.
+ *
+ * `App.tsx` still writes 14 by hand, because a constant in a comment cannot import this,
+ * and the two are held together by the two assertions below.
+ */
+const FIT_SCROLLBAR_GUTTER = ((): number => {
+  const source = readFileSync(require_.resolve("@xterm/addon-fit"), "utf8");
+  const found = /overviewRuler\?\.width\s*\|\|\s*(\d+)/.exec(source);
+  if (!found) {
+    throw new Error(
+      "`FitAddon.proposeDimensions` no longer reserves `overviewRuler.width || <n>`. " +
+        "Read what it reserves now and move App.tsx's INSPECTOR_FIXED_CHROME with it.",
+    );
+  }
+  return Number(found[1]);
+})();
+
 /* ------------------------------------------------------------------ woff2 */
 
 /**
@@ -2047,12 +2077,12 @@ function wellColumns(
   // The surface area's padding, and one more of it for the gap when the inspector is the
   // second flex item in that row.
   const surface = rung("--surface-pad") * (inspector ? 3 : 2);
-  // The pane's own inset, the two 1px well borders and xterm's 14px scrollbar gutter.
-  // 14 rather than the 15 that stood here until xterm.js 6.0.0: `FitAddon` reserves
-  // `overviewRuler.width || 14` now, where it used to subtract a `Viewport.scrollBarWidth`
-  // whose zero-measurement fallback was 15 and which macOS overlay scrollbars made the
-  // answer every time.
-  const pane = sp(3) * 2 + 2 + 14;
+  // The pane's own inset, the two 1px well borders and xterm's scrollbar gutter, which is
+  // 14 and is read out of the addon rather than written here. It was 15 until xterm.js
+  // 6.0.0: `FitAddon` reserves a constant now, where it used to subtract a
+  // `Viewport.scrollBarWidth` whose zero-measurement fallback was 15 and which macOS
+  // overlay scrollbars made the answer every time.
+  const pane = sp(3) * 2 + 2 + FIT_SCROLLBAR_GUTTER;
   const tabs = verticalTabs ? constant("App.tsx", "TAB_STRIP_W") : 0;
   // The surface rail, which stands between the window edge and every surface and is the
   // only one of these that is always drawn. Read out of `glow.css`, which is where the two
@@ -2139,11 +2169,29 @@ describe("the terminal well at the narrowest window the config permits", () => {
     // else in the suite can see it.
     const stated = constant("App.tsx", "INSPECTOR_FIXED_CHROME");
     const derived =
-      rung("--inspector-w") + rung("--surface-pad") * 3 + sp(3) * 2 + 2 + 14;
+      rung("--inspector-w") + rung("--surface-pad") * 3 + sp(3) * 2 + 2 + FIT_SCROLLBAR_GUTTER;
     expect(
       derived,
       `App.tsx reserves ${stated}px of fixed chrome beside the well; the tokens it ` +
         `names sum to ${derived}px`,
     ).toBe(stated);
+  });
+
+  it("reads_the_scrollbar_gutter_out_of_the_fit_addon_rather_than_trusting_the_number", () => {
+    // The one term in the arithmetic above that belongs to a dependency rather than to
+    // this repository, and the only one that can move without a commit here. The case
+    // above holds App.tsx against whatever this reader answers, so a gutter that moved
+    // would turn *that* red with a message about tokens, which is the wrong sentence for
+    // a dependency having changed. This is the right sentence, and it is why both exist.
+    //
+    // 14 is asserted flat because it is a claim about the installed addon, not a claim
+    // derived from it: a reader that only checked "App.tsx matches whatever the file
+    // says" would let the well silently gain or lose a column on an upgrade.
+    expect(
+      FIT_SCROLLBAR_GUTTER,
+      "`@xterm/addon-fit` reserves a different scrollbar gutter than it did at 0.11.0; " +
+        "every well is a different width, and `App.tsx`'s INSPECTOR_FIXED_CHROME has to " +
+        "move with it",
+    ).toBe(14);
   });
 });

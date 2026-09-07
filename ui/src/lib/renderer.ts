@@ -113,20 +113,47 @@ function isMode(value: string | null): value is RendererMode {
 /**
  * A rung this build no longer has, still legible in a record it wrote.
  *
- * `canvas` sat between the two above until xterm.js 6.0.0, and `localStorage` outlives
- * an upgrade: a machine whose driver took a run down last week is carrying that word in
- * one of these keys right now. Every *instruction* naming it is refused below, because
- * this build cannot follow one; a *record* of a crash naming it is still a crash, and
- * the honest reading of "the last run died one rung above the floor" is the floor.
+ * `canvas` sat between the two above until xterm.js 6.0.0, and `localStorage` outlives an
+ * upgrade: a machine whose driver took a run down last week is carrying that word in one
+ * of these keys right now. The three keys do not answer alike, and the split is between
+ * an instruction and a record rather than between one key and the others.
  *
- * Refusing it there instead would put that machine back on WebGL and cost it the blank
- * window this whole module exists to spend once and never again.
+ * An *instruction* naming it is refused, because this build cannot follow one: a pin
+ * falls through to automatic, which is the honest reading of "draw with something that
+ * does not exist here".
+ *
+ * A *record* naming it is read, and read as the floor. There are two of those, not one,
+ * and missing the second is a defect this module has already had: the attempt marker is
+ * consumed by the launch that steps down, so within one launch of the crash the only
+ * thing left saying anything is {@link FALLBACK_KEY}, and `canvas` in *that* key is the
+ * common state rather than the rare one. Read as no record it puts a machine that has
+ * already crashed on WebGL straight back onto WebGL, which is the blank window this whole
+ * module exists to spend once and never again.
  */
 const RETIRED_RUNGS = ["canvas"];
 
 /** Whether a stored word names a rung, whether or not this build still has it. */
 function isRung(value: string): boolean {
   return isMode(value) || RETIRED_RUNGS.includes(value);
+}
+
+/**
+ * A stored rung as a rung of *this* ladder, or null when the word names none.
+ *
+ * A retired rung resolves to the floor, which is the same answer the attempt path
+ * reaches by arithmetic: everything this build still has above the floor is faster than
+ * the rung the record names, so the floor is the only landing that cannot repeat the
+ * crash. `ORDER[0]` rather than the literal, because the floor is the bottom of the
+ * ladder and there is one declaration of what that is.
+ *
+ * Not applied to {@link FORCE_KEY}. A pin is the user's instruction for the future and
+ * resolving it would silently move somebody's setting; a record is a statement about the
+ * past, and reading it on this build's ladder is translation rather than substitution.
+ */
+function asMode(value: string | null): RendererMode | null {
+  if (value === null) return null;
+  if (isMode(value)) return value;
+  return RETIRED_RUNGS.includes(value) ? ORDER[0]! : null;
 }
 
 /**
@@ -193,10 +220,19 @@ export function chooseRenderer(): { mode: RendererMode; reason: string | null } 
     };
   }
 
-  const fellBack = read(FALLBACK_KEY);
-  if (isMode(fellBack)) {
+  const fellBack = asMode(read(FALLBACK_KEY));
+  if (fellBack) {
     // Stay on the safe renderer for subsequent runs rather than re-testing the
     // one that crashed on every launch.
+    //
+    // `asMode` and not `isMode`: a record naming a retired rung is a machine that has
+    // already stepped down once, and this is the branch it reaches on every launch after
+    // the one that wrote it. See `RETIRED_RUNGS`.
+    //
+    // The stale word is left in storage rather than rewritten. This function is called by
+    // every pane on every launch, so normalising here would be a write per pane for a
+    // read that is already idempotent, and both controls that touch this record clear it
+    // outright.
     return {
       mode: fellBack,
       reason: null,
@@ -254,10 +290,15 @@ export function pinnedRenderer(): RendererMode | null {
  * carried across an update, and for one naming a rung this build retired. The step is
  * still real; only its origin is unknown, and saying so is better than naming the rung
  * above `to` and being wrong at the bottom of the ladder.
+ *
+ * `to` is read through `asMode`, so a record naming a retired rung is reported rather
+ * than swallowed: that machine did step down, Settings has to say so, and the rung it
+ * landed on is the floor on this build's ladder. Reporting nothing would leave the panel
+ * silent about the one machine the row exists for.
  */
 export function rendererFellBack(): { from: RendererMode | null; to: RendererMode } | null {
-  const to = read(FALLBACK_KEY);
-  if (!isMode(to)) return null;
+  const to = asMode(read(FALLBACK_KEY));
+  if (to === null) return null;
   const from = read(FALLBACK_FROM_KEY);
   return { from: isMode(from) ? from : null, to };
 }
